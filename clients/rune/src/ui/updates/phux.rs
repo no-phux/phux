@@ -58,7 +58,7 @@ fn channel_picker(desk: &Desk, t: &Tokens) -> El {
                 .on_press(move |d: &mut Desk| d.set_phux_channel(channel))
                 .child(
                     text(label)
-                        .font(secondary(desk, t))
+                        .font(secondary(t))
                         .color(ink.paint())
                         .a11y_hidden(),
                 );
@@ -73,7 +73,7 @@ fn channel_picker(desk: &Desk, t: &Tokens) -> El {
 pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let dim = t.roles.text.dim.paint();
-    let note = |words: String| text(words).font(secondary(desk, t)).color(dim).wrap();
+    let note = |words: String| text(words).font(secondary(t)).color(dim).wrap();
     let updater = &desk.updater;
     let Some(path) = updater.phux_path() else {
         return note("This window cannot manage a local phux installation. Explicit CLI, socket, or profile selections are never modified.".to_owned());
@@ -91,11 +91,11 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s2)
         .child(
             text(format!("Local phux CLI: {}", path.display()))
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(dim)
                 .wrap_anywhere(),
         )
-        .child(toggle(desk, managed, t).px(0.0));
+        .child(toggle(managed, t).px(0.0));
     if let Some(cli) = updater.cli.as_ref().filter(|cli| !cli.mutable) {
         let command = cli
             .native_command
@@ -106,7 +106,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
     body = body
         .child(
             text("phux release channel")
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(t.roles.text.text.paint()),
         )
         .child(channel_picker(desk, t))

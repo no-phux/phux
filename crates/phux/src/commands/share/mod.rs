@@ -1,6 +1,6 @@
 //! `phux share`: the folders this server serves, and folder-scoped grants.
 //!
-//! `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `grep`, and
+//! `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `restore`, `grep`, and
 //! `changes` talk to the server. `grant`, `grants`, and `revoke` write the
 //! workload registry on this machine. Shares are on unless `[share] enabled`
 //! is false.
@@ -39,7 +39,7 @@ impl From<ShareAccessFlag> for ShareAccess {
 
 /// Read and write a share, or mint and revoke a grant
 ///
-/// `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `grep`, and
+/// `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `restore`, `grep`, and
 /// `changes` use the server. Shares are on unless `[share] enabled` is
 /// false. `grant`, `grants`, and `revoke` write
 /// the workload registry on this machine and never a terminal scope.
@@ -134,6 +134,11 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         to_rev: Option<u64>,
     },
+    /// Release one held share removal
+    Confirm {
+        /// Approval id from the hold.
+        id: String,
+    },
     /// Remove one file
     Rm {
         /// Share name.
@@ -166,6 +171,13 @@ pub(crate) enum ShareAction {
         /// Search files larger than 8 MiB.
         #[usage(long)]
         all: bool,
+    },
+    /// Put back the newest unexpired trash copy of one file
+    Restore {
+        /// Share name.
+        name: String,
+        /// Path inside the share.
+        path: String,
     },
     /// Follow changes after a sequence number
     Changes {
@@ -255,6 +267,26 @@ pub(crate) enum ShareAction {
     },
 }
 
+fn publish(
+    socket: Option<&PathBuf>,
+    json: bool,
+    name: &str,
+    path: &str,
+    opts: &store::WriteOpts<'_>,
+) -> ExitCode {
+    store::write(socket, json, name, path, opts)
+}
+
+fn grep(
+    socket: Option<PathBuf>,
+    json: bool,
+    name: &str,
+    request: phux_protocol::share::ShareRequest,
+) -> ExitCode {
+    store::exchange(socket, json, name, request)
+}
+
+#[allow(clippy::too_many_lines, reason = "one arm for each share verb")]
 fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode {
     match action {
         ShareAction::Write {
@@ -264,7 +296,7 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
             if_absent,
             idempotency_key,
             base_rev,
-        } => store::write(
+        } => publish(
             socket.as_ref(),
             json,
             &name,
@@ -328,7 +360,7 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
             context,
             max_matches,
             all,
-        } => store::exchange(
+        } => grep(
             socket,
             json,
             &name,
@@ -341,6 +373,13 @@ fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode 
                 all,
             },
         ),
+        ShareAction::Restore { name, path } => store::exchange(
+            socket,
+            json,
+            &name,
+            phux_protocol::share::ShareRequest::Restore { path },
+        ),
+        ShareAction::Confirm { id } => crate::commands::approvals::confirm_share(&id, json, socket),
         ShareAction::Create { .. }
         | ShareAction::Ls { .. }
         | ShareAction::Read { .. }
@@ -374,6 +413,15 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             phux_protocol::share::ShareRequest::Ls { prefix },
         ),
         ShareAction::Read { name, path } => store::read(socket, args.json, &name, &path),
+        ShareAction::Restore { name, path } => store::exchange(
+            socket,
+            args.json,
+            &name,
+            phux_protocol::share::ShareRequest::Restore { path },
+        ),
+        ShareAction::Confirm { id } => {
+            crate::commands::approvals::confirm_share(&id, args.json, socket)
+        }
         ShareAction::Changes {
             name,
             after,

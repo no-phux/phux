@@ -16,7 +16,7 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use super::Desk;
 
 /// The steps from the root to a split: `false` left/top, `true` right/bottom.
-pub type SplitPath = Vec<bool>;
+pub(crate) type SplitPath = Vec<bool>;
 
 /// The smallest share a divider drag leaves either side.
 const MIN_RATIO: f32 = 0.1;
@@ -33,14 +33,14 @@ impl Desk {
             for tab in &self.connection.slot_choice {
                 doc.show_tab(tab);
             }
-            let shown = self.connection.shown.as_ref().map(|s| &s.resource);
+            let shown = self.shown_resource();
             super::tabs::focus_group(&mut doc, shown);
             return Some((key, doc));
         }
         if let Some(arrangement) = held
             && self.connection.fetched.insert(arrangement)
         {
-            let _ = client.fetch_arrangement(arrangement);
+            let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
         }
         None
     }
@@ -68,7 +68,7 @@ impl Desk {
     /// Recompute what the terminal area shows: the arrangement's active
     /// group when it holds the focused pane, else the focused pane alone.
     pub(super) fn refresh_layout(&mut self, client: &Client) -> bool {
-        let Some(shown) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(shown) = self.shown_resource().cloned() else {
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
             let changed = self.connection.layout.take().is_some();
@@ -143,7 +143,7 @@ impl Desk {
             })
             .collect();
         wanted.extend(hidden);
-        let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let shown = self.shown_resource().cloned();
         let mut changed = false;
         self.connection.others.retain(|id, view| {
             let keep = wanted.contains(id) && Some(id) != shown.as_ref();
@@ -201,7 +201,7 @@ impl Desk {
 
     /// Show the next tab of the focused pane's slot, `step` places on.
     pub fn cycle_slot_tab(&mut self, step: isize) {
-        let Some(shown) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(shown) = self.shown_resource().cloned() else {
             return;
         };
         let Some(slot) = self
@@ -365,7 +365,7 @@ fn prune(tree: LayoutNode, listed: &[ResourceId], keep: &ResourceId) -> Option<L
 
 /// The pane beside `closed`: the leaf before it in reading order, else the
 /// next one that stays.
-pub fn neighbour(tree: &LayoutNode, closed: &[ResourceId]) -> Option<ResourceId> {
+pub(super) fn neighbour(tree: &LayoutNode, closed: &[ResourceId]) -> Option<ResourceId> {
     let all = leaves(tree);
     let at = all.iter().position(|id| closed.contains(id))?;
     (all[..at].last())
@@ -375,7 +375,7 @@ pub fn neighbour(tree: &LayoutNode, closed: &[ResourceId]) -> Option<ResourceId>
 
 /// `tree` with the split at `path` (`true` for each right step) given
 /// `ratio`; `None` when `path` does not end at a split.
-pub fn with_ratio(tree: &LayoutNode, path: &[bool], ratio: f32) -> Option<LayoutNode> {
+pub(super) fn with_ratio(tree: &LayoutNode, path: &[bool], ratio: f32) -> Option<LayoutNode> {
     set_ratio_at(tree, &NodePath::from_sides(path), ratio)
 }
 

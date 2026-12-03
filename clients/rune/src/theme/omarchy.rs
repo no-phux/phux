@@ -15,13 +15,17 @@ use super::ghostty::{hex, lines, parse};
 
 /// The theme as last read: `None` until the first read, then the theme or
 /// `None` off Omarchy.
+#[expect(
+    clippy::option_option,
+    reason = "None: not read yet; Some(None): read, and not on Omarchy"
+)]
 static CURRENT: Mutex<Option<Option<&'static Theme>>> = Mutex::new(None);
 
 /// How often the worker looks for a new Omarchy theme.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
 
 /// Omarchy's current theme, or `None` off Omarchy.
-pub fn omarchy() -> Option<&'static Theme> {
+pub(crate) fn omarchy() -> Option<&'static Theme> {
     let mut current = CURRENT.lock().unwrap_or_else(PoisonError::into_inner);
     *current.get_or_insert_with(|| dir().and_then(|dir| read_in(&dir)).map(leak))
 }
@@ -38,7 +42,7 @@ fn refresh() -> bool {
 }
 
 /// Wake Rune whenever Omarchy's theme changes. Nothing runs off Omarchy.
-pub fn watch(waker: Waker) {
+pub(super) fn watch(waker: Waker) {
     if !dir().is_some_and(|dir| dir.is_dir()) {
         return;
     }
@@ -108,12 +112,18 @@ mod tests {
         let theme = read_in(&dir).expect("a theme");
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((theme.id, theme.name), ("omarchy", "Omarchy"));
-        assert_eq!((theme.background, theme.foreground), (0x1a1b26, 0xa9b1d6));
+        assert_eq!(
+            (theme.background, theme.foreground),
+            (0x001a_1b26, 0x00a9_b1d6)
+        );
         assert!(theme.dark);
-        assert_eq!(theme.accent, 0xff9e64);
-        assert_eq!(theme.selection, Some(0x33467c));
+        assert_eq!(theme.accent, 0x00ff_9e64);
+        assert_eq!(theme.selection, Some(0x0033_467c));
         assert_eq!(blue.selection, None);
-        assert_eq!(blue.accent, 0x7aa2f7, "without colors.toml, the blue slot");
+        assert_eq!(
+            blue.accent, 0x007a_a2f7,
+            "without colors.toml, the blue slot"
+        );
     }
 
     #[test]

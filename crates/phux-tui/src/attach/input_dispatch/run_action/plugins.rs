@@ -14,7 +14,7 @@ use crate::layout::SplitDir;
 
 use super::ActionCall;
 
-/// Hand the effect pass a plugin action run as a background job (ADR-0172).
+/// Hand the effect pass a plugin action run as a background job.
 /// The action id is `id` (what a config binding can spell), or the older
 /// `action` from callers that build the args directly.
 pub(in crate::attach) fn plugin_action(
@@ -49,9 +49,9 @@ pub(in crate::attach) fn plugin_action(
     ));
 }
 
-/// Open a plugin `[[panes]]` entry as a Terminal via the ordinary spawn
-/// (ADR-0017): `split`/`zoomed` park a split, `tab` a window, `overlay` a
-/// floating box (ADR-0147). An unknown pair (disabled, typo) bells.
+/// Open a plugin `[[panes]]` entry as a Terminal via the ordinary spawn:
+/// `split`/`zoomed` park a split, `tab` a window, `overlay` a
+/// floating box. An unknown pair (disabled, typo) bells.
 pub(in crate::attach) fn plugin_pane(
     ActionCall {
         resolved,
@@ -109,7 +109,7 @@ pub(in crate::attach) fn plugin_pane(
             effects.spawn_terminal = Some((request_id, pending, frame));
         }
         HostedPlacement::Overlay => {
-            // ADR-0147: sized to the box interior; no window adopts it.
+            // Sized to the box interior; no window adopts it.
             set_spawn_initial_size(
                 &mut frame,
                 spawn_initial_size(ctx, |content| {

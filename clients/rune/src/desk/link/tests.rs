@@ -38,24 +38,8 @@ fn desk() -> Desk {
 
 fn pane(id: u32, session: u32, cwd: Option<&str>) -> PaneDescriptor {
     PaneDescriptor {
-        terminal_id: ResourceId::local(id),
-        session_id: session,
-        session_name: format!("s{session}"),
-        cols: 80,
-        rows: 24,
-        title: None,
         cwd: cwd.map(str::to_owned),
-        is_focused: false,
-        key: None,
-        revision: None,
-        name: None,
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
+        ..crate::test_support::server::bare_pane(id, session, &format!("s{session}"))
     }
 }
 
@@ -71,7 +55,7 @@ fn embedded() -> Arc<Client> {
 fn a_failed_open_keeps_its_clock_so_a_gone_terminal_is_given_up() {
     let mut desk = desk();
     let client = embedded();
-    let asked = Instant::now() - Duration::from_secs(60);
+    let asked = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
     desk.connection.topology = Some(topology(vec![pane(1, 1, None)]));
     // Listed but not openable yet: still wanted, and no younger.
     desk.connection.wanted = Some((ResourceId::local(1), asked));
@@ -198,7 +182,7 @@ fn stale(client: Arc<Client>) -> Desk {
     });
     desk.connection.client = Some(client);
     desk.connection.status = Status::Connecting;
-    desk.link.down_since = Some(Instant::now() - Duration::from_secs(5));
+    desk.link.down_since = Some(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
     desk
 }
 
@@ -382,7 +366,7 @@ fn another_server_drops_what_was_held_for_this_one() {
 fn a_lost_machine_leaves_nothing_for_the_stand_in() {
     let mut desk = holding(None);
     desk.machines.current = Some("mini".to_owned());
-    desk.lost_remembered("mini", "not a registered host".to_owned());
+    desk.lost_remembered("mini", "not a registered host");
     assert_nothing_held(&desk);
     assert_eq!(desk.machines.current, None);
     assert!(desk.link.moved.is_some());
@@ -480,11 +464,7 @@ fn transport_errors_read_as_words() {
 
 #[test]
 fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
-    let mut desk = Desk::with_preferences(
-        &launch::Resolved::offline("no phux"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     assert_eq!(desk.standing(), Standing::NoCli(None));
     // What `install_phux` sets before its worker runs the real installer.
     desk.link.installing = true;
@@ -508,11 +488,7 @@ fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
 
 #[test]
 fn an_install_shows_a_moving_bar_until_it_ends() {
-    let mut desk = Desk::with_preferences(
-        &launch::Resolved::offline("no phux"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.link.installing = true;
     desk.link.finding = true;
     let mut rt = crate::test_support::runtime(

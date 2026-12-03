@@ -250,3 +250,29 @@ fn a_chunked_write_dials_once() {
         "a second dial would be a second connection"
     );
 }
+
+#[test]
+fn a_refusal_keeps_its_detail() {
+    let text = super::describe_error(
+        phux_protocol::share::ShareCode::TooLarge,
+        Some("file limit is 4 bytes"),
+        None,
+        None,
+    );
+    assert!(
+        text.contains("file limit is 4 bytes"),
+        "the refusal text dropped the detail: {text}"
+    );
+    let got = drive(|_offset, _max| ShareAnswer::Error {
+        code: phux_protocol::share::ShareCode::TooLarge,
+        detail: Some("file limit is 4 bytes".to_owned()),
+        current_rev: None,
+        current_sha: None,
+    });
+    match got {
+        Err(ReadFail::Refused { detail, .. }) => {
+            assert_eq!(detail.as_deref(), Some("file limit is 4 bytes"));
+        }
+        other => panic!("the read dropped the refusal detail: {other:?}"),
+    }
+}

@@ -1,4 +1,4 @@
-//! `phux approvals`, `phux approve ID`, and `phux deny ID` (ADR-0128): the
+//! `phux approvals`, `phux approve ID`, and `phux deny ID`: the
 //! human side of server-held approvals.
 //!
 //! A workload whose grant holds `?signal`, `?terminate`, or `?input@CLASS`
@@ -11,10 +11,10 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use phux_client::approvals::{Approval, ApprovalError, Decision};
 use phux_protocol::ids::ApprovalId;
+use phux_resource::now_unix_ms as now_ms;
 
 use crate::commands::confirm;
 use crate::commands::ctx::{self, Ctx};
@@ -23,14 +23,12 @@ use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::exit_codes::EXIT_USAGE;
 
 /// `phux approvals [--json]`: list the actions awaiting a decision.
-pub(crate) fn run_approvals(json: bool, socket: Option<PathBuf>) -> ExitCode {
+pub(crate) fn run(args: crate::commands::ApprovalsArgs, socket: Option<PathBuf>) -> ExitCode {
+    let crate::commands::ApprovalsArgs { json } = args;
+    let json = json.json;
     ctx::run(ServerSpec::local(socket), "approvals", json, |ctx| {
         ctx.rt.block_on(async {
-            let mut conn = ctx
-                .target
-                .connect()
-                .await
-                .map_err(|err| ctx.unreachable(&err, "approvals"))?;
+            let mut conn = ctx.connect("approvals").await?;
             let approvals = phux_client::approvals::list(&mut conn)
                 .await
                 .map_err(|err| approval_refusal(ctx, "approvals", err))?;
@@ -47,8 +45,15 @@ pub(crate) fn run_approve(id: &str, yes: bool, json: bool, socket: Option<PathBu
 
 /// `phux deny ID`: refuse one held action. Denying releases nothing, so it
 /// never asks.
-pub(crate) fn run_deny(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    run_decision(id, Decision::Deny, true, json, socket)
+pub(crate) fn deny(args: crate::commands::DenyArgs, socket: Option<PathBuf>) -> ExitCode {
+    let crate::commands::DenyArgs { id, json } = args;
+    run_decision(&id, Decision::Deny, true, json.json, socket)
+}
+
+/// `phux share confirm ID`: release one held share removal. It is the same
+/// approval decision as `phux approve`, and it does not ask again.
+pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    run_decision(id, Decision::Approve, true, json, socket)
 }
 
 fn run_decision(
@@ -154,26 +159,22 @@ async fn confirm_approval(
         Err(error) => return Err(json_err::emit(json, &approval_error("approve", &error), 2)),
     };
     let Some(record) = record else {
-        return Err(json_err::emit(
-            json,
-            &CliError::new(
-                codes::USAGE_ERROR,
-                "approval is no longer pending",
-                "`phux approvals` lists the pending ids",
-            ),
+        return Err(json_err::Refusal::new(
+            codes::USAGE_ERROR,
+            "approval is no longer pending",
+            "`phux approvals` lists the pending ids",
             2,
-        ));
+        )
+        .emit(json));
     };
     if record.credential.is_some() && !std::io::stdin().is_terminal() {
-        return Err(json_err::emit(
-            json,
-            &CliError::new(
-                codes::CONFIRMATION_REQUIRED,
-                "credential approval requires interactive review",
-                "run `phux approve ID` in a terminal without --yes, or use a supported approval view",
-            ),
+        return Err(json_err::Refusal::new(
+            codes::CONFIRMATION_REQUIRED,
+            "credential approval requires interactive review",
+            "run `phux approve ID` in a terminal without --yes, or use a supported approval view",
             2,
-        ));
+        )
+        .emit(json));
     }
     confirm::confirmed_for(
         json,
@@ -248,30 +249,10 @@ fn approval_line(approval: &Approval, now_ms: u64) -> String {
     line
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
-}
-
-/// Run `phux approvals` as parsed.
-pub(crate) fn run(args: crate::commands::ApprovalsArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::ApprovalsArgs { json } = args;
-    run_approvals(json.json, socket)
-}
-
 /// Run `phux approve` as parsed.
 pub(crate) fn approve(args: crate::commands::ApproveArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::ApproveArgs { id, yes, json } = args;
     run_approve(&id, yes, json.json, socket)
-}
-
-/// Run `phux deny` as parsed.
-pub(crate) fn deny(args: crate::commands::DenyArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::DenyArgs { id, json } = args;
-    run_deny(&id, json.json, socket)
 }
 
 #[cfg(test)]
@@ -300,6 +281,14 @@ mod tests {
         assert_eq!(
             approval_line(&approval, 21_000),
             "0123456789abcdef0123456789abcdef\tclient 4 (sha256:ab)\tSIGNAL_TERMINAL kill\tterminal:3\texpires in 100s"
+        );
+    }
+
+    #[test]
+    fn share_confirm_rejects_a_malformed_id_before_any_dial() {
+        assert_eq!(
+            confirm_share("nope", false, Some(PathBuf::from("/nonexistent/phux.sock"))),
+            ExitCode::from(2)
         );
     }
 

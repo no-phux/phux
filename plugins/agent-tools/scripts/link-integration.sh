@@ -18,10 +18,10 @@ package_ids "$@" | while IFS= read -r id; do
   native_env=$(section_key session_identity native_env "$file")
   native_session_id=$(env_value "$native_env")
   if [ -z "$native_session_id" ]; then
-    native_session_id=${PHUX_AGENT_NATIVE_SESSION_ID:-}
+    native_session_id=${AGENT_TOOLS_NATIVE_SESSION_ID:-}
   fi
   default_session=$(section_key link default_session "$file")
-  phux_session=${PHUX_AGENT_SESSION_TARGET:-$default_session}
+  phux_session=${AGENT_TOOLS_SESSION_TARGET:-$default_session}
   state_file=$(integration_state_file "$id")
   tmp=$state_file.tmp
   {

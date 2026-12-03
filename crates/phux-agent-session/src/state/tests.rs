@@ -123,7 +123,7 @@ fn a_delete_and_a_reap_drop_the_explicit_kind() {
     assert!(!arb.has_explicit_kind(&t), "a reaped pane keeps nothing");
 }
 
-// --- withdrawing a declaration (phux-w7z2.13) --------------------------
+// --- withdrawing a declaration --------------------------
 
 /// Withdrawing a gone occupant's declaration keeps the label and does
 /// not grant the detector delete rights.

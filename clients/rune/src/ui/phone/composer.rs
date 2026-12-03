@@ -35,7 +35,7 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
         .expanded(active)
         .preserve_focus_on_press(true)
         .fill(if active {
-            r.wash.selected.paint()
+            crate::ui::rows::toggled(p)
         } else {
             rune::Color::TRANSPARENT
         })
@@ -48,15 +48,19 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
     )
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "the phone and its draft exist while this editor is on screen"
+)]
 fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> El {
     let r = &p.roles;
     let s = &p.space;
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     // Center one line on the Send target. As the draft wraps, this same
     // inset keeps the last line aligned with the action at the bottom.
     let inset = ((p.round() - line) / 2.0).max(s.s1);
     let enter_owner = owner.clone();
-    let field = text_input(&draft.edit, p.ty.body)
+    let field = text_input(&draft.edit, p.phone.body)
         .key(FIELD)
         .label("Terminal message")
         .w_full()
@@ -64,7 +68,7 @@ fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> E
         .py(inset)
         .color(r.text.text.paint())
         .placeholder(hint, r.text.dim.paint())
-        .caret(r.accent.accent.paint(), r.wash.selected.paint())
+        .caret(r.accent.accent.paint(), crate::ui::rows::text_selection(p))
         .wrap_anywhere()
         .on_edit(move |d: &mut Desk| {
             &mut d

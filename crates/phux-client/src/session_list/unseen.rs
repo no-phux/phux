@@ -55,11 +55,6 @@ pub(super) fn annotate(list: &mut SessionListJson, marks: &[(ResourceId, PaneUns
 /// Mark `pane` seen, then read it back with `request_id + 1`:
 /// `DELETE_METADATA` has no reply. True when the server holds no mark, as an
 /// older server never does.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::send`] /
-/// [`Connection::request_metadata`].
 pub async fn clear(
     conn: &mut Connection,
     request_id: u32,

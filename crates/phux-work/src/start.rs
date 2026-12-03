@@ -20,6 +20,7 @@ use binding::{StoredBinding, insert_binding, map_open_run, validate_binding_auth
 
 mod receipt;
 mod request;
+pub(crate) use request::token_ok;
 mod runs;
 use receipt::{StartSnapshot, applied_from, record_start};
 use request::{legacy_start_matches, start_digest, validate_start};

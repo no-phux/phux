@@ -46,15 +46,7 @@ protocol, FFI, Cargo inputs, or build scripts. Report the exact checks you
 ran; a scoped pass is not a full pass. Use non-interactive flags (`-f`,
 `-y`, `--yes`).
 
-A CLI, config, or widget change needs `just docs-gen`; a wire change needs
-the schema regenerated ([protocol](./docs/protocol.md#changing-the-wire)).
-`just docs-check` gates the hand-written docs.
-
-Run direct Cargo builds/checks through cargo-gc when installed: `cargo gc build`,
-`cargo gc test`, `cargo gc clippy`, or `just gc <command>`. Keep the existing
-`just` gates intact. Cargo-gc complements mbx; do not replace its Cargo wrapper
-or share target directories across worktrees/toolchains. Installation and safe
-one-time cleanup are in [development](./docs/development.md#cargo-gc).
+Run direct Cargo commands through [cargo-gc](./docs/development.md#cargo-gc) (`cargo gc …`).
 
 ## Pull requests
 
@@ -65,46 +57,26 @@ into one push when you can. How CI gates and auto-merge work is in
 
 ## Worktree isolation
 
-Never implement on `main` or in the primary checkout. Make a branch and a
-linked worktree from current `main` for every change. The primary checkout
-is for integration only: update `main`, fast-forward verified work, push,
-remove finished worktrees. Never stash, reset, clean, or overwrite a dirty
-primary worktree.
-
-One agent session per worktree. Build and test recipes lease the worktree
-to the session that runs them (`PHUX_WORKTREE_OWNER`, else the harness
-session id) and refuse another live session with exit 3; `test` and
-`e2e` also fail if HEAD moves or the lease changes hands mid-run. Hand a
-worktree on with `just worktree-release`. An idle lease is taken over after
-six hours; `PHUX_WORKTREE_TAKEOVER=1` is for a deliberate handoff only. The
-guard does not stop raw `git` or editor use, so isolation is still yours to
-keep (`dev/lib/worktree-owner.sh`).
+Every change gets a branch and a linked worktree from current `main`; the
+primary checkout only integrates. Build and test recipes refuse an agent
+session in the primary checkout, on `main`, or in a worktree another live
+session leases (exit 3, `dev/lib/worktree-owner.sh`); `just worktree-release`
+hands one on. Raw `git` and editors are not guarded. Never stash, reset,
+clean, or overwrite a dirty primary worktree.
 
 ## Never touch the installed phux
 
-The user's installed `phux` and its server are production. Never copy a
-build over an installed binary (`~/.local/bin/phux`, Homebrew, and so on),
-never aim a build at the production socket (`--socket`, `PHUX_SOCKET`,
-`PHUX_PROFILE=default`, or `PHUX_WS_TOKENS` / `PHUX_WS_TLS_*` inherited from
-a phux pane), and never `phux upgrade` the production server. Verify
-against the dev-profile server (`just rebuild`) or an explicit temp socket.
-A fix reaches the user's machine as a release they install.
+Never copy a build over an installed `phux` binary or `phux upgrade` the
+production server; verify against `just rebuild` or a temp socket.
 
 ## Finish the work
 
-Commit verified task changes on the feature branch before handing off; this
-is standing authorization for local commits, and an explicit "do not
-commit" wins. Stage only task-owned changes, write scoped conventional
-commits, and report commit ids and the checks run. When asked to push,
-merge, or land on `main`, carry it through integration and validation
-without re-asking and keep local `main` synchronized; ownership boundaries,
-branch protection, and no-push instructions still apply. Routine commits,
-pushes, merges, and cleanup are steps of the task, not new Beads issues. If
-a step is blocked, say what failed and the exact remedy.
-
-This policy overrides the conservative commit defaults in the managed Beads
-block below and in `bd prime`. Beads is maintainer and agent task tracking,
-not a gate for outside contributors.
+Commit verified, task-owned changes on the feature branch and report the
+commit ids and checks run; an explicit "do not commit" wins. When asked to
+push, merge, or land, carry it through without re-asking and keep local
+`main` synchronized; ownership, branch protection and no-push instructions
+still apply. If a step is blocked, say what failed and the exact remedy.
+This overrides the conservative defaults in the Beads block below.
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:970c3bf2 -->
 

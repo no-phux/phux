@@ -106,7 +106,7 @@ impl SidebarPainter {
         justify(left, right, text_w)
     }
 
-    /// A retained pane's exit suffix (ADR-0124) on the ladder: ` ×N` in the
+    /// A retained pane's exit suffix on the ladder: ` ×N` in the
     /// failed tone for a nonzero status or a signal, ` –` in faint for a
     /// clean or unreported exit.
     fn exit_suffix(&self, w: &WindowInfo) -> Option<(String, Style)> {
@@ -159,7 +159,7 @@ impl SidebarPainter {
         }
     }
 
-    /// A machine segment header (ADR-0140): the host label, with `here` flush
+    /// A machine segment header: the host label, with `here` flush
     /// right on the attached machine.
     pub(super) fn host_line(&self, s: &SessionRosterEntry, text_w: u16) -> Line<'static> {
         let here = s.switch_host.is_none() && !s.satellite;

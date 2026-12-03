@@ -2,7 +2,7 @@
 //! byte an `ATTACH_RESOURCE` may end with and a session `ATTACH` may carry.
 //!
 //! A role is declared intent, not a second arbitration system: the input
-//! lease (ADR-0033) stays the arbitration and the connection's scope grant
+//! lease stays the arbitration and the connection's scope grant
 //! stays the security boundary. `VIEWER` makes the subscription
 //! observe-only; `PRIMARY` with `DELIBERATE` takeover attaches and seizes the
 //! lease in one step. Absent is `{ PRIMARY, NEVER }`, today's behaviour.

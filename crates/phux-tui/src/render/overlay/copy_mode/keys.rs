@@ -33,7 +33,9 @@ pub(super) enum Yours {
 static KEYS: RwLock<Remap> = RwLock::new(Vec::new());
 
 /// Read the `copy-mode` key mode; returns the entries that were not understood.
-pub fn set_copy_mode_keys(modes: &BTreeMap<String, BTreeMap<String, Action>>) -> Vec<String> {
+pub(crate) fn set_copy_mode_keys(
+    modes: &BTreeMap<String, BTreeMap<String, Action>>,
+) -> Vec<String> {
     let (remap, problems) = read(modes.get(MODE));
     if let Ok(mut keys) = KEYS.write() {
         *keys = remap;

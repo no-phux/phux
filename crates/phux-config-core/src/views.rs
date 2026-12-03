@@ -224,7 +224,8 @@ pub struct ViewSpec {
     pub title: Option<String>,
     /// Levels to nest by, outermost first: `host`, `project`, `session`,
     /// `state`, `kind`. `[]` lists every row flat. Default
-    /// `["host", "project", "session"]`.
+    /// `["host", "session"]`: sessions over their rows, with a machine
+    /// heading only where the view lists more than this one.
     pub group: Vec<Level>,
     /// `"all"` machines (default) or only `"here"`.
     pub hosts: HostScope,
@@ -243,7 +244,8 @@ pub struct ViewSpec {
     /// start folded.
     pub fold: Vec<Level>,
     /// A session with one row draws as that row, its name beside it,
-    /// instead of a header over one row. Default `true`.
+    /// instead of a header over one row. Default `false`: every session is
+    /// the same label over its rows.
     pub merge_single: bool,
     /// `"comfortable"` (default) or `"compact"`.
     pub density: Density,
@@ -256,13 +258,13 @@ impl Default for ViewSpec {
     fn default() -> Self {
         Self {
             title: None,
-            group: vec![Level::Host, Level::Project, Level::Session],
+            group: vec![Level::Host, Level::Session],
             hosts: HostScope::All,
             show: Show::All,
             kinds: Vec::new(),
             order: Order::Arranged,
             fold: vec![Level::Host],
-            merge_single: true,
+            merge_single: false,
             density: Density::Comfortable,
             detail: true,
         }
@@ -307,7 +309,6 @@ pub const BUILTIN: &[(&str, Make)] = &[
         group: vec![Level::State],
         order: Order::Attention,
         fold: Vec::new(),
-        merge_single: false,
         ..ViewSpec::default()
     }),
     ("flat", || ViewSpec {

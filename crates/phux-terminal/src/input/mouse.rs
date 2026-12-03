@@ -1,5 +1,5 @@
 //! Wire `MouseEvent` -> libghostty `mouse::Event` plus a per-pane encoder.
-//! The wire atoms are libghostty's own types (ADR-0008);
+//! The wire atoms are libghostty's own types;
 //! [`MouseButton::Unknown`] is the wire's "no button" sentinel for motion.
 
 use libghostty_vt::{
@@ -107,7 +107,6 @@ impl PerTerminalMouseEncoder {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_protocol::input::key::ModSet;
@@ -141,8 +140,8 @@ mod tests {
         );
     }
 
-    /// phux-yyex regression: without cell geometry libghostty encoded every
-    /// mouse event to nothing. Clicks and wheel encode as SGR, zero geometry
+    /// Without cell geometry libghostty encodes every mouse event to
+    /// nothing. Clicks and wheel encode as SGR, zero geometry
     /// clamps to 1px, and an untracked terminal still encodes nothing.
     /// `(modes, button, x, y, cell_px, expected bytes)`.
     type Case = (

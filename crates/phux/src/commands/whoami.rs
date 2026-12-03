@@ -1,5 +1,4 @@
-//! `phux whoami` — who this connection is to the server it reaches
-//! (ADR-0106).
+//! `phux whoami` — who this connection is to the server it reaches.
 //!
 //! One `GET_METADATA` of the read-only `phux.whoami/v1` Global key, which the
 //! server answers from the connection's own identity: the principal and

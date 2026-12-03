@@ -19,6 +19,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::db;
 
+pub(super) use super::journal_trash::{RestoreNote, restored, trashed};
+
 #[cfg(test)]
 pub(super) use super::journal_wake::pokes_for;
 pub(super) use super::journal_wake::{note_head, poke, wake};
@@ -189,6 +191,11 @@ pub(super) fn set_baselined(conn: &Connection) -> Result<(), String> {
 
 /// Record a publish. The revision is one past the row already stored, or
 /// one when the path is new.
+///
+/// The read of the current revision and the upsert share this immediate
+/// transaction, so two publishes of one path cannot both store the same
+/// next revision. Staging of an in-progress upload is serialized by the
+/// share lock in `ShareStore::write`.
 pub(super) fn published(
     conn: &mut Connection,
     key: &str,
@@ -228,32 +235,12 @@ pub(super) fn published(
     }
     let seq = append(&tx, note.path, op, rev, note.sha256, note.size, note.actor)?;
     retain_count(&tx)?;
+    if db::publish_should_fail() {
+        return Err("publish commit failed".to_owned());
+    }
     tx.commit().map_err(|error| error.to_string())?;
     poke(key, seq);
     Ok((rev, seq))
-}
-
-/// Record a removal. The row keeps the revision, digest, and size the
-/// file table had, so a reader can see what went away.
-pub(super) fn removed(
-    conn: &mut Connection,
-    key: &str,
-    path: &str,
-    actor: &str,
-) -> Result<u64, String> {
-    if SharePath::parse(path).is_err() {
-        return Err("path".to_owned());
-    }
-    let tx = immediate(conn)?;
-    let previous = tracked_one(&tx, path)?;
-    db::delete_file(&tx, path)?;
-    let (rev, sha256, size) =
-        previous.map_or((0, String::new(), 0), |row| (row.rev, row.sha256, row.size));
-    let seq = append(&tx, path, ShareChangeOp::Rm, rev, &sha256, size, actor)?;
-    retain_count(&tx)?;
-    tx.commit().map_err(|error| error.to_string())?;
-    poke(key, seq);
-    Ok(seq)
 }
 
 /// Put a file in the table without a journal row. The first scan uses
@@ -317,6 +304,10 @@ pub(super) fn tracked(conn: &Connection) -> Result<HashMap<String, Tracked>, Str
 #[cfg(test)]
 pub(super) static BLOCK_READ: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// Set when a blocked feed read begins, after the store is already open.
+#[cfg(test)]
+pub(super) static READ_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub(super) fn poll_read(
     conn: &mut Connection,
@@ -324,15 +315,20 @@ pub(super) fn poll_read(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<ShareAnswer, String> {
     #[cfg(test)]
     if BLOCK_READ.load(Ordering::Relaxed) {
+        // The runtime test waits for this, then checks that it could run
+        // during the sleep. A read on the runtime thread sleeps before that
+        // waiter is polled.
+        READ_STARTED.store(true, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(250));
     }
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(|error| error.to_string())?;
-    let answer = read_changes(&tx, after, limit, lens, share)?;
+    let answer = read_changes(&tx, after, limit, lens, share, excludes)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(answer)
 }
@@ -375,7 +371,7 @@ pub(super) fn tracked_one(conn: &Connection, path: &str) -> Result<Option<Tracke
     .map_err(|error| error.to_string())
 }
 
-fn append(
+pub(super) fn append(
     conn: &Connection,
     path: &str,
     op: ShareChangeOp,
@@ -409,6 +405,7 @@ fn read_changes(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<ShareAnswer, String> {
     let oldest = min_seq(conn)?;
     let head = db::seq(conn)?;
@@ -424,7 +421,7 @@ fn read_changes(
     } else if head > 0 && after < head {
         return Ok(ShareAnswer::CursorExpired { oldest: head });
     }
-    let (changes, cursor) = collect(conn, after, limit, lens, share)?;
+    let (changes, cursor) = collect(conn, after, limit, lens, share, excludes)?;
     Ok(ShareAnswer::Changes { changes, cursor })
 }
 
@@ -434,6 +431,7 @@ fn collect(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<(Vec<ShareChange>, u64), String> {
     let limit = limit.min(MAX_SHARE_CHANGES);
     let page = usize::try_from(limit).unwrap_or(0);
@@ -472,11 +470,16 @@ fn collect(
         }
         let n = fetched.len();
         let mut visible = 0usize;
+        let mut skipped_excluded = 0usize;
         for (seq, path, op, rev, sha256, size, actor, ts) in fetched {
             if out.len() >= page {
                 break;
             }
             cursor = seq;
+            if row_excluded(&path, excludes) {
+                skipped_excluded += 1;
+                continue;
+            }
             let Ok(parsed) = SharePath::parse(&path) else {
                 continue;
             };
@@ -498,12 +501,18 @@ fn collect(
                 ts,
             });
         }
-        // A page whose rows are all withheld still moves `cursor`.
-        if out.len() >= page || n < page || visible == 0 {
+        // A page whose rows are all withheld still moves `cursor`. Excluded
+        // rows do not end the read: the next row may be one the caller can see.
+        if out.len() >= page || n < page || (visible == 0 && skipped_excluded == 0) {
             break;
         }
     }
     Ok((out, cursor))
+}
+
+fn row_excluded(path: &str, excludes: &[String]) -> bool {
+    SharePath::parse(path)
+        .is_ok_and(|parsed| phux_protocol::share::path::path_is_excluded(&parsed, excludes))
 }
 
 fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
@@ -514,7 +523,7 @@ fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
     Ok(value.map(as_u64))
 }
 
-fn retain_count(conn: &Connection) -> Result<(), String> {
+pub(super) fn retain_count(conn: &Connection) -> Result<(), String> {
     let cutoff = now_ms().saturating_sub(retain_ms());
     conn.execute("DELETE FROM changes WHERE ts < ?1", [cutoff])
         .map_err(|error| error.to_string())?;
@@ -528,7 +537,7 @@ fn retain_count(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+pub(super) fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
     conn.transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())
 }

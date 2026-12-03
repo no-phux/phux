@@ -90,8 +90,6 @@ fn the_auto_spawn_idle_backstop_accepts_what_the_flag_accepts() {
     assert_eq!(parse_auto_spawn_idle("forever"), None);
 }
 
-/// `metadata-value-bytes` is clamped up to the agent-session record floor and
-/// passes through above it.
 #[test]
 fn metadata_value_bytes_is_clamped_to_the_agent_session_record_floor() {
     let floor = u32::try_from(phux_protocol::wire::frame::MAX_AGENT_SESSION_RECORD_BYTES).unwrap();
@@ -133,7 +131,6 @@ fn broken_config_message_names_path_error_and_remedy() {
     assert!(msg.contains("run `phux config check`"), "{msg}");
 }
 
-/// The server log opens under a `0o700` parent at `0o600` (ADR-0028).
 #[cfg(unix)]
 #[test]
 #[allow(clippy::expect_used, reason = "test")]

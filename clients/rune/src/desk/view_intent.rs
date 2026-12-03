@@ -60,7 +60,7 @@ impl ViewIntent {
     pub(super) fn owns_client(&self, client: &Client) -> bool {
         Weak::ptr_eq(&self.owner, &Arc::downgrade(client.publication()))
     }
-    pub(super) fn has_source(&self) -> bool {
+    pub(super) const fn has_source(&self) -> bool {
         matches!(self.phase, SourcePhase::Captured(_))
     }
 

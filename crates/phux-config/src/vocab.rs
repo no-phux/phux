@@ -7,7 +7,7 @@
 use crate::Action;
 
 /// Canonical names of every action the TUI dispatcher handles. phux-tui's
-/// action registry declares each exactly once (ADR-0172, test-pinned).
+/// action registry declares each exactly once (test-pinned).
 pub const ACTION_NAMES: &[&str] = &[
     "approvals",
     "approval-review",
@@ -108,9 +108,9 @@ pub const FOCUS_CHANGED: &str = "focus-changed";
 pub const CLIENT_ATTACHED: &str = "client-attached";
 /// Hook point: client detach (any reason).
 pub const CLIENT_DETACHED: &str = "client-detached";
-/// Hook point: a pane's derived agent state changed (ADR-0046).
+/// Hook point: a pane's derived agent state changed.
 pub const AGENT_STATE_CHANGED: &str = "agent-state-changed";
-/// Hook point: `phux worktree new` created a checkout (ADR-0168). The CLI
+/// Hook point: `phux worktree new` created a checkout. The CLI
 /// fires it, since worktree creation never reaches the server.
 pub const WORKTREE_CREATED: &str = "worktree-created";
 

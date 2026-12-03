@@ -23,7 +23,7 @@ use crate::inbox::{self, Item};
 mod linux;
 
 /// Whether this build can post at all.
-pub fn available() -> bool {
+pub(crate) fn available() -> bool {
     #[cfg(target_os = "linux")]
     return linux::available();
     #[cfg(not(target_os = "linux"))]
@@ -31,7 +31,7 @@ pub fn available() -> bool {
 }
 
 /// Raise the window for a clicked alert, where the platform lets an app.
-pub fn bring_to_front() {
+pub(crate) fn bring_to_front() {
     #[cfg(target_os = "linux")]
     linux::bring_to_front();
     #[cfg(not(target_os = "linux"))]
@@ -57,7 +57,7 @@ pub struct Alert {
 }
 
 /// The alert an item raises. Bells stay in the app.
-pub fn alert(item: &Item) -> Option<Alert> {
+pub(crate) fn alert(item: &Item) -> Option<Alert> {
     match item {
         Item::Approval(approval) => Some(Alert {
             id: format!("approval:{}", approval.id),
@@ -95,7 +95,7 @@ pub fn alert(item: &Item) -> Option<Alert> {
 }
 
 /// What Settings can truthfully promise.
-pub const fn notifications_detail(available: bool, macos: bool) -> &'static str {
+pub(crate) const fn notifications_detail(available: bool, macos: bool) -> &'static str {
     match (available, macos) {
         (true, _) => "When an agent asks, finishes, or an action is held, and you're elsewhere.",
         (false, true) => "Needs the installed app; this build can't post.",
@@ -110,14 +110,14 @@ pub const fn notifications_detail(available: bool, macos: bool) -> &'static str 
 
 /// What one sync asks of the system.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub struct Changes {
+pub(crate) struct Changes {
     pub post: Vec<Alert>,
     pub remove: Vec<String>,
 }
 
 /// Which alerts exist and which are in Notification Center.
 #[derive(Debug, Default)]
-pub struct Tracker {
+pub(crate) struct Tracker {
     known: HashSet<String>,
     delivered: HashSet<String>,
     targets: HashMap<String, Target>,
@@ -126,7 +126,7 @@ pub struct Tracker {
 impl Tracker {
     /// Fold the current list in. `visible` says the person can see an alert's
     /// subject now; `quiet` records without posting.
-    pub fn sync(
+    pub(crate) fn sync(
         &mut self,
         alerts: Vec<Alert>,
         visible: impl Fn(&Target) -> bool,
@@ -162,12 +162,13 @@ impl Tracker {
         changes
     }
 
-    pub fn target(&self, id: &str) -> Option<Target> {
+    pub(crate) fn target(&self, id: &str) -> Option<Target> {
         self.targets.get(id).cloned()
     }
 }
 
 /// The system side: posting, clicks, and the Dock.
+#[derive(Debug)]
 pub struct Alerts {
     tracker: Tracker,
     /// Where each alert posted outside the list leads, by id.
@@ -194,7 +195,10 @@ impl Alerts {
     pub fn listen(&self, waker: Waker) {
         let clicks = self.clicks.clone();
         let click = move |id: String| {
-            clicks.lock().unwrap_or_else(|e| e.into_inner()).push(id);
+            clicks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(id);
             waker();
         };
         #[cfg(target_os = "linux")]
@@ -264,13 +268,18 @@ impl Alerts {
         !self
             .clicks
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_empty()
     }
 
     /// Where the clicks since the last call lead.
-    pub fn take_clicks(&mut self) -> Vec<Target> {
-        let clicks = std::mem::take(&mut *self.clicks.lock().unwrap_or_else(|e| e.into_inner()));
+    pub fn take_clicks(&self) -> Vec<Target> {
+        let clicks = std::mem::take(
+            &mut *self
+                .clicks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         clicks
             .iter()
             .filter_map(|id| {

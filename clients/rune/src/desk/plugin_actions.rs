@@ -172,7 +172,9 @@ impl Desk {
                     .action_transport
                     .map(|family| if family == "ws" { "websocket" } else { family })
                     .map(str::to_owned);
-                let invoking = control.attached_client_id().map(|id| id.get());
+                let invoking = control
+                    .attached_client_id()
+                    .map(phux_protocol::ClientId::get);
                 Some((invoking, target))
             })
         });

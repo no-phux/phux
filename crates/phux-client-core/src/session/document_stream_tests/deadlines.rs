@@ -26,7 +26,7 @@ fn kernel() -> Kernel {
 fn surface_gen(id: &ResourceId, raw: u64) -> Gen {
     Gen {
         id: id.clone(),
-        s: stream(),
+        s: stream(3),
         b: generation(raw),
     }
 }
@@ -206,7 +206,7 @@ fn fenced_then_output_elsewhere(host_ticks: bool) -> EffectBuffer {
             IDLE + 1,
             KernelInput::ResourceOutput {
                 terminal_id: &ResourceId::local(77),
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id: generation(1),
                 seq: 1,
                 payload: b"",
@@ -261,7 +261,7 @@ fn a_stalled_cut_from_an_earlier_connection_stops_holding_the_ceiling() {
             IDLE + 1,
             KernelInput::BootstrapBegin {
                 terminal_id: &surface(),
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id: generation(1),
                 profile: BootstrapStreamProfile::PixelSurfacePngV1,
                 geometry: CanonicalGeometry { cols: 0, rows: 0 },
@@ -313,7 +313,7 @@ fn a_run_of_frames_off_the_current_generation_asks_for_recovery() {
                 0,
                 KernelInput::ResourceOutput {
                     terminal_id: &pane,
-                    stream_id: stream(),
+                    stream_id: stream(3),
                     bootstrap_id: generation(9),
                     seq: seq + 5,
                     payload: b"mis-tagged",

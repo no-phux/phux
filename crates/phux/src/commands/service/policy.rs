@@ -1,4 +1,4 @@
-//! The `[policy] mode` a unit with a remote entry point needs (ADR-0179).
+//! The `[policy] mode` a unit with a remote entry point needs.
 
 use std::path::Path;
 
@@ -60,7 +60,7 @@ pub(crate) fn write_paired_mode(config: &Path) -> Result<(), String> {
 }
 
 /// A unit whose server opens a remote entry point starts only under
-/// `[policy] mode = "paired"` (ADR-0179). With no mode in `config` that is
+/// `[policy] mode = "paired"`. With no mode in `config` that is
 /// what the operator asked for by naming one, so write it, and say so;
 /// `local` contradicts it and is refused, leaving the config alone. Nothing
 /// changes for a unit with no remote entry point. Whether it wrote the mode.

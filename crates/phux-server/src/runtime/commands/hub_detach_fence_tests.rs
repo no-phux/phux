@@ -3,7 +3,7 @@ use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind};
 use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::hub::relay::{HubRelays, RelayHandle, RelaySession};
+use crate::hub::relay::{HubRelays, ProxySubscription, RelayHandle, RelaySession};
 use crate::state::{ClientId, Outbound, SharedState};
 
 #[tokio::test]
@@ -45,7 +45,7 @@ async fn cancellation_interrupts_a_blocked_satellite_reply() {
 async fn timed_out_hub_detach_preserves_resumed_generation_with_shared_observer() {
     use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
 
-    use crate::hub::relay::{ProxySubscription, RELAY_COMMAND_TIMEOUT, RelayRequest};
+    use crate::hub::relay::{RELAY_COMMAND_TIMEOUT, RelayRequest};
     let state = SharedState::new();
     let host = phux_protocol::ids::SatelliteHost::from("sat");
     let (handle, mut mailbox) = RelayHandle::new(host.clone());
@@ -62,17 +62,7 @@ async fn timed_out_hub_detach_preserves_resumed_generation_with_shared_observer(
     for (client, out_tx) in [(ClientId(1), out_tx.clone()), (ClientId(2), observer_tx)] {
         session
             .handle_request_checked(RelayRequest::Subscribe {
-                subscription: ProxySubscription {
-                    resource_kind: None,
-                    terminal: 7,
-                    client,
-                    out_tx,
-                    consumer_cancel: CancellationToken::new(),
-                    seq: 0,
-                    awaits_snapshot: false,
-                    bootstrap_profile: None,
-                    bootstrap_limits: None,
-                },
+                subscription: event_subscription(client, out_tx, 0),
                 forward: FrameKind::SubscribeEvents {
                     terminal: Some(ResourceId::local(7)),
                     after_seq: None,
@@ -103,10 +93,7 @@ async fn timed_out_hub_detach_preserves_resumed_generation_with_shared_observer(
             }
         }))
     ));
-    assert!(state.with(|s| {
-        s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+    assert!(proxy_attached(&state, &host));
     // The delayed link processes the withdrawal only after the refusal.
     assert!(
         session
@@ -205,10 +192,38 @@ async fn refused_hub_detach_preserves_the_newer_proxy_input_registration() {
         )
     });
     assert!(matches!(detach.await, CommandResult::Error { .. }));
-    assert!(state.with(|s| {
+    assert!(proxy_attached(&state, &host));
+}
+
+/// Whether client 1 holds the proxy attach of terminal 7 on `host`.
+fn proxy_attached(state: &SharedState, host: &phux_protocol::ids::SatelliteHost) -> bool {
+    state.with(|s| {
         s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+            .has_satellite_proxy_attach(ClientId(1), host, 7)
+    })
+}
+
+fn lease_mirrors(state: &SharedState) -> usize {
+    state.with(|s| s.federation().satellite_lease_mirror_entries())
+}
+
+/// An event-only subscription of `client` to terminal 7.
+fn event_subscription(
+    client: ClientId,
+    out_tx: tokio::sync::mpsc::Sender<Outbound>,
+    seq: u64,
+) -> ProxySubscription {
+    ProxySubscription {
+        terminal: 7,
+        client,
+        out_tx,
+        consumer_cancel: CancellationToken::new(),
+        seq,
+        awaits_snapshot: false,
+        resource_kind: None,
+        bootstrap_profile: None,
+        bootstrap_limits: None,
+    }
 }
 
 fn live_federation() -> (
@@ -245,22 +260,12 @@ fn satellite_reply(session: &mut RelaySession, request_id: u32) {
 
 #[tokio::test]
 async fn whole_client_disconnect_clears_proxy_without_a_terminal_detach() {
-    use crate::hub::relay::{ProxySubscription, RelayRequest};
+    use crate::hub::relay::RelayRequest;
     let (state, host, _handle, mut mailbox, mut session) = live_federation();
     let (out_tx, mut out_rx) = tokio::sync::mpsc::channel(8);
     session
         .handle_request_checked(RelayRequest::Subscribe {
-            subscription: ProxySubscription {
-                terminal: 7,
-                client: ClientId(1),
-                out_tx,
-                consumer_cancel: CancellationToken::new(),
-                seq: 1,
-                awaits_snapshot: false,
-                resource_kind: None,
-                bootstrap_profile: None,
-                bootstrap_limits: None,
-            },
+            subscription: event_subscription(ClientId(1), out_tx, 1),
             forward: FrameKind::SubscribeEvents {
                 terminal: Some(phux_protocol::ids::ResourceId::local(7)),
                 after_seq: None,
@@ -274,10 +279,7 @@ async fn whole_client_disconnect_clears_proxy_without_a_terminal_detach() {
     });
     crate::runtime::connections::detach_and_release_consumer_state(&state, ClientId(1));
     assert!(owner.is_cancelled());
-    assert!(!state.with(|s| {
-        s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+    assert!(!proxy_attached(&state, &host));
     assert_eq!(
         session
             .handle_queued_unsubscribe(mailbox.unsubscribes.try_recv().unwrap())
@@ -333,10 +335,7 @@ async fn an_acknowledged_old_attach_cannot_reinstall_after_link_loss() {
         "configured route survives link loss"
     );
     attach.await;
-    assert!(!state.with(|s| {
-        s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+    assert!(!proxy_attached(&state, &host));
     let replies: Vec<_> = std::iter::from_fn(|| out_rx.try_recv().ok()).collect();
     assert!(replies.iter().any(|out| matches!(
         out,
@@ -393,10 +392,7 @@ async fn a_ready_acquire_reply_cannot_reinstall_after_client_or_link_teardown() 
             state.with(|s| s.federation().satellite_lease_holder(&host, 7)),
             None
         );
-        assert_eq!(
-            state.with(|s| s.federation().satellite_lease_mirror_entries()),
-            0
-        );
+        assert_eq!(lease_mirrors(&state), 0);
     }
 }
 
@@ -413,68 +409,45 @@ async fn dropping_an_acquire_clears_only_its_own_marker() {
         mode: InputMode::Seize,
         ttl_ms: 0,
     };
-    let mut acquire = Box::pin(relay_satellite_acquire_input(
-        &target,
-        &handle,
-        InputMode::Seize,
-        &command,
-        &out_tx,
-    ));
+    let seize = || {
+        Box::pin(relay_satellite_acquire_input(
+            &target,
+            &handle,
+            InputMode::Seize,
+            &command,
+            &out_tx,
+        ))
+    };
+    let mut acquire = seize();
     assert!(futures_util::poll!(&mut acquire).is_pending());
-    assert_eq!(
-        state.with(|s| s.federation().satellite_lease_mirror_entries()),
-        1
-    );
+    assert_eq!(lease_mirrors(&state), 1);
     drop(acquire);
-    assert_eq!(
-        state.with(|s| s.federation().satellite_lease_mirror_entries()),
-        0
-    );
+    assert_eq!(lease_mirrors(&state), 0);
 
-    let mut prior = Box::pin(relay_satellite_acquire_input(
-        &target,
-        &handle,
-        InputMode::Seize,
-        &command,
-        &out_tx,
-    ));
+    let mut prior = seize();
     assert!(futures_util::poll!(&mut prior).is_pending());
-    let mut replacement = Box::pin(relay_satellite_acquire_input(
-        &target,
-        &handle,
-        InputMode::Seize,
-        &command,
-        &out_tx,
-    ));
+    let mut replacement = seize();
     assert!(futures_util::poll!(&mut replacement).is_pending());
     drop(prior);
     assert_eq!(
-        state.with(|s| s.federation().satellite_lease_mirror_entries()),
+        lease_mirrors(&state),
         1,
         "an older cancellation cannot clear a newer acquire"
     );
     drop(replacement);
-    assert_eq!(
-        state.with(|s| s.federation().satellite_lease_mirror_entries()),
-        0
-    );
+    assert_eq!(lease_mirrors(&state), 0);
 }
 
 #[tokio::test]
 async fn a_delayed_detach_receipt_cannot_erase_a_newer_proxy_registration() {
-    use crate::hub::relay::{ProxySubscription, RelayRequest};
+    use crate::hub::relay::RelayRequest;
     let (state, host, handle, mut mailbox, mut session) = live_federation();
     let (out_tx, _out_rx) = tokio::sync::mpsc::channel(8);
     let subscription = |seq| ProxySubscription {
-        terminal: 7,
-        client: ClientId(1),
-        out_tx: out_tx.clone(),
-        consumer_cancel: CancellationToken::new(),
-        seq,
         awaits_snapshot: true,
-        resource_kind: None,
         bootstrap_profile: Some(phux_protocol::caps::BootstrapProfile::SynthesizedVtRaw),
         bootstrap_limits: Some(BootstrapLimits::default()),
+        ..event_subscription(ClientId(1), out_tx.clone(), seq)
     };
     let terminal = phux_protocol::ids::ResourceId::local(7);
     let (reply, _received) = tokio::sync::oneshot::channel();
@@ -489,17 +462,12 @@ async fn a_delayed_detach_receipt_cannot_erase_a_newer_proxy_registration() {
         panic!("first attach");
     };
     satellite_reply(&mut session, request_id);
-    assert!(state.with(|s| {
-        s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+    assert!(proxy_attached(&state, &host));
     let mut detach = Box::pin(resolve_hub_detach_terminal(&handle, ClientId(1), &terminal));
     assert!(futures_util::poll!(&mut detach).is_pending());
     let frames = session.handle_queued_unsubscribe(mailbox.unsubscribes.try_recv().unwrap());
     assert!(
-        !state.with(|s| s
-            .federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)),
+        !proxy_attached(&state, &host),
         "entitlement is removed at the acknowledged mutation, not when its waiter resumes"
     );
     let FrameKind::Command { request_id, .. } = FrameKind::decode(&frames[0]).unwrap().0 else {
@@ -519,8 +487,5 @@ async fn a_delayed_detach_receipt_cannot_erase_a_newer_proxy_registration() {
     };
     satellite_reply(&mut session, request_id);
     assert_eq!(detach.await, CommandResult::Ok);
-    assert!(state.with(|s| {
-        s.federation()
-            .has_satellite_proxy_attach(ClientId(1), &host, 7)
-    }));
+    assert!(proxy_attached(&state, &host));
 }

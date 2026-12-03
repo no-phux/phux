@@ -11,6 +11,7 @@ use super::{
     fallback_token_from_webtransport_url, poisoned_framing_flow, webtransport_eof_exit,
     webtransport_exit_flow,
 };
+use crate::vt::Vt;
 use futures_channel::oneshot;
 use gloo_timers::future::TimeoutFuture;
 use phux_protocol::caps::ServerCapabilities;
@@ -18,7 +19,6 @@ use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::wire::frame::{FrameKind, MAX_FRAME_LEN};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
-use phux_vt_web::Vt;
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, output};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::{JsValue, closure::Closure};

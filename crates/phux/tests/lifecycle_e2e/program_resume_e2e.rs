@@ -1,8 +1,6 @@
 //! Default config leaves OSC 7577 off. A correctly signed report creates no
 //! record, restore does not run it, and the pane comes back as its shell.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::process::Output;
@@ -96,8 +94,7 @@ exec sleep 600
         std::fs::read_to_string(&env_file)
             .expect("token env")
             .trim(),
-        "unset",
-        "program-resume off must not set OSC7577_TOKEN"
+        "unset"
     );
     server.sigkill();
     drop(server);

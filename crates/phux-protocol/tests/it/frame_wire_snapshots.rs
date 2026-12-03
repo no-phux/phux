@@ -7,8 +7,6 @@
 //! with the named golden under `tests/it/snapshots/`. Fixture names are
 //! load-bearing: renaming one or changing its bytes must surface in review.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::FrameKind;
 mod input_metadata;
@@ -17,10 +15,6 @@ mod state_journal;
 
 /// Stable frame fixtures in protocol order. Profile-bound output, attach
 /// bootstrap, and handshake frames are covered by semantic wire tests.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     let mut fixtures = input_metadata::fixtures();
     fixtures.extend(lifecycle::fixtures());

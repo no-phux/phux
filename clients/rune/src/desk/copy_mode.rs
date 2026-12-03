@@ -42,6 +42,7 @@ struct Pin {
     anchors: [u64; 3],
 }
 
+#[derive(Debug)]
 pub struct CopyMode {
     terminal: ResourceId,
     view: ViewId,

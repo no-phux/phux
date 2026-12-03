@@ -5,11 +5,6 @@
 //! `Local` scope into its own store under `Satellite { host, id }`. Every
 //! other key, and any already-satellite-tagged scope, is ignored.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use phux_protocol::ids::{ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, Scope};
 

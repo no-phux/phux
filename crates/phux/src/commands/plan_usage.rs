@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use phux_client::attach::AttachError;
 use phux_client::global_metadata::{self, WriteError};
@@ -44,7 +43,7 @@ pub(crate) fn run_usage(
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    let now_ms = now_ms();
+    let now_ms = super::agent_stats::now_ms();
     let dir = phux_config::instance::state_dir().join("usage");
     let opened = if publish {
         phux_usage::Store::try_open(&dir)
@@ -101,14 +100,6 @@ pub(crate) fn run_usage(
         out!("{}", phux_usage::render_text(&snapshot, now_ms));
     }
     ExitCode::SUCCESS
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|d| i64::try_from(d.as_millis()).ok())
-        .unwrap_or(0)
 }
 
 fn state_error(dir: &std::path::Path, err: &std::io::Error) -> CliError {

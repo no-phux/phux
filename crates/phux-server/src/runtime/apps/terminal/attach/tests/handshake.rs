@@ -1,8 +1,4 @@
 //! `ATTACH` handshake: tombstones, deferred roles, and mid-capture closes.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 use phux_protocol::wire::frame::AttachTarget;

@@ -70,7 +70,7 @@ fn covers(effective: &EffectiveScopeSet, verb: Verb, point: &Point) -> bool {
 /// The clauses a subscription must be filtered by: `None` for the owner's
 /// grant, which sees every event.
 #[must_use]
-pub fn event_filter(grant: Option<&ConnectionGrant>) -> Option<EffectiveScopeSet> {
+pub(crate) fn event_filter(grant: Option<&ConnectionGrant>) -> Option<EffectiveScopeSet> {
     match View::of(grant) {
         View::All => None,
         View::Scoped(effective) => Some(effective.clone()),
@@ -81,7 +81,7 @@ pub fn event_filter(grant: Option<&ConnectionGrant>) -> Option<EffectiveScopeSet
 /// Where a journaled event sits in the topology, stamped when it is recorded
 /// so delivery and replay judge it without the state lock.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EventSubject {
+pub(crate) struct EventSubject {
     /// The session holding the event's Terminal (or its parent) when the
     /// event was recorded; `None` when it was in no window.
     pub group: Option<GroupPoint>,
@@ -93,7 +93,7 @@ pub struct EventSubject {
 
 impl EventSubject {
     /// An event not yet placed: in no Group, naming no record.
-    pub const UNPLACED: Self = Self {
+    pub(crate) const UNPLACED: Self = Self {
         group: None,
         terminal_key: None,
         parent_key: None,
@@ -101,7 +101,7 @@ impl EventSubject {
 
     /// Stamp the event about `terminal` (widened to `parent`) under `s`.
     #[must_use]
-    pub fn at(
+    pub(crate) fn at(
         s: &ServerState,
         terminal: Option<&WireResourceId>,
         parent: Option<&WireResourceId>,
@@ -132,7 +132,7 @@ impl EventSubject {
 /// `terminal` (widened to `parent`): `OBSERVE` on the Terminal, or on its
 /// parent, or on Global for a server-global event.
 #[must_use]
-pub fn observes_event(
+pub(crate) fn observes_event(
     effective: &EffectiveScopeSet,
     terminal: Option<&WireResourceId>,
     parent: Option<&WireResourceId>,
@@ -167,7 +167,7 @@ fn located(wire: &WireResourceId) -> Located {
 /// Whether `client` may act on `session` with `verb`: through its Group,
 /// or the local host for a session no wire id names yet.
 #[must_use]
-pub fn admits_session(
+pub(crate) fn admits_session(
     s: &ServerState,
     client: ClientId,
     verb: Verb,
@@ -180,7 +180,7 @@ pub fn admits_session(
 /// Whether `client` may act on the local resource `resource` with `verb`:
 /// as itself, through its current session's Group, or its parent.
 #[must_use]
-pub fn admits_resource(
+pub(crate) fn admits_resource(
     s: &ServerState,
     client: ClientId,
     verb: Verb,
@@ -191,7 +191,7 @@ pub fn admits_resource(
 
 /// Whether `client` holds `verb` at Global (server-wide data).
 #[must_use]
-pub fn admits_global(s: &ServerState, client: ClientId, verb: Verb) -> bool {
+pub(crate) fn admits_global(s: &ServerState, client: ClientId, verb: Verb) -> bool {
     View::of(s.connection_grant(client)).admits(verb, &Point::Global)
 }
 
@@ -203,7 +203,7 @@ pub fn admits_global(s: &ServerState, client: ClientId, verb: Verb) -> bool {
 /// the legacy six-verb ceiling instead and is believed too. An automation key
 /// or a narrowed grant is not.
 #[must_use]
-pub fn vouches_for_relay(s: &ServerState, client: ClientId) -> bool {
+pub(crate) fn vouches_for_relay(s: &ServerState, client: ClientId) -> bool {
     let Some(grant) = s.connection_grant(client) else {
         return false;
     };
@@ -231,7 +231,7 @@ fn legacy_pairing_ceiling() -> Option<ConnectionGrant> {
 /// Whether `client` may read satellite `host` with `verb`: a hub asks only
 /// the satellites the caller could see, so a refused one discloses nothing.
 #[must_use]
-pub fn admits_satellite(s: &ServerState, client: ClientId, verb: Verb, host: &str) -> bool {
+pub(crate) fn admits_satellite(s: &ServerState, client: ClientId, verb: Verb, host: &str) -> bool {
     View::of(s.connection_grant(client)).admits(verb, &Point::SatelliteHost(host.to_owned()))
 }
 
@@ -242,7 +242,7 @@ pub fn admits_satellite(s: &ServerState, client: ClientId, verb: Verb, host: &st
 /// the relayed `SEND_DOCUMENT_INPUT`, so the satellite, which knows the
 /// document's class, refuses one of any other.
 #[must_use]
-pub fn satellite_input_classes(
+pub(crate) fn satellite_input_classes(
     s: &ServerState,
     client: ClientId,
     host: &str,
@@ -276,7 +276,7 @@ pub fn satellite_input_classes(
 /// admitted as the relay was. The hub asks at relay, with the class the
 /// satellite reported in its inventory.
 #[must_use]
-pub fn admits_satellite_watch(
+pub(crate) fn admits_satellite_watch(
     s: &ServerState,
     client: ClientId,
     host: &str,
@@ -297,7 +297,7 @@ pub fn admits_satellite_watch(
 /// grant is missing: which grant, and the owner's remedy. `host` is the
 /// satellite the document lives on; `None` for a local one.
 #[must_use]
-pub fn watch_refusal(
+pub(crate) fn watch_refusal(
     s: &ServerState,
     client: ClientId,
     class: phux_protocol::wire::frame::ControlClass,
@@ -325,7 +325,7 @@ pub fn watch_refusal(
 /// inventory rows as their Host, and the listener report as server-global
 /// data.
 #[must_use]
-pub fn filter_snapshot(
+pub(crate) fn filter_snapshot(
     s: &ServerState,
     client: ClientId,
     verb: Verb,

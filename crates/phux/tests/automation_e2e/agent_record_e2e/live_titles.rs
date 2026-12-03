@@ -8,12 +8,6 @@ fn write_titled_agent(dir: &std::path::Path, name: &str, title: &str) -> PathBuf
     path
 }
 
-/// phux-4uzr: when the server derives a pane's state from a `title`-scoped
-/// rule alone, `agent show` and `agent explain` must replay the manifest
-/// against the same OSC title the detector read. They once read
-/// `GET_STATE`'s `ResourceInfo::title`, which is the user-set title and
-/// always empty here, so the explanation said nothing matched while the
-/// record reported `blocked`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn a_title_only_rule_is_explained_with_the_title_the_detector_read() {
@@ -54,7 +48,7 @@ fn a_title_only_rule_is_explained_with_the_title_the_detector_read() {
     );
 }
 
-/// Write an executable that raises the ADR-0035 `phux-ask` title sentinel
+/// Write an executable that raises the `phux-ask` title sentinel
 /// for `deploy`, then writes the first line it reads to `answer_file`.
 fn write_asker(dir: &std::path::Path, answer_file: &std::path::Path) -> PathBuf {
     let path = dir.join("asker");
@@ -67,10 +61,6 @@ fn write_asker(dir: &std::path::Path, answer_file: &std::path::Path) -> PathBuf 
     path
 }
 
-/// phux-4uzr's sibling: `agent answer` and `config agents` find the
-/// `phux-ask` sentinel in the live OSC title. Reading `GET_STATE`'s user-set
-/// title instead, `answer` refused every live ask with `no_active_ask` and
-/// `config agents` never reported `asked`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn agent_answer_and_config_agents_read_the_live_ask_title() {
@@ -83,22 +73,7 @@ fn agent_answer_and_config_agents_read_the_live_ask_title() {
 
     // A barrier on the title itself, read through the verb under test's own
     // source: the asker has set it once `snapshot` reports it.
-    let end = Instant::now() + DETECT_DEADLINE;
-    loop {
-        let shot = server.run_with_env(&["snapshot", &target, "--json"], &[]);
-        let screen: serde_json::Value = serde_json::from_str(&shot).expect("snapshot JSON");
-        if screen["title"]
-            .as_str()
-            .is_some_and(|title| title.starts_with("phux-ask[deploy]"))
-        {
-            break;
-        }
-        assert!(
-            Instant::now() < end,
-            "the asker never set its title: {screen}"
-        );
-        std::thread::sleep(RECORD_POLL);
-    }
+    await_title(&server, &target, "phux-ask[deploy]");
 
     // `config agents`: a recorded pane whose live title asks reads `asked`.
     let config = tempfile::tempdir().expect("create temp config dir");
@@ -143,15 +118,11 @@ fn agent_answer_and_config_agents_read_the_live_ask_title() {
         answered.contains("answered deploy"),
         "answer must confirm delivery: {answered}"
     );
-    let end = Instant::now() + DETECT_DEADLINE;
-    loop {
-        if let Ok(text) = std::fs::read_to_string(&answer_file)
-            && text.ends_with('\n')
-        {
-            assert_eq!(text, "Yes\n", "the first suggestion is the answer");
-            break;
-        }
-        assert!(Instant::now() < end, "the asker never received the answer");
-        std::thread::sleep(RECORD_POLL);
-    }
+    let text = crate::common::await_value(
+        "answer for the asker",
+        DETECT_DEADLINE,
+        || std::fs::read_to_string(&answer_file).unwrap_or_default(),
+        |text| text.ends_with('\n'),
+    );
+    assert_eq!(text, "Yes\n", "the first suggestion is the answer");
 }

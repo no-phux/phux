@@ -8,6 +8,14 @@ use super::*;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
+fn cfg_of(enabled: bool, entries: &[phux_config::ShareEntry]) -> phux_config::ShareCfg {
+    phux_config::ShareCfg {
+        enabled,
+        entries: entries.to_vec(),
+        ..phux_config::ShareCfg::default()
+    }
+}
+
 fn entry(name: &str, path: &std::path::Path) -> phux_config::ShareEntry {
     phux_config::ShareEntry {
         name: name.to_owned(),
@@ -25,6 +33,17 @@ fn share_test_dir() -> std::path::PathBuf {
     } else {
         std::env::temp_dir()
     }
+}
+
+fn handle(
+    enabled: bool,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &std::path::Path,
+    name: &str,
+    request: ShareRequest,
+    actor: &str,
+) -> CommandResult {
+    super::handle(&cfg_of(enabled, entries), state_dir, name, request, actor)
 }
 
 #[test]
@@ -224,6 +243,7 @@ fn changes_for_a_share_the_caller_cannot_name_are_empty() {
         missing,
         ShareAnswer::Error {
             code: ShareCode::NotFound,
+            detail: None,
             current_rev: None,
             current_sha: None,
         }
@@ -265,8 +285,7 @@ async fn the_long_poll_wakes_on_a_write_within_100ms() {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             watch(
-                true,
-                &entries,
+                &cfg_of(true, &entries),
                 &state,
                 "notes",
                 changes_req(0, 30, 10),
@@ -304,8 +323,7 @@ async fn the_deadline_returns_an_empty_feed() {
     let (dir, state, entries) = fixture("deadline");
     let started = tokio::time::Instant::now();
     let result = watch(
-        true,
-        &entries,
+        &cfg_of(true, &entries),
         &state,
         "notes",
         changes_req(0, 1, 10),
@@ -335,8 +353,7 @@ async fn cancelling_the_caller_abandons_the_wait() {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             watch(
-                true,
-                &entries,
+                &cfg_of(true, &entries),
                 &state,
                 "notes",
                 changes_req(0, 60, 10),
@@ -560,9 +577,9 @@ async fn each_waiter_opens_its_own_store() {
         }
         peak
     });
+    let cfg = cfg_of(true, &entries);
     let one = watch(
-        true,
-        &entries,
+        &cfg,
         &state,
         "notes",
         changes_req(0, 2, 10),
@@ -570,8 +587,7 @@ async fn each_waiter_opens_its_own_store() {
         journal::FeedLens::owner(),
     );
     let two = watch(
-        true,
-        &entries,
+        &cfg,
         &state,
         "notes",
         changes_req(0, 2, 10),
@@ -602,8 +618,7 @@ fn a_feed_open_leaves_the_runtime_free() {
             flag2.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         let _ = watch(
-            true,
-            &entries,
+            &cfg_of(true, &entries),
             &state,
             "notes",
             changes_req(0, 0, 10),
@@ -626,6 +641,7 @@ fn a_feed_read_leaves_the_runtime_free() {
     let _clear = StopBlockingRead;
     let (dir, state, entries) = fixture("stall");
     journal::BLOCK_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+    journal::READ_STARTED.store(false, std::sync::atomic::Ordering::Relaxed);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -634,12 +650,17 @@ fn a_feed_read_leaves_the_runtime_free() {
     let progressed = local.block_on(&runtime, async {
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag2 = std::sync::Arc::clone(&flag);
+        // The open may await on a blocking thread before the read. This task
+        // only records progress once that read has started, so a poll_changes
+        // that then blocks this thread leaves the flag unset.
         tokio::task::spawn_local(async move {
+            while !journal::READ_STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::task::yield_now().await;
+            }
             flag2.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         let _ = watch(
-            true,
-            &entries,
+            &cfg_of(true, &entries),
             &state,
             "notes",
             changes_req(0, 0, 10),
@@ -650,5 +671,11 @@ fn a_feed_read_leaves_the_runtime_free() {
         flag.load(std::sync::atomic::Ordering::Relaxed)
     });
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(progressed);
+    assert!(
+        progressed,
+        "reading the share feed ran on the runtime thread"
+    );
 }
+
+#[path = "rail_tests.rs"]
+mod rail_tests;

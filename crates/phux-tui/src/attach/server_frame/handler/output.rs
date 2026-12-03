@@ -62,7 +62,7 @@ pub(super) fn handle_terminal_output<W: crate::attach::RenderSink>(
             ..FrameOutcome::default()
         });
     }
-    // ADR-0147: panes under the floating overlay pause like under a modal.
+    // Panes under the floating overlay pause like under a modal.
     let floating = crate::attach::floating::floating_pane(ctx.panes).cloned();
     let under_floating = floating.as_ref().is_some_and(|id| id != terminal_id);
     if !paint_permitted(
@@ -161,7 +161,7 @@ pub(in crate::attach) fn paint_output_frame<W: crate::attach::RenderSink>(
         };
         if focused_resource == Some(terminal_id) {
             // A focused pane with no tile is the floating overlay's box
-            // (ADR-0147) or the single-pane bootstrap's content rect.
+            // or the single-pane bootstrap's content rect.
             let rect = rect.unwrap_or_else(|| {
                 crate::attach::floating::untiled_rect(panes, terminal_id, content)
             });
@@ -254,7 +254,7 @@ fn paint_focused_interior<W: crate::attach::RenderSink>(
     let (focused_cursor_local, pane_origin) = panes.get(fid).map_or((None, (0, 0)), |s| {
         (s.renderer.last_cursor_local(), s.renderer.last_origin())
     });
-    // ADR-0090: sync the screen mode first; a screen switch drops predictions
+    // Sync the screen mode first; a screen switch drops predictions
     // anchored to the other screen.
     predict.set_alt_screen(crate::attach::input_dispatch::terminal_in_alt_screen(
         walk.terminal,

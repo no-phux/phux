@@ -1,6 +1,6 @@
 //! Transport-derived peer identity and the QUIC ALPN tokens
 //! (`docs/remote.md#who-can-connect`). None of these types are encoded on the wire;
-//! policy logic lives in `phux-server` (ADR-0072).
+//! policy logic lives in `phux-server`.
 
 use std::net::IpAddr;
 
@@ -29,9 +29,9 @@ pub struct PeerIdentity {
 /// frame layer.
 pub const QUIC_ALPN: &[u8] = b"phux-quic/1";
 
-/// ALPN protocol id for the relay connector leg (ADR-0051). The ALPN alone
+/// ALPN protocol id for the relay connector leg. The ALPN alone
 /// tells it from consumer connections on the same listener, so it MUST never
-/// equal [`QUIC_ALPN`] (ADR-0051 invariant 7).
+/// equal [`QUIC_ALPN`].
 pub const QUIC_RELAY_ALPN: &[u8] = b"phux-relay/1";
 
 /// ALPN protocol id for workload enrollment on a QUIC listener.

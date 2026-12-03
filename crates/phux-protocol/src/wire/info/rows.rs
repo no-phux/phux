@@ -162,7 +162,7 @@ pub(super) fn decode_terminal_info_body(
     })
 }
 
-/// Session-facet flag bit: the session is keep-empty (ADR-0105).
+/// Session-facet flag bit: the session is keep-empty.
 pub(super) const SESSION_FACET_KEEP_EMPTY: u8 = 0x01;
 
 /// Write the trailing resource-facet list, or nothing when it is empty and no

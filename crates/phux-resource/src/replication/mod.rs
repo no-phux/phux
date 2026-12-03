@@ -1,5 +1,4 @@
-//! Per-consumer replicated-state delivery, independent of resource kind
-//! (ADR-0018, ADR-0042).
+//! Per-consumer replicated-state delivery, independent of resource kind.
 //!
 //! A kind supplies its reference type `R` (what one consumer's mirror holds)
 //! and a delta builder that diffs live state against an `R`. The builder,
@@ -11,12 +10,10 @@
 //!   last ack, below the next `seq`. A rejected ack changes nothing;
 //! - an RTT sample from the newest emit instant an ack covers, which drives
 //!   the adaptive cadence ([`RttEstimator::desired_tick_interval`]);
-//! - the `needs_initial_emit` and `behind` walk flags;
-//! - the loss-tolerant model: a snapshot of `R` per emitted `seq`, the acked
-//!   reference advanced only on ack, and the retransmit decision.
+//! - the `needs_initial_emit` and `behind` walk flags.
 //!
-//! Emit instants and pending snapshots are capped at [`MAX_EMIT_INSTANTS`],
-//! so a consumer that never acks cannot grow them.
+//! Emit instants are capped at [`MAX_EMIT_INSTANTS`], so a consumer that
+//! never acks cannot grow them.
 
 mod cadence;
 #[cfg(test)]
@@ -28,13 +25,11 @@ use phux_protocol::ids::{BootstrapId, StreamId};
 use tokio::time::Instant;
 
 pub use cadence::{
-    DEFAULT_TICK_INTERVAL, MAX_TICK_INTERVAL, MIN_TICK_INTERVAL, RETRANSMIT_DEFAULT,
-    RETRANSMIT_MAX, RETRANSMIT_MIN, RTT_EMA_ALPHA, RttEstimator, TICK_RESET_DEADBAND,
-    adaptive_tick_interval, retransmit_timeout,
+    DEFAULT_TICK_INTERVAL, MAX_TICK_INTERVAL, MIN_TICK_INTERVAL, RTT_EMA_ALPHA, RttEstimator,
+    TICK_RESET_DEADBAND, adaptive_tick_interval,
 };
 
-/// Cap on [`ConsumerSync::emit_instants`] (and pending refs), for a
-/// consumer that never acks: about 5 s of ticks at the 20 ms floor.
+/// Cap on [`ConsumerSync::emit_instants`], for a consumer that never acks: about 5 s of ticks at the 20 ms floor.
 pub const MAX_EMIT_INSTANTS: usize = 256;
 
 /// Why [`ConsumerSync::ack`] refused a `FRAME_ACK`.
@@ -54,12 +49,6 @@ pub enum AckRejection {
 
 /// One consumer's replicated-state delivery state, generic over the kind's
 /// reference type `R`.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "independent per-consumer state flags (needs_initial_emit, behind, \
-              loss_tolerant); collapsing them into an enum would obscure the \
-              per-flag lifecycle each drives"
-)]
 pub struct ConsumerSync<R> {
     /// Emit-once reference: the delta builder diffs against it and advances
     /// it on emit.
@@ -84,16 +73,6 @@ pub struct ConsumerSync<R> {
     /// Emit instants of in-flight `seq`s, for RTT on ack. Pruned on ack and
     /// capped at [`MAX_EMIT_INSTANTS`].
     pub emit_instants: BTreeMap<u64, Instant>,
-    /// Loss-tolerant model (ADR-0042): diff against [`Self::acked_reference`],
-    /// advance only on ack, and retransmit after a timeout, so drops on a
-    /// forwarded leg self-heal. Off by default (emit-once).
-    pub loss_tolerant: bool,
-    /// The last-acked reference (loss-tolerant only).
-    pub acked_reference: R,
-    /// Snapshots of emitted, un-acked frames by `seq`; an ack advances
-    /// [`Self::acked_reference`] to the highest covered one. Capped at
-    /// [`MAX_EMIT_INSTANTS`].
-    pub pending_refs: BTreeMap<u64, R>,
 }
 
 impl<R> std::fmt::Debug for ConsumerSync<R> {
@@ -101,7 +80,6 @@ impl<R> std::fmt::Debug for ConsumerSync<R> {
         f.debug_struct("ConsumerSync")
             .field("next_seq", &self.next_seq)
             .field("last_acked_seq", &self.last_acked_seq)
-            .field("loss_tolerant", &self.loss_tolerant)
             .finish_non_exhaustive()
     }
 }
@@ -115,7 +93,6 @@ impl<R> ConsumerSync<R> {
         bootstrap_id: BootstrapId,
         next_seq: u64,
         reference: R,
-        acked_reference: R,
     ) -> Self {
         Self {
             reference,
@@ -128,9 +105,6 @@ impl<R> ConsumerSync<R> {
             // Cold-start cadence until the first ack round-trip.
             rtt: RttEstimator::default(),
             emit_instants: BTreeMap::new(),
-            loss_tolerant: false,
-            acked_reference,
-            pending_refs: BTreeMap::new(),
         }
     }
 
@@ -160,9 +134,9 @@ impl<R> ConsumerSync<R> {
         Ok(())
     }
 
-    /// Apply a cumulative ack for `seq`: advance `last_acked_seq`, the acked
-    /// reference when loss-tolerant, and the RTT estimate. Returns the RTT
-    /// sample folded in, if an emit instant covered `seq`.
+    /// Apply a cumulative ack for `seq`: advance `last_acked_seq` and the RTT
+    /// estimate. Returns the RTT sample folded in, if an emit instant covered
+    /// `seq`.
     ///
     /// # Errors
     ///
@@ -170,30 +144,7 @@ impl<R> ConsumerSync<R> {
     pub fn ack(&mut self, seq: u64) -> Result<Option<std::time::Duration>, AckRejection> {
         self.admit_ack(seq)?;
         self.last_acked_seq = seq;
-        if self.loss_tolerant {
-            self.advance_acked_reference(seq);
-        }
         Ok(self.fold_rtt_sample(seq))
-    }
-
-    /// Advance the acked reference to the snapshot of the highest emitted
-    /// `seq` this ack covers, dropping older snapshots (ADR-0042).
-    fn advance_acked_reference(&mut self, seq: u64) {
-        // Take the highest covered snapshot first, then drop the older
-        // covered ones below it.
-        if let Some((&covered, _)) = self.pending_refs.range(..=seq).next_back()
-            && let Some(snapshot) = self.pending_refs.remove(&covered)
-        {
-            self.acked_reference = snapshot;
-        }
-        // Drain only covered entries; preserve the in-flight tree in place.
-        while self
-            .pending_refs
-            .first_key_value()
-            .is_some_and(|(&key, _)| key <= seq)
-        {
-            self.pending_refs.pop_first();
-        }
     }
 
     /// Turn the ack into an RTT sample from the newest covered emit instant,
@@ -217,12 +168,9 @@ impl<R> ConsumerSync<R> {
         Some(sample)
     }
 
-    /// Start this consumer's tick turn: clear `needs_initial_emit` and
-    /// return whether a backpressured delta was owed.
-    pub const fn begin_turn(&mut self) -> bool {
-        let was_behind = self.behind;
+    /// Start this consumer's tick turn: clear `needs_initial_emit`.
+    pub const fn begin_turn(&mut self) {
         self.needs_initial_emit = false;
-        was_behind
     }
 
     /// The mailbox was full: the reference is held and the walk continues
@@ -237,34 +185,10 @@ impl<R> ConsumerSync<R> {
     }
 
     /// Whether this consumer must be walked on a clean resource: never
-    /// served, owed a backpressured delta, or a loss-tolerant frame is
-    /// still un-acked.
+    /// served, or owed a backpressured delta.
     #[must_use]
-    pub fn must_walk_when_clean(&self) -> bool {
-        self.needs_initial_emit || self.behind || !self.pending_refs.is_empty()
-    }
-
-    /// Whether a loss-tolerant frame is un-acked past the retransmit
-    /// timeout, measured from the newest emit.
-    #[must_use]
-    pub fn retransmit_due(&self, now: Instant) -> bool {
-        !self.pending_refs.is_empty()
-            && self.emit_instants.values().next_back().is_none_or(|last| {
-                now.saturating_duration_since(*last) >= retransmit_timeout(self.rtt.smoothed())
-            })
-    }
-
-    /// Loss-tolerant emit gate: the delta against the acked reference stays
-    /// non-empty while a frame is un-acked, so hold it unless there is new
-    /// content, a post-backpressure flush, or a due retransmit. Never holds
-    /// an emit-once consumer.
-    #[must_use]
-    pub fn holds_delta(&self, mutated: bool, was_behind: bool) -> bool {
-        if !self.loss_tolerant {
-            return false;
-        }
-        let retransmit_due = self.retransmit_due(Instant::now());
-        !mutated && !was_behind && !retransmit_due
+    pub const fn must_walk_when_clean(&self) -> bool {
+        self.needs_initial_emit || self.behind
     }
 
     /// Take the `seq` for the frame about to ship.
@@ -274,23 +198,12 @@ impl<R> ConsumerSync<R> {
         seq
     }
 
-    /// Record a shipped `seq`: its emit instant for RTT on ack and, when
-    /// loss-tolerant, the reference it brought the consumer to (`snapshot`
-    /// runs only then). Call it after the frame's bytes are built, so
-    /// `snapshot` captures the live state the frame carries, not the state it
-    /// was diffed from. Both are bounded by [`MAX_EMIT_INSTANTS`].
-    pub fn record_emit(&mut self, seq: u64, snapshot: impl FnOnce() -> R) {
-        record_bounded(&mut self.emit_instants, seq, Instant::now());
-        if self.loss_tolerant {
-            record_bounded(&mut self.pending_refs, seq, snapshot());
+    /// Record a shipped `seq`'s emit instant for RTT on ack, bounded by
+    /// [`MAX_EMIT_INSTANTS`].
+    pub fn record_emit(&mut self, seq: u64) {
+        self.emit_instants.insert(seq, Instant::now());
+        while self.emit_instants.len() > MAX_EMIT_INSTANTS {
+            self.emit_instants.pop_first();
         }
-    }
-}
-
-/// Insert at `seq`, evicting the oldest entries past [`MAX_EMIT_INSTANTS`].
-fn record_bounded<V>(map: &mut BTreeMap<u64, V>, seq: u64, value: V) {
-    map.insert(seq, value);
-    while map.len() > MAX_EMIT_INSTANTS {
-        map.pop_first();
     }
 }

@@ -91,7 +91,6 @@ pub(crate) struct SessionSeed<'a> {
     pub(crate) command: Option<Vec<String>>,
     /// The wire's working directory for the seed, if any.
     pub(crate) cwd: Option<String>,
-    /// Where a refusal goes.
     pub(crate) out_tx: &'a tokio::sync::mpsc::Sender<Outbound>,
     pub(crate) root_token: &'a CancellationToken,
     /// The attaching client's default colors.

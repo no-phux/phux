@@ -1,11 +1,8 @@
 //! The session verbs (`new`, `ls`, `rename`, `detach`, `kill`) over
 //! `--remote` against a real `paired` server registered as a `[[remote]]`
 //! with a loopback QUIC listener (no token or pin needed; the entry names an
-//! enrolled client certificate, ADR-0179). Hermetic: private dirs, no ssh,
+//! enrolled client certificate). Hermetic: private dirs, no ssh,
 //! no overlay detection.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::{common, listeners, paired};
 
@@ -17,10 +14,8 @@ use tempfile::TempDir;
 
 use crate::hermetic::hermetic_env;
 
-/// The registry name the loopback listener is registered under.
 const REMOTE: &str = "loop";
 
-/// How long the freshly started server has to answer its first `ls`.
 const READY_DEADLINE: Duration = Duration::from_secs(30);
 
 /// How long a listing has to reflect a lifecycle change. A killed session
@@ -28,7 +23,6 @@ const READY_DEADLINE: Duration = Duration::from_secs(30);
 /// after the kill is acknowledged, not before.
 const SETTLE_DEADLINE: Duration = Duration::from_secs(10);
 
-/// A real server behind a loopback QUIC listener, registered as [`REMOTE`].
 struct LoopbackRemote {
     dir: TempDir,
     server: Child,
@@ -99,7 +93,6 @@ impl LoopbackRemote {
         }
     }
 
-    /// Session names from `phux ls --remote loop --json`.
     fn session_names(&self) -> Vec<String> {
         let out = self.phux(&["ls", "--remote", REMOTE, "--json"]);
         assert!(out.status.success(), "ls --remote: {}", stderr(&out));
@@ -211,8 +204,6 @@ fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
     assert_eq!(recovered["resource"], created["resource"]);
 }
 
-/// Create, list, rename, detach, and kill sessions on a remote from a local
-/// shell — the gap F15/F19 named: headless verbs that took `--socket` only.
 #[test]
 #[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
 fn session_verbs_create_list_rename_and_kill_over_remote() {

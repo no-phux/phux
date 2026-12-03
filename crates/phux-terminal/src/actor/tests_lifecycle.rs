@@ -9,10 +9,6 @@ use super::*;
 mod fixture_groups;
 use fixture_groups::{FixtureGroup, FixturePane};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the actor fixture runs on a LocalSet with the !Send canonical terminal"
-)]
 async fn snapshot_under_pty_pressure(refill_chunks: usize) {
     let bundle = TerminalActor::new(80, 24).expect("actor");
     let mut actor = bundle.actor;
@@ -181,7 +177,6 @@ fn take_history_request(
 }
 
 #[allow(
-    clippy::future_not_send,
     clippy::too_many_lines,
     reason = "the LocalSet acceptance keeps the non-Send native actor and kernel in one real wire-flow fixture"
 )]
@@ -350,10 +345,6 @@ async fn run_native_server_kernel_flow(
 }
 
 /// Ask the actor behind `handle` for its process handoff.
-#[allow(
-    clippy::future_not_send,
-    reason = "current-thread test helper; the actor's TerminalHandle is intentionally !Sync"
-)]
 async fn request_upgrade(handle: &ResourceHandle) -> phux_terminal_api::handoff::ProcessHandoff {
     let (reply, rx) = oneshot::channel();
     handle
@@ -439,17 +430,14 @@ fn activate_native_for_pump(
         })
 }
 
-#[path = "tests_lifecycle_construction_1.rs"]
-mod construction_1;
+#[path = "tests_lifecycle_construction.rs"]
+mod construction;
 
-#[path = "tests_lifecycle_pty_1.rs"]
-mod pty_1;
+#[path = "tests_lifecycle_pty.rs"]
+mod pty;
 
-#[path = "tests_lifecycle_termination_1.rs"]
-mod termination_1;
-
-#[path = "tests_lifecycle_termination_2.rs"]
-mod termination_2;
+#[path = "tests_lifecycle_termination.rs"]
+mod termination;
 
 #[path = "tests_lifecycle_native_1.rs"]
 mod native_1;
@@ -463,11 +451,11 @@ mod native_3;
 #[path = "tests_lifecycle_publication.rs"]
 mod publication;
 
-#[path = "tests_lifecycle_history_1.rs"]
-mod history_1;
+#[path = "tests_lifecycle_history.rs"]
+mod history;
 
-#[path = "tests_lifecycle_process_1.rs"]
-mod process_1;
+#[path = "tests_lifecycle_process.rs"]
+mod process;
 
 #[path = "tests_snapshot_images.rs"]
 mod snapshot_images;

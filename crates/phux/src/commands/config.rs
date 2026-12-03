@@ -116,16 +116,14 @@ fn run_config_check(path: Option<&Path>, json: bool) -> ExitCode {
 /// the process — phux-i0e8.8.3).
 fn check_unrunnable(json: bool, message: &str) -> ExitCode {
     if json {
-        return crate::commands::json_err::emit(
-            true,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::INVALID_CONFIG,
-                message,
-                "fix the file at the reported path; `phux config path` names \
+        return crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::INVALID_CONFIG,
+            message,
+            "fix the file at the reported path; `phux config path` names \
                  the active config",
-            ),
             2,
-        );
+        )
+        .emit(true);
     }
     error!("{message}");
     ExitCode::from(2)
@@ -217,15 +215,13 @@ fn print_check_json(path: &Path, report: &phux_config::CheckReport, missing: boo
             }
         }
         // A `--json` path, so the failure is the contract line, never prose.
-        Err(err) => crate::commands::json_err::emit(
-            true,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::JSON_SERIALIZE,
-                format!("could not render check JSON: {err}"),
-                "this is a phux bug; run `phux doctor` and report it",
-            ),
+        Err(err) => crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::JSON_SERIALIZE,
+            format!("could not render check JSON: {err}"),
+            "this is a phux bug; run `phux doctor` and report it",
             2,
-        ),
+        )
+        .emit(true),
     }
 }
 
@@ -496,7 +492,6 @@ fn provenance_word(row: &AgentProjection) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     /// `config reload` judges the file the way the attached clients will: a
     /// binding to a misspelled action parses fine but is refused on reload,

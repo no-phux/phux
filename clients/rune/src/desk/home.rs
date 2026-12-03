@@ -11,7 +11,7 @@ use super::{Desk, link};
 
 /// What the server offers to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Home {
+pub(super) enum Home {
     /// Select this existing session.
     Existing(String),
     /// The explicitly requested session does not exist yet.
@@ -23,7 +23,7 @@ pub enum Home {
 /// The explicit request when it exists or is missing; else the Intake (named
 /// by `inbox`); else the most recently created session that isn't the quick
 /// terminal's.
-pub fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>) -> Home {
+pub(super) fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>) -> Home {
     if let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) {
         return if topology.session_named(name).is_some() {
             Home::Existing(name.to_owned())
@@ -46,7 +46,7 @@ pub fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>)
 }
 
 /// Keys survive renames and server restarts, but belong to one authority.
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Debug)]
 pub(super) struct Place {
     session: SessionKey,
     resource: Option<ResourceKey>,
@@ -59,10 +59,10 @@ fn returning<'a>(
     name: &str,
     key: Option<SessionKey>,
 ) -> Option<&'a SessionDescriptor> {
-    match key {
-        Some(key) => topology.session_keyed(&key),
-        None => topology.session_named(name),
-    }
+    key.map_or_else(
+        || topology.session_named(name),
+        |key| topology.session_keyed(&key),
+    )
 }
 
 impl Desk {
@@ -362,20 +362,11 @@ mod tests {
     use phux_protocol::wire::frame::SessionLifetime;
     fn session(id: u32, name: &str, created: i64) -> SessionDescriptor {
         SessionDescriptor {
-            id,
-            name: name.to_owned(),
-            attached_client_count: 0,
             keep_empty: true,
             created_at_unix_secs: created,
-            key: None,
-            touched: None,
             lifetime: Some(SessionLifetime::Persistent),
-            revision: None,
             members: 1,
-            arrangement: None,
-            awaiting_organization: false,
-            project: None,
-            project_link: None,
+            ..crate::test_support::server::bare_session(id, name)
         }
     }
 
@@ -385,10 +376,6 @@ mod tests {
 
     #[test]
     fn the_home_session_is_chosen_by_name_inbox_then_recency() {
-        let existing = |name: &str| Home::Existing(name.into());
-        let pair = [(1, "work", 10), (2, "inbox", 5)];
-        let three = [(1, "old", 10), (2, "recent", 30), (3, "inbox", 20)];
-        let quick = [(1, "work", 10), (2, "quick", 30)];
         // (label, sessions as (id, name, created), named, inbox, expected)
         type Case<'a> = (
             &'a str,
@@ -397,7 +384,11 @@ mod tests {
             Option<&'a str>,
             Home,
         );
-        let cases: &[Case] = &[
+        let existing = |name: &str| Home::Existing(name.into());
+        let pair = [(1, "work", 10), (2, "inbox", 5)];
+        let three = [(1, "old", 10), (2, "recent", 30), (3, "inbox", 20)];
+        let quick = [(1, "work", 10), (2, "quick", 30)];
+        let cases: &[Case<'_>] = &[
             (
                 "an explicit name wins",
                 &pair,

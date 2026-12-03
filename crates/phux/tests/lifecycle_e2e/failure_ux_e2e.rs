@@ -1,16 +1,5 @@
 //! Failure UX end to end against the real binary: each once-silent failure
 //! must stay loud.
-//!
-//! A broken config refuses the server start naming its path; one malformed
-//! chord leaves the other bindings alive; a killed last pane explains the
-//! ending; a `SIGKILL`ed server shows the reconnect indicator; and `status`,
-//! `logs`, and `doctor` print the real server-log path. (The `config check`
-//! and `--json` no-server contracts live in the configuration and workspace
-//! suites.)
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -22,14 +11,12 @@ use std::time::{Duration, Instant};
 use common::{PtyAttach, ServerGuard};
 use portable_pty::CommandBuilder;
 
-/// The pre-seeded session every scenario drives against.
 const SESSION: &str = "work";
 
 /// How long to wait for a spawned server to bind its socket (cold-start
 /// generous, mirroring `run_wait_e2e`).
 const SOCKET_DEADLINE: Duration = Duration::from_secs(30);
 
-/// Poll cadence for socket-file and child-exit waits.
 const POLL: Duration = Duration::from_millis(50);
 
 /// How long an attached client gets to reach a scripted state (exit,
@@ -102,7 +89,6 @@ impl Isolation {
         }
     }
 
-    /// The canonical server-log path under this environment.
     fn server_log(&self) -> PathBuf {
         self.state.path().join("phux").join("server.log")
     }
@@ -117,7 +103,6 @@ fn start_server(iso: &Isolation) -> ServerGuard {
 }
 
 impl ServerGuard {
-    /// `phux <verb> --socket <sock> <rest...>` inside `iso`.
     fn cmd_in(&self, iso: &Isolation, args: &[&str]) -> Command {
         let (verb, rest) = args.split_first().expect("at least a verb");
         let mut cmd = common::phux_cmd(crate::runner::phux_bin());
@@ -140,7 +125,6 @@ fn is_attached_session(session: &serde_json::Value, name: &str) -> bool {
             .is_some_and(|count| count > 0)
 }
 
-/// Run a command to completion, returning `(exit_code, stdout, stderr)`.
 fn run_captured(cmd: &mut Command) -> (i32, String, String) {
     let out = cmd.output().expect("run phux command");
     let code = out
@@ -283,8 +267,6 @@ fn malformed_chord_keeps_detach_alive() {
     );
 }
 
-/// Attach is lookup-only on a running server: a missing name exits non-zero
-/// and names `phux new NAME`, the verb that creates it.
 #[test]
 #[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
 fn attaching_a_missing_session_names_phux_new() {

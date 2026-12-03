@@ -22,15 +22,13 @@ pub(super) fn run_add_over_ssh(raw_target: &str, opts: &AddOpts) -> ExitCode {
     let target = match RemoteTarget::parse_labeled(raw_target, "host add") {
         Ok(target) => target,
         Err(err) => {
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::REGISTRY,
-                    err,
-                    "name the machine as you would after `ssh`: `phux host add me@mini`",
-                ),
+            return json_err::Refusal::new(
+                codes::REGISTRY,
+                err,
+                "name the machine as you would after `ssh`: `phux host add me@mini`",
                 2,
-            );
+            )
+            .emit(json);
         }
     };
     // `ssh` takes the typed `user@host` spelling as its destination.

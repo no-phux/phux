@@ -1,4 +1,4 @@
-//! The monotone repaint accumulator (ADR-0029) and the frame pacer: triggers
+//! The monotone repaint accumulator and the frame pacer: triggers
 //! raise a [`RepaintLevel`] (a `max`) and the loop drains it once per
 //! iteration; [`PaintPacer`] collapses paints inside one frame interval.
 

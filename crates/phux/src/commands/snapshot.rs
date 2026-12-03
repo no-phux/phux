@@ -16,7 +16,7 @@ use crate::commands::{
     resolve_target,
 };
 
-/// Options for the structured pane read (ADR-0022 §2, ADR-0077).
+/// Options for the structured pane read.
 pub(crate) struct ReadOpts {
     /// History window: `None` viewport only, `Some(0)` all retained
     /// history, `Some(n)` the most-recent `n` rows (`phux-o1v`).
@@ -24,9 +24,9 @@ pub(crate) struct ReadOpts {
     /// Request the sparse per-cell semantic/style projection (`phux-8yl`).
     pub cells: bool,
     /// Row-count window over the rendered rows: `None` off, `Some(0)` all,
-    /// `Some(n)` the most recent `n` (ADR-0077 §3).
+    /// `Some(n)` the most recent `n`.
     pub tail: Option<u32>,
-    /// Join soft-wrapped rows into logical lines (ADR-0077 §2).
+    /// Join soft-wrapped rows into logical lines.
     pub unwrap: bool,
     /// Render through the server's libghostty-vt Formatter instead of the
     /// lines/cells JSON (`--format html|vt`, D9).
@@ -48,7 +48,7 @@ pub(crate) struct RenderedOpts {
     pub rows: u16,
 }
 
-/// `phux snapshot [TARGET]` — read a pane as structured data (ADR-0022) via
+/// `phux snapshot [TARGET]` — read a pane as structured data via
 /// the side-effect-free `GET_SCREEN`, emitting JSON or a boxed text view.
 pub(crate) fn run_snapshot(
     session: Option<&str>,
@@ -107,15 +107,13 @@ pub(crate) fn run_snapshot(
                 return json_err::report_no_server(json, &err, &socket_path, "snapshot");
             }
             Err(AttachError::FormatUnsupported(message)) => {
-                return json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::FORMAT_UNSUPPORTED,
-                        message,
-                        "retry without --format, or upgrade the phux server",
-                    ),
+                return json_err::Refusal::new(
+                    json_err::codes::FORMAT_UNSUPPORTED,
+                    message,
+                    "retry without --format, or upgrade the phux server",
                     2,
-                );
+                )
+                .emit(json);
             }
             Err(err) => {
                 error!("snapshot failed: {err}");

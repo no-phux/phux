@@ -1,12 +1,7 @@
-use rune::{Env, Runtime, TextEdit};
+use rune::{Env, TextEdit};
 
 use crate::desk::Desk;
-
-fn shows(rt: &Runtime<Desk>, words: &str) -> bool {
-    rt.elements()
-        .iter()
-        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
-}
+use crate::ui::shows;
 
 #[test]
 fn the_composer_names_its_session_and_says_why_nothing_went() {

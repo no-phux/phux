@@ -185,7 +185,7 @@ pub(in crate::actor) struct CanonicalOverflow {
 /// Does `bytes` contain a line longer than `limit` for a canonical-mode
 /// (`ICANON`) line discipline? The queue resets per line, so only the
 /// longest run between terminators matters. An overlong line also loses its
-/// own terminator, wedging the pane (phux-mjmc).
+/// own terminator, wedging the pane.
 ///
 /// `\n` always terminates; `\r` only when `ICRNL` translates it. `VEOL` and
 /// `VEOF` are not modeled.

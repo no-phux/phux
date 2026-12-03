@@ -12,12 +12,9 @@ pub(crate) struct RuntimeInfoArgs {
 
 /// Report who this connection is to the server
 ///
-/// Prints the principal and credential id (for a paired device), the
-/// auth route (the local socket, or a QUIC / WebSocket bearer
-/// credential), the peer uid (local socket), the OS user and host the
-/// server runs as, and the server's version, one field per line. Read
-/// only: a phux server never switches users, so the serving user is also
-/// the user every pane runs as. With `--remote HOST` it reports what
+/// Prints the principal and credential id, the auth route, the peer uid,
+/// the OS user and host the server runs as (also the user every pane runs
+/// as), and the server's version. With `--remote HOST` it reports what
 /// that dial authenticated as there. Does not start a server.
 #[derive(Debug, Args)]
 pub(crate) struct WhoamiArgs {
@@ -31,10 +28,8 @@ pub(crate) struct WhoamiArgs {
 /// Show this client's and the server's versions
 ///
 /// Prints the package and protocol versions of this `phux` and of the
-/// server it reaches, one field per line, for a bug report. With
-/// `--remote HOST` the server is that host's. Without a server it prints
-/// the client's lines, then why the server is unreachable (exit 1). Does
-/// not start a server.
+/// server it reaches (`--remote HOST`: that host's). Without a server it
+/// prints the client's lines and exits 1. Does not start a server.
 #[derive(Debug, Args)]
 pub(crate) struct VersionArgs {
     #[usage(flatten)]
@@ -46,29 +41,18 @@ pub(crate) struct VersionArgs {
 
 /// Print the phux(1) manual page
 ///
-/// Writes the manual page as roff on stdout, rendered from the same help
-/// text as `phux <command> --help`, so it matches this build. Packages
-/// install it as `man1/phux.1`; to read it without installing:
-///
-///   phux man | man -l -
+/// Writes the manual page as roff on stdout, rendered from this build's
+/// help text. To read it without installing: `phux man | man -l -`
 #[derive(Debug, Args)]
 pub(crate) struct ManArgs {}
 
 /// Show the server's performance telemetry
 ///
-/// Reads the always-on latency histograms, throughput counters, and
-/// process figures the server keeps about itself (`GET_PERF`) and
-/// prints them as a table grouped by pipeline stage: `pty.*` (child
-/// output arriving), `echo.server` (input to first output on the same
-/// pane), `tick.*` and `pump.*` (fan-out to clients), `wire.*` (socket
-/// writes), `cmd.*` / `attach.*` (control plane), and `consumer.*`
-/// (per-client backpressure). Without `--watch` the numbers cover the
-/// server's lifetime; with `--watch SECS` the verb polls and prints
-/// each interval on its own, so counters become rates and a stall
-/// shows up in the second it happened. Does not start a server.
-///
-/// `phux perf trace` records a span trace of the server for Perfetto;
-/// `phux perf alloc on|off` switches its heap accounting.
+/// Prints the server's always-on latency histograms, throughput counters,
+/// and process figures as a table grouped by pipeline stage. Without
+/// `--watch` the numbers cover the server's lifetime. Does not start a
+/// server. `phux perf trace` records a span trace for Perfetto; `phux perf
+/// alloc on|off` switches heap accounting.
 #[derive(Debug, Args)]
 pub(crate) struct PerfArgs {
     #[usage(subcommand)]
@@ -117,26 +101,34 @@ pub(crate) struct BootstrapArgs {
     pub(crate) linger: u32,
 }
 
-/// Print a shell completion script on stdout.
+/// Print a shell completion script on stdout, or install it.
 #[derive(Debug, Args)]
 #[usage(
-    about = "Print a shell completion script",
-    long_about = "Print a shell completion script on stdout.\n\n\
-            The script is generated from the binary's own argument parser, so it \
-            always matches the verbs this build actually accepts. It contacts no \
-            server and reads no config, which is what makes it safe to run from a \
-            shell startup file.\n\n\
-            Regenerate after upgrading phux; a stale script completes verbs the \
-            installed binary no longer has.\n\n\
-            Install it the way your shell prefers. Examples:\n  \
+    about = "Print or install a shell completion script",
+    long_about = "Print a shell completion script on stdout, or with `--install` \
+            write it where the shell looks.\n\n\
+            The script asks this binary for candidates on every Tab, so it \
+            does not go stale after an upgrade. Nothing here contacts a \
+            server or reads config. `--install` never edits a startup file: \
+            when the shell needs a line added once, it is printed.\n\n\
+            Examples:\n  \
+            phux completion zsh --install\n  \
             phux completion zsh  > ~/.zfunc/_phux   (~/.zfunc must be on $fpath)\n  \
-            phux completion bash > ~/.local/share/bash-completion/completions/phux\n  \
             phux completion fish > ~/.config/fish/completions/phux.fish"
 )]
 pub(crate) struct CompletionArgs {
     /// Shell dialect to generate for.
     #[usage(value_enum, value_name = "SHELL")]
     pub(crate) shell: CompletionShell,
+
+    /// Write the script where the shell looks for it instead of printing it.
+    #[usage(long)]
+    pub(crate) install: bool,
+
+    /// With `--install`, replace a file phux did not generate. No backup
+    /// is kept.
+    #[usage(long, requires("--install"))]
+    pub(crate) force: bool,
 }
 
 /// Run the bundled MCP stdio adapter
@@ -158,19 +150,13 @@ pub(crate) struct McpArgs {
     about = "Print the agent skill this binary ships with",
     long_about = "Print the agent skill this binary ships with, on stdout.\n\n\
             The text is compiled into the executable, so it describes the verbs \
-            and flags THIS build actually has — it cannot drift from the binary \
-            the way a copied file can. It contacts no server and reads no \
+            and flags this build has. It contacts no server and reads no \
             config.\n\n\
-            Give it to any agent that needs to drive phux: it teaches the \
-            read-act-wait loop, the selector grammar, the difference between a \
-            level read and an observed transition, the exit codes, and the \
-            safety rules for driving a terminal a human may also be using.\n\n\
             Scopes are `quick` (core loop and safety), `agent` (lifecycle and \
             identity), `terminal` (screen and input mechanics), and `full` \
             (everything, the default). Examples:\n  \
             phux skill\n  \
             phux skill agent\n  \
-            phux --skill=terminal\n  \
             phux --skill=quick | pbcopy\n\n\
             `phux skill setup` installs a small `phux` skill in each installed \
             agent's skill directory that points the agent here, plus a Claude \
@@ -191,18 +177,11 @@ pub(crate) enum SkillAction {
     /// Teach every installed agent about phux
     ///
     /// Writes a stub skill named `phux` into each detected agent's user
-    /// skill directory: `~/.claude/skills` for Claude Code, and the shared
-    /// `~/.agents/skills` (written once) for Codex, `OpenCode` and pi. With
-    /// no agent detected, only `~/.agents/skills` is written. The stub tells
-    /// the agent to run `phux skill`, so the guide it reads always matches
-    /// the installed binary. For Claude Code it also merges one
-    /// `SessionStart` hook into `~/.claude/settings.json` that tells each new
-    /// session whether it runs inside a phux pane; the hook is skipped when
-    /// the `install-claude` shim or the phux Claude Code plugin already
-    /// registers phux hooks. A `phux` skill phux did not install is left
-    /// alone and reported as a conflict; a `using-phux` skill (from `npx
-    /// skills add no-phux/skills`) is reported as present. Running it again
-    /// updates a stale stub and reports the rest as up to date.
+    /// skill directory (`~/.claude/skills`, and the shared
+    /// `~/.agents/skills`) that tells the agent to run `phux skill`. For
+    /// Claude Code it also merges one `SessionStart` hook into
+    /// `~/.claude/settings.json`. A `phux` skill phux did not install is
+    /// left alone and reported as a conflict.
     Setup {
         /// Only this agent (repeatable). Default: every detected agent.
         #[usage(long, value_enum, value_name = "AGENT")]
@@ -259,11 +238,8 @@ pub(crate) enum SkillAction {
 
 /// Regenerate the repository's generated reference pages (internal).
 ///
-/// Hidden developer tooling behind `just docs-gen`, not part of the
-/// user-facing surface: renders the reference pages from this binary's
-/// own inventories and writes them into the checkout. A unit test
-/// byte-compares the checked-in pages against this generator, so the
-/// published reference can never drift from the compiled binary.
+/// Hidden developer tooling behind `just docs-gen`: renders the reference
+/// pages from this binary's own inventories into the checkout.
 #[derive(Debug, Args)]
 pub(crate) struct GenReferenceDocsArgs {
     /// Directory to write the pages into. Defaults to the checkout's
@@ -280,26 +256,13 @@ pub(crate) enum ArchiveAction {
         /// Write the archive to a path instead of stdout.
         #[usage(long, short = 'o', value_name = "PATH")]
         output: Option<std::path::PathBuf>,
-
-        /// Read each session's split tree from this projection key PREFIX
-        /// (`<PREFIX>.layout/v1`) instead of the shared default, appending
-        /// `/<session-id>` itself for each session archived. Unlike every
-        /// other `--projection` flag, this one takes a bare prefix, not a
-        /// full key: a full `<prefix>.layout/v1/<id>` key is refused. A
-        /// session with nothing stored under its own key falls back to its
-        /// bare pane list; when this flag is given, that absence is also
-        /// reported on stderr.
-        #[usage(long, value_name = "PREFIX")]
-        projection: Option<String>,
     },
 
     /// Recreate an archive's missing sessions without starting them
     ///
-    /// Each missing session becomes a persistent session with its archived
-    /// host, project, project link, and directory, and each archived local
-    /// pane a dormant record in its arrangement; nothing is launched until
-    /// `phux restore`.
-    /// A session of the same name already on the server is skipped.
+    /// Each missing session becomes a persistent session and each archived
+    /// local pane a dormant record; nothing is launched until `phux
+    /// restore`. A session of the same name on the server is skipped.
     Import {
         /// JSON archive path, or '-' to read from stdin.
         archive: std::path::PathBuf,

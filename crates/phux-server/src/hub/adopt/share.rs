@@ -17,15 +17,10 @@
 //! [`CredentialKind::Share`]: crate::workload::CredentialKind::Share
 //! [`CredentialKind::Satellite`]: crate::workload::CredentialKind::Satellite
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use phux_config::{SatelliteConfigEntry, ShareCfg, ShareEntry, UplinkLink};
+use phux_config::{SatelliteConfigEntry, ShareCfg, ShareEntry};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
 
@@ -91,7 +86,7 @@ impl ShareView {
     pub(crate) fn from_config(share: &ShareCfg, satellites: &[SatelliteConfigEntry]) -> Self {
         let full = satellites
             .iter()
-            .filter(|entry| entry.enabled && entry.link == Some(UplinkLink::Full))
+            .filter(|entry| entry.enabled && access::satellite_has_full_join(entry.link))
             .map(|entry| entry.name.clone())
             .collect();
         Self {
@@ -151,6 +146,7 @@ enum Decision {
 struct DoorInner {
     source: Mutex<Option<Arc<dyn Fn() -> ShareView + Send + Sync>>>,
     commits: Mutex<usize>,
+    feed: Mutex<feed::FeedWaiters>,
 }
 
 /// Share-channel state shared by the listener and every share connection.
@@ -168,6 +164,7 @@ impl Default for ShareDoor {
             inner: Arc::new(DoorInner {
                 source: Mutex::new(None),
                 commits: Mutex::new(0),
+                feed: Mutex::new(feed::FeedWaiters::default()),
             }),
         }
     }
@@ -228,6 +225,22 @@ impl ShareDoor {
         }
         decision
     }
+
+    fn acquire_feed(&self, id: &str) -> bool {
+        self.inner
+            .feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_acquire(id)
+    }
+
+    fn release_feed(&self, id: &str) {
+        self.inner
+            .feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .release(id);
+    }
 }
 
 /// Admit one connection that negotiated the share ALPN and serve its calls,
@@ -248,12 +261,10 @@ pub(crate) fn admit(
     let Some(leaf) = super::peer_leaf(&connection) else {
         return refuse("no client certificate");
     };
-    let view = adopter.share().view();
-    if !view.enabled {
-        return refuse("share is disabled");
-    }
-    let Some(principal) = classify(&leaf, registry, &view) else {
-        return refuse("not a share credential or a full join");
+    let class = access::class_of_leaf(&leaf, registry);
+    let principal = match access::view_after_class(class, || adopter.share().view()) {
+        Ok(principal) => principal,
+        Err(why) => return refuse(why),
     };
     info!(%remote, "share channel open");
     let door = adopter.share().clone();
@@ -264,26 +275,6 @@ pub(crate) fn admit(
         door.clone(),
     ));
     tokio::task::spawn_local(serve(connection, Arc::clone(registry), principal, door));
-}
-
-/// `Share { scopes }` keeps those scopes. `Satellite` with a positive
-/// full-join marker is implicit. Every other leaf is refused.
-fn classify(
-    leaf: &[u8],
-    registry: &ReloadingWorkloadRegistry,
-    view: &ShareView,
-) -> Option<Principal> {
-    if let Some((id, _)) = registry.lookup_share_certificate(leaf) {
-        return Some(Principal::Share {
-            id: id.as_str().to_owned(),
-        });
-    }
-    let (id, name) = registry.lookup_satellite_certificate(leaf)?;
-    let full = view
-        .full
-        .as_ref()
-        .is_some_and(|names| names.contains(&name));
-    full.then_some(Principal::Full { id, name })
 }
 
 /// Whether `principal` may still use the share channel.
@@ -363,10 +354,6 @@ async fn watch(
     }
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: connection tasks run on the server's LocalSet"
-)]
 async fn serve(
     connection: quinn::Connection,
     registry: Arc<ReloadingWorkloadRegistry>,
@@ -407,6 +394,5 @@ async fn call(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 #[path = "share_tests.rs"]
 mod tests;

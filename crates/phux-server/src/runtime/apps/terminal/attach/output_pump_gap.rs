@@ -1,8 +1,4 @@
 //! Output pump gap resync: fence, request, retry, and give up.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::output_pump_resync::LOG_TARGET;
 use super::*;

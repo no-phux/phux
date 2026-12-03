@@ -67,10 +67,14 @@ pub(super) fn divider(path: SplitPath, horizontal: bool, ratio: f32, t: &Tokens)
             );
         })
         .child(grip().fill(t.roles.border.strong.paint()))
-        .child(el().cover().center().inert().child(crate::ui::reveal(
-            grip().fill(t.roles.border.control.paint()),
-            true,
-        )))
+        .child(
+            el().cover()
+                .center()
+                .inert()
+                .child(crate::ui::under_pointer(
+                    grip().fill(t.roles.border.control.paint()),
+                )),
+        )
 }
 
 /// How far one arrow press moves a divider, as a share of its split, and

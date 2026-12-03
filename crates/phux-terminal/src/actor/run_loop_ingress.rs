@@ -29,10 +29,6 @@ impl TerminalActor {
     }
 
     /// Ingest one PTY event: a bounded coalesced write and broadcast, or EOF.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     pub(super) async fn service_pty_event(&mut self, evt: Option<PtyEvent>) -> PtyTurn {
         let Some(PtyEvent::Bytes {
             chunk: first,

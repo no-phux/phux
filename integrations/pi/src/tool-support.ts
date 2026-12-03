@@ -1,8 +1,11 @@
+import type { TSchema } from "@earendil-works/pi-ai";
 import {
   truncateHead,
   truncateTail,
   type AgentToolResult,
+  type ExtensionAPI,
   type Theme,
+  type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { MAX_MODEL_BYTES, MAX_MODEL_LINES, shortExecution, timedExecution } from "@phux/integration-runtime/tools";
@@ -91,6 +94,11 @@ export function renderSummary(
   const suffix = details.modelOutputTruncated ? " (model output truncated)" : "";
   const safe = sanitizeRenderText(`${details.summary}${suffix}`);
   return new Text(theme.fg(details.exitCode === undefined || details.exitCode === 0 ? "success" : "warning", safe), 0, 0);
+}
+
+/** Register a tool labelled by its spaced name whose result renders as its one-line summary. */
+export function registerPhuxTool<P extends TSchema>(pi: ExtensionAPI, tool: Omit<ToolDefinition<P, PhuxToolDetails>, "label" | "renderResult">): void {
+  pi.registerTool({ ...tool, label: tool.name.replaceAll("_", " "), renderResult: renderSummary });
 }
 
 /** Bound inventory rows from the start, so the header and the first rows survive a large fleet. */

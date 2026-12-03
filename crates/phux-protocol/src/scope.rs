@@ -10,8 +10,8 @@
 //! unknown-bit, zero-verb, non-minimal, truncated, or trailing images are
 //! refused, never normalized) and the registry grammar
 //! `"<verb>[,<verb>...]@<selector>"`. The grammar may hold `?signal`,
-//! `?terminate`, or (on a control selector only) `?input` for approval
-//! (ADR-0128); a hold is server-local and never in the canonical image. A
+//! `?terminate`, or (on a control selector only) `?input` for approval;
+//! a hold is server-local and never in the canonical image. A
 //! build that predates a hold marker refuses the whole scope string, so an
 //! older server never grants the verb un-held.
 //!
@@ -116,7 +116,7 @@ const VERB_NAMES: [(&str, Verb); 8] = [
 /// The wildcard verb: every verb of the schema, and only on its own.
 const ALL_VERBS: &str = "*";
 
-/// The prefix that marks a verb as held for approval (ADR-0128).
+/// The prefix that marks a verb as held for approval.
 const HELD_PREFIX: char = '?';
 
 /// The verbs a grant may hold: every row needing them is a command, whose

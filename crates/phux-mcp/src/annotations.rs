@@ -181,7 +181,6 @@ fn share_idempotent(tool: &str) -> Option<bool> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::tool_table::{Hints, TOOLS};

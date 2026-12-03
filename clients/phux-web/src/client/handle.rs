@@ -1,4 +1,5 @@
-//! The live [`Client`] handle a page holds.
+//! The live [`Client`] handle a page holds. `HostedClient` documents the
+//! methods it forwards here.
 
 use super::*;
 
@@ -42,7 +43,7 @@ impl Client {
         }
     }
 
-    /// The current styled grid as one `String` per row (for inspection/tests).
+    /// One `String` per grid row, for tests.
     #[must_use]
     pub fn rows_text(&self) -> Vec<String> {
         let grid = self.app.borrow().session.grid();
@@ -53,7 +54,6 @@ impl Client {
             .collect()
     }
 
-    /// Exact profile selected by the validated server handshake.
     #[must_use]
     pub fn selected_profile(&self) -> Option<BootstrapProfile> {
         self.app.borrow().session.selected_profile()
@@ -72,24 +72,14 @@ impl Client {
         self.app.borrow().session.is_failed()
     }
 
-    /// Split the focused pane vertically (side-by-side) or horizontally.
-    ///
-    /// # Errors
-    /// Refuses unsupported axes, unavailable sessions, or more than four panes.
     pub fn split_pane(&self, axis: &str) -> Result<(), JsValue> {
         pane_action(&self.app, PaneAction::Split(axis))
     }
 
-    /// Move focus to the next visible terminal.
-    ///
-    /// # Errors
-    /// Fails if no terminal is ready.
     pub fn focus_next_pane(&self) -> Result<(), JsValue> {
         pane_action(&self.app, PaneAction::Next)
     }
 
-    /// Opt into transparent default cells and borderless pane presentation.
-    /// Other clients remain opaque; this changes no terminal state or wire data.
     pub fn set_glass_mode(&self, enabled: bool) {
         let app = self.app.borrow();
         if app.glass_mode.replace(enabled) != enabled {
@@ -97,11 +87,6 @@ impl Client {
         }
     }
 
-    /// Focus one canonical id from the visible pane descriptors, without
-    /// creating another view or connection.
-    ///
-    /// # Errors
-    /// Refuses missing, hidden, unready, or failed terminals.
     pub fn focus_pane(&self, selector: &str) -> Result<(), JsValue> {
         let id = self
             .app
@@ -115,11 +100,6 @@ impl Client {
         pane_action(&self.app, PaneAction::Focus(&id))
     }
 
-    /// Send bounded text through the same structured paste path as the
-    /// clipboard. This does not append Enter or create a terminal.
-    ///
-    /// # Errors
-    /// Refuses more than 4096 UTF-8 bytes or unavailable terminal input.
     pub fn send_text(&self, text: &str) -> Result<(), JsValue> {
         if text.len() > 4096 {
             return Err(JsValue::from_str(
@@ -138,9 +118,6 @@ impl Client {
 
     /// Queue a user paste atomically. Only a later correlated receipt proves
     /// delivery; `QueuedRaw` has no delivery guarantee.
-    ///
-    /// # Errors
-    /// Returns a transport failure, whose attempted delivery may be unknown.
     pub fn submit_user_paste(
         &self,
         text: &str,
@@ -148,30 +125,14 @@ impl Client {
         submit_user_paste(&self.app, text).map_err(|message| JsValue::from_str(&message))
     }
 
-    /// Close the focused pane's view; its terminal keeps running.
-    ///
-    /// # Errors
-    /// Refuses the last view or a pending operation.
     pub fn close_view(&self) -> Result<(), JsValue> {
         pane_action(&self.app, PaneAction::CloseView)
     }
 
-    /// Request termination of the focused terminal.
-    ///
-    /// # Errors
-    /// Refuses the last pane, a pending operation, or missing session identity
-    /// on an organization peer.
     pub fn kill_pane(&self) -> Result<(), JsValue> {
         pane_action(&self.app, PaneAction::Kill)
     }
 
-    /// Send one on-screen key as typed at the terminal: a named key
-    /// (`Escape`, `Tab`, `Enter`, `Backspace`, `Delete`, the arrows, `Home`,
-    /// `End`, `PageUp`, `PageDown`) or a single character. A held Ctrl latch
-    /// chords it and is spent.
-    ///
-    /// # Errors
-    /// Refuses any other key name.
     pub fn send_key(&self, key: &str) -> Result<(), JsValue> {
         let event = crate::input::on_screen_key(key)
             .ok_or_else(|| JsValue::from_str("unsupported on-screen key"))?;
@@ -180,24 +141,17 @@ impl Client {
         Ok(())
     }
 
-    /// Hold (or release) Ctrl for the next key typed at the terminal, from
-    /// the on-screen keyboard or [`Client::send_key`]. The canvas announces
-    /// every change as a `phux-modifiers` event.
     pub fn set_ctrl_latch(&self, held: bool) {
         let app = self.app.borrow();
         app.ctrl_latch.set(held);
         app.publish_modifiers();
     }
 
-    /// Close the transport and drop browser handlers and timers.
     pub fn close(&self) {
         self.app.borrow_mut().dispose();
     }
 
-    /// Resize the terminal viewport to `cols`x`rows` cells. The server
-    /// resizes the pane (subject to its multi-client size policy) and the
-    /// canvas follows the replica's new geometry; a reconnect reattaches at
-    /// this size.
+    /// A reconnect reattaches at this size.
     pub fn resize(&self, cols: u16, rows: u16) {
         self.app.borrow().clear_selection();
         let mut app = self.app.borrow_mut();

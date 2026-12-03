@@ -159,6 +159,17 @@ fn a_grant_covers_its_prefix_component_wise() {
 }
 
 #[test]
+fn a_past_expiry_is_not_current() {
+    let timed = grant("rw@share:notes").with_expiry(Some(50));
+    assert!(
+        !timed.is_current_at(50),
+        "an expiry equal to now has passed"
+    );
+    assert!(!timed.is_current_at(51), "a later instant has passed");
+    assert!(timed.is_current_at(49));
+}
+
+#[test]
 fn expiry_is_honoured_and_not_invented() {
     let open = grant("rw@share:notes/docs");
     assert!(open.is_current_at(i64::MAX));

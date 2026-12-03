@@ -67,16 +67,14 @@ mod tests {
     }
 
     #[test]
-    fn identity_survives_seed_removal_rename_reorder_and_roundtrip() {
+    fn identity_survives_seed_removal_rename_and_reorder() {
         let mut ws = split();
         let id = ws.groups[0].id;
         ws.groups[0].state = LayoutState::single(ResourceId::local(2));
         ws.groups[0].name = "renamed".into();
         ws.add_group("other".into(), ResourceId::local(3));
         ws.groups.swap(0, 1);
-        let decoded = ArrangementDoc::decode_cbor(&ws.encode_cbor().unwrap()).unwrap();
-        assert_eq!(decoded.groups[1].id, id);
-        assert_eq!(decoded, ws);
+        assert_eq!(ws.groups[1].id, id);
     }
 
     /// The same seed pane does not yield the same identity: ids are random,

@@ -12,53 +12,53 @@ use phux_perf::{Counter, Gauge, Histogram, Metric, PerfReport, Unit};
 // --- pump: raw broadcast fanout -------------------------------------------
 
 /// `RESOURCE_OUTPUT` frames forwarded by broadcast pumps.
-pub static PUMP_FRAMES: Counter = Counter::new();
+pub(crate) static PUMP_FRAMES: Counter = Counter::new();
 /// Payload bytes those frames carried.
-pub static PUMP_BYTES: Counter = Counter::new();
+pub(crate) static PUMP_BYTES: Counter = Counter::new();
 /// Payload bytes per forwarded frame.
-pub static PUMP_FRAME_BYTES: Histogram = Histogram::new();
+pub(crate) static PUMP_FRAME_BYTES: Histogram = Histogram::new();
 /// Broadcast receivers that lagged past the channel capacity and lost
 /// frames. Each one costs the client a full resync.
-pub static PUMP_LAGGED: Counter = Counter::new();
+pub(crate) static PUMP_LAGGED: Counter = Counter::new();
 /// In-band resyncs requested after a lag.
-pub static PUMP_GAP_RESYNC: Counter = Counter::new();
+pub(crate) static PUMP_GAP_RESYNC: Counter = Counter::new();
 
 // --- wire: socket writes --------------------------------------------------
 
 /// Microseconds per coalesced socket write (write plus flush) to a client.
-pub static WIRE_WRITE: Histogram = Histogram::new();
+pub(crate) static WIRE_WRITE: Histogram = Histogram::new();
 /// Bytes per coalesced socket write.
-pub static WIRE_WRITE_BYTES: Histogram = Histogram::new();
+pub(crate) static WIRE_WRITE_BYTES: Histogram = Histogram::new();
 /// Total bytes written to every client.
-pub static WIRE_BYTES_OUT: Counter = Counter::new();
+pub(crate) static WIRE_BYTES_OUT: Counter = Counter::new();
 /// Microseconds encoding one admitted outbound frame, including negotiated
 /// compression. Excludes queue wait, generation-fenced drops and socket writes.
-pub static WIRE_ENCODE: Histogram = Histogram::new();
+pub(crate) static WIRE_ENCODE: Histogram = Histogram::new();
 /// Frames encoded per coalesced batch, even if later revoked or write-failed.
-pub static WIRE_BATCH_FRAMES: Histogram = Histogram::new();
+pub(crate) static WIRE_BATCH_FRAMES: Histogram = Histogram::new();
 
 // --- control plane --------------------------------------------------------
 
 /// Microseconds per L2 `COMMAND` handled, all kinds.
-pub static CMD_HANDLE: Histogram = Histogram::new();
+pub(crate) static CMD_HANDLE: Histogram = Histogram::new();
 /// Microseconds per session `ATTACH` handled.
-pub static ATTACH_HANDLE: Histogram = Histogram::new();
+pub(crate) static ATTACH_HANDLE: Histogram = Histogram::new();
 /// Wall microseconds staging all panes for a non-deferred attach.
 ///
 /// Includes consumer registration, actor queues/capture replies, capability
 /// adaptation and failed staging; excludes prepare, rollback and publication.
-pub static ATTACH_CAPTURE_WALL: Histogram = Histogram::new();
+pub(crate) static ATTACH_CAPTURE_WALL: Histogram = Histogram::new();
 /// Wall microseconds queueing `ATTACHED` through `ATTACH_READY`.
 ///
 /// Includes mailbox backpressure, synchronous hook enqueue and closed-mailbox
 /// failures; excludes socket drain and native publication activation.
-pub static ATTACH_PUBLISH_WALL: Histogram = Histogram::new();
+pub(crate) static ATTACH_PUBLISH_WALL: Histogram = Histogram::new();
 
 // --- audit -----------------------------------------------------------------
 
 /// Audit records that could not be written (`docs/security.md#audit-log`); `phux doctor`
 /// warns while it is non-zero.
-pub static AUDIT_WRITE_FAILURES: Counter = Counter::new();
+pub(crate) static AUDIT_WRITE_FAILURES: Counter = Counter::new();
 
 // --- gauges, refreshed when a report is taken -----------------------------
 

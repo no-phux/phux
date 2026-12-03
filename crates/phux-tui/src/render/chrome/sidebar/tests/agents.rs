@@ -27,7 +27,7 @@ fn a_foreign_queue_row_is_labelled_by_its_session() {
     );
 }
 
-/// ADR-0136: a satellite agent row badges its host and opens that pane.
+/// A satellite agent row badges its host and opens that pane.
 #[test]
 fn a_satellite_agent_row_badges_its_host_and_opens_the_pane() {
     let mut p = SidebarPainter::new(Theme::default());
@@ -97,7 +97,7 @@ fn a_foreign_queue_click_carries_session_identity() {
     );
 }
 
-/// ADR-0112: a calm fleet keeps the Agents panel (header and quiet
+/// A calm fleet keeps the Agents panel (header and quiet
 /// placeholder) so Sessions never moves.
 #[test]
 fn a_quiet_fleet_keeps_the_agents_panel() {
@@ -128,34 +128,32 @@ fn a_quiet_fleet_keeps_the_agents_panel() {
     assert!(row_text(&empty, rect, 2).contains(AGENTS_NONE_LABEL));
 }
 
-/// `agents-share` is a live input: `0` drops the band, a larger share
-/// pushes Sessions down, and changing it dirties the strip so a caller
-/// gating on the report repaints.
+/// `agents-share` sizes the band: `0` drops it, a larger share pushes
+/// Sessions down.
 #[test]
 fn agents_share_knob_controls_the_band() {
-    let mut p = SidebarPainter::new(Theme::default());
-    p.set_windows(vec![win("phux", true)]);
-    p.set_roster(vec![active_roster()]);
-    p.set_agents(vec![agent(0, "phux", "claude", AgentMetaState::Blocked)]);
     let rect = r(0, 0, 24, 12);
-    let sessions_at = |p: &SidebarPainter| {
+    let model = |share: u8| {
+        let mut p = SidebarPainter::new(Theme::default()).with_agents_share(share);
+        p.set_windows(vec![win("phux", true)]);
+        p.set_roster(vec![active_roster()]);
+        p.set_agents(vec![agent(0, "phux", "claude", AgentMetaState::Blocked)]);
         row_model(p.counts(), rect.h)
+    };
+    let sessions_at = |model: &[SidebarRow]| {
+        model
             .iter()
             .position(|r| *r == SidebarRow::SpacesHeader)
             .expect("sessions laid")
     };
-    assert_eq!(row_model(p.counts(), rect.h)[0], SidebarRow::NeedsYouHeader);
-    let banded = sessions_at(&p);
-    assert!(p.set_agents_share(0), "a change reports");
-    assert!(!p.set_agents_share(0), "the same share is a no-op");
+    assert_eq!(model(DEFAULT_AGENTS_SHARE)[0], SidebarRow::NeedsYouHeader);
     assert_eq!(
-        row_model(p.counts(), rect.h)[0],
+        model(0)[0],
         SidebarRow::SpacesHeader,
         "0 drops the Agents band"
     );
-    assert!(p.set_agents_share(80));
     assert!(
-        sessions_at(&p) > banded,
+        sessions_at(&model(80)) > sessions_at(&model(DEFAULT_AGENTS_SHARE)),
         "a larger share pushes Sessions down"
     );
 }

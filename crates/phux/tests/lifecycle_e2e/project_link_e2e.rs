@@ -2,21 +2,11 @@
 //! the session's own server as `project.link`, `phux ls --json` reports it
 //! as `project_link`, and the CLI keeps the `--json` and exit-code contract
 //! for a missing session and a pane target.
-//!
-//! Like the other binary e2e tests these are `#[ignore]`: each spawns a real
-//! daemon. Run via `just e2e`. A server that predates `SESSION_PROJECT`
-//! (`server_too_old`) cannot be spawned from this checkout, so that refusal
-//! is not covered here.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
 use std::path::Path;
 
-/// Each session's `project_link` in `phux ls --json`.
 fn links(socket: &Path) -> Vec<(String, serde_json::Value)> {
     let doc = common::backstopped(socket, &["ls", "--json"]).json();
     doc["sessions"]

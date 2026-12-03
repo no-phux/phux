@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::super::*;
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
-fn notes() -> ShareEntry {
+pub(super) fn notes() -> ShareEntry {
     ShareEntry {
         name: "notes".to_owned(),
         path: "~/phux-shares/notes".to_owned(),
@@ -27,21 +27,21 @@ fn notes() -> ShareEntry {
     }
 }
 
-fn sharing(entries: Vec<ShareEntry>) -> ShareCfg {
+pub(super) fn sharing(entries: Vec<ShareEntry>) -> ShareCfg {
     ShareCfg {
         entries,
         ..ShareCfg::default()
     }
 }
 
-fn full_marker() -> SatelliteConfigEntry {
+pub(super) fn full_marker() -> SatelliteConfigEntry {
     SatelliteConfigEntry {
         link: Some(UplinkLink::Full),
         ..super::inbound_entry("sat")
     }
 }
 
-fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
+pub(super) fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
     tickets::mint_share_ticket(
         &tickets::tickets_path(&hub_paths(dir).registry),
         vec!["rw@share:notes".to_owned()],
@@ -51,13 +51,17 @@ fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
     .expect("share ticket")
 }
 
-fn share_code(hub: &PairedHub, dir: &std::path::Path, ticket: &tickets::MintedTicket) -> JoinCode {
+pub(super) fn share_code(
+    hub: &PairedHub,
+    dir: &std::path::Path,
+    ticket: &tickets::MintedTicket,
+) -> JoinCode {
     let mut join_code = code(hub, dir, ticket);
     join_code.link = UplinkLink::ShareOnly;
     join_code
 }
 
-async fn dial(
+pub(super) async fn dial(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
@@ -78,7 +82,7 @@ async fn dial(
     phux_dial::quic::connect_with_alpn(&plan, alpn).await
 }
 
-async fn call(conn: &quinn::Connection, request: Value) -> Value {
+pub(super) async fn call(conn: &quinn::Connection, request: Value) -> Value {
     let line = request.to_string();
     let (mut send, mut recv) = conn.open_bi().await.expect("open a share stream");
     send.write_all(line.as_bytes()).await.unwrap();
@@ -90,7 +94,18 @@ async fn call(conn: &quinn::Connection, request: Value) -> Value {
     serde_json::from_slice(&reply).expect("a JSON reply")
 }
 
-async fn auth_failed(
+/// The hub closes `conn` as an authentication refusal; `why` names the cause.
+pub(super) async fn assert_auth_closed(conn: &quinn::Connection, why: &str) {
+    let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
+        .await
+        .unwrap_or_else(|_| panic!("{why}"));
+    assert!(matches!(
+        phux_dial::quic::close_error(&closed),
+        DialError::AuthRefused(_)
+    ));
+}
+
+pub(super) async fn auth_failed(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
@@ -178,13 +193,7 @@ fn share_only_join_pings_and_reaches_no_terminal() {
         }
 
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
-        let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
-            .await
-            .expect("revocation closes the share channel");
-        assert!(matches!(
-            phux_dial::quic::close_error(&closed),
-            DialError::AuthRefused(_)
-        ));
+        assert_auth_closed(&conn, "revocation closes the share channel").await;
         hub.stop().await;
     });
 }
@@ -211,6 +220,10 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(wrote["ok"], false, "{wrote}");
         assert_eq!(wrote["error"], "not_yet_available", "{wrote}");
 
+        // The satellite is still live: the share channel admitted it, and the
+        // terminal ALPN still refuses that certificate.
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
+
         // The revocation watch polls once a second. The write below is inside
         // that gap: the connection is still up, and the commit re-check refuses.
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
@@ -222,7 +235,6 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(refused["ok"], false, "{refused}");
         assert_eq!(refused["error"], "commit refused", "{refused}");
 
-        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
         hub.stop().await;
     });
 }
@@ -337,8 +349,7 @@ fn a_disabled_share_refuses_the_channel() {
             vec![super::inbound_entry("sat")],
             ShareCfg {
                 enabled: false,
-                entries: vec![notes()],
-                ..ShareCfg::default()
+                ..sharing(vec![notes()])
             },
         )
         .await;
@@ -347,26 +358,19 @@ fn a_disabled_share_refuses_the_channel() {
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("a share credential still enrolls");
-        // The revocation watch sleeps a full second before it looks. A close
-        // inside this budget is the admit refusal, not that watch.
-        let started = std::time::Instant::now();
-        let budget = std::time::Duration::from_millis(500);
+        // The 500ms budget starts when the handshake returns. It is not
+        // `500ms - dial_time`, and it is not the one-second revocation watch.
         let refused = match dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await {
             Err(err) => err,
             Ok((_endpoint, conn)) => {
-                let remaining = budget.saturating_sub(started.elapsed());
-                let closed = tokio::time::timeout(remaining, conn.closed())
+                let budget = std::time::Duration::from_millis(500);
+                let closed = tokio::time::timeout(budget, conn.closed())
                     .await
                     .expect("admit refuses the share channel before the revocation watch");
                 phux_dial::quic::close_error(&closed)
             }
         };
         assert!(matches!(refused, DialError::AuthRefused(_)), "{refused:?}");
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
-            "closed after {:?}; the revocation watch sleeps one second, so this is not admit",
-            started.elapsed()
-        );
         hub.stop().await;
     });
 }

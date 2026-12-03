@@ -7,10 +7,11 @@ use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
-use super::settings::{kit_button, primary, secondary};
+use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
+use super::{Level, ListRow, Rhythm, Size, empty_state, form_type, heading};
 use crate::desk::Desk;
-use crate::pair::{self, countdown, last_seen, needs_enable, no_address, trouble};
+use crate::pair::{self, Code, countdown, last_seen, needs_enable, no_address, trouble};
 
 pub(super) const DETAIL: &str =
     "Scan a code with the phux app to reach this computer's sessions from your phone.";
@@ -25,7 +26,7 @@ const NO_ADDRESS: &str = "Phones reach this computer over Tailscale, and it isn'
      yet. Install Tailscale here and on your phone, and sign in to the same account on both. \
      The code appears when you come back.";
 
-/// A kit button at the touch target: `Submit` for the step's one primary
+/// A button at the touch target: `Submit` for the step's one primary
 /// action, `Outline` for the rest.
 fn button(key: &'static str, label: &'static str, accent: bool, t: &Tokens) -> El {
     let variant = if accent {
@@ -33,19 +34,17 @@ fn button(key: &'static str, label: &'static str, accent: bool, t: &Tokens) -> E
     } else {
         ButtonVariant::Outline
     };
-    kit_button(key, label, variant, t)
-        .min_h(t.space.touch_min)
-        .self_start()
+    super::button(key, label, variant, Size::LARGE.touch(true), t).self_start()
 }
 
 /// A row title: the primary copy at the label weight.
-fn title(desk: &Desk, t: &Tokens) -> TextStyle {
-    primary(desk, t).medium()
+fn title(t: &Tokens) -> TextStyle {
+    primary(t).medium()
 }
 
-fn words(words: impl Into<String>, desk: &Desk, t: &Tokens) -> El {
+fn words(words: impl Into<String>, t: &Tokens) -> El {
     text(words.into())
-        .font(secondary(desk, t))
+        .font(secondary(t))
         .color(t.roles.text.dim.paint())
         .wrap()
 }
@@ -78,22 +77,20 @@ fn code(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let pairing = &desk.settings_ui.pairing;
     if pairing.minting {
-        return words("Making a code…", desk, t).key("pair-minting");
+        return words("Making a code…", t).key("pair-minting");
     }
     match &pairing.code {
         None => button("pair-show", "Show code", false, t).on_press(Desk::new_pair_code),
-        Some(Err(error)) if needs_enable(error) => col()
-            .w_full()
-            .gap(s.s3)
-            .child(words(ENABLE, desk, t))
-            .child(
+        Some(Err(error)) if needs_enable(error) => {
+            col().w_full().gap(s.s3).child(words(ENABLE, t)).child(
                 button("pair-allow", "Allow phones to connect", true, t)
                     .on_press(Desk::allow_phones),
-            ),
+            )
+        }
         Some(Err(error)) if no_address(error) => col()
             .w_full()
             .gap(s.s3)
-            .child(words(NO_ADDRESS, desk, t).key("pair-no-address"))
+            .child(words(NO_ADDRESS, t).key("pair-no-address"))
             .child(
                 row()
                     .w_full()
@@ -108,98 +105,99 @@ fn code(desk: &Desk, t: &Tokens) -> El {
                             .on_press(Desk::new_pair_code),
                     ),
             ),
-        Some(Err(error)) => {
-            let details = if pairing.copied {
-                "Copied"
-            } else {
-                "Copy details"
-            };
-            col()
-                .w_full()
-                .gap(s.s3)
-                .child(words(trouble(error), desk, t).key("pair-error"))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(s.s2)
-                        .flex_wrap()
-                        .child(
-                            button("pair-retry", "Try again", false, t)
-                                .on_press(Desk::new_pair_code),
-                        )
-                        .child(
-                            button("pair-details", details, false, t)
-                                .on_press_tx(|d: &mut Desk, tx| d.copy_pair_details(tx)),
-                        ),
-                )
-        }
-        Some(Ok(code)) => {
-            let now = pair::now();
-            let left = code.expires_at.map(|at| countdown(at - now));
-            let expired = matches!(left, Some(None));
-            let status = match left {
-                Some(Some(left)) if code.once => format!("Expires in {left}. Works once."),
-                Some(Some(left)) => format!("Expires in {left}."),
-                Some(None) => "This code expired.".to_owned(),
-                None => "Works until you make a new one or revoke it.".to_owned(),
-            };
-            let mut buttons = row().w_full().gap(s.s2).flex_wrap();
-            if !expired {
-                let copy = if pairing.copied {
-                    "Copied"
-                } else {
-                    "Copy link"
-                };
-                buttons = buttons.child(
-                    button("pair-copy", copy, false, t)
-                        .on_press_tx(|d: &mut Desk, tx| d.copy_pair_link(tx)),
-                );
-            }
-            buttons = buttons
-                .child(button("pair-new", "New code", expired, t).on_press(Desk::new_pair_code));
-            let side = col()
-                .grow(1.0)
-                .min_w(GEOMETRY.side_min)
-                .gap(s.s2)
-                .child(
-                    text(status)
-                        .key("pair-expiry")
-                        .font(title(desk, t))
-                        .color(t.roles.text.text.paint())
-                        .wrap(),
-                )
-                .child(words(code.network.words(), desk, t).key("pair-network"))
-                .child(words(
-                    "The link and code are secrets: share them only with your own phone.",
-                    desk,
-                    t,
-                ))
-                .child(buttons);
+        Some(Err(error)) => failed(error, pairing.copied, t),
+        Some(Ok(code)) => shown(desk, code, t),
+    }
+}
+
+/// Why no code came, with a retry and the details to copy.
+fn failed(error: &str, copied: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let details = if copied { "Copied" } else { "Copy details" };
+    col()
+        .w_full()
+        .gap(s.s3)
+        .child(words(trouble(error), t).key("pair-error"))
+        .child(
             row()
                 .w_full()
-                .gap(s.s4)
+                .gap(s.s2)
                 .flex_wrap()
-                .items_start()
-                .children((!expired).then(|| qr(desk, t)))
-                .child(side)
-        }
+                .child(button("pair-retry", "Try again", false, t).on_press(Desk::new_pair_code))
+                .child(
+                    button("pair-details", details, false, t)
+                        .on_press_tx(|d: &mut Desk, tx| d.copy_pair_details(tx)),
+                ),
+        )
+}
+
+/// A live code: its QR while it lasts, how long it lasts, and its buttons.
+fn shown(desk: &Desk, code: &Code, t: &Tokens) -> El {
+    let s = &t.space;
+    let pairing = &desk.settings_ui.pairing;
+    let now = pair::now();
+    let left = code.expires_at.map(|at| countdown(at - now));
+    let expired = matches!(left, Some(None));
+    let status = match left {
+        Some(Some(left)) if code.once => format!("Expires in {left}. Works once."),
+        Some(Some(left)) => format!("Expires in {left}."),
+        Some(None) => "This code expired.".to_owned(),
+        None => "Works until you make a new one or revoke it.".to_owned(),
+    };
+    let mut buttons = row().w_full().gap(s.s2).flex_wrap();
+    if !expired {
+        let copy = if pairing.copied {
+            "Copied"
+        } else {
+            "Copy link"
+        };
+        buttons = buttons.child(
+            button("pair-copy", copy, false, t)
+                .on_press_tx(|d: &mut Desk, tx| d.copy_pair_link(tx)),
+        );
     }
+    buttons =
+        buttons.child(button("pair-new", "New code", expired, t).on_press(Desk::new_pair_code));
+    let side = col()
+        .grow(1.0)
+        .min_w(GEOMETRY.side_min)
+        .gap(s.s2)
+        .child(
+            text(status)
+                .key("pair-expiry")
+                .font(title(t))
+                .color(t.roles.text.text.paint())
+                .wrap(),
+        )
+        .child(words(code.network.words(), t).key("pair-network"))
+        .child(words(
+            "The link and code are secrets: share them only with your own phone.",
+            t,
+        ))
+        .child(buttons);
+    row()
+        .w_full()
+        .gap(s.s4)
+        .flex_wrap()
+        .items_start()
+        .children((!expired).then(|| qr(desk, t)))
+        .child(side)
 }
 
 fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let listed = desk.settings_ui.pairing.devices.as_ref()?;
-    let mut list = col().key("pair-devices").w_full().gap(s.s1).child(
-        text("Paired devices")
-            .font(secondary(desk, t).semibold())
-            .color(t.roles.text.dim.paint())
-            .role("heading")
-            .level(3),
-    );
+    let phone = t.touch();
+    let mut list = col().key("pair-devices").w_full().gap(s.s1).child(heading(
+        Level::Group,
+        "Paired devices",
+        phone,
+        t,
+    ));
     let now = pair::now();
     let devices: Vec<_> = match listed {
         Err(_) => {
-            return Some(list.child(words("Couldn't list the paired devices.", desk, t)));
+            return Some(list.child(words("Couldn't list the paired devices.", t)));
         }
         // An older CLI lists the code on screen too, until a phone uses it.
         Ok(devices) => devices
@@ -211,41 +209,28 @@ fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
             .collect(),
     };
     if devices.is_empty() {
-        return Some(list.child(words("No devices yet.", desk, t)));
+        let ty = form_type(phone, t);
+        return Some(list.child(empty_state(None, "No devices yet.", None, &ty, t)));
     }
     for (at, device) in devices.into_iter().enumerate() {
         let id = device.id.clone();
         let name = device.name();
+        let seen = last_seen(device.last_seen, now);
+        let revoke = button("pair-revoke", "Revoke", false, t)
+            .key(format!("pair-revoke-{at}"))
+            .label(format!("Revoke {name}"))
+            .on_press(move |d: &mut Desk| d.revoke_device(id.clone()));
         list = list.child(
-            row()
-                .key(format!("pair-device-{at}"))
-                .w_full()
-                .min_h(s.s12)
-                .gap(s.s3)
-                .items_center()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(s.s0_5)
-                        .child(
-                            text(name.clone())
-                                .font(title(desk, t))
-                                .color(t.roles.text.text.paint()),
-                        )
-                        .child(words(last_seen(device.last_seen, now), desk, t)),
-                )
-                .child(
-                    button("pair-revoke", "Revoke", false, t)
-                        .key(format!("pair-revoke-{at}"))
-                        .label(format!("Revoke {name}"))
-                        .on_press(move |d: &mut Desk| d.revoke_device(id.clone())),
-                ),
+            ListRow::new(format!("pair-device-{at}"), name, Rhythm::form(phone))
+                .flush()
+                .detail(seen.clone(), t)
+                .description(seen)
+                .trailing(revoke)
+                .build(t),
         );
     }
     Some(list.child(words(
         "Revoking a device stops it connecting again; it can pair again with a new code.",
-        desk,
         t,
     )))
 }
@@ -262,14 +247,8 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, with_devices: bool) -> El {
             col()
                 .w_full()
                 .gap(s.s0_5)
-                .child(
-                    text("Pair a phone")
-                        .font(title(desk, t))
-                        .color(t.roles.text.text.paint())
-                        .role("heading")
-                        .level(3),
-                )
-                .child(words(DETAIL, desk, t)),
+                .child(heading(Level::Group, "Pair a phone", t.touch(), t))
+                .child(words(DETAIL, t)),
         )
         .child(code(desk, t))
         .children(with_devices.then(|| devices(desk, t)).flatten())

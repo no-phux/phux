@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use super::super::super::{MAX_BOOTSTRAP_STAGING_IDLE_MS, ResourceKind};
 use super::*;
 

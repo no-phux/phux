@@ -1,4 +1,4 @@
-//! A retained floating overlay (ADR-0124, ADR-0147) on its process's exit.
+//! A retained floating overlay on its process's exit.
 
 use phux_protocol::wire::frame::{ControlAction, ResourceLifecycle};
 

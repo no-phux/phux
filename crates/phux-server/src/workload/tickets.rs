@@ -23,7 +23,7 @@ use super::{WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
 /// File name beside the workload registry.
-pub const TICKETS_FILE: &str = "enrollment-tickets";
+pub(crate) const TICKETS_FILE: &str = "enrollment-tickets";
 
 /// Bytes of ticket secret.
 pub const TICKET_BYTES: usize = 32;
@@ -71,6 +71,18 @@ struct TicketRecord {
     /// satellite ticket, so a store that predates share grants still loads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     share: Vec<String>,
+    /// Named share-only machines last until revoked. This is the flag;
+    /// `credential_seconds` is not a sentinel.
+    #[serde(default, skip_serializing_if = "is_false")]
+    durable: bool,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes a reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// A freshly minted ticket. The secret is shown once and never stored.
@@ -106,6 +118,8 @@ pub struct Redeemed {
     pub satellite: Option<String>,
     /// The share grants it enrolls, for a share ticket.
     pub share: Vec<String>,
+    /// The enrolled credential does not expire.
+    pub durable: bool,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -228,7 +242,11 @@ fn mint(
     {
         return Err(WorkloadError::InvalidExpiry);
     }
-    let credential_seconds = if durable { 0 } else { credential_seconds };
+    let credential_seconds = if durable {
+        super::MAX_EXPIRY_SECONDS
+    } else {
+        credential_seconds
+    };
     let mut secret = [0_u8; TICKET_BYTES];
     getrandom::fill(&mut secret).map_err(|error| std::io::Error::other(error.to_string()))?;
     let mut handle = [0_u8; 4];
@@ -244,6 +262,7 @@ fn mint(
         revoked_at: None,
         satellite,
         share,
+        durable,
     };
     let minted = MintedTicket {
         id: record.id.clone(),
@@ -299,7 +318,7 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             return Err(refused());
         }
         ticket.used_at = Some(now);
-        let durable = ticket.credential_seconds == 0 && !ticket.share.is_empty();
+        let durable = ticket.durable;
         let redeemed = Redeemed {
             id: ticket.id.clone(),
             scopes: ticket.scopes.clone(),
@@ -310,6 +329,7 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             },
             satellite: ticket.satellite.clone(),
             share: ticket.share.clone(),
+            durable,
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -384,7 +404,7 @@ pub fn enroll_with_ticket(
     // A named share-only machine has no registry expiry. The certificate
     // still needs a notAfter; the longest one this authority issues is the
     // bound, and the registry, not the certificate, is what admission reads.
-    let durable = redeemed.credential_expires_at == 0 && !redeemed.share.is_empty();
+    let durable = redeemed.durable;
     let cert_expires_at = if durable {
         Timestamp::now()
             .as_second()
@@ -403,7 +423,7 @@ pub fn enroll_with_ticket(
                 "a share ticket is not a satellite ticket".to_owned(),
             ));
         }
-        if redeemed.credential_expires_at == 0 {
+        if redeemed.durable {
             super::WorkloadRegistry::register_durable_share(
                 &paths.registry,
                 prepared.public_key(),

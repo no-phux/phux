@@ -4,7 +4,7 @@
 //! event. v2 puts `width`/`height` on the header and writes absolute times;
 //! v3 nests `term.cols`/`term.rows` (and `theme`) and writes intervals since
 //! the previous event. A v2-only reader misreads v3 intervals as absolute
-//! times, so v2 is the default written version (ADR-0060).
+//! times, so v2 is the default written version.
 //!
 //! [`CastEvent::time_ms`] is absolute integer milliseconds in both directions,
 //! formatted as `{secs}.{millis:03}` with integer arithmetic, so the `.cast`
@@ -634,12 +634,6 @@ pub(crate) fn secs_to_ms(secs: f64) -> u64 {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
 

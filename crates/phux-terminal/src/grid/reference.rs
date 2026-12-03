@@ -2,7 +2,7 @@ use libghostty_vt::{Terminal as GhosttyTerminal, mode::Mode, render::Snapshot};
 
 use super::synthesizer::{MOUSE_MODES, SynthesisError};
 
-/// Per-consumer reference for the state-sync diff (ADR-0018): last-synced
+/// Per-consumer reference for the state-sync diff: last-synced
 /// row bodies and cursor/mode state, advanced on emit and independent of
 /// libghostty's shared dirty bits.
 #[derive(Debug, Clone, Default)]

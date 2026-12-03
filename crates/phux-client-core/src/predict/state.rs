@@ -14,7 +14,6 @@ use super::reconcile::ReconcileStats;
 /// Per-client knob for predictive echo (off by default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PredictiveConfig {
-    /// Whether to apply predictive local echo at all.
     pub enabled: bool,
 }
 
@@ -105,11 +104,11 @@ pub struct PredictionState {
     /// Consecutive clean passes since turning tentative; survives
     /// clear/suspend.
     clean_confirm_streak: u32,
-    /// Display lock after a contradiction run (ADR-0090). Predicting
+    /// Display lock after a contradiction run. Predicting
     /// continues so a confirm can lift it.
     tentative: bool,
     /// On the alternate screen: display is confirmation-gated and Enter
-    /// suspends (ADR-0090).
+    /// suspends.
     alt_screen: bool,
     /// A non-blank insert confirmed since the last screen switch,
     /// contradiction or resync; unlocks alt-screen display.
@@ -174,7 +173,6 @@ impl PredictionState {
         self.suspended
     }
 
-    /// Whether predictive echo is currently on.
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
         self.cfg.enabled
@@ -222,8 +220,8 @@ impl PredictionState {
         self.suspended = false;
     }
 
-    /// Feed one reconcile pass into the tentative-display heuristic
-    /// (ADR-0090): three consecutive passes with any
+    /// Feed one reconcile pass into the tentative-display heuristic:
+    /// three consecutive passes with any
     /// contradiction turn the state tentative; two
     /// consecutive clean passes (confirms, no contradiction) lift it.
     /// Pending-only passes move neither streak.
@@ -255,7 +253,6 @@ impl PredictionState {
         self.clean_confirm_streak = 0;
     }
 
-    /// Whether the tentative display lock is on.
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn is_tentative(&self) -> bool {
@@ -286,7 +283,7 @@ impl PredictionState {
         self.pending.iter().filter(move |_| show)
     }
 
-    /// Whether the overlay should be presented (ADR-0090): not while
+    /// Whether the overlay should be presented: not while
     /// tentative, not on the alternate screen without echo evidence, and
     /// not once the front guess outlives `Self::display_ttl_ms`.
     #[must_use]
@@ -313,7 +310,7 @@ impl PredictionState {
         })
     }
 
-    /// Whether the app has proven it echoes (ADR-0090).
+    /// Whether the app has proven it echoes.
     #[must_use]
     pub const fn echo_confirmed(&self) -> bool {
         self.echo_confirmed
@@ -350,12 +347,10 @@ impl PredictionState {
         self.echo_confirmed = false;
     }
 
-    /// Drop the prediction at the front of the queue.
     pub(crate) fn pop_front(&mut self) -> Option<Prediction> {
         self.pending.pop_front()
     }
 
-    /// Peek at the prediction at the front of the queue.
     pub(crate) fn front(&self) -> Option<&Prediction> {
         self.pending.front()
     }
@@ -440,7 +435,7 @@ impl PredictionState {
             return Some(PredictionOutcome::Skipped);
         }
         // Alt-screen mode-changing input (Esc, chords, arrows) kills the
-        // echo evidence and the burst, even while suspended (ADR-0090).
+        // echo evidence and the burst, even while suspended.
         if self.alt_screen && is_mode_changing_input(event) {
             self.suspend();
             self.echo_confirmed = false;
@@ -454,7 +449,7 @@ impl PredictionState {
     }
 
     /// On the alternate screen Enter submits rather than feeds a line, so
-    /// suspend instead; the echo latch survives (ADR-0090).
+    /// suspend instead; the echo latch survives.
     fn predict_enter_unless_alt_screen(&mut self, now_ms: u64) -> PredictionOutcome {
         if self.alt_screen {
             self.suspend();
@@ -682,7 +677,7 @@ impl PredictionState {
 }
 
 /// Whether an alternate-screen key could move the app out of the echoing
-/// state (ADR-0090): Esc, modifier chords, and named keys. Backspace and
+/// state: Esc, modifier chords, and named keys. Backspace and
 /// Enter have their own policies; printable text never is.
 fn is_mode_changing_input(event: &KeyEvent) -> bool {
     if matches!(event.key, PhysicalKey::Backspace | PhysicalKey::Enter) {
@@ -732,34 +727,10 @@ fn cluster_width(cluster: &str) -> Option<u8> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
+    use crate::predict::{key_named, key_text};
     use phux_protocol::input::key::KeyAction;
-
-    fn key_text(s: &str) -> KeyEvent {
-        KeyEvent {
-            action: KeyAction::Press,
-            key: PhysicalKey::A,
-            mods: ModSet::empty(),
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: Some(s.to_owned()),
-            unshifted_codepoint: s.chars().next().map(u32::from),
-        }
-    }
-
-    fn key_named(k: PhysicalKey, mods: ModSet) -> KeyEvent {
-        KeyEvent {
-            action: KeyAction::Press,
-            key: k,
-            mods,
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: None,
-            unshifted_codepoint: None,
-        }
-    }
 
     #[test]
     fn disabled_config_skips_all_predictions() {

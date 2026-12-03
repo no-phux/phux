@@ -1,12 +1,7 @@
-//! The local playground terminal, and the grid record both lanes fill.
-//!
-//! The cell definition and flattening walk are `phux-client-core::grid`'s,
-//! and [`crate::projection::grid`] is the one place a frame is read.
-//! `UniFFI` copies one 36-byte POD array and one UTF-8 arena instead of
-//! lowering a Rust `String` record for every viewport cell.
-//!
-//! A [`TerminalEngine`] has no connection and no runtime session: it is the
-//! playground and test terminal, driven by bytes the caller writes.
+//! The local playground terminal, and the grid record both lanes fill. `UniFFI`
+//! copies one 36-byte POD array and one UTF-8 arena instead of lowering a record
+//! for every viewport cell. A [`TerminalEngine`] has no connection and no
+//! runtime session: it is driven by bytes the caller writes.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -316,7 +311,7 @@ impl EngineInner {
     fn render(&mut self) -> Result<GridProjection, EngineError> {
         // This engine owns one `Terminal` for its life, so the pool's
         // identity token is constant. A resize still rebuilds the trio
-        // inside `project` (ADR-0086).
+        // inside `project`.
         let snapshot = self
             .projector
             .project(&self.terminal, 0)

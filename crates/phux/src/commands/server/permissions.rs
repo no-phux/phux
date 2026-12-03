@@ -10,7 +10,7 @@ use phux_config::server_bundle;
 use phux_config::socket::default_socket_path;
 
 use crate::commands::cli_runtime;
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 
 /// A privacy service `--open` can show. The JSON names are accepted too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, usage::ValueEnum)]
@@ -78,24 +78,20 @@ fn report_error(json: bool, socket: &Path, err: OrgError) -> ExitCode {
         OrgError::Attach(err) => {
             json_err::report_no_server(json, &err, socket, "server permissions")
         }
-        OrgError::Unsupported => json_err::emit(
-            json,
-            &CliError::new(
-                codes::SERVER_TOO_OLD,
-                "the running server predates PRIVACY_STATUS",
-                "`phux upgrade` hands it to the installed binary without losing sessions",
-            ),
+        OrgError::Unsupported => json_err::Refusal::new(
+            codes::SERVER_TOO_OLD,
+            "the running server predates PRIVACY_STATUS",
+            "`phux upgrade` hands it to the installed binary without losing sessions",
             1,
-        ),
-        other => json_err::emit(
-            json,
-            &CliError::new(
-                codes::TRANSPORT,
-                format!("the server did not report its permissions: {other}"),
-                "retry; `phux doctor` checks the server",
-            ),
+        )
+        .emit(json),
+        other => json_err::Refusal::new(
+            codes::TRANSPORT,
+            format!("the server did not report its permissions: {other}"),
+            "retry; `phux doctor` checks the server",
             1,
-        ),
+        )
+        .emit(json),
     }
 }
 
@@ -133,15 +129,13 @@ fn open_pane(
     bundle: Option<&Path>,
 ) -> ExitCode {
     if !cfg!(target_os = "macos") {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::USAGE_ERROR,
-                "System Settings privacy panes exist only on macOS",
-                "on this platform the server needs no privacy grants",
-            ),
+        return json_err::Refusal::new(
+            codes::USAGE_ERROR,
+            "System Settings privacy panes exist only on macOS",
+            "on this platform the server needs no privacy grants",
             2,
-        );
+        )
+        .emit(json);
     }
     let url = service.settings_url();
     let opened = std::process::Command::new("open")

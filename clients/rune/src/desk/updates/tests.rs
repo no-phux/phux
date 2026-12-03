@@ -113,11 +113,7 @@ fn channel_preferences_load_safely_and_preserve_the_installed_default() {
 
 #[test]
 fn selecting_a_channel_persists_without_installing_anything() {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("channel selection"),
-        None,
-        Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.updater = updater();
     // Disable network and subprocesses while exercising the public action.
     desk.updater.install = Err("test copy: no network");
@@ -205,8 +201,7 @@ fn channel_choices_fit_desktop_and_narrow_phone_settings() {
 
 #[test]
 fn management_toggles_cannot_discard_a_refused_handoff_or_unlock_channels() {
-    let mut desk =
-        Desk::with_preferences(&Resolved::offline("pending handoff"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.updater = updater();
     desk.updater.cli = Some(cli("1.0"));
     assert!(!desk.updater.server_done(
@@ -234,8 +229,7 @@ fn management_toggles_cannot_discard_a_refused_handoff_or_unlock_channels() {
 
 #[test]
 fn management_cannot_change_beneath_work_or_a_staged_app() {
-    let mut desk =
-        Desk::with_preferences(&Resolved::offline("pending update"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.updater = updater();
     desk.updater.work = Work::Checking;
     desk.toggle_update_phux();
@@ -261,8 +255,7 @@ fn the_action_follows_what_is_due() {
 
 #[test]
 fn a_restart_mid_reconnect_returns_to_the_session_it_was_on() {
-    let mut desk =
-        Desk::with_preferences(&Resolved::offline("not launched"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     assert_eq!(desk.return_session(), None);
     desk.link.home = Some(("work".to_owned(), None));
     assert_eq!(desk.return_session().as_deref(), Some("work"));

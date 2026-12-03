@@ -30,7 +30,7 @@ pub(crate) enum UpdateError {
     Signature(String),
     /// The channel manifest names a stable release older than the installed
     /// one and no `--version` pin asked for it. A rewritten manifest must not
-    /// roll a user back to a genuinely signed, older release (ADR-0178).
+    /// roll a user back to a genuinely signed, older release.
     Downgrade(String),
     /// The published digest and the downloaded bytes disagree. The one
     /// failure this whole module exists to produce.

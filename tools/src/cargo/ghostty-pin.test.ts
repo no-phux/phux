@@ -49,7 +49,7 @@ beforeEach(() => {
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${REV}#${REV}"\n`,
   );
   put(
-    "clients/phux-vt-web/scripts/build-vt-wasm.sh",
+    "clients/phux-web/scripts/build-vt-wasm.sh",
     `revision=${REV}\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
   );
   put(".config/zig-toolchain.json", JSON.stringify({ version: ZIG }));
@@ -115,7 +115,7 @@ test("a binding revision that differs from its resolved commit fails", async () 
 
 test("a browser engine on another revision fails", async () => {
   put(
-    "clients/phux-vt-web/scripts/build-vt-wasm.sh",
+    "clients/phux-web/scripts/build-vt-wasm.sh",
     `revision=bad\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
   );
   await fails("differs from browser engine");

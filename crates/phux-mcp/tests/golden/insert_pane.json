@@ -1,9 +1,9 @@
 {
   "direction": "vertical",
-  "new_terminal_id": 2,
+  "new_terminal_id": 6,
   "operation": "insert-pane",
   "ratio": 0.30000001192092896,
   "schema_version": 1,
-  "session_id": 1,
-  "target_terminal_id": 1
+  "session_id": 2,
+  "target_terminal_id": 4
 }

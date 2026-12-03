@@ -4,7 +4,7 @@
 //! [`OrgStore`] is the seam [`crate::ServerState::commit`] writes through:
 //! every transition commits here, in one transaction with its receipt and
 //! the journal position, before memory changes. [`SqliteOrgStore`] is the
-//! durable store; [`MemOrgStore`] keeps nothing and serves in-process
+//! durable store; `MemOrgStore` keeps nothing and serves in-process
 //! servers and tests.
 //!
 //! Writes are incremental: each [`phux_core::Delta`] upserts or deletes one row, so a
@@ -25,18 +25,13 @@ mod sqlite;
 pub use sqlite::{SCHEMA_VERSION, SqliteOrgStore};
 
 /// Receipts older than this are pruned.
-pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
+pub(crate) const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// At most this many receipts are kept; the oldest go first.
-pub const RECEIPT_CAP: usize = 10_000;
+pub(crate) const RECEIPT_CAP: usize = 10_000;
 
 /// Tombstones of removed resources are kept this long.
-pub const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
-
-/// The migration receipt naming the first-start import of a live registry
-///. The import runs only for a handoff that carries no
-/// records; the receipt records that it happened.
-pub const LIVE_IMPORT_MIGRATION: &str = "import-live-registry/v1";
+pub(crate) const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Where a server keeps its organization store.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -195,21 +190,13 @@ pub trait OrgStore: Send + fmt::Debug {
         now: Stamp,
     ) -> Result<(), StoreError>;
 
-    /// Write a whole organization in one transaction: the authority, every
-    /// record, and, when given, a migration receipt. Records already stored
-    /// under the same keys are replaced.
+    /// Write a whole organization in one transaction: the authority and every
+    /// record. Records already stored under the same keys are replaced.
     ///
     /// # Errors
     ///
     /// [`StoreError`]; nothing was written.
-    fn import(&mut self, org: &Org, migration: Option<&str>, now: Stamp) -> Result<(), StoreError>;
-
-    /// Whether the named migration receipt is stored.
-    ///
-    /// # Errors
-    ///
-    /// [`StoreError`] on a read failure.
-    fn has_migration(&mut self, name: &str) -> Result<bool, StoreError>;
+    fn import(&mut self, org: &Org) -> Result<(), StoreError>;
 
     /// Where the store lives, for logs; `None` in memory.
     fn path(&self) -> Option<&Path>;
@@ -218,15 +205,15 @@ pub trait OrgStore: Send + fmt::Debug {
 /// A store that keeps nothing. Commits succeed unless a test armed
 /// [`MemOrgStore::fail_commits`].
 #[derive(Debug, Clone, Default)]
-pub struct MemOrgStore {
+pub(crate) struct MemOrgStore {
     fail: Arc<AtomicBool>,
-    migrations: Vec<String>,
 }
 
 impl MemOrgStore {
     /// A handle that makes every later commit and import fail while set.
     #[must_use]
-    pub fn fail_commits(&self) -> Arc<AtomicBool> {
+    #[cfg(test)]
+    pub(crate) fn fail_commits(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.fail)
     }
 
@@ -248,16 +235,8 @@ impl OrgStore for MemOrgStore {
         self.check()
     }
 
-    fn import(&mut self, _: &Org, migration: Option<&str>, _: Stamp) -> Result<(), StoreError> {
-        self.check()?;
-        if let Some(name) = migration {
-            self.migrations.push(name.to_owned());
-        }
-        Ok(())
-    }
-
-    fn has_migration(&mut self, name: &str) -> Result<bool, StoreError> {
-        Ok(self.migrations.iter().any(|m| m == name))
+    fn import(&mut self, _: &Org) -> Result<(), StoreError> {
+        self.check()
     }
 
     fn path(&self) -> Option<&Path> {
@@ -266,5 +245,4 @@ impl OrgStore for MemOrgStore {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests;

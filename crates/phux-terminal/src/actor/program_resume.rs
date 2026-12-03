@@ -521,8 +521,13 @@ fn platform_parent_uid(pid: i32) -> Option<(i32, u32)> {
 
 #[cfg(target_os = "macos")]
 fn platform_parent_uid(pid: i32) -> Option<(i32, u32)> {
+    // SAFETY: `proc_bsdinfo` is a plain C struct of integers and `c_char`
+    // arrays, for which all-zero bytes are a valid value.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = i32::try_from(std::mem::size_of::<libc::proc_bsdinfo>()).ok()?;
+    // SAFETY: `info` is an owned, aligned `proc_bsdinfo` and `size` is its
+    // exact size, so the kernel cannot write past it. A short write (dead
+    // pid, EPERM) is treated as no answer.
     let written = unsafe {
         libc::proc_pidinfo(
             pid,

@@ -312,7 +312,6 @@ fn read_bounded(path: &Path, capacity: usize) -> io::Result<Vec<RunRecord>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

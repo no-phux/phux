@@ -394,7 +394,7 @@ fn resolved_group(s: &ServerState, request: Request<'_>) -> Option<Point> {
 /// Side-effect-free mirror of `resolve_attach_target`; the attach handler
 /// pins the id this authorized.
 #[must_use]
-pub fn resolve_attach_session(
+pub(crate) fn resolve_attach_session(
     s: &ServerState,
     target: &AttachTarget,
 ) -> Option<phux_core::ids::SessionId> {

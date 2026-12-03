@@ -586,5 +586,4 @@ fn control_error(error: ControlError) -> ConnectionEnd {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "test assertions")]
 mod tests;

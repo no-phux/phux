@@ -1,7 +1,5 @@
 //! `--distro` spec resolution, with injected search directories.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -24,6 +22,20 @@ fn mtime(path: &Path) -> std::time::SystemTime {
         .expect("metadata")
         .modified()
         .expect("modified")
+}
+
+#[test]
+fn a_legacy_share_array_does_not_block_a_distro_switch() {
+    let tmp = TempDir::new().expect("tempdir");
+    let layer = plant_distro(tmp.path(), "starter");
+    let path = tmp.path().join("config.toml");
+    fs::write(
+        &path,
+        "[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n",
+    )
+    .expect("config");
+    switch_distro(&path, Some(&layer)).expect("a deprecation warning does not block the switch");
+    assert_eq!(current_distro(&path).expect("current"), Some(layer));
 }
 
 /// Bare names search the directories in order (first hit wins); file and

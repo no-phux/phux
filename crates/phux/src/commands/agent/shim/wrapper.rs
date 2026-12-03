@@ -10,20 +10,17 @@ use super::{SCHEMA_MARKER, SHIM_SCHEMA};
 ///
 /// Every `--phux-hook` arm reads Claude's stdin payload through
 /// `phux agent hook-payload`, then: `start` writes identity once (never a
-/// `--state`, which would outrank the server's derivation, docs/program-sequences.md);
-/// the lifecycle arms feed the pane's `AgentSession` stream with
-/// `agent emit`; `blocked` also calls `phux ask` and `clear` deletes the
-/// record. A session is opened at most once per process and never for a
-/// `compact`-sourced `SessionStart`.
+/// `--state`, which would outrank the server's derivation); the lifecycle
+/// arms feed the pane's `AgentSession` stream with `agent emit`; `blocked`
+/// also calls `phux ask` and `clear` deletes the record. A session is
+/// opened at most once per process and never for a `compact`-sourced
+/// `SessionStart`.
 ///
-/// Payload text never reaches a command line: only the tokens `hook-payload`
-/// prints (never prompt text, `tool_input`, `tool_response`, or the
-/// transcript) do. The `working`, `tool-end`, and `done` arms append the
-/// `phux.transcript/v1` entry `phux agent hook-transcript` prints, fed on
-/// stdin, unless `PHUX_AGENT_TRANSCRIPT=0` (ADR-0156); the pane's scrollback
-/// already shows that text under the same access control.
-/// `PHUX_AGENT_EMIT_RAW=1` opts the whole payload into a `provider_raw`
-/// record, fed on stdin.
+/// Payload text never reaches a command line, only the tokens
+/// `hook-payload` prints. The `working`, `tool-end`, and `done` arms append
+/// the `phux.transcript/v1` entry `phux agent hook-transcript` prints
+/// unless `PHUX_AGENT_TRANSCRIPT=0`; `PHUX_AGENT_EMIT_RAW=1` opts the whole
+/// payload into a `provider_raw` record. Both are fed on stdin.
 #[allow(
     clippy::too_many_lines,
     reason = "one shell script, rendered as one literal so it reads as the script it is"

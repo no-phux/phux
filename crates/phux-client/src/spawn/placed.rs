@@ -84,20 +84,14 @@ impl PlacedSpawn {
     /// Adapt the launch options shared with the original unplaced spawn.
     ///
     /// # Errors
-    /// Refuses named projections and timed retention rather than pretending
-    /// that the canonical arrangement or a durable exit result implements them.
+    /// Refuses timed retention rather than pretending that a durable exit
+    /// result implements it.
     pub fn from_spawn_frame(
         frame: FrameKind,
         dir: SplitDir,
         ratio: f32,
-        projection: Option<&str>,
         provenance: Option<&AgentSessionRecord>,
     ) -> Result<Self, PlacedSpawnError> {
-        if projection.is_some() {
-            return Err(PlacedSpawnError::Invalid(
-                "placed spawn does not support named projections",
-            ));
-        }
         let FrameKind::SpawnResource {
             command,
             cwd,
@@ -478,7 +472,6 @@ impl PlacedSpawnError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture construction")]
 mod tests {
     use super::*;
 

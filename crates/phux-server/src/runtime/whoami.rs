@@ -214,10 +214,6 @@ const fn route_word(peer: &PeerIdentity, bearer: bool, ssh: bool) -> &'static st
 
 /// The `auth_route` word whoami would report for `client_id`; `None` when
 /// the transport stamped no identity.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "private module shared with the state layer; pub would violate unreachable_pub"
-)]
 pub(crate) fn route_for(s: &ServerState, client_id: ClientId) -> Option<&'static str> {
     let peer = s.clients().peer_identity(client_id)?;
     Some(route_word(

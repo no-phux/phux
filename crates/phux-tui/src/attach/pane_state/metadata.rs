@@ -83,7 +83,7 @@ pub(in crate::attach) fn clear_attention_on_input(
     }
 }
 
-/// How a retained pane's process ended (ADR-0124), as the chrome shows it.
+/// How a retained pane's process ended, as the chrome shows it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::attach) struct ExitMark {
     /// `_exit(n)` status, when the server reported one.
@@ -122,7 +122,7 @@ impl ExitMark {
     }
 }
 
-/// ADR-0124: whether `pane` is retained after its process exited. Input to it
+/// Whether `pane` is retained after its process exited. Input to it
 /// is dropped; its last grid stays on screen.
 pub(in crate::attach) fn pane_exited(
     panes: &HashMap<ResourceId, PaneSlot>,

@@ -1,6 +1,5 @@
 use super::*;
-use crate::test_util::{key_event, press_text as press, rendered};
-use phux_protocol::input::mouse::{MouseAction, MouseButton};
+use crate::test_util::{click, key_event, press_text as press, rendered};
 use ratatui::buffer::Buffer;
 
 fn typ(p: &mut PromptOverlay, ch: char) -> OverlayCommand {
@@ -25,21 +24,6 @@ fn find(buf: &Buffer, needle: &str) -> Option<(u16, u16)> {
         let x = row[..at].chars().count();
         Some((u16::try_from(x).ok()?, y))
     })
-}
-
-fn click(p: &mut PromptOverlay, (x, y): (u16, u16)) -> OverlayCommand {
-    let at = |action| MouseEvent {
-        action,
-        button: MouseButton::Left,
-        mods: ModSet::empty(),
-        x: f64::from(x),
-        y: f64::from(y),
-    };
-    assert_eq!(
-        p.handle_mouse(&at(MouseAction::Press)),
-        OverlayCommand::Stay
-    );
-    p.handle_mouse(&at(MouseAction::Release))
 }
 
 /// The committing button names what Enter does in each prompt.

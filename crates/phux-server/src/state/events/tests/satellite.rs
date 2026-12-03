@@ -214,7 +214,6 @@ fn a_refused_first_subscribe_leaves_no_satellite_scope() {
     assert!(!state.clients.event_subscriptions.contains_key(&client));
 }
 
-/// A pump that outlived its subscription is told it is gone.
 #[test]
 fn a_pump_that_outlived_its_subscription_is_told_it_is_gone() {
     let mut state = ServerState::new();

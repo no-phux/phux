@@ -57,8 +57,8 @@ and docs, not a quiet rewrite. Retired records are
 - Checkout methods are typed requests keyed by a Terminal and resolved from
   its working directory; they need `INPUT` on that Terminal, which can
   already run `git` there. A client never names a host path.
-- Host services and TCP forwarding go through the phux connection, never a
-  new port or stream type, and need `INPUT` on the server. Forwarding dials
+- TCP forwarding goes through the phux connection, never a new port or
+  stream type, and needs `INPUT` on the server. Forwarding dials
   only loopback plus `[forward] allow` targets and never resolves a client's
   name ([ssh](./ssh.md)).
 - The server is the registry of forward listeners, so any client lists and

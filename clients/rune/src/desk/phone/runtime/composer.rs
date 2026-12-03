@@ -1,5 +1,6 @@
 use super::*;
 use crate::desk::native_input::{Action, Bridge, Operation};
+use crate::num;
 use crate::ui::element;
 use phux_client_runtime::control::DeliveryOutcome;
 use phux_protocol::input::{InputEvent, paste::PasteTrust};
@@ -23,7 +24,7 @@ fn phone(size: (f32, f32), light: bool) -> (std::sync::Arc<Client>, Runtime<Desk
         d.set_accessibility(true, "UICTContentSizeCategoryL");
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     (client, rt)
 }
 
@@ -47,7 +48,7 @@ fn write(bridge: &mut Bridge, rt: &mut Runtime<Desk>, text: &str) {
             )
             .unwrap()
     );
-    settle(rt);
+    settle_ticks(rt);
 }
 
 fn press_host_button(rt: &mut Runtime<Desk>, key: &str) {
@@ -60,7 +61,7 @@ fn press_host_button(rt: &mut Runtime<Desk>, key: &str) {
             .any(|c| c["id"] == key && c["enabled"] == true)
     );
     assert!(crate::mobile::press(rt, key));
-    settle(rt);
+    settle_ticks(rt);
 }
 
 #[test]
@@ -68,7 +69,7 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     let (_client, mut rt) = phone((320.0, 568.0), false);
     let mut bridge = Bridge::default();
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let stage = element(&rt, "phone-stage").rect;
     assert!(rt.find("phone-composer").is_none());
     assert!(!bridge.snapshot(&rt).wanted);
@@ -143,7 +144,7 @@ fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
     assert_eq!(paste.data, "printf 'hello 🦊'".as_bytes());
     assert_eq!(enter.key, phux_protocol::input::key::PhysicalKey::Enter);
     rt.update(|d, _| assert!(d.composer_delivered(id, DeliveryOutcome::Refused, "test refusal")));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "printf 'hello 🦊'");
     tap(&mut rt, "phone-native-done", 0.5);
     assert_eq!(bridge.snapshot(&rt).kind, "terminal");
@@ -151,8 +152,9 @@ fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
     assert_eq!(bridge.snapshot(&rt).text, "printf 'hello 🦊'");
 }
 
+/// Composer fits with keyboard and does not follow a reused handle.
 #[test]
-fn composer_fits_with_keyboard_and_does_not_follow_a_reused_handle() {
+fn composer_keyboard_fit_visual_review_frames() {
     for (width, height, light) in [(320.0, 340.0, false), (393.0, 480.0, true)] {
         let (_client, mut rt) = phone((width, height), light);
         let mut bridge = Bridge::default();
@@ -169,26 +171,17 @@ fn composer_fits_with_keyboard_and_does_not_follow_a_reused_handle() {
         assert!(stage[3] > 0.0 && stage[1] + stage[3] <= card[1] + 0.5);
         assert!(card[1] + card[3] <= bar[1] + 0.5);
         assert!(send[2] >= 44.0 && send[3] >= 44.0 && send[1] + send[3] <= height);
-        if let Some(dir) = std::env::var_os("RUNE_COMPOSER_SNAP") {
-            for _ in 0..90 {
-                rt.frame(1.0 / 60.0);
-            }
-            let dir = std::path::PathBuf::from(dir);
-            std::fs::create_dir_all(&dir).unwrap();
-            let gpu = rune::render::Gpu::headless();
-            let size = (width as u32 * 2, height as u32 * 2);
-            let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, size);
-            crate::test_support::visual::write(
-                &dir.join(format!("composer-{width}.png")),
-                &rt,
-                size,
-                &pixels,
-                "native-sized, keyboard-reduced viewport",
-            );
+        if crate::test_support::snap::dir("composer").is_some() {
+            run_frames(&mut rt, 90);
+            let size = (num::sat_u32(width) * 2, num::sat_u32(height) * 2);
+            let pixels = crate::ui::offscreen_as_app(crate::test_support::gpu(), &mut rt, size);
+            let scenario = "native-sized, keyboard-reduced viewport";
+            let name = format!("composer-{width}");
+            crate::test_support::snap::frame("composer", &name, &rt, size, &pixels, scenario);
         }
         let old = bridge.snapshot(&rt);
         rt.update(|d, _| d.connection.view_server = Some(vec![2; 16]));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(
             !bridge
                 .apply(
@@ -229,7 +222,7 @@ fn multiline_draft_requires_a_separate_confirmation_and_cancel_keeps_it() {
     )));
     bridge.reconcile(&mut rt);
     rt.update(|d, _| d.cancel_pending());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-compose", 0.5);
     assert_eq!(bridge.snapshot(&rt).text, "printf first\nprintf second");
 }
@@ -301,7 +294,7 @@ fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
             | FrameKind::InputPaste { .. }
     )));
     rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, "")));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "A newer draft");
     assert!(rt.find("phone-compose-progress").is_none());
     assert_eq!(

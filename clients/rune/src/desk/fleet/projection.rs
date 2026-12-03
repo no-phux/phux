@@ -1,4 +1,4 @@
-//! Read-only fleet projection and navigation, independent of any playground.
+//! Read-only fleet projection and navigation, independent of the galaxy.
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Topology;
@@ -60,7 +60,7 @@ impl Desk {
             .filter(|host| *host != current)
             .map(|host| {
                 let watch = self.fleet.watches.get(&host);
-                let agents = watch.and_then(|w| w.agents(&host, self.clock));
+                let agents = watch.and_then(|w| w.agents(host.as_deref(), self.clock));
                 let glance = self.machines.glances.get(&host);
                 let note = match glance {
                     Some(Ok(sessions)) => {
@@ -102,7 +102,7 @@ impl Desk {
         agents
     }
 
-    /// Show an agent wherever it lives. Scene callers own closing their view.
+    /// Show an agent wherever it lives. The galaxy closes itself first.
     pub(in crate::desk) fn go_to_agent(&mut self, id: &ResourceId) {
         let Some(agent) = self
             .fleet_machines()
@@ -113,7 +113,7 @@ impl Desk {
             return;
         };
         if agent.here {
-            self.show(agent.terminal, &agent.session);
+            self.show(&agent.terminal, &agent.session);
         } else {
             self.handoff_agent(agent.machine, agent.terminal);
         }
@@ -206,10 +206,7 @@ mod tests {
 
     fn declared(activities: &mut Activities, id: u32) {
         activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: ResourceId::local(id),
-                value: Some(br#"{"name":"claude","kind":"claude","state":"working"}"#.to_vec()),
-            },
+            &crate::test_support::server::agent(id, "claude", "working"),
             &[],
         );
     }

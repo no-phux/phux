@@ -1,13 +1,6 @@
 //! `phux watch --json` reports a different `client_name` for the interactive
 //! client, a headless verb, and the MCP adapter (`docs/building.md#who-is-typing`).
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -22,7 +15,6 @@ use crate::runner;
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// `phux watch --json` lines, killed on drop.
 struct Watch {
     child: Child,
     lines: Receiver<String>,
@@ -57,7 +49,6 @@ impl Watch {
     }
 }
 
-/// One `phux-mcp` process speaking newline JSON-RPC.
 struct Mcp {
     child: Child,
     stdin: std::process::ChildStdin,

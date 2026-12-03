@@ -1,1 +1,4 @@
 node_modules/
+# Build output of `bun run compile`; the npm package ships it.
+/index.js
+/tui.js

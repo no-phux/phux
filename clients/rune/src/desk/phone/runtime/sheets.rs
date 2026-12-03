@@ -1,5 +1,6 @@
 //! Real touches through sheet scrims, including the smallest phone preview.
 use super::*;
+use crate::activity::Activities;
 use phux_client_runtime::control::Event;
 
 fn phone(size: (f32, f32)) -> (std::sync::Arc<Client>, Runtime<Desk>) {
@@ -66,7 +67,7 @@ fn rename_accepts_drawn_text_submit_and_cancel_without_terminal_input() {
             d.rename_session(phux_protocol::ids::SessionKey::new([1; 16]).unwrap(), "old");
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-key-Escape", 1.1);
         assert!(rt.state.connection.tabs.renaming.is_none());
         no_terminal_input(&client);
@@ -74,24 +75,53 @@ fn rename_accepts_drawn_text_submit_and_cancel_without_terminal_input() {
 }
 
 #[test]
-fn machine_setup_accepts_drawn_text_and_reports_submission_errors() {
+fn machine_setup_drawn_return_waits_for_an_address_and_no_pending_setup() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
         let (client, mut rt) = phone(size);
         rt.state.machines.phux = None; // Never spawn an installed CLI in a unit test.
         rt.state.toggle_machines();
         rt.frame(0.0);
         visible_editor(&rt, "machine-field");
+        let layout = rt.state.connection.layout.clone();
+        let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
         tap(&mut rt, "phone-cap-return", 0.1);
-        assert!(
-            rt.state
-                .machines
-                .error
-                .as_deref()
-                .unwrap()
-                .contains("ssh destination")
+        assert!(rt.state.machines.error.is_none());
+        assert!(rt.state.machines.field.text.is_empty());
+        assert!(crate::ui::element(&rt, "machine-field").focused);
+        no_terminal_input(&client);
+        rt.update(|d, _| {
+            d.machines.field.replace_text(" \t\u{2003} ");
+            d.machines.error = Some("Keep the previous refusal.".into());
+        });
+        settle_ticks(&mut rt);
+        tap(&mut rt, "phone-cap-return", 0.2);
+        assert_eq!(rt.state.machines.field.text, " \t\u{2003} ");
+        assert_eq!(
+            rt.state.machines.error.as_deref(),
+            Some("Keep the previous refusal.")
         );
+        rt.update(|d, _| {
+            d.machines.field.replace_text("");
+            d.machines.error = None;
+        });
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-120", 0.3);
         assert_eq!(rt.state.machines.field.text, "x");
+        rt.update(|d, _| d.machines.adding = Some("Setting up another machine…".into()));
+        settle_ticks(&mut rt);
+        tap(&mut rt, "phone-cap-return", 0.4);
+        assert!(rt.state.machines.error.is_none());
+        assert_eq!(
+            rt.state.machines.adding.as_deref(),
+            Some("Setting up another machine…")
+        );
+        assert_eq!(rt.state.machines.field.text, "x");
+        assert!(crate::ui::element(&rt, "machine-field").focused);
+        assert_eq!(rt.state.connection.layout, layout);
+        assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
+        no_terminal_input(&client);
+        rt.update(|d, _| d.machines.adding = None);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-return", 0.5);
         assert!(
             rt.state
@@ -118,11 +148,11 @@ fn inbox_reply_types_and_stale_or_missing_editors_fail_closed() {
         tap(&mut rt, "phone-cap-120", 0.1);
         assert_eq!(rt.state.inbox.reply.text, "x");
         ask(&mut rt, "second"); // A held edit cannot slide onto a different question.
-        rt.update(|d, tx| d.soft(Soft::Char('y'), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char('y'), tx));
         assert_eq!(rt.state.inbox.reply.text, "x");
         assert!(rt.state.inbox.answers.is_empty());
-        rt.state.activities = Default::default();
-        settle(&mut rt);
+        rt.state.activities = Activities::default();
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-120", 0.3);
         assert_eq!(rt.state.inbox.reply.text, "x");
         tap(&mut rt, "phone-key-Escape", 0.5);

@@ -1,11 +1,11 @@
 //! First paint, subscriptions, and the acknowledged-input journal.
 
 use super::{
-    AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, DEFAULT_GROUP_ID,
-    FrameKind, FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, Scope,
-    SidebarReservation, ToastOverlay, apply_initial_notice, attach_participants,
-    detached_loop_exit, emit_bootstrap_workspace_reflow, finish_onboarding_claim, layout_key,
-    send_attach, send_unless_peer_gone, undelivered_notices,
+    AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, FrameKind,
+    FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, SidebarReservation,
+    ToastOverlay, apply_initial_notice, attach_participants, detached_loop_exit,
+    emit_bootstrap_workspace_reflow, finish_onboarding_claim, send_attach, send_unless_peer_gone,
+    undelivered_notices,
 };
 
 impl super::SessionLoop {
@@ -93,7 +93,7 @@ impl super::SessionLoop {
         self.size_floating_pane(conn, sidebar).await
     }
 
-    /// ADR-0147: size the floating overlay's PTY to its box interior, which
+    /// Size the floating overlay's PTY to its box interior, which
     /// follows the content rect rather than any layout tile.
     pub(super) async fn size_floating_pane(
         &self,
@@ -120,7 +120,7 @@ impl super::SessionLoop {
     }
 
     /// Open every subscription this attach lives on: agent events, the
-    /// config-reload doorbell, the persisted layout key, and each bootstrap
+    /// config-reload doorbell, the arrangement link, and each bootstrap
     /// pane's `phux.agent/v1` record.
     pub(super) async fn subscribe_bootstrap(
         &mut self,
@@ -134,28 +134,12 @@ impl super::SessionLoop {
             after_seq: None,
         })
         .await?;
-        self.peers
-            .subscribe_global_session_keys(conn, self.organization_supported)
-            .await?;
+        self.peers.subscribe_global_session_keys(conn).await?;
         if subscribe_layout && let Some(session) = self.peers.focused_session {
             self.layout_read_complete = false;
-            self.layout_get_request_id = None;
-            if !self.open_arrangement_link(session) {
-                let key = layout_key(session);
-                let request_id = self.take_request_id();
-                self.layout_get_request_id = Some(request_id);
-                let scope = Scope::Group(DEFAULT_GROUP_ID);
-                conn.send(&FrameKind::GetMetadata {
-                    request_id,
-                    scope: scope.clone(),
-                    key: key.clone(),
-                })
-                .await?;
-                conn.send(&FrameKind::SubscribeMetadata { scope, key })
-                    .await?;
-            }
+            self.open_arrangement_link(session);
         }
-        // ADR-0040: read + watch every bootstrap pane's agent record.
+        // Read + watch every bootstrap pane's agent record.
         self.sync_agent_meta(conn).await?;
         self.adopt_input_replay(conn).await
     }
@@ -204,7 +188,7 @@ impl super::SessionLoop {
         self.input_replay = journal;
     }
 
-    /// ADR-0053: adopt this connection into the acknowledged-input journal.
+    /// Adopt this connection into the acknowledged-input journal.
     /// Survivors are resent under their original operation ids; anything that
     /// cannot be replayed resolves as a status-bar notice.
     pub(super) async fn adopt_input_replay(
@@ -224,7 +208,7 @@ impl super::SessionLoop {
             .await
     }
 
-    /// ADR-0053: the reply to one of the journal's `APPLY_INPUT` attempts;
+    /// The reply to one of the journal's `APPLY_INPUT` attempts;
     /// non-delivery raises a notice and the next queued operation is sent.
     pub(super) async fn resolve_input_replay(
         &mut self,
@@ -314,5 +298,14 @@ impl super::SessionLoop {
             "engine generation rejected; requested replacement bootstrap"
         );
         Ok(FrameStep::Rebootstrap)
+    }
+
+    pub(in crate::attach::driver) fn set_control_dial(&mut self, dial: crate::attach::Dial) {
+        self.control_dial = Some(Box::new(dial));
+    }
+
+    /// Run background jobs on `jobs` instead of this loop's own facility.
+    pub(in crate::attach::driver) fn set_jobs(&mut self, jobs: super::Jobs) {
+        self.jobs = jobs;
     }
 }

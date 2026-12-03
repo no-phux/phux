@@ -24,8 +24,8 @@ impl QuicServer {
     }
 
     /// With `authority`, the certificate is the one a server provisions
-    /// itself: issued by its workload CA, presented after the leaf
-    /// (ADR-0153). The server runs an embedder engine (ADR-0072): these
+    /// itself: issued by its workload CA, presented after the leaf.
+    /// The server runs an embedder engine: these
     /// cases are about the dial, not about who may act.
     pub(super) fn start_with(authority: bool) -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
@@ -106,8 +106,8 @@ impl QuicServer {
     }
 
     /// A server in `paired` mode: every QUIC connection must present an
-    /// enrolled workload certificate (ADR-0116), and the listener offers the
-    /// enrollment ALPN (ADR-0154). Its authority lives in its own directory.
+    /// enrolled workload certificate, and the listener offers the
+    /// enrollment ALPN. Its authority lives in its own directory.
     pub(super) fn start_paired() -> (Self, phux_server::workload::WorkloadPaths) {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::set_permissions(

@@ -16,20 +16,11 @@ use crate::common::{Server, bootstrap_ready, demo_parent, next_output, send_comm
 /// A connection whose `HELLO` withholds every Terminal profile; returns it
 /// once `HELLO_OK` has confirmed no profile was selected.
 async fn connect_without_terminal_profile(server: &Server) -> UnixStream {
-    let mut viewer = server.connect_raw().await;
-    send_frame(
-        &mut viewer,
-        &phux_server_testkit::hello(
-            "no-terminal-profile",
-            ClientCapabilities::new()
-                .with_layers(LayerSet::all())
-                .with_bootstrap(
-                    BootstrapCapabilities::new().with_profiles(BootstrapProfileSet::new()),
-                ),
-        ),
-    )
-    .await;
-    let (_, hello_ok) = recv_typed(&mut viewer).await;
+    let caps = ClientCapabilities::new()
+        .with_layers(LayerSet::all())
+        .with_bootstrap(BootstrapCapabilities::new().with_profiles(BootstrapProfileSet::new()));
+    let (viewer, hello_ok) =
+        phux_server_testkit::connect_as(&server.socket, "no-terminal-profile", caps).await;
     let FrameKind::HelloOk {
         selected_profile, ..
     } = hello_ok

@@ -37,7 +37,7 @@ pub(super) fn authority(paths: &WorkloadPaths, init: bool) -> Result<Report, Cli
     })
 }
 
-/// `phux workload authority --rotate` (ADR-0153).
+/// `phux workload authority --rotate`.
 pub(super) fn rotate(paths: &WorkloadPaths) -> Result<Report, CliError> {
     let (cert, key) = server_pair_paths();
     let server = cert
@@ -399,7 +399,7 @@ pub(super) fn revoke(paths: &WorkloadPaths, credential_id: &str) -> Result<Repor
 }
 
 /// Withdraw an unspent enrollment ticket (`t-…`): it is refused from now on,
-/// like a consumed one (ADR-0154, ADR-0182).
+/// like a consumed one.
 fn revoke_ticket(paths: &WorkloadPaths, ticket_id: &str) -> Result<Report, CliError> {
     let newly_revoked = workload::tickets::revoke_ticket(
         &workload::tickets::tickets_path(&paths.registry),

@@ -19,12 +19,10 @@ struct Machines {
 }
 
 impl Machines {
-    /// A far machine whose phux was started by `phux new`, with one pane.
     fn start() -> Self {
         Self::start_with(&[])
     }
 
-    /// [`Self::start`], the far server under `extra` environment.
     fn start_with(extra: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
         let root = dir.path().canonicalize().expect("root");
@@ -82,7 +80,6 @@ impl Machines {
         self.dir.path().canonicalize().expect("root")
     }
 
-    /// Run `phux ARGS` on the `far` or the `near` machine.
     fn run(&self, machine: &str, args: &[&str]) -> Output {
         self.command(machine, args).output().expect("run phux")
     }
@@ -208,8 +205,6 @@ fn host_add_with_the_port_taken_changes_nothing_there() {
     }
 }
 
-/// The server reloads but cannot open the listener (its certificate is
-/// unreadable), so the mode and the unit it was given are taken back.
 #[test]
 #[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
 fn host_add_takes_back_a_setup_whose_listener_does_not_open() {

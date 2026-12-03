@@ -74,7 +74,7 @@ impl TerminalActor {
         let _ = req.reply.send(reply);
     }
 
-    /// ADR-0032: hand the upgrade producer this pane's PTY descriptors and
+    /// Hand the upgrade producer this pane's PTY descriptors and
     /// a full replay snapshot.
     pub(super) fn reply_upgrade_handle(&self, req: UpgradeHandleRequest) {
         let mut snap = self

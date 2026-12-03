@@ -3,10 +3,6 @@
 //! replica-aware [`Screen`] oracle fed by every drained render frame. Drive
 //! it from inside [`crate::run_local`] (the oracle and server are `!Send`).
 
-#![allow(
-    clippy::future_not_send,
-    reason = "harness futures run on a LocalSet; the inner Screen + server are !Send"
-)]
 #![allow(clippy::assigning_clones, reason = "tests: clarity over micro-opt")]
 
 use std::collections::HashSet;

@@ -1,4 +1,4 @@
-//! UIKit offsets are UTF-16 code units; Rune edits byte ranges. Reject a
+//! `UIKit` offsets are UTF-16 code units; Rune edits byte ranges. Reject a
 //! split surrogate and validate an entire candidate before touching state.
 use super::Action;
 use rune::{Ime, TextEdit};

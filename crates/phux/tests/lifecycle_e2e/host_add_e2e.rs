@@ -1,11 +1,8 @@
-//! `phux host add HOST` (ADR-0122) where a direct route answers: a real
+//! `phux host add HOST` where a direct route answers: a real
 //! server with a loopback QUIC listener stands in for the far machine, and a
 //! fake `ssh` via `$PHUX_SSH` runs the remote half locally with the same
 //! state. Hermetic dirs, no overlay detection; `PHUX_WS_SECURE=1` makes the
 //! loopback listener take the routable (pinned + token) path.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
 
 // Every process here starts from a scrubbed `PHUX_*` environment: run from
 // a phux pane, an inherited `PHUX_WS_TOKENS` / `PHUX_WS_TLS_CERT` would
@@ -18,11 +15,6 @@ mod live_server;
 
 use far_host::{FarHost, stderr};
 
-/// The whole story on one host: `host add` finds phux, pairs, dials the
-/// route `ssh -G` named, and registers it direct; the session verbs reach
-/// the server through the entry with no ssh; a second `host add` finds the
-/// route answering and touches nothing; and after the server is stopped by
-/// hand, `phux attach NAME` starts it over ssh and attaches.
 #[test]
 #[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
 fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
@@ -59,8 +51,7 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
         host.dir
             .path()
             .join("state/phux/remotes/box.token")
-            .exists(),
-        "the minted token is stored for the dial"
+            .exists()
     );
     let calls = host.ssh_calls();
     assert!(
@@ -75,11 +66,7 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
     let before = host.ssh_calls().lines().count();
     let out = host.phux(&["ls", "--remote", "box", "--json"]);
     assert!(out.status.success(), "ls --remote box: {}", stderr(&out));
-    assert_eq!(
-        host.ssh_calls().lines().count(),
-        before,
-        "a registered direct route never touches ssh"
-    );
+    assert_eq!(host.ssh_calls().lines().count(), before);
 
     // 3. Adding it again finds it answering and re-pairs nothing.
     let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
@@ -89,11 +76,7 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
         stdout.contains("already registered and answering"),
         "stdout={stdout}"
     );
-    assert_eq!(
-        host.ssh_calls().lines().count(),
-        before,
-        "an answering host is not set up again"
-    );
+    assert_eq!(host.ssh_calls().lines().count(), before);
 
     // 4. Stop the server by hand. The attach finds nobody answering, starts
     //    it over ssh, and attaches with the credentials it already has.
@@ -120,11 +103,6 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
     );
 }
 
-/// `--install` on a machine without phux: the official installer runs over
-/// ssh (on this build's channel), the enrollment then drives the binary it
-/// installed by its absolute path, and `--accept-new-host-key` reaches
-/// every ssh run. Without `--install` the same host is refused with a
-/// remedy that offers it.
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn host_add_install_puts_phux_on_a_host_without_it() {
@@ -154,10 +132,7 @@ fn host_add_install_puts_phux_on_a_host_without_it() {
         "host add --install: stdout={stdout} stderr={err}"
     );
     let installed = host.dir.path().join(".local/bin/phux");
-    assert!(
-        installed.exists(),
-        "the installer linked phux into ~/.local/bin"
-    );
+    assert!(installed.exists());
     assert!(
         err.contains("box: phux is not installed there; installing the latest")
             && err.contains(&format!("at {}", installed.display()))

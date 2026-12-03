@@ -129,10 +129,6 @@ struct Table {
 
 /// A connection's forward table. Cloning shares it.
 #[derive(Debug, Clone, Default)]
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "the connection dispatcher owns one per connection"
-)]
 pub(crate) struct Forwards(Rc<RefCell<Table>>);
 
 impl Forwards {

@@ -2,8 +2,6 @@
 //! herdr) end to end: it is plugin wiring only, its manifests absolutize and
 //! load, and a user config overrides it per key.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 
 use phux_config::{Action, Config, parse_with_defaults};

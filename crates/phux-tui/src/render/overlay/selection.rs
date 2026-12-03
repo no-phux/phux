@@ -1,4 +1,4 @@
-//! The shared copy-mode selection contract (ADR-0045), imported by both
+//! The shared copy-mode selection contract, imported by both
 //! `copy_mode` and `attach::render` so the highlight and the copy agree.
 
 /// How copy-mode interprets the selection rectangle.
@@ -83,7 +83,7 @@ impl SelectionRect {
 /// How the dispatcher derives the selection from a [`CopyRequest`]: two
 /// corners for `Rect`, else libghostty `select_*` at the cursor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SelectionGrab {
+pub(crate) enum SelectionGrab {
     /// Two-corner rectangle: `start`/`end` corners, block when
     /// [`CopyRequest::rectangle`] is set, else linear. The default.
     #[default]
@@ -105,11 +105,11 @@ pub enum SelectionGrab {
 /// A cell in the full primary-screen coordinate space: stays on the same
 /// terminal cell while the user scrolls history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ScreenSelectionPoint {
+pub(crate) struct ScreenSelectionPoint {
     /// Column, zero-based.
-    pub col: u16,
+    pub(crate) col: u16,
     /// Row in the full screen (history plus active area), zero-based.
-    pub row: u32,
+    pub(crate) row: u32,
 }
 
 /// One copy-mode search hit, inclusive, in the engine's history document
@@ -118,13 +118,13 @@ pub struct ScreenSelectionPoint {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchMatch {
     /// Document row of the first matched cell.
-    pub start_row: u32,
+    pub(crate) start_row: u32,
     /// Column of the first matched cell.
-    pub start_col: u16,
+    pub(crate) start_col: u16,
     /// Document row of the last matched cell.
-    pub end_row: u32,
+    pub(crate) end_row: u32,
     /// Column of the last matched cell.
-    pub end_col: u16,
+    pub(crate) end_col: u16,
 }
 
 impl SearchMatch {
@@ -132,7 +132,7 @@ impl SearchMatch {
     /// document row `top` shows, as a linear pane-local rectangle; `None`
     /// when it is scrolled out of view.
     #[must_use]
-    pub fn viewport_rect(self, top: u32, rows: u16, cols: u16) -> Option<SelectionRect> {
+    pub(crate) fn viewport_rect(self, top: u32, rows: u16, cols: u16) -> Option<SelectionRect> {
         let bottom = top.checked_add(u32::from(rows))?.checked_sub(1)?;
         if self.end_row < top || self.start_row > bottom || cols == 0 {
             return None;
@@ -163,16 +163,16 @@ impl SearchMatch {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CopyMarks {
     /// The selection, including the current search hit.
-    pub selection: Option<SelectionRect>,
+    pub(crate) selection: Option<SelectionRect>,
     /// Visible search hits other than the current one.
-    pub matches: Vec<SelectionRect>,
+    pub(crate) matches: Vec<SelectionRect>,
     /// Paint every unmarked cell faint (`[chrome] dim-unfocused`).
-    pub dim: bool,
+    pub(crate) dim: bool,
 }
 
 /// How [`CopyMarks`] restyles one cell.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CellMark {
+pub(crate) enum CellMark {
     /// Painted as the terminal has it.
     #[default]
     None,
@@ -187,7 +187,7 @@ pub enum CellMark {
 impl CopyMarks {
     /// Marks carrying only `selection`.
     #[must_use]
-    pub const fn selection(selection: Option<SelectionRect>) -> Self {
+    pub(crate) const fn selection(selection: Option<SelectionRect>) -> Self {
         Self {
             selection,
             matches: Vec::new(),
@@ -197,7 +197,7 @@ impl CopyMarks {
 
     /// The mark on pane-local cell `(row, col)`; the selection wins.
     #[must_use]
-    pub fn mark(&self, row: u16, col: u16) -> CellMark {
+    pub(crate) fn mark(&self, row: u16, col: u16) -> CellMark {
         if self.selection.is_some_and(|sel| sel.contains(row, col)) {
             CellMark::Selected
         } else if self.matches.iter().any(|hit| hit.contains(row, col)) {
@@ -210,31 +210,31 @@ impl CopyMarks {
     }
 }
 
-/// A client-local copy request (ADR-0045): the normalized viewport rectangle,
+/// A client-local copy request: the normalized viewport rectangle,
 /// block-vs-linear, and how `grab` derives the selection (corners for
-/// [`SelectionGrab::Rect`], else the overlay cursor).
+/// `SelectionGrab::Rect`, else the overlay cursor).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CopyRequest {
     /// Top row of the selection (inclusive).
-    pub start_row: u16,
+    pub(crate) start_row: u16,
     /// Left column of the selection (inclusive).
-    pub start_col: u16,
+    pub(crate) start_col: u16,
     /// Bottom row of the selection (inclusive).
-    pub end_row: u16,
+    pub(crate) end_row: u16,
     /// Right column of the selection (inclusive).
-    pub end_col: u16,
+    pub(crate) end_col: u16,
     /// Stable press point of a mouse drag; `None` for keyboard copy-mode.
-    pub mouse_anchor_screen: Option<ScreenSelectionPoint>,
+    pub(crate) mouse_anchor_screen: Option<ScreenSelectionPoint>,
     /// Block (rectangular) selection when `true`; linear when `false`. Only
     /// consulted for [`SelectionGrab::Rect`].
-    pub rectangle: bool,
+    pub(crate) rectangle: bool,
     /// The overlay cursor row (pane-local viewport cell). Engine-derived
     /// grabs (`Word`/`Line`/`LineSemantic`/`Output`) resolve here.
-    pub cursor_row: u16,
+    pub(crate) cursor_row: u16,
     /// The overlay cursor column (pane-local viewport cell).
-    pub cursor_col: u16,
+    pub(crate) cursor_col: u16,
     /// How the bridge derives the selection from this request.
-    pub grab: SelectionGrab,
+    pub(crate) grab: SelectionGrab,
 }
 
 #[cfg(test)]

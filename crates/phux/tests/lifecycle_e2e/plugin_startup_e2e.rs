@@ -2,36 +2,17 @@
 //! server killed with SIGKILL is reaped by the next start. A leader that
 //! honors `SIGTERM` dies with the server and must not leave a grandchild.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(
-    clippy::panic,
-    reason = "the shared server harness panics on a failed wait"
-)]
-
 use crate::common;
 
 use std::path::Path;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::{ServerGuard, XdgDirs};
 
-const POLL: Duration = Duration::from_millis(50);
-
 fn alive(pid: i32) -> bool {
+    // SAFETY: `kill` has no memory-safety preconditions, signal 0 only
+    // checks existence, and `pid > 0` keeps it off process groups.
     pid > 0 && unsafe { libc::kill(pid, 0) == 0 }
-}
-
-fn poll_until(limit: Duration, mut pred: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if pred() {
-            return true;
-        }
-        thread::sleep(POLL);
-    }
-    pred()
 }
 
 // Shell redirection creates the file before echo publishes its PID.
@@ -46,7 +27,7 @@ fn pid_ready(path: &Path) -> bool {
 fn wait_for_sidecar_files(root: &Path, pid: i32) {
     let fds = root.join(format!("fds.{pid}"));
     assert!(
-        poll_until(Duration::from_secs(20), || {
+        common::eventually(Duration::from_secs(20), || {
             std::fs::read_to_string(&fds)
                 .is_ok_and(|text| text.ends_with('\n') && !text.trim().is_empty())
         }),
@@ -117,7 +98,6 @@ fn find_file(dir: &Path, name: &str) -> bool {
     })
 }
 
-/// Run log, sidecar log, and pidfiles under the test state directory.
 fn append_startup_evidence(dir: &Path, out: &mut String) {
     use std::fmt::Write as _;
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -165,7 +145,6 @@ fn plugin_runs(state: &Path) -> String {
     find(state).unwrap_or_default()
 }
 
-/// Startup `note` values, in log order.
 fn startup_notes(state: &Path) -> Vec<String> {
     plugin_runs(state)
         .lines()
@@ -195,6 +174,8 @@ struct Reap(i32);
 impl Drop for Reap {
     fn drop(&mut self) {
         if self.0 > 0 {
+            // SAFETY: `kill` has no memory-safety preconditions, and a
+            // positive pid names one process, never a group or `-1`.
             unsafe { libc::kill(self.0, libc::SIGKILL) };
         }
     }
@@ -225,10 +206,9 @@ fn upgrade_restarts_the_sidecar_without_leaking_a_socket_fd() {
     install_config(&xdg, &manifest);
     let server = start_server(&xdg, "stup");
     let pids = root.path().join("pids");
-    assert!(
-        poll_until(Duration::from_secs(20), || pid_ready(&pids)),
-        "sidecar did not start"
-    );
+    assert!(common::eventually(Duration::from_secs(20), || pid_ready(
+        &pids
+    )));
     let first: i32 = std::fs::read_to_string(&pids)
         .unwrap()
         .lines()
@@ -259,7 +239,7 @@ fn upgrade_restarts_the_sidecar_without_leaking_a_socket_fd() {
     // fails the run-log checks below.
     let mut second = 0;
     assert!(
-        poll_until(Duration::from_secs(30), || {
+        common::eventually(Duration::from_secs(30), || {
             let Ok(text) = std::fs::read_to_string(&pids) else {
                 return false;
             };
@@ -296,7 +276,7 @@ fn upgrade_restarts_the_sidecar_without_leaking_a_socket_fd() {
     // the corresponding run-log entry. Wait for the latter before asserting it.
     let mut notes = Vec::new();
     let mut stopped_at = None;
-    poll_until(Duration::from_secs(10), || {
+    common::eventually(Duration::from_secs(10), || {
         notes = startup_notes(&xdg.state);
         stopped_at = notes.iter().rposition(|note| note == "stopped");
         stopped_at.is_some_and(|index| notes[index + 1..].iter().any(|note| note == "started"))
@@ -338,20 +318,16 @@ fn sigkill_of_the_server_is_reaped_by_the_next_start() {
     install_config(&xdg, &manifest);
     let mut server = start_server(&xdg, "sreap");
     let pid_path = root.path().join("pid");
-    assert!(poll_until(Duration::from_secs(20), || pid_ready(&pid_path)));
+    assert!(common::eventually(Duration::from_secs(20), || pid_ready(
+        &pid_path
+    )));
     let pid = read_pid(&pid_path);
     let reap = Reap(pid);
     assert_server_pidfile(&server, &xdg.state);
     server.sigkill();
-    assert!(
-        alive(pid),
-        "a SIGTERM-ignoring sidecar must survive SIGKILL of the server"
-    );
+    assert!(alive(pid));
     let next = start_server(&xdg, "sreap2");
-    assert!(
-        poll_until(Duration::from_secs(20), || !alive(pid)),
-        "the next server start should reap the orphan"
-    );
+    assert!(common::eventually(Duration::from_secs(20), || !alive(pid)));
     drop(next);
     drop(reap);
 }
@@ -376,7 +352,7 @@ fn assert_grandchild_reaped(tag: &str, delay: &str, survives: &str, reaped: &str
     let mut server = start_server(&xdg, tag);
     let grand_path = root.path().join("grand");
     assert!(
-        poll_until(Duration::from_secs(20), || pid_ready(&grand_path)),
+        common::eventually(Duration::from_secs(20), || pid_ready(&grand_path)),
         "{tag}: sidecar did not fork a grandchild"
     );
     let leader = read_pid(&root.path().join("pid"));
@@ -390,7 +366,7 @@ fn assert_grandchild_reaped(tag: &str, delay: &str, survives: &str, reaped: &str
     #[cfg(target_os = "linux")]
     {
         assert!(
-            poll_until(Duration::from_secs(20), || !alive(leader)),
+            common::eventually(Duration::from_secs(20), || !alive(leader)),
             "{tag}: PDEATHSIG should terminate a leader that honors SIGTERM"
         );
         assert!(alive(grand), "{tag}: {survives}");
@@ -399,7 +375,7 @@ fn assert_grandchild_reaped(tag: &str, delay: &str, survives: &str, reaped: &str
     let _ = survives;
     let next = start_server(&xdg, &format!("{tag}2"));
     assert!(
-        poll_until(Duration::from_secs(20), || !alive(leader) && !alive(grand)),
+        common::eventually(Duration::from_secs(20), || !alive(leader) && !alive(grand)),
         "{tag}: {reaped}"
     );
     drop(next);

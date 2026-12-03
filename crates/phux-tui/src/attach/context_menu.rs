@@ -1,4 +1,4 @@
-//! Context-menu contents (ADR-0058): the pane, tab, and session menus, each
+//! Context-menu contents: the pane, tab, and session menus, each
 //! row committing a [`ResolvedAction`] and showing its bound chord.
 
 use std::collections::BTreeMap;
@@ -50,7 +50,6 @@ pub(super) fn pane_menu(keybindings: Option<&KeybindingsCfg>, zoomed: bool) -> M
     }
 }
 
-/// [`window_menu`] for `ctx`'s active tab.
 pub(super) fn active_window_menu(ctx: &crate::attach::input_dispatch::DispatchCtx<'_>) -> MenuSpec {
     let active = ctx.workspace.groups.get(ctx.workspace.active);
     let label = match active {
@@ -165,7 +164,6 @@ fn row(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_config::vocab::ACTION_NAMES;

@@ -1,16 +1,10 @@
-//! Reverse enrollment through the CLI (ADR-0182): `phux host ticket` on a
+//! Reverse enrollment through the CLI: `phux host ticket` on a
 //! `paired` hub mints a join code, `phux host join` on a server with no
 //! listener enrolls with it and starts the uplink without a restart, and the
 //! hub then spawns on that satellite. The code works once, and `phux
 //! workload revoke t-…` withdraws an unused one. `host disable` drops the
 //! link and `host enable` lets the satellite back in; `host rename` is
 //! refused; `host rm` revokes the credential.
-//!
-//! Two hermetic machines in two temp dirs, each with its own config, state,
-//! and socket.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::{common, listeners};
 
@@ -30,7 +24,6 @@ fn socket(dir: &Path) -> PathBuf {
     dir.join("s.sock")
 }
 
-/// `phux ARGS` in `dir` with `input` on stdin, dialing `dir`'s socket.
 fn phux_with_stdin(dir: &Path, args: &[&str], input: &str) -> Out {
     phux_with(dir, args, input.as_bytes(), &[("PHUX_SOCKET", socket(dir))]).into()
 }
@@ -72,7 +65,6 @@ fn start_paired_hub(dir: &Path) -> (Server, String) {
     (server, quic.to_string())
 }
 
-/// `phux host ticket sat --hub QUIC --json` on the hub.
 fn ticket(hub: &Path, quic: &str) -> serde_json::Value {
     phux(hub, &["host", "ticket", "sat", "--hub", quic, "--json"]).json()
 }
@@ -89,15 +81,11 @@ fn spawn_refused(hub: &Path) -> Out {
         if !out.success() {
             return out;
         }
-        assert!(
-            start.elapsed() < LINK_DEADLINE,
-            "the hub still reaches the satellite"
-        );
+        assert!(start.elapsed() < LINK_DEADLINE);
         std::thread::sleep(Duration::from_millis(200));
     }
 }
 
-/// Whether `host ls` on `dir` lists a host named `name`.
 fn host_listed(dir: &Path, name: &str) -> bool {
     let listed = phux(dir, &["host", "ls", "--json"]).json();
     listed["hosts"]
@@ -128,7 +116,6 @@ fn spawn_on_satellite(hub: &Path) -> serde_json::Value {
     }
 }
 
-/// Whether `workload list` on `hub` shows `credential` with `key` = `value`.
 fn credential_has(hub: &Path, credential: &str, key: &str, value: &str) -> bool {
     let workloads = phux(hub, &["workload", "list", "--json"]).json();
     workloads["credentials"]
@@ -198,8 +185,7 @@ fn manage_the_joined_satellite(hub: &Path, sat: &Path, sat_server: Server, crede
             hub,
             &["spawn", "--satellite", "sat", "--json", "--", "/bin/cat"]
         )
-        .success(),
-        "a disabled satellite is not re-adopted when it redials"
+        .success()
     );
     phux(hub, &["host", "enable", "sat", "--json"]).json();
     spawn_on_satellite(hub);
@@ -215,10 +201,7 @@ fn manage_the_joined_satellite(hub: &Path, sat: &Path, sat_server: Server, crede
     let removed = phux(hub, &["host", "rm", "sat", "--json"]).json();
     assert_eq!(removed["revoked_credentials"], 1, "{removed}");
     spawn_refused(hub);
-    assert!(
-        credential_has(hub, credential, "status", "revoked"),
-        "the removed satellite's credential is revoked"
-    );
+    assert!(credential_has(hub, credential, "status", "revoked"));
 }
 
 #[test]
@@ -265,8 +248,7 @@ fn a_satellite_joins_with_a_code_and_the_hub_spawns_on_it() {
     // The code goes in on stdin, out of `ps` and shell history.
     let joined_out = phux_with_stdin(sat.path(), &["host", "join", "-", "--json"], &code);
     assert!(
-        !joined_out.stdout.contains(&ticket_secret) && !joined_out.stderr.contains(&ticket_secret),
-        "the ticket is never echoed"
+        !joined_out.stdout.contains(&ticket_secret) && !joined_out.stderr.contains(&ticket_secret)
     );
     let joined = joined_out.json();
     assert_eq!(joined["server_reload"], "signalled", "{joined}");

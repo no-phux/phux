@@ -276,8 +276,6 @@ fn wait_for_helper(helpers: &Mutex<Helpers>) -> io::Result<std::process::ExitSta
 mod timeout_tests {
     use super::{Duration, TIMEOUT, timeout_from};
 
-    /// The shipped ceiling, a whitespace-tolerant override, and fail-closed
-    /// fallback for junk and zero.
     #[test]
     fn timeout_override_parses_and_falls_back_to_the_shipped_ceiling() {
         assert_eq!(timeout_from(None), TIMEOUT);

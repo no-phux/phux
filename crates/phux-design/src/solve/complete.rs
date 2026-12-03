@@ -4,11 +4,11 @@
 #![allow(clippy::suboptimal_flops)]
 
 use super::{Core, Floors, on_fill, over, reach, slot, with_alpha};
-use crate::color::{Rgb8, Rgba8};
+use crate::color::{Mode, Rgb8, Rgba8};
 use crate::roles::Roles;
 use crate::tokens::{
-    DiffRoles, FlatBorder, FlatDiff, FlatLayer, FlatMatch, FlatRoles, FlatScrim, FlatStatus,
-    MatchRoles, Params, StatusRoles, WashRoles,
+    BorderRoles, DiffRoles, FlatBorder, FlatDiff, FlatLayer, FlatMatch, FlatRoles, FlatScrim,
+    FlatStatus, LayerRoles, MatchRoles, Params, StatusRoles, WashRoles,
 };
 
 /// The computed roles from the core ones: status companions, match, diff
@@ -68,7 +68,18 @@ pub(super) fn complete(core: &Core, ansi: &[Rgb8; 16], p: &Params, floors: Floor
     let add = with_alpha(ansi[2], p.diff_alpha);
     let remove = with_alpha(ansi[1], p.diff_alpha);
     let base = floors.base_floor;
-    let mut roles = Roles {
+    let r#match = MatchRoles {
+        bg: with_alpha(m, p.match_alpha.bg),
+        current_bg: m.opaque(),
+        current_fg: on_fill(m, lut).opaque(),
+    };
+    let diff = DiffRoles {
+        add,
+        remove,
+        add_text: reach(ansi[2], extreme, base, &[over(add, raised)], lut, n).opaque(),
+        remove_text: reach(ansi[1], extreme, base, &[over(remove, raised)], lut, n).opaque(),
+    };
+    Roles {
         mode: core.mode,
         layer: core.layer,
         text: core.text,
@@ -77,92 +88,111 @@ pub(super) fn complete(core: &Core, ansi: &[Rgb8; 16], p: &Params, floors: Floor
         accent: core.accent,
         status,
         selection: core.selection,
-        r#match: MatchRoles {
-            bg: with_alpha(m, p.match_alpha.bg),
-            current_bg: m.opaque(),
-            current_fg: on_fill(m, lut).opaque(),
-        },
-        diff: DiffRoles {
-            add,
-            remove,
-            add_text: reach(ansi[2], extreme, base, &[over(add, raised)], lut, n).opaque(),
-            remove_text: reach(ansi[1], extreme, base, &[over(remove, raised)], lut, n).opaque(),
-        },
+        flat: flat_of(
+            &core.layer,
+            &core.border,
+            &core.wash,
+            &status,
+            &r#match,
+            &diff,
+        ),
+        r#match,
+        diff,
         syntax: ansi.map(|c| reach(c, extreme, base, &[raised], lut, n).opaque()),
-        flat: empty_flat(),
-    };
-    roles.flat = flatten(&roles);
-    roles
-}
-
-fn flat_layer(r: &Roles, base: Rgb8) -> FlatLayer {
-    let o = |c: Rgba8| over(c, base).opaque();
-    let s = &r.status;
-    FlatLayer {
-        layer: FlatScrim {
-            scrim: o(r.layer.scrim),
-        },
-        border: FlatBorder {
-            muted: o(r.border.muted),
-            base: o(r.border.base),
-            strong: o(r.border.strong),
-        },
-        wash: WashRoles {
-            hover: o(r.wash.hover),
-            press: o(r.wash.press),
-            current: o(r.wash.current),
-            selected: o(r.wash.selected),
-        },
-        status: FlatStatus {
-            needs_you_wash: o(s.needs_you_wash),
-            needs_you_edge: o(s.needs_you_edge),
-            needs_you_glow: o(s.needs_you_glow),
-            working_wash: o(s.working_wash),
-            working_edge: o(s.working_edge),
-            working_glow: o(s.working_glow),
-            done_wash: o(s.done_wash),
-            done_edge: o(s.done_edge),
-            done_glow: o(s.done_glow),
-            failed_wash: o(s.failed_wash),
-            failed_edge: o(s.failed_edge),
-            failed_glow: o(s.failed_glow),
-            idle_wash: o(s.idle_wash),
-            idle_edge: o(s.idle_edge),
-            idle_glow: o(s.idle_glow),
-            unknown_wash: o(s.unknown_wash),
-            unknown_edge: o(s.unknown_edge),
-            unknown_glow: o(s.unknown_glow),
-            bell_wash: o(s.bell_wash),
-            bell_edge: o(s.bell_edge),
-            bell_glow: o(s.bell_glow),
-        },
-        r#match: FlatMatch {
-            bg: o(r.r#match.bg),
-        },
-        diff: FlatDiff {
-            add: o(r.diff.add),
-            remove: o(r.diff.remove),
-        },
     }
 }
 
 /// Every translucent role composited over each layer of T.
-#[must_use]
-pub fn flatten(r: &Roles) -> FlatRoles {
+fn flat_of(
+    layer: &LayerRoles,
+    border: &BorderRoles,
+    wash: &WashRoles,
+    s: &StatusRoles,
+    r#match: &MatchRoles,
+    diff: &DiffRoles,
+) -> FlatRoles {
+    let over_layer = |base: Rgba8| {
+        let o = |c: Rgba8| over(c, base.rgb()).opaque();
+        FlatLayer {
+            layer: FlatScrim {
+                scrim: o(layer.scrim),
+            },
+            border: FlatBorder {
+                muted: o(border.muted),
+                base: o(border.base),
+                strong: o(border.strong),
+            },
+            wash: WashRoles {
+                hover: o(wash.hover),
+                press: o(wash.press),
+                current: o(wash.current),
+                selected: o(wash.selected),
+            },
+            status: FlatStatus {
+                needs_you_wash: o(s.needs_you_wash),
+                needs_you_edge: o(s.needs_you_edge),
+                needs_you_glow: o(s.needs_you_glow),
+                working_wash: o(s.working_wash),
+                working_edge: o(s.working_edge),
+                working_glow: o(s.working_glow),
+                done_wash: o(s.done_wash),
+                done_edge: o(s.done_edge),
+                done_glow: o(s.done_glow),
+                failed_wash: o(s.failed_wash),
+                failed_edge: o(s.failed_edge),
+                failed_glow: o(s.failed_glow),
+                idle_wash: o(s.idle_wash),
+                idle_edge: o(s.idle_edge),
+                idle_glow: o(s.idle_glow),
+                unknown_wash: o(s.unknown_wash),
+                unknown_edge: o(s.unknown_edge),
+                unknown_glow: o(s.unknown_glow),
+                bell_wash: o(s.bell_wash),
+                bell_edge: o(s.bell_edge),
+                bell_glow: o(s.bell_glow),
+            },
+            r#match: FlatMatch { bg: o(r#match.bg) },
+            diff: FlatDiff {
+                add: o(diff.add),
+                remove: o(diff.remove),
+            },
+        }
+    };
     FlatRoles {
-        ground: flat_layer(r, r.layer.ground.rgb()),
-        sidebar: flat_layer(r, r.layer.sidebar.rgb()),
-        raised: flat_layer(r, r.layer.raised.rgb()),
-        overlay: flat_layer(r, r.layer.overlay.rgb()),
+        ground: over_layer(layer.ground),
+        sidebar: over_layer(layer.sidebar),
+        raised: over_layer(layer.raised),
+        overlay: over_layer(layer.overlay),
     }
 }
 
-const fn empty_flat() -> FlatRoles {
-    let blank = crate::tokens::COLOR.dark.flat.ground;
-    FlatRoles {
-        ground: blank,
-        sidebar: blank,
-        raised: blank,
-        overlay: blank,
+impl Roles {
+    /// An owned copy of generated roles.
+    #[must_use]
+    pub fn from_tokens(mode: Mode, r: &crate::tokens::Roles) -> Self {
+        let mut syntax = [Rgba8::hex(0); 16];
+        for (slot, c) in syntax.iter_mut().zip(r.syntax) {
+            *slot = *c;
+        }
+        Self {
+            mode,
+            layer: r.layer,
+            text: r.text,
+            border: r.border,
+            wash: r.wash,
+            accent: r.accent,
+            status: r.status,
+            selection: r.selection,
+            r#match: r.r#match,
+            diff: r.diff,
+            syntax,
+            flat: flat_of(&r.layer, &r.border, &r.wash, &r.status, &r.r#match, &r.diff),
+        }
     }
+}
+
+/// Every translucent role of `r` composited over each layer of T.
+#[must_use]
+pub fn flatten(r: &Roles) -> FlatRoles {
+    flat_of(&r.layer, &r.border, &r.wash, &r.status, &r.r#match, &r.diff)
 }

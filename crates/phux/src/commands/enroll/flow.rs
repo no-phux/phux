@@ -63,7 +63,7 @@ pub(crate) fn enroll_over_ssh(
     };
 
     // Reuse the credential already held before minting another live bearer
-    // (ADR-0122).
+    //.
     let (report, reused) = if let Some(report) = try_reuse_previous_credential(req, on_event) {
         on_event(EnrollEvent::CredentialReused);
         (report, true)

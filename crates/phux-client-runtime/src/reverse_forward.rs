@@ -1,17 +1,10 @@
-//! Reverse forwards over one phux connection, like `ssh -R`.
+//! Reverse forwards over one phux connection, like `ssh -R`
+//! (`docs/ssh.md#forwarding-a-port`).
 //!
-//! The server listens on its loopback (`FORWARD_LISTEN`,
-//! `docs/ssh.md#forwarding-a-port`) and each connection it accepts is
-//! served here by dialing a target on this machine
-//! ([`forward::serve_accepted`]).
-//!
-//! A server listener lasts as long as the connection that made it. After a
-//! reconnect [`ReverseForwards::relisten`] listens again on the same ports,
-//! except the ones another client closed; one the server can no longer take
-//! is dropped and the rest keep serving. A listener id names a listener only
-//! on the connection that got it (a restarted server numbers from the start
-//! again), so every id is kept with its connection's epoch and nothing is
-//! ever stopped or matched by an id from an earlier connection.
+//! The server listens and each connection it accepts is served by dialing a
+//! target here. Listeners die with their connection, so
+//! [`ReverseForwards::relisten`] listens again after a reconnect; every
+//! listener id is kept with its connection's epoch.
 
 use phux_protocol::forward::{ForwardListener, ForwardSpec};
 

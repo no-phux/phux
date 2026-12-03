@@ -88,10 +88,6 @@ pub const fn signal_command(terminal_id: ResourceId, signal: TerminalSignal) -> 
 ///
 /// A repeat with the same key answers the first result and delivers nothing
 /// (`docs/protocol.md#receipts-retries-and-backpressure`).
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn signal_keyed(
     conn: &mut Connection,
     request_id: u32,
@@ -155,10 +151,6 @@ pub struct Delivered {
 /// Snapshot partial-view notices for a hit are appended to `notices`
 /// before the signal is sent, or before a resource that is not a Terminal
 /// is refused, which sends nothing.
-///
-/// # Errors
-///
-/// [`SignalError`] — see its variants.
 pub async fn deliver(
     socket: &Path,
     selector: &Selector,

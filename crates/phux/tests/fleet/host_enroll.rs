@@ -1,4 +1,4 @@
-//! The ssh form of `phux host add` (ADR-0122), network-free: a fake `ssh`
+//! The ssh form of `phux host add`, network-free: a fake `ssh`
 //! via `$PHUX_SSH` answers the remote verbs and logs every call, and the
 //! direct-route probe dials TEST-NET-3 under a short timeout so every run
 //! ends on the `ssh://` fallback. `--ssh-only` points `$PHUX_SSH` at a
@@ -6,40 +6,28 @@
 //! dirs, the ssh step order, `--adopt`, legacy token-store migration, the
 //! failure transcripts, and the `--json` document.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 
 use tempfile::TempDir;
 
-/// A 64-hex pairing token for the fake remote to mint.
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-/// A well-formed SHA-256 certificate fingerprint.
 const FINGERPRINT: &str = "abababababababababababababababababababababababababababababababab";
 /// TEST-NET-3 (RFC 5737): never routed, so a probe dial cannot succeed and
 /// never reaches a real machine.
 const OVERLAY: &str = "203.0.113.7";
-/// The host the fake `ssh -G` names, also unroutable.
 const SSH_HOST: &str = "203.0.113.9";
 
-/// How the fake remote answers `phux service install`.
 #[derive(Clone, Copy)]
 enum Install {
-    /// The unit is written and loaded.
     Ok,
-    /// A live server holds the socket; the refusal that asks for `--adopt`.
     IncumbentLive,
-    /// No service manager at all.
     Unavailable,
 }
 
-/// How the fake remote answers `phux pair --json`.
 #[derive(Clone, Copy)]
 enum Pair {
     Ok,
-    /// The store predates versioning, which the far `phux pair` refuses
-    /// (ADR-0179 retired its migration).
+    /// The store predates versioning, which the far `phux pair` refuses.
     LegacyStore,
 }
 
@@ -147,13 +135,11 @@ impl EnrollHome {
         .into_parts()
     }
 
-    /// The one registry file both roles share.
     fn config(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("config/phux/config.toml"))
             .expect("read config.toml")
     }
 
-    /// Every ssh invocation, one per line, in order.
     fn ssh_calls(&self) -> String {
         std::fs::read_to_string(self.dir.path().join("ssh-calls")).unwrap_or_default()
     }
@@ -173,8 +159,7 @@ impl EnrollHome {
     fn assert_token_routed(&self, path: &Path, absent_role_dir: &str) {
         assert_eq!(
             std::fs::read_to_string(path).expect("read token"),
-            format!("{TOKEN}\n"),
-            "the minted token must be stored verbatim"
+            format!("{TOKEN}\n")
         );
         #[cfg(unix)]
         {
@@ -191,12 +176,10 @@ impl EnrollHome {
                 .path()
                 .join("state/phux")
                 .join(absent_role_dir)
-                .exists(),
-            "the other role's token directory must stay untouched"
+                .exists()
         );
     }
 
-    /// The per-user service unit `--role satellite` patches or writes.
     fn hub_unit_path(&self) -> std::path::PathBuf {
         if cfg!(target_os = "macos") {
             self.dir
@@ -217,7 +200,7 @@ impl EnrollHome {
 }
 
 /// Direct-exec unit with a QUIC listener and a socket override, no `--hub`.
-/// Those two flags are exactly what a reinstall would drop (ADR-0083).
+/// Those two flags are exactly what a reinstall would drop.
 const fn unit_without_hub() -> &'static str {
     if cfg!(target_os = "macos") {
         "\
@@ -280,10 +263,6 @@ fn unit_kept_existing_flags(body: &str) {
     }
 }
 
-/// The default role's tail: `[[remote]]` in the registry, the token under
-/// `remotes/`, and — with no direct route answering — an `ssh://` endpoint
-/// that remembers the ssh destination and keeps the first candidate as
-/// `direct` for a later attach to promote.
 #[test]
 fn add_remote_registers_remote_registry_and_remote_token_dir() {
     let home = EnrollHome::new();
@@ -316,10 +295,7 @@ fn add_remote_registers_remote_registry_and_remote_token_dir() {
     );
     home.assert_token_routed(&home.token_path("remotes", "mini"), "satellites");
     assert_token_never_printed(&stdout, &stderr);
-    assert!(
-        !home.hub_unit_path().exists(),
-        "--role remote must not write a local hub unit"
-    );
+    assert!(!home.hub_unit_path().exists());
 
     // The operator is told what happened and what to type next.
     assert!(
@@ -345,10 +321,6 @@ fn add_remote_registers_remote_registry_and_remote_token_dir() {
     }
 }
 
-/// The ssh steps run in the order an operator would do them by hand:
-/// confirm phux, start the server, pair, then find the address ssh
-/// connects to. Pairing after the service install is what makes the
-/// listener's environment visible to `phux pair`.
 #[test]
 fn add_runs_the_ssh_steps_in_order() {
     let home = EnrollHome::new();
@@ -373,9 +345,6 @@ fn add_runs_the_ssh_steps_in_order() {
     );
 }
 
-/// `--remote-phux` and `:PORT` on the target reach the far end: the named
-/// binary runs there, and the port is what the service binds and the
-/// probe dials.
 #[test]
 fn add_honors_remote_phux_and_the_target_port() {
     let home = EnrollHome::new();
@@ -431,9 +400,6 @@ fn add_honors_remote_phux_and_the_target_port() {
     );
 }
 
-/// A server already holding the socket makes `service install` refuse;
-/// the refusal is answered with `--adopt`, so the live server keeps its
-/// panes and supervision takes over its next start.
 #[test]
 fn add_adopts_a_server_that_is_already_running() {
     let home = EnrollHome::new();
@@ -456,9 +422,6 @@ fn add_adopts_a_server_that_is_already_running() {
     );
 }
 
-/// No service manager: the server is still started, unsupervised, and the
-/// operator is told it will not survive a reboot. `--no-service` takes
-/// the same path on purpose.
 #[test]
 fn add_falls_back_to_an_unsupervised_server() {
     let home = EnrollHome::new();
@@ -492,9 +455,6 @@ fn add_falls_back_to_an_unsupervised_server() {
     );
 }
 
-/// A token store that predates versioning is refused by the far host and
-/// reported with its remedy; nothing migrates it and nothing is registered
-/// (ADR-0179).
 #[test]
 fn add_reports_a_legacy_token_store_without_migrating_it() {
     let home = EnrollHome::new();
@@ -515,14 +475,9 @@ fn add_reports_a_legacy_token_store_without_migrating_it() {
         stderr.contains("unsupported legacy token store") && stderr.contains("pair devices again"),
         "stderr={stderr}"
     );
-    assert!(
-        !home.dir.path().join("config/phux/config.toml").exists(),
-        "nothing is registered on a failed setup"
-    );
+    assert!(!home.dir.path().join("config/phux/config.toml").exists());
 }
 
-/// ssh itself failing (exit 255) is reported as that, with the ssh check
-/// and the `--ssh-only` escape as the remedies; nothing is registered.
 #[test]
 fn add_reports_an_unreachable_host() {
     let home = EnrollHome::new();
@@ -538,10 +493,7 @@ fn add_reports_an_unreachable_host() {
             && stderr.contains("phux host add me@mini --ssh-only"),
         "stderr={stderr}"
     );
-    assert!(
-        !home.dir.path().join("config/phux/config.toml").exists(),
-        "nothing is registered on a failed setup"
-    );
+    assert!(!home.dir.path().join("config/phux/config.toml").exists());
 
     // The same failure under --json is the one-line contract document.
     let (code, stdout, stderr) = home.run(&["host", "add", "me@mini", "--json"], &ssh);
@@ -552,8 +504,6 @@ fn add_reports_an_unreachable_host() {
     assert_eq!(doc["error"]["code"], "registry");
 }
 
-/// A host with no phux on its ssh PATH (exit 127) gets the install
-/// one-liner and the `--remote-phux` escape; nothing is registered.
 #[test]
 fn add_reports_a_host_without_phux() {
     let home = EnrollHome::new();
@@ -567,14 +517,9 @@ fn add_reports_a_host_without_phux() {
             && stderr.contains("--remote-phux"),
         "stderr={stderr}"
     );
-    assert!(
-        !home.dir.path().join("config/phux/config.toml").exists(),
-        "nothing is registered on a failed setup"
-    );
+    assert!(!home.dir.path().join("config/phux/config.toml").exists());
 }
 
-/// `--role satellite` flips every role-specific decision at once: the
-/// registry table, the token directory, nothing else.
 #[test]
 fn add_satellite_registers_satellite_registry_and_satellite_token_dir() {
     let home = EnrollHome::new();
@@ -606,10 +551,7 @@ fn add_satellite_registers_satellite_registry_and_satellite_token_dir() {
         config.contains("name = \"edge\"") && config.contains("endpoint = \"ssh://edge\""),
         "config={config}"
     );
-    assert!(
-        !home.token_path("satellites", "edge").exists(),
-        "an ssh:// satellite still rides ssh trust: no pairing token"
-    );
+    assert!(!home.token_path("satellites", "edge").exists());
     assert_token_never_printed(&stdout, &stderr);
     assert!(
         stdout.contains("local hub service installed with --hub"),
@@ -629,9 +571,6 @@ fn add_satellite_registers_satellite_registry_and_satellite_token_dir() {
     }
 }
 
-/// `--ssh-only` registers `ssh://HOST` in the role-correct registry without
-/// contacting the host (the missing `$PHUX_SSH` proves it) and without
-/// writing any credential.
 #[test]
 fn ssh_only_registers_ssh_endpoint_without_contacting_the_host() {
     let never_ssh = Path::new("/nonexistent/phux-test-ssh");
@@ -646,10 +585,7 @@ fn ssh_only_registers_ssh_endpoint_without_contacting_the_host() {
             && config.contains("ssh = \"me@mini\""),
         "ssh-only default role registers ssh://HOST as a remote; config={config}"
     );
-    assert!(
-        !home.dir.path().join("state").exists(),
-        "an ssh:// entry rides ssh trust: no token, no state dir"
-    );
+    assert!(!home.dir.path().join("state").exists());
     assert!(
         stdout.contains("nothing on the host was touched"),
         "stdout={stdout}"
@@ -667,18 +603,10 @@ fn ssh_only_registers_ssh_endpoint_without_contacting_the_host() {
         "ssh-only satellite role registers ssh://HOST as a satellite; \
          config={config}"
     );
-    assert!(
-        !home.token_path("satellites", "edge").exists(),
-        "an ssh:// satellite still rides ssh trust: no pairing token"
-    );
-    assert!(
-        home.hub_unit_path().exists(),
-        "ssh-only satellite enroll still enables local --hub"
-    );
+    assert!(!home.token_path("satellites", "edge").exists());
+    assert!(home.hub_unit_path().exists());
 }
 
-/// `phux machine` is a visible alias of `phux host`, the word people reach
-/// for.
 #[test]
 fn machine_spelling_reaches_the_same_verb() {
     let never_ssh = Path::new("/nonexistent/phux-test-ssh");
@@ -695,9 +623,6 @@ fn machine_spelling_reaches_the_same_verb() {
     );
 }
 
-/// The `--json` success document: the same `schema_version`-1 `"host"`
-/// wrapper the manual form emits, with stdout carrying nothing else and no
-/// progress narration anywhere.
 #[test]
 #[expect(
     clippy::cognitive_complexity,
@@ -748,11 +673,7 @@ fn add_json_emits_the_documented_host_document() {
         assert_eq!(enrollment[key], serde_json::Value::Null, "{key}: {doc}");
     }
     assert_eq!(enrollment["warnings"], serde_json::json!([]));
-    assert_eq!(
-        enrollment.len(),
-        7,
-        "exactly the seven documented enrollment keys"
-    );
+    assert_eq!(enrollment.len(), 7);
 
     // The full ssh path under --json: progress is suppressed, the document
     // carries the candidate the probe could not reach.
@@ -782,8 +703,6 @@ fn add_json_emits_the_documented_host_document() {
     assert_token_never_printed(&stdout, &stderr);
 }
 
-/// `--role satellite` on a host that already runs a direct-exec unit: the
-/// unit gains `--hub` in place and keeps its existing flags (ADR-0083).
 #[test]
 fn satellite_add_patches_hub_into_an_existing_unit_without_dropping_flags() {
     let home = EnrollHome::new();
@@ -800,9 +719,6 @@ fn satellite_add_patches_hub_into_an_existing_unit_without_dropping_flags() {
     unit_kept_existing_flags(&std::fs::read_to_string(home.hub_unit_path()).expect("unit"));
 }
 
-/// Re-enrolling a registered name whose saved route no longer answers
-/// passes `--replace-token` so the remote store revokes the previous
-/// credential instead of accumulating another live bearer (phux-gob2).
 #[test]
 fn re_enroll_passes_replace_token_for_the_previous_credential() {
     let home = EnrollHome::new();

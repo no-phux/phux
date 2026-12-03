@@ -16,7 +16,7 @@ use crate::commands::{SpawnSplit, json_err};
 
 mod native;
 
-/// `phux launch` (phux-ark7, ADR-0042) — resolve a named agent integration
+/// `phux launch` — resolve a named agent integration
 /// template from an enabled plugin and spawn a pane running its `[launch]`
 /// command.
 pub(crate) fn run(
@@ -30,7 +30,6 @@ pub(crate) fn run(
         target,
         split,
         ratio,
-        projection,
         cwd,
         extra,
     }: crate::commands::LaunchArgs,
@@ -43,37 +42,32 @@ pub(crate) fn run(
     };
     let session = session.as_deref();
     let json = json.json;
-    let projection = projection.as_deref();
     let extra = extra.as_slice();
     let config_path = config_loader::config_path();
     if list {
         return run_list(&config_path, mode, json);
     }
     let Some(integration) = integration else {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::USAGE_ERROR,
-                "launch requires an INTEGRATION name (or --list)",
-                "`phux launch --list` names the integrations enabled plugins provide",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            "launch requires an INTEGRATION name (or --list)",
+            "`phux launch --list` names the integrations enabled plugins provide",
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json);
     };
     let workspace_cwd = match cwd {
         Some(dir) => dir,
         None => match std::env::current_dir() {
             Ok(dir) => dir,
             Err(err) => {
-                return json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::IO,
-                        format!("launch could not read the current directory: {err}"),
-                        "pass `-c DIR`, or run from a directory that still exists",
-                    ),
+                return json_err::Refusal::new(
+                    json_err::codes::IO,
+                    format!("launch could not read the current directory: {err}"),
+                    "pass `-c DIR`, or run from a directory that still exists",
                     crate::exit_codes::EXIT_FAILURE,
-                );
+                )
+                .emit(json);
             }
         },
     };
@@ -114,7 +108,6 @@ pub(crate) fn run(
         target,
         split,
         ratio,
-        projection,
     )
 }
 
@@ -127,7 +120,6 @@ fn spawn_resolved(
     target: Option<String>,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
 ) -> ExitCode {
     let argv = prepared.map_or(&resolved.argv, |session| &session.argv);
     let env = prepared.map(|session| {
@@ -169,7 +161,6 @@ fn spawn_resolved(
             &target,
             split,
             ratio,
-            projection,
             prepared.map(|session| &session.record),
             json,
         ),
@@ -364,9 +355,11 @@ fn report_launch_error(json: bool, err: &LaunchError) -> ExitCode {
             "run `phux plugin validate` on the plugin that provides this integration",
         ),
     };
-    json_err::emit(
-        json,
-        &json_err::CliError::new(code, launch_error_text(err), remedy),
+    json_err::Refusal::new(
+        code,
+        launch_error_text(err),
+        remedy,
         crate::exit_codes::EXIT_FAILURE,
     )
+    .emit(json)
 }

@@ -36,7 +36,7 @@ pub enum CredentialKind {
 
 /// A workload credential id (`sha256:` and 64 lowercase hexadecimal digits).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CredentialId(String);
+pub(crate) struct CredentialId(String);
 
 impl CredentialId {
     pub(crate) const fn new(id: String) -> Self {
@@ -45,7 +45,7 @@ impl CredentialId {
 
     /// The id as text.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
@@ -190,5 +190,36 @@ impl WorkloadCredential {
             subject: self.subject.clone(),
             managed: self.managed.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CredentialKind, WorkloadCredential};
+
+    fn credential(expires_at: Option<i64>) -> WorkloadCredential {
+        WorkloadCredential {
+            id: "sha256:ab".to_owned(),
+            public_key: vec![1],
+            kind: CredentialKind::Terminal {
+                ceiling: Vec::new(),
+            },
+            expires_at,
+            revoked_at: None,
+            recorded_for: None,
+            subject: None,
+            managed: None,
+        }
+    }
+
+    #[test]
+    fn a_past_expiry_is_not_active() {
+        let credential = credential(Some(50));
+        assert!(
+            !credential.is_active_at(50),
+            "an expiry equal to now has passed"
+        );
+        assert!(!credential.is_active_at(51), "a later instant has passed");
+        assert!(credential.is_active_at(49));
     }
 }

@@ -1,12 +1,7 @@
-//! Every resource this connection streams, and the per-kind policy that
-//! says how to subscribe it.
-//!
-//! One [`Subscription`] per resource id records its kind, the ways it came
-//! to stream here ([`Origin`]), the `AgentSession` follow intent kept across
-//! reconnects, and whether its stream already ended on this incarnation.
-//! What differs by kind (the attach command, a geometry vote, a resume
-//! cursor, the ATTACH barrier) is read from [`KindPolicy`], never from a
-//! closed set of per-kind maps.
+//! Every resource this connection streams. One [`Subscription`] per resource id
+//! records its kind, how it came to stream here ([`Origin`]), the `AgentSession`
+//! follow intent kept across reconnects, and whether its stream already ended.
+//! What differs by kind is read from [`KindPolicy`].
 
 use std::collections::HashMap;
 

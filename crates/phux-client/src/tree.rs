@@ -225,29 +225,12 @@ fn map_refusal(resource: &ResourceId, code: ErrorCode, message: String) -> TreeE
     }
 }
 
-/// Open a tree of `target` under `parent`; the caller becomes its producer.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
-pub async fn open(
-    conn: &mut Connection,
-    parent: &ResourceId,
-    target: &str,
-) -> Result<Opened, TreeError> {
-    open_kind(conn, Kind::Tree, parent, target, None).await
-}
-
 /// Open a document of `kind` observing `target` under `parent`; the caller
 /// becomes its producer.
 ///
 /// `control` declares what input to it controls
 /// (`docs/resource-kinds.md#authority`); `None` takes input from the owner
 /// socket only.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn open_kind(
     conn: &mut Connection,
     kind: Kind,
@@ -261,10 +244,6 @@ pub async fn open_kind(
 
 /// Open a document of `content_type` (a MIME type, e.g. `text/markdown`)
 /// under `parent`, optionally named; the caller becomes its producer.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn open_document(
     conn: &mut Connection,
     parent: &ResourceId,
@@ -338,10 +317,6 @@ fn validate_target(kind: Kind, target: &str) -> Result<(), TreeError> {
 }
 
 /// Replace the tree's document.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn publish(
     conn: &mut Connection,
     tree: &ResourceId,
@@ -352,10 +327,6 @@ pub async fn publish(
 
 /// [`publish`], keeping every input intent the server relayed while it
 /// waited for the reply; a producer that takes input publishes this way.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn publish_collecting(
     conn: &mut Connection,
     tree: &ResourceId,
@@ -402,10 +373,6 @@ fn check_publish_size(len: usize) -> Result<(), TreeError> {
 }
 
 /// The tree's newest document.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn snapshot(conn: &mut Connection, tree: &ResourceId) -> Result<Document, TreeError> {
     let mut newest = None;
     follow_until(conn, tree, false, |document| {

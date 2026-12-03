@@ -14,7 +14,7 @@ use super::{ClientId, ServerState};
 /// What applying one attach's declared role changed, for the caller to
 /// broadcast through the pane's engine once the lock is released.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct RoleEffects {
+pub(crate) struct RoleEffects {
     /// The connection was already subscribed to the Terminal and its role
     /// flipped: journal `terminal_control { ROLE_CHANGED }`.
     pub role_changed: bool,
@@ -26,7 +26,7 @@ pub struct RoleEffects {
 impl RoleEffects {
     /// Whether anything needs broadcasting.
     #[must_use]
-    pub const fn is_empty(self) -> bool {
+    pub(crate) const fn is_empty(self) -> bool {
         !self.role_changed && self.lease.is_none()
     }
 }
@@ -34,7 +34,7 @@ impl RoleEffects {
 impl ServerState {
     /// Whether the connection attached its session as observe-only.
     #[must_use]
-    pub fn is_attached_viewer(&self, client: ClientId) -> bool {
+    pub(crate) fn is_attached_viewer(&self, client: ClientId) -> bool {
         self.clients
             .attached
             .get(&client)
@@ -42,7 +42,7 @@ impl ServerState {
     }
 
     /// Remember whether `client` attached its session as `VIEWER`.
-    pub fn set_attached_viewer(&mut self, client: ClientId, viewer: bool) {
+    pub(crate) fn set_attached_viewer(&mut self, client: ClientId, viewer: bool) {
         if let Some(attached) = self.clients.attached.get_mut(&client) {
             attached.viewer = viewer;
         }
@@ -50,7 +50,7 @@ impl ServerState {
 
     /// Mark a Terminal a `VIEWER`-session client spawned as observe-only
     /// (a first mark, not journaled).
-    pub fn mark_if_viewer_session(&mut self, client: ClientId, terminal: &WireResourceId) {
+    pub(crate) fn mark_if_viewer_session(&mut self, client: ClientId, terminal: &WireResourceId) {
         if self
             .clients
             .attached
@@ -64,7 +64,7 @@ impl ServerState {
     /// Apply `policy` for `client` on `terminal` while subscribing it.
     /// `core` is `None` for a satellite Terminal. A first `VIEWER` attach is
     /// not a change; a widening always is.
-    pub fn apply_attach_role(
+    pub(crate) fn apply_attach_role(
         &mut self,
         client: ClientId,
         terminal: &WireResourceId,
@@ -83,7 +83,7 @@ impl ServerState {
     }
 
     /// Release the lease a failed takeover attach seized (back to `Open`).
-    pub fn undo_attach_takeover(
+    pub(crate) fn undo_attach_takeover(
         &mut self,
         client: ClientId,
         core: ResourceId,

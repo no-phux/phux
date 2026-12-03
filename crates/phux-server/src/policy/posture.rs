@@ -4,7 +4,7 @@
 
 /// The authorization posture a server starts in (`docs/remote.md#who-can-connect`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PolicyPosture {
+pub(crate) enum PolicyPosture {
     /// `mode = "local"`, or no mode and nothing past the owner's socket: the
     /// owner's socket only.
     Local,
@@ -54,7 +54,7 @@ pub enum PostureError {
     clippy::struct_excessive_bools,
     reason = "independent startup facts, each named"
 )]
-pub struct PostureInputs {
+pub(crate) struct PostureInputs {
     /// `[policy] mode`.
     pub mode: Option<phux_config::PolicyMode>,
     /// Whether the retired `PHUX_WORKLOAD_MTLS` is set.
@@ -70,7 +70,7 @@ pub struct PostureInputs {
 
 /// What [`PolicyPosture::resume_fallback`] decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ResumeFallback {
+pub(crate) struct ResumeFallback {
     /// The posture the resumed server runs.
     pub posture: PolicyPosture,
     /// Why a cold start would have refused.
@@ -83,13 +83,7 @@ impl PolicyPosture {
     /// Decide the posture (`docs/remote.md#who-can-connect`). With no mode
     /// the server is `local`, and anything that would reach past the owner's
     /// socket is a startup error rather than a door nothing authorizes.
-    ///
-    /// # Errors
-    ///
-    /// A [`PostureError`] for the retired `PHUX_WORKLOAD_MTLS`, a `local`
-    /// mode the rest of the configuration contradicts, or no mode beside a
-    /// remote entry point or a configured workload authority location.
-    pub const fn resolve(inputs: PostureInputs) -> Result<Self, PostureError> {
+    pub(crate) const fn resolve(inputs: PostureInputs) -> Result<Self, PostureError> {
         if inputs.retired_workload_mtls_env {
             return Err(PostureError::RetiredWorkloadMtlsEnv);
         }
@@ -116,7 +110,10 @@ impl PolicyPosture {
     /// refuses, the server runs `local` with every remote entry point left
     /// unbound. A cold start never takes this path.
     #[must_use]
-    pub const fn resume_fallback(inputs: PostureInputs, refusal: PostureError) -> ResumeFallback {
+    pub(crate) const fn resume_fallback(
+        inputs: PostureInputs,
+        refusal: PostureError,
+    ) -> ResumeFallback {
         let without_env = PostureInputs {
             retired_workload_mtls_env: false,
             ..inputs
@@ -137,14 +134,14 @@ impl PolicyPosture {
 
     /// Whether TLS listeners must require a workload client certificate.
     #[must_use]
-    pub const fn requires_workload_mtls(self) -> bool {
+    pub(crate) const fn requires_workload_mtls(self) -> bool {
         matches!(self, Self::Paired)
     }
 
     /// Whether the server admits the owner's socket only: no remote door,
     /// configured, auto-bound, or opened on demand.
     #[must_use]
-    pub const fn is_local(self) -> bool {
+    pub(crate) const fn is_local(self) -> bool {
         matches!(self, Self::Local)
     }
 }

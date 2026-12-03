@@ -1,8 +1,3 @@
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module; pub(crate) keeps unreachable_pub quiet"
-)]
-
 //! `[share]`: named folders the server serves to its owner.
 //!
 //! On by default. `enabled = false` refuses the share channel. Each
@@ -22,8 +17,8 @@ use phux_protocol::share::ShareName;
 pub(crate) const LEGACY_SHARE_WARNING: &str =
     "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`";
 
-/// One gibibyte. The shipped file quota, and the protocol ceiling.
-pub const DEFAULT_SHARE_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// 8 MiB. The shipped file quota, and the protocol ceiling.
+pub const DEFAULT_SHARE_FILE_BYTES: u64 = 8 * 1024 * 1024;
 /// Ten gibibytes. The shipped quota for one share, live files plus trash.
 pub const DEFAULT_SHARE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 /// Bytes one credential may write during [`DEFAULT_SHARE_WRITE_RATE_WINDOW_SECS`].
@@ -37,6 +32,11 @@ pub const DEFAULT_SHARE_TRASH_TTL_SECS: u64 = 3600;
 pub const DEFAULT_SHARE_BULK_DELETE_LIMIT: u32 = 20;
 /// The bulk-delete window, in seconds.
 pub const DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS: u64 = 10;
+/// Most bytes of one config file the server reads to notice a `[share]` edit.
+///
+/// One mebibyte. A larger file, or one that is not a regular file (a FIFO or
+/// a device), is unreadable and the share view fails closed.
+pub const SHARE_CONFIG_STAMP_MAX_BYTES: u64 = 1024 * 1024;
 
 const fn default_max_file_bytes() -> u64 {
     DEFAULT_SHARE_FILE_BYTES
@@ -222,7 +222,7 @@ where
 fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
     let entries = Vec::<LegacyShareEntry>::deserialize(toml::Value::Array(items))
         .map_err(|err| first_line(&err.to_string()))?;
-    tracing::warn!("{LEGACY_SHARE_WARNING}");
+    warn_legacy_share_once();
     Ok(ShareCfg {
         enabled: true,
         entries: entries
@@ -231,6 +231,72 @@ fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
             .collect(),
         ..ShareCfg::default()
     })
+}
+
+/// Set after the first legacy `[[share]]` warning. A config watch re-parses
+/// the file on every tick; one line is enough.
+static LEGACY_SHARE_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Serializes the once-flag with tests that reset it. `std::sync::Mutex` is
+/// not re-entrant, so the holder skips a second lock on this thread.
+/// Production does not take this lock: a tracing subscriber that re-enters
+/// config load would deadlock.
+#[cfg(test)]
+static LEGACY_SHARE_WARN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+std::thread_local! {
+    static LEGACY_SHARE_WARN_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn legacy_share_warn_lock() -> std::sync::MutexGuard<'static, ()> {
+    LEGACY_SHARE_WARN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// One warning for the process. The test build holds the mutex above; the
+/// library build is only the atomic swap.
+fn warn_legacy_share_once() {
+    #[cfg(test)]
+    let _guard = {
+        let held = LEGACY_SHARE_WARN_HELD.with(std::cell::Cell::get);
+        if held {
+            None
+        } else {
+            Some(legacy_share_warn_lock())
+        }
+    };
+    if LEGACY_SHARE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    tracing::warn!("{LEGACY_SHARE_WARNING}");
+}
+
+#[cfg(test)]
+fn reset_legacy_share_warning() {
+    LEGACY_SHARE_WARNED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+struct ReleaseLegacyShareWarn;
+
+#[cfg(test)]
+impl Drop for ReleaseLegacyShareWarn {
+    fn drop(&mut self) {
+        LEGACY_SHARE_WARN_HELD.with(|held| held.set(false));
+    }
+}
+
+/// Hold the once-flag lock for `body`, including its parses.
+#[cfg(test)]
+fn with_legacy_share_warning_lock(body: impl FnOnce()) {
+    let _guard = legacy_share_warn_lock();
+    LEGACY_SHARE_WARN_HELD.with(|held| held.set(true));
+    let _release = ReleaseLegacyShareWarn;
+    body();
 }
 
 fn first_line(message: &str) -> String {
@@ -279,9 +345,40 @@ pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
             .canonicalize()
             .map_err(|error| format!("could not resolve {}: {error}", expanded.display()))?
     } else {
-        expanded
+        if expanded
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err("refuses .. in a missing share root".to_owned());
+        }
+        // A missing tail under a symlink (`link/notes` when `link` -> `real`)
+        // resolves through the real directory. `..` was already refused.
+        let mut tail = Vec::new();
+        let mut cursor = expanded.clone();
+        while !cursor.exists() {
+            let Some(name) = cursor.file_name().map(std::ffi::OsString::from) else {
+                break;
+            };
+            tail.push(name);
+            if !cursor.pop() {
+                break;
+            }
+        }
+        if cursor.exists() {
+            let mut resolved = cursor
+                .canonicalize()
+                .map_err(|error| format!("could not resolve {}: {error}", cursor.display()))?;
+            for name in tail.into_iter().rev() {
+                resolved.push(name);
+            }
+            resolved
+        } else {
+            expanded
+        }
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
     phux_protocol::share::path::validate_share_root(&candidate, home.as_deref())
         .map_err(|error| error.to_string())?;
     Ok(candidate)
@@ -308,150 +405,5 @@ fn expand_home(text: &str) -> Result<PathBuf, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        DEFAULT_SHARE_BULK_DELETE_LIMIT, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
-        DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess,
-        valid_share_name,
-    };
-
-    #[test]
-    fn share_names_use_the_grant_grammar() {
-        assert!(valid_share_name("my-notes"));
-        assert!(valid_share_name("a"));
-        assert!(valid_share_name(&"a".repeat(64)));
-        assert!(!valid_share_name("My_Notes"));
-        assert!(!valid_share_name("Notes"));
-        assert!(!valid_share_name("my_notes"));
-        assert!(!valid_share_name("notes/docs"));
-        assert!(!valid_share_name("/notes"));
-        assert!(!valid_share_name("notes/"));
-        assert!(!valid_share_name(""));
-        assert!(!valid_share_name(&"a".repeat(65)));
-    }
-
-    #[test]
-    fn a_v0_174_share_array_loads_with_an_empty_path() {
-        let text = "[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n";
-        let share = crate::parse_str(text, std::path::Path::new("config.toml"))
-            .expect("a v0.174.0 [[share]] still loads")
-            .share;
-        assert!(share.enabled);
-        assert_eq!(share.entries.len(), 1);
-        let entry = &share.entries[0];
-        assert_eq!(entry.name, "notes");
-        assert!(
-            entry.path.is_empty(),
-            "path is empty until the file is migrated"
-        );
-        assert_eq!(entry.joined, JoinedAccess::Ro);
-        assert_eq!(entry.exclude, ["sandbox"]);
-    }
-
-    #[test]
-    fn a_garbage_share_value_is_still_an_error() {
-        for text in [
-            "share = 1\n",
-            "share = \"notes\"\n",
-            "[[share]]\nname = \"notes\"\nroot = \"/tmp\"\n",
-            "[[share]]\nname = \"notes\"\n\n[[share]]\njoined = \"ro\"\n",
-        ] {
-            assert!(
-                crate::parse_str(text, std::path::Path::new("config.toml")).is_err(),
-                "{text}"
-            );
-        }
-    }
-
-    #[test]
-    fn joined_and_exclude_round_trip_and_path_is_required() {
-        let text = r#"
-            [share]
-            [[share.entries]]
-            name = "notes"
-            path = "~/phux-shares/notes"
-            joined = "ro"
-            exclude = ["sandbox"]
-        "#;
-        let config = crate::parse_str(text, std::path::Path::new("config.toml")).expect("parse");
-        let entry = &config.share.entries[0];
-        assert_eq!(entry.name, "notes");
-        assert_eq!(entry.path, "~/phux-shares/notes");
-        assert_eq!(entry.joined, JoinedAccess::Ro);
-        assert_eq!(entry.exclude, ["sandbox"]);
-        assert!(config.share.enabled);
-
-        let missing = "[[share.entries]]\nname = \"notes\"\n";
-        assert!(
-            crate::parse_str(missing, std::path::Path::new("config.toml")).is_err(),
-            "path is required"
-        );
-
-        let defaults = crate::parse_str(
-            "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\n",
-            std::path::Path::new("config.toml"),
-        )
-        .expect("name and path are enough");
-        assert_eq!(defaults.share.entries[0].joined, JoinedAccess::Rw);
-        assert!(defaults.share.entries[0].exclude.is_empty());
-        let closed = crate::parse_str(
-            "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\njoined = \"none\"\n",
-            std::path::Path::new("config.toml"),
-        )
-        .expect("none parses");
-        assert_eq!(closed.share.entries[0].joined, JoinedAccess::None);
-    }
-
-    #[test]
-    fn unknown_share_fields_are_refused() {
-        let entry = "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\nroot = \"/tmp\"\n";
-        let err = crate::parse_str(entry, std::path::Path::new("config.toml"))
-            .expect_err("unknown entry keys fail closed");
-        assert!(err.to_string().contains("root"), "{err}");
-
-        let table = "[share]\nnope = true\n";
-        let err = crate::parse_str(table, std::path::Path::new("config.toml"))
-            .expect_err("unknown table keys fail closed");
-        assert!(err.to_string().contains("nope"), "{err}");
-    }
-
-    #[test]
-    fn omitted_share_rails_take_the_shipped_defaults() {
-        let text = r#"
-            [share]
-            enabled = true
-
-            [[share.entries]]
-            name = "notes"
-            path = "/var/phux-shares/notes"
-        "#;
-        let share = crate::parse_str(text, std::path::Path::new("config.toml"))
-            .expect("parse")
-            .share;
-        assert!(share.enabled);
-        assert_eq!(share.max_file_bytes, DEFAULT_SHARE_FILE_BYTES);
-        assert_eq!(share.max_share_bytes, DEFAULT_SHARE_BYTES);
-        assert_eq!(share.write_rate_bytes, DEFAULT_SHARE_WRITE_RATE_BYTES);
-        assert_eq!(share.trash_ttl_secs, DEFAULT_SHARE_TRASH_TTL_SECS);
-        assert_eq!(share.bulk_delete_limit, DEFAULT_SHARE_BULK_DELETE_LIMIT);
-        assert_eq!(
-            share.excludes,
-            vec![".git", ".env", "node_modules", ".venv", "target"]
-        );
-    }
-
-    #[test]
-    fn share_is_on_unless_the_config_turns_it_off() {
-        assert!(crate::ShareCfg::default().enabled);
-        let on =
-            crate::parse_with_defaults("", std::path::Path::new("config.toml")).expect("defaults");
-        assert!(on.share.enabled);
-        assert!(on.share.entries.is_empty());
-        let off = crate::parse_with_defaults(
-            "[share]\nenabled = false\n",
-            std::path::Path::new("config.toml"),
-        )
-        .expect("explicit off");
-        assert!(!off.share.enabled);
-    }
-}
+#[path = "share_tests.rs"]
+mod tests;

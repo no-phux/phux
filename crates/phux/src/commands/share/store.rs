@@ -27,8 +27,9 @@ pub(super) fn create(name: &str, path: &str) -> ExitCode {
         return ExitCode::from(1);
     }
     outln!(
-        "[share]\nenabled = true\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"\n# {}",
-        root.display(),
+        "[share]\nenabled = true\n\n[[share.entries]]\nname = {}\npath = {}\n# {}",
+        toml_basic(name),
+        toml_basic(&root.display().to_string()),
         access_line()
     );
     ExitCode::SUCCESS
@@ -39,18 +40,35 @@ pub(super) fn create(name: &str, path: &str) -> ExitCode {
 /// The registry is only read. A full join's authority over `SHARE` is not
 /// decided here.
 pub(super) fn access_line() -> String {
-    let joined = phux_config::loader::load().map_or_else(
-        |_| Vec::new(),
-        |config| {
-            config
-                .satellites
-                .into_iter()
-                .filter(|satellite| satellite.enabled)
-                .map(|satellite| satellite.name)
-                .collect()
-        },
-    );
-    format!("access: {}", access_names(&joined))
+    let loaded = phux_config::loader::load().map(|config| {
+        config
+            .satellites
+            .into_iter()
+            .filter(|satellite| satellite.enabled)
+            .map(|satellite| satellite.name)
+            .collect::<Vec<_>>()
+    });
+    access_line_from(loaded.map_err(|error| error.to_string()))
+}
+
+fn access_line_from(loaded: Result<Vec<String>, String>) -> String {
+    match loaded {
+        Ok(joined) => format!("access: {}", access_names(&joined)),
+        Err(error) => format!("access: configuration could not be loaded: {error}"),
+    }
+}
+
+fn toml_basic(value: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub(super) fn access_names(joined: &[String]) -> String {
@@ -167,7 +185,10 @@ struct ReadFile {
 #[derive(Debug)]
 enum ReadFail<E> {
     Fetch(E),
-    Refused(ShareCode),
+    Refused {
+        code: ShareCode,
+        detail: Option<String>,
+    },
     Expired(u64),
     Unexpected,
     /// A chunk ended before `size`. Printing what arrived would hide the rest.
@@ -221,9 +242,10 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
             match read {
                 Ok(file) => Ok(emit_read(file, json)),
                 Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
-                Err(ReadFail::Refused(code)) => Ok(report(
+                Err(ReadFail::Refused { code, detail }) => Ok(report(
                     &ShareAnswer::Error {
                         code,
+                        detail,
                         current_rev: None,
                         current_sha: None,
                     },
@@ -306,7 +328,7 @@ where
         } = answer
         else {
             return Err(match answer {
-                ShareAnswer::Error { code, .. } => ReadFail::Refused(code),
+                ShareAnswer::Error { code, detail, .. } => ReadFail::Refused { code, detail },
                 ShareAnswer::CursorExpired { oldest } => ReadFail::Expired(oldest),
                 _ => ReadFail::Unexpected,
             });
@@ -414,6 +436,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
+            ShareAnswer::Restored { path, rev, .. } => outln!("restored {path} at revision {rev}"),
             ShareAnswer::Moved { from, to, rev, .. } => {
                 outln!("moved {from} to {to} at revision {rev}");
             }
@@ -436,11 +459,17 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
             }
             ShareAnswer::Error {
                 code,
+                detail,
                 current_rev,
                 current_sha,
             } => eprintln!(
                 "{}",
-                error_text(*code, *current_rev, current_sha.as_deref())
+                describe_error(
+                    *code,
+                    detail.as_deref(),
+                    *current_rev,
+                    current_sha.as_deref()
+                )
             ),
         }
     }
@@ -448,6 +477,19 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn describe_error(
+    code: ShareCode,
+    detail: Option<&str>,
+    rev: Option<u64>,
+    sha: Option<&str>,
+) -> String {
+    let base = error_text(code, rev, sha);
+    match detail {
+        Some(detail) if !detail.is_empty() => format!("{base}: {detail}"),
+        _ => base,
     }
 }
 

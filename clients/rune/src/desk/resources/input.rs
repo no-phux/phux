@@ -15,12 +15,12 @@ use crate::desk::NoticeKind;
 
 /// How far, in points, a press may wander and still be a click; rune's own
 /// click run allows the same.
-pub const DRAG_SLOP: f32 = 4.0;
+pub(super) const DRAG_SLOP: f32 = 4.0;
 
 /// What a key does to a document, or `None` when it is not the pane's: Cmd
 /// and Ctrl chords stay the app's, and keys outside the document's small
 /// named set are dropped rather than guessed at.
-pub fn document_typed(key: &Key, mods: Mods) -> Option<DocumentInput> {
+pub(super) fn document_typed(key: &Key, mods: Mods) -> Option<DocumentInput> {
     if mods.cmd || mods.ctrl || mods.logo {
         return None;
     }
@@ -97,7 +97,7 @@ impl Desk {
     /// Cmd+V over a surface that takes input: this machine's clipboard
     /// goes to the host's and the host presses its paste chord. False when
     /// no such surface is on screen.
-    pub(in crate::desk) fn paste_into_document(&mut self, tx: &mut Tx) -> bool {
+    pub(in crate::desk) fn paste_into_document(&self, tx: &mut Tx) -> bool {
         let Some(id) = self.shown_input_document() else {
             return false;
         };
@@ -194,10 +194,10 @@ impl Desk {
         // ponytail: a drag that ends in the letterbox is dropped; clamp it
         // to the image's edge if selecting past the edge matters.
         let at = |p: [f32; 2]| frame_point([0.0, 0.0, w, h], frame, p);
-        if let (Some([x0, y0]), Some([x1, y1])) = (at(from), at(to)) {
+        if let (Some(from), Some(to)) = (at(from), at(to)) {
             let drag = DocumentInput::Drag {
-                from: (x0, y0),
-                to: (x1, y1),
+                from: from.into(),
+                to: to.into(),
             };
             self.send_document_input(id, drag);
         }
@@ -218,7 +218,7 @@ impl Desk {
     /// A key nothing else took, while a surface that takes input is shown;
     /// true when the document took it.
     pub(in crate::desk) fn document_key(&mut self, event: &rune::KeyEvent) -> bool {
-        let Some(id) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(id) = self.shown_resource().cloned() else {
             return false;
         };
         if self.document_input_frame(&id).is_none() {
@@ -229,6 +229,10 @@ impl Desk {
     }
 
     /// Settle a reply to a send; true when it was one.
+    #[expect(
+        clippy::print_stderr,
+        reason = "nothing in the window can show it; stderr is the app's log"
+    )]
     pub(in crate::desk) fn document_input_result(
         &mut self,
         request: u32,

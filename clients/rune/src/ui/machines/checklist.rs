@@ -4,12 +4,13 @@
 use crate::ui::tokens::Voice;
 use phux_design::State;
 use rune::{El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use super::{GEOMETRY, chip};
 use crate::desk::Desk;
 use crate::desk::machines::checklist::{Item, Verdict};
 use crate::ui::badge::mark;
+use crate::ui::{Size, button};
 
 use crate::ui::tokens::{Paint, Tokens};
 
@@ -58,14 +59,14 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
         );
     if let Some(fix) = &item.fix {
         let (copy, run) = (item.id.clone(), item.id.clone());
-        let copy = Button::new(if copied { "Copied" } else { "Copy" })
-            .variant(ButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .on_press_tx(move |d: &mut Desk, tx| d.copy_fix(&copy, tx))
-            .build(&t.kit)
-            .key(format!("check-copy-{}", item.id))
-            .focusable(true)
-            .min_h(crate::ui::settings::grown(t.ty.caption, t.space.icon_gap));
+        let copy = button(
+            format!("check-copy-{}", item.id),
+            if copied { "Copied" } else { "Copy" },
+            ButtonVariant::Ghost,
+            Size::SMALL,
+            t,
+        )
+        .on_press_tx(move |d: &mut Desk, tx| d.copy_fix(&copy, tx));
         card = card
             .child(
                 el().w_full()
@@ -107,7 +108,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
     let s = &t.space;
     let here = machine.unwrap_or(crate::machines::LOCAL);
     let held = shown.machine.clone();
-    let head = row()
+    let header = row()
         .w_full()
         .items_center()
         .child(
@@ -131,7 +132,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
         .pl(GEOMETRY.nested)
         .pb(s.s2)
         .gap(s.s1)
-        .child(head);
+        .child(header);
     let note = |words: String| {
         text(words)
             .font(t.ty.caption)

@@ -22,10 +22,6 @@
     reason = "a gate that cannot read its inputs must fail loudly"
 )]
 
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the table is written for the adapter crate, where pub(crate) is load-bearing"
-)]
 #[path = "../src/tool_table/mod.rs"]
 mod tool_table;
 

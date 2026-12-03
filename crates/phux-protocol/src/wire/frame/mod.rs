@@ -15,7 +15,7 @@
 //! ```
 //!
 //! `length` is at least `1` (the type byte) and at most `MAX_FRAME_LEN`.
-//! Terminal content is raw VT bytes in `RESOURCE_OUTPUT` (ADR-0013); the
+//! Terminal content is raw VT bytes in `RESOURCE_OUTPUT`; the
 //! retired `PANE_DIFF` slot `0x40` stays unassigned.
 
 /// Maximum permitted value of the wire-frame `length` field, per `docs/protocol.md#framing`

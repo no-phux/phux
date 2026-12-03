@@ -70,7 +70,7 @@ pub(super) fn run_new(req: NewRequest<'_>) -> ExitCode {
     let name = session.map_or_else(|| session_name_for(&dest), ToOwned::to_owned);
 
     // Refuse a derived-name collision rather than adopting another
-    // worktree's session (ADR-0054 §Tradeoffs).
+    // worktree's session.
     if session.is_none()
         && let Ok(existing) = collect(&root)
         && let Some(other) = existing
@@ -132,7 +132,7 @@ pub(super) fn run_new(req: NewRequest<'_>) -> ExitCode {
     })
 }
 
-/// Run the `worktree-created` hooks (ADR-0168): config `[[hooks.worktree-created]]`
+/// Run the `worktree-created` hooks: config `[[hooks.worktree-created]]`
 /// and enabled plugins' `[[events]]` on it, here in the CLI because the
 /// server never sees a worktree made. Each runs to completion or its
 /// timeout before the session starts, so a plugin can prepare the checkout.
@@ -206,7 +206,7 @@ fn bind_session(req: Binding<'_>) -> ExitCode {
         Err(code) => return code,
     };
 
-    // Auto-spawn unseeded (ADR-0105): the session we are about to create is
+    // Auto-spawn unseeded: the session we are about to create is
     // the only one, rather than one beside a stray `default` seed.
     if let Err(err) = server::ensure_server_unseeded(&socket_path, json) {
         // Under `--json` the failure stays off stderr, which carries only the

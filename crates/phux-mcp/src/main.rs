@@ -16,10 +16,6 @@
     clippy::print_stderr,
     reason = "stderr is the adapter's out-of-band diagnostic channel"
 )]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "bin-internal modules expose items via `pub`; `pub(crate)` would trip unreachable_pub in a binary with no external API (same pattern crates/phux/src/lib.rs uses for its own internal modules)"
-)]
 
 mod agent_tools;
 mod annotations;

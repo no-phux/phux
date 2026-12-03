@@ -3,6 +3,7 @@
 //! opens on that pane's session, its card whole at the top, rather than a
 //! minimal scroll that leaves the card above it cut under search.
 
+use crate::ui::element_keys;
 use phux_design::tokens::SPACE;
 use rune::Tx;
 
@@ -74,7 +75,12 @@ impl Desk {
                 let left = *left;
                 phone.reveal = None;
                 tx.live_only();
-                if left > 0.0 && phone.sessions_scroll.get() == left {
+                #[expect(
+                    clippy::float_cmp,
+                    reason = "the offset the list was left at, read back untouched"
+                )]
+                let unmoved = phone.sessions_scroll.get() == left;
+                if left > 0.0 && unmoved {
                     tx.scroll_to_instant(LIST, 0.0, 0.0);
                 }
             }
@@ -124,7 +130,12 @@ impl Desk {
         };
         phone.reveal = None;
         let scrolled = phone.sessions_scroll.get();
-        if scrolled != left {
+        #[expect(
+            clippy::float_cmp,
+            reason = "the offset the list was left at, read back untouched"
+        )]
+        let moved = scrolled != left;
+        if moved {
             return;
         }
         if !out_of_sight(list, row, scrolled) {
@@ -144,7 +155,7 @@ impl Desk {
     fn current_section(&self) -> Option<String> {
         let name = self.selected_session_name()?;
         let session = self.connection.topology.as_ref()?.session_named(&name)?.id;
-        Some(format!("phone-session-section-{session}"))
+        Some(element_keys::phone_session_section(session))
     }
 
     /// The row that says where you are: the current pane, or its session's
@@ -153,14 +164,11 @@ impl Desk {
         let shown = self.connection.shown.as_ref()?;
         let name = self.selected_session_name()?;
         let session = self.connection.topology.as_ref()?.session_named(&name)?.id;
-        let folded = self
-            .phone
-            .as_ref()
-            .is_some_and(|p| p.folded.contains(&session));
+        let folded = crate::ui::sidebar_session_fold(self, session).is_some_and(|(_, f)| f);
         Some(if folded {
-            format!("phone-session-{session}")
+            element_keys::phone_session(session)
         } else {
-            format!("phone-session-pane-{}", shown.resource)
+            element_keys::phone_pane(&shown.resource, false)
         })
     }
 }

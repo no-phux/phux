@@ -32,6 +32,11 @@ pub(super) fn log_startup(socket_path: &Path) {
         "phux server started",
     );
     phux_server::health::record_start(pid, env!("CARGO_PKG_VERSION"));
+    // A unit file's typo is otherwise silent: nobody watches a daemon's stderr.
+    let unknown = crate::environment::reserved::unknown();
+    if let Some(message) = crate::environment::reserved::report(&unknown) {
+        tracing::warn!("{message}");
+    }
 }
 
 pub(super) fn select_connectors(
@@ -345,7 +350,7 @@ pub(crate) fn run_server(
         server = server.autosave(autosave);
     }
     server = with_config_reload(server, uplinks);
-    // Hub mode (ADR-0007): the runtime validates the satellite registry
+    // Hub mode: the runtime validates the satellite registry
     // before it accepts clients.
     if hub {
         server = server.hub(satellites);
@@ -358,7 +363,7 @@ pub(crate) fn run_server(
     // Live rotation of the server log for as long as this process runs.
     rt.spawn(phux_server::telemetry::run_log_rotation_task());
 
-    // Marks the whole server's keystroke path interactive (ADR-0096).
+    // Marks the whole server's keystroke path interactive.
     phux_server::perf::mark_started();
     report_shutdown(rt.block_on(async move { server.run_async(shutdown_signal()).await }))
 }
@@ -370,22 +375,23 @@ fn with_config_reload(
 ) -> phux_server::ServerRuntime {
     // The config-reload doorbell re-reads `[[satellites]]`. A server that
     // booted with `--hub` redials the diff. One that did not still grows
-    // the links when enrollment adds the first satellite (phux-lpn7.3),
+    // the links when enrollment adds the first satellite,
     // without restarting panes.
     let server = server.hub_reload(phux_server::SatelliteSource::new(|| {
         config_loader::load()
             .map(|config| config.satellites)
             .map_err(|err| err.to_string())
     }));
-    // Satellite uplinks (ADR-0182): `phux host join` writes `[[uplink]]` and
+    // Satellite uplinks: `phux host join` writes `[[uplink]]` and
     // rings the doorbell, which starts the new uplink without a restart.
     let server = server
         .uplinks(uplinks)
-        .share_config(|| {
-            // `config.share` is the whole `[share]` table, including `enabled`.
-            config_loader::load()
-                .map(|config| (config.share, config.satellites))
-                .map_err(|err| err.to_string())
+        .share_config({
+            let cache = std::sync::Mutex::new(ShareViewCache::default());
+            move || {
+                let path = config_loader::config_path();
+                read_share_config(&cache, &path)
+            }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
             config_loader::load()
@@ -401,11 +407,75 @@ fn with_config_reload(
     }))
 }
 
+/// The share view, re-read only when the config file's stamp changes.
+#[derive(Debug)]
+struct ShareViewCache<T> {
+    stamp: Option<u128>,
+    value: Option<T>,
+}
+
+impl<T> Default for ShareViewCache<T> {
+    fn default() -> Self {
+        Self {
+            stamp: None,
+            value: None,
+        }
+    }
+}
+
+impl<T: Clone> ShareViewCache<T> {
+    fn get(&mut self, stamp: u128, load: impl FnOnce() -> T) -> T {
+        if self.stamp == Some(stamp)
+            && let Some(value) = &self.value
+        {
+            return value.clone();
+        }
+        let value = load();
+        self.stamp = Some(stamp);
+        self.value = Some(value.clone());
+        value
+    }
+}
+
+type ShareConfigRead = Result<
+    (
+        phux_config::ShareCfg,
+        Vec<phux_config::SatelliteConfigEntry>,
+    ),
+    String,
+>;
+
+/// The `[share]` table the server re-reads. A new stamp loads again; the
+/// same stamp returns the cached table.
+fn read_share_config(
+    cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
+    path: &Path,
+) -> ShareConfigRead {
+    let stamped = share_stamp::stamp(path)?;
+    // The stamp read already applied the cap. A test grows an `extends`
+    // file here so the cache-miss re-read is what this call guards.
+    #[cfg(test)]
+    share_stamp::run_before_parse();
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let text = stamped.text;
+    cache.get(stamped.stamp, || {
+        phux_config::parse_with_defaults_file_cap(
+            &text,
+            path,
+            phux_config::SHARE_CONFIG_STAMP_MAX_BYTES,
+        )
+        .map(|config| (config.share, config.satellites))
+        .map_err(|err| err.to_string())
+    })
+}
+
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
 /// same graceful path idle-exit uses: panes are hung up and reaped and the
 /// socket is unlinked. Without SIGTERM a supervised stop died on the default
 /// disposition, leaving a stale socket and an exit status launchd reads as a
-/// crash (ADR-0080).
+/// crash.
 async fn shutdown_signal() {
     let interrupt = tokio::signal::ctrl_c();
 
@@ -426,8 +496,7 @@ async fn shutdown_signal() {
     }
 }
 
-/// Open the server log for appending: parent dir `0o700`, file `0o600`
-/// (ADR-0028).
+/// Open the server log for appending: parent dir `0o700`, file `0o600`.
 pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent() {
         let mut builder = std::fs::DirBuilder::new();
@@ -447,4 +516,66 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+#[path = "share_stamp.rs"]
+mod share_stamp;
+
+#[cfg(test)]
+#[path = "run_share.rs"]
+mod share_config_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::ShareViewCache;
+
+    #[test]
+    fn the_same_config_stamp_does_not_parse_again() {
+        let mut cache = ShareViewCache::default();
+        let mut loads = 0;
+        assert_eq!(
+            cache.get(7, || {
+                loads += 1;
+                1
+            }),
+            1
+        );
+        assert_eq!(
+            cache.get(7, || {
+                loads += 1;
+                2
+            }),
+            1
+        );
+        assert_eq!(loads, 1);
+        assert_eq!(
+            cache.get(8, || {
+                loads += 1;
+                3
+            }),
+            3
+        );
+        assert_eq!(loads, 2);
+    }
+
+    #[test]
+    fn config_stamp_changes_when_an_extends_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base.toml");
+        let root = dir.path().join("config.toml");
+        std::fs::write(&base, "history-limit = 1\n").unwrap();
+        std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
+        let first = super::share_stamp::stamp(&root).expect("first stamp").stamp;
+        std::fs::write(&base, "history-limit = 12\n").unwrap();
+        let second = super::share_stamp::stamp(&root)
+            .expect("second stamp")
+            .stamp;
+        assert_ne!(first, second, "the extends file is part of the stamp");
+        assert_eq!(
+            second,
+            super::share_stamp::stamp(&root)
+                .expect("stable stamp")
+                .stamp
+        );
+    }
 }

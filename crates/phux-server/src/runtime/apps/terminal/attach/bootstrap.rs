@@ -1,8 +1,4 @@
 //! Bootstrap adaptation, staging budgets, and native checkpoint publication.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

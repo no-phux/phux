@@ -1,15 +1,6 @@
 //! Decoding an `AgentEvent`; an unknown tag or opaque body decodes as `Unknown`.
 
-use super::{
-    AgentEvent, ControlAction, DecodeError, Decoder, EVENT_TAG_APPROVAL_DECIDED,
-    EVENT_TAG_APPROVAL_REQUESTED, EVENT_TAG_ASKED, EVENT_TAG_BELL, EVENT_TAG_COMMAND_FINISHED,
-    EVENT_TAG_COMMAND_STARTED, EVENT_TAG_CWD_CHANGED, EVENT_TAG_DIRTY, EVENT_TAG_IDLE,
-    EVENT_TAG_INPUT_ACTIVITY, EVENT_TAG_JOURNAL_GAP, EVENT_TAG_RESOURCE_CLOSED,
-    EVENT_TAG_RESOURCE_SPAWNED, EVENT_TAG_SOURCE_GAP, EVENT_TAG_TERMINAL_CONTROL,
-    EVENT_TAG_TITLE_CHANGED, ResourceKind, ResourceLifecycle, decode_approval_event,
-    decode_optional_client_id, decode_optional_i32, decode_terminal_id, field, u8_value, u64_value,
-    utf8_value,
-};
+use super::*;
 
 pub(super) fn decode_native_result_event(body: &[u8]) -> Result<AgentEvent, DecodeError> {
     if body.len() > crate::native_agent::MAX_NATIVE_PAYLOAD_BYTES {
@@ -141,7 +132,7 @@ pub(in crate::wire) fn decode_agent_event(
     Ok(event)
 }
 
-/// Decode an [`AgentEvent::TerminalControl`] body (ADR-0033); `Ok(None)` for
+/// Decode an [`AgentEvent::TerminalControl`] body; `Ok(None)` for
 /// an unknown lifecycle or action byte.
 pub(super) fn decode_terminal_control_event(
     dec: &mut Decoder<'_>,

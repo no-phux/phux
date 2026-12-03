@@ -7,10 +7,8 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-/// How long the freshly started server has to bind its socket.
 const READY_DEADLINE: Duration = Duration::from_secs(30);
 
-/// How long a PTY-backed run has to reach the line a test waits for.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// How long to keep reading after that line, so what follows is captured.
@@ -61,7 +59,7 @@ impl FarHost {
             );
             crate::common::write_executable(root.join("bin/curl"), &curl);
         }
-        // A remote listener runs only under `paired` (ADR-0179); `host add`
+        // A remote listener runs only under `paired`; `host add`
         // enrolls the certificate the direct route then presents.
         super::paired::write_paired_policy(&root.join("config/phux/config.toml"));
 
@@ -147,10 +145,7 @@ impl FarHost {
         self.server = Some(server);
         let start = Instant::now();
         while !self.socket().exists() {
-            assert!(
-                start.elapsed() < READY_DEADLINE,
-                "the far host's server never bound its socket"
-            );
+            assert!(start.elapsed() < READY_DEADLINE);
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -165,10 +160,7 @@ impl FarHost {
         }
         let start = Instant::now();
         while self.socket().exists() {
-            assert!(
-                start.elapsed() < READY_DEADLINE,
-                "the far host's socket never went away"
-            );
+            assert!(start.elapsed() < READY_DEADLINE);
             std::thread::sleep(Duration::from_millis(50));
         }
     }

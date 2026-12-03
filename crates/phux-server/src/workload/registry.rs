@@ -94,7 +94,7 @@ pub struct RegisteredCredential {
     /// The registry generation the commit produced.
     pub generation: u64,
     /// Whether the commit also revoked the credential it replaced
-    /// ([`WorkloadRegistry::register_replacing`]); `false` when none was named,
+    /// (`WorkloadRegistry::register_replacing`); `false` when none was named,
     /// or the named one was absent or already revoked.
     pub replaced: bool,
 }
@@ -225,7 +225,7 @@ impl WorkloadRegistry {
     /// Find an active terminal credential by a verified TLS leaf's public
     /// key. Same match as [`Self::lookup`]: only [`CredentialKind::Terminal`].
     #[must_use]
-    pub fn lookup_certificate(&self, certificate: &[u8]) -> Option<&WorkloadCredential> {
+    pub(crate) fn lookup_certificate(&self, certificate: &[u8]) -> Option<&WorkloadCredential> {
         let public_key = subject_public_key_info(certificate).ok()?;
         self.find_active(&credential_id(&public_key))
             .filter(|credential| matches!(credential.kind(), CredentialKind::Terminal { .. }))
@@ -241,14 +241,17 @@ impl WorkloadRegistry {
     /// Find an active satellite credential by a verified TLS leaf's public
     /// key (ADR-0182).
     #[must_use]
-    pub fn lookup_satellite_certificate(&self, certificate: &[u8]) -> Option<&WorkloadCredential> {
+    pub(crate) fn lookup_satellite_certificate(
+        &self,
+        certificate: &[u8],
+    ) -> Option<&WorkloadCredential> {
         let public_key = subject_public_key_info(certificate).ok()?;
         self.lookup_satellite(&credential_id(&public_key))
     }
 
     /// Find an active share credential by its id.
     #[must_use]
-    pub fn lookup_share(&self, id: &str) -> Option<&WorkloadCredential> {
+    pub(crate) fn lookup_share(&self, id: &str) -> Option<&WorkloadCredential> {
         self.find_active(id)
             .filter(|credential| matches!(credential.kind(), CredentialKind::Share { .. }))
     }
@@ -259,7 +262,7 @@ impl WorkloadRegistry {
     /// absent here even when the record is otherwise active, and a terminal
     /// or satellite credential is never returned.
     #[must_use]
-    pub fn lookup_share_certificate(
+    pub(crate) fn lookup_share_certificate(
         &self,
         certificate: &[u8],
     ) -> Option<(CredentialId, Vec<ShareScope>)> {
@@ -378,7 +381,7 @@ mod downgrade {
     use super::WorkloadRegistry;
 
     #[test]
-    fn an_unknown_field_drops_every_credential() {
+    fn an_unknown_share_field_rejects_the_whole_registry() {
         // `RegistryRecord` is `deny_unknown_fields`. One field this build
         // does not know makes the whole file malformed, so no credential
         // from it is loaded. A share grant is a `share` array of grammar

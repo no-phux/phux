@@ -69,7 +69,7 @@ impl ScopedPolicy {
     /// own tailnet device (`docs/config.md#tailnet-owner-devices`) what a
     /// person's paired device holds.
     #[must_use]
-    pub const fn with_tailnet_owner(mut self, on: bool) -> Self {
+    pub(crate) const fn with_tailnet_owner(mut self, on: bool) -> Self {
         self.tailnet_owner = on;
         self
     }

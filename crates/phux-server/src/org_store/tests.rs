@@ -132,7 +132,7 @@ fn intake_defaults_and_persisted_designation_names_keep_their_identity() {
         )
         .unwrap();
         let mut store = SqliteOrgStore::open(&path).unwrap();
-        store.import(&saved, None, Stamp(1_000)).unwrap();
+        store.import(&saved).unwrap();
         drop(store);
         let stored = reload(&path);
         assert_eq!(stored.authority.intake_session(), key);
@@ -154,9 +154,7 @@ fn a_fresh_file_loads_as_nothing_and_round_trips_commits() {
     assert!(store.load().unwrap().is_none());
 
     let mut registry = Registry::new(org(&mut keys));
-    store
-        .import(registry.org(), Some(LIVE_IMPORT_MIGRATION), Stamp(1_000))
-        .unwrap();
+    store.import(registry.org()).unwrap();
     let cmd = Command {
         operation: op_id(1),
         op: Op::SessionCreate {
@@ -178,7 +176,6 @@ fn a_fresh_file_loads_as_nothing_and_round_trips_commits() {
     drop(store);
 
     let mut reopened = SqliteOrgStore::open(&path).unwrap();
-    assert!(reopened.has_migration(LIVE_IMPORT_MIGRATION).unwrap());
     let stored = reopened.load().unwrap().expect("written");
     assert_eq!(stored.journal_seq, 7);
     let back = restore(stored, registry.org().instance());
@@ -192,7 +189,7 @@ fn a_receipt_persists_env_hashes_not_plaintext() {
     let mut keys = SequentialKeys::new(*b"storetst");
     let mut store = SqliteOrgStore::open(&path).unwrap();
     let mut registry = Registry::new(org(&mut keys));
-    store.import(registry.org(), None, Stamp(0)).unwrap();
+    store.import(registry.org()).unwrap();
     let mut spec = shell();
     let LaunchSpec::Terminal(launch) = spec.launch.as_mut().unwrap() else {
         panic!("shell");
@@ -234,7 +231,7 @@ fn a_removed_resource_leaves_a_tombstone_and_receipts_prune() {
     let mut keys = SequentialKeys::new(*b"storetst");
     let mut store = SqliteOrgStore::open(&path).unwrap();
     let mut registry = Registry::new(org(&mut keys));
-    store.import(registry.org(), None, Stamp(0)).unwrap();
+    store.import(registry.org()).unwrap();
     let create = create(1, shell());
     commit(
         &mut store,
@@ -311,7 +308,7 @@ fn the_cap_drops_the_receipts_memory_drops() {
     )
     .unwrap();
     let mut store = SqliteOrgStore::open(&dir.path().join("v1.sqlite3")).unwrap();
-    store.import(&org, None, Stamp(5)).unwrap();
+    store.import(&org).unwrap();
     store.commit(&Transition::default(), 1, Stamp(5)).unwrap();
     let dropped = org.prune_receipts(Stamp(0), RECEIPT_CAP);
     assert_eq!(dropped.len(), 2);
@@ -353,7 +350,7 @@ fn store_with_two_receipts(path: &Path) -> Registry {
     let mut keys = SequentialKeys::new(*b"storetst");
     let mut store = SqliteOrgStore::open(path).unwrap();
     let mut registry = Registry::new(org(&mut keys));
-    store.import(registry.org(), None, Stamp(0)).unwrap();
+    store.import(registry.org()).unwrap();
     for n in 1..=2 {
         let cmd = create(n, shell());
         commit(
@@ -392,7 +389,7 @@ fn an_undecodable_receipt_stays_claimed_and_stored_on_a_healthy_store() {
     // Whole-org writes and commits must not take the row away from the
     // binary that can read it.
     let restored = restore(stored, registry.org().instance());
-    store.import(&restored, None, Stamp(6)).unwrap();
+    store.import(&restored).unwrap();
     store.commit(&Transition::default(), 9, Stamp(6)).unwrap();
     assert_eq!(store.count("receipts").unwrap(), 2);
     assert_eq!(store.load().unwrap().unwrap().unreadable_receipts.len(), 1);

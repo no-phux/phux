@@ -1,5 +1,5 @@
 //! The release signature `phux update` checks before it believes any digest
-//! (ADR-0178). The verifier and the embedded keys live in
+//!. The verifier and the embedded keys live in
 //! `phux_client_runtime::release::signature`, shared with Desktop's updater;
 //! this module maps a refusal onto [`UpdateError::Signature`].
 
@@ -55,7 +55,6 @@ pub(crate) fn trust_manifest(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 pub(crate) mod tests {
     use blake2::{Blake2b512, Digest};
     use ring::signature::{Ed25519KeyPair, KeyPair};

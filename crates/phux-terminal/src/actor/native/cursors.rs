@@ -2,7 +2,6 @@
 
 #[allow(
     unused_imports,
-    clippy::wildcard_imports,
     reason = "the parent's namespace is shared across this split"
 )]
 use super::*;
@@ -17,7 +16,7 @@ impl TerminalActor {
 
     ///
     /// Returns the pumps it tombstoned, so a reflow that schedules no
-    /// everyone-resync can still address one to them (phux-p5bo).
+    /// everyone-resync can still address one to them.
     pub(in crate::actor) fn invalidate_all_native_cursors(
         &mut self,
         reason: phux_protocol::wire::frame::TombstoneReason,

@@ -62,8 +62,8 @@ pub(crate) fn plan(out: &Path, explicit: Option<RecFormat>) -> Result<RecordSpec
             (OutputFormat::Gif, out.with_extension("gif"))
         }
         (None, Some(other)) => {
-            // The one deliberate `{other:?}` outside test code
-            // (phux-i0e8.7.3): `other` is the user's own file extension — a
+            // The one deliberate `{other:?}` outside test code:
+            // `other` is the user's own file extension — a
             // string, not a wire enum — and Debug formatting here is plain
             // quoting, so `demo.mp4` reports `unknown output extension "mp4"`.
             error!(
@@ -124,12 +124,6 @@ fn subcommand_named(out: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::{OutputFormat, RecFormat, RecordSpec, plan};
     use std::path::{Path, PathBuf};

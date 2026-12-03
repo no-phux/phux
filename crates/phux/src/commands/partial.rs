@@ -94,12 +94,6 @@ pub(crate) fn target_miss(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::{EXIT_PARTIAL_VIEW, target_miss, target_miss_keeping_status};
     use crate::commands::json_err::codes;

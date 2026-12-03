@@ -49,6 +49,10 @@ fn an_unresolved_app_path_never_selects_a_working_directory_executable() {
 }
 
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "`{width}` is the viewer argv placeholder, not a format argument"
+)]
 fn configured_argv_gets_only_stdin_data_and_width_not_shell_expansion() {
     let source = "# $(touch /never) `echo nope`\n";
     let output = process::render(&argv(&["/bin/cat"]), source, 72).unwrap();
@@ -135,9 +139,9 @@ fn render_results_toggle_resize_and_retirement_are_local_to_the_publication() {
 fn retired_jobs_still_count_against_admission() {
     let mut pool = Pool::default();
     let slow = Viewer::Command(argv(&["/bin/sleep", "0.1"]));
-    drop(pool.start(slow.clone(), "".into(), 80).unwrap());
-    drop(pool.start(slow.clone(), "".into(), 80).unwrap());
-    assert!(pool.start(slow, "".into(), 80).is_none());
+    drop(pool.start(slow.clone(), String::new(), 80).unwrap());
+    drop(pool.start(slow.clone(), String::new(), 80).unwrap());
+    assert!(pool.start(slow, String::new(), 80).is_none());
     let mut p = Presentation::default();
     finish(
         &mut p,
@@ -155,7 +159,7 @@ fn orderly_shutdown_joins_renderers_before_returning() {
     let flight = pool
         .start(
             Viewer::Command(argv(&["/bin/sleep", "0.05"])),
-            "".into(),
+            String::new(),
             80,
         )
         .unwrap();

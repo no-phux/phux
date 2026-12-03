@@ -124,19 +124,12 @@ from evidence, state the assumption in the PR, and keep going.
    `examples/` changed for the same commits.
 5. **Bump and adapt.** `git worktree add -b rune-upstream/HEAD7
    ../worktrees/rune-upstream-HEAD7 origin/main`, and work there. Set the
-   new rev on **all ten** upstream entries in `clients/rune/Cargo.toml`:
-   `rune`, `rune-notify`, `rune-perf`, `rune-kit`, and all six
-   `[patch.crates-io]` entries (`winit`, `sctk-adwaita`, `parley_engine`, `wgpu-hal`,
-   `accesskit_windows`, `accesskit_macos`). Reinspect the manifest if upstream
-   changes this set; never reintroduce the removed `rune-mac` pin.
-   All ten pins now use the same immutable upstream revision, including `winit`.
-   Upstream #1454 supplies `ImeSync` unchanged-frame suppression; the temporary
-   fork and its six-helper gate are retired. Validate this adoption with the
-   actual upstream `ImeSync` tests listed in `clients/rune/DEVELOP.md`, from
-   the pinned upstream workspace. Client IME, real-compositor Wayland,
-   packaged/native qualification and release gates remain mandatory.
-   Then `cargo update --manifest-path clients/rune/Cargo.toml -p rune` and
-   verify manifest/lock agreement. Fix every break the way upstream fixed its examples:
+   new rev on every Rune entry in `clients/rune/Cargo.toml`, then
+   `cargo update --manifest-path clients/rune/Cargo.toml -p rune`;
+   `tests/policy/pins.rs` checks agreement and holds the pin until its
+   stated adaptation lands (update its crate sets if upstream's patch set
+   changes). Run the upstream `ImeSync` tests listed in
+   `clients/rune/DEVELOP.md`. Fix every break the way upstream fixed its examples:
    real code, no shims, no new `#[allow]`, no skipped tests. **Adopt** what
    upstream now offers that phux works around or lacks: search `clients/rune`
    for workarounds and comments about what Rune doesn't do, and read the
@@ -152,25 +145,30 @@ from evidence, state the assumption in the PR, and keep going.
    migration alone is not adoption evidence. Do not force a new menu API or
    other abstraction into a flow that does not benefit from it.
 6. **Prove it.** `just rune-check` and `just rune-deny`, plus the relevant
-   behavior tests and native gates. Run from the change worktree:
-   `bash clients/rune/scripts/visual-review.sh ABS_OUT`, with an absolute
-   fresh directory under the home's `scratch/`. Use the same deterministic
-   scenarios before/after and record both source revisions. The runner uses
-   real Rune Runtime/GPU test exporters for Settings, navigation, resources
-   and `phone_inbox_visual_review_frames`, and writes PNGs, trees and
-   `manifest.json`. Follow `clients/rune/VISUAL_REVIEW.md` for the populated
-   core gallery, constrained desktop/small phone, light/dark, keyboard and
-   selected-flow 2× coverage. Extend the nearest exporter when the selected
-   flow is missing; do not fake application screenshots.
-   **Look at the images**, judge the before/after against the chosen category,
-   and obtain an independent fresh-context visual review with an explicit
-   improvement/regression verdict. Resolve findings before merge. A green
-   exporter or pixel match is not visual approval. For layout, motion, input
-   or rendering changes, also retain the old/new live-server desktop/phone
-   captures (`--size 1100x720`, `--phone --size 393x852`) on an isolated
-   same-source dev server/temp socket. This evidence supplements, never
-   replaces, packaged qualification, exact native `ci-green` receipts,
-   paired QUIC/WSS simulator proof or independent installed-version queries.
+   behavior tests and native gates. Capture before and after with
+   `clients/rune/VISUAL_REVIEW.md`'s command into fresh directories under the
+   home's `scratch/`; for a bump the baseline includes the old pin. Run new
+   fixtures against the baseline too, so fixture-only changes are told apart
+   from app changes. For layout, motion, input or rendering changes, also keep
+   old/new live-server captures (`--size 1100x720`, `--phone --size 393x852`)
+   on an isolated same-source dev server. None of this replaces packaged
+   qualification, native `ci-green` receipts, paired QUIC/WSS simulator proof
+   or installed-version queries.
+   **Look at the images.** Inspect whole frames and the changed region's
+   surroundings at every applicable size, light/dark, keyboard and 2×, and
+   explain upstream rendering changes too. Reproduce a regression, fix its
+   cause and recapture; never delete hard cases, weaken assertions or
+   regenerate until it looks good.
+   **Judgment record.** Fill the after bundle's `judgments.md`, keep it with
+   the scratch evidence, put a sanitized summary in the PR and the
+   category/next category in the journal. Acceptance is one defensible visible
+   improvement, passing behavior checks and no unresolved regression; there
+   is no pass percentage, and an external blocker is reported as blocked.
+   **Independent review.** Before merge, a fresh-context reviewer looks at the
+   images and metadata (task, visible improvement, small/keyboard/light/dark/2×
+   cases) and gives an explicit regression verdict; "none observed" needs
+   evidence and code-only review does not count. Resolve every finding and
+   have changed evidence reviewed again.
 7. **Ship.** Use scoped `fix(rune):`, `feat(rune):` or `perf(rune):` commits
    describing the user-visible improvement; do not hide it as a pure bump.
    The body gives the upstream range, what broke and how you fixed it, what

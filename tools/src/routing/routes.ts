@@ -84,7 +84,7 @@ const ROUTES: Record<string, Surface[]> = {
   "tools/src/cargo/build-features.ts": ["phux"],
   ".agents/skills/{using-phux,using-phux-mcp}/**": ["phux"],
   ".agents/lib/**": ["integrations"],
-  "clients/{phux-web,phux-vt-web}/**": ["web"],
+  "clients/phux-web/**": ["web"],
   // The Rune client has its own workspace, lock and lane (rune-build.yml).
   "clients/rune/**": ["rune"],
   ".github/workflows/rune-build.yml": ["rune"],
@@ -92,8 +92,8 @@ const ROUTES: Record<string, Surface[]> = {
   "just/rune.just": ["rune"],
   // What that lane packages and qualifies with, outside its tree.
   "packaging/check-binary-portability.sh": ["rune"],
-  "clients/phux-vt-web/vendor/**": ["web", "web_engine"],
-  "clients/phux-vt-web/scripts/**": ["web", "web_engine"],
+  "clients/phux-web/vendor/**": ["web", "web_engine"],
+  "clients/phux-web/scripts/**": ["web", "web_engine"],
   "{integrations,.claude-plugin,.grok-plugin}/**": ["integrations"],
   ".release-please-manifest.json": ["integrations"],
   "just/web.just": ["web"],
@@ -152,7 +152,6 @@ export const LANE_BUILDS: readonly [Surface, readonly BuildRoot[]][] = [
     "web",
     [
       { dir: "clients/phux-web", dev: true },
-      { dir: "clients/phux-vt-web", dev: true },
       { dir: "crates/phux-server", dev: true },
       { dir: "crates/phux", dev: false },
     ],

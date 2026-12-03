@@ -6,7 +6,7 @@ order: 5
 # Host operations
 
 The [protocol](./protocol.md) commands that reach the server's host: files,
-Git checkout, host services, push, and the host checklist. Tags, verbs, and
+Git checkout, push, and the host checklist. Tags, verbs, and
 feature bits are in the [kinds reference](./reference/kinds.md); check the bit
 before sending. A hub relays a request naming a satellite `host` only to a
 satellite that advertises the bit, and otherwise refuses
@@ -50,37 +50,6 @@ the bit); a stage that landed but whose status re-read failed answers
 
 [`phux git`](./reference/cli.md#phux-git) and the MCP tool `phux_git` wrap
 it. The [types](../crates/phux-protocol/src/checkout.rs) own the shapes.
-
-## Host services
-
-`SERVICE_HTTP_*` speaks HTTP to a service on the server's host over the
-existing connection. The one service is `opencode`. The commands are `INPUT`
-on the server; revoking a device's grant revokes its access, and no OpenCode
-credential reaches the client. The server accepts only a loopback origin from
-`opencode service status`; any other is refused `UNAVAILABLE` and nothing
-starts.
-
-- **`SERVICE_HTTP_OPEN`**: optional `host`, service, method, origin-form
-  target, headers, whole body (at most 8 MiB, 128 headers, 64 KiB of head).
-  Answers `SERVICE_HTTP_HEAD`. Redirects are relayed. One 25 s deadline
-  covers the open through the response head, so call long work
-  asynchronously (`POST /api/session/{id}/prompt`, then `GET /api/event`).
-- **`SERVICE_HTTP_READ`** (at most 1 MiB): bytes ready now, else the first
-  within 20 s, else none with `end` false; read again. `end` ends the
-  exchange.
-- **`SERVICE_HTTP_CLOSE`**: idempotent; ends a read in flight.
-
-Errors: `NOT_FOUND` (unknown service or exchange), `UNAVAILABLE` (not
-installed or not started), `INVALID_COMMAND` (bad method, target, or header;
-`/api/pair` and `/auth/*` are refused), `RESOURCE_EXHAUSTED` (too many
-exchanges or a concurrent read). The server drops hop-by-hop headers,
-replaces `Host`, `Authorization`, `Cookie`, `Proxy-*`, `Content-Length`, and
-`Expect`, and never relays `Set-Cookie`.
-
-A connection holds at most 16 exchanges, one read each at a time; a hub's
-consumers share its 16 on each satellite. An exchange unread a minute after
-its head, or idle five minutes, is closed. Ids are never reused within a
-server process.
 
 ## Background push
 
@@ -151,11 +120,12 @@ existing endpoint. A hub with no `[[share.entries]]` lists nothing and
 does not create a store. See [shares](./share.md).
 
 The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
-`ls`, `rm`, `mv`, and `grep`. A write carries at most 64 KiB of `data`.
-The answer is JSON in `CommandValue::Json`: `read`, `write`, `edited`,
-`ls`, `removed`, `moved`, `grep`, or `error` with `stale_revision`,
-`not_found`, `invalid_path`, `too_large`, `forbidden`, `conflict`, or
-`invalid_pattern`. `stale_revision` includes `current_rev` and
+`ls`, `rm`, `restore`, `mv`, and `grep`. A write carries at most 64 KiB
+of `data`. The answer is JSON in `CommandValue::Json`: `read`, `write`,
+`edited`, `ls`, `removed`, `restored`, `moved`, `grep`, or `error` with
+`stale_revision`, `not_found`, `invalid_path`, `too_large`, `forbidden`,
+`conflict`, `invalid_pattern`, or `cursor_expired`. `too_large` carries
+`detail` naming the limit. `stale_revision` includes `current_rev` and
 `current_sha`. Unknown fields on a request are refused.
 
 For multipart writes, send a fresh random UUID encoded as 32 lowercase

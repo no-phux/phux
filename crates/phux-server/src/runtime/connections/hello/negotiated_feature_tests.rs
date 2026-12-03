@@ -114,11 +114,7 @@ async fn quic_streams_bit_advertised_on_quic_only() {
                 crate::auth::ConnectionIdentity {
                     peer: phux_protocol::policy::PeerIdentity {
                         uid: 0,
-                        pid: None,
-                        exe_path: None,
-                        mcp_host_key: None,
-                        transport,
-                        source_addr: None,
+                        ..crate::test_support::peer(transport)
                     },
                     credential: None,
                     ssh_origin: None,
@@ -170,8 +166,10 @@ fn share_is_advertised_unless_it_is_turned_off() {
     assert!(super::features_ext2(true, true).contains(ServerFeatureExt2::Share));
     assert!(!super::features_ext2(true, false).contains(ServerFeatureExt2::Share));
     let off = crate::share::handle(
-        false,
-        &[],
+        &phux_config::ShareCfg {
+            enabled: false,
+            ..phux_config::ShareCfg::default()
+        },
         std::path::Path::new("/tmp"),
         "notes",
         phux_protocol::share::ShareRequest::Ls {

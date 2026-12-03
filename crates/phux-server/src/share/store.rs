@@ -5,7 +5,7 @@ use std::io::Read;
 use std::os::fd::AsFd;
 use std::path::Path;
 
-use phux_beneath::{NodeKind, read_at, stat_fd, stat_name, walk, write_file};
+use phux_beneath::{read_at, stat_fd, walk, write_file};
 use phux_protocol::share::path::SharePath;
 use phux_protocol::share::{
     MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, ShareAnswer, ShareCode, ShareEntry,
@@ -18,74 +18,34 @@ use super::db;
 
 #[path = "cas.rs"]
 mod cas;
+#[path = "gate.rs"]
+mod gate;
 use super::grep;
 use super::journal;
 
 #[cfg(test)]
-pub(super) fn full_reads() -> u64 {
-    FULL_READS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[cfg(test)]
-fn note_full_read() {
-    FULL_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-
-#[cfg(test)]
-static FULL_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(test)]
-pub(super) fn live_for(database: &Path) -> usize {
-    live_counts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&database.to_string_lossy().into_owned())
-        .copied()
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::significant_drop_tightening,
-    reason = "the live count is updated while the map lock is held"
-)]
-fn note_live(database: &Path, delta: isize) {
-    let key = database.to_string_lossy().into_owned();
-    let mut counts = live_counts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let count = counts.entry(key).or_insert(0);
-    if delta.is_negative() {
-        *count = count.saturating_sub(delta.unsigned_abs());
-    } else {
-        *count += usize::try_from(delta).unwrap_or(0);
-    }
-}
-
-#[cfg(test)]
-fn live_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
-    static LIVE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
-        std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    &LIVE
-}
-
-#[cfg(test)]
-pub(super) static BLOCK_OPEN: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(super) use super::store_live::{BLOCK_OPEN, full_reads, live_for};
 
 pub(super) struct ShareStore {
-    root: std::os::fd::OwnedFd,
+    pub(super) root: std::os::fd::OwnedFd,
     /// Resolved folder this descriptor was opened on.
     root_path: std::path::PathBuf,
-    db: Connection,
+    pub(super) db: Connection,
     /// Database path. Waiters and writers share this key.
-    key: String,
-    actor: String,
+    pub(super) key: String,
+    pub(super) actor: String,
+    /// Bulk-delete rail key. The owner shares one key across connections.
+    pub(super) rail: String,
+    pub(super) rail_window: u64,
+    pub(super) file_limit: u64,
+    share_limit: u64,
+    write_rate: u64,
+    write_rate_window: u64,
+    pub(super) trash_ttl: u64,
+    pub(super) excludes: Vec<String>,
     lens: journal::FeedLens,
     /// Folder name. Rows are filtered as this share.
     share: String,
-    /// In-progress uploads, appended on disk. Keyed by actor, path, and id.
-    stages: std::collections::HashMap<String, cas::Pending>,
 }
 
 pub(super) struct WriteChunk<'a> {
@@ -102,12 +62,13 @@ pub(super) struct WriteChunk<'a> {
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
         #[cfg(test)]
-        if BLOCK_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+        if super::store_live::BLOCK_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
         let root_path = root.to_path_buf();
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
+        let _ = phux_beneath::sweep_share_root(root.as_fd());
         let db = db::open(database)?;
         journal::migrate(&db)?;
         let key = database.to_string_lossy().into_owned();
@@ -115,17 +76,43 @@ impl ShareStore {
             journal::note_head(&key, head);
         }
         #[cfg(test)]
-        note_live(database, 1);
-        Ok(Self {
+        super::store_live::note_live(database, 1);
+        let store = Self {
             root,
             root_path,
             db,
             key,
             actor: String::new(),
+            rail: "owner".to_owned(),
+            rail_window: phux_config::DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS,
+            file_limit: phux_config::DEFAULT_SHARE_FILE_BYTES.min(MAX_SHARE_FILE),
+            share_limit: phux_config::DEFAULT_SHARE_BYTES,
+            write_rate: phux_config::DEFAULT_SHARE_WRITE_RATE_BYTES,
+            write_rate_window: phux_config::DEFAULT_SHARE_WRITE_RATE_WINDOW_SECS,
+            trash_ttl: phux_config::DEFAULT_SHARE_TRASH_TTL_SECS,
+            excludes: phux_protocol::share::path::DEFAULT_EXCLUDES
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect(),
             lens: journal::FeedLens::owner(),
             share: String::new(),
-            stages: std::collections::HashMap::new(),
-        })
+        };
+        store.sweep_expired();
+        Ok(store)
+    }
+
+    pub(super) fn set_limits(&mut self, cfg: &phux_config::ShareCfg) {
+        self.file_limit = cfg.max_file_bytes.min(MAX_SHARE_FILE);
+        self.share_limit = cfg.max_share_bytes;
+        self.write_rate = cfg.write_rate_bytes;
+        self.write_rate_window = cfg.write_rate_window_secs;
+        self.trash_ttl = cfg.trash_ttl_secs;
+        self.excludes.clone_from(&cfg.excludes);
+    }
+
+    pub(super) fn set_rail(&mut self, key: &str, window_secs: u64) {
+        key.clone_into(&mut self.rail);
+        self.rail_window = window_secs;
     }
 
     pub(super) fn set_share(&mut self, share: &str) {
@@ -136,7 +123,7 @@ impl ShareStore {
 impl Drop for ShareStore {
     fn drop(&mut self) {
         #[cfg(test)]
-        note_live(Path::new(&self.key), -1);
+        super::store_live::note_live(Path::new(&self.key), -1);
     }
 }
 
@@ -166,6 +153,8 @@ impl ShareStore {
     }
 
     pub(super) fn perform(&mut self, request: ShareRequest) -> ShareAnswer {
+        self.sweep_expired();
+        self.prune_stages();
         match request {
             ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
             ShareRequest::Write {
@@ -208,15 +197,19 @@ impl ShareStore {
                 all,
             } => grep::search(
                 &self.root,
-                &prefix,
-                &pattern,
-                fixed,
-                context,
-                max_matches,
-                all,
+                &grep::Query {
+                    prefix: &prefix,
+                    pattern: &pattern,
+                    fixed,
+                    context,
+                    max_matches,
+                    all,
+                    excludes: &self.excludes,
+                },
             ),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path, base_rev } => self.remove(&path, base_rev),
+            ShareRequest::Restore { path } => self.restore(&path),
             ShareRequest::Changes { after, limit, .. } => self
                 .poll_changes(after, limit)
                 .unwrap_or_else(|_| db::error(ShareCode::Forbidden)),
@@ -227,18 +220,22 @@ impl ShareStore {
     /// it does not retain rows and does not take the write lock.
     pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
         let lens = self.lens.clone();
-        journal::poll_read(&mut self.db, after, limit, &lens, &self.share)
+        let excludes = self.excludes.clone();
+        journal::poll_read(&mut self.db, after, limit, &lens, &self.share, &excludes)
     }
 
     /// Look for files changed outside phux.
     pub(super) fn scan(&mut self) -> Result<(), String> {
-        super::scan::run(self.root.as_fd(), &mut self.db, &self.key)
+        super::scan::run(self.root.as_fd(), &mut self.db, &self.key, &self.excludes)
     }
 
     fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if excluded(&path, &self.excludes) {
+            return db::error(ShareCode::Forbidden);
+        }
         let max = usize::try_from(max)
             .unwrap_or(MAX_SHARE_DATA)
             .min(MAX_SHARE_DATA);
@@ -251,14 +248,17 @@ impl ShareStore {
             Ok(_) => return db::error(ShareCode::Forbidden),
             Err(_) => return db::error(ShareCode::NotFound),
         };
-        if meta.len() > MAX_SHARE_FILE {
-            return db::error(ShareCode::TooLarge);
+        if meta.len() > self.file_limit {
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("file limit is {} bytes", self.file_limit),
+            );
         }
         if let Some(answer) = self.read_known(&file, path.as_str(), offset, max) {
             return answer;
         }
         #[cfg(test)]
-        note_full_read();
+        super::store_live::note_full_read();
         let mut all = Vec::new();
         let mut file = file;
         if file.read_to_end(&mut all).is_err() {
@@ -305,7 +305,13 @@ impl ShareStore {
             return db::error(ShareCode::InvalidPath);
         };
         if chunk.data.len() > MAX_SHARE_DATA {
-            return db::error(ShareCode::TooLarge);
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("request limit is {MAX_SHARE_DATA} bytes"),
+            );
+        }
+        if excluded(&path, &self.excludes) {
+            return db::error(ShareCode::Forbidden);
         }
         let actor = self.actor.clone();
         let path_text = path.as_str();
@@ -330,6 +336,9 @@ impl ShareStore {
                 Ok(None) => {}
                 Err(_) => return db::error(ShareCode::Forbidden),
             }
+        }
+        if let Some(answer) = self.admit_publish(path.as_str(), chunk.data.len() as u64) {
+            return answer;
         }
         if !(chunk.offset == 0 && chunk.end) {
             return self.append_chunk(&path, chunk);
@@ -394,12 +403,15 @@ impl ShareStore {
             let Ok(path) = share_path(prefix) else {
                 return db::error(ShareCode::InvalidPath);
             };
+            if excluded(&path, &self.excludes) {
+                return db::error(ShareCode::Forbidden);
+            }
             match walk(self.root.as_fd(), path.as_rel(), dir_flags()) {
                 Ok(fd) => fd,
                 Err(_) => return db::error(ShareCode::NotFound),
             }
         };
-        let Ok((found, _)) = phux_beneath::list(dir, MAX_SHARE_LIST) else {
+        let Ok((found, _)) = phux_beneath::list_share(dir, MAX_SHARE_LIST) else {
             return db::error(ShareCode::Forbidden);
         };
         let mut entries = Vec::new();
@@ -412,10 +424,16 @@ impl ShareStore {
             } else {
                 format!("{prefix}/{}", item.name)
             };
-            let rev = db::file(&self.db, &full)
-                .ok()
-                .flatten()
-                .map_or(0, |row| row.rev);
+            // The name stays visible. Its recorded revision does not: that
+            // number is how a caller learns the share has hashed the file.
+            let rev = if share_path(&full).is_ok_and(|path| excluded(&path, &self.excludes)) {
+                0
+            } else {
+                db::file(&self.db, &full)
+                    .ok()
+                    .flatten()
+                    .map_or(0, |row| row.rev)
+            };
             entries.push(ShareEntry {
                 name: item.name,
                 directory: item.directory,
@@ -427,46 +445,6 @@ impl ShareStore {
             prefix: prefix.to_owned(),
             entries,
             baselined: journal::listing_baselined(&self.db),
-        }
-    }
-
-    fn remove(&mut self, path: &str, base_rev: Option<u64>) -> ShareAnswer {
-        let Ok(path) = share_path(path) else {
-            return db::error(ShareCode::InvalidPath);
-        };
-        if let Some(expected) = base_rev {
-            let (rev, sha) = self.observed(path.as_str());
-            if rev != expected {
-                return db::stale(rev, sha);
-            }
-        }
-        let parent = match path.as_rel().parent() {
-            Some(parent) => match walk(self.root.as_fd(), &parent, dir_flags()) {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::NotFound),
-            },
-            None => match self.root.try_clone() {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::Forbidden),
-            },
-        };
-        let name = path.as_rel().file_name();
-        if let Ok(stat) = stat_name(parent.as_fd(), name)
-            && (stat.kind != NodeKind::File || stat.nlink > 1)
-        {
-            return db::error(ShareCode::Forbidden);
-        }
-        if unlink(&parent, name).is_err() {
-            return db::error(ShareCode::NotFound);
-        }
-        let actor = self.actor.clone();
-        let key = self.key.clone();
-        let Ok(seq) = journal::removed(&mut self.db, &key, path.as_str(), &actor) else {
-            return db::error(ShareCode::Forbidden);
-        };
-        ShareAnswer::Removed {
-            path: path.as_str().to_owned(),
-            seq,
         }
     }
 }
@@ -525,21 +503,13 @@ pub(super) const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
 }
 
 fn reserved(name: &str) -> bool {
-    SharePath::parse(name).is_err()
+    phux_protocol::share::path::is_store_component(name)
+}
+
+fn excluded(path: &SharePath, excludes: &[String]) -> bool {
+    phux_protocol::share::path::path_is_excluded(path, excludes)
 }
 
 pub(super) const fn dir_flags() -> libc::c_int {
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
 }
-
-fn unlink(dir: &std::os::fd::OwnedFd, name: &str) -> Result<(), ()> {
-    let Ok(c_name) = std::ffi::CString::new(name) else {
-        return Err(());
-    };
-    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
-    // The flag is zero, so a symlink is removed and not followed.
-    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 { Ok(()) } else { Err(()) }
-}
-
-use std::os::fd::AsRawFd;

@@ -19,7 +19,7 @@ fn ambient_phux_keys_cover_the_service_manager_exports() {
         assert!(
             keys.contains(&key.into()),
             "{key} must be scrubbed so a suite run from a live pane cannot \
-             touch the operator store (phux-lru0)"
+             touch the operator store"
         );
     }
 }
@@ -62,7 +62,6 @@ fn assert_release_check_off(cmd: &std::process::Command) {
     assert_eq!(value, Some(Some(OsStr::new(NO_UPDATE_CHECK_VALUE))));
 }
 
-/// The backstop must be the variable the server actually reads.
 #[test]
 fn the_idle_backstop_names_the_variable_the_server_reads() {
     let (key, value) = AutoSpawnedServer::IDLE_BACKSTOP;
@@ -78,9 +77,6 @@ fn the_idle_backstop_names_the_variable_the_server_reads() {
     );
 }
 
-/// A caller that clears the environment must not reopen the release check.
-/// The opt-out is sealed after `configure`, which is what
-/// [`crate::common::PtyAttach::start_dialing`] spawns.
 #[test]
 fn attach_command_keeps_the_release_check_off_after_env_clear() {
     let config = tempfile::tempdir().expect("config");
@@ -90,7 +86,6 @@ fn attach_command_keeps_the_release_check_off_after_env_clear() {
     });
     assert_eq!(
         command.get_env(NO_UPDATE_CHECK_ENV),
-        Some(OsStr::new(NO_UPDATE_CHECK_VALUE)),
-        "env_clear in configure must not drop the release-check opt-out"
+        Some(OsStr::new(NO_UPDATE_CHECK_VALUE))
     );
 }

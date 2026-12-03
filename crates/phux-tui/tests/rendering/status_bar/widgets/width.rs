@@ -132,7 +132,7 @@ fn tab_navigation_stays_in_bounds_at_every_width_and_active_position() {
 /// it claims. An ORPHAN BASE — a double-width character whose claimed
 /// cell was cut away — is one cell the row counts and two the terminal
 /// advances; in the right slot it lands on the last column, so the row
-/// runs past the end and wraps into the pane grid below (ADR-0020).
+/// runs past the end and wraps into the pane grid below.
 ///
 /// Swept across widths so the boundary is hit exactly, and with a
 /// `spacer` in the bar so the ADR-0087 slack path is exercised at those
@@ -209,7 +209,7 @@ fn a_clip_marks_the_cut_even_through_a_wide_character() {
 /// claimed leaves an ORPHAN BASE: one cell the row counts and two
 /// columns the terminal advances. In the RIGHT slot the orphan lands on
 /// the last column, the terminal advances past the end of the row, and
-/// the bar wraps into the pane grid below (ADR-0020).
+/// the bar wraps into the pane grid below.
 ///
 /// Swept so the cut lands on the boundary exactly, and with a `spacer`
 /// so the ADR-0087 slack path is exercised at those boundaries too.

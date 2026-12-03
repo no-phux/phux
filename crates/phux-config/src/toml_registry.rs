@@ -1,5 +1,5 @@
 //! Comment-preserving `[[remote]]` / `[[satellites]]` registry edits
-//! (ADR-0038, ADR-0055) for the CLI and native embedders.
+//! for the CLI and native embedders.
 //!
 //! [`edit_document`] opens the shared [`ConfigDocument`] transaction with
 //! the production guard, following an existing symlink: one target for the
@@ -42,29 +42,6 @@ pub fn edit_document(path: &Path) -> Result<RegistryEdit, String> {
     let document =
         ConfigDocument::open(path, Guard::ProductionState, SymlinkPolicy::FollowExisting)?;
     Ok(document.with_stale_message(REGISTRY_STALE))
-}
-
-/// Remove one captured machine entry in the root user file, preserving comments.
-///
-/// `expected` is the exact root document captured when the entry was displayed.
-/// Inherited entries are not writable through this seam. Roles use the config's
-/// keys (`remote` or `satellites`), never a combined inventory row offset.
-///
-/// # Errors
-/// Refuses changed, malformed, missing, ambiguous or inherited entries.
-pub fn forget_machine(
-    path: &Path,
-    expected: &str,
-    role: &str,
-    name: &str,
-    endpoint: &str,
-) -> Result<(), String> {
-    let mut edit = edit_document(path)?;
-    if edit.original() != expected {
-        return Err(REGISTRY_STALE.to_owned());
-    }
-    edit.remove_machine(role, name, endpoint)?;
-    edit.commit()
 }
 
 /// Insert a new `key` entry, or rewrite the one at the index `existing`

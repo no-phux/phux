@@ -198,7 +198,7 @@ async function verify(ctx: PinContext): Promise<void> {
   if (engineFork === undefined) {
     return fail(`cannot verify engine source repository: ${engineRepo}`);
   }
-  const browserBuild = read("clients/phux-vt-web/scripts/build-vt-wasm.sh");
+  const browserBuild = read("clients/phux-web/scripts/build-vt-wasm.sh");
   const browserCommit = prefixed(browserBuild, "revision=");
   if (browserCommit !== commit) {
     return fail(`native engine ${commit} differs from browser engine ${browserCommit}`);

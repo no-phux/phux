@@ -52,11 +52,11 @@ fn scene(
 
 #[test]
 fn phone_actions_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native) in SIZES {
         for (text, category) in TEXT {
             for (appearance, light) in [("dark", false), ("light", true)] {
-                action_frames(&gpu, size, native, text, category, appearance, light);
+                action_frames(gpu, size, native, text, category, appearance, light);
             }
         }
     }
@@ -98,10 +98,7 @@ fn action_frames(
         if let Some(key) = focus {
             super::super::canvas::focus_by_tab(&mut rt, key);
         }
-        settle_for_snapshot(&mut rt);
-        paint(
-            gpu,
-            &mut renderer,
+        renderer.snap(
             &mut rt,
             (size.0 * 2, size.1 * 2),
             &format!(

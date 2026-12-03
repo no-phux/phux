@@ -17,108 +17,16 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let r = &p.roles;
     let query = &desk.connection.find_query;
     let miss = find.index.is_none() && !query.text.is_empty();
-    let font = p.ty.lead;
-    let line = font.line_px();
-    let field = find_editor(desk, miss, font, p)
-        // The field centres its line by its padding, as the palette's does.
-        .py(((s.touch_min - line) / 2.0).max(s.s2));
     let count = if miss { r.status.failed } else { r.text.dim };
-    let field_face = row()
-        .key("phone-find-field")
-        .w_full()
-        .min_w(0.0)
-        .min_h(s.touch_min)
-        .pl(s.s3)
-        .pr(s.s3)
-        .gap(s.s2)
-        .items_center()
-        .radius(p.radius.full)
-        .child(glyph(&icons::SEARCH, p.icon.size.md, r.text.dim.paint()).a11y_hidden())
-        .child(field);
-    let field_face = surface(field_face, p);
-    let field_face = if miss {
-        field_face.border(s.hairline, r.status.failed.paint())
-    } else {
-        field_face
-    };
-    let step = |key: &'static str, name: &'static str, icon, by: isize| {
-        round_target(key, name, p)
-            .focusable(true)
-            .child(glyph(icon, p.icon.size.lg, r.text.text.paint()))
-            .keeps_text_selection()
-            .on_press(move |d: &mut Desk| d.step_find(by))
-    };
-    let steps = surface(
-        row()
-            .gap(s.s2)
-            .radius(p.radius.full)
-            .child(step(
-                "phone-find-older",
-                "Older match",
-                &icons::ARROW_UP,
-                -1,
-            ))
-            .child(step(
-                "phone-find-newer",
-                "Newer match",
-                &icons::ARROW_DOWN,
-                1,
-            )),
-        p,
-    );
+    let field_face = field(desk, miss, p);
     // With no matches, the arrows cannot navigate. Offer a way out in their
     // existing slot, without narrowing the query or taking more terminal space.
     let steps = if miss {
-        surface(
-            touchable(
-                row()
-                    .key("phone-find-clear")
-                    .role("button")
-                    .label("Clear search")
-                    .focusable(true)
-                    .keeps_text_selection()
-                    .w(s.touch_min + s.s2 + s.touch_min)
-                    .min_h(s.touch_min)
-                    .radius(p.radius.full)
-                    .center(),
-                p,
-            )
-            .on_press_tx(Desk::clear_find_search)
-            .child(
-                text("Clear")
-                    .font(p.ty.body.semibold())
-                    .color(r.accent.accent_text.paint())
-                    .a11y_hidden(),
-            ),
-            p,
-        )
+        clear(p)
     } else {
-        steps
+        steps(!query.text.is_empty(), p)
     };
-    let done = touchable(
-        row()
-            .key("phone-find-done")
-            .role("button")
-            .label("Close find")
-            .focusable(true)
-            .keeps_text_selection()
-            .min_w(s.touch_min)
-            .min_h(s.touch_min)
-            .px(s.s2)
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .on_press_tx(|d: &mut Desk, tx| {
-        d.close_find();
-        tx.blur();
-    })
-    .child(
-        text("Done")
-            .font(p.ty.body.semibold())
-            .color(r.accent.accent_text.paint())
-            .a11y_hidden(),
-    );
+    let done = done(p);
     Some(
         col()
             .key("phone-find")
@@ -141,7 +49,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                         text(find.status(&query.text))
                             .key("phone-find-count")
                             .role("status")
-                            .font(p.ty.caption.figures())
+                            .font(p.phone.caption.figures())
                             .color(count.paint())
                             .grow(1.0)
                             .min_w(0.0),
@@ -150,4 +58,145 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                     .child(done),
             ),
     )
+}
+
+/// The query's full-width field, outlined in failure on a `miss`.
+fn field(desk: &Desk, miss: bool, p: &Look) -> El {
+    let s = &p.space;
+    let r = &p.roles;
+    let font = p.phone.lead;
+    let line = font.line_px();
+    let field = find_editor(desk, miss, font, p)
+        // The field centres its line by its padding, as the palette's does.
+        .py(((s.touch_min - line) / 2.0).max(s.s2));
+    let field_face = row()
+        .key("phone-find-field")
+        .w_full()
+        .min_w(0.0)
+        .min_h(s.touch_min)
+        .pl(s.s3)
+        .pr(s.s3)
+        .gap(s.s2)
+        .items_center()
+        .radius(p.radius.full)
+        .child(glyph(&icons::SEARCH, p.icon.size.md, r.text.dim.paint()).a11y_hidden())
+        .child(field);
+    let field_face = surface(field_face, p);
+    if miss {
+        field_face.border(s.hairline, r.status.failed.paint())
+    } else {
+        field_face
+    }
+}
+
+/// Older and newer match, live while there is a query.
+fn steps(enabled: bool, p: &Look) -> El {
+    surface(
+        row()
+            .gap(p.space.s2)
+            .radius(p.radius.full)
+            .child(step(
+                "phone-find-older",
+                "Older match",
+                &icons::ARROW_UP,
+                -1,
+                enabled,
+                p,
+            ))
+            .child(step(
+                "phone-find-newer",
+                "Newer match",
+                &icons::ARROW_DOWN,
+                1,
+                enabled,
+                p,
+            )),
+        p,
+    )
+}
+
+/// Clear the query, in the arrows' slot.
+fn clear(p: &Look) -> El {
+    let s = &p.space;
+    surface(
+        touchable(
+            row()
+                .key("phone-find-clear")
+                .role("button")
+                .label("Clear search")
+                .focusable(true)
+                .keeps_text_selection()
+                .w(s.touch_min + s.s2 + s.touch_min)
+                .min_h(s.touch_min)
+                .radius(p.radius.full)
+                .center(),
+            p,
+        )
+        .on_press_tx(Desk::clear_find_search)
+        .child(
+            text("Clear")
+                .font(p.phone.body.semibold())
+                .color(p.roles.accent.accent_text.paint())
+                .a11y_hidden(),
+        ),
+        p,
+    )
+}
+
+/// Done: close find and drop the keyboard.
+fn done(p: &Look) -> El {
+    let s = &p.space;
+    touchable(
+        row()
+            .key("phone-find-done")
+            .role("button")
+            .label("Close find")
+            .focusable(true)
+            .keeps_text_selection()
+            .min_w(s.touch_min)
+            .min_h(s.touch_min)
+            .px(s.s2)
+            .radius(p.radius.full)
+            .center(),
+        p,
+    )
+    .on_press_tx(|d: &mut Desk, tx| {
+        d.close_find();
+        tx.blur();
+    })
+    .child(
+        text("Done")
+            .font(p.phone.body.semibold())
+            .color(p.roles.accent.accent_text.paint())
+            .a11y_hidden(),
+    )
+}
+
+fn step(
+    key: &'static str,
+    name: &'static str,
+    icon: &'static rune::Icon,
+    by: isize,
+    enabled: bool,
+    p: &Look,
+) -> El {
+    let ink = if enabled {
+        p.roles.text.text
+    } else {
+        p.roles.text.faint
+    };
+    let button = round_target(key, name, p)
+        .role("button")
+        // An unavailable button still owns its painted area: a tap must not
+        // fall through to the terminal or dismiss the query's keyboard.
+        .hit()
+        .focusable(true)
+        .child(glyph(icon, p.icon.size.lg, ink.paint()))
+        .keeps_text_selection()
+        .disabled(!enabled);
+    if enabled {
+        button.on_press(move |d: &mut Desk| d.step_find(by))
+    } else {
+        button.cursor(rune::Cursor::Default)
+    }
 }

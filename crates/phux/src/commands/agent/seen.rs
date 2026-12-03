@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use super::record::with_targets;
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::commands::warn_interleaved_degradation;
 use crate::exit_codes::EXIT_FAILURE;
 
@@ -30,15 +30,13 @@ pub(crate) fn run_seen(target: &str, json: bool, socket: Option<PathBuf>) -> Exi
                     warn_interleaved_degradation(&degradation);
                     let selector = phux_client::selector::format_terminal_id(&pane);
                     if !cleared {
-                        return Ok(json_err::emit(
-                            json,
-                            &CliError::new(
-                                codes::AGENT_RECORD_UNCONFIRMED,
-                                format!("{selector} could not be marked seen"),
-                                "retry; it may have printed again since",
-                            ),
+                        return Ok(json_err::Refusal::new(
+                            codes::AGENT_RECORD_UNCONFIRMED,
+                            format!("{selector} could not be marked seen"),
+                            "retry; it may have printed again since",
                             EXIT_FAILURE,
-                        ));
+                        )
+                        .emit(json));
                     }
                     seen.push(selector);
                 }

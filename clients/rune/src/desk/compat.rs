@@ -18,7 +18,7 @@ const GATED: [(Shortcut, &str, &str); 4] = [
 ];
 
 /// The feature `action` needs when `server` didn't advertise it.
-pub fn too_old(server: &ServerInfo, action: Shortcut) -> Option<&'static str> {
+pub(super) fn too_old(server: &ServerInfo, action: Shortcut) -> Option<&'static str> {
     let (_, method, words) = GATED.iter().find(|(gated, ..)| *gated == action)?;
     let advertised = method_named(method).is_some_and(|method| {
         method.advertised(server.features, server.features_ext, server.features_ext2)
@@ -65,41 +65,19 @@ impl Desk {
 mod tests {
     use std::sync::Arc;
 
-    use phux_client_runtime::Runtime;
-    use phux_client_runtime::control::{ControlOptions, ControlPlane};
-    use phux_protocol::PROTOCOL_VERSION;
-    use phux_protocol::caps::{
-        BootstrapLimits, BootstrapProfile, ServerCapabilities, ServerFeatureExt,
-        ServerFeatureExtSet,
-    };
-    use phux_protocol::wire::frame::FrameKind;
+    use phux_client_runtime::control::ControlOptions;
+
+    use phux_protocol::caps::ServerFeatureExt;
+
     use rune::Tx;
 
     use super::*;
-    use crate::launch::Resolved;
 
     /// A desk on a server that advertised only `ext`. No process or socket.
     fn desk(ext: &[ServerFeatureExt]) -> (Arc<phux_client_runtime::Client>, Desk) {
-        let client = Arc::new(Runtime::embedded(ControlOptions::default()));
-        client.with_control(ControlPlane::connection_opened);
-        client
-            .feed(FrameKind::HelloOk {
-                protocol_major: PROTOCOL_VERSION.major,
-                protocol_minor: PROTOCOL_VERSION.minor,
-                protocol_patch: PROTOCOL_VERSION.patch,
-                server_caps: ServerCapabilities::new()
-                    .with_features_ext(ServerFeatureExtSet::with(ext)),
-                server_id: vec![1; 16],
-                selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-                bootstrap_limits: BootstrapLimits::default(),
-            })
-            .unwrap();
-        let _ = client.take_outbound();
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("compat"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let (client, _) =
+            crate::wire_fixture::greeted(ControlOptions::default(), crate::wire_fixture::caps(ext));
+        let mut desk = crate::test_support::window();
         desk.connection.client = Some(client.clone());
         (client, desk)
     }
