@@ -633,13 +633,19 @@ struct Job {
 }
 
 fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
-    let (enabled, entries, excludes) = state.with(|server| {
-        let share = &server.config().server_env.share;
-        (share.enabled, share.entries.clone(), share.excludes.clone())
-    });
-    if !enabled {
+    let door = state.with(|server| server.federation().adopter().share().clone());
+    let cfg = match door.share_cfg() {
+        Ok(cfg) => cfg,
+        Err(error) => {
+            tracing::warn!("{error}");
+            return Vec::new();
+        }
+    };
+    if !cfg.enabled {
         return Vec::new();
     }
+    let entries = cfg.entries;
+    let excludes = cfg.excludes;
     if let Some(message) = phux_protocol::share::path::share_exclude_fault(&excludes) {
         tracing::warn!("{message}");
         return Vec::new();

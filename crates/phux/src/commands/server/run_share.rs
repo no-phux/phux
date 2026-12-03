@@ -11,6 +11,8 @@ fn the_share_config_reader_reloads_when_the_file_changes() {
     .expect("write");
     let cache = std::sync::Mutex::new(ShareViewCache::default());
     let first = read_share_config(&cache, &path).expect("first read");
+    let only = super::run_share_cfg::read_share_cfg(&cache, &path).expect("share half");
+    assert_eq!(only.entries[0].name, first.0.entries[0].name);
     assert_eq!(first.0.entries[0].joined, phux_config::JoinedAccess::Rw);
     std::fs::write(
         &path,

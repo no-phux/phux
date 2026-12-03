@@ -390,7 +390,8 @@ fn with_config_reload(
             let cache = std::sync::Mutex::new(ShareViewCache::default());
             move || {
                 let path = config_loader::config_path();
-                read_share_config(&cache, &path)
+                let share = run_share_cfg::read_share_cfg(&cache, &path)?;
+                read_share_config(&cache, &path).map(|(_share, satellites)| (share, satellites))
             }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
@@ -436,6 +437,8 @@ impl<T: Clone> ShareViewCache<T> {
         value
     }
 }
+
+mod run_share_cfg;
 
 type ShareConfigRead = Result<
     (
