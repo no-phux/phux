@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use phux_client::download::{DownloadOutcome, DownloadReceipt, DownloadRequest};
 
-use super::json_err::{self, CliError, codes};
+use super::json_err::{self, codes};
 
 /// Run `phux download` as parsed.
 pub(crate) fn run(
@@ -112,15 +112,13 @@ fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
 }
 
 fn fail(json: bool, message: &str, status: u8) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(
-            codes::TRANSPORT,
-            message,
-            "check the source path, the local destination, and the server",
-        ),
+    json_err::Refusal::new(
+        codes::TRANSPORT,
+        message,
+        "check the source path, the local destination, and the server",
         status,
     )
+    .emit(json)
 }
 
 #[cfg(test)]

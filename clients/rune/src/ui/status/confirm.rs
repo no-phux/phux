@@ -1,5 +1,6 @@
 //! The bar a held action waits in, and the question it asks.
 
+use crate::ui::controls::{Ground, Surface};
 use phux_protocol::ids::ResourceId;
 use rune_kit::{Button, ButtonVariant};
 
@@ -179,7 +180,7 @@ pub(super) const fn destructive(pending: &Pending) -> bool {
 
 /// The action waiting on Return or Escape, floating over the terminals so
 /// asking never resizes them.
-pub fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     // A popup covers this place and asks in its own box.
     if desk.connection.popup.command().is_some() {
         return None;
@@ -244,13 +245,15 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .py(s.s2)
         .gap(s.s2)
         .items_center()
-        .radius(t.radius.lg)
         .continuous_corners()
-        .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
         .transition(rune::Transition::opacity())
         .child(message)
-        .child(touchable(desk, cancel))
-        .child(touchable(desk, ok));
-    Some(t.elevate(surface, Tier::Floating))
+        .child(touchable(cancel, t))
+        .child(touchable(ok, t));
+    Some(
+        Surface::new(Tier::Floating)
+            .radius(t.radius.lg)
+            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .dress(surface, t),
+    )
 }

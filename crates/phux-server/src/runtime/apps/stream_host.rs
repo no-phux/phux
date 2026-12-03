@@ -41,26 +41,10 @@ impl StreamHost {
         resource: ResourceId,
         connection: &CancellationToken,
     ) -> Option<StreamReservation> {
-        self.state.with_mut(|s| {
-            if connection.is_cancelled() {
-                return None;
-            }
-            let bootstrap = s.resources_mut().next_bootstrap_id(self.client)?;
-            let admitted = s.resources_mut().reserve_pump(
-                self.client,
-                resource,
-                bootstrap,
-                connection.child_token(),
-                None,
-            );
-            Some(StreamReservation::new(
-                self.clone(),
-                resource,
-                bootstrap,
-                connection,
-                admitted,
-            ))
-        })
+        if connection.is_cancelled() {
+            return None;
+        }
+        self.reserve(resource, self.next_bootstrap()?, connection)
     }
 
     pub(crate) fn reserve(

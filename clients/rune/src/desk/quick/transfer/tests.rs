@@ -5,7 +5,6 @@ use phux_protocol::ids::{Revision, SessionId};
 use phux_protocol::wire::frame::{
     AttachTarget, CommandResult, CommandValue, Committed, ErrorCode, Refusal,
 };
-use rune::Env;
 use std::sync::{
     Arc,
     mpsc::{self, Receiver},
@@ -67,7 +66,9 @@ fn a_submission_refusal_is_not_a_move() {
         .unwrap()
         .key;
     for _ in 0..phux_client_core::org_ops::ORG_JOURNAL_MAX_OPS {
-        client.move_resource(resource, session(1)).unwrap();
+        client
+            .with_control(|control| control.move_resource(resource, session(1)))
+            .unwrap();
     }
     assert!(refused(&mut desk).contains("too many organization operations"));
 }
@@ -231,8 +232,7 @@ fn the_panel_keeps_its_terminal_and_renders_a_visible_error_without_native_windo
         "the panel can try again"
     );
     assert_eq!(desk.notice.as_ref().unwrap().kind, NoticeKind::Error);
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, (960.0, 440.0), Env::new(true, 1.0));
+    let mut runtime = crate::test_support::app(desk, (960.0, 440.0), 1.0);
     runtime.frame(0.0);
     assert!(runtime.find("toast").is_some());
     assert!(

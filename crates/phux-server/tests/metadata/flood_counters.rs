@@ -13,7 +13,7 @@ use phux_perf::PerfReport;
 use tempfile::TempDir;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{join_after_shutdown, run_local, spawn_server_with_seed_cmd};
+use phux_server_testkit::{SpawnedServer, run_local};
 
 use super::get_perf::{counter, get_perf, histogram_count};
 use crate::common::{attach_pane, connect_as, full_caps};
@@ -89,11 +89,9 @@ fn flood_16mib_stays_under_counter_ceilings() {
         cmd.env("TERM", "xterm-256color");
         cmd.arg("-c");
         cmd.arg(format!("/bin/cat '{}'; /bin/sleep 120", flood.display()));
-        let socket_path = tmp.path().join("phux.sock");
-        let (shutdown_tx, server_handle) =
-            spawn_server_with_seed_cmd(socket_path.clone(), SESSION, cmd);
+        let server = SpawnedServer::seeded_in(tmp, SESSION, cmd);
 
-        let (mut stream, _) = connect_as(&socket_path, "flood", full_caps()).await;
+        let (mut stream, _) = connect_as(&server.socket, "flood", full_caps()).await;
         attach_pane(&mut stream, SESSION).await;
 
         // `GET_PERF` reads past terminal frames, so polling it is what keeps
@@ -128,6 +126,6 @@ fn flood_16mib_stays_under_counter_ceilings() {
         );
 
         drop(stream);
-        join_after_shutdown(shutdown_tx, server_handle).await;
+        server.stop().await;
     });
 }

@@ -1,5 +1,3 @@
-/// The full declare/report/clear loop against a real server: the record
-/// outranks heuristics while present and disappears cleanly on `clear`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn agent_record_set_show_clear_roundtrip() {
@@ -66,10 +64,6 @@ fn agent_record_set_show_clear_roundtrip() {
     );
 }
 
-/// phux-r82.10: `phux config agents` merges live `phux.agent/v1` records
-/// into the manifest projection — a declared record overrides the static
-/// manifest state (and propagates its derived attention), and clearing it
-/// falls the row back to the declared manifest values.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn config_agents_projection_tracks_live_record() {

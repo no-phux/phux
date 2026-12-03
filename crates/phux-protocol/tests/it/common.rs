@@ -8,7 +8,7 @@
 
 // `pub` is idiomatic for a shared test module even though the `it` binary is
 // its own crate root, and not every helper has a caller in every build.
-#![allow(dead_code, unreachable_pub, clippy::unwrap_used, clippy::panic)]
+#![allow(dead_code)]
 
 /// Append an unsigned LEB128 varint.
 pub fn put_varint(out: &mut Vec<u8>, mut v: u64) {

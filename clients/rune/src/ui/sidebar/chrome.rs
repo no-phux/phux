@@ -83,7 +83,7 @@ pub(super) fn inbox_button(waiting: usize, t: &Tokens) -> El {
     .label(format!("Inbox, {waiting} waiting"))
     .help(format!("Inbox, {words}"))
     .children((waiting > 0).then(|| {
-        let size = super::dot_size(t);
+        let size = super::super::state_marks::dot_size(t);
         el().pin(None, Some(t.space.s1), Some(t.space.s1), None)
             .size(size, size)
             .radius(t.radius.full)

@@ -127,7 +127,7 @@ async fn resolve_target_with(
         .into_parts();
     // `%name` is singular: it resolves to exactly one agent or refuses, and
     // never travels the set-valued path below where `pick_target_pane` would
-    // narrow it (ADR-0075 point 3). A Terminal-facet verb acts on the named
+    // narrow it. A Terminal-facet verb acts on the named
     // agent's pane; the session verbs resolve their own side.
     if let Selector::Agent(name) = selector {
         let target =
@@ -199,7 +199,7 @@ pub(super) const fn agent_resolve_exit(err: &AgentResolveError, keep_status: boo
 }
 
 /// Resolve `selector` to its `ResourceId`s, fetching L3 metadata only for
-/// `#tag` (`phux-f8wi`) and `%name` (ADR-0075). Other selectors resolve
+/// `#tag` (`phux-f8wi`) and `%name`. Other selectors resolve
 /// purely against `snapshot`, so the common path pays no extra round-trip.
 ///
 /// A tag fetch that fails (no server mid-flight, a malformed value) degrades

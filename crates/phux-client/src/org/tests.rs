@@ -24,7 +24,6 @@ fn organization_futures_are_send(conn: &mut Connection, key: ResourceKey, to: Se
         ResourceId::local(2),
         crate::layout::SplitDir::Horizontal,
         0.5,
-        &[],
     ));
     assert_send(&crate::session::rename_checked(
         conn,

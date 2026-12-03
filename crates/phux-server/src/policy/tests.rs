@@ -8,8 +8,6 @@
 //! not owner-socket rows, admits the liveness and cleanup exemptions, and
 //! refuses everything else.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

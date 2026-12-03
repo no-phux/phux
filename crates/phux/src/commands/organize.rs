@@ -1,11 +1,12 @@
-//! `phux organize [SESSION]`: put every pane in the session it belongs in
-//! (ADR-0174), over [`phux_client::organize`].
+//! `phux organize [SESSION]`: put every pane in the session it belongs in,
+//! over [`phux_client::organize`].
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::organize::{self, Options, Outcome, Step};
 
+use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server_target::ServerSpec;
 
@@ -27,32 +28,25 @@ pub(crate) struct Request {
 /// Run `phux organize`.
 pub(crate) fn run_request(request: &Request, socket: Option<PathBuf>) -> ExitCode {
     let json = request.json;
-    let (rt, server) = match ServerSpec::local(socket).prepare("organize", json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
-        let mut conn = match server.connect().await {
-            Ok(conn) => conn,
-            Err(err) => return server.report_unreachable(json, &err, "organize"),
-        };
-        let host = super::ls::local_hostname();
-        let config = phux_config::loader::load().unwrap_or_default();
-        let (judge, key_error) = organize::configured_judge(config.organize, request.offline).await;
-        let options = Options {
-            session: request.session.clone(),
-            judge,
-            min_confidence: request.min_confidence,
-            jev_timeout: organize::JEV_TIMEOUT,
-        };
-        let result = organize::run(&mut conn, Some(&host), &options, request.dry_run).await;
-        drop(conn);
-        let mut outcome = match result {
-            Ok(outcome) => outcome,
-            Err(err) => return failure(&err).emit(json),
-        };
-        outcome.judge_error = outcome.judge_error.or(key_error);
-        report(&outcome, request)
+    ctx::run(ServerSpec::local(socket), "organize", json, |ctx| {
+        ctx.rt.block_on(async {
+            let mut conn = ctx.connect("organize").await?;
+            let host = super::ls::local_hostname();
+            let config = phux_config::loader::load().unwrap_or_default();
+            let (judge, key_error) =
+                organize::configured_judge(config.organize, request.offline).await;
+            let options = Options {
+                session: request.session.clone(),
+                judge,
+                min_confidence: request.min_confidence,
+                jev_timeout: organize::JEV_TIMEOUT,
+            };
+            let result = organize::run(&mut conn, Some(&host), &options, request.dry_run).await;
+            drop(conn);
+            let mut outcome = result.map_err(|err| failure(&err))?;
+            outcome.judge_error = outcome.judge_error.or(key_error);
+            Ok(report(&outcome, request))
+        })
     })
 }
 
@@ -149,47 +143,42 @@ pub(crate) fn run_undo(session: Option<&str>, json: bool, socket: Option<PathBuf
         )
         .emit(json);
     }
-    let (rt, server) = match ServerSpec::local(socket).prepare("organize", json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
-        let mut conn = match server.connect().await {
-            Ok(conn) => conn,
-            Err(err) => return server.report_unreachable(json, &err, "organize"),
-        };
-        let code = undo_on(&mut conn, json).await;
-        drop(conn);
-        code
+    ctx::run(ServerSpec::local(socket), "organize", json, |ctx| {
+        ctx.rt.block_on(async {
+            let mut conn = ctx.connect("organize").await?;
+            let code = undo_on(&mut conn, json).await;
+            drop(conn);
+            code
+        })
     })
 }
 
-async fn undo_on(conn: &mut phux_client::attach::connection::Connection, json: bool) -> ExitCode {
+async fn undo_on(
+    conn: &mut phux_client::attach::connection::Connection,
+    json: bool,
+) -> Result<ExitCode, Refusal> {
     let journal = match organize::load_journal() {
         Ok(Some(journal)) => journal,
         Ok(None) => {
-            return Refusal::new(
+            return Err(Refusal::new(
                 codes::NO_SUCH_TARGET,
                 "organize --undo: no organize run to undo",
                 "run `phux organize` first",
                 1,
-            )
-            .emit(json);
+            ));
         }
         Err(err) => {
-            return Refusal::new(
+            return Err(Refusal::new(
                 codes::TRANSPORT,
                 format!("organize --undo: cannot read the undo record: {err}"),
                 format!("remove {} and retry", organize::journal_path().display()),
                 1,
-            )
-            .emit(json);
+            ));
         }
     };
-    let undone = match organize::undo(conn, &journal).await {
-        Ok(undone) => undone,
-        Err(err) => return failure(&err).emit(json),
-    };
+    let undone = organize::undo(conn, &journal)
+        .await
+        .map_err(|err| failure(&err))?;
     if undone.failures.is_empty()
         && let Err(err) = organize::clear_journal()
     {
@@ -198,7 +187,7 @@ async fn undo_on(conn: &mut phux_client::attach::connection::Connection, json: b
     let failed = !undone.failures.is_empty();
     if json {
         let code = crate::output::json(&organize::undo_document(&undone));
-        return if failed { ExitCode::from(2) } else { code };
+        return Ok(if failed { ExitCode::from(2) } else { code });
     }
     outln!(
         "Undid organize: {}, {}, {}",
@@ -208,11 +197,7 @@ async fn undo_on(conn: &mut phux_client::attach::connection::Connection, json: b
     );
     print_failures(&undone.failures);
     print_skipped(&undone.skipped);
-    if failed {
-        ExitCode::from(2)
-    } else {
-        ExitCode::SUCCESS
-    }
+    Ok(ExitCode::from(if failed { 2 } else { 0 }))
 }
 
 /// Run `phux organize` as parsed: `--undo` reverts, anything else plans.

@@ -9,7 +9,7 @@ fn open(hidden: bool) -> (std::sync::Arc<Client>, Runtime<Desk>) {
         d.phone.as_mut().unwrap().keyboard = !hidden;
         d.settings_open = true;
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     (client, rt)
 }
 
@@ -32,7 +32,7 @@ fn settings_search_shows_its_keyboard_without_changing_terminal_choice() {
     assert!(rt.find("phone-cap-116").is_none());
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
     rt.state.settings_open = false;
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-cap-116").is_none());
     no_terminal_input(&client);
 }
@@ -52,10 +52,10 @@ fn clear_keeps_search_keyboard_and_done_blurs_without_opening_palette() {
     assert!(!rt.state.palette_open);
     assert!(rt.state.phone.as_ref().unwrap().keyboard);
     rt.update(|d, tx| {
-        d.soft(Soft::Char('x'), tx);
+        d.soft(&Soft::Char('x'), tx);
         d.phone_commands(tx);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.settings_ui.query.text, "h");
     assert!(!rt.state.palette_open);
     no_terminal_input(&client);
@@ -69,7 +69,7 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
             rt.state.phone = None;
             rt.set_viewport((1100.0, 720.0), 2.0);
         }
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "settings-terminal", 0.1);
         rt.key(rune::KeyEvent {
             key: Key::Command('f'),
@@ -80,13 +80,13 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
                 ..Mods::default()
             },
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.settings_search_focused());
         assert!(rt.state.connection.find.is_none());
-        rt.update(|d, tx| d.blur_settings_search(tx));
-        settle(&mut rt);
+        rt.update(crate::desk::Desk::blur_settings_search);
+        settle_ticks(&mut rt);
         rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Find, tx));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(
             rt.state.settings_search_focused(),
             "menu Find shares chord policy"
@@ -100,7 +100,7 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
 fn accessory_commands_cannot_open_a_hidden_palette_behind_the_pane_picker() {
     let (client, mut rt) = fixture();
     rt.state.phone.as_mut().unwrap().picker = true;
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-command", 0.1);
     assert!(rt.state.phone.as_ref().unwrap().picker);
     assert!(!rt.state.palette_open);
@@ -117,10 +117,10 @@ fn settings_soft_edit_cannot_outlive_page_or_reach_a_terminal() {
     let (client, mut rt) = open(true);
     tap(&mut rt, "settings-query", 0.1);
     rt.update(|d, tx| {
-        d.soft(Soft::Char('x'), tx);
+        d.soft(&Soft::Char('x'), tx);
         d.settings_open = false;
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.settings_ui.query.text, "x");
     no_terminal_input(&client);
 }
@@ -130,7 +130,7 @@ fn phone_search_stays_above_its_keyboard_at_both_supported_sizes() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
         let (client, mut rt) = open(true);
         rt.set_viewport(size, 2.0);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "settings-query", 0.1);
         let elements = rt.elements();
         let bounds = |key: &str| {
@@ -147,7 +147,7 @@ fn phone_search_stays_above_its_keyboard_at_both_supported_sizes() {
         assert!(query[1] + query[3] <= accessory[1]);
         assert!(accessory[1] + accessory[3] <= keyboard[1] + 0.5);
         rt.paste("font");
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.settings_ui.query.text, "font");
         assert!(
             rt.find("text-size").is_some(),
@@ -169,11 +169,11 @@ fn native_enter_escape_and_close_reconcile_settings_focus() {
             rt.state.phone = None;
             rt.set_viewport((1100.0, 720.0), 2.0);
         }
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "settings-query", 0.1);
         rt.paste("clipboard");
         rt.key(crate::keys::plain(Key::Enter));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(!rt.state.settings_search_focused());
         assert_eq!(rt.state.settings_ui.query.text, "clipboard");
         assert!(
@@ -183,12 +183,12 @@ fn native_enter_escape_and_close_reconcile_settings_focus() {
         );
         tap(&mut rt, "settings-query", 0.3);
         rt.key(crate::keys::plain(Key::Escape));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.settings_open);
         assert!(rt.state.settings_search_focused());
         assert!(rt.state.settings_ui.query.text.is_empty());
         rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Settings, tx));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(!rt.state.settings_open);
         assert!(!rt.state.settings_ui.query.focused);
         assert!(rt.find("settings-query").is_none());
@@ -198,7 +198,7 @@ fn native_enter_escape_and_close_reconcile_settings_focus() {
                 .any(|e| e.focused && e.key.as_deref().is_some_and(|k| k.starts_with("settings-")))
         );
         rt.update(|d, _| d.settings_open = true);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(
             rt.find("settings-terminal").is_some(),
             "reopened phone={phone}, category={:?}, query={:?}, focused={}",
@@ -208,7 +208,7 @@ fn native_enter_escape_and_close_reconcile_settings_focus() {
         );
         tap(&mut rt, "settings-terminal", 0.5);
         rt.key(crate::keys::plain(Key::Escape));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(
             rt.state.settings_open, phone,
             "phone backs out before closing"
@@ -238,20 +238,20 @@ fn enlarged_theme_row_touch_and_keyboard_keep_preview_and_terminal_input_ownersh
             tx.instant();
             tx.scroll_key_to("settings-theme", 24.0);
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let before = rt.state.settings.theme;
         let button = crate::ui::element(&rt, "settings-theme");
         let [x, y, w, h] = button.visible;
         assert!(w >= 44.0 && h >= 44.0);
         rt.touch(1, TouchPhase::Started, x + w / 2.0, y + h / 2.0, 0.1);
         rt.touch(1, TouchPhase::Ended, x + w / 2.0, y + h / 2.0, 0.15);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.palette_open);
         rt.paste("nord");
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.settings.theme, crate::theme::find("nord"));
         rt.key(crate::keys::plain(Key::Escape));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.settings.theme, before);
         assert!(rt.state.settings_open && !rt.state.palette_open);
         assert!(crate::ui::element(&rt, "settings-theme").focused);
@@ -259,12 +259,12 @@ fn enlarged_theme_row_touch_and_keyboard_keep_preview_and_terminal_input_ownersh
         no_terminal_input(&client);
         // Rune's native button contract uses Space, not Return (default button).
         rt.key(crate::keys::plain(Key::Text(" ".into())));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.palette_open);
         rt.paste("nord");
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         rt.key(crate::keys::plain(Key::Enter));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.settings.theme, crate::theme::find("nord"));
         assert!(rt.state.settings_open && !rt.state.palette_open);
         assert!(crate::ui::element(&rt, "settings-theme").focused);
@@ -283,7 +283,7 @@ fn a_native_phone_reaches_labs_without_developer_mode() {
         d.native = Some(crate::mobile::Platform::test());
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let mut at = 0.0;
     let mut step = |rt: &mut Runtime<Desk>, key: &str| {
         tap(rt, key, at);
@@ -296,8 +296,8 @@ fn a_native_phone_reaches_labs_without_developer_mode() {
     step(&mut rt, "settings-labs");
     let echo = phux_config_core::labs::PREDICTIVE_ECHO;
     step(&mut rt, &format!("set-lab-{echo}"));
-    // Unset, the phone already draws ahead: the first tap turns it off.
-    assert_eq!(rt.state.labs.get(echo), Some(false));
+    // Unset, the phone waits for the echo: the first tap turns it on.
+    assert_eq!(rt.state.labs.get(echo), Some(true));
 }
 
 /// Each Settings level keeps its own place: a category opens at its top
@@ -312,17 +312,15 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
         d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|_, tx| tx.scroll_to_instant("settings-content", 0.0, 160.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let left = rt.state.settings_ui.list_scroll.get();
     assert!(left > 100.0, "the list scrolled: {left}");
     let row = rt.presented("settings-terminal").unwrap().0;
     let click = rune::accesskit::Action::Click;
     assert!(rt.accessibility_action("settings-terminal", click, None));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 60);
     // The category's first control sits at the top of its own scroller.
     let scroller = rt.presented(rt.state.settings_scroller()).unwrap().0;
     let first = rt.presented("text-size").unwrap().0;
@@ -331,11 +329,9 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
         "the category opened at its top: {first:?} in {scroller:?}"
     );
     rt.update(|d, tx| tx.scroll_to_instant(d.settings_scroller(), 0.0, 400.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.accessibility_action("settings-back", click, None));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 60);
     assert_eq!(rt.state.settings_ui.list_scroll.get(), left);
     let back = rt.presented("settings-terminal").unwrap().0;
     assert!((back[1] - row[1]).abs() < 0.5, "{back:?} against {row:?}");
@@ -347,7 +343,7 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
 fn a_notice_raised_over_settings_shows_and_is_dismissed_over_it() {
     let (client, mut rt) = open(true);
     rt.update(|d, _| d.say(crate::desk::NoticeKind::Error, "Couldn't reach the host."));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let (x, y) = rt.find("toast-close").expect("the notice's close");
     let picked = rt.element_at(x, y).expect("something under the close");
     assert!(
@@ -372,14 +368,10 @@ fn the_stage_animates_again_once_settings_has_gone() {
         tx.animated();
     });
     assert!(rt.state.settings_settling());
-    for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 12);
     assert!(rt.state.settings_settling(), "still leaving at 200 ms");
     let commits = rt.stats.commits;
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 30);
     assert!(!rt.state.settings_settling(), "the exit is over");
     assert!(
         rt.stats.commits > commits,
@@ -387,8 +379,6 @@ fn the_stage_animates_again_once_settings_has_gone() {
     );
     // Once: the window ends, and nothing wakes for it again.
     let commits = rt.stats.commits;
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 30);
     assert_eq!(rt.stats.commits, commits);
 }

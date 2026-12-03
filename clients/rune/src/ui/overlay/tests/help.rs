@@ -1,10 +1,13 @@
 //! The real Find toolbar's pointer and keyboard tooltip contracts.
 use super::*;
-use phux_protocol::wire::frame::FrameKind;
 
 fn toolbar() -> Runtime<Desk> {
     let mut rt = window(true, None, false);
-    rt.update(|d, _| d.open_find());
+    rt.update(|d, _| {
+        d.open_find();
+        d.connection.find_query.replace_text("test");
+        d.run_search();
+    });
     settle(&mut rt);
     rt.pointer_move(0.0, 0.0);
     rt.frame(1.0 / 60.0);
@@ -22,18 +25,6 @@ fn tab_to(rt: &mut Runtime<Desk>, key: &str) {
     assert_eq!(focused(rt).as_deref(), Some(key), "actual Tab traversal");
 }
 
-fn no_input(rt: &Runtime<Desk>) {
-    for bytes in rt.state.connection.client.as_ref().unwrap().take_outbound() {
-        assert!(
-            !matches!(
-                FrameKind::decode(&bytes).unwrap().0,
-                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
-            ),
-            "toolbar keys must not type behind Find"
-        );
-    }
-}
-
 #[test]
 fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
     let mut rt = toolbar();
@@ -49,7 +40,7 @@ fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
     assert!(rt.help_tooltip().is_none());
     rt.frame(1.0);
     assert!(rt.help_tooltip().is_none(), "no immediate resurrection");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -60,7 +51,7 @@ fn find_toolbar_escape_closes_find_without_terminal_input() {
         let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
         rt.key(crate::keys::plain(Key::Escape));
         rt.frame(0.15);
-        no_input(&rt);
+        crate::test_support::no_terminal_input(&rt.state);
         assert!(
             rt.state.connection.find.is_none(),
             "Escape closes the toolbar from {key}"
@@ -87,7 +78,7 @@ fn find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds() {
 
 #[test]
 fn find_help_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100.0, 720.0), (640.0, 360.0)] {
         for (tag, dark) in [("dark", true), ("light", false)] {
             let mut rt = window(dark, None, false);
@@ -96,24 +87,15 @@ fn find_help_visual_review_frames() {
             settle(&mut rt);
             rt.pointer_move(0.0, 0.0);
             tab_to(&mut rt, "find-close");
-            let pixels = server::paint(
-                &gpu,
+            let name = format!("help-{tag}-{}", size.0);
+            server::paint_frame(
+                gpu,
                 &mut rt,
                 size,
                 2.0,
-                "RUNE_HELP_SNAP",
-                &format!("help-{tag}-{}", size.0),
+                "help",
+                (&name, "Find keyboard help"),
             );
-            if let Some(dir) = std::env::var_os("RUNE_HELP_SNAP") {
-                let path = std::path::PathBuf::from(dir).join(format!("help-{tag}-{}.png", size.0));
-                crate::test_support::visual::write(
-                    &path,
-                    &rt,
-                    (size.0 as u32 * 2, size.1 as u32 * 2),
-                    &pixels,
-                    "Find keyboard help",
-                );
-            }
         }
     }
 }
@@ -129,7 +111,7 @@ fn a_confirmation_over_find_swallows_keys_that_do_not_answer_it() {
     rt.update(|d, _| {
         d.pending = Some(crate::desk::Pending::Close(
             phux_protocol::ids::ResourceId::local(1),
-        ))
+        ));
     });
     settle(&mut rt);
     let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
@@ -140,9 +122,9 @@ fn a_confirmation_over_find_swallows_keys_that_do_not_answer_it() {
         "the query is not edited"
     );
     assert!(rt.state.pending.is_some(), "x does not answer the bar");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
     rt.key(crate::keys::plain(Key::Escape));
     settle(&mut rt);
     assert_eq!(rt.state.pending, None, "Escape still answers it");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }

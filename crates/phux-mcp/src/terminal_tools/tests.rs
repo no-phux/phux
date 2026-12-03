@@ -1,5 +1,4 @@
 //! Public MCP calls exercise the production server connection loop and real PTYs.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use phux_protocol::{
     ids::{OperationId, ResourceId},
     wire::frame::{Command, CommandResult, CommandValue, OrgFilter, SessionLifetime},
@@ -78,7 +77,7 @@ fn public_create_places_executes_replays_and_preserves_failed_launches() {
             first["placement"]["arrangement"]
         );
         assert_ne!(second["placement"]["entry"], first["placement"]["entry"]);
-        assert_legacy_layout(
+        assert_arranged(
             &socket,
             &mut stream,
             &session,
@@ -133,7 +132,7 @@ fn public_create_places_executes_replays_and_preserves_failed_launches() {
     });
 }
 
-async fn assert_legacy_layout(
+async fn assert_arranged(
     socket: &std::path::Path,
     stream: &mut tokio::net::UnixStream,
     session: &str,
@@ -150,18 +149,10 @@ async fn assert_legacy_layout(
     let mut conn = phux_client::attach::connection::Connection::connect(socket)
         .await
         .unwrap();
-    let answer = conn
-        .request_metadata(
-            86,
-            phux_protocol::wire::frame::Scope::Group(phux_protocol::ids::GroupId::new(1)),
-            phux_protocol::wire::info::tui_layout_key(session),
-        )
+    let document = phux_client::layout_ops::LayoutOps::new(&mut conn, session, 86)
+        .read()
         .await
-        .unwrap()
-        .into_parts()
-        .0;
-    let document =
-        phux_client::layout::ArrangementDoc::decode_cbor(&answer.unwrap().unwrap()).unwrap();
+        .unwrap();
     let visible: Vec<_> = document
         .groups
         .iter()
@@ -177,7 +168,7 @@ async fn assert_legacy_layout(
     for id in expected {
         assert!(
             visible.contains(id),
-            "new terminal missing from compatibility layout"
+            "new terminal missing from the arrangement"
         );
     }
 }

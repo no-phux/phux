@@ -7,6 +7,7 @@
 // Credential redaction, with its tests: it depends on nothing.
 mod redact;
 
+use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,10 +16,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::updates::VERSION;
 
 /// Events: startup and every update outcome.
-pub const EVENTS: &str = "rune.log";
-pub const PANICS: &str = "rune-panic.log";
+pub(crate) const EVENTS: &str = "rune.log";
+pub(crate) const PANICS: &str = "rune-panic.log";
 /// Also the stdout of the macOS update helper, which outlives the app.
-pub const UPDATES: &str = "rune-update.log";
+pub(crate) const UPDATES: &str = "rune-update.log";
 /// A log rolls to `<name>.1` here, so it can't fill a disk.
 const MAX_LOG: u64 = 1 << 20;
 /// How much of each log a report carries.
@@ -27,7 +28,7 @@ const REPORT_TAIL: usize = 16 * 1024;
 /// The directory every log lives in: what macOS's Console shows, or the XDG
 /// state directory. None in tests, which must not write to the developer's
 /// logs: Copy diagnostics would carry their lines.
-pub fn dir() -> Option<PathBuf> {
+pub(crate) fn dir() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
     }
@@ -78,7 +79,7 @@ fn append_in(dir: &Path, name: &str, text: &str) -> std::io::Result<()> {
 }
 
 /// Add a line to the log called `name`. Losing one never stops the app.
-pub fn note(name: &str, text: &str) {
+pub(crate) fn note(name: &str, text: &str) {
     if let Some(dir) = dir() {
         let _ = append_in(&dir, name, text);
     }
@@ -100,7 +101,7 @@ fn panic_text(thread: Option<&str>, info: &std::panic::PanicHookInfo<'_>) -> Str
 }
 
 /// Record every panic, then let the default hook print it as usual.
-pub fn install() {
+pub(crate) fn install() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
@@ -141,18 +142,18 @@ fn report_from(dir: Option<&Path>, facts: &[(&str, String)]) -> String {
         std::env::consts::ARCH
     );
     for (name, value) in facts {
-        report.push_str(&format!("{name}: {value}\n"));
+        let _ = writeln!(report, "{name}: {value}");
     }
     for name in [PANICS, EVENTS, UPDATES] {
         let body = dir.and_then(|dir| tail(&dir.join(name)));
         let body = body.as_deref().unwrap_or("(empty)\n");
-        report.push_str(&format!("\n--- {name}\n{body}"));
+        let _ = write!(report, "\n--- {name}\n{body}");
     }
     clean(&report)
 }
 
 /// `facts` and the tail of each log, for the clipboard.
-pub fn report(facts: &[(&str, String)]) -> String {
+pub(crate) fn report(facts: &[(&str, String)]) -> String {
     report_from(dir().as_deref(), facts)
 }
 

@@ -51,8 +51,6 @@ fn endpoint_parse_rejects_typos_at_registration_time() {
     assert!(Endpoint::parse("ssh://").is_err(), "ssh needs a host");
 }
 
-/// An enrolled identity is two absolute paths or nothing; half of one
-/// is refused at registration and at dial time alike.
 #[test]
 fn a_client_identity_is_whole_and_absolute() {
     let fp = "ab".repeat(32);
@@ -108,8 +106,6 @@ fn paired_transports_fail_closed_without_a_pin() {
     assert!(NewRemote::new("mini", "quic://mini:8788", None, Some(&fp), None).is_ok());
 }
 
-/// A relay route (ADR-0149) is a TLS server name on a TLS endpoint:
-/// validated as a DNS name, refused on `ssh://`, and blank clears it.
 #[test]
 fn tls_server_name_is_a_dns_name_on_a_tls_endpoint() {
     let fp = "ab".repeat(32);
@@ -217,8 +213,6 @@ fn a_wss_route_keeps_only_a_quic_candidate() {
     assert_eq!(sideways.direct, None);
 }
 
-/// The destination a repair sshes to: the enrolled one first, then the
-/// host of an `ssh://` endpoint, then the name itself.
 #[test]
 fn ssh_destination_prefers_what_the_entry_remembers() {
     let mut entry = entry_with_token(None);

@@ -20,10 +20,10 @@ fn symlink_and_real_path_writers_cannot_interleave_during_publication() {
         crate::document::BEFORE_PUBLISH.with(|slot| {
             *slot.borrow_mut() = Some(Box::new(move || {
                 observed
-                    .set(super::forget_machine(&competing, raw, "remote", "b", "ssh://b").is_ok());
+                    .set(super::remove_machine_entry(&competing, "remote", "b", "ssh://b").is_ok());
             }));
         });
-        super::forget_machine(outer, raw, "remote", "a", "ssh://a").expect("outer forget");
+        super::remove_machine_entry(outer, "remote", "a", "ssh://a").expect("outer forget");
         assert!(
             !nested_succeeded.get(),
             "alias writer committed after the other writer's checked publication"
@@ -38,7 +38,7 @@ fn symlink_and_real_path_writers_cannot_interleave_during_publication() {
                 .is_symlink()
         );
         // The refused writer can refresh and retry after the owner commits.
-        super::forget_machine(&alias, &after, "remote", "b", "ssh://b").expect("retry");
+        super::remove_machine_entry(&alias, "remote", "b", "ssh://b").expect("retry");
         assert!(!std::fs::read_to_string(&real).unwrap().contains("name='b'"));
     }
 }

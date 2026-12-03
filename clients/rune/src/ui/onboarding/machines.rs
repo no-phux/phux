@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::desk::machines::ssh::Offered;
+use crate::ui::Pressable;
 use crate::ui::tokens::Voice;
 
 /// A host name in the chrome's mono face.
@@ -37,11 +38,9 @@ fn machine(target: String, name: String, state: Offered, t: &Tokens) -> El {
                     .on_toggle(move |d: &mut Desk| d.pick_machine(&target))
                     .build(t.controls(false));
                 line().child(
-                    t.kit
-                        .interactive(tick.key(key))
+                    (tick.key(key).pressable(t))
                         .grow(1.0)
                         .radius(t.radius.sm)
-                        .cursor(rune::Cursor::Pointer)
                         .child(host(name, t).a11y_hidden())
                         .child(el().grow(1.0))
                         .children(failed.then(|| {
@@ -105,9 +104,15 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
             1 => "Set up 1 machine".to_owned(),
             n => format!("Set up {n} machines"),
         };
-        action("onboarding-machines-set-up", label, true, t)
-            .on_press(Desk::set_up_picked)
-            .self_center()
+        button(
+            "onboarding-machines-set-up",
+            label,
+            ButtonVariant::Submit,
+            Size::LARGE,
+            t,
+        )
+        .on_press(Desk::set_up_picked)
+        .self_center()
     });
     col()
         .w_full()

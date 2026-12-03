@@ -11,15 +11,13 @@
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use phux_protocol::caps::{BootstrapLimits, BootstrapProfile};
 use phux_protocol::ids::{IdempotencyKey, ResourceId as WireResourceId};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResult};
 use sha2::{Digest, Sha256};
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 
 use super::operation_dedupe::{
-    Admission, CachedOutcome, Claim, OperationClaim, OperationDomain, OperationKey, join_nothing,
+    Admission, CachedOutcome, Claim, OperationClaim, OperationDomain, OperationKey, REPEAT_WAIT,
+    join_nothing,
 };
 use crate::runtime::spawn::{SpawnConnection, SpawnRequest, dispatch_spawn};
 use crate::state::{ClientId, Outbound, ServerState, SharedState};
@@ -28,28 +26,19 @@ use crate::state::{ClientId, Outbound, ServerState, SharedState};
 ///
 /// An unkeyed spawn, and a satellite-addressed one, goes straight to
 /// [`dispatch_spawn`], which hands it to the requested kind's app.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the connection's spawn context, passed through unchanged"
-)]
 pub(crate) async fn handle_spawn_resource(
     state: &SharedState,
     client_id: ClientId,
     request_id: u32,
     request: SpawnRequest,
-    out_tx: &tokio::sync::mpsc::Sender<Outbound>,
-    bootstrap_profile: Option<BootstrapProfile>,
-    bootstrap_limits: BootstrapLimits,
-    root_token: &CancellationToken,
-    connection_token: &CancellationToken,
-    output_pumps: &mut JoinSet<()>,
-    defer_subscription: bool,
+    connection: SpawnConnection<'_>,
 ) {
     let claim = match admit_keyed_spawn(state, &request, REPEAT_WAIT).await {
         SpawnAdmission::Unkeyed => None,
         SpawnAdmission::Owner(claim) => Some(claim),
         SpawnAdmission::Answer(result) => {
-            let _ = out_tx
+            let _ = connection
+                .out_tx
                 .send(Outbound::Frame(FrameKind::ResourceSpawned {
                     request_id,
                     result,
@@ -58,22 +47,7 @@ pub(crate) async fn handle_spawn_resource(
             return;
         }
     };
-    dispatch_spawn(
-        state,
-        client_id,
-        request_id,
-        request,
-        SpawnConnection {
-            out_tx,
-            profile: bootstrap_profile,
-            limits: bootstrap_limits,
-            root_token,
-            connection_token,
-            output_pumps,
-            defer_subscription,
-        },
-    )
-    .await;
+    dispatch_spawn(state, client_id, request_id, request, connection).await;
     // The spawn bound its key when it registered the resource, or bound
     // nothing; dropping the claim releases a key that is still unbound.
     drop(claim);
@@ -108,10 +82,6 @@ fn spawned_outcome(s: &ServerState, id: &WireResourceId) -> CachedOutcome {
         instance: s.idspace.instance(),
     }
 }
-
-/// How long a repeat (in its connection's read loop) waits for an unresolved
-/// owner before it is refused.
-const REPEAT_WAIT: Duration = Duration::from_secs(10);
 
 enum SpawnAdmission {
     /// No key, or not this server's to evaluate.
@@ -170,15 +140,15 @@ fn spawn_digest(request: &SpawnRequest) -> [u8; 32] {
     });
     let frame = FrameKind::SpawnResource {
         request_id: 0,
-        group: request.group,
-        command: request.command.clone(),
-        cwd: request.cwd.clone(),
-        env: request.env.clone(),
-        term: request.term.clone(),
+        group: request.launch.group,
+        command: request.launch.command.clone(),
+        cwd: request.launch.cwd.clone(),
+        env: request.launch.env.clone(),
+        term: request.launch.term.clone(),
         satellite: request.satellite.clone(),
-        owner_terminal: request.owner_terminal.clone(),
-        agent_session: request.agent_session.clone(),
-        initial_size: request.initial_size,
+        owner_terminal: request.launch.owner_terminal.clone(),
+        agent_session: request.launch.agent_session.clone(),
+        initial_size: request.launch.initial_size,
         resource,
     };
     let mut encoded = BytesMut::new();
@@ -265,15 +235,8 @@ mod tests {
 
     fn keyed(command: &str) -> SpawnRequest {
         SpawnRequest {
-            group: crate::state::DEFAULT_GROUP_ID,
-            command: Some(vec![command.to_owned()]),
-            cwd: None,
-            env: None,
-            term: None,
+            launch: crate::runtime::spawn::SpawnLaunch::for_test(Some(vec![command.to_owned()])),
             satellite: None,
-            owner_terminal: None,
-            agent_session: None,
-            initial_size: None,
             resource: Some(Box::new(
                 phux_protocol::wire::frame::SpawnResource::default()
                     .with_idempotency_key(IdempotencyKey::new([4; 16])),

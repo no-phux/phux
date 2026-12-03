@@ -1,9 +1,7 @@
-//! `phux stdio-bridge` (ADR-0007), the remote end of the SSH-stdio transport,
+//! `phux stdio-bridge`, the remote end of the SSH-stdio transport,
 //! against a local UDS listener: bytes (including framing with NUL/newline)
 //! cross both ways unmodified, stdout stays protocol-pure, and the process
 //! exits cleanly when either side closes.
-
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::process::Stdio;
 
@@ -13,7 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 /// with bytes a line- or text-oriented bridge would mangle (NUL, CR, LF,
 /// 0xFF). The bridge must not care that this "is" a frame — it is opaque
 /// bytes — but using the wire shape keeps the test honest about what
-/// will actually flow in phux-v45.4.
+/// will actually flow.
 fn frame_like(type_byte: u8, payload: &[u8]) -> Vec<u8> {
     let length = u32::try_from(payload.len() + 1).expect("test frame fits u32");
     let mut bytes = length.to_be_bytes().to_vec();

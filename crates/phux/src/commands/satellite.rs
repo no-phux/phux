@@ -1,5 +1,4 @@
-//! The `[[satellites]]` machine registry behind `phux host --role satellite`
-//! (ADR-0038, ADR-0066).
+//! The `[[satellites]]` machine registry behind `phux host --role satellite`.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +17,7 @@ pub(crate) struct SatelliteEntry {
     pub(crate) name: String,
     pub(crate) endpoint: String,
     pub(crate) enabled: bool,
-    /// Path to the pairing-token file (ADR-0038). The path is displayable;
+    /// Path to the pairing-token file. The path is displayable;
     /// the token bytes behind it are the secret and are never read here.
     pub(crate) token_file: Option<PathBuf>,
     /// TLS certificate SHA-256 pin, as printed by `phux pair`. Not a secret.
@@ -168,7 +167,7 @@ fn registry_token_file(path: &Path) -> Result<PathBuf, String> {
 /// A certificate pin is SHA-256 output: exactly 64 hex digits once the
 /// `AB:CD:...` separators `phux pair` prints are dropped. Validating here
 /// catches a truncated copy-paste at registration time instead of as a
-/// baffling handshake failure when the dialer (phux-v45.3) uses the pin.
+/// baffling handshake failure when the dialer uses the pin.
 fn registry_fingerprint(fingerprint: &str) -> Result<String, String> {
     toml_registry::validate_fingerprint(fingerprint, "satellite")
 }

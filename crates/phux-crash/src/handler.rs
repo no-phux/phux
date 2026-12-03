@@ -1,8 +1,7 @@
 //! Fatal-signal handler that restores the terminal and re-raises.
 //!
 //! MODIFIED FROM UPSTREAM (`xai-crash-handler`): only the terminal-restore
-//! handlers are kept. Upstream's crash-blob writer, frame-pointer walker, and
-//! Windows exception filters are removed — see the crate NOTICE.
+//! handlers are kept. See the Cargo.toml header.
 //!
 //! Everything reachable from a handler is async-signal-safe: raw `write(2)`,
 //! `tcsetattr(3)`, `sigaction(2)`, and `raise(3)` over statics initialised

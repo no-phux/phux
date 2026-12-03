@@ -115,8 +115,6 @@ mod tests {
 
     use super::{key_is_optional, page};
 
-    /// The page carries a first-column row for every canonical event
-    /// name and one row per context key overall.
     #[test]
     fn hooks_page_has_a_row_per_event_and_per_context_key() {
         let page = page();

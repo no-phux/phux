@@ -55,7 +55,6 @@ pub(super) fn refuse_locked(
 }
 
 /// Send a queued lock or unlock, or say why it was not applied.
-#[allow(clippy::future_not_send, reason = "TUI state is current-thread bound")]
 pub(super) async fn apply(request: Option<([u8; 16], bool)>, ctx: &mut DispatchCtx<'_>) {
     let Some((group, locked)) = request else {
         return;

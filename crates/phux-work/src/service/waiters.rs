@@ -119,7 +119,6 @@ fn hand_over(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 
     use std::os::unix::net::UnixStream;
 

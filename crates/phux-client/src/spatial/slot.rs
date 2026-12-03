@@ -95,7 +95,6 @@ pub(super) fn plan(
     Ok(Plan {
         session,
         mutation,
-        projection_key: None,
         outcome: SpatialOutcome { document, summary },
     })
 }

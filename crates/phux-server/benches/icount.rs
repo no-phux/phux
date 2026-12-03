@@ -19,8 +19,6 @@
 #![allow(
     clippy::expect_used,
     clippy::panic,
-    clippy::unwrap_used,
-    clippy::cast_possible_truncation,
     missing_docs,
     reason = "callgrind harness"
 )]

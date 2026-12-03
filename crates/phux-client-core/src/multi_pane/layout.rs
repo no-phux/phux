@@ -19,7 +19,7 @@ pub struct PaneLayout {
     pub rects: HashMap<ResourceId, Rect>,
     /// Divider cells with their resolved box-drawing character.
     pub dividers: Vec<DividerCell>,
-    /// Per-split grab targets for drag-to-resize (ADR-0048); every hit cell
+    /// Per-split grab targets for drag-to-resize; every hit cell
     /// is a painted divider cell and vice versa.
     pub divider_hits: Vec<DividerHit>,
 }
@@ -103,7 +103,7 @@ pub fn pane_rects(tree: &LayoutNode, viewport_dims: (u16, u16)) -> HashMap<Resou
     )
 }
 
-/// The `(start, content_len)` span the split at `path` divides (ADR-0048).
+/// The `(start, content_len)` span the split at `path` divides.
 ///
 /// Along the split's axis in viewport coordinates; a drag maps pointer cell
 /// `p` to `(p - start) / content_len`. `None` when `path` is not a split or

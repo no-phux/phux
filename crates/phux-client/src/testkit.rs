@@ -47,7 +47,7 @@ mod reply_correlation;
 #[cfg(test)]
 mod transport_tests;
 
-pub use spec::baseline_features;
+pub use spec::{agent_spawn_frame, baseline_features, bearer_whoami, two_pane_state};
 
 use reply::reference_reply;
 
@@ -75,6 +75,9 @@ pub enum EndOfScript {
 /// `Send` because the harness's futures must stay `Send`; every call site is
 /// a closure over plain test data.
 type MetadataResponder = Box<dyn FnMut(&Scope, &str) -> Option<Vec<u8>> + Send>;
+
+/// JSON share answer for one `SHARE` command.
+type ShareResponder = Box<dyn FnMut(&str, &phux_protocol::share::ShareRequest) -> String + Send>;
 
 /// The payloads one scripted session answers with, plus the frames it pushes
 /// once the client's subscription is live.
@@ -161,6 +164,9 @@ pub struct ScriptSpec {
     organization: Option<OrgFixture>,
     /// Fault-injected payload for mutating organization replies; ordering stays fixed.
     mutation_reply: Option<CommandResult>,
+    /// JSON [`phux_protocol::share::ShareAnswer`] for a `SHARE` command.
+    /// Absent, the command is acked `Ok`, which is not a share answer.
+    share_answer: Option<ShareResponder>,
 }
 
 impl fmt::Debug for ScriptSpec {

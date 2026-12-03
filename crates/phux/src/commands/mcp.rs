@@ -27,7 +27,6 @@ pub(crate) fn run(args: &[OsString]) -> ExitCode {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use std::path::Path;
 

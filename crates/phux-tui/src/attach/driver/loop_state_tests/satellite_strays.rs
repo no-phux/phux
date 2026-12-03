@@ -173,7 +173,6 @@ fn conditional_kill() -> ServerFeatureSet {
     ServerFeatureSet::with(&[phux_protocol::caps::ServerFeature::ConditionalKill])
 }
 
-/// The conditional kill of `edge/@9` under [`edge_token`].
 fn conditional_edge_kill() -> Command {
     Command::KillResourceIf {
         terminal_id: spawned_edge_pane(),
@@ -184,7 +183,6 @@ fn conditional_edge_kill() -> Command {
     }
 }
 
-/// The unconditional kill of `edge/@9`.
 fn plain_edge_kill() -> Command {
     Command::KillResource {
         terminal_id: spawned_edge_pane(),

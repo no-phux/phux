@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use super::*;
 use phux_protocol::ids::{Revision, SessionKey};
 

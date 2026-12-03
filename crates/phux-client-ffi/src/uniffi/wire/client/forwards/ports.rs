@@ -110,7 +110,7 @@ impl RemoteClient {
         let gone = self.forwarding.offers.lock().unwrap().retire(&running);
         if let Some(client) = self.runtime_client() {
             for terminal in &gone {
-                client.unfollow_ports(terminal);
+                client.with_control(|control| control.unfollow_ports(terminal));
             }
         }
     }

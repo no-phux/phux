@@ -2,10 +2,10 @@ use super::*;
 
 #[test]
 fn crowded_tabs_visual_review_frames() {
-    if std::env::var_os("RUNE_NAVIGATION_SNAP").is_none() {
+    if crate::test_support::snap::dir("navigation").is_none() {
         return;
     }
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let chrome = rune::Chrome {
         traffic_lights: Some((14.0, 14.0)),
         ..rune::Chrome::DEFAULT
@@ -28,7 +28,7 @@ fn crowded_tabs_visual_review_frames() {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "large", "forced"] {
                 let mut rt = window(dark);
-                rt.set_viewport((f32::from(size.0), f32::from(size.1)), scale());
+                rt.set_viewport((f32::from(size.0), f32::from(size.1)), SCALE);
                 rt.set_titlebar_inset(chrome.titlebar_inset());
                 rt.set_system_reduced_motion(true);
                 if mode == "forced" {
@@ -56,7 +56,7 @@ fn crowded_tabs_visual_review_frames() {
                 let mut renderer = rune::render::Renderer::new(&gpu.device, format);
                 renderer.set_srgb_blend(true);
                 let name = format!("workspace-tabs-{theme}-{mode}-end-{}x{}-2x", size.0, size.1);
-                sidebar_focus::capture(&gpu, &mut renderer, &mut rt, size, &name);
+                sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
             }
         }
     }

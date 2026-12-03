@@ -50,7 +50,7 @@ fn inline_question_fields_take_the_terminal_ime_and_return_it_on_blur() {
                     );
                     d.inbox.questions.reconcile();
                 });
-                settle(&mut rt);
+                settle_springs(&mut rt);
                 assert!(rt.state.modal().is_none());
                 assert!(rt.find("ime-caret").is_some(), "terminal owns the IME");
                 let owner = rt

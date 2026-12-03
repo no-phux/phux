@@ -1,41 +1,30 @@
 //! Native windows share server terminals, never client layout or focused input.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "PTY acceptance tests"
-)]
 use crate::common;
 use common::{PtyAttach, ServerGuard};
 use phux_client::{attach::connection::Connection, org};
 use phux_protocol::{ids::ResourceId, wire::frame::OrgFilter};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-fn wait(what: &str, mut done: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while !done() {
-        assert!(Instant::now() < deadline, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+fn wait(what: &str, done: impl FnMut() -> bool) {
+    assert!(
+        common::eventually(Duration::from_secs(20), done),
+        "timed out: {what}"
+    );
 }
 fn terminals(server: &ServerGuard) -> Vec<ResourceId> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(async {
-            let mut conn = Connection::connect(&server.socket).await.unwrap();
-            let inventory = org::fetch(&mut conn, OrgFilter::All, 1).await.unwrap();
-            let Some(session) = inventory.session_named("omarchy") else {
-                return Vec::new();
-            };
-            inventory
-                .resources
-                .iter()
-                .filter(|r| r.session == session.key)
-                .filter_map(|r| r.live.clone())
-                .collect()
-        })
+    crate::common::runtime().block_on(async {
+        let mut conn = Connection::connect(&server.socket).await.unwrap();
+        let inventory = org::fetch(&mut conn, OrgFilter::All, 1).await.unwrap();
+        let Some(session) = inventory.session_named("omarchy") else {
+            return Vec::new();
+        };
+        inventory
+            .resources
+            .iter()
+            .filter(|r| r.session == session.key)
+            .filter_map(|r| r.live.clone())
+            .collect()
+    })
 }
 fn screen(server: &ServerGuard, id: &ResourceId) -> String {
     server.success(&["snapshot", &id.to_string()])
@@ -62,10 +51,7 @@ fn native_windows_isolate_input_resize_detach_and_reattach() {
         let s = screen(&server, &first_id);
         s.contains("FIRST_42") && s.contains("31 101")
     });
-    assert!(
-        first.painted().contains("FIRST_42"),
-        "raw output reaches emulator"
-    );
+    assert!(first.painted().contains("FIRST_42"));
 
     let mut second = native(&server, &["create", "--", "/bin/sh"], (87, 26));
     wait("two distinct terminals in omarchy", || {
@@ -130,10 +116,7 @@ fn native_refusal_restores_terminal_and_does_not_create_a_shell() {
         .env("SHELL", "/bin/sh")
         .start();
     let (status, _, _) = server.run(&["native", "create"]);
-    assert_ne!(
-        status, 0,
-        "noninteractive creation must fail before side effects"
-    );
+    assert_ne!(status, 0);
     assert!(terminals(&server).is_empty());
     let mut client = native(&server, &["attach", "@4294967295"], (80, 24));
     wait("unknown target refused", || !client.is_running());

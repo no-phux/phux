@@ -18,8 +18,8 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 pane="$(phux snapshot --json "$PHUX_SESSION" | json '"@" + str(d["pane"])')"
 
 section "phux watch --timeout 0: the cursor to resume from"
-phux watch --json --timeout 0 "$pane" >/dev/null 2>"$PHUX_TMPDIR/cursor" || true
-cursor="$(tail -n 1 "$PHUX_TMPDIR/cursor" | json 'd["cursor"]')"
+phux watch --json --timeout 0 "$pane" >/dev/null 2>"$EXAMPLE_TMPDIR/cursor" || true
+cursor="$(tail -n 1 "$EXAMPLE_TMPDIR/cursor" | json 'd["cursor"]')"
 echo "$cursor"
 
 section "the pane asks a question"

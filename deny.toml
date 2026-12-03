@@ -46,7 +46,9 @@ unknown-git = "deny"
 # crates.io releases catch up. The phall1 fork tracks upstream bindings and
 # libghostty-vt 1.0, retaining only required capture, staged-feed, input,
 # image replay, and safe integration extensions (docs/libghostty.md).
+# quictun, the relay, is its own repository and is pinned to a release tag.
 allow-git = [
+    "https://github.com/no-phux/quictun",
     "https://github.com/Uzaaft/libghostty-rs",
     "https://github.com/uzaaft/libghostty-rs",
     "https://github.com/phall1/libghostty-rs",

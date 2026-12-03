@@ -54,16 +54,9 @@ impl TerminalActor {
         let prior = self.publication.install(
             client_id,
             ConsumerSyncState {
-                // The bootstrap and `next_seq` share one cut. Emit-once until
-                // `enable_loss_tolerance`; walked once on the next tick even
-                // on a clean terminal.
-                sync: ConsumerSync::new(
-                    stream_id,
-                    bootstrap_id,
-                    next_seq,
-                    reference,
-                    ConsumerReference::new(),
-                ),
+                // The bootstrap and `next_seq` share one cut; walked once on
+                // the next tick even on a clean terminal.
+                sync: ConsumerSync::new(stream_id, bootstrap_id, next_seq, reference),
                 outbound,
                 wire_terminal_id,
                 live_gate,
@@ -130,7 +123,7 @@ impl TerminalActor {
             bootstrap_max_bytes,
             bootstrap_max_frames,
             bootstrap_chunk_bytes,
-            loss_tolerant,
+            loss_tolerant: _,
             live_gate,
             cancellation,
             reply,
@@ -177,9 +170,6 @@ impl TerminalActor {
                 next_seq,
                 cancellation.clone(),
             )?;
-            if loss_tolerant && tick_managed {
-                self.enable_loss_tolerance(client_id);
-            }
             Ok(ConsumerAttachOutcome {
                 tick_managed,
                 state_sync_bootstrap,
@@ -200,42 +190,6 @@ impl TerminalActor {
         }
         if reply.send(result).is_err() || cancellation.is_cancelled() {
             self.unregister_consumer_generation(client_id, stream_id, bootstrap_id);
-        }
-    }
-
-    /// Switch a registered consumer to the advance-on-ack loss-tolerant
-    /// model (ADR-0042), priming its acked reference to the live grid. No-op
-    /// for an unknown consumer; a failed prime leaves it on emit-once.
-    pub(super) fn enable_loss_tolerance(&mut self, client_id: ClientId) {
-        let canonical = self.terminal.borrow();
-        let Some(terminal) = canonical.try_terminal() else {
-            // Needs the live grid; stay on emit-once while it is on loan.
-            trace!(?client_id, "loss tolerance deferred: terminal is on loan");
-            return;
-        };
-        let synth = &self.synth;
-        let Some(state) = self.publication.consumers.get_mut(&client_id) else {
-            trace!(
-                ?client_id,
-                "enable_loss_tolerance for unregistered consumer; dropping"
-            );
-            return;
-        };
-        match synth
-            .borrow_mut()
-            .prime_reference(terminal, &mut state.sync.acked_reference)
-        {
-            Ok(()) => {
-                state.sync.loss_tolerant = true;
-                trace!(?client_id, "loss-tolerant state-sync enabled for consumer");
-            }
-            Err(err) => {
-                warn!(
-                    ?client_id,
-                    error = %err,
-                    "enable_loss_tolerance: priming acked reference failed; staying emit-once",
-                );
-            }
         }
     }
 

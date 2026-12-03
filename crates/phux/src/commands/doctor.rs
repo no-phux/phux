@@ -113,6 +113,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let mut checks = vec![
         check_config(),
+        check_environment(&crate::environment::reserved::unknown()),
         check_instance(),
         check_socket_path(&socket_path),
         check_server(&socket_path),
@@ -333,6 +334,21 @@ pub(super) fn server_probe_failure(
 }
 
 /// Do the configured plugin manifests load?
+/// A `PHUX_*` variable nothing reads is a typo or another version's name.
+fn check_environment(unknown: &[String]) -> Check {
+    crate::environment::reserved::report(unknown).map_or_else(
+        || Check::pass("environment", "every PHUX_* variable set is one phux knows"),
+        |detail| {
+            Check::warn(
+                "environment",
+                detail,
+                "a misspelled setting is ignored, so the default is in effect; \
+                 docs/reference/environment.md lists every name",
+            )
+        },
+    )
+}
+
 fn check_plugins() -> Check {
     match valid_manifest_count() {
         Ok(0) => Check::pass("plugins", "none configured"),

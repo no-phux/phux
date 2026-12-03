@@ -76,12 +76,12 @@ fn phone_sizes_reserve_toolbar_and_header_space_so_the_last_prompt_stays_visible
             rt.poll = Some(Desk::poll);
             rt.set_viewport(size, 2.0);
             rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
-            settle(&mut rt);
+            settle_springs(&mut rt);
             let ((cols, rows), _) = rt.state.connection.fitted[&id(1)];
             assert_viewport(&rt, rows);
             resized_prompt(&client, cols, rows);
             poll(&mut rt);
-            settle(&mut rt);
+            settle_springs(&mut rt);
             let prompt = rt
                 .elements()
                 .into_iter()
@@ -112,9 +112,9 @@ fn a_single_terminal_keeps_more_and_gives_its_whole_stage_to_the_terminal() {
     let (client, mut rt) = fixture(true);
     rt.poll = Some(Desk::poll);
     show_tabs(&mut rt);
-    tap(&mut rt, "phone-tab-1");
+    tap(&mut rt, "phone-tab-1", 1.0);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert!(rt.find("phone-minimap").is_none());
     assert!(rt.find("phone-more").is_some());
     assert!(rt.find("phone-navigation").is_none());

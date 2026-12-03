@@ -132,8 +132,6 @@ fn hello_frame(fields: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "tests")]
-    #![allow(clippy::panic, reason = "tests")]
 
     use bytes::BytesMut;
 

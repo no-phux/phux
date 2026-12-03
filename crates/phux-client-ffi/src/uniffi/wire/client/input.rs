@@ -108,7 +108,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_transcribe_receipts()
+                    .with_control(ControlPlane::take_transcribe_receipts)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -141,14 +141,16 @@ impl RemoteClient {
 
     pub fn send_focus(&self, terminal_id: String, gained: bool) {
         let _ = self.with_terminal(&terminal_id, |client, id| {
-            client.send_focus(
-                id,
-                if gained {
-                    FocusEvent::Gained
-                } else {
-                    FocusEvent::Lost
-                },
-            )
+            client.with_control(|control| {
+                control.send_focus(
+                    id,
+                    if gained {
+                        FocusEvent::Gained
+                    } else {
+                        FocusEvent::Lost
+                    },
+                )
+            })
         });
     }
 }

@@ -2,7 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -15,7 +15,7 @@ use super::{
 };
 
 /// An open log: the live file, the chain head, and the signing key.
-pub struct AuditLog {
+pub(crate) struct AuditLog {
     dir: PathBuf,
     /// The directory, exclusively `flock`ed: one writer per chain. Closing
     /// it (drop, or exec on upgrade) releases the lock.
@@ -40,15 +40,8 @@ impl std::fmt::Debug for AuditLog {
 
 impl AuditLog {
     /// Open (creating as needed) the log in `dir`, resuming its chain.
-    ///
-    /// # Errors
-    ///
-    /// The directory, key, or live file cannot be created or read.
-    pub fn open(dir: &Path) -> io::Result<Self> {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+    pub(crate) fn open(dir: &Path) -> io::Result<Self> {
+        crate::owner_dir::create(dir)?;
         std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
         let lock = lock_dir(dir)?;
         let key = load_or_create_key(dir)?;
@@ -92,11 +85,7 @@ impl AuditLog {
 
     /// Sign and append one record; the chain advances only once it is
     /// written.
-    ///
-    /// # Errors
-    ///
-    /// Rotation or the write failed.
-    pub fn append(&mut self, entry: Entry) -> io::Result<()> {
+    pub(crate) fn append(&mut self, entry: Entry) -> io::Result<()> {
         let mut record = AuditRecord {
             v: SCHEMA_VERSION,
             seq: self.next_seq,
@@ -151,11 +140,7 @@ impl AuditLog {
     }
 
     /// Flush the live file to stable storage.
-    ///
-    /// # Errors
-    ///
-    /// The sync failed.
-    pub fn sync(&self) -> io::Result<()> {
+    pub(crate) fn sync(&self) -> io::Result<()> {
         self.file.sync_all()
     }
 }

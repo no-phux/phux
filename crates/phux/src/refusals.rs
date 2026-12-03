@@ -20,49 +20,6 @@ pub(crate) const fn root_rec_before_verb(cli: &Cli) -> Option<&'static str> {
     }
 }
 
-/// `--qr` and `--no-qr` belong to minting a credential. usage-rs lets parent
-/// flags parse next to a subcommand, so the refusal is post-parse.
-pub(crate) const fn pair_qr_with_action(cli: &Cli) -> Option<&'static str> {
-    match &cli.command {
-        Some(Command::Pair(commands::PairArgs {
-            action: Some(_),
-            qr: true,
-            ..
-        })) => Some(
-            "--qr belongs to minting a credential; it cannot combine with ls, prune, rotate, or revoke",
-        ),
-        Some(Command::Pair(commands::PairArgs {
-            action: Some(_),
-            secret_file: Some(_),
-            ..
-        })) => Some(
-            "--secret-file belongs to minting a credential; it cannot combine with ls, prune, rotate, or revoke",
-        ),
-        Some(Command::Pair(commands::PairArgs {
-            action: Some(_),
-            expires: Some(_),
-            ..
-        })) => Some(
-            "--expires belongs to minting a credential; it cannot combine with ls, prune, rotate, or revoke",
-        ),
-        Some(Command::Pair(commands::PairArgs {
-            action: Some(_),
-            no_qr: true,
-            ..
-        })) => Some(
-            "--no-qr belongs to minting a credential; it cannot combine with ls, prune, rotate, or revoke",
-        ),
-        Some(Command::Pair(commands::PairArgs {
-            action: Some(_),
-            relay_route: Some(_),
-            ..
-        })) => Some(
-            "--relay-route belongs to minting a credential; it cannot combine with ls, prune, rotate, or revoke",
-        ),
-        _ => None,
-    }
-}
-
 /// The teaching error for a root `--remote` in front of a verb (same scope
 /// rule as the root `--rec`).
 pub(crate) const fn root_remote_before_verb(cli: &Cli) -> Option<&'static str> {
@@ -85,7 +42,8 @@ fn malformed_remote_target(cli: &Cli) -> Option<String> {
 }
 
 /// `-L`, `-R`, `--agent` and `--yes` start a forward; `ls` and `close` only
-/// read and stop listeners. Post-parse, like [`pair_qr_with_action`].
+/// read and stop listeners. Post-parse, because `phux forward --remote HOST ls`
+/// is valid and the parser can only refuse every parent argument or none.
 pub(crate) const fn forward_flags_with_action(cli: &Cli) -> Option<&'static str> {
     match &cli.command {
         Some(Command::Forward(args)) if args.action.is_some() && args.starts_a_forward() => {
@@ -138,9 +96,6 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
         return Some(emit_usage_error(message.to_owned()));
     }
     if let Some(message) = root_remote_before_verb(cli) {
-        return Some(emit_usage_error(message.to_owned()));
-    }
-    if let Some(message) = pair_qr_with_action(cli) {
         return Some(emit_usage_error(message.to_owned()));
     }
     if let Some(message) = forward_flags_with_action(cli) {

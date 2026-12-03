@@ -68,35 +68,11 @@ why an urgent finding takes priority over the next category. Quiet ticks
 take a contained [MOBILE.md](../MOBILE.md) piece or improve
 an existing flow. A current pin is not a no-work exemption.
 
-[Visual review](../VISUAL_REVIEW.md) defines the maintained
-capture command, realistic scenario gallery, before/after judgment template
-and independent fresh-context review:
+[Visual review](../VISUAL_REVIEW.md) has the capture command and the
+categories; the agent's step 6 is how a tick judges and reviews the result.
 
-```sh
-bash clients/rune/scripts/visual-review.sh /absolute/home/scratch/TICK/after
-```
-
-Run it from the change worktree; use separate before/after output directories
-outside Git. Its real Rune Runtime/GPU exporters cover Settings, phone
-navigation, resources and phone Inbox, producing PNGs, trees and a manifest.
-Review populated core screens plus the selected flow's constrained,
-interactive, light/dark and 2× cases. Capture the selected flow before editing,
-state what became easier and fix regressions before merge; unchanged pixels
-or a passing exporter are not a visual judgment. Do not retry captures into
-looking good or add a new AI dependency/scoring framework. Existing input
-ownership, literal pane arrangement and the good command palette stay intact.
-
-Bumps move all ten upstream manifest entries together: four direct Rune
-dependencies and six crates.io patches, including `sctk-adwaita` for Wayland
-frame corners, not the removed `rune-mac` entry. Recheck upstream's patch set.
-All ten pins, including `winit`, now use the same immutable upstream revision.
-Upstream [#1454](https://github.com/anomalyco/rune/pull/1454) supplies `ImeSync`
-to suppress unchanged cursor-area calls; the temporary fork and its six-helper
-gate are retired. Validate this adoption with the two actual upstream
-`ImeSync` tests listed in [DEVELOP.md](../DEVELOP.md), run from
-the pinned upstream workspace, not a dependency-test wrapper. Client Rust/IME,
-real Wayland compositor, packaged/native qualification and release gates
-remain mandatory.
+A bump moves every Rune entry in `Cargo.toml` together;
+`tests/policy/pins.rs` fails otherwise and names the current hold.
 The release policy follows the current patch-release train in
 [Releasing](../../../docs/releasing.md#phux-rune), not the historic alpha sequence.
 Visual review supplements all existing check, packaged/native qualification

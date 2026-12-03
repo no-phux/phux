@@ -1,10 +1,4 @@
 //! Wire-level host consumer regressions, with no provider process or production socket.
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
 
 use std::collections::HashMap;
 use std::sync::Arc;

@@ -127,11 +127,11 @@ fn real_map_taps_choose_literal_nested_leaves_and_track_external_focus() {
         marker_in_flight.rect, marker_in_flight.target,
         "one stable viewport marker springs to the new focus"
     );
-    settle(&mut rt);
+    settle_springs(&mut rt);
     let current = geometry(&rt, "phone-map-focus");
     rt.update(|d, _| d.want(id(2)));
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(2));
     let marker = geometry(&rt, "phone-map-focus");
     assert_ne!(marker.rect, current.rect);
@@ -174,7 +174,7 @@ fn a_navigation_drag_exposes_real_neighbors_then_springs_to_one_destination() {
         "real intermediate camera geometry, not just final focus"
     );
     assert!(rt.animating);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     let landed = geometry(&rt, &next_key);
     let stage = geometry(&rt, "phone-spatial-stage");
     for axis in 0..4 {
@@ -196,15 +196,15 @@ fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
     touch(&mut rt, Moved, x - 70.0, y);
     touch(&mut rt, Cancelled, x - 70.0, y);
     assert_eq!(focus(&rt), id(1));
-    assert!(rt.state.phone.as_ref().unwrap().travel == [0.0; 2]);
-    settle(&mut rt);
+    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
+    settle_springs(&mut rt);
     assert_eq!(geometry(&rt, "phone-canvas").rect, initial);
     for dx in [-4.0, -20.0, 90.0] {
         touch(&mut rt, Started, x, y);
         touch(&mut rt, Moved, x + dx, y);
         touch(&mut rt, Ended, x + dx, y);
         assert_eq!(focus(&rt), id(1), "slop or left boundary: {dx}");
-        settle(&mut rt);
+        settle_springs(&mut rt);
         assert_eq!(geometry(&rt, "phone-canvas").rect, initial);
     }
     touch(&mut rt, Started, x, y);
@@ -224,9 +224,9 @@ fn map_swipes_do_not_also_tap_and_picker_reaches_document_and_tiny_leaves() {
     touch(&mut rt, Moved, x, y - 45.0);
     touch(&mut rt, Ended, x, y - 45.0);
     assert_eq!(focus(&rt), id(2), "one down neighbor, not a map tap to 3");
-    tap(&mut rt, "phone-pane-picker");
-    settle(&mut rt);
-    tap(&mut rt, &format!("phone-pick-{}", id(4)));
+    tap(&mut rt, "phone-pane-picker", 1.0);
+    settle_springs(&mut rt);
+    tap(&mut rt, &format!("phone-pick-{}", id(4)), 1.0);
     assert_eq!(focus(&rt), id(4));
     assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
     assert!(!rt.state.phone.as_ref().unwrap().picker);
@@ -238,14 +238,14 @@ fn modal_blocks_map_handle_picker_and_tabs_without_terminal_input() {
     let (client, mut rt) = fixture(true);
     show_tabs(&mut rt);
     rt.update(|d, _| d.pending = Some(crate::desk::Pending::Close(id(1))));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     for key in [
         "phone-minimap",
         "phone-navigation",
         "phone-pane-picker",
         "phone-tab-1",
     ] {
-        tap(&mut rt, key);
+        tap(&mut rt, key, 1.0);
         assert_eq!(focus(&rt), id(1), "blocked {key}");
     }
     assert!(!rt.state.phone.as_ref().unwrap().picker);
@@ -287,14 +287,14 @@ fn returning_keeps_real_views_scroll_selection_and_only_focused_pane_is_fit_or_s
     assert_eq!(rt.state.connection.fitted.len(), 1);
     assert_eq!(rt.state.connection.areas.len(), 1);
     rt.update(|d, _| d.focus_pane(&id(2)));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(
         rt.state.connection.shown.as_ref().unwrap().view,
         Some(second)
     );
     assert_eq!(rt.state.connection.others[&id(1)], Some(first));
     rt.update(|d, _| d.focus_pane(&id(1)));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(
         rt.state.connection.shown.as_ref().unwrap().view,
         Some(first)
@@ -322,12 +322,12 @@ fn keyboard_resizes_only_focus_and_drag_frames_do_not_storm_pty_sizes() {
     // Unlike the geometry-only fixture, resize settling runs on the app clock.
     rt.poll = Some(Desk::poll);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     // Raising it resized once already; count only the toggle's resizes.
     resized(&client);
     let before = rt.state.connection.fitted[&id(1)];
-    tap(&mut rt, "phone-keyboard-toggle");
-    settle(&mut rt);
+    tap(&mut rt, "phone-keyboard-toggle", 1.0);
+    settle_springs(&mut rt);
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
     assert!(rt.state.connection.fitted[&id(1)].0.1 > before.0.1);
     assert_eq!(rt.state.connection.fitted.len(), 1);
@@ -343,7 +343,7 @@ fn keyboard_resizes_only_focus_and_drag_frames_do_not_storm_pty_sizes() {
         touch(&mut rt, Moved, x + dx, y);
     }
     touch(&mut rt, Ended, x - 80.0, y);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     let sizes = resized(&client);
     assert_eq!(sizes, [id(3)], "new focus gets one destination size");
     assert_eq!(
@@ -358,10 +358,10 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
     use phux_client_core::layout::leaves;
     let (client, mut rt) = fixture(true);
     rt.update(|d, _| d.focus_pane(&id(4)));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     remove_document(&client, 4);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(
         focus(&rt),
         id(3),
@@ -389,9 +389,9 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
     );
     assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
     show_tabs(&mut rt);
-    tap(&mut rt, "phone-tab-1");
+    tap(&mut rt, "phone-tab-1", 1.0);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(5));
     assert!(
         rt.find("phone-minimap").is_none(),
@@ -403,7 +403,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
     );
     rt.update(|d, _| d.want(id(6)));
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(6));
     assert_eq!(
         leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
@@ -427,7 +427,7 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
     });
     poll(&mut rt);
     touch(&mut rt, Ended, x - 70.0, y);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(1));
     // A transport epoch is not a publication replacement: the views stay.
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().view, before);
@@ -438,6 +438,7 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "the dragged ratio is stored as given")]
 fn desktop_keeps_splits_zoom_divider_preview_and_all_pane_sizing() {
     use phux_client_core::layout::leaves;
     let (client, mut rt) = fixture(false);
@@ -495,7 +496,7 @@ fn dead_views_are_recreated_and_closed_terminal_focus_uses_full_group() {
     poll(&mut rt);
     assert_ne!(rt.state.connection.others[&id(2)], Some(dead));
     rt.update(|d, _| d.focus_pane(&id(3)));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     client
         .feed(FrameKind::ResourceClosed {
             terminal_id: id(3),
@@ -505,7 +506,7 @@ fn dead_views_are_recreated_and_closed_terminal_focus_uses_full_group() {
         })
         .unwrap();
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(2));
     assert!(!rt.state.connection.others.contains_key(&id(3)));
     assert!(!rt.state.layout_is_stale());
@@ -530,7 +531,7 @@ fn a_cancelled_divider_drag_puts_its_ratio_back_and_writes_nothing() {
             rt.key(crate::keys::plain(rune::Key::Escape));
         }
         rt.pointer_up(x + 60.0, y);
-        settle(&mut rt);
+        settle_springs(&mut rt);
         assert!(rt.state.connection.dragging.is_none());
         let wrote = rt.state.connection.layout_ops.len() > writes;
         assert_eq!(wrote, !cancel, "only a finished drag writes");

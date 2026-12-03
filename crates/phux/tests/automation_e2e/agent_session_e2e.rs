@@ -1,22 +1,12 @@
-//! Binary-level proof of the agent-session resource (ADR-0102..0104): the
+//! Binary-level proof of the agent-session resource: the
 //! real `phux` binary, one subprocess per verb, against a real server. Open,
 //! emit, watch, log, show, and `ls` must all agree about one resource.
-//!
-//! The pane runs a script *named* `claude` that paints one clear-screen: the
-//! detector only publishes for an identified occupant, and a blank screen
-//! means every observed state came from the session's own record stream.
-//! State ordering is asserted on `watch` (the event stream); the final level
-//! is read back from `agent show` and must agree.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::ServerGuard;
 
@@ -26,7 +16,6 @@ const SESSION: &str = "work";
 const TEST_STARTUP_GRACE_MS: &str = "200";
 const TEST_RECHECK_MS: &str = "200";
 
-/// Failure bound for one consequence to become visible through a verb.
 const STEP_DEADLINE: Duration = Duration::from_secs(20);
 
 const POLL: Duration = Duration::from_millis(50);
@@ -39,12 +28,10 @@ fn start_server() -> ServerGuard {
 }
 
 impl ServerGuard {
-    /// Run a verb and return its raw `Output`, success or not.
     fn try_run(&self, args: &[&str]) -> Output {
         self.cmd_global(args).output().expect("run phux verb")
     }
 
-    /// Run a verb, asserting it succeeded, and return stdout.
     fn success_global(&self, args: &[&str]) -> String {
         let out = self.try_run(args);
         assert!(
@@ -56,7 +43,6 @@ impl ServerGuard {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
-    /// Run a verb whose stdout is one JSON document, and decode it.
     fn json_global(&self, args: &[&str]) -> serde_json::Value {
         crate::common::Out::of(&mut self.cmd_global(args)).json()
     }
@@ -82,7 +68,6 @@ impl ServerGuard {
             .unwrap_or_else(|err| panic!("phux {args:?} error JSON ({err}): {text}"))
     }
 
-    /// Start a `phux watch --json` child against this server.
     fn watch(&self, target: &str, extra: &[&str]) -> common::WatchChild {
         common::WatchChild::start(
             Path::new(crate::runner::phux_bin()),
@@ -94,7 +79,6 @@ impl ServerGuard {
         )
     }
 
-    /// The `resources` array of `phux ls --json`.
     fn resources(&self) -> Vec<serde_json::Value> {
         let listed = self.json_global(&["ls", "--json"]);
         listed["resources"]
@@ -109,18 +93,12 @@ impl ServerGuard {
         what: &str,
         want: impl Fn(&[serde_json::Value]) -> bool,
     ) -> Vec<serde_json::Value> {
-        let end = Instant::now() + STEP_DEADLINE;
-        loop {
-            let resources = self.resources();
-            if want(&resources) {
-                return resources;
-            }
-            assert!(
-                Instant::now() < end,
-                "`ls --json` never showed {what} within {STEP_DEADLINE:?}; last: {resources:?}"
-            );
-            std::thread::sleep(POLL);
-        }
+        common::await_value(
+            &format!("`ls --json` showing {what}"),
+            STEP_DEADLINE,
+            || self.resources(),
+            |resources| want(resources),
+        )
     }
 
     /// Start `phux agent log SESSION --follow --json` and block until its
@@ -142,19 +120,13 @@ impl ServerGuard {
                     .expect("spawn phux agent log --follow"),
             ),
         };
-        let end = Instant::now() + STEP_DEADLINE;
-        loop {
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            if text.lines().filter(|line| !line.is_empty()).count() >= expect_bootstrap {
-                return follower;
-            }
-            assert!(
-                Instant::now() < end,
-                "`agent log --follow {session}` never replayed {expect_bootstrap} record(s) \
-                 within {STEP_DEADLINE:?}; saw: {text:?}"
-            );
-            std::thread::sleep(POLL);
-        }
+        common::await_value(
+            &format!("`agent log --follow {session}` replay of {expect_bootstrap} record(s)"),
+            STEP_DEADLINE,
+            || std::fs::read_to_string(&path).unwrap_or_default(),
+            |text| text.lines().filter(|line| !line.is_empty()).count() >= expect_bootstrap,
+        );
+        follower
     }
 
     /// `phux agent session open PARENT --provider P [--native-id ID] --json`,
@@ -220,14 +192,12 @@ impl Drop for Follower {
     }
 }
 
-/// Write an executable `claude` that paints one clear-screen and holds.
 fn write_quiet_claude(dir: &Path) -> PathBuf {
     let path = dir.join("claude");
     crate::common::write_executable(&path, "#!/bin/sh\nprintf '\\033[2J\\033[H'\nsleep 300\n");
     path
 }
 
-/// The entry in `ls --json`'s `resources` for `id`, if any.
 fn resource_named<'a>(
     resources: &'a [serde_json::Value],
     id: &str,
@@ -235,12 +205,6 @@ fn resource_named<'a>(
     resources.iter().find(|entry| entry["id"] == id)
 }
 
-/// One session, opened and fed by the binary, read back through four verbs:
-/// `session open` returns the document and its own resource id; `emit`
-/// stamps dense `seq` and server `ts_ms`; a watch started before the first emit
-/// sees `working` then `done` on a pane that never painted; `log --tail 3`
-/// replays the records; `ls --json` lists it under `resources` (never
-/// `terminals`); `agent show` reports it under `agent_session`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 #[allow(
@@ -405,9 +369,6 @@ fn an_agent_session_is_opened_streamed_replayed_and_inventoried() {
     );
 }
 
-/// `phux kill` on the pane closes the session (ADR-0104): a watch scoped to
-/// the session sees `pane_closed`, the session leaves `ls`, and `agent log`
-/// refuses the dead id.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn killing_the_parent_pane_cascades_the_session_closed() {
@@ -434,11 +395,7 @@ fn killing_the_parent_pane_cascades_the_session_closed() {
 
     // The follower's own verdict on the close: a session that ends under a
     // `--follow` is a clean exit 0, not a broken pipe.
-    assert_eq!(
-        follower.verdict(),
-        Some(0),
-        "`agent log --follow` ends cleanly when its session closes"
-    );
+    assert_eq!(follower.verdict(), Some(0));
 
     let seen = watch.await_line("pane_closed for the session", |line| {
         line["event"] == "pane_closed"
@@ -468,9 +425,6 @@ fn killing_the_parent_pane_cascades_the_session_closed() {
     );
 }
 
-/// Every producer refusal exits 2, writes nothing, and returns the
-/// `record_invalid` / `no_agent_session` document (`docs/agents.md`), including an
-/// unknown `--type`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn the_session_verbs_refuse_a_plain_pane_and_a_malformed_record() {

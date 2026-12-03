@@ -27,13 +27,7 @@ fn a_listing_moves_the_window_only_after_an_add() {
     assert_eq!(list.take_added(2), None);
 }
 
-fn desk() -> Desk {
-    Desk::with_preferences(
-        &crate::launch::Resolved::offline("not launched"),
-        None,
-        rune::prefs::Prefs::memory(),
-    )
-}
+use crate::test_support::window as desk;
 
 #[test]
 fn hidden_machine_listings_stop_their_timer_and_refresh_on_show() {
@@ -43,7 +37,7 @@ fn hidden_machine_listings_stop_their_timer_and_refresh_on_show() {
     }
     let host = Some("mini".to_owned());
     let mut machines = Machines::new(None, None);
-    machines.expanded.insert(host.clone());
+    machines.wanted.insert(host.clone());
     machines.glanced.insert(host.clone(), -GLANCE_EVERY - 1.0);
     let mut rt = rune::Runtime::new(
         Probe {
@@ -119,9 +113,9 @@ fn a_slow_listing_cant_undo_a_newer_one() {
 #[test]
 fn an_add_finishing_behind_a_closed_sheet_stays_put_and_offers() {
     let mut desk = desk();
-    desk.landed("mini".to_owned());
+    desk.landed("mini");
     assert_eq!(desk.machines.current, None);
-    assert!(desk.machines.expanded.contains(&Some("mini".to_owned())));
+    assert_eq!(desk.views.fold("host:mini"), Some(false), "its group opens");
     assert_eq!(
         desk.machines.outcome,
         Some(Ok("mini is set up.".to_owned()))

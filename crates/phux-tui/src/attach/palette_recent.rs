@@ -52,18 +52,9 @@ pub fn note(path: &Path, action: &ResolvedAction) {
     keys.retain(|key| *key != newest);
     keys.insert(0, newest);
     keys.truncate(KEEP);
-    let Some(dir) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    let partial = path.with_extension("partial");
     let mut text = keys.join("\n");
     text.push('\n');
-    if std::fs::write(&partial, text).is_ok() {
-        let _ = std::fs::rename(&partial, path);
-    }
+    let _ = super::client_state::write_atomic(path, text);
 }
 
 /// `action`'s ranking boost among `recent` keys (newest first).

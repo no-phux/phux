@@ -16,9 +16,9 @@ use phux_tui::report::{
 
 /// `phux report` with no subcommand: inventory. `new` captures; `show`
 /// prints one bundle's `report.md`.
-pub(crate) fn run_report(action: Option<ReportAction>, list_json: bool) -> ExitCode {
-    match action {
-        None => run_list(list_json),
+pub(crate) fn run(args: crate::commands::ReportArgs) -> ExitCode {
+    match args.action {
+        None => run_list(args.json.json),
         Some(ReportAction::New { note, json }) => run_new(&note, json.json),
         Some(ReportAction::Show { id, json }) => run_show(id, json.json),
     }
@@ -92,15 +92,13 @@ fn run_new(note: &[String], json: bool) -> ExitCode {
         }
         Err(err) => {
             if json {
-                return crate::commands::json_err::emit(
-                    true,
-                    &crate::commands::json_err::CliError::new(
-                        crate::commands::json_err::codes::IO,
-                        format!("could not write a bug report: {err}"),
-                        "check that the phux state directory is writable; `phux doctor` names it",
-                    ),
+                return crate::commands::json_err::Refusal::new(
+                    crate::commands::json_err::codes::IO,
+                    format!("could not write a bug report: {err}"),
+                    "check that the phux state directory is writable; `phux doctor` names it",
                     1,
-                );
+                )
+                .emit(true);
             }
             error!("report: could not write a bug report: {err}");
             ExitCode::FAILURE
@@ -116,15 +114,13 @@ fn run_show(id: Option<String>, json: bool) -> ExitCode {
             |id| format!("no report named {id} in {}", root.display()),
         );
         if json {
-            return crate::commands::json_err::emit(
-                true,
-                &crate::commands::json_err::CliError::new(
-                    crate::commands::json_err::codes::NO_SUCH_TARGET,
-                    message,
-                    "capture one from the TUI with C-a B, or run `phux report new`",
-                ),
+            return crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::NO_SUCH_TARGET,
+                message,
+                "capture one from the TUI with C-a B, or run `phux report new`",
                 1,
-            );
+            )
+            .emit(true);
         }
         error!("report: {message}");
         return ExitCode::FAILURE;
@@ -161,9 +157,4 @@ fn json_one(report: &WrittenReport) -> serde_json::Value {
         "path": report.dir.display().to_string(),
         "report": report.dir.join("report.md").display().to_string(),
     })
-}
-
-/// Run `phux report` as parsed.
-pub(crate) fn run(args: crate::commands::ReportArgs) -> ExitCode {
-    run_report(args.action, args.json.json)
 }

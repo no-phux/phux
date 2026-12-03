@@ -1,8 +1,3 @@
-#![allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
-
 use std::cell::RefCell;
 use std::io::{self, IsTerminal};
 use std::path::Path;

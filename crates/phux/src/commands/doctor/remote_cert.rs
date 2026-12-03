@@ -8,7 +8,7 @@ pub(super) fn check_remote_cert() -> Check {
     let operator_cert = env_cert.is_some() || env_key.is_some();
     let cert = env_cert.unwrap_or_else(phux_server::transport::tls::default_cert_path);
     let key = env_key.unwrap_or_else(phux_server::transport::tls::default_key_path);
-    // Same overlay detection `phux pair` uses (ADR-0037).
+    // Same overlay detection `phux pair` uses.
     let advertised: Vec<String> = phux_config::overlay::detect()
         .into_iter()
         .map(phux_server::transport::tls::san_name)
@@ -18,7 +18,7 @@ pub(super) fn check_remote_cert() -> Check {
 
 /// Does the remote certificate name the advertised overlay address? SANs are
 /// fixed at generation, and regenerating rotates the pinned fingerprint
-/// (ADR-0091). Warn, never fail: phux consumers pin the fingerprint.
+///. Warn, never fail: phux consumers pin the fingerprint.
 pub(super) fn remote_cert_check(
     cert: &std::path::Path,
     key: &std::path::Path,

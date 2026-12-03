@@ -114,7 +114,6 @@ fn push_param(out: &mut Vec<u8>, value: u16) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_core::screen::{CellColor, CursorState, RenderedCell};

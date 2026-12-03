@@ -13,7 +13,7 @@ pub(crate) use picker::Picker;
 
 /// How a capture ended.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Shot {
+pub(crate) enum Shot {
     /// The picked region as PNG bytes.
     Taken(Vec<u8>),
     /// The user pressed Escape or clicked away.
@@ -35,7 +35,7 @@ impl std::fmt::Debug for Shot {
 /// started without Screen Recording sees only the wallpaper, so ask for it.
 #[cfg(all(target_os = "macos", not(test)))]
 #[allow(unsafe_code)]
-pub fn refusal() -> Option<&'static str> {
+pub(crate) fn refusal() -> Option<&'static str> {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
@@ -56,18 +56,20 @@ pub fn refusal() -> Option<&'static str> {
 }
 
 #[cfg(all(target_os = "linux", not(test)))]
-pub fn refusal() -> Option<&'static str> {
+pub(crate) fn refusal() -> Option<&'static str> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     tool(wayland, on_path).is_none().then_some(NO_TOOL)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn refusal() -> Option<&'static str> {
-    Some("Screenshots aren't available on this device.")
-}
+pub(crate) const UNSUPPORTED: &str = "Screenshots aren't available on this device.";
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
-pub fn refusal() -> Option<&'static str> {
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the desktop build's twin may allow capture"
+)]
+pub(crate) const fn refusal() -> Option<&'static str> {
     // Tests may drive a shortcut, but never own OS screen permission.
     Some("Screen capture is disabled in headless tests.")
 }
@@ -76,7 +78,7 @@ pub fn refusal() -> Option<&'static str> {
 const NO_TOOL: &str = "No screenshot tool found: install slurp and grim (Wayland) or maim (X11).";
 
 /// Pick a region and return it. Blocks until the picker closes.
-pub fn take(picker: &Picker) -> Shot {
+pub(crate) fn take(picker: &Picker) -> Shot {
     let dir = match scratch() {
         Ok(dir) => dir,
         Err(error) => return Shot::Failed(format!("couldn't make a folder for it: {error}")),
@@ -100,10 +102,14 @@ impl Drop for Cleanup {
 /// A new folder only this user can read, for the picker to write into: a
 /// shared temp folder must not hand anyone else the name first.
 fn scratch() -> std::io::Result<PathBuf> {
+    // The clock alone can repeat (macOS steps it by microseconds), so a
+    // per-process count keeps two folders made at once apart.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("phux-shot-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("phux-shot-{}-{nanos}-{nth}", std::process::id()));
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
@@ -168,7 +174,7 @@ fn read(file: &Path) -> Shot {
         Ok(png) if png.is_empty() => Shot::Cancelled,
         Ok(png) => match validate_png(&png) {
             Ok(()) => Shot::Taken(png),
-            Err(_) => Shot::Failed("the picker did not write a complete, supported PNG".into()),
+            Err(()) => Shot::Failed("the picker did not write a complete, supported PNG".into()),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Shot::Cancelled,
         Err(error) => Shot::Failed(format!("couldn't read the screenshot: {error}")),

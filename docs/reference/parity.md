@@ -20,6 +20,13 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_ls` | `phux ls` | in-process | yes | no |
 | `phux_upload` | `phux upload` | in-process | no | yes |
 | `phux_git` | `phux git` | in-process | no | yes |
+| `phux_share_ls` | `phux share ls` | in-process | yes | no |
+| `phux_share_read` | `phux share read` | in-process | yes | no |
+| `phux_share_write` | `phux share write` | in-process | no | yes |
+| `phux_share_edit` | none (automation only) | in-process | no | yes |
+| `phux_share_grep` | none (automation only) | in-process | yes | no |
+| `phux_share_changes` | none (automation only) | in-process | yes | no |
+| `phux_share_rm` | `phux share rm` | in-process | no | yes |
 | `phux_snapshot` | `phux snapshot` | in-process | yes | no |
 | `phux_send_keys` | `phux send-keys` | in-process | no | yes |
 | `phux_paste` | `phux paste` | in-process | no | yes |
@@ -116,6 +123,9 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 ## Automation-only tools
 
 - `phux_operation_status`: observe an adapter-scoped mutation without blocking on approval.
+- `phux_share_edit`: compare-and-swap edit waits on S05; a stale base_rev is refused from the read revision and a match does not write.
+- `phux_share_grep`: share grep waits on S05 and does not invent an empty match list.
+- `phux_share_changes`: the share change feed waits on S06 and does not invent an empty change list.
 - `phux_plugin_profile`: lists the profiles configured plugin manifests declare; `phux plugin list` and `phux config plugins` list the manifests, not their profiles.
 - `phux_documents`: the document-kind subset of `phux ls --json`'s `resources`, with each one's name.
 

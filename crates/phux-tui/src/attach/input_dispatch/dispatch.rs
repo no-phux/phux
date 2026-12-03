@@ -49,7 +49,6 @@ pub(super) use mouse::{drag_resize, open_context_menu, quantize_cell};
 pub(super) use sidebar_click::sidebar_click_action;
 pub(in crate::attach) use sidebar_click::sidebar_rows;
 
-mod click;
 mod forwarding;
 mod geometry;
 mod overlay;
@@ -146,10 +145,6 @@ struct EventEnv<'a, 'c, W: crate::attach::RenderSink> {
 
 /// Translate a batch of parser events into wire frames and ship them. A
 /// resolved chord runs its action and is not forwarded.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSink>(
     out: &mut W,
     conn: &mut Connection,
@@ -230,17 +225,13 @@ const fn is_key_press(ev: &InputEvent) -> bool {
     )
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Walk one event through the stages (popup dismissal, overlay capture,
     /// chord, mouse) and forward what none claimed to the focused pane.
     async fn dispatch_event(&mut self, ev: InputEvent) -> Result<EventChange, AttachError> {
         let mut change = EventChange::default();
         if matches!(ev, InputEvent::Focus(FocusEvent::Lost)) {
-            change.layout_changed |= self.abandon_chrome_drag().await?;
+            change.layout_changed |= self.abandon_chrome_drag();
         }
         let popup = dismiss_passthrough_popup(self.ctx, &ev);
         change.layout_changed |= popup.layout_changed;
@@ -277,10 +268,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the attach loop and its RefCell replay journal are current-thread state"
-)]
 /// Send a replay batch in request order; on a failed write, the frames not
 /// yet handed to the transport roll back to their previous definite state.
 pub(in crate::attach) async fn send_replay_frames(
@@ -322,7 +309,7 @@ pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'
         .is_ok_and(|options| options.tracking_mode != libghostty_vt::mouse::TrackingMode::None)
 }
 
-/// Monotonic milliseconds for prediction stamps (ADR-0090). Here, not in
+/// Monotonic milliseconds for prediction stamps. Here, not in
 /// `phux-client-core`, because `Instant` is unavailable on wasm.
 pub(in crate::attach) fn predict_now_ms() -> u64 {
     use std::sync::OnceLock;
@@ -333,7 +320,7 @@ pub(in crate::attach) fn predict_now_ms() -> u64 {
 }
 
 /// Whether the pane is on the alternate screen (`?1049h`, `?1047h`, `?47h`),
-/// the signal for predictive echo's confirmation-gated display (ADR-0090).
+/// the signal for predictive echo's confirmation-gated display.
 pub(in crate::attach) fn terminal_in_alt_screen(
     terminal: &libghostty_vt::Terminal<'_, '_>,
 ) -> bool {

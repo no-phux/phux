@@ -35,11 +35,11 @@ pub enum LayoutNode<L> {
         /// The axis the split is taken along.
         dir: SplitDir,
         /// Fraction of the parent dimension given to `left`. Arrangement
-        /// trees hold the open interval `(0.0, 1.0)` (ADR-0012), which
+        /// trees hold the open interval `(0.0, 1.0)`, which
         /// [`LayoutNode::split`] and [`LayoutNode::validate_ratios`]
         /// enforce; the type does not. Client trees
         /// (`phux_client_core::layout::LayoutNode`) also hold the banked
-        /// endpoints `0.0` and `1.0` (ADR-0048), so they are never
+        /// endpoints `0.0` and `1.0`, so they are never
         /// validated.
         ratio: f32,
         /// Left (for [`SplitDir::Horizontal`]) or top child.

@@ -40,7 +40,6 @@ fn launchd_plist_carries_the_auth_environment() {
     assert!(plist.contains("<string>com.phux.server</string>"));
 }
 
-/// Both generated units carry [`SERVICE_MANAGED_ENV`] unconditionally.
 #[test]
 fn both_units_carry_the_service_managed_marker() {
     let plist = render_launchd_plist(&plan());
@@ -219,7 +218,7 @@ fn socket_override_reaches_both_units_and_the_wrapper() {
     );
 }
 
-/// The server autosaves and restores the archive itself (ADR-0150); the
+/// The server autosaves and restores the archive itself; the
 /// wrapper only adds the final save on stop.
 #[test]
 fn wrapper_autosaves_through_the_server_and_saves_on_term() {
@@ -258,8 +257,6 @@ fn xml_metacharacters_in_paths_are_escaped() {
     assert!(!render_launchd_plist(&plan).contains("a&b"));
 }
 
-/// Paths with spaces are quoted, and `%`/`$` are doubled so systemd does not
-/// expand them.
 #[test]
 fn systemd_escape_doubles_percent_and_dollar() {
     assert_eq!(systemd_escape("/usr/bin/phux"), "/usr/bin/phux");
@@ -271,7 +268,6 @@ fn systemd_escape_doubles_percent_and_dollar() {
     assert_eq!(systemd_quote("${FOO}"), "$${FOO}");
 }
 
-/// The unescapers are exact inverses of the escapers.
 #[test]
 fn the_unescapers_invert_the_escapers() {
     for value in [

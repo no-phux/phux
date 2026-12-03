@@ -1,12 +1,11 @@
 // -----------------------------------------------------------------------------
-// Layer / LayerSet — conformance-tier bitset (ADR-0015).
+// Layer / LayerSet — conformance-tier bitset.
 // -----------------------------------------------------------------------------
 
 /// A single conformance tier.
 ///
 /// L1 is always implied; the negotiated set is the intersection of both peers'
-/// [`LayerSet`]s, and out-of-tier messages MUST surface as protocol errors
-/// (ADR-0015).
+/// [`LayerSet`]s, and out-of-tier messages MUST surface as protocol errors.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
@@ -81,7 +80,7 @@ impl Default for LayerSet {
 }
 
 // ServerFeature: one declarative list generates the consts, enum, mask, and
-// names. Word 0 is closed (ADR-0137): no new bit at `0x8000_0000`, in the low
+// names. Word 0 is closed: no new bit at `0x8000_0000`, in the low
 // gaps `0x1`..`0x8`, or at retired `0x1000`; the next feature goes in a
 // trailing `features_ext` u32.
 
@@ -178,7 +177,7 @@ define_server_features! {
     AcknowledgedInput = ACKNOWLEDGED_INPUT = 0x0000_0010,
     /// The server accepts sandboxed, chunked `Command::PutFile` uploads.
     FileUpload = FILE_UPLOAD = 0x0000_0020,
-    /// The server accepts `MOVE_RESOURCE` (ADR-0056). A client MUST see the
+    /// The server accepts `MOVE_RESOURCE`. A client MUST see the
     /// bit first: a 1.x server without it answers an uncorrelated
     /// `ERROR Unsupported` for the frame type and keeps the connection.
     MoveResource = MOVE_RESOURCE = 0x0000_0040,
@@ -197,7 +196,7 @@ define_server_features! {
     /// The server answers `GET_PERF` with JSON performance telemetry.
     GetPerf = GET_PERF = 0x0000_0800,
     /// The server answers `TRANSCRIBE` by transcribing a finished upload and
-    /// pasting the text. `0x1000` below it is retired-unshipped (ADR-0116)
+    /// pasting the text. `0x1000` below it is retired-unshipped
     /// and MUST NOT be reused without a version bump.
     Transcribe = TRANSCRIBE = 0x0000_2000,
     /// The server serves `AgentSession` resources as well as Terminals
@@ -216,11 +215,11 @@ define_server_features! {
     /// one row per federation satellite, empty on a non-hub. The bit lets a
     /// client read an empty list as "no satellites", not "an older hub".
     HostSessions = HOST_SESSIONS = 0x0001_0000,
-    /// The server honors keep-empty sessions (ADR-0105). A client MUST see
+    /// The server honors keep-empty sessions. A client MUST see
     /// the bit before sending `empty: true`: an older server seeds a shell.
     KeepEmptySessions = KEEP_EMPTY_SESSIONS = 0x0002_0000,
     /// The server answers `GET_METADATA { Global, "phux.whoami/v1" }` with the
-    /// asking connection's identity (`docs/remote.md#who-can-do-what`, ADR-0106); the
+    /// asking connection's identity (`docs/remote.md#who-can-do-what`); the
     /// bit makes an absent value meaningful.
     Whoami = WHOAMI = 0x0004_0000,
     /// The server understands `LIST_DIRECTORY.host` (`docs/protocol.md#commands-events-resources`):
@@ -233,33 +232,33 @@ define_server_features! {
     /// auth is unchanged. The bit lets a whoami reader trust that `uds`
     /// means no bridge announced ssh (`docs/remote.md#who-can-do-what`).
     SshOrigin = SSH_ORIGIN = 0x0010_0000,
-    /// The server evaluates `KILL_RESOURCE_IF` (ADR-0109) and answers
+    /// The server evaluates `KILL_RESOURCE_IF` and answers
     /// `bind_instance` spawns with the instance token. A client MUST see the
     /// bit before sending the command.
     ConditionalKill = CONDITIONAL_KILL = 0x0020_0000,
-    /// The connection may use QUIC multi-stream (ADR-0115): one control
+    /// The connection may use QUIC multi-stream: one control
     /// stream plus one client-opened bidi stream per attached Terminal;
     /// every other kind stays on the control stream. A client MUST NOT open
     /// a second QUIC stream without it. QUIC-only.
     QuicStreams = QUIC_STREAMS = 0x0040_0000,
-    /// The server accepts `OPEN_LISTENER` on its Unix socket (ADR-0120). A
+    /// The server accepts `OPEN_LISTENER` on its Unix socket. A
     /// client MUST see the bit before sending the command.
     OpenListener = OPEN_LISTENER = 0x0080_0000,
     /// Events carry journal stamps, `SUBSCRIBE_EVENTS { after_seq }` replays,
-    /// and losses surface as `journal_gap` / `source_gap` (ADR-0123). The bit
+    /// and losses surface as `journal_gap` / `source_gap`. The bit
     /// is what makes a cursor, and the absence of a gap, meaningful.
     EventJournal = EVENT_JOURNAL = 0x0100_0000,
-    /// The server honors `SPAWN_RESOURCE.retain_secs` (ADR-0124). A client
+    /// The server honors `SPAWN_RESOURCE.retain_secs`. A client
     /// MUST see the bit before relying on a retained exit.
     RetainOnExit = RETAIN_ON_EXIT = 0x0200_0000,
-    /// The server honors `SPAWN_RESOURCE.idempotency_key` (ADR-0126). A
+    /// The server honors `SPAWN_RESOURCE.idempotency_key`. A
     /// client MUST see the bit before retrying a spawn blind.
     SpawnIdempotency = SPAWN_IDEMPOTENCY = 0x0400_0000,
-    /// The server honors declared attach roles (ADR-0127). A client MUST see
+    /// The server honors declared attach roles. A client MUST see
     /// the bit before relying on `VIEWER` or a deliberate takeover.
     AttachRoles = ATTACH_ROLES = 0x0800_0000,
     /// The server accepts `CLOSE_TAB_RESOURCES`, which leaves a keep-empty
-    /// session empty (ADR-0105, ADR-0114). A client MUST see the bit before
+    /// session empty. A client MUST see the bit before
     /// sending the command.
     CloseTabResources = CLOSE_TAB_RESOURCES = 0x1000_0000,
     /// The server dedupes kills and signals by their trailing
@@ -268,7 +267,7 @@ define_server_features! {
     /// retrying a keyed command blind.
     KeyedSignal = KEYED_SIGNAL = 0x2000_0000,
     /// The server holds commands a scope marks held (`?signal`, and since
-    /// `?terminate` and `?input@CLASS`) for approval (ADR-0128). A client
+    /// `?terminate` and `?input@CLASS`) for approval. A client
     /// MUST see the bit before writing a decision: an older server stores the
     /// decide key as an ordinary value.
     Approvals = APPROVALS = 0x4000_0000,

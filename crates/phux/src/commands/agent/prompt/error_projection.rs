@@ -18,216 +18,179 @@ pub(crate) const fn refusal_code(refusal: &Refusal) -> &'static str {
     }
 }
 
-/// Map a [`PromptError`] onto its one published reading (exit code and
-/// remedy), kept side by side so the table stays auditable.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the exit-code and remedy table is the contract; splitting it \
-              hides which readings sit next to each other"
-)]
+/// What differs between the verbs that share the failure table.
+pub(crate) struct FailureVerb<'a> {
+    /// The verb as typed, such as `agent prompt`.
+    pub(crate) name: &'static str,
+    /// The published code for an input lane that stayed busy.
+    pub(crate) busy_code: &'static str,
+    /// The invocation's operation id, when the verb publishes
+    /// `error.recovery`.
+    pub(crate) recovery_operation: Option<&'a str>,
+}
+
+/// Map a [`PromptError`] onto its one published reading: code, exit status,
+/// and remedy.
 fn failure_details(
+    verb: &FailureVerb<'_>,
     label: &str,
     socket_path: &std::path::Path,
     err: &PromptError,
-    fallback_operation: &str,
 ) -> json_err::Refusal {
-    let mut recovery = err.recovery();
-    if recovery.operation_id.is_none() {
-        recovery.operation_id = Some(fallback_operation.to_owned());
-    }
-    let project = |error: &json_err::CliError, exit| {
-        json_err::Refusal::from_error(error.clone().with_recovery(recovery.clone()), exit)
+    let name = verb.name;
+    let error = |code: &'static str, message: String, remedy: &str| {
+        json_err::CliError::new(code, message, remedy)
     };
-    match err {
-        PromptError::Refused(refusal) => project(
-            &json_err::CliError::new(
-                refusal_code(refusal),
-                format!("{label}: {refusal}; nothing was sent"),
-                remedy_for(refusal),
-            ),
-            crate::exit_codes::EXIT_USAGE,
+    let error = match err {
+        PromptError::Refused(refusal) => error(
+            refusal_code(refusal),
+            format!("{label}: {refusal}; nothing was sent"),
+            &remedy_for(refusal),
         ),
         PromptError::LaneBusy {
             attempts,
             budget_ms,
             operation_id,
             ..
-        } => project(
-            &json_err::CliError::new(
-                codes::INPUT_BUSY,
-                format!(
-                    "{label}: the pane's acknowledged input stayed busy across \
-                     {attempts} attempts over {budget_ms}ms (operation {operation_id}); \
-                     nothing was written"
-                ),
-                "nothing was written on any attempt, so re-running this command is safe. \
-                 phux admits one acknowledged write per pane at a time, so another \
-                 prompt or acknowledged write to this same pane was still unresolved: \
-                 serialize writes to one pane; prompts to different panes do not collide",
+        } => error(
+            verb.busy_code,
+            format!(
+                "{label}: the pane's acknowledged input stayed busy across {attempts} \
+                 attempts over {budget_ms}ms (operation {operation_id}); nothing was written"
             ),
-            crate::exit_codes::EXIT_FAILURE,
+            "re-run once the other acknowledged write to this pane resolves",
         ),
-        PromptError::NotFound(message) => project(
-            &json_err::CliError::new(
-                json_err::codes::NO_SUCH_TARGET,
-                format!("{label} is gone: {message}"),
-                "re-resolve the target with `phux agent list`",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
+        PromptError::NotFound(message) => error(
+            json_err::codes::NO_SUCH_TARGET,
+            format!("{label} is gone: {message}"),
+            "re-resolve the target with `phux agent list`",
         ),
         PromptError::DeliveryUnknown {
             operation_id,
             message,
-        } => project(
-            &json_err::CliError::new(
-                codes::DELIVERY_UNKNOWN,
-                format!("{label}: delivery is unknown (operation {operation_id}): {message}"),
-                "DO NOT RESEND. Some, all, or none of the bytes reached the pane, and a \
-                 batch reported unknown can still complete a moment later — resending \
-                 under a new operation id is the duplicate turn this verb exists to \
-                 prevent, and resending under the same one replays this same answer. \
-                 Read the pane instead: `phux agent explain` or `phux snapshot`",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
+        } => error(
+            codes::DELIVERY_UNKNOWN,
+            format!("{label}: delivery is unknown (operation {operation_id}): {message}"),
+            "DO NOT RESEND: read the pane with `phux agent explain` or `phux snapshot`",
         ),
         PromptError::NotWritten {
             operation_id,
             message,
-        } => project(
-            &json_err::CliError::new(
-                codes::INPUT_NOT_WRITTEN,
-                format!("{label}: nothing was written (operation {operation_id}): {message}"),
-                "nothing reached the pane — this was proven, not assumed — so re-running \
-                 this command is safe. A fresh invocation mints a fresh operation id and \
-                 cannot deliver a duplicate turn, because no turn was delivered the first \
-                 time",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
+        } => error(
+            codes::INPUT_NOT_WRITTEN,
+            format!("{label}: nothing was written (operation {operation_id}): {message}"),
+            "nothing reached the pane, so re-running this command is safe",
         ),
         PromptError::OccupantChanged {
             detail,
             operation_id,
             delivery,
-        } => project(
-            &json_err::CliError::new(
-                codes::UNKNOWN_OCCUPANT,
-                format!(
-                    "{label}: {detail} while operation {operation_id} was in flight, so a \
-                     '{}' delivery went to an unknown occupant",
-                    delivery.as_str()
-                ),
-                "the occupant is re-read immediately before the write, but the record is \
-                 published asynchronously, so a pane can change hands inside that window. \
-                 Read the pane before resending",
+        } => error(
+            codes::UNKNOWN_OCCUPANT,
+            format!(
+                "{label}: {detail} while operation {operation_id} was in flight, so a '{}' \
+                 delivery went to an unknown occupant",
+                delivery.as_str()
             ),
-            crate::exit_codes::EXIT_FAILURE,
+            "read the pane before resending",
         ),
         PromptError::Departed {
             from,
             reason,
             operation_id,
             ..
-        } => project(
-            &json_err::CliError::new(
-                codes::AGENT_DEPARTED,
-                format!(
-                    "{label}: the prompt was delivered (operation {operation_id}) but the \
-                     agent departed from '{}' while waiting: {}",
-                    from.as_str(),
-                    reason.as_str()
-                ),
-                "a departure is not a completion — the agent went away rather than \
-                 settling; inspect the pane with `phux agent explain` or `phux snapshot`",
+        } => error(
+            codes::AGENT_DEPARTED,
+            format!(
+                "{label}: the input was delivered (operation {operation_id}) but the agent \
+                 departed from '{}' while waiting: {}",
+                from.as_str(),
+                reason.as_str()
             ),
-            crate::exit_codes::EXIT_FAILURE,
+            "inspect the pane with `phux agent explain` or `phux snapshot`",
         ),
-        PromptError::Transport(err @ AttachError::Io(_)) => project(
-            &json_err::no_server_error(err, socket_path, "agent prompt"),
-            crate::exit_codes::EXIT_FAILURE,
+        PromptError::Transport(err @ AttachError::Io(_)) => {
+            json_err::no_server_error(err, socket_path, name)
+        }
+        PromptError::Transport(err) => error(
+            json_err::codes::TRANSPORT,
+            format!("{name} failed: {err}"),
+            "delivery is unknown: read the pane before resending, and run `phux doctor`",
         ),
-        PromptError::Transport(err) => project(
-            &json_err::CliError::new(
-                json_err::codes::TRANSPORT,
-                format!("agent prompt failed: {err}"),
-                "the operation was not acknowledged, so delivery is unknown; read the pane \
-                 before resending. Run `phux doctor` for a health check",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-    }
+    };
+    let exit = if matches!(err, PromptError::Refused(_)) {
+        crate::exit_codes::EXIT_USAGE
+    } else {
+        crate::exit_codes::EXIT_FAILURE
+    };
+    let Some(fallback) = verb.recovery_operation else {
+        return json_err::Refusal::from_error(error, exit);
+    };
+    let mut recovery = err.recovery();
+    recovery
+        .operation_id
+        .get_or_insert_with(|| fallback.to_owned());
+    json_err::Refusal::from_error(error.with_recovery(recovery), exit)
 }
 
-pub(super) fn report_failure(
+/// Report an acknowledged-input failure for `verb`.
+pub(crate) fn report_failure(
+    verb: &FailureVerb<'_>,
     json: bool,
     label: &str,
     socket_path: &std::path::Path,
     err: &PromptError,
-    fallback_operation: &str,
 ) -> ExitCode {
-    if !json && let PromptError::Transport(err @ AttachError::Io(_)) = err {
-        return json_err::report_no_server(false, err, socket_path, "agent prompt");
+    // Only a verb that publishes recovery needs the JSON no-server document
+    // built here; the shared one also picks the never-answered exit status.
+    if (!json || verb.recovery_operation.is_none())
+        && let PromptError::Transport(err @ AttachError::Io(_)) = err
+    {
+        return json_err::report_no_server(json, err, socket_path, verb.name);
     }
-    failure_details(label, socket_path, err, fallback_operation).emit(json)
+    failure_details(verb, label, socket_path, err).emit(json)
 }
 
-/// The way out of each refusal, in the caller's own vocabulary.
+/// The way out of each refusal, in one line.
 fn remedy_for(refusal: &Refusal) -> String {
-    match refusal {
-        Refusal::EmptyText => "pass the prompt text as the second argument".to_owned(),
-        Refusal::MultilineText { .. } => "send a single-line prompt. For multi-line content, \
-             write it to a file the agent can read and prompt with the path; \
-             `phux paste` followed by `phux send-keys Enter` is the explicit \
-             form if you accept the N-submission risk"
-            .to_owned(),
-        Refusal::TooLarge { wire: false, .. } => "shorten the prompt, or put the long part in a \
-             file the agent can read and prompt with the path. phux will not split one \
-             prompt across operations: a truncated prompt that submits is worse than a \
-             refused one"
-            .to_owned(),
-        Refusal::TooLarge { wire: true, .. } => {
-            "the batch exceeds a protocol cap and cannot be sent as one operation, and \
-             phux will not split it — a partial payload the receiver treats as complete \
-             is the failure the cap exists to prevent"
-                .to_owned()
+    let remedy = match refusal {
+        Refusal::EmptyText => "pass the prompt text as the second argument",
+        Refusal::MultilineText { .. } => {
+            "send a single-line prompt; put multi-line content in a file the agent can read"
         }
-        Refusal::SatelliteTarget { host } => format!(
-            "prompt it directly instead of through the hub:\n  phux host add {host} \
-             <endpoint>\n  phux agent prompt --host {host} <TARGET> \"...\"\nThe hub is \
-             not refusing to relay out of caution: it cannot own the receipt, and \
-             synthesizing one would be a lie"
-        ),
-        Refusal::NoAgentRecord => "`phux send-keys` addresses the pane and checks no identity — \
-             use it when that is what you mean. To make this pane addressable as an \
-             agent, run `phux agent set` or `phux agent install-claude`"
-            .to_owned(),
-        Refusal::AgentMismatch(_) => "the occupant is re-read immediately before the write; \
-             re-resolve the target, or use `phux send-keys` if you meant the pane rather \
+        Refusal::TooLarge { .. } => {
+            "send less in one operation; phux will not split one batch across operations"
+        }
+        Refusal::SatelliteTarget { host } => {
+            return format!(
+                "dial the machine that owns the pane instead of the hub: `phux host add \
+                 {host} <endpoint>`"
+            );
+        }
+        Refusal::NoAgentRecord => {
+            "use `phux send-keys` to address the pane itself, or declare the agent with \
+             `phux agent set`"
+        }
+        Refusal::AgentMismatch(_) => {
+            "re-resolve the target, or use `phux send-keys` if you meant the pane rather \
              than the agent"
-            .to_owned(),
-        Refusal::InputLeaseHeld(_) => "another consumer holds this pane's input authority. Wait \
-             for it to finish and re-run — a prompt is the least urgent input in the \
-             system, and phux will not seize a lease a human or a supervisor took"
-            .to_owned(),
-        Refusal::CanonicalLimitExceeded(_) => "zero bytes were written. The pane's line \
-             discipline is in canonical mode, which is strong evidence the occupant is a \
-             line-reading program rather than an agent TUI — check what is actually \
-             running there"
-            .to_owned(),
-        Refusal::UnsafePaste(_) => "this verb sends TRUSTED pastes, so this refusal should be \
-             unreachable; please report it"
-            .to_owned(),
-        Refusal::InvalidBatch(_) => "nothing was written. If the operation id already names \
-             different input, that is a phux bug — please report it"
-            .to_owned(),
-        Refusal::PermissionDenied(_) => {
-            "nothing was written; this client is not permitted to write to that pane".to_owned()
         }
-    }
+        Refusal::InputLeaseHeld(_) => {
+            "wait for the holder of this pane's input lease to finish, then re-run"
+        }
+        Refusal::CanonicalLimitExceeded(_) => {
+            "check what is running in the pane: a canonical-mode line reader is not an agent TUI"
+        }
+        Refusal::UnsafePaste(_) | Refusal::InvalidBatch(_) => {
+            "nothing was written; please report this"
+        }
+        Refusal::PermissionDenied(_) => "this client is not permitted to write to that pane",
+    };
+    remedy.to_owned()
 }
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 
@@ -237,11 +200,16 @@ mod tests {
             std::io::ErrorKind::BrokenPipe,
             "reply lost after submit",
         )));
+        let verb = FailureVerb {
+            name: "agent prompt",
+            busy_code: codes::INPUT_BUSY,
+            recovery_operation: Some("original-input-id"),
+        };
         let failure = failure_details(
+            &verb,
             "@7",
             std::path::Path::new("/tmp/not-an-authority.sock"),
             &error,
-            "original-input-id",
         );
         let document = json_err::error_document(&failure.err, failure.exit);
         assert_eq!(

@@ -24,7 +24,7 @@ pub(in crate::desk) use replacement::Replacement;
 mod resume;
 mod standing;
 
-pub use standing::{Banner, Standing};
+pub(crate) use standing::{Banner, Standing};
 
 /// How long a connection may be down before anyone is told: a resync or a
 /// server's own upgrade is over by then.
@@ -45,6 +45,11 @@ const INCOMPATIBLE: &str = "VersionIncompatible";
 /// before it failed.
 type Found = (u64, Result<Resolved, String>);
 
+#[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the hovered link, not states of one machine"
+)]
 pub struct Link {
     /// The network path a remote attach rides, watched for a move.
     path: path::Path,
@@ -146,7 +151,7 @@ impl Link {
     /// Render fixtures: the link went down `ago`.
     #[cfg(test)]
     pub(crate) fn down_for(&mut self, ago: Duration) {
-        self.down_since = Some(Instant::now() - ago);
+        self.down_since = Some(Instant::now().checked_sub(ago).unwrap());
     }
 
     fn is_down_for(&self, wait: Duration) -> bool {
@@ -240,7 +245,7 @@ impl Desk {
         self.inbox.alerts.listen(waker.clone());
         if let Some(client) = &self.connection.client {
             client.set_listener(std::sync::Arc::new(Wake(waker)));
-            client.watch_approvals();
+            client.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
         }
     }
 
@@ -256,7 +261,7 @@ impl Desk {
         };
         match Target::resolve(&machine, None) {
             Ok(target) => self.connect(target),
-            Err(why) => self.lost_remembered(&machine, why),
+            Err(why) => self.lost_remembered(&machine, &why),
         }
     }
 
@@ -269,9 +274,9 @@ impl Desk {
 
     /// The machine this window remembered can't be dialed: this computer
     /// stands in, and a host that's gone is forgotten for the next launch.
-    fn lost_remembered(&mut self, machine: &str, why: String) {
+    fn lost_remembered(&mut self, machine: &str, why: &str) {
         let stored = self.prefs.get::<String>("machine");
-        if forgets(self.launch.aimed, stored.as_deref(), machine, &why) {
+        if forgets(self.launch.aimed, stored.as_deref(), machine, why) {
             let _ = self.prefs.set("machine", &String::new());
         }
         self.machines.current = None;

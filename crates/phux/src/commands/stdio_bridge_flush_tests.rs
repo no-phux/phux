@@ -1,5 +1,4 @@
 //! A duplex alone cannot model Tokio stdout's blocking-worker buffer.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::io;
 use std::pin::Pin;

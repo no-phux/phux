@@ -1,5 +1,4 @@
 //! Deterministic post-intent SQLite failure and activation-fenced recovery.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 use crate::org_store::{OrgStore, SqliteOrgStore};
 use crate::state::TerminalTarget;

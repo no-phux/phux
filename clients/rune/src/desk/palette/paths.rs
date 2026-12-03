@@ -7,7 +7,7 @@ use phux_protocol::ids::ResourceId;
 use super::{Desk, Mode, NoticeKind};
 
 /// A path search on the focused pane's host.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathSearch {
     /// The pane a picked path goes to.
     pub terminal: ResourceId,
@@ -30,7 +30,7 @@ impl PathSearch {
 impl Desk {
     /// Paths under the focused pane's folder, searched on its host.
     pub(in crate::desk) fn open_paths(&mut self) {
-        let Some(terminal) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
         let Some(origin) = self.focused_cwd() else {
@@ -61,7 +61,9 @@ impl Desk {
         let query = self.palette_query.text.trim().to_owned();
         let host = search.terminal.host().cloned();
         let recursive = !query.is_empty();
-        search.pending = client.path_query(search.origin.clone(), query, recursive, host);
+        search.pending = client.with_control(|control| {
+            control.path_query(search.origin.clone(), query, recursive, host)
+        });
         search.rows.clear();
         search.note =
             (search.pending == 0).then(|| "Path search is unavailable on this server.".to_owned());
@@ -69,7 +71,8 @@ impl Desk {
 
     /// Answers to the path search. True when the list changed.
     pub(in crate::desk) fn take_paths(&mut self, client: &Client) -> bool {
-        let answers = client.take_path_answers();
+        let answers =
+            client.with_control(phux_client_runtime::control::ControlPlane::take_path_answers);
         let Some(search) = self.connection.paths.as_mut() else {
             return false;
         };

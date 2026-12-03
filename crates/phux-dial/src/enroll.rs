@@ -1,6 +1,6 @@
 //! The client half of the enrollment ALPN.
 //!
-//! See `docs/remote.md#pairing-with-a-link` and ADR-0154: one QUIC connection under
+//! See `docs/remote.md#pairing-with-a-link`: one QUIC connection under
 //! [`ENROLL_ALPN`] carrying one request, and the checks every client applies
 //! to the reply before it stores anything.
 
@@ -30,9 +30,9 @@ pub struct EnrollDial {
     /// TLS server name offered in SNI.
     pub server_name: String,
     /// How to trust the server's certificate (its CA pin when the link
-    /// carried one, ADR-0153); through a relay, how to trust the relay.
+    /// carried one); through a relay, how to trust the relay.
     pub trust: CertTrust,
-    /// Through a relay: the server, end to end (ADR-0154 item 5). The
+    /// Through a relay: the server, end to end. The
     /// exchange then runs inside that session, under the enrollment ALPN.
     pub inner: Option<crate::quic::InnerTls>,
 }

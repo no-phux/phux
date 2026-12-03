@@ -1,4 +1,3 @@
-/// The pre-seeded session name the test drives against.
 const SESSION: &str = "work";
 
 /// Poll cadence while sampling `phux agent show`. Denser than the detector's
@@ -6,8 +5,8 @@ const SESSION: &str = "work";
 /// two samples of [`ServerGuard::states_over`].
 const RECORD_POLL: Duration = Duration::from_millis(100);
 
-/// The detector startup grace the shim test runs its server under (ADR-0046
-/// point 6; production default 3 s). The fake Claude paints its dialog
+/// The detector startup grace the shim test runs its server under (production
+/// default 3 s). The fake Claude paints its dialog
 /// immediately, so shortening it changes nothing about what is proven.
 const TEST_STARTUP_GRACE_MS: &str = "200";
 
@@ -55,7 +54,6 @@ impl ServerGuard {
     }
 
 
-    /// `phux agent show TARGET --json`, decoded.
     fn agent_show(&self, target: &str) -> serde_json::Value {
         let shown = self.agent(&["show", target, "--json"]);
         serde_json::from_str(&shown)
@@ -65,18 +63,12 @@ impl ServerGuard {
     /// Poll `agent show` until the record's `state` reads `want`, and return
     /// the whole document. Panics with the last reading on timeout.
     fn await_agent_state(&self, target: &str, want: &str, deadline: Duration) -> serde_json::Value {
-        let end = Instant::now() + deadline;
-        loop {
-            let json = self.agent_show(target);
-            if json["agents"][0]["state"] == want {
-                return json;
-            }
-            assert!(
-                Instant::now() < end,
-                "{target} never reached state {want} within {deadline:?}; last: {json}"
-            );
-            std::thread::sleep(RECORD_POLL);
-        }
+        crate::common::await_value(
+            &format!("state {want} for {target}"),
+            deadline,
+            || self.agent_show(target),
+            |json| json["agents"][0]["state"] == want,
+        )
     }
 
     /// Every distinct `state` seen while sampling `agent show` densely across

@@ -25,6 +25,7 @@ use crate::render::overlay::RenderOverlay;
 use crate::render::overlay::select_list::{SelectItem, SelectList};
 use crate::render::overlay::toast::ToastOverlay;
 use crate::render::theme::{Depth, Glyphs, Outer, Theme, xterm_rgb};
+use crate::test_util::window;
 
 /// The terminals, plus the house look in both modes and 256.
 fn fixtures() -> Vec<(&'static str, Theme)> {
@@ -81,14 +82,6 @@ fn fixtures() -> Vec<(&'static str, Theme)> {
             }),
         ),
     ]
-}
-
-fn window(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        ..WindowInfo::default()
-    }
 }
 
 fn agent(window: usize, name: &str, state: AgentMetaState, seen: bool) -> AgentEntry {

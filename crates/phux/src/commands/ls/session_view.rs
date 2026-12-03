@@ -7,7 +7,7 @@ use phux_client::org::KeyNames;
 
 use phux_protocol::wire::info::SessionInfo;
 
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 
 use super::glance_rows::glance_text;
 use super::lines::{format_row, with_key};
@@ -16,15 +16,13 @@ use super::lines::{format_row, with_key};
 /// `detail`), then one line per terminal, exceptions first.
 pub(super) fn print_one_session(sources: Sources<'_>, name: &str, detail: bool) -> ExitCode {
     let Some(session) = sources.snapshot.sessions.iter().find(|s| s.name == name) else {
-        return json_err::emit(
-            false,
-            &CliError::new(
-                codes::NO_SUCH_TARGET,
-                format!("no such session: {name}"),
-                "run `phux ls` to see sessions",
-            ),
+        return json_err::Refusal::new(
+            codes::NO_SUCH_TARGET,
+            format!("no such session: {name}"),
+            "run `phux ls` to see sessions",
             crate::exit_codes::EXIT_FAILURE,
-        );
+        )
+        .emit(false);
     };
     for line in one_session_lines(sources, session, detail) {
         outln!("{line}");

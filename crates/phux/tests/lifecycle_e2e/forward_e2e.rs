@@ -1,8 +1,5 @@
 //! `phux forward -L ... -L ...` against a real server.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;
@@ -10,7 +7,6 @@ use std::time::Duration;
 
 use crate::common;
 
-/// A target on the server's loopback that greets every connection with `name`.
 fn target(name: &'static str) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").expect("target");
     let port = listener.local_addr().expect("addr").port();
@@ -22,8 +18,6 @@ fn target(name: &'static str) -> u16 {
     port
 }
 
-/// Every `-L` is served, not only the last, with nothing but the two lines
-/// that say so.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn every_forward_is_served() {
@@ -61,8 +55,6 @@ fn every_forward_is_served() {
     assert!(!stderr.contains("INFO"), "{stderr}");
 }
 
-/// `-R` through the CLI: the server's port reaches a target here, another
-/// `phux forward ls --json` lists it, and `phux forward close` ends the run.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn a_reverse_forward_is_listed_and_closed_from_another_client() {
@@ -124,9 +116,6 @@ fn a_reverse_forward_is_listed_and_closed_from_another_client() {
     assert_eq!(again.status.code(), Some(1), "{again:?}");
 }
 
-/// `-L` and `-R` in one run, both listed; a `-R` another client closed is not
-/// listened on again after the reconnect `phux upgrade` forces, and the one
-/// left is.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn a_closed_reverse_forward_stays_closed_across_a_reconnect() {

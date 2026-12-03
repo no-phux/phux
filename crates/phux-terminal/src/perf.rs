@@ -49,7 +49,7 @@ pub static ECHO_SERVER: Histogram = Histogram::new();
 pub static INPUT_EVENTS: Counter = Counter::new();
 /// Microseconds for the writer thread's `write(2)` plus flush of one request.
 pub static INPUT_PTY_WRITE: Histogram = Histogram::new();
-/// Input events that waited for a saturated pane to drain (ADR-0144).
+/// Input events that waited for a saturated pane to drain.
 pub static INPUT_CREDIT_WAITS: Counter = Counter::new();
 /// Wall microseconds in an actual bounded credit wait, including timeout.
 /// Immediate acquisitions and already-stalled refusals are not sampled.

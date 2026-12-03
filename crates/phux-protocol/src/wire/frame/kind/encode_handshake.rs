@@ -65,9 +65,6 @@ impl FrameKind {
                     enc.write_u8_field(field::hello_ok::COMPRESSION, compression);
                 }
             }
-            Self::Ping { nonce } | Self::Pong { nonce } => {
-                enc.write_u64_field(field::ping::NONCE, *nonce);
-            }
             Self::ResourceOutput {
                 terminal_id,
                 stream_id,

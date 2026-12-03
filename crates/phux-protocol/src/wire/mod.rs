@@ -1,6 +1,6 @@
 //! Wire codec: length-prefixed, field-tagged TLV frames, big-endian
 //! (`docs/protocol.md#framing`). Terminal content is opaque VT bytes and
-//! bootstrap payloads (ADR-0013, ADR-0070).
+//! bootstrap payloads.
 
 // First, so `tlv_body!` is in scope for the field modules.
 #[macro_use]

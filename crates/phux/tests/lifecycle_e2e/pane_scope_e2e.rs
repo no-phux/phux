@@ -4,8 +4,6 @@
 //! vacuously unless `PHUX_TEST_REQUIRE_PANE_SCOPE=1` (soak.yml sets it).
 
 #![cfg(target_os = "linux")]
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -25,10 +23,7 @@ fn user_bus() -> bool {
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn a_pane_runs_in_its_own_systemd_scope() {
     if !user_bus() || std::env::var_os("PHUX_NO_PANE_SCOPE").is_some() {
-        assert!(
-            std::env::var_os("PHUX_TEST_REQUIRE_PANE_SCOPE").is_none(),
-            "PHUX_TEST_REQUIRE_PANE_SCOPE is set but no user bus is reachable (or PHUX_NO_PANE_SCOPE is set)"
-        );
+        assert!(std::env::var_os("PHUX_TEST_REQUIRE_PANE_SCOPE").is_none());
         return;
     }
     let server = ServerGuard::builder("scope")

@@ -265,8 +265,8 @@ fn resolution_carries_the_enrolled_client_identity() {
     assert!(half.contains("together"), "{half}");
 }
 
-/// An entry with only a leaf pin dials that leaf and learns nothing
-/// (ADR-0179); a CA pinned at pairing in `known-authorities` replaces
+/// An entry with only a leaf pin dials that leaf and learns nothing;
+/// a CA pinned at pairing in `known-authorities` replaces
 /// the leaf, and the registry itself is never rewritten.
 #[test]
 fn a_leaf_pinned_entry_learns_nothing_and_a_paired_authority_wins() {

@@ -1,7 +1,5 @@
 //! Repository, plugin, and invocation fixtures shared by the mission suites.
 
-#![allow(unreachable_pub, reason = "shared by sibling suite modules")]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,7 +18,6 @@ pub fn init_repo(repo: &Path, origin: &Path) {
     git(repo, &["remote", "set-head", "origin", "main"]);
 }
 
-/// Run git in `dir` with a fixed identity and no user or system config.
 pub fn git(dir: &Path, args: &[&str]) {
     let output = Command::new("git")
         .current_dir(dir)
@@ -70,7 +67,6 @@ pub fn write_plugin(root: &Path, script: &Path, log_dir: &Path, body: &str) -> P
     manifest
 }
 
-/// `phux ARGS` against `guard` from `repo`, with `env` added.
 pub fn mission(
     guard: &ServerGuard,
     repo: &Path,

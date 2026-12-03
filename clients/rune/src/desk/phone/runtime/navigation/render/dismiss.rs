@@ -102,12 +102,12 @@ const HEADER: f32 = -1.0;
 
 #[test]
 fn dismiss_motion_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for gesture in &GESTURES {
         for size in [(393, 852), (320, 568)] {
             for (tag, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
                 for reduced in [false, true] {
-                    frames(&gpu, gesture, size, tag, theme, reduced);
+                    frames(gpu, gesture, size, tag, theme, reduced);
                 }
             }
         }
@@ -122,9 +122,7 @@ fn frames(
     theme: Option<&'static crate::theme::Theme>,
     reduced: bool,
 ) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
+    let (client, mut rt) = detailed_at(size, 2.0);
     rt.set_system_reduced_motion(reduced);
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
@@ -137,9 +135,7 @@ fn frames(
         tx.blur();
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     assert_eq!(
         rt.state.swipe_away(),
         Some(gesture.away),
@@ -147,145 +143,184 @@ fn frames(
         gesture.name
     );
     let _ = client.take_outbound();
-    let mut renderer = app_renderer(gpu);
-    let pixels = (size.0 * 2, size.1 * 2);
-    let name = format!(
-        "dismiss-{}-{theme_name}-{}x{}-2x-reduced-{reduced}",
-        gesture.name, size.0, size.1
-    );
     let top = rt.presented(gesture.layer).map_or(0.0, |(rect, _)| rect[1]);
-    let from = [
-        size.0 as f32 * gesture.from[0],
-        if gesture.from[1] == HEADER {
-            top + 24.0
-        } else {
-            size.1 as f32 * gesture.from[1]
-        },
-    ];
-    let at = |travel: [f32; 2]| [from[0] + travel[0], from[1] + travel[1]];
-    let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
-        let image = as_app(gpu, &mut renderer, rt, pixels);
-        touch_targets(&rt.accessibility_json(), &name);
+    let mut scene = Scene {
+        renderer: app_renderer(gpu),
+        pixels: (size.0 * 2, size.1 * 2),
+        name: format!(
+            "dismiss-{}-{theme_name}-{}x{}-2x-reduced-{reduced}",
+            gesture.name, size.0, size.1
+        ),
+        gesture,
+        reduced,
+        from: [
+            size.0 as f32 * gesture.from[0],
+            if gesture.from[1] == HEADER {
+                top + 24.0
+            } else {
+                size.1 as f32 * gesture.from[1]
+            },
+        ],
+    };
+    scene.capture(&mut rt, "idle", 0);
+    let rest = rt.presented(gesture.layer).expect("the page").0;
+    scene.drag_mid(&mut rt, rest);
+    scene.let_go_short(&mut rt, rest);
+    scene.swipe_away(&mut rt);
+    no_terminal_input(&client);
+}
+
+/// One scenario's painter and the finger's landing point.
+struct Scene<'a> {
+    renderer: Painter<'a>,
+    pixels: (u32, u32),
+    name: String,
+    gesture: &'a Gesture,
+    reduced: bool,
+    from: [f32; 2],
+}
+
+impl Scene<'_> {
+    /// Where the finger is after `travel` from where it landed.
+    fn at(&self, travel: [f32; 2]) -> [f32; 2] {
+        [self.from[0] + travel[0], self.from[1] + travel[1]]
+    }
+
+    fn half(&self) -> [f32; 2] {
+        [self.gesture.mid[0] * 0.5, self.gesture.mid[1] * 0.5]
+    }
+
+    /// Paint `stage` and bind its `.motion.json` evidence.
+    fn capture(&mut self, rt: &mut Runtime<Desk>, stage: &str, frame: u32) {
+        let name = &self.name;
+        let image = self.renderer.as_app(rt, self.pixels);
+        touch_targets(&rt.accessibility_json(), name);
         assert!(crate::ui::glass_panels(rt) <= 1, "{name}: one blur");
-        let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        let Some(directory) = crate::test_support::snap::dir("navigation") else {
             return;
         };
-        let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-        crate::test_support::visual::write(&path, rt, pixels, &image, &name);
-        let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
+        let path = directory.join(format!("{name}-{stage}.png"));
+        crate::test_support::snap::write(&path, rt, self.pixels, &image, name);
         std::fs::write(
             path.with_extension("motion.json"),
-            serde_json::to_vec_pretty(&serde_json::json!({
-                "schema": 1, "scenario": name, "stage": stage, "frame": frame,
-                "elapsed_ms": f64::from(frame) * 1000.0 / 60.0,
-                "runtime_clock": rt.clock,
-                "reduced_motion": reduced,
-                "gesture": gesture.name,
-                "travel_mid_points": gesture.mid, "travel_lift_points": gesture.lift,
-                "live_shift": dismiss.shift.get(), "live_shown": dismiss.shown.get(),
-                "swiping": dismiss.swiping(),
-                // Where the page was drawn: one to one with the finger
-                // mid-drag, home again once settled.
-                "drawn_rect": rt.presented(gesture.layer).map(|(rect, _)| rect),
-                "drawn_opacity": rt.presented(gesture.layer).map(|(_, opacity)| opacity),
-                // Sessions' frost under it: never clearer than the list.
-                "frost_opacity": rt.presented("phone-drawer-frost").map(|(_, opacity)| opacity),
-                "page_on_top": format!("{:?}", rt.state.swipe_away()),
-            }))
-            .unwrap(),
+            serde_json::to_vec_pretty(&self.motion(rt, stage, frame)).unwrap(),
         )
         .unwrap();
-    };
-    capture(&mut rt, "idle", 0);
-    let rest = rt.presented(gesture.layer).expect("the page").0;
-    // In the finger's hand: it follows one to one, mid-drag.
-    crate::mobile::touch(&mut rt, 7, Started, from[0], from[1], 1.0);
-    let half = [gesture.mid[0] * 0.5, gesture.mid[1] * 0.5];
-    let [x, y] = at(half);
-    crate::mobile::touch(&mut rt, 7, Moved, x, y, 1.05);
-    let [x, y] = at(gesture.mid);
-    crate::mobile::touch(&mut rt, 7, Moved, x, y, 1.1);
-    rt.frame(1.0 / 60.0);
-    assert!(rt.state.phone.as_ref().unwrap().dismiss.swiping(), "{name}");
-    // Drawn one to one with the finger along the page's way out, in the
-    // very frame it moved: no spring between them.
-    let drawn = rt.presented(gesture.layer).expect("the page").0;
-    let moved = [drawn[0] - rest[0], drawn[1] - rest[1]];
-    let along = match gesture.away.way() {
-        crate::desk::phone::dismiss::Way::Down => [0.0, gesture.mid[1]],
-        _ => [gesture.mid[0], 0.0],
-    };
-    assert!(
-        (moved[0] - along[0]).abs() < 0.5 && (moved[1] - along[1]).abs() < 0.5,
-        "{name}: drawn {moved:?} for a finger's {along:?}"
-    );
-    capture(&mut rt, "mid-drag", 1);
-    // Further moves paint without a commit: no view runs, nothing lays out.
-    let commits = rt.stats.commits;
-    for step in 1..=4u8 {
-        let k = 1.0 + f32::from(step) * 0.05;
-        crate::mobile::touch(
-            &mut rt,
-            7,
-            Moved,
-            from[0] + gesture.mid[0] * k,
-            from[1] + gesture.mid[1] * k,
-            1.1 + f64::from(step) * 0.016,
+    }
+
+    fn motion(&self, rt: &Runtime<Desk>, stage: &str, frame: u32) -> serde_json::Value {
+        let gesture = self.gesture;
+        let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
+        serde_json::json!({
+            "schema": 1, "scenario": self.name, "stage": stage, "frame": frame,
+            "elapsed_ms": f64::from(frame) * 1000.0 / 60.0,
+            "runtime_clock": rt.clock,
+            "reduced_motion": self.reduced,
+            "gesture": gesture.name,
+            "travel_mid_points": gesture.mid, "travel_lift_points": gesture.lift,
+            "live_shift": dismiss.shift.get(), "live_shown": dismiss.shown.get(),
+            "swiping": dismiss.swiping(),
+            // Where the page was drawn: one to one with the finger
+            // mid-drag, home again once settled.
+            "drawn_rect": rt.presented(gesture.layer).map(|(rect, _)| rect),
+            "drawn_opacity": rt.presented(gesture.layer).map(|(_, opacity)| opacity),
+            // Sessions' frost under it: never clearer than the list.
+            "frost_opacity": rt.presented("phone-drawer-frost").map(|(_, opacity)| opacity),
+            "page_on_top": format!("{:?}", rt.state.swipe_away()),
+        })
+    }
+
+    /// In the finger's hand: it follows one to one, mid-drag, and further
+    /// moves paint without a commit.
+    fn drag_mid(&mut self, rt: &mut Runtime<Desk>, rest: [f32; 4]) {
+        let (gesture, from) = (self.gesture, self.from);
+        crate::mobile::touch(rt, 7, Started, from[0], from[1], 1.0);
+        let [x, y] = self.at(self.half());
+        crate::mobile::touch(rt, 7, Moved, x, y, 1.05);
+        let [x, y] = self.at(gesture.mid);
+        crate::mobile::touch(rt, 7, Moved, x, y, 1.1);
+        rt.frame(1.0 / 60.0);
+        let name = &self.name;
+        assert!(rt.state.phone.as_ref().unwrap().dismiss.swiping(), "{name}");
+        // Drawn one to one with the finger along the page's way out, in the
+        // very frame it moved: no spring between them.
+        let drawn = rt.presented(gesture.layer).expect("the page").0;
+        let moved = [drawn[0] - rest[0], drawn[1] - rest[1]];
+        let along = match gesture.away.way() {
+            crate::desk::phone::dismiss::Way::Down => [0.0, gesture.mid[1]],
+            _ => [gesture.mid[0], 0.0],
+        };
+        assert!(
+            (moved[0] - along[0]).abs() < 0.5 && (moved[1] - along[1]).abs() < 0.5,
+            "{name}: drawn {moved:?} for a finger's {along:?}"
         );
+        self.capture(rt, "mid-drag", 1);
+        // Further moves paint without a commit: no view runs, nothing lays out.
+        let commits = rt.stats.commits;
+        for step in 1..=4u8 {
+            let k = 1.0 + f32::from(step) * 0.05;
+            crate::mobile::touch(
+                rt,
+                7,
+                Moved,
+                from[0] + gesture.mid[0] * k,
+                from[1] + gesture.mid[1] * k,
+                1.1 + f64::from(step) * 0.016,
+            );
+            rt.frame(1.0 / 60.0);
+        }
+        assert_eq!(rt.stats.commits, commits, "{}: a move committed", self.name);
+    }
+
+    /// Let go short: home on the drawer spring, or at once.
+    fn let_go_short(&mut self, rt: &mut Runtime<Desk>, rest: [f32; 4]) {
+        let gesture = self.gesture;
+        let [x, y] = self.at(gesture.mid);
+        crate::mobile::touch(rt, 7, Moved, x, y, 1.2);
+        crate::mobile::touch(rt, 7, Ended, x, y, 1.6);
         rt.frame(1.0 / 60.0);
+        self.capture(rt, "short-release", 2);
+        run_frames(rt, 6);
+        self.capture(rt, "short-release-plus-100ms", 8);
+        run_frames(rt, 60);
+        let name = &self.name;
+        assert_eq!(rt.state.swipe_away(), Some(gesture.away), "{name} stayed");
+        let home = rt.presented(gesture.layer).expect("the page").0;
+        assert!(
+            (home[0] - rest[0]).abs() < 0.5 && (home[1] - rest[1]).abs() < 0.5,
+            "{name} home"
+        );
+        self.capture(rt, "short-settled", 68);
     }
-    assert_eq!(rt.stats.commits, commits, "{name}: a move committed");
-    let [x, y] = at(gesture.mid);
-    crate::mobile::touch(&mut rt, 7, Moved, x, y, 1.2);
-    // Let go short: home on the drawer spring, or at once.
-    crate::mobile::touch(&mut rt, 7, Ended, x, y, 1.6);
-    rt.frame(1.0 / 60.0);
-    capture(&mut rt, "short-release", 2);
-    for _ in 0..6 {
+
+    /// Past its point: it leaves the way it was going.
+    fn swipe_away(&mut self, rt: &mut Runtime<Desk>) {
+        let (gesture, from) = (self.gesture, self.from);
+        crate::mobile::touch(rt, 7, Started, from[0], from[1], 3.0);
+        let [x, y] = self.at(self.half());
+        crate::mobile::touch(rt, 7, Moved, x, y, 3.05);
+        let [x, y] = self.at(gesture.lift);
+        crate::mobile::touch(rt, 7, Moved, x, y, 3.1);
         rt.frame(1.0 / 60.0);
-    }
-    capture(&mut rt, "short-release-plus-100ms", 8);
-    for _ in 0..60 {
+        self.capture(rt, "past-commit", 69);
+        crate::mobile::touch(rt, 7, Ended, x, y, 3.5);
         rt.frame(1.0 / 60.0);
+        self.capture(rt, "release", 70);
+        run_frames(rt, 6);
+        self.capture(rt, "release-plus-100ms", 76);
+        frost_outlasts_the_list(rt, gesture, &self.name);
+        run_frames(rt, 6);
+        self.capture(rt, "release-plus-200ms", 82);
+        frost_outlasts_the_list(rt, gesture, &self.name);
+        run_frames(rt, 54);
+        self.capture(rt, "settled", 136);
+        let name = &self.name;
+        if gesture.away == Away::Settings {
+            assert_eq!(rt.state.settings_ui.category, None, "{name} went back");
+        } else {
+            assert_ne!(rt.state.swipe_away(), Some(gesture.away), "{name} left");
+        }
     }
-    assert_eq!(rt.state.swipe_away(), Some(gesture.away), "{name} stayed");
-    let home = rt.presented(gesture.layer).expect("the page").0;
-    assert!(
-        (home[0] - rest[0]).abs() < 0.5 && (home[1] - rest[1]).abs() < 0.5,
-        "{name} home"
-    );
-    capture(&mut rt, "short-settled", 68);
-    // Past its point: it leaves the way it was going.
-    crate::mobile::touch(&mut rt, 7, Started, from[0], from[1], 3.0);
-    let [x, y] = at(half);
-    crate::mobile::touch(&mut rt, 7, Moved, x, y, 3.05);
-    let [x, y] = at(gesture.lift);
-    crate::mobile::touch(&mut rt, 7, Moved, x, y, 3.1);
-    rt.frame(1.0 / 60.0);
-    capture(&mut rt, "past-commit", 69);
-    crate::mobile::touch(&mut rt, 7, Ended, x, y, 3.5);
-    rt.frame(1.0 / 60.0);
-    capture(&mut rt, "release", 70);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
-    capture(&mut rt, "release-plus-100ms", 76);
-    frost_outlasts_the_list(&rt, gesture, &name);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
-    capture(&mut rt, "release-plus-200ms", 82);
-    frost_outlasts_the_list(&rt, gesture, &name);
-    for _ in 0..54 {
-        rt.frame(1.0 / 60.0);
-    }
-    capture(&mut rt, "settled", 136);
-    if gesture.away == Away::Settings {
-        assert_eq!(rt.state.settings_ui.category, None, "{name} went back");
-    } else {
-        assert_ne!(rt.state.swipe_away(), Some(gesture.away), "{name} left");
-    }
-    no_terminal_input(&client);
 }
 
 /// Sessions leaving: its frost stays thicker than the list on it, so the

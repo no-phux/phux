@@ -1,6 +1,4 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
-//! Launch executor resolution (phux-ark7, ADR-0042): a named integration
+//! Launch executor resolution: a named integration
 //! template shipped by an enabled plugin resolves to a spawnable argv with
 //! `${PHUX_PLUGIN_ROOT}` expanded and the working directory chosen per the
 //! template.

@@ -3,7 +3,7 @@
 //! A server the hub cannot reach joins by dialing it: [`join`] enrolls a
 //! generated key with a [`JoinCode`]'s single-use ticket and stores the issued
 //! identity owner-only. Each `[[uplink]]` entry then gets a supervisor
-//! ([`Uplinks`]) holding a QUIC connection under [`SATELLITE_ALPN`] that pins
+//! (`Uplinks`) holding a QUIC connection under [`SATELLITE_ALPN`] that pins
 //! the hub's CA. Each stream the hub opens is spliced byte for byte to this
 //! server's owner socket, so the hub holds the owner's authority, as an
 //! `ssh://` hub does. Lost connections redial with backoff, re-reading the
@@ -25,7 +25,9 @@ use tracing::{debug, info, warn};
 
 mod enroll;
 
-pub use enroll::{JOIN_PREFIX, JoinCode, Joined, join};
+#[cfg(test)]
+use enroll::JOIN_PREFIX;
+pub use enroll::{JoinCode, Joined, join};
 
 use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff};
 
@@ -154,7 +156,7 @@ impl std::fmt::Debug for UplinkSource {
 
 /// The running uplink supervisors, keyed by name and hub.
 #[derive(Debug, Default)]
-pub struct Uplinks {
+pub(crate) struct Uplinks {
     source: Option<UplinkSource>,
     /// This server's owner socket, every hub stream's destination.
     socket: Option<PathBuf>,
@@ -229,10 +231,6 @@ pub(crate) fn reload_uplinks(state: &crate::state::SharedState) {
 }
 
 /// Keep one uplink up until `cancel`.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: uplink supervisors run on the server's LocalSet"
-)]
 async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     loop {

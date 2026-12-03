@@ -5,54 +5,38 @@ use phux_client::ask::AskedPayload;
 use phux_client::attach::AttachError;
 use phux_client::read::Verb;
 use phux_client::selector::format_terminal_id;
-use phux_config::socket::default_socket_path;
 use phux_protocol::ResourceId;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_terminal_target};
+use crate::commands::{ctx, parse_selector, resolve_terminal_target};
 
-pub(crate) fn run_ask(
-    target: &str,
-    id: String,
-    suggestions: Vec<String>,
-    elapsed_seconds: Option<u64>,
-    json: bool,
-    question: String,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> ExitCode {
+    let (target, json) = (args.target.as_str(), args.json.json);
     let selector = match parse_selector(Some(target)) {
         Ok(sel) => sel,
         Err(code) => return code,
     };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let pane = match resolve_terminal_target(&socket_path, &selector, Verb::Ask).await {
-            Ok(id) => id,
-            Err(refusal) => return refusal.emit(json),
-        };
-        let payload = AskedPayload {
-            id,
-            question,
-            suggestions,
-            elapsed_seconds,
-        };
-        match phux_client::ask::report(&socket_path, pane.clone(), payload.clone()).await {
-            Ok(()) => print_success(&pane, &payload, json),
-            Err(err @ AttachError::Io(_)) => {
-                json_err::report_no_server(json, &err, &socket_path, "ask")
+    ctx::run_local(socket, json, |ctx| {
+        ctx.rt.block_on(async {
+            let pane = resolve_terminal_target(ctx.socket(), &selector, Verb::Ask).await?;
+            let payload = AskedPayload {
+                id: args.id,
+                question: args.question,
+                suggestions: args.suggestions,
+                elapsed_seconds: args.elapsed_seconds,
+            };
+            match phux_client::ask::report(ctx.socket(), pane.clone(), payload.clone()).await {
+                Ok(()) => Ok(print_success(&pane, &payload, json)),
+                Err(err @ AttachError::Io(_)) => Err(ctx.unreachable(&err, "ask")),
+                Err(AttachError::Refused(msg) | AttachError::WrongResourceKind(msg)) => {
+                    error!("cannot report ask for '{target}': {msg}");
+                    Ok(ExitCode::FAILURE)
+                }
+                Err(err) => {
+                    error!("ask failed: {err}");
+                    Ok(ExitCode::FAILURE)
+                }
             }
-            Err(AttachError::Refused(msg) | AttachError::WrongResourceKind(msg)) => {
-                error!("cannot report ask for '{target}': {msg}");
-                ExitCode::FAILURE
-            }
-            Err(err) => {
-                error!("ask failed: {err}");
-                ExitCode::FAILURE
-            }
-        }
+        })
     })
 }
 
@@ -88,27 +72,6 @@ fn success_text(pane: &ResourceId, payload: &AskedPayload) -> String {
         "reported ask {} to {}",
         payload.id,
         format_terminal_id(pane)
-    )
-}
-
-/// Run `phux ask` as parsed.
-pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::AskArgs {
-        target,
-        id,
-        suggestions,
-        elapsed_seconds,
-        json,
-        question,
-    } = args;
-    run_ask(
-        &target,
-        id,
-        suggestions,
-        elapsed_seconds,
-        json.json,
-        question,
-        socket,
     )
 }
 

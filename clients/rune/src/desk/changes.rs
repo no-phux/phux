@@ -11,7 +11,7 @@ pub(crate) const DIFF_SELECTION: &str = "changes-diff-patch";
 
 impl Desk {
     pub(super) fn open_changes(&mut self) {
-        let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let shown = self.shown_resource().cloned();
         let Some(terminal) = shown.filter(|id| !self.is_document(id)) else {
             return self.say(NoticeKind::Error, "Focus a terminal to see its changes.");
         };
@@ -21,7 +21,7 @@ impl Desk {
         self.refresh_changes();
     }
 
-    pub fn close_changes(&mut self) {
+    pub const fn close_changes(&mut self) {
         self.connection.changes.close();
     }
 
@@ -88,7 +88,7 @@ impl Desk {
     }
 }
 
-fn selection_chord(event: &KeyEvent) -> Option<Shortcut> {
+const fn selection_chord(event: &KeyEvent) -> Option<Shortcut> {
     let m = event.mods;
     if !m.cmd || m.shift || m.alt || (m.ctrl && m.logo) {
         return None;

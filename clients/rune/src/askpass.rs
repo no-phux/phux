@@ -24,19 +24,19 @@ pub(crate) fn program() -> Option<PathBuf> {
 
 /// When ssh ran Rune as its askpass program, answer the prompt and give
 /// the exit code; otherwise `None`, and Rune starts as usual.
+#[expect(
+    clippy::print_stdout,
+    reason = "ssh reads the askpass answer from stdout"
+)]
 pub(crate) fn answer() -> Option<i32> {
     if std::env::var_os(ASKPASS_ENV).is_none_or(|marker| marker != "1") {
         return None;
     }
     let prompt = std::env::args().nth(1).unwrap_or_default();
-    Some(match ask(&prompt) {
-        Some(answer) => {
-            println!("{answer}");
-            0
-        }
-        // Cancelled: ssh counts the prompt as failed.
-        None => 1,
-    })
+    Some(ask(&prompt).map_or(1, |answer| {
+        println!("{answer}");
+        0
+    }))
 }
 
 #[cfg(target_os = "macos")]

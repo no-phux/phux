@@ -1,16 +1,17 @@
 //! The inbox: a drawer of everything waiting on you, answerable in place,
 //! and the card a focused pane shows when its agent is asking.
 
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
-use rune::{Cursor, Edge, El, TextStyle, Transition, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
+use rune::{Edge, El, TextStyle, Transition, col, el, row, text};
+use rune_kit::{ButtonVariant, Spinner};
 
-use super::overlay::{EXTENTS, Glass, glass, key_hint, notice_words, shortcut_text};
+use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
-use super::{MOD, badge, icons, lifted};
+use super::{Button, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
@@ -20,24 +21,24 @@ mod header;
 mod inline;
 use header::title;
 mod reply;
-pub use inline::ask_card;
+pub(super) use inline::ask_card;
 
 /// What an ask says: the label role on the desktop, the body role on a
 /// phone, where it is read at arm's length.
-fn words_font(t: &Tokens, phone: bool) -> TextStyle {
+const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
     if phone { t.ty.body } else { t.ty.label }
 }
 
 /// `mark`'s vector mark and tone, colour and shape together.
 fn mark_icon(mark: Mark, t: &Tokens) -> El {
     let size = t.icon.size.sm;
-    match mark.state() {
-        Some(state) => badge::mark(t, state, size).a11y_hidden(),
-        None => {
+    mark.state().map_or_else(
+        || {
             let ink = t.status.tone(Tone::Bell).ink;
             rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
-        }
-    }
+        },
+        |state| badge::mark(t, state, size).a11y_hidden(),
+    )
 }
 
 /// One suggested answer, with its shortcut while the row is picked.
@@ -94,10 +95,9 @@ fn chip(
     if busy {
         return chip.disabled(true);
     }
-    t.kit
-        .interactive(chip.fill(r.wash.hover.paint()))
+    chip.fill(r.wash.hover.paint())
+        .pressable(t)
         .focusable(true)
-        .cursor(Cursor::Pointer)
         .on_press(move |d: &mut Desk| d.answer(&terminal, &question, &send))
 }
 
@@ -170,39 +170,6 @@ fn header(mark: Mark, title: String, detail: String, busy: bool, phone: bool, t:
         .child(el().grow(1.0))
         .children(spinner)
         .child(detail.shrink().truncate())
-}
-
-/// A reply field in the control outline (`TextInput`'s look). The editor
-/// keeps its own key: native text input finds fields by it.
-pub(super) fn field_shell(input: El, t: &Tokens, enabled: bool) -> El {
-    let s = &t.space;
-    let edge = if enabled {
-        t.roles.border.control
-    } else {
-        t.roles.border.muted
-    };
-    row()
-        .w_full()
-        .min_h(s.row_h)
-        .px(s.s2)
-        .py(s.s1)
-        .radius(t.radius.sm)
-        .items_center()
-        .border(s.hairline, edge.paint())
-        .child(input)
-}
-
-/// A text input that is a full touch target on a phone: at least the touch
-/// minimum tall, its line centred in it, and free to narrow.
-pub(super) fn touch_input(input: El, font: TextStyle, phone: bool, t: &Tokens) -> El {
-    if !phone {
-        return input;
-    }
-    let s = &t.space;
-    input
-        .min_h(s.touch_min)
-        .min_w(0.0)
-        .py((s.touch_min - font.line_px()) / 2.0)
 }
 
 /// Where a waiting pane is: its machine, its label (when an agent's name
@@ -350,24 +317,15 @@ fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
     let decide = |decision, label: &'static str, chord: &'static str, variant| {
         let id = approval.id.clone();
         let key = format!("decide-{label}-{id}");
-        let button = Button::new(label)
-            .variant(variant)
-            .control_size(ControlSize::Large);
+        let button = Button::new(key, label, variant, Size::LARGE.touch(phone));
         let button = if phone {
             button
         } else {
             button.shortcut(format!("{MOD}{chord}"))
         };
-        let button = button
+        (button.build(t))
             .on_press(move |d: &mut Desk| d.decide(&id, decision))
-            .build(&t.kit)
-            .key(key)
-            .grow(1.0);
-        if phone {
-            button.min_h(t.space.touch_min).min_w(t.space.touch_min)
-        } else {
-            button
-        }
+            .grow(1.0)
     };
     body.child(
         row()
@@ -395,38 +353,13 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .py(t.space.s3)
         .radius(t.radius.md);
     let row = if picked { lifted(row, t) } else { row };
-    t.kit
-        .interactive(row)
-        .cursor(Cursor::Pointer)
+    row.pressable(t)
         .on_press_tx(move |d: &mut Desk, tx| d.pick_item(index, tx))
         .child(body.role("group"))
 }
 
-/// Nothing waiting: a neutral illustration (no status tone is spent when
-/// nothing needs you), and what lands here.
-fn empty(t: &Tokens) -> El {
-    let r = &t.roles;
-    col()
-        .w_full()
-        .py(t.space.s12)
-        .gap(t.space.s2)
-        .items_center()
-        .child(
-            rune::icon(&icons::INBOX, t.icon.size.xl)
-                .color(r.text.faint.paint())
-                .a11y_hidden(),
-        )
-        .child(
-            text("Nothing needs you")
-                .font(t.ty.body)
-                .color(r.text.text.paint()),
-        )
-        .child(
-            text("Asks, approvals and finished agents land here.")
-                .font(t.ty.caption)
-                .color(r.text.dim.paint()),
-        )
-}
+/// What the empty Inbox says lands in it, on every form.
+const EMPTY_DETAIL: &str = "Questions, approvals and finished agents land here.";
 
 /// The drawer's foot: a notice, or the keys that apply. A phone has no
 /// keys to hint, so without a notice it has no foot.
@@ -439,30 +372,23 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
         Some(notice) => Some(foot.child(notice_words(notice, t))),
         None if desk.phone.is_some() => None,
         // Only the hints that apply: nothing to move to or open when empty.
-        None if empty => Some(foot.child(key_hint("esc", "close", t))),
-        None => Some(
-            foot.child(key_hint("↑↓", "move", t))
-                .child(key_hint("↩", "send or open", t))
-                .child(key_hint("esc", "close", t)),
-        ),
+        None if empty => Some(foot.child(footer_hints(&[("esc", "close")], t))),
+        None => Some(foot.child(footer_hints(
+            &[("↑↓", "move"), ("↩", "send or open"), ("esc", "close")],
+            t,
+        ))),
     }
 }
 
 /// The drawer, on the trailing edge: it slides in on the drawer spring and
 /// fades out. A phone's is a sheet that rises whole and lowers again.
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
-    let rule = |key: String, inset| {
-        el().w_full().px(inset).child(
-            rune::rule(s.hairline, r.border.muted.paint())
-                .w_full()
-                .key(key),
-        )
-    };
+    let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
     let mut list = col().key("inbox-list").w_full().padding(s.s2);
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
@@ -474,7 +400,14 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
     // its list.
     let centred = items.is_empty() && desk.phone.is_some();
     if items.is_empty() && !centred {
-        list = list.child(empty(t));
+        let empty = empty_state(
+            Some(&icons::INBOX),
+            "Nothing needs you",
+            Some(EMPTY_DETAIL.to_owned()),
+            &t.ty,
+            t,
+        );
+        list = list.child(empty.key("inbox-empty"));
     }
     let reply = reply::phone_reply(desk, &items, picked, t);
     let footer = footer(desk, items.is_empty(), t);
@@ -509,7 +442,7 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
                     "inbox-empty",
                     &icons::INBOX,
                     "Nothing needs you",
-                    "Questions, approvals and finished agents land here.",
+                    EMPTY_DETAIL,
                     t,
                 ))
         } else {
@@ -540,12 +473,12 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
             desk.swipes(Away::Inbox)
                 .then(|| super::phone::sheet::grabber(0.0, t)),
         );
-    let drawer = glass(drawer, t, r.layer.raised, Glass::Overlay, phone);
-    let drawer = if phone {
-        t.elevate(drawer, Tier::Overlay)
-    } else {
-        t.elevate_framed(drawer, Tier::Overlay)
-    };
+    // A phone's sheet is its own edge; a desktop's drawer is rimmed.
+    let edge = if phone { Edging::Shadow } else { Edging::Rim };
+    let drawer = Surface::new(Tier::Overlay)
+        .edge(edge)
+        .ground(Ground::glass(Glass::Overlay, r.layer.raised, phone))
+        .dress(drawer, t);
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.

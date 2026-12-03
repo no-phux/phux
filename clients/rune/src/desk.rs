@@ -14,65 +14,59 @@ use phux_client_runtime::runtime::PresentationEvidence;
 use phux_protocol::ids::ResourceId;
 use rune::{Tx, Waker};
 
-use crate::grid::{self, Metrics};
+use crate::grid::Metrics;
 use crate::launch::Resolved;
 
-pub mod accessibility;
+pub(crate) mod accessibility;
 mod agent_forward;
 mod attach;
 pub(crate) mod bare;
 mod changes;
 pub(crate) use changes::DIFF_SELECTION;
-pub mod chief;
+pub(crate) mod chief;
 mod clipboard_read;
 mod clipboard_write;
 mod compat;
-pub mod connection;
+pub(crate) mod connection;
 mod copy_mode;
 mod events;
 mod find;
 mod fleet;
 mod frame;
-pub mod galaxy;
-pub mod hive;
+pub(crate) mod galaxy;
 mod home;
 mod inbox;
 mod input;
-pub mod keep_awake;
-pub mod kitchen;
+pub(crate) mod keep_awake;
 mod layout;
-pub mod link;
+pub(crate) mod link;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod link_handlers;
 mod links;
 pub(crate) mod local_forward;
-pub mod machines;
-pub mod mouse;
+pub(crate) mod machines;
+pub(crate) mod mouse;
 pub(crate) mod native_input;
-pub mod news;
-pub mod notice;
-pub mod onboarding;
-pub mod open_url;
+pub(crate) mod news;
+pub(crate) mod notice;
+pub(crate) mod onboarding;
+pub(crate) mod open_url;
 mod palette;
 mod pending;
 mod picks;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod plugin_actions;
-pub use pending::Pending;
+pub(crate) use pending::Pending;
 mod archived_relaunch;
-pub mod phone;
-pub mod pitch;
-pub mod pitlane;
-pub mod popup;
-pub mod presence;
-pub mod questions;
-pub mod quick;
+pub(crate) mod phone;
+pub(crate) mod popup;
+pub(crate) mod presence;
+pub(crate) mod questions;
+pub(crate) mod quick;
 mod quick_look;
-pub mod reef;
 mod reorder;
-pub mod resources;
+pub(crate) mod resources;
 pub(crate) mod reveal;
-pub(crate) mod scene_host;
 mod screenshot;
 mod seen;
 mod sessions;
@@ -80,22 +74,22 @@ mod settings;
 mod shown;
 mod size_lock;
 mod splits;
-pub mod surfaces;
+pub(crate) mod surfaces;
 mod tabs;
-pub mod updates;
+pub(crate) mod updates;
 mod view_intent;
-pub mod views;
+pub(crate) mod views;
 pub(crate) mod window_frame;
 mod worker;
 mod worktree;
 
-pub use layout::SplitPath;
-pub use notice::{Notice, NoticeKind};
-pub use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
-pub use reorder::Grab;
-pub use settings::Category as SettingsCategory;
-pub use settings::INTERFACE_SIZES;
-pub use tabs::{Renaming, Tab};
+pub(crate) use layout::SplitPath;
+pub(crate) use notice::{Notice, NoticeKind};
+pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
+pub(crate) use reorder::Grab;
+pub(crate) use settings::Category as SettingsCategory;
+pub(crate) use settings::INTERFACE_SIZES;
+pub(crate) use tabs::{Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
 /// before the window gives up on it (a spawn's id lands before its listing).
@@ -106,6 +100,7 @@ const PREFS_ID: &str = "sh.phux.rune";
 
 /// The exact frame a view build painted, and the unknown-delivery fence it
 /// may clear once Rune reports it drawn.
+#[derive(Debug)]
 pub struct Painted {
     pub evidence: PresentationEvidence,
 }
@@ -118,11 +113,16 @@ type Fitted = ((u16, u16), (u16, u16));
 type Placement = Option<(ResourceId, SplitDir)>;
 
 /// Focused resource identity, with a view only for a terminal replica.
+#[derive(Debug)]
 pub struct Shown {
     pub resource: ResourceId,
     pub view: Option<ViewId>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent window flags (palette, sidebar, settings, blink, focus), not one state"
+)]
 pub struct Desk {
     pub connection: connection::Connection,
     /// An action waiting for the user's confirmation.
@@ -153,6 +153,10 @@ pub struct Desk {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     plugin_actions: plugin_actions::Actions,
     /// The theme a live preview stands in for, restored unless one is chosen.
+    #[expect(
+        clippy::option_option,
+        reason = "`None` is no preview; `Some(None)` previews over no theme"
+    )]
     theme_before: Option<Option<&'static crate::theme::Theme>>,
     /// The theme last installed on the terminal: a viewed machine's theme
     /// differing from it means the window moved to a host with its own.
@@ -177,19 +181,7 @@ pub struct Desk {
     pub chief: chief::Chief,
     /// The fleet as a galaxy, while open.
     pub galaxy: galaxy::Galaxy,
-    /// The fleet as a reef, while open.
-    pub reef: reef::Reef,
-    /// The fleet as football training, while open.
-    pub pitch: pitch::Pitch,
-    /// The fleet as a kitchen, while open.
-    pub kitchen: kitchen::Kitchen,
-    /// The fleet as a pit lane, while open.
-    pub pitlane: pitlane::PitLane,
-    /// The fleet as beehives, while open.
-    pub hive: hive::Hive,
-    /// Mutually exclusive fleet scene; scene state itself may be retained.
-    pub playground: Option<surfaces::Playground>,
-    /// The other machines, watched while the galaxy or the reef is open.
+    /// The other machines, watched while the galaxy is open.
     pub(crate) fleet: fleet::Fleet,
     pub settings: settings::Settings,
     /// `config.toml`'s `[rune]` keys, which win over saved choices.
@@ -234,15 +226,9 @@ pub struct Desk {
     clock: f64,
     /// Bumped by every frame change of the shown terminal, so the view runs.
     pub generation: u64,
-    pub font_size: f32,
-    /// The chrome's size in percent (`settings::INTERFACE_SIZES`): the
-    /// view's zoom, which the terminal's text is held against.
-    pub interface_size: u16,
     /// Which control has the keyboard instead of the terminal.
     focus: input::focus::Focus,
-    /// The terminal font family; empty is the default.
-    pub font_family: String,
-    /// `font_family` is not behind Rune's mono slot yet.
+    /// `settings.font_family` is not behind Rune's mono slot yet.
     font_due: bool,
     /// `rune::text::font_epoch` when the panes were last fitted.
     font_epoch: u64,
@@ -264,7 +250,38 @@ pub struct Desk {
     pub native: Option<crate::mobile::Platform>,
 }
 
+/// `defaults.attach-session` opens this computer's server unless a flag or
+/// link named a session.
+fn launch_with_defaults(resolved: &Resolved, remote: bool, attach: Option<String>) -> Resolved {
+    let mut launch = resolved.clone();
+    if !remote && launch.session.is_none() {
+        launch.session = attach.filter(|s| !s.trim().is_empty());
+    }
+    launch
+}
+
+/// Bind `[rune.keys]` and the session order; what was wrong with the keys.
+fn apply_file_keys(file: &phux_config_core::RuneCfg) -> Option<String> {
+    let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
+    phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
+    (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
+}
+
+impl std::fmt::Debug for Desk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desk")
+            .field("shown", &self.shown_resource())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Desk {
+    /// The resource the window shows, if any.
+    pub fn shown_resource(&self) -> Option<&ResourceId> {
+        self.connection.shown.as_ref().map(|shown| &shown.resource)
+    }
+
+    #[must_use]
     pub fn new(resolved: &Resolved) -> Self {
         let remembered = (!resolved.aimed)
             .then(|| rune::prefs::Prefs::open(PREFS_ID).get::<String>("machine"))
@@ -296,37 +313,15 @@ impl Desk {
         crate::perf::show_hud(developer_mode);
         let labs = config.labs.clone();
         let sidebar_views = config.sidebar.clone();
+        let launch =
+            launch_with_defaults(resolved, machine.is_some(), config.defaults.attach_session);
         let file = config.rune;
-        // `defaults.attach-session` opens this computer's server unless a
-        // flag or link named a session.
-        let mut launch = resolved.clone();
-        if machine.is_none() && launch.session.is_none() {
-            launch.session = config
-                .defaults
-                .attach_session
-                .filter(|s| !s.trim().is_empty());
-        }
-        let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
-        phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
-        let file_error = file_error.or_else(|| {
-            (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
-        });
-        let font_size = file
-            .font_size
-            .or_else(|| prefs.get::<f32>("font_size"))
-            .map_or(grid::DEFAULT_FONT_SIZE, |s| {
-                s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
-            });
-        let interface_size = settings::interface_size(
-            file.interface_size
-                .or_else(|| prefs.get::<u16>("interface_size")),
-        );
-        let font_family: String = (file.font_family.clone())
-            .or_else(|| prefs.get("font_family"))
-            .unwrap_or_default();
+        let key_error = apply_file_keys(&file);
+        let file_error = file_error.or(key_error);
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
         let settings = settings::Settings::load(&prefs).over(&file);
+        let font_due = !settings.font_family.is_empty();
         let mut desk = Self {
             connection: connection::Connection::default(),
             pending: None,
@@ -355,12 +350,6 @@ impl Desk {
             inbox: inbox::Inbox::default(),
             chief: chief::Chief::default(),
             galaxy: galaxy::Galaxy::default(),
-            reef: reef::Reef::default(),
-            pitch: pitch::Pitch::default(),
-            kitchen: kitchen::Kitchen::default(),
-            pitlane: pitlane::PitLane::default(),
-            hive: hive::Hive::default(),
-            playground: None,
             fleet: fleet::Fleet::default(),
             settings,
             settings_open: false,
@@ -382,11 +371,8 @@ impl Desk {
             size_was_shown: false,
             clock: 0.0,
             generation: 0,
-            font_size,
-            interface_size,
             focus: input::focus::Focus::default(),
-            font_due: !font_family.is_empty(),
-            font_family,
+            font_due,
             font_epoch: rune::text::font_epoch(),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
@@ -413,14 +399,14 @@ impl Desk {
         if self.phone.is_some() {
             return 1.0;
         }
-        f32::from(self.interface_size) / 100.0
+        f32::from(self.settings.interface_size) / 100.0
     }
 
     /// The terminal's cells. `scale` is the zoomed view's, so the cells are
     /// measured at the window's and carried into the zoom unchanged.
     pub fn metrics(&self) -> Metrics {
         let k = self.ui_zoom();
-        Metrics::new(self.font_size, self.scale.get() / k).zoomed(k)
+        Metrics::new(self.settings.font_size, self.scale.get() / k).zoomed(k)
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.
@@ -493,7 +479,7 @@ impl Desk {
         changed |= self.sync_alerts();
         changed |= self.tick_inbox(tx);
         changed |= self.tick_open_url(tx);
-        changed |= self.tick_playground(tx);
+        changed |= self.tick_galaxy(tx);
         self.settle_pointer();
         changed |= self.autoscroll(tx);
         changed |= self.phone_touch_tick(tx);
@@ -512,4 +498,4 @@ mod preferences_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-pub use fixtures::topology;
+pub(crate) use fixtures::topology;

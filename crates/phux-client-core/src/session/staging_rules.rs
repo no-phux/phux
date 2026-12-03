@@ -96,50 +96,78 @@ pub(super) fn chunk_admission<E>(
     }
 }
 
-/// Refuse a frame for a generation this lane already retired.
-pub(super) fn reject_retired<E>(
-    retired: &HashMap<GenerationId, TombstoneRecord>,
-    resource_id: &ResourceId,
-    generation: GenerationId,
-) -> Result<(), KernelError<E>> {
-    if retired.contains_key(&generation) {
-        Err(retired_error(resource_id, generation))
-    } else {
-        Ok(())
+/// The generations one lane has retired; a retired generation takes no
+/// further frame.
+#[derive(Default)]
+pub(super) struct GenerationFence(HashMap<GenerationId, TombstoneRecord>);
+
+impl GenerationFence {
+    pub(super) fn contains(&self, generation: GenerationId) -> bool {
+        self.0.contains_key(&generation)
     }
-}
 
-/// Fence a generation a newer one replaced; an earlier fence stands.
-pub(super) fn fence_replaced(
-    retired: &mut HashMap<GenerationId, TombstoneRecord>,
-    generation: GenerationId,
-    last_valid_seq: u64,
-) {
-    retired.entry(generation).or_insert(TombstoneRecord {
-        reason: TombstoneReason::ExplicitReattach,
-        last_valid_seq,
-    });
-}
+    pub(super) fn get(&self, generation: GenerationId) -> Option<TombstoneRecord> {
+        self.0.get(&generation).copied()
+    }
 
-/// Fence `generation` as a codec failure and ask the host to recut it.
-pub(super) fn retire_for_codec_failure(
-    retired: &mut HashMap<GenerationId, TombstoneRecord>,
-    resource_id: &ResourceId,
-    generation: GenerationId,
-    last_valid_seq: u64,
-    effects: &mut EffectBuffer,
-) {
-    retired.insert(
-        generation,
-        TombstoneRecord {
-            reason: TombstoneReason::CodecFailure,
+    /// Refuse a frame for a generation this lane already retired.
+    pub(super) fn reject<E>(
+        &self,
+        resource_id: &ResourceId,
+        generation: GenerationId,
+    ) -> Result<(), KernelError<E>> {
+        if self.contains(generation) {
+            Err(retired_error(resource_id, generation))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Fence `generation`; an earlier fence stands.
+    pub(super) fn tombstone(&mut self, generation: GenerationId, record: TombstoneRecord) {
+        self.0.entry(generation).or_insert(record);
+    }
+
+    /// Fence `generation`, replacing an earlier fence.
+    pub(super) fn retire(
+        &mut self,
+        generation: GenerationId,
+        reason: TombstoneReason,
+        last_valid_seq: u64,
+    ) {
+        let record = TombstoneRecord {
+            reason,
             last_valid_seq,
-        },
-    );
-    effects.push(KernelEffect::Status(KernelStatus::ResyncRequired {
-        terminal_id: resource_id.clone(),
-        stream_id: generation.stream_id,
-        bootstrap_id: generation.bootstrap_id,
-        reason: TombstoneReason::CodecFailure,
-    }));
+        };
+        self.0.insert(generation, record);
+    }
+
+    /// Fence a generation a newer one replaced; an earlier fence stands.
+    pub(super) fn fence_replaced(&mut self, generation: GenerationId, last_valid_seq: u64) {
+        let reason = TombstoneReason::ExplicitReattach;
+        self.tombstone(
+            generation,
+            TombstoneRecord {
+                reason,
+                last_valid_seq,
+            },
+        );
+    }
+
+    /// Fence `generation` as a codec failure and ask the host to recut it.
+    pub(super) fn retire_for_codec_failure(
+        &mut self,
+        resource_id: &ResourceId,
+        generation: GenerationId,
+        last_valid_seq: u64,
+        effects: &mut EffectBuffer,
+    ) {
+        self.retire(generation, TombstoneReason::CodecFailure, last_valid_seq);
+        effects.push(KernelEffect::Status(KernelStatus::ResyncRequired {
+            terminal_id: resource_id.clone(),
+            stream_id: generation.stream_id,
+            bootstrap_id: generation.bootstrap_id,
+            reason: TombstoneReason::CodecFailure,
+        }));
+    }
 }

@@ -19,13 +19,10 @@ impl Activity {
 
     /// An agent's finish is held for you.
     pub(super) fn held_done(&self) -> bool {
-        match self.unseen {
-            None => self.done_unseen,
-            Some(mark) => {
-                mark == PaneUnseen::Finished
-                    && (self.agent.as_ref()).is_some_and(|a| a.state == AgentState::Done)
-            }
-        }
+        self.unseen.map_or(self.done_unseen, |mark| {
+            mark == PaneUnseen::Finished
+                && (self.agent.as_ref()).is_some_and(|a| a.state == AgentState::Done)
+        })
     }
 
     /// A bell is held for you.
@@ -39,6 +36,10 @@ impl Activity {
     ///
     /// ponytail: one that ended in view of another device shows here once the
     /// pane prints again; a server-side command mark would be exact.
+    #[expect(
+        clippy::option_option,
+        reason = "None: nothing finished; Some(None): finished without a code"
+    )]
     pub(super) fn held_finish(&self) -> Option<Option<i32>> {
         self.finished
             .filter(|_| self.unseen.is_none_or(|mark| mark > PaneUnseen::Seen))

@@ -1,4 +1,4 @@
-//! Agent-detection manifests (ADR-0046).
+//! Agent-detection manifests.
 //!
 //! Region extraction, TOML rule compilation, and the offline explanation the
 //! CLI prints for `phux agent explain`. The daemon's level-triggered detector

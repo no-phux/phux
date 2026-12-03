@@ -10,6 +10,7 @@ use super::listen;
 use crate::runtime::commands::CommandContext;
 use crate::runtime::forward::slots::MAX_FORWARDS;
 use crate::runtime::forward::{Forwards, close_all, read, registry, write};
+use crate::runtime::test_support::expect_error_code as code;
 use crate::state::{ClientId, Outbound, SharedState};
 
 const IDLE: Duration = Duration::from_millis(50);
@@ -44,13 +45,6 @@ async fn listening(
     match listen(ctx, forwards, spec(listen_host)).await {
         CommandResult::OkWith(CommandValue::ForwardListener(listener)) => *listener,
         other => panic!("listen failed: {other:?}"),
-    }
-}
-
-fn code(result: &CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => *code,
-        other => panic!("expected an error, got {other:?}"),
     }
 }
 

@@ -59,7 +59,7 @@ pub struct Lab {
     pub default: Option<bool>,
 }
 
-/// `[labs] predictive-echo`: Mosh-class predictive local echo (ADR-0090).
+/// `[labs] predictive-echo`: Mosh-class predictive local echo.
 pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 
 /// Every lab, in display order.

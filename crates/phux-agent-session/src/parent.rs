@@ -19,18 +19,18 @@ pub type ReportReply = oneshot::Sender<Result<(), String>>;
 /// A request to the resource an agent runs in.
 #[derive(Debug)]
 pub enum AgentParentRequest {
-    /// Something else wrote `phux.agent/v1` (ADR-0046 §E): clear the
+    /// Something else wrote `phux.agent/v1`: clear the
     /// detector's edge filter so it republishes once. No-op without a
     /// detector.
     RecordInvalidated,
     /// Bind the producer channel of an `AgentSession` child just spawned
-    /// here (ADR-0103 §6). No reply.
+    /// here. No reply.
     BindSession {
         /// The child engine's append channel.
         append: mpsc::Sender<AppendRequest>,
     },
     /// Feed an `AgentSession` child's state into the detector at the
-    /// `Stream` rank (ADR-0103 §5); `None` is the `session_end` retraction.
+    /// `Stream` rank; `None` is the `session_end` retraction.
     ReportStreamState {
         /// The derived state, or `None` to withdraw the stream's claim.
         state: Option<ReportedAgentState>,
@@ -45,7 +45,7 @@ pub enum AgentParentRequest {
         reply: ReportReply,
     },
     /// Append hook-reported state as a synthesized record on the live
-    /// `AgentSession` child (ADR-0103 §6); used only when one exists.
+    /// `AgentSession` child; used only when one exists.
     SynthesizeStateRecord {
         /// Hook-reported state to append.
         state: ReportedAgentState,

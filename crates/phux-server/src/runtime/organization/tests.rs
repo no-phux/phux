@@ -69,13 +69,7 @@ fn page(state: &SharedState, filter: OrgFilter) -> OrganizationPage {
     }
 }
 
-fn run<F: std::future::Future<Output = ()>>(f: F) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&rt, f);
-}
+use crate::runtime::test_support::block_on_local as run;
 
 mod arrangements;
 mod close;

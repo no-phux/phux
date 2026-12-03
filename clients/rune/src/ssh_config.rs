@@ -18,7 +18,7 @@ fn forge(host: &str) -> bool {
 }
 
 /// The hosts in `$HOME/.ssh/config`; none when it can't be read.
-pub fn read() -> Vec<String> {
+pub(crate) fn read() -> Vec<String> {
     let Some(home) = std::env::var_os("HOME") else {
         return Vec::new();
     };
@@ -29,7 +29,7 @@ pub fn read() -> Vec<String> {
 /// Each `Host` block's first literal alias, in file order. Patterns, code
 /// forges and blocks that log in as `git` are left out.
 // ponytail: `Include`d files aren't read; follow them once a config needs it.
-pub fn hosts(config: &str) -> Vec<String> {
+pub(crate) fn hosts(config: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     // The block being read: its alias, and whether it's still a machine.
     let mut block: Option<(String, bool)> = None;

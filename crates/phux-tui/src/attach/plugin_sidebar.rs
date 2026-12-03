@@ -1,4 +1,4 @@
-//! Plugin `[[sidebar]]` sections (ADR-0148): one row per pane of this session
+//! Plugin `[[sidebar]]` sections: one row per pane of this session
 //! rendered from the section's `format`, using only state the client already
 //! holds.
 //!
@@ -168,7 +168,6 @@ pub(in crate::attach) fn project(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::layout::{LayoutNode, SplitDir};

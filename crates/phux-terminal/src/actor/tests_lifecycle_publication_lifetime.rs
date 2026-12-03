@@ -380,10 +380,6 @@ async fn finished_and_superseded_waiters_share_the_existing_capacity_and_ttl() {
     assert_no_native_retains(&actor, &new.capture.cursor);
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "test fixture drives the LocalSet-only native actor"
-)]
 async fn write(actor: &mut TerminalActor, bytes: &'static [u8]) {
     actor.ingest_pty_for_test(Bytes::from_static(bytes)).await;
 }

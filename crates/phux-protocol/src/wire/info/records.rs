@@ -25,7 +25,7 @@ pub struct SessionInfo {
     pub window_count: u16,
     /// Number of attached clients, denormalized at snapshot time.
     pub attached_client_count: u16,
-    /// Whether the session survives its last window (ADR-0105); rides the
+    /// Whether the session survives its last window; rides the
     /// trailing session facets, so older peers read `false`. A server that
     /// reports [`Self::lifetime`] keeps it equal to
     /// `lifetime == Persistent`.
@@ -194,7 +194,7 @@ impl AgentFacet {
     }
 }
 
-/// How a retained resource's process ended (ADR-0124); present only while
+/// How a retained resource's process ended; present only while
 /// the exited resource is retained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -262,14 +262,14 @@ pub struct ResourceInfo {
     pub parent: Option<ResourceId>,
     /// Agent facet, present iff `kind` is [`ResourceKind::AgentSession`].
     pub agent: Option<AgentFacet>,
-    /// `Running`, or `Exited` while retained (ADR-0124); rides the extension
+    /// `Running`, or `Exited` while retained; rides the extension
     /// block.
     pub lifecycle: ResourceLifecycle,
     /// How a retained resource's process ended; `None` while it runs.
     pub exit: Option<ExitFacet>,
-    /// Input-lease holder; `None` while open to every client (ADR-0033).
+    /// Input-lease holder; `None` while open to every client.
     pub input_holder: Option<ClientId>,
-    /// `VIEWER` subscribers, ascending (ADR-0127).
+    /// `VIEWER` subscribers, ascending.
     pub viewers: Vec<ClientId>,
     /// The session the resource belongs to, from the extension block's
     /// `RESOURCE_SESSION`; `None` from a server that does not report it, in

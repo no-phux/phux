@@ -47,7 +47,7 @@ impl ChangePrincipal {
         }
     }
 
-    fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
+    pub(super) fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
         let scopes = grants.iter().filter_map(grant_scope).collect();
         match principal {
             Principal::Share { id } => Self {

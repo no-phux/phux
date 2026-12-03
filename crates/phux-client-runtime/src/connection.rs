@@ -69,7 +69,7 @@ pub struct Target {
     pub name: String,
     /// The SHA-256 leaf fingerprint to pin, or `None` for loopback.
     pub cert_fingerprint: Option<String>,
-    /// The certificate-authority pin beside the leaf pin (ADR-0153).
+    /// The certificate-authority pin beside the leaf pin.
     pub authority: AuthorityPin,
     /// Where the bearer token lives; read only at dial time.
     pub token_file: Option<PathBuf>,
@@ -77,10 +77,10 @@ pub struct Target {
     /// consumer. Takes precedence over `token_file` and is never logged.
     pub token: Option<String>,
     /// The TLS server name (SNI) a remote dial offers instead of the
-    /// endpoint's host: a relay route when the endpoint is a relay
-    /// (ADR-0149). `None` keeps the host-derived default.
+    /// endpoint's host: a relay route when the endpoint is a relay.
+    /// `None` keeps the host-derived default.
     pub tls_server_name: Option<String>,
-    /// The workload client certificate to present over TLS (ADR-0116):
+    /// The workload client certificate to present over TLS:
     /// what a registry entry enrolled, else [`TlsClientIdentity::None`].
     /// Never read from the environment.
     pub client_identity: TlsClientIdentity,

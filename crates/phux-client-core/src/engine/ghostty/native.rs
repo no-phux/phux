@@ -63,7 +63,7 @@ fn attach_native_callbacks(
     install_effect_hooks(terminal, &native.pending)
 }
 
-/// The largest OSC 52 payload a replica passes on (ADR-0158).
+/// The largest OSC 52 payload a replica passes on.
 const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 
 /// Effects a replica's libghostty callbacks raise inside `vt_write`.

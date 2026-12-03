@@ -1,14 +1,7 @@
-//! Owner-thread perf counters, measured as deltas around fed frames.
-//!
-//! These counters (`phux_client_runtime::perf`) are process-wide statics, so
-//! a delta is only this test's if nothing else in the process feeds an
-//! engine. That is why this is its own test binary: `cargo test` (the
-//! `crate-check` and `test-cargo` lanes) runs a binary's tests as threads of
-//! ONE process, and inside `control_plane` every other embedded-engine test
-//! bumped the same counters mid-measurement (phux-pzni). nextest's
-//! process-per-test model hid that; a binary holding only counter-delta
-//! tests is isolated under either runner. Add a test here only if it reads
-//! counter deltas, and never a test that does not.
+//! Owner-thread perf counters, measured as deltas around fed frames. The
+//! counters are process-wide statics and `cargo test` runs a binary's tests as
+//! threads of one process, so this is its own binary: add a test here only if it
+//! reads counter deltas.
 
 #![cfg(feature = "engine")]
 #![allow(clippy::expect_used, reason = "test assertions")]
@@ -99,7 +92,7 @@ fn a_batched_read_publishes_once_and_frame_at_a_time_publishes_per_read() {
     // acquire. Measured here, in this binary's one test, so no other
     // thread's grid reads land inside the delta.
     let tree = phux_protocol::ResourceId::local(8);
-    let _ = client.attach_terminal(&tree);
+    let _ = client.with_control(|control| control.attach_terminal(&tree));
     let (stream_id, bootstrap_id) = (StreamId::new(8).unwrap(), BootstrapId::new(1).unwrap());
     for frame in [
         FrameKind::BootstrapBegin {

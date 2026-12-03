@@ -1,8 +1,4 @@
 //! The receipt an `APPLY_INPUT` caller awaits for its PTY verdict.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_protocol::ids::InputOperationId;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};

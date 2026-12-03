@@ -122,7 +122,7 @@ pub(super) struct PaneSlot {
     pub geometry: (u16, u16),
     /// ADR-0033 lifecycle (`Frozen` renders the badge).
     pub lifecycle: ResourceLifecycle,
-    /// ADR-0124: how the retained pane's process ended. `Some` makes it
+    /// How the retained pane's process ended. `Some` makes it
     /// read-only with an "exited N" mark until `RESOURCE_CLOSED`.
     pub exited: Option<ExitMark>,
     /// ADR-0033 input-lease holder, or `None` when open.
@@ -133,7 +133,7 @@ pub(super) struct PaneSlot {
     /// The viewport may be scrolled into scrollback; a key to the pane snaps
     /// it back (else new output lands below the visible rows).
     pub viewport_scrolled: bool,
-    /// ADR-0035: an agent is waiting on a human; cleared by input to the pane
+    /// An agent is waiting on a human; cleared by input to the pane
     /// ([`clear_attention_on_input`]).
     pub attention: bool,
     /// When `attention` was raised, so the agent list opens on the oldest.
@@ -170,7 +170,7 @@ pub(super) struct PaneSlot {
     /// Progressive history for the published replica is unavailable: only the
     /// scrollback already held remains. The focused pane badges it.
     pub history_degraded: bool,
-    /// ADR-0147: `Some(title)` for the floating plugin overlay pane, which is
+    /// `Some(title)` for the floating plugin overlay pane, which is
     /// in no layout window and paints in a box over the pane area.
     pub floating: Option<String>,
     /// Unjournaled `input_activity`: who last sent input, and when the badge
@@ -535,5 +535,4 @@ mod metadata;
 pub(super) use metadata::*;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

@@ -66,10 +66,7 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     let mut topology = crate::desk::topology(vec![session], panes);
     crate::test_support::server::terminal_resources(&mut topology);
     desk.connection.topology = Some(topology);
-    desk.connection.shown = Some(super::super::Shown {
-        resource: id(1),
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     desk.connection.layout = Some(LayoutNode::Leaf(id(1)));
     let tab = Tab {
         id: [1; 16],
@@ -81,17 +78,16 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     desk.connection.tabs.focus.insert(tab.id, id(3));
     desk.connection.tabs.by_session.insert(1, vec![tab]);
     desk.sidebar_open = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (1100.0, 720.0),
-        rune::Env::new(true, 1.0),
-    );
-    crate::test_support::server::settle(&mut rt);
+    let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 1.0);
+    crate::test_support::drive::settle(&mut rt);
     let row = rt
         .elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("pane-@1") && e.focusable)
+        .find(|e| {
+            e.key.as_deref()
+                == Some(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)).as_str())
+                && e.focusable
+        })
         .expect("stable lead");
     let (x, y) = (row.rect[0] + 8.0, row.rect[1] + 8.0);
     rt.pointer_down(x, y);
@@ -110,11 +106,9 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
                 .as_ref()
                 .is_some_and(|s| s.resource == id(3))
     );
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some("pane-@1") && e.focusable)
-    );
+    assert!(rt.elements().iter().any(|e| e.key.as_deref()
+        == Some(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)).as_str())
+        && e.focusable));
     assert!(rt.state.connection.reorder.held.is_none());
     for bytes in replica.client.take_outbound() {
         assert!(!matches!(

@@ -68,8 +68,6 @@ pub(crate) fn page() -> Page {
 mod tests {
     use super::{ACTION_NAMES, page};
 
-    /// The page carries one table row per canonical action name — the
-    /// page-level face of the registry test in phux-tui.
     #[test]
     fn actions_page_has_a_row_for_every_action_name() {
         let page = page();

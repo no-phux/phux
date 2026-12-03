@@ -1,4 +1,4 @@
-//! `--adopt` (ADR-0088): the marker an armed unit leaves, what it says
+//! `--adopt`: the marker an armed unit leaves, what it says
 //! about supervision, and the hand-over the auto-spawn path completes.
 
 use std::path::{Path, PathBuf};
@@ -160,7 +160,7 @@ pub(crate) enum Handover {
 /// Complete an armed adoption if one is pending for `socket_path`, called
 /// from the auto-spawn path once the incumbent has exited. Only a pending
 /// adoption diverts, and only once, so a deliberately stopped server stays
-/// stopped (ADR-0080). `quiet` honors the `--json` stderr contract.
+/// stopped. `quiet` honors the `--json` stderr contract.
 pub(crate) fn complete_pending_adoption(socket_path: &Path, quiet: bool) -> Handover {
     let (manager, unit_path) = match supervision_state(Subject::Server(socket_path)) {
         SupervisionState::Armed { manager, unit } => (manager, unit),
@@ -203,7 +203,6 @@ mod tests {
 
     use super::{Manager, SupervisionState, adoption_marker_is_spent};
 
-    /// The live-server path sweeps spent records and leaves a pending adopt alone.
     #[test]
     fn a_spent_adoption_marker_is_the_live_path_sweep() {
         let armed = || SupervisionState::Armed {

@@ -8,15 +8,14 @@ pub use spawn::WorkflowSubmission;
 
 pub(super) use outbound::OutboundFrame;
 
-use super::subscriptions::{KindPolicy, Origin, RIDES_SHARED_PUMP, STREAMED};
+use super::subscriptions::{KindPolicy, Origin, STREAMED};
 use std::collections::HashSet;
 
 use phux_protocol::caps::ServerFeature;
 use phux_protocol::wire::frame::InputMode;
 
 use super::{
-    AttachTarget, Command, ControlPlane, Event, FrameKind, Observation, Pending, ResourceId,
-    Status, StreamRecovery,
+    AttachTarget, Command, ControlPlane, Event, FrameKind, Observation, Pending, ResourceId, Status,
 };
 
 impl ControlPlane {
@@ -284,34 +283,6 @@ impl ControlPlane {
         request_id
     }
 
-    /// Make one terminal's stream live again, preferring a per-terminal
-    /// re-attach over a reconnect.
-    pub fn ensure_stream(&mut self, terminal_id: &ResourceId) -> StreamRecovery {
-        if self
-            .engine
-            .as_ref()
-            .is_some_and(|engine| engine.is_closed(terminal_id))
-            || self.attach_request_for_terminal(terminal_id).is_some()
-        {
-            return StreamRecovery::Noop;
-        }
-        if !self.stream_recoveries.insert(terminal_id.clone()) {
-            return StreamRecovery::Noop;
-        }
-        if self.subscriptions.has_any(terminal_id, RIDES_SHARED_PUMP) {
-            // Their streams ride the original session/spawn pump. Adding a
-            // per-terminal attach would double-pump output on this socket.
-            return StreamRecovery::Reconnect;
-        }
-        if self.can_attach_foreign_stream(terminal_id) {
-            // Recovery deliberately replaces an admitted foreign stream;
-            // ordinary attach calls remain idempotent.
-            self.queue_terminal_attach(terminal_id);
-            return StreamRecovery::Attached;
-        }
-        StreamRecovery::Reconnect
-    }
-
     /// Attach a stalled document again for a fresh cut: only that resource
     /// is replaced, never the connection.
     pub(super) fn reattach_document(&mut self, terminal_id: &ResourceId) {
@@ -329,16 +300,6 @@ impl ControlPlane {
             matches!(pending, Pending::AttachTerminal(id) if id == terminal_id)
                 .then_some(*request_id)
         })
-    }
-
-    fn can_attach_foreign_stream(&self, terminal_id: &ResourceId) -> bool {
-        if self.status != Status::Attached {
-            return false;
-        }
-        self.topology
-            .as_ref()
-            .and_then(|topology| topology.pane(terminal_id))
-            .is_some_and(|pane| Some(pane.session_id) != self.attached_session)
     }
 
     /// Terminate a terminal's process (`Command::KillResource`); the reply
@@ -389,18 +350,6 @@ impl ControlPlane {
             return None;
         }
         Some(self.queue_refresh_topology())
-    }
-
-    /// Subscribe to the server-wide event stream from `after_seq`
-    /// (ADR-0123).
-    pub fn subscribe_events(&mut self, after_seq: Option<u64>) {
-        self.options.event_after_seq = after_seq;
-        if self.handshake_ready {
-            self.queue_frame(&FrameKind::SubscribeEvents {
-                terminal: None,
-                after_seq,
-            });
-        }
     }
 
     /// Ask the server to end the attach; the session closes when
@@ -455,5 +404,23 @@ impl ControlPlane {
         let id = self.request_seq;
         self.request_seq = self.request_seq.wrapping_add(1).max(1);
         id
+    }
+
+    /// Queue one `SET_METADATA` and return its correlation id. The wire has
+    /// no success reply; a writer that needs confirmation reads the key back.
+    pub fn set_metadata(
+        &mut self,
+        scope: phux_protocol::wire::frame::Scope,
+        key: String,
+        value: Vec<u8>,
+    ) -> u32 {
+        let request_id = self.next_request_id();
+        self.queue_frame(&FrameKind::SetMetadata {
+            request_id,
+            scope,
+            key,
+            value,
+        });
+        request_id
     }
 }

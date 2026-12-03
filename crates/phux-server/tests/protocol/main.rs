@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 
 mod byc_6_5_keystroke_merge_order;
 mod command_dispatch;

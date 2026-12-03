@@ -15,10 +15,6 @@ use crate::state::Degradation;
 
 /// One `GET_METADATA` round-trip for `pane`'s agent record; a refusal stays
 /// distinct from "no record".
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request_metadata`].
 pub async fn get_record(
     conn: &mut Connection,
     pane: &ResourceId,
@@ -46,11 +42,6 @@ pub async fn get_record(
 /// kindless. The read-back consumes `request_id + 1`. `SET_METADATA` has no
 /// reply, so the ordered read-back proves the write applied before the
 /// process exits.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::send`] /
-/// [`Connection::request_metadata`].
 pub async fn set_record(
     conn: &mut Connection,
     request_id: u32,
@@ -77,11 +68,6 @@ pub async fn set_record(
 }
 
 /// Delete `pane`'s record, confirmed like [`set_record`].
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::send`] /
-/// [`Connection::request_metadata`].
 pub async fn clear_record(
     conn: &mut Connection,
     request_id: u32,
@@ -145,11 +131,6 @@ pub async fn fetch_index_on<'a>(
 
 /// One pipelined `GET_METADATA` per pane for its agent record, answers in
 /// `panes` order; a refusal stays distinct from "no record".
-///
-/// # Errors
-///
-/// Transport and decode failures from
-/// [`Connection::request_metadata_many`].
 pub async fn get_records(
     conn: &mut Connection,
     panes: &[&ResourceId],

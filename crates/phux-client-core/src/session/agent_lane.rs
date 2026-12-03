@@ -3,57 +3,24 @@
 //! [`AgentStream`] owns the decoder, sequence fence and log; this is how
 //! the kernel's lane dispatch drives it.
 
-use phux_protocol::ResourceId;
+use super::lane::{AttachSignal, BeginFrame, ChunkFrame, LaneCx, OutputFrame, ReadyFrame};
+use super::{AgentStream, EffectBuffer, EngineAdapter, GenerationId, KernelEffect, KernelError};
 
-use super::lane::{
-    AttachSignal, BeginFrame, ChunkFrame, KindLane, LaneCx, LaneRails, OutputFrame, ReadyFrame,
-};
-use super::{
-    AgentStream, EffectBuffer, EngineAdapter, GenerationId, KernelEffect, KernelError,
-    TombstoneRecord,
-};
-
-impl LaneRails for AgentStream {
-    fn on_tombstone(
-        &mut self,
-        generation: GenerationId,
-        record: TombstoneRecord,
-        _now_ms: u64,
-    ) -> AttachSignal {
-        self.note_external_tombstone(generation, record);
-        AttachSignal::Unchanged
-    }
-
-    fn staged_accounting(&self) -> Option<(usize, usize)> {
-        Self::staged_accounting(self)
-    }
-
-    fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
+impl AgentStream {
+    pub(super) fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
         let (generation, clock, staged_bytes) = self.staging_clock()?;
         clock.expired(staged_bytes, now_ms).then_some(generation)
     }
 
-    fn deadline_ms(&self) -> Option<u64> {
+    pub(super) fn deadline_ms(&self) -> Option<u64> {
         let (_, clock, staged_bytes) = self.staging_clock()?;
         Some(clock.deadline_ms(staged_bytes))
     }
 
-    fn retire_for_limit(
+    pub(super) fn on_begin<E: EngineAdapter>(
         &mut self,
-        resource_id: &ResourceId,
-        generation: GenerationId,
-        effects: &mut EffectBuffer,
-    ) {
-        Self::retire_for_limit(self, resource_id, generation, effects);
-    }
-}
-
-impl<E: EngineAdapter> KindLane<E> for AgentStream {
-    fn on_begin(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &BeginFrame,
-        _effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
         self.begin(
             cx.resource_id,
@@ -65,9 +32,9 @@ impl<E: EngineAdapter> KindLane<E> for AgentStream {
         )
     }
 
-    fn on_chunk(
+    pub(super) fn on_chunk<E: EngineAdapter>(
         &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &ChunkFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
@@ -82,7 +49,7 @@ impl<E: EngineAdapter> KindLane<E> for AgentStream {
         )
     }
 
-    fn on_ready(
+    pub(super) fn on_ready<E: EngineAdapter>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &ReadyFrame<'_>,
@@ -95,9 +62,9 @@ impl<E: EngineAdapter> KindLane<E> for AgentStream {
         Ok(())
     }
 
-    fn on_output(
+    pub(super) fn on_output<E: EngineAdapter>(
         &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &OutputFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {

@@ -7,7 +7,7 @@ use super::AgentEntry;
 
 /// Which agents the panel admits, before the machine filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AgentScope {
+pub(crate) enum AgentScope {
     /// Every agent this client can see, on every session.
     #[default]
     All,
@@ -19,11 +19,11 @@ pub enum AgentScope {
 
 impl AgentScope {
     /// Every scope, in chip and cycle order.
-    pub const ALL: [Self; 3] = [Self::All, Self::Session, Self::Attention];
+    pub(crate) const ALL: [Self; 3] = [Self::All, Self::Session, Self::Attention];
 
     /// The chip label: short enough that all three fit a 20-column strip.
     #[must_use]
-    pub const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::All => "all",
             Self::Session => "this",
@@ -33,7 +33,7 @@ impl AgentScope {
 
     /// The `agents-filter { scope }` argument naming this scope.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::All => "all",
             Self::Session => "session",
@@ -45,7 +45,7 @@ impl AgentScope {
     /// chip labels too, so what the strip shows is what a binding can say.
     /// `needs-you` is a long-standing alias for the attention scope.
     #[must_use]
-    pub fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         if value == "needs-you" {
             return Some(Self::Attention);
         }
@@ -56,7 +56,7 @@ impl AgentScope {
 
     /// The scope after this one, wrapping.
     #[must_use]
-    pub const fn next(self) -> Self {
+    pub(crate) const fn next(self) -> Self {
         match self {
             Self::All => Self::Session,
             Self::Session => Self::Attention,
@@ -75,7 +75,7 @@ impl AgentScope {
 
 /// Which machine's agents the panel admits.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum HostFilter {
+pub(crate) enum HostFilter {
     /// Every machine.
     #[default]
     Any,
@@ -96,7 +96,7 @@ impl HostFilter {
 
     /// The `@` chip's label.
     #[must_use]
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             Self::Any => "@all".to_owned(),
             Self::Here => "@here".to_owned(),
@@ -106,7 +106,7 @@ impl HostFilter {
 
     /// The `agents-filter { host }` argument naming this filter.
     #[must_use]
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         match self {
             Self::Any => "all",
             Self::Here => "here",
@@ -117,7 +117,7 @@ impl HostFilter {
     /// The filter an `agents-filter { host }` argument names: `all`, `here`,
     /// or a host name.
     #[must_use]
-    pub fn parse(value: &str) -> Self {
+    pub(crate) fn parse(value: &str) -> Self {
         match value {
             "all" | "" => Self::Any,
             "here" | "local" => Self::Here,
@@ -130,7 +130,7 @@ impl HostFilter {
     /// satellite, then every machine again. A host that vanished restarts
     /// the cycle.
     #[must_use]
-    pub fn next(&self, hosts: &[String]) -> Self {
+    pub(crate) fn next(&self, hosts: &[String]) -> Self {
         match self {
             Self::Any => Self::Here,
             Self::Here => hosts.first().cloned().map_or(Self::Any, Self::Host),
@@ -146,17 +146,17 @@ impl HostFilter {
 
 /// The Agents panel's filter: a scope crossed with a machine.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct AgentFilter {
+pub(crate) struct AgentFilter {
     /// Which agents.
-    pub scope: AgentScope,
+    pub(crate) scope: AgentScope,
     /// Whose machine.
-    pub host: HostFilter,
+    pub(crate) host: HostFilter,
 }
 
 impl AgentFilter {
     /// Whether the panel lists `entry`.
     #[must_use]
-    pub fn admits(&self, entry: &AgentEntry) -> bool {
+    pub(crate) fn admits(&self, entry: &AgentEntry) -> bool {
         self.scope.admits(entry) && self.host.admits(entry)
     }
 }
@@ -165,16 +165,16 @@ impl AgentFilter {
 /// steps it, and an absent half leaves it alone. Bare `agents-filter` steps
 /// the scope.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct FilterRequest {
+pub(crate) struct FilterRequest {
     /// The scope to pick, or step.
-    pub scope: Option<Step<AgentScope>>,
+    pub(crate) scope: Option<Step<AgentScope>>,
     /// The machine to pick, or step.
-    pub host: Option<Step<HostFilter>>,
+    pub(crate) host: Option<Step<HostFilter>>,
 }
 
 /// Pick a value, or move to the next one in its cycle.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Step<T> {
+pub(crate) enum Step<T> {
     /// Pick this value.
     Set(T),
     /// The value after the current one.
@@ -185,7 +185,7 @@ impl FilterRequest {
     /// The filter this request makes of `current`, where `hosts` are the
     /// satellite machines that have agents ([`agent_hosts`]).
     #[must_use]
-    pub fn apply(&self, current: &AgentFilter, hosts: &[String]) -> AgentFilter {
+    pub(crate) fn apply(&self, current: &AgentFilter, hosts: &[String]) -> AgentFilter {
         let scope = match &self.scope {
             Some(Step::Set(scope)) => *scope,
             Some(Step::Next) => current.scope.next(),
@@ -204,7 +204,7 @@ impl FilterRequest {
 /// The satellite hosts among `agents`, in first-seen order: the machines
 /// the `@` chip can step to besides every machine and here.
 #[must_use]
-pub fn agent_hosts(agents: &[AgentEntry]) -> Vec<String> {
+pub(crate) fn agent_hosts(agents: &[AgentEntry]) -> Vec<String> {
     let mut hosts: Vec<String> = Vec::new();
     for host in agents.iter().filter_map(|entry| entry.host.as_ref()) {
         if !hosts.contains(host) {
@@ -216,7 +216,7 @@ pub fn agent_hosts(agents: &[AgentEntry]) -> Vec<String> {
 
 /// One chip of the filter row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FilterChip {
+pub(crate) enum FilterChip {
     /// Picks this scope.
     Scope(AgentScope),
     /// Steps the machine filter.
@@ -225,11 +225,11 @@ pub enum FilterChip {
 
 /// Narrowest text area the filter row needs: the three scope chips and the
 /// single spaces between them.
-pub const MIN_FILTER_COLS: u16 = 13;
+pub(crate) const MIN_FILTER_COLS: u16 = 13;
 
 /// Narrowest text area that pads every scope chip by a cell each side, so
 /// the active one reads as a pill rather than a highlighted word.
-pub const PILL_FILTER_COLS: u16 = 17;
+pub(crate) const PILL_FILTER_COLS: u16 = 17;
 
 /// The cells each side of a chip's label.
 ///
@@ -237,7 +237,7 @@ pub const PILL_FILTER_COLS: u16 = 17;
 /// span machines, a padded `@` chip after them; else none, so padding never
 /// costs the `@`.
 #[must_use]
-pub const fn chip_pad(text_w: u16, host_chip: bool) -> u16 {
+pub(crate) const fn chip_pad(text_w: u16, host_chip: bool) -> u16 {
     let need = PILL_FILTER_COLS + if host_chip { 4 } else { 0 };
     if text_w >= need { 1 } else { 0 }
 }
@@ -249,7 +249,7 @@ pub const fn chip_pad(text_w: u16, host_chip: bool) -> u16 {
 /// unpadded ones keep a single space between them. Empty below
 /// [`MIN_FILTER_COLS`].
 #[must_use]
-pub fn filter_chips(text_w: u16, host_chip: bool) -> Vec<(u16, u16, FilterChip)> {
+pub(crate) fn filter_chips(text_w: u16, host_chip: bool) -> Vec<(u16, u16, FilterChip)> {
     if text_w < MIN_FILTER_COLS {
         return Vec::new();
     }

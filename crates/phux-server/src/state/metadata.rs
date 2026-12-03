@@ -30,12 +30,13 @@ pub struct MetadataStore {
     archived_revision: u64,
 }
 
-/// Whether `phux workspace save` reads `key`: a layout envelope
-/// (`<prefix>.layout/v1/<session>`) or a native agent-session record
-/// (ADR-0068). Hot keys such as agent state stay out of the autosave
-/// revision.
+/// Whether `phux workspace save` reads `key`: a native agent-session
+/// record (ADR-0068). Hot keys such as agent state stay out of the autosave
+/// revision, and so do `<prefix>.layout/v1/<session>` keys: the archive
+/// saves each session's arrangement, which `workspace_revision` hashes
+/// directly.
 fn is_archived_key(key: &str) -> bool {
-    key == phux_protocol::wire::frame::RESOURCE_AGENT_SESSION_KEY || key.contains(".layout/v1")
+    key == phux_protocol::wire::frame::RESOURCE_AGENT_SESSION_KEY
 }
 
 /// Outcome of a `SET_METADATA`; `Unchanged` suppresses the broadcast.
@@ -61,7 +62,7 @@ pub enum RenameOutcome {
 /// Outcome of [`super::ServerState::set_session_keep_empty`], the legacy
 /// keep-empty mark translated into a session lifetime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KeepEmptyOutcome {
+pub(crate) enum KeepEmptyOutcome {
     /// The session's mark flipped to the requested value; the session stays.
     Changed,
     /// The session already carried the requested mark; nothing changed.
@@ -75,7 +76,7 @@ pub enum KeepEmptyOutcome {
 /// Keys the server intercepts on write (the payload is a command, not a
 /// stored value); the only keys `metadata_broadcast` accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerInterceptedKey {
+pub(crate) enum ServerInterceptedKey {
     /// `phux.session.name/v1` — rename payload `current\0new`.
     SessionName,
     /// `phux.session.keep_empty/v1` — mark payload `name\0true|false`.
@@ -85,7 +86,7 @@ pub enum ServerInterceptedKey {
 impl ServerInterceptedKey {
     /// The conventional key string this variant broadcasts on.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::SessionName => phux_protocol::wire::frame::SESSION_NAME_KEY,
             Self::SessionKeepEmpty => phux_protocol::wire::frame::SESSION_KEEP_EMPTY_KEY,
@@ -183,10 +184,10 @@ impl MetadataStore {
         existed
     }
 
-    /// How many times a key the workspace archive reads (a layout envelope
-    /// or an agent-session record) has changed.
+    /// How many times a key the workspace archive reads (an agent-session
+    /// record) has changed.
     #[must_use]
-    pub const fn archived_revision(&self) -> u64 {
+    pub(crate) const fn archived_revision(&self) -> u64 {
         self.archived_revision
     }
 
@@ -238,7 +239,7 @@ impl MetadataStore {
 
     /// Drop `terminal`'s keys and every subscription naming it, so a
     /// long-lived watcher does not accumulate dead subscriptions.
-    pub fn forget_resource(&mut self, terminal: &WireResourceId) {
+    pub(crate) fn forget_resource(&mut self, terminal: &WireResourceId) {
         self.terminal.remove(terminal);
         self.subscriptions
             .retain(|(_, scope, _)| !matches!(scope, Scope::Resource(tid) if tid == terminal));
@@ -266,13 +267,13 @@ impl MetadataStore {
     }
 
     /// Drop every subscription owned by `client`. Called on detach.
-    pub fn drop_client(&mut self, client: ClientId) {
+    pub(crate) fn drop_client(&mut self, client: ClientId) {
         self.subscriptions.retain(|(c, _, _)| *c != client);
     }
 
     /// Every client subscribed to `(scope, key)`, in no particular order.
     #[must_use]
-    pub fn subscribers_for(&self, scope: &Scope, key: &str) -> Vec<ClientId> {
+    pub(crate) fn subscribers_for(&self, scope: &Scope, key: &str) -> Vec<ClientId> {
         self.subscriptions
             .iter()
             .filter(|(_, s, k)| s == scope && k == key)
@@ -296,7 +297,7 @@ impl ServerState {
 
     /// [`Self::metadata_set`] attributed to `writer` (ADR-0123); `None` is
     /// the server.
-    pub fn metadata_set_by(
+    pub(crate) fn metadata_set_by(
         &mut self,
         scope: &Scope,
         key: &str,
@@ -341,7 +342,7 @@ impl ServerState {
     }
 
     /// Delete and broadcast a tombstone; idempotent.
-    pub fn metadata_delete(&mut self, scope: &Scope, key: &str) -> Vec<ClientId> {
+    pub(crate) fn metadata_delete(&mut self, scope: &Scope, key: &str) -> Vec<ClientId> {
         self.metadata_delete_by(scope, key, None)
     }
 
@@ -352,7 +353,7 @@ impl ServerState {
     }
 
     /// [`Self::metadata_delete`] attributed to `writer` (ADR-0123).
-    pub fn metadata_delete_by(
+    pub(crate) fn metadata_delete_by(
         &mut self,
         scope: &Scope,
         key: &str,
@@ -370,7 +371,7 @@ impl ServerState {
     /// dedup swallow a legitimate repeat. Callers broadcast only when the
     /// mutation happened. Returns the targeted clients.
     #[must_use]
-    pub fn metadata_broadcast(
+    pub(crate) fn metadata_broadcast(
         &self,
         scope: &Scope,
         key: ServerInterceptedKey,
@@ -381,7 +382,7 @@ impl ServerState {
 
     /// [`Self::metadata_broadcast`] attributed to `writer` (ADR-0123).
     #[must_use]
-    pub fn metadata_broadcast_by(
+    pub(crate) fn metadata_broadcast_by(
         &self,
         scope: &Scope,
         key: ServerInterceptedKey,
@@ -408,7 +409,7 @@ impl ServerState {
 
     /// Track a one-shot session-create result key (already written); at
     /// most 256 unread per connection, oldest evicted.
-    pub fn track_session_create_result(&mut self, client_id: ClientId, key: String) {
+    pub(crate) fn track_session_create_result(&mut self, client_id: ClientId, key: String) {
         const MAX_PENDING_PER_CLIENT: usize = 256;
         // Scope the borrow so `metadata_delete` can take `&mut self`.
         let evicted = {
@@ -429,14 +430,14 @@ impl ServerState {
     }
 
     /// Consume a one-shot session-create result and forget its owner.
-    pub fn consume_session_create_result(&mut self, key: &str) {
+    pub(crate) fn consume_session_create_result(&mut self, key: &str) {
         let _ = self.metadata_delete(&phux_protocol::wire::frame::Scope::Global, key);
         self.disown_session_create_result(key);
     }
 
     /// Forget every owner of the result at `key`, keeping the value (a
     /// replayed create hands it back, ADR-0126).
-    pub fn disown_session_create_result(&mut self, key: &str) {
+    pub(crate) fn disown_session_create_result(&mut self, key: &str) {
         for keys in self.clients.session_create_results.values_mut() {
             keys.retain(|candidate| candidate != key);
         }
@@ -448,7 +449,7 @@ impl ServerState {
     /// Subscribe `client_id` (already checked L3-capable), remembering `tx`
     /// for headless consumers. `false` at the per-connection cap, in which
     /// case the mailbox is not remembered either.
-    pub fn metadata_subscribe(
+    pub(crate) fn metadata_subscribe(
         &mut self,
         client_id: ClientId,
         scope: Scope,

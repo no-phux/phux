@@ -1,14 +1,11 @@
 //! A status-bar notice goes away on its own while a pane keeps printing: the
 //! bar's one-second tick must not be put off by output that comes faster.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};
 
 const DEADLINE: Duration = Duration::from_secs(20);
-/// Past the notice's seven seconds, with room for a loaded machine.
 const EXPIRY: Duration = Duration::from_secs(15);
 const NOTICE: &str = "typing goes to the focused pane only";
 

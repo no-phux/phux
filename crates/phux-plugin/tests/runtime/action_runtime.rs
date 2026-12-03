@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::time::Duration;
 
 use phux_plugin::{
@@ -154,7 +152,7 @@ async fn checked_in_continuum_restore_missing_archive_is_structured()
     .join("plugins/continuum/scripts/restore-latest.sh");
     let missing = tmp.path().join("missing.json");
     let command = format!(
-        "PHUX_CONTINUUM_ARCHIVE={} sh {}",
+        "CONTINUUM_ARCHIVE={} sh {}",
         sh_quote(&missing),
         sh_quote(&script)
     );
@@ -217,7 +215,7 @@ printf '{"schema_version":1,"sessions":[]}\n' > "$output"
     .join("../..")
     .join("plugins/continuum/scripts/autosave.sh");
     let command = format!(
-        "PHUX_BIN={} PHUX_CONTINUUM_ARCHIVE={} sh {}",
+        "PHUX_BIN={} CONTINUUM_ARCHIVE={} sh {}",
         sh_quote(&fake_phux),
         sh_quote(&archive),
         sh_quote(&script)

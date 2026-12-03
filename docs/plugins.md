@@ -105,6 +105,11 @@ All run with the plugin directory as working directory and get
 
 A plugin's `exec` widget runs in the client with no plugin variables.
 
+phux owns the `PHUX_` prefix. A plugin names its own settings another way
+(`CONTINUUM_DIR`, `AGENT_TOOLS_STATE_DIR`): `phux` reports a `PHUX_*`
+variable it does not know as a mistake, and the names it does set are in the
+[environment reference](./reference/environment.md#the-phux_-prefix).
+
 ## Running actions
 
 An action runs on the machine that invokes it: the TUI palette or a key,

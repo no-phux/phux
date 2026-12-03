@@ -1,7 +1,7 @@
 //! In-browser render test (headless Chrome): drive the real ghostty-vt engine,
 //! read the styled grid, paint it to a real canvas, and read a pixel back.
 
-use phux_vt_web::{Rgb, Vt};
+use phux_web::vt::{Rgb, Vt};
 use phux_web::{Metrics, Overlay, render, render_cursor_row};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};

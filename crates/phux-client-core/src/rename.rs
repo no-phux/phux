@@ -41,10 +41,7 @@ pub enum RenameRefusal {
     NoSuchSession,
     /// `new_name` is already held by another session.
     #[error("{new_name:?} already exists")]
-    AlreadyExists {
-        /// The name that collided.
-        new_name: String,
-    },
+    AlreadyExists { new_name: String },
     /// `new_name` could not be typed back as a session selector.
     #[error(transparent)]
     InvalidName(#[from] SessionNameError),
@@ -178,10 +175,8 @@ pub fn addressable_session_name(name: &str) -> String {
 pub enum RenamePlan {
     /// `current` already has `new_name`. Nothing to send.
     Unchanged {
-        /// The session that already carries the name.
         session_id: SessionId,
     },
-    /// Do not send the write.
     Refused(RenameRefusal),
     /// Send the write, then a `GET_STATE` barrier.
     Send {

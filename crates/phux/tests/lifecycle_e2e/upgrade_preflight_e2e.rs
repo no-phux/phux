@@ -3,13 +3,10 @@
 //! irreversible. A stale durable store must also leave a real server serving.
 //! The server's side is in `runtime/upgrade/`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::process::{Command, Output, Stdio};
 
 use crate::common::ServerGuard;
 
-/// Run the candidate as the upgrading server does, with `blob` on stdin.
 fn preflight(blob: Stdio) -> Output {
     let phux = std::env::var("NEXTEST_BIN_EXE_phux")
         .or_else(|_| std::env::var("CARGO_BIN_EXE_phux"))
@@ -70,8 +67,7 @@ fn fixture_org_db(server: &ServerGuard) -> rusqlite::Connection {
         state
             .canonicalize()
             .expect("fixture state directory")
-            .starts_with(&private_state),
-        "refuse to open a database outside the fixture"
+            .starts_with(&private_state)
     );
     // OrgStoreLocation::for_socket percent-escapes every non-name byte.
     let mut escaped = String::new();
@@ -88,15 +84,12 @@ fn fixture_org_db(server: &ServerGuard) -> rusqlite::Connection {
     assert!(
         path.canonicalize()
             .expect("server already created its store")
-            .starts_with(&private_state),
-        "refuse a store symlink outside the fixture"
+            .starts_with(&private_state)
     );
     rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
         .expect("open only the existing private fixture database")
 }
 
-/// #2855: blob readability cannot prove that the durable organization can
-/// resume. An external write must refuse the upgrade before cutting engines.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn stale_stored_org_refuses_upgrade_without_stranding_the_live_pane() {
@@ -148,8 +141,7 @@ fn stale_stored_org_refuses_upgrade_without_stranding_the_live_pane() {
     assert_eq!(
         db.execute("DELETE FROM resources", [])
             .expect("invalidate only the private fixture's stored membership"),
-        1,
-        "the fixture has exactly its original seed resource"
+        1
     );
     let (code, stdout, stderr) = server.run(&["upgrade"]);
     assert_eq!(
@@ -168,8 +160,7 @@ fn stale_stored_org_refuses_upgrade_without_stranding_the_live_pane() {
     assert_eq!(server.json(&["status", "--json"])["pid"], server_pid);
     assert_eq!(
         server.json(&["ls", "--json"])["terminals"],
-        listing["terminals"],
-        "the original pane handle remains authoritative"
+        listing["terminals"]
     );
     let after = server.json(&["resource", "show", pane, "--json"]);
     assert_eq!(after["process"]["child"]["pid"], child_pid);
@@ -190,8 +181,7 @@ fn stale_stored_org_refuses_upgrade_without_stranding_the_live_pane() {
         db.query_row("SELECT count(*) FROM resources", [], |row| row
             .get::<_, i64>(0))
             .expect("read externally invalidated membership"),
-        0,
-        "upgrade refusal and continued input must not silently repair the store"
+        0
     );
     assert_eq!(
         db.query_row(
@@ -200,7 +190,6 @@ fn stale_stored_org_refuses_upgrade_without_stranding_the_live_pane() {
             |row| { row.get::<_, String>(0) }
         )
         .expect("read original stored session"),
-        session,
-        "upgrade refusal must leave durable session records untouched"
+        session
     );
 }

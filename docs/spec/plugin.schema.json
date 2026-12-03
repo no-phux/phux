@@ -72,7 +72,7 @@
       "oneOf": [
         {
           "const": "overlay",
-          "description": "Floating box over the pane area, in no window; closes when its\nprocess exits or the user dismisses it (ADR-0147).",
+          "description": "Floating box over the pane area, in no window; closes when its\nprocess exits or the user dismisses it.",
           "type": "string"
         },
         {

@@ -10,7 +10,7 @@ pub(super) fn saved(prefs: &Prefs) -> TitleBar {
     hover(prefs.get("hover_toolbar").unwrap_or(false))
 }
 
-fn hover(on: bool) -> TitleBar {
+const fn hover(on: bool) -> TitleBar {
     if on { TitleBar::Hover } else { TitleBar::Shown }
 }
 

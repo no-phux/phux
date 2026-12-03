@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 
 mod hub_relay_federation;
 mod hub_runtime;

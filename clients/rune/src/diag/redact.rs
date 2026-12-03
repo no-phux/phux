@@ -18,7 +18,7 @@
 const OPAQUE_MIN_RUN: usize = 40;
 
 /// What a hidden value reads as.
-pub const REDACTED: &str = "<redacted>";
+pub(super) const REDACTED: &str = "<redacted>";
 
 /// Key names whose value is a secret. A key matches when it is one of these
 /// or ends with `_<label>` (`relay_token`, `PHUX_WS_TOKENS`, `x-api-key`),
@@ -41,7 +41,7 @@ const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "token"];
 
 /// `text` with credential-shaped values replaced by [`REDACTED`].
 #[must_use]
-pub fn redact(text: &str) -> String {
+pub(super) fn redact(text: &str) -> String {
     let text = redact_userinfo(text);
     let text = redact_labeled(&text);
     redact_opaque_runs(&text)
@@ -170,19 +170,19 @@ fn skip_while(text: &str, from: usize, keep: impl Fn(char) -> bool) -> usize {
         .map_or(text.len(), |(offset, _)| from + offset)
 }
 
-fn is_label_char(ch: char) -> bool {
+const fn is_label_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-')
 }
 
-fn is_quote(ch: char) -> bool {
+const fn is_quote(ch: char) -> bool {
     matches!(ch, '"' | '\'' | '`')
 }
 
-fn is_inline_space(ch: char) -> bool {
+const fn is_inline_space(ch: char) -> bool {
     ch == ' ' || ch == '\t'
 }
 
-fn is_value_char(ch: char) -> bool {
+const fn is_value_char(ch: char) -> bool {
     !ch.is_whitespace() && !is_quote(ch) && !matches!(ch, ',' | ';' | ')' | ']' | '}' | '&')
 }
 
@@ -204,7 +204,7 @@ fn redact_opaque_runs(text: &str) -> String {
 }
 
 /// The base64 and base64url alphabets, minus `/`, so a path stays a path.
-fn is_opaque_char(ch: char) -> bool {
+const fn is_opaque_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '+' | '=' | '-' | '_')
 }
 

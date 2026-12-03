@@ -147,6 +147,8 @@ values are in the [config schema](./spec/config.schema.json) (`RuneCfg`).
 theme = "nord"                    # "" follows the system
 font-family = ["Berkeley Mono", "Symbols Nerd Font"]
 tab-bar = "bottom"                # "auto" (default), "top", "bottom", "hidden"
+glass = 40                        # macOS Liquid Glass behind the chrome, 0 to 100
+sidebar-width = 280               # points, 160 to 480; unset follows the window
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
@@ -180,8 +182,9 @@ never executes document code or fetches assets.
 
 How the sidebar organizes your work is configuration. A view says what the
 list nests by, which machines and rows it shows, their order, what starts
-folded and how dense it draws. Rune ships `sessions` (the default),
-`projects`, `machines`, `attention` and `flat`; pick one from its palette
+folded and how dense it draws. Rune ships `sessions` (the default: each
+session a quiet label over one-line rows, another machine's sessions under
+its own heading), `projects`, `machines`, `attention` and `flat`; pick one from its palette
 ("Sidebar view: …") and it is remembered. Your own views go under `[sidebar.views]`:
 
 ```toml
@@ -196,9 +199,9 @@ show = "all"                   # or "active", or "attention"
 kinds = []                     # terminal, document, tree, surface; [] keeps all
 order = "arranged"             # or "recent", "name", "attention"
 fold = ["project"]             # levels that start folded
-merge-single = true            # a one-row session draws as that row
-density = "comfortable"        # or "compact"
-detail = true                  # each row's path or command line
+merge-single = false           # true: a one-row session draws as that row
+density = "comfortable"        # or "compact": shorter rows, no gap, no detail
+detail = true                  # each row's path or command, after its name
 ```
 
 A view named after a built-in replaces it outright: its unset keys are the
@@ -244,7 +247,7 @@ start. A lab that is removed from phux still loads from an old file;
 `[labs] predictive-echo` draws your typing before the server echoes
 it, in `phux attach` and in Rune. It replaces `[experimental]
 predictive-echo`, which is still read when `[labs]` leaves it unset. Unset, it is on for another machine's
-terminals and off for this computer's. It cannot see when a program turns
+terminals and off for this computer's; Rune on the phone leaves it off. It cannot see when a program turns
 echo off, so a typed password can flash on your screen for up to about five
 seconds; nothing extra is sent. Set it to `false` before typing secrets on a
 shared screen, then reattach or reopen Rune.

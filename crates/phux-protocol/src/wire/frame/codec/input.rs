@@ -27,7 +27,7 @@ pub(in crate::wire) fn decode_focus_event(tag: u8) -> Result<FocusEvent, DecodeE
 }
 
 pub(in crate::wire) fn encode_key_event(event: &KeyEvent, enc: &mut Encoder<'_>) {
-    // `#[repr(u32)]` discriminants (ADR-0024); decoded via `TryFrom<u32>`.
+    // `#[repr(u32)]` discriminants; decoded via `TryFrom<u32>`.
     enc.write_u32_be(event.action as u32);
     enc.write_u32_be(event.key as u32);
     enc.write_u16_be(event.mods.bits());

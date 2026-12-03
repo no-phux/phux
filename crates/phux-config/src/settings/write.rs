@@ -1,5 +1,5 @@
 //! Set or unset one dotted key in the user's `config.toml`, keeping every
-//! other byte (ADR-0023: the file is the source of truth).
+//! other byte: the file is the source of truth.
 //!
 //! Edits go through `toml_edit`: an existing value is replaced in place
 //! (trailing comment intact), a missing key or table is appended. Every edit

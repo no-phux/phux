@@ -1,5 +1,4 @@
-//! The organize planner: which session each terminal belongs in
-//! (ADR-0174).
+//! The organize planner: which session each terminal belongs in.
 //!
 //! Pure data in, a [`Plan`] out. The caller gathers [`SessionFacts`] and
 //! [`PaneFacts`] from the organization records and the snapshot

@@ -1,8 +1,8 @@
 //! Host inventory and the serving host.
 
 use super::{
-    AttachError, CommandResult, CommandValue, Connection, FrameKind, HostAnswers, Notice,
-    RepaintAccumulator, federation_notices, host_answers, sync_agent_meta_subscriptions,
+    AttachError, CommandResult, Connection, FrameKind, HostAnswers, Notice, RepaintAccumulator,
+    federation_notices, host_answers, sync_agent_meta_subscriptions,
     unexplained_unreachable_notices,
 };
 
@@ -10,7 +10,7 @@ pub(super) mod answers;
 mod graph;
 
 impl super::SessionLoop {
-    /// ADR-0040: keep every live pane's `phux.agent/v1` watch in step with the
+    /// Keep every live pane's `phux.agent/v1` watch in step with the
     /// pane set.
     pub(super) async fn sync_agent_meta(
         &mut self,
@@ -26,9 +26,8 @@ impl super::SessionLoop {
         self.watch_notify_modes(conn).await
     }
 
-    /// Refresh peer arrangements (read off the loop with a peer reader, else
-    /// each legacy layout key), then peer agent records, serving host, and
-    /// host inventory.
+    /// Refresh peer arrangements (read off the loop by the peer reader),
+    /// then peer agent records, serving host, and host inventory.
     pub(super) async fn sweep_peer_layouts(
         &mut self,
         conn: &mut Connection,
@@ -37,10 +36,6 @@ impl super::SessionLoop {
             self.peers
                 .arrangement_reads_owed
                 .merge(crate::attach::peer_arrangements::PeerReads::All);
-        } else {
-            self.peers
-                .sweep_layouts(conn, &mut self.next_request_id)
-                .await?;
         }
         // Agent watches must not wait for a persisted TUI layout.
         self.reconcile_peer_agents(conn).await?;
@@ -136,61 +131,7 @@ impl super::SessionLoop {
             || (!snapshot.resources.is_empty() && self.peers.resources != snapshot.resources)
     }
 
-    /// The `GET_STATE` barrier after a local rename: the snapshot is
-    /// authoritative, so a refused write leaves the current name in place.
-    pub(super) fn confirm_session_rename(
-        &mut self,
-        result: &CommandResult,
-        repaint: &mut RepaintAccumulator,
-    ) {
-        match result {
-            CommandResult::OkWith(CommandValue::State(snapshot)) => {
-                let Some(pending) = self.rename_pending.take() else {
-                    return;
-                };
-                self.adopt_listed_sessions(&snapshot.sessions);
-                if self.adopt_snapshot_graph(snapshot) && !self.overlays.is_active() {
-                    repaint.raise_full();
-                }
-                if let Some(id) = pending.session_id.or(self.peers.focused_session) {
-                    let roster: Vec<_> = snapshot
-                        .sessions
-                        .iter()
-                        .map(|session| phux_client::rename::NamedSession {
-                            id: session.id,
-                            name: session.name.as_str(),
-                        })
-                        .collect();
-                    if let Some(info) = snapshot.sessions.iter().find(|session| session.id == id) {
-                        self.mirror.session_name.clone_from(&info.name);
-                    }
-                    if let Some(reason) =
-                        phux_client::rename::barrier_verdict(&roster, id, &pending.new_name)
-                            .refusal_reason()
-                    {
-                        self.apply_notices(
-                            vec![Notice::warn(format!(
-                                "could not rename session to {}: {reason}",
-                                pending.new_name
-                            ))],
-                            repaint,
-                        );
-                    }
-                }
-                self.peer_presentation.chrome_dirty = true;
-                self.session_picker_dirty = true;
-                self.note_chrome_change(repaint);
-            }
-            CommandResult::Error { message, .. } => {
-                self.fail_session_rename(message, repaint);
-            }
-            _ => {
-                self.fail_session_rename("the server did not confirm the session rename", repaint);
-            }
-        }
-    }
-
-    /// The reply to a `SESSION_RENAME` (ADR-0161): `COMMITTED` applies the
+    /// The reply to a `SESSION_RENAME`: `COMMITTED` applies the
     /// new name to the status line and the roster; a refusal keeps the
     /// current name and says why.
     pub(super) fn settle_org_session_rename(
@@ -294,15 +235,7 @@ impl super::SessionLoop {
                     .as_ref()
                     .is_some_and(|pending| pending.barrier == request_id) =>
             {
-                if self
-                    .rename_pending
-                    .as_ref()
-                    .is_some_and(|pending| pending.organization)
-                {
-                    self.settle_org_session_rename(&result, repaint);
-                } else {
-                    self.confirm_session_rename(&result, repaint);
-                }
+                self.settle_org_session_rename(&result, repaint);
                 None
             }
             FrameKind::Error {
@@ -365,7 +298,7 @@ impl super::SessionLoop {
         }
     }
 
-    /// ADR-0053: the reply to a journal `APPLY_INPUT` attempt.
+    /// The reply to a journal `APPLY_INPUT` attempt.
     async fn take_input_replay_reply(
         &mut self,
         conn: &mut Connection,

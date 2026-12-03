@@ -152,12 +152,6 @@ impl ConfigDocument {
         self
     }
 
-    /// The file's text as it was read under the lock.
-    #[must_use]
-    pub fn original(&self) -> &str {
-        &self.original
-    }
-
     /// Whether the document now differs from what was read.
     #[must_use]
     pub fn is_changed(&self) -> bool {

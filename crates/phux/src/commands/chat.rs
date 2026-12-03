@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use phux_client::conversation::{self, Conversation};
 use usage::{Args, Subcommands};
 
-use super::json_err::{self, CliError, codes};
+use super::json_err::{self, codes};
 
 mod invite;
 pub(crate) mod messages;
@@ -183,7 +183,7 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
 }
 
 fn failure(json: bool, message: impl Into<String>, remedy: impl Into<String>) -> ExitCode {
-    json_err::emit(json, &CliError::new(codes::WORKLOAD, message, remedy), 1)
+    json_err::Refusal::new(codes::WORKLOAD, message, remedy, 1).emit(json)
 }
 
 fn emit(value: &serde_json::Value) -> ExitCode {

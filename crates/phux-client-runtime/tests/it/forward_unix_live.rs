@@ -3,51 +3,19 @@
 //! (`-L PORT:/path`), any other is refused; and a server listener carries
 //! its connections to a Unix socket here (`-R PORT:/path`).
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use phux_client_runtime::control::forward::{self, ForwardError, ListenerEvent};
-use phux_client_runtime::control::{ControlOptions, Status};
-use phux_client_runtime::local_forward::{LocalForwards, Report};
-use phux_client_runtime::reconnect::Ladder;
-use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
+use phux_client_runtime::local_forward::LocalForwards;
 use phux_protocol::forward::ForwardSpec;
 use phux_protocol::wire::frame::ErrorCode;
-use phux_server_testkit::{eventually, run_local, spawn_server_with};
+use phux_server_testkit::{run_local, spawn_server_with};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixListener};
 
-const WAIT: Duration = Duration::from_secs(20);
-
-fn browsing() -> ClientOptions {
-    ClientOptions {
-        control: ControlOptions {
-            client_name: "phux-forward-unix".to_owned(),
-            attach: None,
-            viewport: (0, 0),
-            ..ControlOptions::default()
-        },
-        connect: ConnectOptions {
-            ladder: Ladder::AGENT_VERB,
-            ..ConnectOptions::default()
-        },
-    }
-}
-
-async fn connected(socket: &Path) -> Client {
-    let client = Runtime::connect(Target::uds(socket), browsing()).unwrap();
-    eventually("attached", WAIT, Duration::from_millis(10), || {
-        (client.status() == Status::Attached).then_some(())
-    })
-    .await;
-    client
-}
+use super::forward_support::{WAIT, connected, no_report};
 
 /// A Unix socket at `path` that greets each connection with `name`, then
 /// echoes until its peer finishes.
@@ -77,10 +45,6 @@ async fn exchange(port: u16, greeting: &str) {
     assert_eq!(echo, b"ping");
 }
 
-fn no_report() -> Report {
-    Arc::new(|_| {})
-}
-
 #[test]
 fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
     run_local(async {
@@ -94,7 +58,7 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
         let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), move |config| {
             config.forward.allow = vec![allow];
         });
-        let client = connected(&socket).await;
+        let client = connected(&socket, "phux-forward-unix").await;
         assert!(client.with_control(|control| control.forward_unix_supported()));
 
         // Not listed, or not an absolute path: refused, nothing dialed.
@@ -144,7 +108,7 @@ fn a_server_listener_reaches_a_unix_socket_here() {
         let here = tmp.path().join("here.sock");
         unix_target(&here, "here");
         let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), |_| {});
-        let client = Arc::new(connected(&socket).await);
+        let client = Arc::new(connected(&socket, "phux-forward-unix").await);
 
         // `-R PORT:/path`: the target is this machine's socket.
         let spec = ForwardSpec {

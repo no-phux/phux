@@ -4,10 +4,6 @@ use super::*;
 /// A server on `socket` that also listens on loopback QUIC; returns the
 /// address the listener bound. `tokens` names a bearer store the listener
 /// then requires, as an enrolled host's does.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "integration fixture shared only with the parent test module"
-)]
 pub(super) async fn quic_server(
     tmp: &TempDir,
     socket: &Path,
@@ -31,8 +27,8 @@ pub(super) async fn quic_server(
         },
         ..ServerConfig::with_default_socket()
     };
-    // A transport test: an embedder engine admits the loopback dial
-    // (ADR-0072); no `phux server` mode does (ADR-0179).
+    // A transport test: an embedder engine admits the loopback dial;
+    // no `phux server` mode does.
     phux_server_testkit::embedder::embed_owner_engine(&mut config);
     let (shutdown, stopped) = oneshot::channel::<()>();
     let server = tokio::task::spawn_local(async move {

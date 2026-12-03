@@ -5,10 +5,6 @@
     clippy::panic,
     reason = "shared by benchmark and deterministic gate"
 )]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "shared source is included as a private module by multiple benchmark/test crate roots"
-)]
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};
@@ -85,22 +81,6 @@ pub(crate) fn build_terminal(corpus: Corpus) -> GhosttyTerminal<'static, 'static
                 terminal.vt_write(line.as_bytes());
             }
         }
-    }
-    terminal
-}
-pub(crate) fn build_unicode_ready_control() -> GhosttyTerminal<'static, 'static> {
-    let mut terminal = {
-        let mut terminal = GhosttyTerminal::new(200, 60).expect("Unicode READY control terminal");
-        terminal
-            .set_scrollback_max_lines(Some(50_000))
-            .expect("Unicode READY control terminal");
-        terminal
-            .set_scrollback_max_bytes(Some(usize::MAX))
-            .expect("Unicode READY control bytes");
-        terminal
-    };
-    for index in 49_940..50_000 {
-        terminal.vt_write(deterministic_line(index).as_bytes());
     }
     terminal
 }

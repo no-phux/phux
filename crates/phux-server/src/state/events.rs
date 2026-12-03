@@ -33,7 +33,7 @@ mod subscription;
 /// Terminal and its children's lifecycle edges (ADR-0104 §2). A satellite
 /// Terminal is only ever a Terminal scope.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum EventScope {
+pub(crate) enum EventScope {
     /// Every event the server emits for a local resource.
     Server,
     /// Only events concerning this Terminal.
@@ -118,7 +118,7 @@ struct PendingReplay {
 
 /// What a connection's event pump does next.
 #[derive(Debug)]
-pub enum PumpStep {
+pub(crate) enum PumpStep {
     /// Send this frame with the mailbox slot the pump holds.
     Frame(FrameKind),
     /// Nothing is owed; wait to be woken.
@@ -129,7 +129,7 @@ pub enum PumpStep {
 
 /// The wake and mailbox a connection's event pump runs on.
 #[derive(Debug)]
-pub struct EventPump {
+pub(crate) struct EventPump {
     /// Notified whenever the subscription is owed a gap or replay frames.
     pub wake: Arc<Notify>,
     /// The connection's outbound mailbox.
@@ -142,7 +142,7 @@ pub struct EventPump {
 /// A hub consumer's satellite scope before a subscribe, so a refused
 /// subscribe can restore it ([`ServerState::restore_satellite_scope`]).
 #[derive(Debug)]
-pub struct SatelliteScopeChange {
+pub(crate) struct SatelliteScopeChange {
     terminal: WireResourceId,
     prior: Option<EventFilter>,
     subscription_epoch: u64,
@@ -152,7 +152,7 @@ pub struct SatelliteScopeChange {
 /// One client's event subscription: mailbox (a `watch` client never
 /// attaches), scopes, and delivery state.
 #[derive(Debug)]
-pub struct EventSubscription {
+pub(crate) struct EventSubscription {
     /// The client's outbound mailbox.
     pub(crate) tx: mpsc::Sender<Outbound>,
     /// Scopes this client watches, each with its type filter.
@@ -179,7 +179,7 @@ pub struct EventSubscription {
 
 /// The per-subscription `journal_gap` notice (never journaled).
 #[must_use]
-pub const fn journal_gap_frame(first_missing: u64, last_missing: u64) -> FrameKind {
+pub(crate) const fn journal_gap_frame(first_missing: u64, last_missing: u64) -> FrameKind {
     FrameKind::Event {
         terminal: None,
         event: AgentEvent::JournalGap {

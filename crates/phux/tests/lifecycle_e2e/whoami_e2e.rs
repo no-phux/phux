@@ -1,17 +1,4 @@
-//! `phux whoami` against a real server, end to end (ADR-0106).
-//!
-//! Two routes. The local socket, where the server reports the kernel's peer
-//! uid and no credential. And a `paired` server's loopback QUIC listener
-//! forced onto the secure path with `PHUX_WS_SECURE=1`, so the `--remote`
-//! dial presents an enrolled certificate and a bearer token minted by `phux
-//! pair`, and the server reports the certificate's credential back.
-//! `phux doctor --remote` rides the same paired dial.
-//!
-//! Hermetic, like `remote_session_verbs_e2e`: private config, state, and
-//! runtime dirs; no ssh and no overlay detection.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
+//! `phux whoami` against a real server, end to end.
 
 use crate::{common, listeners, paired};
 
@@ -25,11 +12,10 @@ use crate::hermetic::{
     start_server,
 };
 
-/// The registry name the loopback listener is registered under.
 const REMOTE: &str = "loop";
 
 /// `[policy] mode = "paired"` in the hermetic config: the only mode that
-/// serves a remote listener (ADR-0179).
+/// serves a remote listener.
 fn paired_policy(dir: &Path) {
     paired::write_paired_policy(&dir.join("config/phux/config.toml"));
 }
@@ -75,8 +61,6 @@ fn whoami_reports_the_local_socket_peer() {
     assert!(lines.contains(&"ssh_client:     none"), "{text}");
 }
 
-/// The actual pairing CLI uses the provider-neutral override, without
-/// claiming those IPs are bound listeners. All server traffic stays loopback.
 #[test]
 #[ignore = "spawns a real server with a secure listener; runs in the e2e lane"]
 fn pairing_uses_explicit_overlay_addresses_without_fabricating_a_route() {
@@ -119,10 +103,7 @@ fn pairing_uses_explicit_overlay_addresses_without_fabricating_a_route() {
         let paired = json_doc(&out);
         assert_eq!(paired["overlay_addresses"], expected);
         assert_eq!(paired["quic_addr"], quic.as_str());
-        assert!(
-            paired["connect_link"].is_null(),
-            "loopback must not become a remote link"
-        );
+        assert!(paired["connect_link"].is_null());
     }
 }
 
@@ -135,7 +116,7 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
     let enrolled = paired::enroll_client(dir, |args, stdin| phux_with(dir, args, stdin, NO_ENV));
 
     // Start the listener first: `phux pair` mints only against a server
-    // with a bound remote listener (ADR-0141), and the server re-reads its
+    // with a bound remote listener, and the server re-reads its
     // token store at the next dial. Retried until the server answers; a
     // refused mint writes nothing.
     // A fixed port, as an installed server has: an upgraded image re-binds
@@ -176,10 +157,6 @@ fn serve_paired_remote(dir: &Path) -> (Server, paired::Enrolled, String, String)
     (server, enrolled, socket, quic)
 }
 
-/// Over `--remote` the server reports the enrolled certificate's credential
-/// and no peer uid, and the client keeps working across a real in-place
-/// upgrade: the resumed image inherits the QUIC listener on the same address and admits
-/// the same token and certificate (phux-wa4vy: phones came back unpaired).
 #[test]
 #[ignore = "spawns a real server and re-execs it in place; runs in the e2e lane"]
 fn a_paired_remote_client_survives_an_upgrade() {
@@ -207,19 +184,13 @@ fn a_paired_remote_client_survives_an_upgrade() {
         Path::new(&socket),
         listeners::RemoteListenerTransport::Quic,
     );
-    assert_eq!(
-        after_addr.to_string(),
-        quic,
-        "the listener kept its address"
-    );
+    assert_eq!(after_addr.to_string(), quic);
 
     let after = json_doc(&await_success(dir.path(), &whoami, &enrolled.env()));
     assert_eq!(after["credential_id"], before["credential_id"], "{after}");
     assert_eq!(after["auth_route"], "bearer-quic", "{after}");
 }
 
-/// `phux doctor --remote` reads the same list over a real paired QUIC dial,
-/// and shows every fix as a command run from here.
 #[test]
 #[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
 fn doctor_remote_shows_the_hosts_checklist() {

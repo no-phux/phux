@@ -55,7 +55,7 @@ fn porcelain_separates_modified_from_untracked() {
 }
 
 /// `worktree new --json` returns the seed pane's `terminal_id`. The full key
-/// set is pinned: it is a frozen surface (ADR-0071).
+/// set is pinned: it is a frozen surface.
 #[test]
 fn the_new_document_carries_the_seed_terminal_id() {
     let doc = binding_json(

@@ -220,7 +220,6 @@ impl AgentLink {
     }
 }
 
-/// [`AgentLink::due`] of the link there is; pending without one.
 pub(in crate::attach) async fn next_due(link: Option<&AgentLink>) -> Due {
     match link {
         Some(link) => link.due().await,

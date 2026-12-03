@@ -9,6 +9,22 @@ import configure_ubuntu_archive as archive
 
 
 class UbuntuArchiveTests(unittest.TestCase):
+    def test_regional_archives_normalize_in_every_source_format(self):
+        for region in ("us-east-2", "us-west-2", "eu-west-1", "ap-southeast-2"):
+            for scheme in ("http", "https"):
+                uri = f"{scheme}://{region}.ec2.archive.ubuntu.com/ubuntu"
+                for source in (
+                    f"{uri}/\tpriority:1\r\n",
+                    f"deb [arch=amd64 signed-by=/keys/ubuntu.gpg] {uri} noble main\n",
+                    f"deb-src {uri}/ noble universe\n",
+                    f"URIs: {uri}/ https://security.ubuntu.com/ubuntu/\n",
+                ):
+                    with self.subTest(region=region, scheme=scheme, source=source):
+                        self.assertEqual(
+                            archive.canonical_archive(source),
+                            source.replace(uri, "https://archive.ubuntu.com/ubuntu"),
+                        )
+
     def test_deb822_preserves_suites_components_architectures_and_signing_key(self):
         source = (
             "Types: deb deb-src\n"
@@ -43,7 +59,6 @@ class UbuntuArchiveTests(unittest.TestCase):
             "URIs: http://ports.ubuntu.com/ubuntu-ports\n"
             "URIs: https://security.ubuntu.com/ubuntu\n"
             "URIs: http://azure.archive.ubuntu.com/ubuntu\n"
-            "URIs: http://eu-west-1.ec2.archive.ubuntu.com/ubuntu\n"
             "deb https://packages.microsoft.com/repos/code stable main\n"
             "# deb http://us-east-2.ec2.archive.ubuntu.com/ubuntu noble main\n"
             "deb https://us-east-2.ec2.archive.ubuntu.com.evil/ubuntu noble main\n"
@@ -51,6 +66,19 @@ class UbuntuArchiveTests(unittest.TestCase):
             "deb https://user@us-east-2.ec2.archive.ubuntu.com/ubuntu noble main\n"
             "deb https://us-east-2.ec2.archive.ubuntu.com:443/ubuntu noble main\n"
             "deb https://example.com/http://us-east-2.ec2.archive.ubuntu.com/ubuntu noble main\n"
+        )
+        self.assertEqual(archive.canonical_archive(source), source)
+
+    def test_regional_lookalikes_and_comments_are_not_rewritten(self):
+        source = (
+            "# http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\n"
+            "  # https://eu-west-1.ec2.archive.ubuntu.com/ubuntu/\n"
+            "https://us-west-2.ec2.archive.ubuntu.com.evil/ubuntu/\n"
+            "https://us-west-2.ec2.archive.ubuntu.com/ubuntu-other\n"
+            "https://user@us-west-2.ec2.archive.ubuntu.com/ubuntu/\n"
+            "https://us-west-2.ec2.archive.ubuntu.com:443/ubuntu/\n"
+            "https://example.com/http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\n"
+            "https://not-a-region.ec2.archive.ubuntu.com/ubuntu/\n"
         )
         self.assertEqual(archive.canonical_archive(source), source)
 
@@ -62,7 +90,7 @@ class UbuntuArchiveTests(unittest.TestCase):
             paths = [root / "apt-mirrors.txt", root / "sources.list",
                      includes / "ubuntu.list", includes / "ubuntu.sources"]
             for source in paths:
-                source.write_text("URIs: http://us-east-2.ec2.archive.ubuntu.com/ubuntu\n")
+                source.write_text("URIs: http://us-west-2.ec2.archive.ubuntu.com/ubuntu\n")
             ignored = includes / "ubuntu.sources.save"
             ignored.write_text("http://us-east-2.ec2.archive.ubuntu.com/ubuntu\n")
             archive.configure_sources(root)
@@ -78,7 +106,7 @@ class UbuntuArchiveTests(unittest.TestCase):
             mirrors = root / "apt-mirrors.txt"
             original = (
                 b"# Preferred archives\r\n"
-                b"http://us-east-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\r\n"
+                b"http://us-west-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:1\r\n"
                 b"https://archive.ubuntu.com/ubuntu/\tpriority:2\r\n"
                 b"https://security.ubuntu.com/ubuntu/\tpriority:3\r\n"
             )
@@ -94,7 +122,7 @@ class UbuntuArchiveTests(unittest.TestCase):
             source.write_bytes(source_bytes)
             archive.configure_sources(root)
             self.assertEqual(mirrors.read_bytes(), original.replace(
-                b"http://us-east-2.ec2.archive.ubuntu.com", b"https://archive.ubuntu.com"))
+                b"http://us-west-2.ec2.archive.ubuntu.com", b"https://archive.ubuntu.com"))
             self.assertEqual(source.read_bytes(), source_bytes)
 
     def test_missing_legacy_file_is_normal_but_source_io_failures_are_not_hidden(self):

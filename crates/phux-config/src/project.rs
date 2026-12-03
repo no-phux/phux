@@ -1,4 +1,4 @@
-//! Project catalog schema (ADR-0152): `[[projects]]` entries that
+//! Project catalog schema: `[[projects]]` entries that
 //! `phux project open NAME` resolves to a checkout.
 //!
 //! The catalog is pure naming: it never scans the filesystem and holds no

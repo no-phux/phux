@@ -1,8 +1,4 @@
 //! The lane thread: spawning it, running its loop, and stopping it on drop.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_protocol::wire::frame::CommandResult;
 use std::sync::Arc;
@@ -53,10 +49,6 @@ impl Drop for InputLane {
 }
 
 /// Spawn the input-lane thread. It exits once every sender is dropped.
-///
-/// # Errors
-///
-/// The OS error if the thread cannot be spawned.
 pub(crate) fn spawn_input_lane(state: SharedState) -> std::io::Result<InputLane> {
     spawn_input_lane_with_completion_timeout(state, ACKNOWLEDGED_COMPLETION_TIMEOUT)
 }

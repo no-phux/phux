@@ -52,14 +52,8 @@ type FoldCase<'a> = (
 #[tokio::test(flavor = "current_thread")]
 async fn fold_raises_the_fleet_and_the_paint_each_outcome_owes() {
     let peer = ResourceId::local(9);
-    let peer_session = SessionId::new(2);
-    let layout = ArrangementDoc::single(peer.clone()).encode_cbor().unwrap();
     let agent = FrameOutcome {
         foreign_agent: Some((peer.clone(), Some(working("peer").encode()))),
-        ..FrameOutcome::default()
-    };
-    let foreign_layout = FrameOutcome {
-        foreign_layout: Some((peer_session, Some(layout))),
         ..FrameOutcome::default()
     };
     let chrome = FrameOutcome {
@@ -71,12 +65,10 @@ async fn fold_raises_the_fleet_and_the_paint_each_outcome_owes() {
         ..FrameOutcome::default()
     };
     let agent_kept = |s: &SessionLoop| s.peers.foreign_agents[&ResourceId::local(9)].name == "peer";
-    let layout_kept = |s: &SessionLoop| s.peers.foreign_layouts.contains_key(&SessionId::new(2));
     let anything = |_: &SessionLoop| true;
     #[rustfmt::skip] // a case table, one row per case
-    let cases: [FoldCase<'_>; 4] = [
+    let cases: [FoldCase<'_>; 3] = [
         ("foreign agent record", agent, RepaintLevel::None, Some(true), &agent_kept),
-        ("foreign layout", foreign_layout, RepaintLevel::None, Some(true), &layout_kept),
         ("chrome dirty, painters unchanged", chrome, RepaintLevel::None, Some(false), &anything),
         ("replaced layout", replaced, RepaintLevel::Full, None, &anything),
     ];

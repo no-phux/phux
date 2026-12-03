@@ -9,7 +9,6 @@ use phux_server::upgrade::blob::{LayoutBlob, SplitDirBlob};
 
 use super::corpus::{Axis, Shape};
 
-/// The core tree with the corpus pane index as its leaf.
 pub(super) type CoreNode = LayoutNode<u32>;
 
 pub(super) fn build_core(shape: &Shape) -> CoreNode {
@@ -141,7 +140,6 @@ pub(super) fn project_blob(node: &LayoutBlob, index_of: &HashMap<u32, u32>) -> S
     }
 }
 
-/// Identity map for the blob's `u32` keys, matching [`build_blob`].
 pub(super) fn blob_index_map(shape: &Shape) -> HashMap<u32, u32> {
     shape.panes().into_iter().map(|i| (i + 1, i)).collect()
 }

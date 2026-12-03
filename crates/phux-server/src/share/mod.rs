@@ -114,21 +114,20 @@ pub fn handle(
 /// when the caller drops the stream, as the satellite mail wait does: the
 /// journal is only read, so nothing is taken.
 async fn watch(
-    enabled: bool,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     request: ShareRequest,
     cancel: &CancellationToken,
     lens: journal::FeedLens,
 ) -> CommandResult {
-    if !enabled {
+    if !cfg.enabled {
         return CommandResult::error(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
     }
-    if let Some(answer) = empty_hub(entries, &request) {
+    if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
     let ShareRequest::Changes {
@@ -139,7 +138,6 @@ async fn watch(
     else {
         return feed_error(ShareCode::Forbidden);
     };
-    let entries = entries.to_vec();
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
     let database = state_dir.join("share").join(format!("{name}.db"));
@@ -147,7 +145,7 @@ async fn watch(
     let wait = Duration::from_secs(wait_secs.min(MAX_SHARE_WAIT_SECS));
     follow_head(
         FeedWait {
-            entries,
+            cfg: cfg.clone(),
             state_dir,
             name,
             lens,
@@ -162,7 +160,7 @@ async fn watch(
 }
 
 struct FeedWait {
-    entries: Vec<phux_config::ShareEntry>,
+    cfg: phux_config::ShareCfg,
     state_dir: PathBuf,
     name: String,
     lens: journal::FeedLens,
@@ -177,7 +175,7 @@ async fn follow_head(
     cancel: &CancellationToken,
 ) -> CommandResult {
     let FeedWait {
-        entries,
+        cfg,
         state_dir,
         name,
         lens,
@@ -203,16 +201,8 @@ async fn follow_head(
             || wait.is_zero()
             || tokio::time::Instant::now() >= deadline
         {
-            let polled = blocking_read(
-                opened.take(),
-                &entries,
-                &state_dir,
-                &name,
-                &lens,
-                after,
-                limit,
-            )
-            .await;
+            let polled =
+                blocking_read(opened.take(), &cfg, &state_dir, &name, &lens, after, limit).await;
             match polled {
                 Ok((store, answer))
                     if !pending(&answer)
@@ -244,7 +234,7 @@ async fn follow_head(
             () = tokio::time::sleep_until(deadline) => {
                 return match blocking_read(
                     opened.take(),
-                    &entries,
+                    &cfg,
                     &state_dir,
                     &name,
                     &lens,
@@ -266,19 +256,19 @@ async fn follow_head(
 
 async fn blocking_read(
     store: Option<ShareStore>,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     lens: &journal::FeedLens,
     after: u64,
     limit: u32,
 ) -> Result<(ShareStore, ShareAnswer), ShareCode> {
-    let entries = entries.to_vec();
+    let cfg = cfg.clone();
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
     let lens = lens.clone();
     tokio::task::spawn_blocking(move || {
-        open_and_read(store, &entries, &state_dir, &name, lens, after, limit)
+        open_and_read(store, &cfg, &state_dir, &name, lens, after, limit)
     })
     .await
     .unwrap_or(Err(ShareCode::Forbidden))
@@ -286,7 +276,7 @@ async fn blocking_read(
 
 fn open_and_read(
     store: Option<ShareStore>,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     lens: journal::FeedLens,
@@ -295,8 +285,11 @@ fn open_and_read(
 ) -> Result<(ShareStore, ShareAnswer), ShareCode> {
     let mut store = match store {
         Some(store) => store,
-        None => prepare(entries, state_dir, name)?,
+        None => prepare(&cfg.entries, state_dir, name)?,
     };
+    // Every poll, including a store parked by an earlier command. A limit
+    // or exclude changed since that open has to apply to this read.
+    store.set_limits(cfg);
     store.set_lens(lens);
     store
         .poll_changes(after, limit)
@@ -312,8 +305,7 @@ pub(crate) fn spawn_scan(state: &crate::state::SharedState, token: &Cancellation
 /// `changes`, including a wait of zero. `viewer` is the credential id and
 /// the connection's scope strings.
 pub(crate) async fn follow(
-    enabled: bool,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     request: ShareRequest,
@@ -322,8 +314,7 @@ pub(crate) async fn follow(
 ) -> CommandResult {
     let (local_owner, actor, scopes) = viewer;
     watch(
-        enabled,
-        entries,
+        cfg,
         state_dir,
         name,
         request,

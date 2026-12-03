@@ -227,7 +227,7 @@ proptest! {
             })), ..Spawn::default() }.frame());
     }
 
-    /// KILL_RESOURCE_IF (ADR-0109): every instance presence and every
+    /// KILL_RESOURCE_IF: every instance presence and every
     /// condition byte round-trips, unknown bits included, so a server can
     /// refuse a condition it does not know instead of dropping it.
     /// Condition bits are not in `arb_frame_kind`.

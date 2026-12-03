@@ -1,7 +1,7 @@
 //! DPR regression tests in a real browser; no server or production socket.
 
-use phux_vt_web::Vt;
 use phux_web::canvas::{CanvasGeometry, paint_pane_border, paint_pane_border_in, publish_metrics};
+use phux_web::vt::Vt;
 use phux_web::{Metrics, Overlay, PaneRect, render, render_cursor_row};
 use wasm_bindgen::JsCast;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
@@ -182,12 +182,12 @@ fn pane_borders_follow_a_derived_palette() {
         rows: 2,
     };
     let light = phux_web::ink::roles_for(
-        phux_vt_web::Rgb {
+        phux_web::vt::Rgb {
             r: 253,
             g: 246,
             b: 227,
         },
-        phux_vt_web::Rgb {
+        phux_web::vt::Rgb {
             r: 101,
             g: 123,
             b: 131,

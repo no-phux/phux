@@ -1,8 +1,7 @@
 //! Default Unix-domain-socket path resolution and liveness probing.
 //!
-//! Lives in `phux-config` (not `phux-server`) so thin consumers — the MCP
-//! adapter, CLI verbs, future satellites — can agree with the daemon on one
-//! socket location without pulling in the heavy server crate (phux-93b).
+//! Lives outside `phux-server` so thin consumers (the MCP adapter, CLI
+//! verbs) agree with the daemon on one socket location.
 
 use std::ffi::OsString;
 use std::io;
@@ -107,9 +106,7 @@ const fn is_login_runtime_socket(_socket: &Path) -> bool {
 /// Every local connection and every server bind passes through this. A
 /// [`instance::BuildKind::Dev`] process aimed at the production socket, by
 /// `--socket`, `PHUX_SOCKET`, `PHUX_PROFILE=default`, or a symlink, gets an
-/// error naming the dev server to use instead. There is deliberately no
-/// override: a dev build that could reach production is how a day of panes
-/// gets replaced by a debug image.
+/// error naming the dev server to use instead. There is no override.
 ///
 /// # Errors
 ///
@@ -218,20 +215,15 @@ impl SocketState {
 
 /// Classify `path` by attempting a connection.
 ///
-/// Existence is **not** liveness. A socket file outlives the process that
-/// bound it, so gating auto-spawn on `Path::exists` wedges every subsequent
-/// invocation the moment a server dies uncleanly: the file is there, so no
-/// server is started, and nothing is listening, so the connection fails. This
-/// probe is the difference between "phux recovers on its own" and "phux is
-/// broken until someone knows to `rm` a socket" (phux-zomb.1).
+/// Existence is not liveness: a socket file outlives the process that bound
+/// it, so gating auto-spawn on `Path::exists` would wedge every invocation
+/// after a server dies uncleanly.
 ///
 /// A connect to an unbound Unix socket fails immediately with
-/// `ECONNREFUSED`; no timeout is needed and none is imposed. Errors other
-/// than "refused" or "not found" (notably `EPERM` on a socket owned by
-/// another user) classify as [`SocketState::Live`] — the conservative
-/// direction, since the cost of a false `Stale` is unlinking a healthy
-/// server's socket, while the cost of a false `Live` is a clear error
-/// message.
+/// `ECONNREFUSED`, so no timeout is imposed. Errors other than "refused" or
+/// "not found" (notably `EPERM` on another user's socket) classify as
+/// [`SocketState::Live`]: a false `Stale` unlinks a healthy server's socket,
+/// a false `Live` is only a clear error message.
 #[must_use]
 #[cfg(unix)]
 pub fn probe(path: &Path) -> SocketState {

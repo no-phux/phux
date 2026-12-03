@@ -3,12 +3,7 @@
 //! Shared by the modules of the `it` binary; not every helper has a caller
 //! in every build, so unused items are expected.
 
-#![allow(
-    dead_code,
-    unreachable_pub,
-    clippy::expect_used,
-    reason = "shared test support"
-)]
+#![allow(dead_code, reason = "shared test support")]
 
 use std::fs;
 use std::path::{Path, PathBuf};

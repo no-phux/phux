@@ -173,7 +173,7 @@ impl ControlPlane {
                 }
                 self.push_event(Event::CwdChanged { terminal_id, cwd });
             }
-            // Every broadcast restates the holder (ADR-0033), so a consumer
+            // Every broadcast restates the holder, so a consumer
             // never has to infer the wheel from dropped input. The exit it
             // may also carry is the kernel's to report.
             AgentEvent::TerminalControl {
@@ -223,7 +223,6 @@ impl ControlPlane {
         self.preserve_terminal_geometry.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
         self.geometry_bootstrapped.remove(terminal_id);
-        self.stream_recoveries.remove(terminal_id);
         self.subscriptions
             .remove_all(terminal_id, &[Origin::OwnSpawn, Origin::AgentDeclared]);
         // Whatever its kind, a closed resource leaves every listing.

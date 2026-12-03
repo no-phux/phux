@@ -10,24 +10,7 @@ const fn mcp_executable_name() -> &'static str {
     }
 }
 
-/// Whether `path` is a regular file with an execute bit (any file off Unix).
-pub(crate) fn is_executable(path: &Path) -> bool {
-    let Ok(metadata) = path.metadata() else {
-        return false;
-    };
-    if !metadata.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
+pub(crate) use phux_config::is_executable;
 
 /// Find `phux-mcp`, preferring the release companion beside this `phux`.
 pub(crate) fn find_mcp(
@@ -56,7 +39,6 @@ pub(crate) fn find_live_mcp() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use std::fs;
 

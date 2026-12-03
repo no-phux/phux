@@ -1,11 +1,11 @@
 //! What a Terminal hands its app to carry across a graceful upgrade
-//! (ADR-0032): the PTY to re-adopt and a replay snapshot, as plain data.
+//!: the PTY to re-adopt and a replay snapshot, as plain data.
 
 use std::os::fd::OwnedFd;
 
 use tokio::sync::oneshot;
 
-/// Request a Terminal's graceful-upgrade handoff (ADR-0032); read-only.
+/// Request a Terminal's graceful-upgrade handoff; read-only.
 #[derive(Debug)]
 pub struct UpgradeHandleRequest {
     /// Reply channel; dropping the receiver is benign.

@@ -79,7 +79,7 @@ impl Desk {
 
     /// The scroller Settings shows: a phone's level's own, else the one
     /// the desktop's panel keeps for every category.
-    pub fn settings_scroller(&self) -> &'static str {
+    pub const fn settings_scroller(&self) -> &'static str {
         match self.settings_ui.category {
             Some(category) if self.phone.is_some() => category.scroller(),
             _ => "settings-content",

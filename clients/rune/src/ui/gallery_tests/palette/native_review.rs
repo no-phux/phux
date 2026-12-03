@@ -83,8 +83,8 @@ fn palette_section_names_keep_their_requested_caption_size_on_one_line() {
 /// AX Focus alone does not request a reveal. Exercise its separate reveal
 /// action and real editor-owned keyboard navigation, not a test-only offset.
 #[test]
-fn native_palette_reveal_actions_show_the_requested_result() {
-    let gpu = std::env::var_os("RUNE_PALETTE_SNAP").map(|_| rune::render::Gpu::headless());
+fn palette_reveal_visual_review_frames() {
+    let gpu = crate::test_support::snap::dir("palette").map(|_| crate::test_support::gpu());
     for size in VIEWPORTS {
         for dark in [false, true] {
             for large in [false, true] {

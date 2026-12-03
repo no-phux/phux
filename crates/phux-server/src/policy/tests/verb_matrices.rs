@@ -386,10 +386,9 @@ const UNREACHABLE: [&str; 6] = [
 
 fn verb_only_connection_matrix(verb: Verb) {
     let mut world = world();
-    let agent = agent_child(&mut world);
     let name = phux_protocol::scope::verb_name(verb);
     let grant = scoped(&[&format!("{name}@global")]);
-    let samples = samples(&world, &agent);
+    let samples = samples(&mut world);
     for frame in &samples {
         assert_eq!(
             admits(&world, &grant, frame),
@@ -425,9 +424,8 @@ fn each_single_verb_grant_admits_exactly_its_rows() {
 #[test]
 fn the_owner_grant_admits_every_sample() {
     let mut world = world();
-    let agent = agent_child(&mut world);
     let owner = ConnectionGrant::owner();
-    for frame in &samples(&world, &agent) {
+    for frame in &samples(&mut world) {
         assert!(admits(&world, &owner, frame), "{frame:?}");
     }
 }
@@ -437,10 +435,9 @@ fn the_owner_grant_admits_every_sample() {
 #[test]
 fn paired_device_default_matches_all_scoped_verbs_on_every_sample() {
     let mut world = world();
-    let agent = agent_child(&mut world);
     let paired = scoped(&[crate::workload::PAIRED_DEVICE_SCOPE]);
     let all = scoped(&["*@global"]);
-    for frame in &samples(&world, &agent) {
+    for frame in &samples(&mut world) {
         assert_eq!(
             admits(&world, &paired, frame),
             admits(&world, &all, frame),

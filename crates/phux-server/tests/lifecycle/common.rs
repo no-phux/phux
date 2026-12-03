@@ -1,18 +1,12 @@
 //! Helpers shared by the lifecycle suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use phux_protocol::caps::BootstrapStreamProfile;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
-    AgentEvent, AttachTarget, Command, CommandResult, ControlAction, EventStamp, FrameKind,
-    SESSION_CREATE_KEY, SESSION_CREATE_RESULT_KEY_PREFIX, Scope, SpawnResource, SpawnResult,
-    ViewportInfo,
+    AgentEvent, AttachTarget, Command, CommandResult, ControlAction, FrameKind, SESSION_CREATE_KEY,
+    SESSION_CREATE_RESULT_KEY_PREFIX, Scope, SpawnResource, SpawnResult, ViewportInfo,
 };
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 use phux_server::{LaunchCommand, ServerConfig};
@@ -88,7 +82,7 @@ pub(crate) async fn publish(
     command(stream, request_id, publish).await
 }
 
-pub(crate) use phux_server_testkit::send_command;
+pub(crate) use phux_server_testkit::{Seen, next_event, send_command};
 
 /// A bootstrap of `id`: (`BEGIN` grid, profile, `base_seq`, concatenated chunks).
 pub(crate) async fn bootstrap(
@@ -239,27 +233,7 @@ pub(crate) async fn spawned(stream: &mut UnixStream, request_id: u32, spawn: Spa
 
 pub(crate) use phux_server_testkit::server_state as state;
 
-/// Poll `GET_STATE` until `ready` holds.
-pub(crate) async fn wait_for_state(
-    stream: &mut UnixStream,
-    first_request_id: u32,
-    what: &str,
-    ready: impl Fn(&SessionSnapshot) -> bool,
-) -> SessionSnapshot {
-    let end = tokio::time::Instant::now() + WIRE_RECV_TIMEOUT;
-    for request_id in first_request_id.. {
-        let snapshot = state(stream, request_id).await;
-        if ready(&snapshot) {
-            return snapshot;
-        }
-        assert!(
-            tokio::time::Instant::now() < end,
-            "timed out waiting for {what}"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    unreachable!()
-}
+pub(crate) use phux_server_testkit::state_until as wait_for_state;
 
 pub(crate) fn session<'a>(snapshot: &'a SessionSnapshot, name: &str) -> Option<&'a SessionInfo> {
     snapshot.sessions.iter().find(|s| s.name == name)
@@ -286,34 +260,6 @@ pub(crate) async fn subscribe(
     )
     .await;
     state(stream, request_id).await;
-}
-
-/// One journaled `EVENT`.
-#[derive(Debug)]
-pub(crate) struct Seen {
-    pub(crate) terminal: Option<ResourceId>,
-    pub(crate) event: AgentEvent,
-    pub(crate) stamp: Option<Box<EventStamp>>,
-}
-
-/// The next `EVENT` accepted by `pred`.
-pub(crate) async fn next_event(stream: &mut UnixStream, pred: impl Fn(&Seen) -> bool) -> Seen {
-    wait_frame(stream, "EVENT", |frame| match frame {
-        FrameKind::Event {
-            terminal,
-            event,
-            stamp,
-        } => {
-            let event = Seen {
-                terminal,
-                event,
-                stamp,
-            };
-            pred(&event).then_some(event)
-        }
-        _ => None,
-    })
-    .await
 }
 
 /// The next `TERMINAL_CONTROL { action }`.
