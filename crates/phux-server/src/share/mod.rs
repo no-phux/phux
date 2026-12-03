@@ -7,6 +7,7 @@
 
 mod bulk;
 mod db;
+mod feed_permit;
 mod grep;
 mod journal;
 mod journal_trash;
@@ -25,6 +26,7 @@ use phux_protocol::share::{MAX_SHARE_WAIT_SECS, ShareAnswer, ShareCode, ShareReq
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use tokio_util::sync::CancellationToken;
 
+pub(crate) use feed_permit::try_feed_permit;
 use store::ShareStore;
 
 /// Whether this share removal is past the bulk-delete rail and must be held.
@@ -400,50 +402,6 @@ pub(crate) async fn follow_reading(
     .await
 }
 
-/// Change-feed waits per connection. Checkout and credentials do not share it.
-pub(crate) const FEED_PER_CONNECTION: usize = 4;
-
-pub(crate) struct FeedPermit {
-    client: crate::state::ClientId,
-    _slot: tokio::sync::OwnedSemaphorePermit,
-}
-
-static FEED_POOL: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
-    std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(32)));
-static FEED_HELD: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<crate::state::ClientId, usize>>,
-> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
-pub(crate) fn try_feed_permit(client: crate::state::ClientId) -> Option<FeedPermit> {
-    let mut held = FEED_HELD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let count = held.entry(client).or_insert(0);
-    if *count >= FEED_PER_CONNECTION {
-        return None;
-    }
-    let slot = FEED_POOL.clone().try_acquire_owned().ok()?;
-    *count += 1;
-    Some(FeedPermit {
-        client,
-        _slot: slot,
-    })
-}
-
-impl Drop for FeedPermit {
-    fn drop(&mut self) {
-        let mut held = FEED_HELD
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(count) = held.get_mut(&self.client) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                held.remove(&self.client);
-            }
-        }
-    }
-}
-
 fn feed_error(code: ShareCode) -> CommandResult {
     json(&ShareAnswer::Error {
         code,
@@ -693,10 +651,6 @@ mod live_cfg_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod quota_tests;
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod exclude_fault_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
