@@ -309,8 +309,9 @@ fn unparseable_toml_is_an_error_not_a_clean_report() {
 
 #[test]
 fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
-    let bad =
-        run("[[share.entries]]\nname = \"My_Notes\"\npath = \"/tmp/a\"\nexclude = [\"a/b\"]\n");
+    let bad = run(
+        "[[share.entries]]\nname = \"My_Notes\"\npath = \"~/phux-check-share-a\"\nexclude = [\"a/b\"]\n",
+    );
     let found = paths(&bad);
     assert!(found.contains(&"share.entries[0].name"), "{found:?}");
     assert!(found.contains(&"share.entries[0].exclude[0]"), "{found:?}");
@@ -322,8 +323,10 @@ fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
         bad.findings
     );
 
-    let dup = run("[[share.entries]]\nname = \"notes\"\npath = \"/tmp/a\"\n\n\
-         [[share.entries]]\nname = \"notes\"\npath = \"/tmp/b\"\n");
+    let dup = run(
+        "[[share.entries]]\nname = \"notes\"\npath = \"~/phux-check-share-a\"\n\n\
+         [[share.entries]]\nname = \"notes\"\npath = \"~/phux-check-share-b\"\n",
+    );
     assert!(
         paths(&dup).contains(&"share.entries[1].name"),
         "{:?}",
@@ -331,7 +334,7 @@ fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
     );
 
     let clean = run(
-        "[[share.entries]]\nname = \"my-notes\"\npath = \"/tmp/a\"\njoined = \"ro\"\nexclude = [\"box\"]\n",
+        "[[share.entries]]\nname = \"my-notes\"\npath = \"~/phux-check-share-a\"\njoined = \"ro\"\nexclude = [\"box\"]\n",
     );
     assert!(
         !paths(&clean).iter().any(|path| path.starts_with("share.")),
@@ -341,7 +344,7 @@ fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
 
     for name in ["notes/docs", "/notes", "notes/"] {
         let slash = run(&format!(
-            "[[share.entries]]\nname = \"{name}\"\npath = \"/tmp/a\"\n"
+            "[[share.entries]]\nname = \"{name}\"\npath = \"~/phux-check-share-a\"\n"
         ));
         assert!(
             paths(&slash).contains(&"share.entries[0].name"),

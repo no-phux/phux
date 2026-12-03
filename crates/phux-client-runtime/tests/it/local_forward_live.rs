@@ -53,8 +53,15 @@ async fn exchange(local: SocketAddr, greeting: &str) -> String {
 }
 
 /// A connection to `local` ends without a byte.
+///
+/// A down forward resets the socket (`set_zero_linger`) so the caller sees a
+/// refusal. That reset can land during the handshake, which fails `connect`
+/// with `ConnectionReset`, or after it, which fails the read. Either is the
+/// connection ending.
 async fn cut(local: SocketAddr) {
-    let mut stream = TcpStream::connect(local).await.unwrap();
+    let Ok(mut stream) = TcpStream::connect(local).await else {
+        return;
+    };
     let mut nothing = Vec::new();
     let ended = tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut nothing));
     assert!(matches!(ended.await, Ok(Ok(0) | Err(_))));

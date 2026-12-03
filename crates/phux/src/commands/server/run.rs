@@ -301,6 +301,7 @@ pub(crate) fn run_server(
     cfg.tailnet_owner = config.policy.tailnet_owner;
     cfg.restore = config.restore.clone();
     cfg.forward = config.forward.clone();
+    cfg.env.share = config.share.clone();
     cfg.from_programs = config.notifications.from_programs;
     cfg.plugin_startup = Some(Box::new(phux_server::plugin_startup::config_from(
         &config_loader::config_path(),
@@ -389,16 +390,7 @@ fn with_config_reload(
             let cache = std::sync::Mutex::new(ShareViewCache::default());
             move || {
                 let path = config_loader::config_path();
-                let stamp = config_stamp(&path);
-                let mut cache = cache
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                cache.get(stamp, || {
-                    // Include the whole `[share]` table and its `enabled` switch.
-                    config_loader::load()
-                        .map(|config| (config.share, config.satellites))
-                        .map_err(|err| err.to_string())
-                })
+                read_share_config(&cache, &path)
             }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
@@ -445,6 +437,31 @@ impl<T: Clone> ShareViewCache<T> {
     }
 }
 
+type ShareConfigRead = Result<
+    (
+        phux_config::ShareCfg,
+        Vec<phux_config::SatelliteConfigEntry>,
+    ),
+    String,
+>;
+
+/// The `[share]` table the server re-reads. A new stamp loads again; the
+/// same stamp returns the cached table.
+fn read_share_config(
+    cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
+    path: &Path,
+) -> ShareConfigRead {
+    let stamp = config_stamp(path);
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.get(stamp, || {
+        config_loader::load_from(path)
+            .map(|config| (config.share, config.satellites))
+            .map_err(|err| err.to_string())
+    })
+}
+
 fn config_stamp(path: &Path) -> u128 {
     let files = phux_config::loaded_config_files(path).unwrap_or_else(|_| vec![path.to_path_buf()]);
     files.iter().fold(0, |stamp, file| {
@@ -461,7 +478,16 @@ fn file_stamp(path: &Path) -> u128 {
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |time| time.as_nanos());
-    modified ^ u128::from(meta.len())
+    // A same-length edit inside one mtime tick must still move the stamp.
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let mut content = 0u128;
+    for (index, byte) in bytes.iter().enumerate() {
+        content = content
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .wrapping_add(u128::from(*byte))
+            .wrapping_add(index as u128);
+    }
+    modified ^ u128::from(meta.len()) ^ content
 }
 
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
@@ -510,6 +536,10 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     }
     options.open(path)
 }
+
+#[cfg(test)]
+#[path = "run_share.rs"]
+mod share_config_tests;
 
 #[cfg(test)]
 mod tests {

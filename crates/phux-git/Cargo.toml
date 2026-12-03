@@ -13,6 +13,9 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
+# `openat(O_NOFOLLOW)` walk. The path check itself is `phux-protocol`.
+phux-beneath.workspace = true
+phux-protocol.workspace = true
 # `kill(2)` on a timed-out child's process group.
 libc = "0.2.191"
 memchr.workspace = true

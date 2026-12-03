@@ -69,7 +69,7 @@ pub use schema::{
     MAX_RETAIN_ON_EXIT_MAX, NotificationsCfg, NotifyMode, NotifyProtocol, ParamAction, PolicyCfg,
     PolicyMode, RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust,
     ScrollbackLimits, ShareCfg, ShareEntry, SidebarCfg, SidebarPosition, StatusCfg, StatusPosition,
-    ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize, valid_share_name,
+    ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize, resolve_share_root, valid_share_name,
 };
 pub use session_name::{
     NameRng, RANDOM_NAME_PLACEHOLDER, random_name, render_session_name_template_with,

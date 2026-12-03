@@ -176,6 +176,9 @@ pub(super) async fn guard_command(
 ) -> Guarded {
     match state.with(|s| crate::policy::authorize_command(s, client_id, command)) {
         Ok(crate::policy::Admission::Run) => {
+            if share_bulk_hold(state, client_id, command) {
+                return Guarded::Held;
+            }
             audit_command(state, client_id, command, crate::audit::Outcome::Allowed);
             return Guarded::Admitted;
         }
@@ -213,6 +216,28 @@ pub(super) async fn guard_command(
         }
     }
     Guarded::Refused
+}
+
+/// A share removal past the bulk-delete rail is a held action (ADR-0128).
+/// `phux share confirm` releases it through the same approval the other
+/// held verbs use. The approved command runs later without this check.
+fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) -> bool {
+    state.with(|server| {
+        let share = &server.config().server_env.share;
+        let principal = server
+            .connection_grant(client_id)
+            .map(|grant| grant.principal().clone());
+        let key = crate::share::guard_rail_key(
+            principal.as_ref().map(crate::policy::principal_name),
+            client_id.0,
+        );
+        crate::share::hold_share_rm(
+            command,
+            &key,
+            share.bulk_delete_limit,
+            share.bulk_delete_window_secs,
+        )
+    })
 }
 
 /// The class a refused watch of a window or display names, if it was one.

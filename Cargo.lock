@@ -2620,6 +2620,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-beneath"
+version = "0.175.1"
+dependencies = [
+ "libc",
+ "phux-protocol",
+ "proptest",
+]
+
+[[package]]
 name = "phux-client"
 version = "0.175.1"
 dependencies = [
@@ -2832,6 +2841,8 @@ version = "0.175.1"
 dependencies = [
  "libc",
  "memchr",
+ "phux-beneath",
+ "phux-protocol",
  "serde",
  "serde_json",
 ]
@@ -2943,6 +2954,7 @@ dependencies = [
  "nix 0.31.3",
  "phux-agent-rules",
  "phux-agent-session",
+ "phux-beneath",
  "phux-client-core",
  "phux-config",
  "phux-core",

@@ -375,3 +375,18 @@ mod frozen {
         phux_frozen::json::<super::RegistryFile>("workload-keys").check();
     }
 }
+
+#[cfg(test)]
+mod downgrade {
+    use super::WorkloadRegistry;
+
+    #[test]
+    fn an_unknown_share_field_rejects_the_whole_registry() {
+        // `RegistryRecord` is `deny_unknown_fields`. One field this build
+        // does not know makes the whole file malformed, so no credential
+        // from it is loaded. A share grant is a `share` array of grammar
+        // strings; a bool in that place is not that field.
+        let raw = br#"{"version":1,"credentials":[{"id":"abc","public_key":"aa","scopes":[],"expires_at":null,"revoked_at":null,"share":true}]}"#;
+        assert!(WorkloadRegistry::from_bytes(raw).is_err());
+    }
+}

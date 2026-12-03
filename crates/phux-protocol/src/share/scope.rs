@@ -311,6 +311,13 @@ impl ShareScope {
         self.prefix.covers(path)
     }
 
+    /// Whether `path` is inside this grant. A path the share grammar
+    /// refuses is not covered.
+    #[must_use]
+    pub fn covers_text(&self, path: &str) -> bool {
+        SharePath::parse(path).is_ok_and(|path| self.covers(&path))
+    }
+
     /// The canonical bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {

@@ -1,0 +1,22 @@
+[package]
+name = "phux-beneath"
+description = "Open a directory-relative path with openat(O_NOFOLLOW), and publish a file by rename."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Checked paths (`RelPath`, `relative`, `is_dotgit`). This crate only opens them.
+phux-protocol.workspace = true
+# `openat`, `renameat2`, and `renameatx_np`. Already in Cargo.lock.
+libc = "0.2.191"
+
+[dev-dependencies]
+proptest.workspace = true
