@@ -49,6 +49,15 @@ fn sweep_args(tool: &str) -> Value {
         "phux_paste" | "phux_document_type" => json!({ "target": "@1", "text": "x" }),
         "phux_upload" => json!({ "target": "@1", "path": "local.bin" }),
         "phux_git" => json!({ "target": "@1", "op": "status" }),
+        "phux_share_ls" | "phux_share_changes" => json!({ "name": "notes" }),
+        "phux_share_read" | "phux_share_rm" => json!({ "name": "notes", "path": "note" }),
+        "phux_share_write" => {
+            json!({ "name": "notes", "path": "note", "text": "x", "if_absent": true })
+        }
+        "phux_share_edit" => {
+            json!({ "name": "notes", "path": "note", "base_rev": 1, "old": "a", "new": "b" })
+        }
+        "phux_share_grep" => json!({ "name": "notes", "pattern": "x" }),
         "phux_kill" | "phux_rm" => json!({ "target": "@1", "confirm": true }),
         "phux_detach" => json!({ "confirm": true }),
         "phux_ask" => json!({ "target": "@1", "id": "q", "question": "ok?" }),

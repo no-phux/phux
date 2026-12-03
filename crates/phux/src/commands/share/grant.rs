@@ -1,165 +1,25 @@
-//! `phux share` — folder-scoped share grants.
+//! Folder-scoped share grants: mint, list, and revoke.
 //!
-//! `grant` enrolls one share credential (or mints a ticket that will),
-//! `grants` lists them, and `revoke` retires one. They write the workload
-//! registry directly, the same store as `phux workload`, and never a terminal
-//! scope. A share grant expires; the default is one hour and the longest is
-//! twelve. `--no-expiry` is refused.
+//! These write the workload registry directly, the same store as
+//! `phux workload`, and never a terminal scope.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::Timestamp;
 use phux_protocol::share::{ShareAccess, ShareGrammarError, ShareScope};
 use phux_server::workload::{self, WorkloadError, WorkloadPaths, WorkloadRegistry, tickets};
 use serde_json::json;
-use usage::{Subcommands, ValueEnum};
 
-use super::json_err::{CliError, codes};
-use super::workload::{
+use super::super::json_err::{CliError, codes};
+use super::super::workload::{
     Report, ShareIssuedTo, check_cert_out, cli_error, read_material, timestamp, write_issued,
 };
-
-/// `ro` or `rw` on `phux share grant --access`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub(crate) enum ShareAccessFlag {
-    /// Read the prefix.
-    Ro,
-    /// Read and write the prefix.
-    Rw,
-}
-
-impl From<ShareAccessFlag> for ShareAccess {
-    fn from(access: ShareAccessFlag) -> Self {
-        match access {
-            ShareAccessFlag::Ro => Self::Read,
-            ShareAccessFlag::Rw => Self::ReadWrite,
-        }
-    }
-}
-
-#[derive(Debug, Subcommands)]
-pub(crate) enum ShareAction {
-    /// Mint a folder-scoped share grant
-    ///
-    /// NAME is the share folder (1 to 64 of a-z, 0-9, and '-'). An optional
-    /// /prefix is a relative path inside it. The grant is a share credential,
-    /// not a terminal scope and not a satellite. It expires: the default is
-    /// 1h and the longest is 12h. `--no-expiry` is refused. Without
-    /// `--ticket`, a certificate or CSR is read the same way as `phux
-    /// workload add-key`. `--ticket` prints a single-use enrollment secret
-    /// instead of reading a key.
-    Grant {
-        /// `NAME` or `NAME/prefix`.
-        #[usage(value_name = "NAME[/PREFIX]")]
-        target: String,
-        /// `ro` or `rw`.
-        #[usage(long, value_enum)]
-        access: ShareAccessFlag,
-        /// Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds. Omitted, the
-        /// grant lasts [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
-        /// The maximum is 12h.
-        #[usage(long, value_name = "DURATION")]
-        ttl: Option<String>,
-        /// Refused. A share grant always expires.
-        #[usage(long)]
-        no_expiry: bool,
-        /// Print a single-use enrollment ticket instead of reading a key.
-        #[usage(long, conflicts("--file", "--cert-out", "--cert-stdout"))]
-        ticket: bool,
-        /// Read the certificate or CSR from this file instead of stdin.
-        #[usage(long, value_name = "PATH")]
-        file: Option<PathBuf>,
-        /// New file to write the certificate issued for a CSR to.
-        #[usage(long, value_name = "PATH", conflicts("--cert-stdout"))]
-        cert_out: Option<PathBuf>,
-        /// Print the certificate chain issued for a CSR on stdout.
-        #[usage(long)]
-        cert_stdout: bool,
-    },
-    /// List share grants
-    Grants,
-    /// Copy files from a share onto this machine
-    ///
-    /// Every name is checked with [`SharePath::parse`](phux_protocol::share::SharePath::parse)
-    /// before it is placed under DEST. The folder store is not in this build,
-    /// so an authorized copy returns `not_yet_available` (S04).
-    Pull {
-        /// `NAME` or `NAME/prefix`.
-        #[usage(value_name = "NAME[/PREFIX]")]
-        target: String,
-        /// Directory to write into.
-        dest: PathBuf,
-    },
-    /// Copy files from this machine onto a share
-    ///
-    /// A stale revision writes a conflict copy beside the file. The folder
-    /// store is not in this build, so the transfer returns `not_yet_available`
-    /// (S04) and does not pretend the push landed.
-    Push {
-        /// Local file or directory.
-        source: PathBuf,
-        /// `NAME` or `NAME/prefix`.
-        #[usage(value_name = "NAME[/PREFIX]")]
-        target: String,
-    },
-    /// Revoke a share grant
-    ///
-    /// Refuses a terminal or satellite credential; those stay on `phux
-    /// workload revoke`. A `t-...` id withdraws an unspent share ticket.
-    Revoke {
-        /// `sha256:...` from `phux share grants`, or an unspent share ticket.
-        #[usage(value_name = "CREDENTIAL_ID")]
-        credential_id: String,
-    },
-}
-
-/// `phux share ...`.
-pub(crate) fn run(action: ShareAction, json: bool) -> ExitCode {
-    let paths = WorkloadPaths::from_env();
-    let outcome = match action {
-        ShareAction::Grant {
-            target,
-            access,
-            ttl,
-            no_expiry,
-            ticket,
-            file,
-            cert_out,
-            cert_stdout,
-        } => {
-            let issued = match cert_out {
-                Some(path) => ShareIssuedTo::File(path),
-                None if cert_stdout => ShareIssuedTo::Stdout,
-                None => ShareIssuedTo::Nowhere,
-            };
-            grant(&GrantRequest {
-                paths: &paths,
-                target: &target,
-                access: access.into(),
-                ttl: ttl.as_deref(),
-                no_expiry,
-                ticket,
-                file: file.as_deref(),
-                issued: &issued,
-            })
-        }
-        ShareAction::Grants => grants(&paths),
-        ShareAction::Pull { target, dest } => remote_copy(&target, &dest, false),
-        ShareAction::Push { source, target } => remote_copy(&target, &source, true),
-        ShareAction::Revoke { credential_id } => revoke(&paths, &credential_id),
-    };
-    match outcome {
-        Ok(report) => report.print(json),
-        Err(error) => super::json_err::emit(json, &error, 1),
-    }
-}
 
 struct GrantRequest<'a> {
     paths: &'a WorkloadPaths,
     target: &'a str,
     access: ShareAccess,
-    ttl: Option<&'a str>,
+    ttl: &'a str,
     no_expiry: bool,
     ticket: bool,
     file: Option<&'a std::path::Path>,
@@ -184,10 +44,7 @@ fn grant(request: &GrantRequest<'_>) -> Result<Report, CliError> {
             "pass --ttl, up to 12h; a grant with no expiry is not a share grant",
         ));
     }
-    let ttl_seconds = match ttl {
-        None => workload::DEFAULT_SHARE_TTL_SECONDS,
-        Some(text) => parse_ttl(text)?,
-    };
+    let ttl_seconds = parse_ttl(ttl)?;
     let scope = ShareScope::from_target(*access, target).map_err(grammar_error)?;
     let grants = vec![scope.to_string()];
     let expires_at = Timestamp::now().as_second().saturating_add(ttl_seconds);
@@ -419,19 +276,65 @@ pub(crate) fn parse_ttl(text: &str) -> Result<i64, CliError> {
     }
 }
 
-/// Check the share target, then send it as the uplink's share certificate.
-fn remote_copy(target: &str, _local: &std::path::Path, push: bool) -> Result<Report, CliError> {
-    let scope = ShareScope::from_target(ShareAccess::Read, target).map_err(grammar_error)?;
-    if !scope.prefix.as_str().is_empty() {
-        phux_protocol::share::SharePath::parse(scope.prefix.as_str()).map_err(grammar_error)?;
+pub(super) fn try_run(
+    action: super::ShareAction,
+    json: bool,
+) -> Result<ExitCode, super::ShareAction> {
+    match action {
+        super::ShareAction::Grant {
+            target,
+            access,
+            ttl,
+            no_expiry,
+            ticket,
+            file,
+            cert_out,
+            cert_stdout,
+        } => {
+            let paths = WorkloadPaths::from_env();
+            let issued = match cert_out {
+                Some(path) => ShareIssuedTo::File(path),
+                None if cert_stdout => ShareIssuedTo::Stdout,
+                None => ShareIssuedTo::Nowhere,
+            };
+            Ok(finish(
+                grant(&GrantRequest {
+                    paths: &paths,
+                    target: &target,
+                    access: access.into(),
+                    ttl: ttl.as_str(),
+                    no_expiry,
+                    ticket,
+                    file: file.as_deref(),
+                    issued: &issued,
+                }),
+                json,
+            ))
+        }
+        super::ShareAction::Grants => Ok(run_grants(json)),
+        super::ShareAction::Revoke { credential_id } => Ok(run_revoke(&credential_id, json)),
+        other => Err(other),
     }
-    share_remote::send(&scope, push)
 }
 
-#[path = "share_remote.rs"]
-mod share_remote;
+pub(super) fn run_grants(json: bool) -> ExitCode {
+    let paths = WorkloadPaths::from_env();
+    finish(grants(&paths), json)
+}
 
-fn grammar_error(error: ShareGrammarError) -> CliError {
+pub(super) fn run_revoke(id: &str, json: bool) -> ExitCode {
+    let paths = WorkloadPaths::from_env();
+    finish(revoke(&paths, id), json)
+}
+
+pub(super) fn finish(outcome: Result<Report, CliError>, json: bool) -> ExitCode {
+    match outcome {
+        Ok(report) => report.print(json),
+        Err(error) => super::super::json_err::emit(json, &error, 1),
+    }
+}
+
+pub(super) fn grammar_error(error: ShareGrammarError) -> CliError {
     CliError::new(
         codes::USAGE_ERROR,
         error.to_string(),
@@ -445,10 +348,7 @@ mod tests {
 
     #[test]
     fn ttl_accepts_the_default_and_refuses_the_edges() {
-        assert_eq!(
-            parse_ttl("1h").unwrap(),
-            phux_server::workload::DEFAULT_SHARE_TTL_SECONDS
-        );
+        assert_eq!(parse_ttl("1h").unwrap(), 3600);
         assert_eq!(parse_ttl("12h").unwrap(), 12 * 3600);
         assert_eq!(parse_ttl("30m").unwrap(), 1800);
         assert_eq!(parse_ttl("90s").unwrap(), 90);

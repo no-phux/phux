@@ -200,6 +200,15 @@ fn set(scope: Scope, key: &str, value: &[u8]) -> FrameKind {
     }
 }
 
+fn share_ls() -> FrameKind {
+    command(Command::Share {
+        name: "notes".to_owned(),
+        request: phux_protocol::share::ShareRequest::Ls {
+            prefix: String::new(),
+        },
+    })
+}
+
 fn command(command: Command) -> FrameKind {
     FrameKind::Command {
         request_id: 1,
@@ -253,6 +262,7 @@ fn samples(world: &mut World) -> Vec<FrameKind> {
         command(Command::CloseTabResources {
             ids: vec![t.clone()],
         }),
+        share_ls(),
         command(Command::Checkout {
             terminal_id: t.clone(),
             request: phux_protocol::checkout::CheckoutRequest::Status,

@@ -90,6 +90,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-design` | [design tokens](./design-language.md) and the theme solver |
 | `phux-perf` | lock-free histograms behind `phux perf` |
 | `phux-git` | the user's `git`/`gh` behind the server's checkout methods |
+| `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename; the path check is `phux-protocol` |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-crash` | fatal-signal handler that restores the terminal |
 | `phux-dial` | outbound QUIC and WebSocket dialing, TLS pinning, and the binding to [quictun](https://github.com/no-phux/quictun), the blind QUIC relay, a pinned git dependency |

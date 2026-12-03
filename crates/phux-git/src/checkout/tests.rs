@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod collapse;
 mod show;
 
 /// A fresh repository named for its test, so tests run in parallel.

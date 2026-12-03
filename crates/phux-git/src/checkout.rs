@@ -13,14 +13,17 @@ use crate::Area;
 use crate::bounded::{Bounded, Run, RunError, Stop};
 use crate::status::{failure, parse_status};
 
-mod beneath;
+mod entry;
 mod parse;
+mod path;
 mod pr;
 mod show;
 mod types;
 
-pub use beneath::relative;
-use beneath::{io_error, path_list};
+pub use path::relative;
+use path::{checked, checkout_rel, io_error, map_open, path_list};
+
+use entry::read_entry;
 use parse::{
     Counts, complete_records, file_diff, file_text, head_oid, is_binary, line_count,
     new_file_patch, parse_branch, parse_commit,
@@ -50,7 +53,6 @@ pub const MAX_LOG_LIMIT: u32 = 100;
 pub const MAX_PATHS: usize = 1024;
 
 const MAX_LISTING_OUTPUT: usize = 8 * 1024 * 1024;
-const MAX_PATH_BYTES: usize = 4096;
 /// Untracked files counted for line totals, each at most [`MAX_TEXT_BYTES`].
 const MAX_COUNTED_UNTRACKED: usize = 200;
 /// Git's own binary sniff looks at the first 8000 bytes for a NUL.
@@ -165,12 +167,12 @@ impl Checkout {
 
     /// One file's unified diff in `area`; an untracked file shows whole.
     pub fn diff(&self, path: &str, area: Area) -> Result<FileDiff> {
-        let path = relative(path)?;
+        let rel = checkout_rel(path)?;
+        let path = rel.as_str();
         if area == Area::Untracked {
             // Read through the `openat` walk, never by name, so a component
             // swapped for a symlink cannot redirect what the patch shows.
-            let (mode, bytes, cut) = beneath::read_entry(&self.root, path, MAX_TEXT_BYTES)
-                .map_err(|walk| walk.into_error(path))?;
+            let (mode, bytes, cut) = read_entry(&self.root, path, MAX_TEXT_BYTES)?;
             let mut text = new_file_patch(path, mode, &bytes);
             let truncated = cut || text.len() > MAX_TEXT_BYTES;
             text.truncate(MAX_TEXT_BYTES);
@@ -192,7 +194,7 @@ impl Checkout {
     /// `limit` commits after the newest `skip`, newest first; only those
     /// touching `path` when given.
     pub fn log(&self, skip: u32, limit: u32, path: Option<&str>) -> Result<LogPage> {
-        let path = path.map(relative).transpose()?;
+        let path = path.map(checkout_rel).transpose()?;
         if !self.has_head()? {
             return Ok(LogPage::default());
         }
@@ -212,7 +214,10 @@ impl Checkout {
             "HEAD",
             "--",
         ];
-        args.extend(path);
+        args.extend(
+            path.as_ref()
+                .map(phux_protocol::share::path::RelPath::as_str),
+        );
         let out = self.git_ok(&args, MAX_LISTING_OUTPUT)?;
         let text = String::from_utf8_lossy(&out.stdout);
         let mut commits: Vec<Commit> = text
@@ -262,14 +267,26 @@ impl Checkout {
     /// The entries of `dir` (empty for the top level), tracked and untracked
     /// alike, without `.git`.
     pub fn tree(&self, dir: &str) -> Result<Listing> {
-        let (rel, prefix) = if dir.is_empty() {
-            ("", String::new())
+        // Directory listings have always taken a trailing slash
+        // (`tree("src/")`). The same collapse as log and read turns
+        // `src/` and `a//b` into plain paths before the check.
+        let rel = if dir.is_empty() {
+            None
         } else {
-            let dir = relative(dir)?.trim_end_matches('/');
-            (dir, format!("{dir}/"))
+            Some(checkout_rel(dir)?)
         };
-        let opened = beneath::open_dir(&self.root, rel).map_err(|walk| walk.into_error(dir))?;
-        let (found, scan_cut) = beneath::list(opened, MAX_SCANNED_ENTRIES)
+        let prefix = rel
+            .as_ref()
+            .map(|rel| format!("{}/", rel.as_str()))
+            .unwrap_or_default();
+        let opened = rel
+            .as_ref()
+            .map_or_else(
+                || phux_beneath::open_dir(&self.root, None),
+                |rel| phux_beneath::open_dir(&self.root, Some(rel)),
+            )
+            .map_err(|error| map_open(dir, &error))?;
+        let (found, scan_cut) = phux_beneath::list(opened, MAX_SCANNED_ENTRIES)
             .map_err(|error| io_error(&format!("Could not list {dir}"), &error))?;
         let mut entries: Vec<ListingEntry> = found
             .into_iter()
@@ -307,12 +324,13 @@ impl Checkout {
     /// Up to `max_bytes` (at most [`MAX_TEXT_BYTES`]; zero means that cap) of
     /// a regular file as UTF-8 text.
     pub fn read(&self, path: &str, max_bytes: u32) -> Result<FileText> {
-        let rel = relative(path)?;
+        let rel = checkout_rel(path)?;
         let cap = match usize::try_from(max_bytes) {
             Ok(0) | Err(_) => MAX_TEXT_BYTES,
             Ok(bytes) => bytes.min(MAX_TEXT_BYTES),
         };
-        let opened = beneath::open_file(&self.root, rel).map_err(|walk| walk.into_error(path))?;
+        let opened =
+            phux_beneath::open_file(&self.root, &rel).map_err(|error| map_open(path, &error))?;
         let meta = opened
             .metadata()
             .map_err(|error| io_error(&format!("Could not read {path}"), &error))?;
@@ -337,7 +355,7 @@ impl Checkout {
     pub fn stage(&self, paths: &[String]) -> Result<()> {
         let paths = path_list(paths)?;
         let mut args = vec!["add", "--"];
-        args.extend(paths);
+        args.extend(paths.iter().map(String::as_str));
         self.git_write(&args)
     }
 
@@ -350,7 +368,7 @@ impl Checkout {
         } else {
             vec!["rm", "--cached", "-q", "-r", "--ignore-unmatch", "--"]
         };
-        args.extend(paths);
+        args.extend(paths.iter().map(String::as_str));
         self.git_write(&args)
     }
 
@@ -373,7 +391,8 @@ impl Checkout {
 
     /// Line counts for a small untracked text file.
     fn count_untracked(&self, path: &str) -> Option<(Option<u32>, Option<u32>, bool)> {
-        let file = beneath::open_file(&self.root, path).ok()?;
+        let parsed = checked(path).ok()?;
+        let file = phux_beneath::open_file(&self.root, &parsed).ok()?;
         let meta = file.metadata().ok()?;
         if !meta.is_file() || meta.len() > MAX_TEXT_BYTES as u64 {
             return None;

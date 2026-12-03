@@ -29,6 +29,7 @@ pub mod ask;
 pub mod attach;
 pub mod checklist;
 pub mod checkout;
+pub mod share;
 pub mod conditional_kill;
 pub mod contract;
 pub mod conversation;

@@ -134,6 +134,7 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::ReportAsked { .. } | Command::ReportAgentState { .. } => &C_AGENT_REPORT,
         Command::PutFile { .. } => &C_PUT_FILE,
         Command::GetFile { .. } => &C_GET_FILE,
+        Command::Share { .. } => &C_SHARE,
         Command::Checkout { .. } => &C_CHECKOUT,
         Command::Forward {
             op: crate::forward::ForwardOp::List,

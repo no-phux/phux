@@ -288,7 +288,37 @@ const CASES: &[Case] = &[
             )
         },
     },
+    Case {
+        golden: "share_ls",
+        tool: "phux_share_ls",
+        args: || json!({ "name": "notes" }),
+        spec: share_ls_spec,
+    },
 ];
+
+fn share_ls_spec() -> ScriptSpec {
+    use phux_protocol::share::{ShareAnswer, ShareEntry, ShareRequest};
+    ScriptSpec::new().share_responder(|_name, request| {
+        let answer = match request {
+            ShareRequest::Ls { prefix } => ShareAnswer::Ls {
+                prefix: prefix.clone(),
+                baselined: true,
+                entries: vec![ShareEntry {
+                    name: "note".to_owned(),
+                    directory: false,
+                    size: 4,
+                    rev: 2,
+                }],
+            },
+            _ => ShareAnswer::Error {
+                code: phux_protocol::share::ShareCode::NotFound,
+                current_rev: None,
+                current_sha: None,
+            },
+        };
+        serde_json::to_string(&answer).expect("share answer")
+    })
+}
 
 /// An organization fixture: session `work` with a running shell and a
 /// completed job, and an empty persistent session `parked`. Returns the
