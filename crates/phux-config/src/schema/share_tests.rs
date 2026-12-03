@@ -170,6 +170,19 @@ fn unknown_share_fields_are_refused() {
 }
 
 #[test]
+fn a_slash_or_empty_exclude_survives_parse() {
+    for raw in ["/", ""] {
+        let text = format!("[share]\nexcludes = [{raw:?}]\n");
+        let excludes = crate::parse_str(&text, std::path::Path::new("config.toml"))
+            .expect("config still parses")
+            .share
+            .excludes;
+        assert_eq!(excludes.len(), 1, "{raw:?} -> {excludes:?}");
+        assert!(excludes[0].is_empty(), "{raw:?} parsed as {excludes:?}");
+    }
+}
+
+#[test]
 fn omitted_share_rails_take_the_shipped_defaults() {
     let text = r#"
             [share]

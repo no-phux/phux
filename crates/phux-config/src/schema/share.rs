@@ -68,6 +68,15 @@ fn default_excludes() -> Vec<String> {
         .collect()
 }
 
+/// Drop trailing slashes. `secret/` is the name `secret`; a slash in the
+/// middle stays, so this is not a path prefix. An entry that trims to
+/// nothing is kept, so a later check can still see `/` or `""`.
+fn strip_exclude_slashes(raw: Vec<String>) -> Vec<String> {
+    raw.into_iter()
+        .map(|name| name.trim_end_matches('/').to_owned())
+        .collect()
+}
+
 const fn default_enabled() -> bool {
     true
 }
@@ -209,8 +218,12 @@ where
 {
     let value = toml::Value::deserialize(deserializer).map_err(serde::de::Error::custom)?;
     match value {
-        toml::Value::Table(table) => ShareCfg::deserialize(toml::Value::Table(table))
-            .map_err(|err| serde::de::Error::custom(first_line(&err.to_string()))),
+        toml::Value::Table(table) => {
+            let mut cfg = ShareCfg::deserialize(toml::Value::Table(table))
+                .map_err(|err| serde::de::Error::custom(first_line(&err.to_string())))?;
+            cfg.excludes = strip_exclude_slashes(cfg.excludes);
+            Ok(cfg)
+        }
         toml::Value::Array(items) => legacy_share(items).map_err(serde::de::Error::custom),
         other => Err(serde::de::Error::custom(format!(
             "invalid type: {}, expected a [share] table or a [[share]] array",
