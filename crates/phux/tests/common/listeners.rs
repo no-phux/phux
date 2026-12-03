@@ -1,9 +1,4 @@
 //! Discover the port a spawned server's remote listener actually bound.
-//!
-//! Tests start servers on port 0 and read the bound address back from the
-//! server's `GET_STATE` listener report (the one `phux doctor` and `phux pair`
-//! read), instead of reserving a port, releasing it, and hoping nothing else
-//! takes it before the server binds.
 
 #![allow(
     dead_code,
@@ -18,7 +13,6 @@ use std::time::{Duration, Instant};
 
 pub use phux_protocol::wire::{RemoteListenerTransport, RemoteListenersReport};
 
-/// How long a freshly spawned server has to answer `GET_STATE`.
 const DEADLINE: Duration = Duration::from_secs(30);
 
 /// The loopback bind spec that lets the kernel pick the port.
@@ -47,10 +41,7 @@ pub fn bound_listener_addr(socket: &Path, transport: RemoteListenerTransport) ->
 /// The remote-listener report of the server at `socket`, retrying until the
 /// server answers. Panics when it never answers or reports none.
 pub fn listener_report(socket: &Path) -> RemoteListenersReport {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
+    let runtime = crate::common::runtime();
     let start = Instant::now();
     let view = loop {
         match runtime.block_on(phux_client::state::get_state(socket)) {

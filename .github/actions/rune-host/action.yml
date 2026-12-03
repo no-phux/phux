@@ -5,7 +5,7 @@ inputs:
     description: Host name for the cache key and the artifacts (linux-x86_64, linux-aarch64, or macos-arm64).
     required: true
   qualify:
-    description: Package this host and launch the archive. False keeps check.sh and, on linux-x86_64, cargo-deny.
+    description: Package this host and launch the archive. False keeps the rune-check steps and, on linux-x86_64, cargo-deny.
     required: false
     default: "true"
   apple_developer_id_p12:
@@ -71,9 +71,16 @@ runs:
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: "true"
     - uses: ./.github/actions/setup-bun
-    # `just rune-check`, without installing just.
-    - shell: bash
-      run: bash clients/rune/scripts/check.sh
+    # `just rune-check`, without installing just (just/rune.just).
+    - name: Check the Rune client
+      shell: bash
+      working-directory: clients/rune
+      run: |
+        cargo fmt --check
+        cargo clippy --locked --all-targets --all-features -- -D warnings
+        cargo test --locked --all-features
+        python3 -B -m unittest discover -s scripts -p 'test_*.py'
+        bun test scripts/notice-texts.test.ts
     # `just rune-deny`, on one leg: the verdict doesn't depend on the host.
     - name: Check Rune's lockfile
       if: inputs.name == 'linux-x86_64'

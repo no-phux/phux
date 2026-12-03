@@ -11,7 +11,7 @@ use super::motion;
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::{Away, Bottom};
 use crate::ui::Cover;
-use crate::ui::tokens::phone::{page_margin, ty};
+use crate::ui::tokens::phone::page_margin;
 use crate::ui::tokens::{Paint, Tier, Tokens, Voice};
 
 /// A sheet's grabber, out of flow at its top centre `top` points down (a
@@ -43,13 +43,12 @@ pub(in crate::ui) fn title(words: &'static str, p: &Tokens) -> El {
         .min_w(0.0)
 }
 
-/// The type of a sheet's title. It grows with the requested text size up
-/// to the grid's cap, as iOS stops a bar's title, so at the largest sizes
-/// it keeps beside its close and leaves the room above the keyboard to
-/// what the sheet holds.
+/// The type of a sheet's title: the bar's, which grows with the requested
+/// text size up to the grid's cap, as iOS stops a bar's title, so at the
+/// largest sizes it keeps beside its close and leaves the room above the
+/// keyboard to what the sheet holds.
 pub(in crate::ui) fn title_type(p: &Tokens) -> rune::TextStyle {
-    let scale = p.type_scale.min(crate::desk::accessibility::GRID_CAP);
-    ty(scale).title.semibold()
+    p.bar.title.semibold()
 }
 
 /// A sheet's header: `title` on the page margin and `trailing` (its round

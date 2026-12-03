@@ -19,18 +19,8 @@ pub const PANE_NOT_IN_LAYOUT: &str = "pane_not_in_layout";
 pub const PANE_ALREADY_IN_LAYOUT: &str = "pane_already_in_layout";
 /// The server refused the ownership move.
 pub const MOVE_REFUSED: &str = "move_refused";
-/// Ownership moved but the resulting state could not be read.
-pub const POST_MOVE_STATE_FAILED: &str = "post_move_state_failed";
-/// The destination changed windows during the move.
-pub const DESTINATION_CHANGED: &str = "destination_changed";
 /// The destination layout did not publish.
 pub const DESTINATION_LAYOUT_FAILED: &str = "destination_layout_failed";
-/// The source layout could not be cleaned up after the move.
-pub const SOURCE_LAYOUT_FAILED: &str = "source_layout_failed";
-/// A `projection` key did not name the addressed session.
-pub const PROJECTION_INVALID: &str = "projection_invalid";
-/// The wrong number of `projection` keys for the edit.
-pub const PROJECTION_ARITY: &str = "projection_arity";
 /// A slot tab edit named a pane that is no tab.
 pub const NOT_A_TAB: &str = "not_a_tab";
 /// The server does not keep slot tabs (`features_ext.SLOT_TABS`).

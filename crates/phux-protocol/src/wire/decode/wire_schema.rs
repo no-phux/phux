@@ -1,4 +1,4 @@
-//! The machine-readable wire schema against the codec (ADR-0117).
+//! The machine-readable wire schema against the codec.
 //!
 //! `docs/spec/wire-schema.json` lists every frame's type byte and, for each
 //! top-level TLV field, its id, name, value type, and presence. Everything

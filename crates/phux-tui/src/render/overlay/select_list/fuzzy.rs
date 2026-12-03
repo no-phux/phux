@@ -31,7 +31,7 @@ pub(in crate::render::overlay) fn fuzzy_rank(
 /// `query`'s score against `haystack` (`None` when some word of it does not
 /// match). Only the ordering it induces is contractual.
 #[must_use]
-pub fn fuzzy_score(query: &str, haystack: &str) -> Option<i32> {
+pub(crate) fn fuzzy_score(query: &str, haystack: &str) -> Option<i32> {
     score(
         &Query::parse(query),
         &Fields {

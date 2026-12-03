@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use phux_config::{NameRng, random_name};
 
-/// ADR-0105: `phux new --empty --json` keeps the three documented keys, with
-/// `terminal_id` null, and adds `empty` and `keep_empty`.
 #[test]
 fn empty_session_json_pins_the_contract_shape() {
     let doc = empty_session_json("parked");
@@ -40,7 +38,6 @@ fn fresh_random(existing: &[String]) -> String {
     )
 }
 
-/// A free generated name is taken as-is on the first draw.
 #[test]
 fn fresh_session_name_takes_a_free_random_pick() {
     let expected = picks(4, 1).remove(0);
@@ -67,8 +64,6 @@ fn a_suffixed_name_stays_within_the_byte_limit() {
     assert!(name.ends_with("-2"));
 }
 
-/// Every attempt taken ⇒ the first pick gets the numeric suffix, so
-/// uniqueness holds however crowded the name space is.
 #[test]
 fn fresh_session_name_falls_back_to_a_numeric_suffix() {
     let existing = picks(4, RANDOM_NAME_ATTEMPTS);
@@ -95,7 +90,6 @@ fn fresh_session_name_is_addressable_whatever_the_directory() {
     }
 }
 
-/// A deterministic template keeps the historical `base`, `base-2` shape.
 #[test]
 fn fresh_session_name_suffixes_a_deterministic_template() {
     let mut rng = NameRng::seeded(4);
@@ -136,8 +130,6 @@ fn new_sessions_are_persistent_unless_ephemeral() {
     assert_eq!(super::session_lifetime(true, false), Persistent);
 }
 
-/// phux-0db: `phux new` without `--cwd` seeds a local session in the
-/// *client's* cwd, not `None` (= the daemon's CWD).
 #[test]
 fn seed_cwd_defaults_a_local_session_to_the_client_cwd() {
     let expected = std::env::current_dir()

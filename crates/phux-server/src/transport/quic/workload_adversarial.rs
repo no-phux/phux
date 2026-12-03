@@ -21,13 +21,6 @@
 //! Each case carries a positive control on the same listener, so a refusal
 //! cannot pass for a listener that admits nothing.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

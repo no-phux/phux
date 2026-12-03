@@ -94,11 +94,7 @@ impl ClientMaterial {
 
     /// A DER certificate signing request, as the enrollment ALPN carries it
     /// (`docs/remote.md#pairing-with-a-link`). Its self-signature must verify.
-    ///
-    /// # Errors
-    ///
-    /// [`MaterialError::TooLarge`] or [`MaterialError::InvalidRequest`].
-    pub fn from_request_der(der: &[u8]) -> Result<Self, MaterialError> {
+    pub(crate) fn from_request_der(der: &[u8]) -> Result<Self, MaterialError> {
         if der.len() > MAX_MATERIAL_BYTES {
             return Err(MaterialError::TooLarge);
         }

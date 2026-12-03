@@ -3,7 +3,7 @@
 //! the widgets. Never what an agent asks: the phone may be locked.
 
 use phux_client_runtime::control::Status;
-use phux_protocol::wire::frame::{FrameKind, LIVE_GRANT_KEY_PREFIX, Scope};
+use phux_protocol::wire::frame::{LIVE_GRANT_KEY_PREFIX, Scope};
 use serde::Serialize;
 
 use super::Desk;
@@ -11,13 +11,13 @@ use crate::activity::Mark;
 use crate::inbox::{Item, approval_title};
 
 /// Opens the inbox.
-pub const INBOX: &str = "phux://inbox";
+pub(crate) const INBOX: &str = "phux://inbox";
 /// Rows a card has room for.
 const ROWS: usize = 3;
 
 /// What a [`Presence`] is derived from; while it holds still so does that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     marks: u64,
     listed: u64,
 }
@@ -46,7 +46,8 @@ pub struct Row {
 
 /// Where a computer posts this phone's agent counts while its app is closed,
 /// written to each connection as `phux.live/v1/<device>`.
-pub struct Live {
+#[derive(Debug)]
+pub(crate) struct Live {
     pub device: String,
     pub gateway: String,
     pub grant: String,
@@ -56,7 +57,7 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(device: String, gateway: String, grant: String) -> Self {
+    pub(crate) const fn new(device: String, gateway: String, grant: String) -> Self {
         Self {
             device,
             gateway,
@@ -90,12 +91,9 @@ impl Desk {
         }
         live.written = Some(connection);
         let value = serde_json::json!({"gateway": live.gateway, "grant": live.grant, "host": host});
-        client.queue_frame(&FrameKind::SetMetadata {
-            request_id: client.next_request_id(),
-            scope: Scope::Global,
-            key: format!("{LIVE_GRANT_KEY_PREFIX}{}", live.device),
-            value: value.to_string().into_bytes(),
-        });
+        let key = format!("{LIVE_GRANT_KEY_PREFIX}{}", live.device);
+        let value = value.to_string().into_bytes();
+        client.with_control(|control| control.set_metadata(Scope::Global, key, value));
     }
 
     /// The presence when it may have moved since the host last took it.

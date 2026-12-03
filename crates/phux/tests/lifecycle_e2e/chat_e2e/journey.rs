@@ -251,10 +251,7 @@ fn assert_no_terminal_access(record: &str) {
         }),
         inner: None,
     };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = crate::common::runtime();
     runtime.block_on(async {
         let connected = phux_dial::quic::dial(&dial).await;
         let Ok(mut connection) = connected else {
@@ -274,9 +271,6 @@ fn assert_no_terminal_access(record: &str) {
         let reply =
             tokio::time::timeout(Duration::from_secs(3), connection.3.read_exact(&mut header))
                 .await;
-        assert!(
-            matches!(reply, Ok(Err(_))),
-            "a chat credential must be refused, not admitted or left hanging"
-        );
+        assert!(matches!(reply, Ok(Err(_))));
     });
 }

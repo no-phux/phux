@@ -12,7 +12,7 @@ use phux_protocol::wire::frame::FrameKind;
 type Fixtures = Vec<(&'static str, FrameKind)>;
 
 /// Each family's module, which prefixes its `.snap` files, and its fixtures.
-fn families() -> [(&'static str, Fixtures); 5] {
+fn families() -> [(&'static str, Fixtures); 4] {
     [
         (
             "frame_wire_snapshots",
@@ -20,10 +20,6 @@ fn families() -> [(&'static str, Fixtures); 5] {
         ),
         ("org_wire_snapshots", crate::org_wire_snapshots::fixtures()),
         ("forward_snapshots", crate::forward_snapshots::fixtures()),
-        (
-            "service_http_snapshots",
-            crate::service_http_snapshots::fixtures(),
-        ),
         (
             "file_transfer_snapshots",
             crate::file_transfer_snapshots::fixtures(),

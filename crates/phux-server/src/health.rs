@@ -11,7 +11,7 @@ const MAX_RECORDS: usize = 64;
 
 /// Starts within the window that mean a crash-loop (a healthy supervised
 /// server starts once).
-pub const CRASH_LOOP_THRESHOLD: usize = 5;
+pub(crate) const CRASH_LOOP_THRESHOLD: usize = 5;
 
 /// The window over which restarts are counted.
 pub const CRASH_LOOP_WINDOW: Duration = Duration::from_hours(1);
@@ -29,7 +29,7 @@ pub struct StartRecord {
 
 /// Where the start history lives.
 #[must_use]
-pub fn history_path() -> PathBuf {
+pub(crate) fn history_path() -> PathBuf {
     crate::telemetry::state_dir().join("server-starts.log")
 }
 

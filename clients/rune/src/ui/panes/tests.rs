@@ -59,7 +59,7 @@ fn the_folded_single_pane_keeps_its_actual_ground_without_rounded_corners() {
 
 #[test]
 fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for dark in [true, false] {
         let mut rt = crate::test_support::runtime(
             crate::test_support::settings_window(),
@@ -73,7 +73,7 @@ fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background()
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
         rt.set_srgb_blend(true);
         rt.frame(0.0);
-        let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (160, 96));
+        let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (160, 96));
         let red_at = |x: usize| pixels[(48 * 160 + x) * 4];
         assert!(red_at(5).abs_diff(red_at(20)) > 127, "{dark}");
     }
@@ -81,12 +81,10 @@ fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background()
 
 #[test]
 fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
-    use crate::test_support::server::settle;
+    use crate::test_support::drive::settle;
     let replica = crate::test_support::terminal::Replica::new(120, 40, 4);
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut desk);
     for (id, view) in (2..=4).zip(replica.views.iter().skip(1)) {
         desk.connection
             .others
@@ -94,10 +92,6 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     }
     let across = |a, b| split(SplitDir::Horizontal, a, b);
     desk.connection.layout = Some(across(across(leaf(1), leaf(2)), across(leaf(3), leaf(4))));
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,
@@ -138,4 +132,44 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     rt.pointer_up(x, y);
     settle(&mut rt);
     assert!(rt.state.connection.find.is_none());
+}
+
+/// A photo dropped on a terminal types its quoted path there, as Finder's
+/// drags do in Terminal: the drop reaches the pane under the pointer.
+#[test]
+fn a_file_dropped_on_a_terminal_pastes_its_path() {
+    use phux_protocol::input::InputEvent;
+    use phux_protocol::wire::frame::{Command, FrameKind};
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.frame(0.0);
+    rt.state.flush();
+    crate::test_support::sent(&client);
+    let pane = (rt.state.connection.shown.as_ref())
+        .expect("the pane")
+        .resource
+        .clone();
+    let (x, y) = rt
+        .find(&crate::ui::questions::pane_focus(&pane))
+        .expect("the pane");
+    let photo = vec!["/tmp/Photo 1.png".into()];
+    rt.drag_files(photo.clone(), Some((x, y)));
+    rt.frame(0.1);
+    assert!(
+        rt.drop_hovered()
+            .is_some_and(|k| k.starts_with("pane-host"))
+    );
+    rt.drop_files(photo, Some((x, y)));
+    rt.frame(0.2);
+    rt.state.flush();
+    let pasted = crate::test_support::sent(&client).into_iter().any(|frame| {
+        let FrameKind::Command {
+            command: Command::ApplyInput { events, .. },
+            ..
+        } = frame
+        else {
+            return false;
+        };
+        events.iter().any(|e| matches!(e, InputEvent::Paste(_)))
+    });
+    assert!(pasted, "the drop typed nothing");
 }

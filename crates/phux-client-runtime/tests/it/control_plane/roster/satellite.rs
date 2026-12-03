@@ -1,4 +1,4 @@
-//! Satellite panes on a hub: only the keys the hub federates (ADR-0136).
+//! Satellite panes on a hub: only the keys the hub federates.
 use super::*;
 
 #[test]

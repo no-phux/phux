@@ -164,7 +164,6 @@ pub(crate) fn wrong_kind_error(tool: &str, err: &read::WrongKind) -> ToolError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod kind_tests {
     use phux_client::testkit::{ScriptSpec, ScriptedServer};
     use phux_protocol::ids::ResourceKind;

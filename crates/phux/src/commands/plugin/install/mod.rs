@@ -1,18 +1,11 @@
-//! `phux plugin install` / `phux plugin update` (phux-r82.8).
+//! `phux plugin install` / `phux plugin update`.
 //!
-//! Installs are source-agnostic fetches into one managed directory:
-//! GitHub `owner/repo[/subdir]` shorthand, a git URL (cloned with the
-//! system `git`), a local plugin directory (copied), or a local tarball
-//! (extracted with the system `tar`) lands under the phux data dir
-//! (`$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`).
-//! The fetched manifest's `[[build]]` steps for this platform then run as
-//! child processes with a bounded timeout and captured output (the
-//! phux-plugin runtime contract), the manifest is validated — including
-//! the `min_phux_version` gate — and the package is linked into
-//! `config.toml` through the same registry path as `phux plugin link`.
-//! Provenance (ref, branch, subdirectory, resolved commit) is recorded in
-//! the managed dir's `plugins.lock` so `phux plugin update` can re-fetch
-//! without re-asking the user.
+//! A GitHub shorthand, git URL, local directory, or local tarball lands
+//! under the managed directory (`$XDG_DATA_HOME/phux/plugins`, else
+//! `~/.local/share/phux/plugins`). Its `[[build]]` steps for this platform
+//! run with a bounded timeout and captured output, the manifest is
+//! validated, and the package is linked into `config.toml` as `phux plugin
+//! link` does. Provenance is recorded in `plugins.lock` for `update`.
 //!
 //! Source choice lives in [`source`]; fetching lives in [`fetch`].
 

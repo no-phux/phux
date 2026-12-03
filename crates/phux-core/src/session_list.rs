@@ -1,6 +1,6 @@
 //! Structured session-list projection: the `phux ls --json` read shape.
 //!
-//! A stable CLI+JSON contract (ADR-0022). Every key after `sessions` is
+//! A stable CLI+JSON contract. Every key after `sessions` is
 //! additive: consumers ignore unknown keys, `#[serde(default)]` keeps older
 //! payloads readable, and only removing, renaming, or retyping a key bumps
 //! [`LS_SCHEMA_VERSION`]. The wire-to-JSON mapping lives in the binary;
@@ -75,7 +75,7 @@ pub struct SessionJson {
     /// Number of clients currently attached.
     #[serde(default)]
     pub attached_clients: u16,
-    /// Whether the session survives its last window (ADR-0105).
+    /// Whether the session survives its last window.
     #[serde(default)]
     pub keep_empty: bool,
     /// Whether the session holds no windows right now (`windows == 0`).
@@ -91,7 +91,7 @@ pub struct SessionJson {
     /// Members per execution state.
     #[serde(default)]
     pub exec: ExecCounts,
-    /// The repository the session was created in (ADR-0168);
+    /// The repository the session was created in;
     /// `null` when the session carries no project identity.
     #[serde(default)]
     pub project: Option<crate::project_identity::SessionProject>,
@@ -129,7 +129,7 @@ pub struct ResourceJson {
     /// (`phux.parent/v1`), which may have closed; closing it closes nothing.
     #[serde(default)]
     pub parent: Option<String>,
-    /// Process lifecycle: `running`, `frozen`, or `exited` (ADR-0124).
+    /// Process lifecycle: `running`, `frozen`, or `exited`.
     /// Older payloads read as `running`.
     #[serde(default = "running_lifecycle")]
     pub lifecycle: String,
@@ -161,7 +161,7 @@ fn running_lifecycle() -> String {
     "running".to_owned()
 }
 
-/// How a retained resource's process ended (ADR-0124), in
+/// How a retained resource's process ended, in
 /// [`ResourceJson::exit`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResourceExitJson {
@@ -300,7 +300,6 @@ impl SessionListJson {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use serde_json::json;
 

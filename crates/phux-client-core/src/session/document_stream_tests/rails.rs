@@ -78,7 +78,7 @@ fn output(
 }
 
 fn first() -> (StreamId, BootstrapId) {
-    (stream(), generation(1))
+    (stream(3), generation(1))
 }
 
 fn resync_required(effects: &EffectBuffer) -> bool {
@@ -153,7 +153,7 @@ fn document_chunks_must_name_the_staging_generation_in_order() {
     let id = surface();
     begin(&mut kernel, first(), &mut effects).unwrap();
     let other_stream = StreamId::new(8).unwrap();
-    for ids in [(other_stream, generation(1)), (stream(), generation(2))] {
+    for ids in [(other_stream, generation(1)), (stream(3), generation(2))] {
         assert!(matches!(
             chunk(&mut kernel, &id, ids, 0, b"x", &mut effects),
             Err(KernelError::GenerationMismatch { .. })
@@ -173,12 +173,12 @@ fn document_chunks_must_name_the_staging_generation_in_order() {
     ));
     assert!(resync_required(&effects), "a broken cut is fenced");
 
-    begin(&mut kernel, (stream(), generation(2)), &mut effects).unwrap();
+    begin(&mut kernel, (stream(3), generation(2)), &mut effects).unwrap();
     assert!(matches!(
         chunk(
             &mut kernel,
             &id,
-            (stream(), generation(2)),
+            (stream(3), generation(2)),
             1,
             b"b",
             &mut effects
@@ -189,7 +189,7 @@ fn document_chunks_must_name_the_staging_generation_in_order() {
         })
     ));
     assert!(matches!(
-        ready(&mut kernel, 0, (stream(), generation(2)), &mut effects),
+        ready(&mut kernel, 0, (stream(3), generation(2)), &mut effects),
         Err(KernelError::RetiredGeneration { .. })
     ));
 }
@@ -201,7 +201,7 @@ fn live_documents_name_the_published_generation_and_move_forward() {
     begin(&mut kernel, first(), &mut effects).unwrap();
     ready(&mut kernel, 0, first(), &mut effects).unwrap();
     assert!(matches!(
-        output(&mut kernel, (stream(), generation(2)), 5, &mut effects),
+        output(&mut kernel, (stream(3), generation(2)), 5, &mut effects),
         Err(KernelError::GenerationMismatch { .. })
     ));
     assert!(matches!(
@@ -219,7 +219,7 @@ fn live_documents_name_the_published_generation_and_move_forward() {
     );
 
     // A recut fences the old generation: its late frames are refused.
-    let recut = (stream(), generation(2));
+    let recut = (stream(3), generation(2));
     let fenced = on(&surface(), first());
     let fence = fenced.tombstone(TombstoneReason::OutboundGap, 7);
     kernel.update(fence, &mut effects).unwrap();
@@ -247,7 +247,7 @@ fn closing_a_document_forgets_it_and_refuses_later_frames() {
         Err(KernelError::ClosedTerminal(_))
     ));
     assert!(matches!(
-        begin(&mut kernel, (stream(), generation(2)), &mut effects),
+        begin(&mut kernel, (stream(3), generation(2)), &mut effects),
         Err(KernelError::ClosedTerminal(_))
     ));
 }
@@ -287,7 +287,7 @@ fn every_typed_cut_names_its_own_content_type() {
     );
 
     // A recut that names none does not inherit the earlier cut's.
-    let recut = (stream(), generation(2));
+    let recut = (stream(3), generation(2));
     begin_profile(&mut kernel, &id, typed, recut, &mut effects).unwrap();
     assert!(matches!(
         ready(&mut kernel, 0, recut, &mut effects),
@@ -308,7 +308,7 @@ fn only_a_frame_off_the_current_generations_is_benign() {
     let gap = chunk(&mut kernel, &id, first(), 1, b"gap", &mut effects).unwrap_err();
     assert!(!gap.is_benign_generation(), "{gap}");
     // The broken cut is fenced; a generation never staged was never live.
-    for ids in [first(), (stream(), generation(9))] {
+    for ids in [first(), (stream(3), generation(9))] {
         let late = ready(&mut kernel, 0, ids, &mut effects).unwrap_err();
         assert!(late.is_benign_generation(), "{late}");
     }

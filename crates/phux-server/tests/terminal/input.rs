@@ -11,27 +11,22 @@ use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::wire::frame::{Command, CommandResult, FrameKind};
 use phux_server::LaunchCommand as CommandBuilder;
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 use tokio::time::timeout;
 
 use phux_server_testkit::tracing_capture::TracingCapture;
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, ServerHandles, WIRE_RECV_TIMEOUT, ascii_key, attach_by_name, command,
-    join_after_shutdown, recv_until, run_local, send_command, send_frame,
-    spawn_server_with_seed_cmd, try_recv_typed, try_recv_typed_before, wait_for_socket,
+    SpawnedServer, WIRE_RECV_TIMEOUT, ascii_key, attach_by_name, command, eventually, recv_until,
+    run_local, send_command, send_frame, try_recv_typed, try_recv_typed_before,
 };
 
 use super::common::{focused_resource, named_key, poll_screen, sh};
 
 /// A server seeding session `work` with `cmd`, plus one HELLO'd client.
-async fn seeded(tmp: &TempDir, cmd: CommandBuilder) -> (ServerHandles, UnixStream) {
-    let socket = tmp.path().join("phux.sock");
-    let server = spawn_server_with_seed_cmd(socket.clone(), "work", cmd);
-    (
-        server,
-        wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await,
-    )
+async fn seeded(cmd: CommandBuilder) -> (SpawnedServer, UnixStream) {
+    let server = SpawnedServer::seeded("work", cmd);
+    let stream = server.connect().await;
+    (server, stream)
 }
 
 /// Attach to `work` and drain through `BOOTSTRAP_READY`; returns the pane.
@@ -77,8 +72,7 @@ fn apply_key(operation: u8, terminal_id: ResourceId, c: char, k: PhysicalKey) ->
 #[test]
 fn mixed_input_key_and_route_input_preserve_wire_order() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let ((shutdown, server), mut stream) = seeded(&tmp, CommandBuilder::new("/bin/cat")).await;
+        let (server, mut stream) = seeded(CommandBuilder::new("/bin/cat")).await;
         let pane = attach(&mut stream).await;
 
         send_frame(&mut stream, &key(&pane, 'a', PhysicalKey::A)).await;
@@ -94,7 +88,7 @@ fn mixed_input_key_and_route_input_preserve_wire_order() {
         );
 
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -105,8 +99,7 @@ fn mixed_input_key_and_route_input_preserve_wire_order() {
 #[test]
 fn later_keys_wait_behind_routed_and_acknowledged_input() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let ((shutdown, server), mut stream) = seeded(&tmp, CommandBuilder::new("/bin/cat")).await;
+        let (server, mut stream) = seeded(CommandBuilder::new("/bin/cat")).await;
         let pane = attach(&mut stream).await;
 
         // `ROUTE_INPUT` then `INPUT_KEY`.
@@ -128,7 +121,7 @@ fn later_keys_wait_behind_routed_and_acknowledged_input() {
         expect_echo(&mut stream, b"amz", &[13]).await;
 
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -177,8 +170,7 @@ fn a_buffered_input_key_burst_reaches_the_pty_whole() {
         ('e', PhysicalKey::E),
     ];
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let ((shutdown, server), mut stream) = seeded(&tmp, CommandBuilder::new("/bin/cat")).await;
+        let (server, mut stream) = seeded(CommandBuilder::new("/bin/cat")).await;
         let pane = attach(&mut stream).await;
 
         let typed: String = (0..256).map(|i| LETTERS[i % LETTERS.len()].0).collect();
@@ -212,7 +204,7 @@ fn a_buffered_input_key_burst_reaches_the_pty_whole() {
         }
 
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -231,7 +223,7 @@ fn input_to_a_stalled_pane_waits_and_arrives_whole() {
         ('z', PhysicalKey::Z),
     ];
     run_local(async {
-        let tmp = TempDir::new().unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
         let ready = tmp.path().join("ready");
         let go = tmp.path().join("go");
         let out = tmp.path().join("out");
@@ -244,16 +236,13 @@ fn input_to_a_stalled_pane_waits_and_arrives_whole() {
             go = go.display(),
             out = out.display(),
         );
-        let ((shutdown, server), mut stream) = seeded(&tmp, sh(&script)).await;
+        let (server, mut stream) = seeded(sh(&script)).await;
         let pane = attach(&mut stream).await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-        while !ready.exists() {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the pane never set its tty raw"
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let (limit, tick) = (Duration::from_secs(30), Duration::from_millis(10));
+        eventually("the pane to set its tty raw", limit, tick, || {
+            ready.exists().then_some(())
+        })
+        .await;
 
         let mut expected = Vec::new();
         let mut burst = Vec::new();
@@ -280,14 +269,10 @@ fn input_to_a_stalled_pane_waits_and_arrives_whole() {
         // pane to drain: the burst cannot finish writing before that.
         let waits_before = phux_terminal::perf::INPUT_CREDIT_WAITS.get();
         let release = tokio::task::spawn_local(async move {
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-            while phux_terminal::perf::INPUT_CREDIT_WAITS.get() == waits_before {
-                assert!(
-                    tokio::time::Instant::now() < deadline,
-                    "the stalled pane never saturated"
-                );
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            eventually("the stalled pane to saturate", limit, tick, || {
+                (phux_terminal::perf::INPUT_CREDIT_WAITS.get() != waits_before).then_some(())
+            })
+            .await;
             std::fs::write(&go, b"").unwrap();
         });
         tokio::io::AsyncWriteExt::write_all(&mut stream, &burst)
@@ -314,7 +299,7 @@ fn input_to_a_stalled_pane_waits_and_arrives_whole() {
         );
 
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -325,8 +310,7 @@ mod later;
 #[test]
 fn a_clipboard_reply_reaches_the_program_as_one_osc_52_answer() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let ((shutdown, server), mut stream) = seeded(&tmp, sh("stty -echo; exec cat -v")).await;
+        let (server, mut stream) = seeded(sh("stty -echo; exec cat -v")).await;
         let pane = attach(&mut stream).await;
         let reply = FrameKind::ClipboardReply {
             terminal_id: pane.clone(),
@@ -338,6 +322,6 @@ fn a_clipboard_reply_reaches_the_program_as_one_osc_52_answer() {
         // The OSC 52 answer, as `cat -v` echoes it.
         expect_echo(&mut stream, b"^[]52;c;aGk=^[\\", &[]).await;
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

@@ -64,7 +64,6 @@ pub fn inflate(payload: &[u8], uncompressed_len: usize) -> Result<Vec<u8>, Decod
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

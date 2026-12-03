@@ -12,7 +12,7 @@ use tokio::time::timeout;
 
 use phux_server_testkit::{
     SpawnedServer, attach_by_name, recv_typed, run_local, send_frame, server_state as state,
-    spawn_server_connected,
+    spawn_server_connected, state_until,
 };
 
 use super::common::{
@@ -118,17 +118,10 @@ fn last_follows_the_seed_then_focus_and_create_if_missing_reuses() {
             event: FocusEvent::Gained,
         };
         send_frame(&mut first, &focus).await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        for request_id in 100.. {
-            if focused_name(&state(&mut first, request_id).await) == seed {
-                break;
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "focus touch never landed"
-            );
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        state_until(&mut first, 100, "the focus touch to land", |s| {
+            focused_name(s) == seed
+        })
+        .await;
 
         let mut last = connect().await;
         send_frame(&mut last, &attach(AttachTarget::Last, 80, 24)).await;
@@ -227,17 +220,10 @@ fn last_joins_an_untouched_session_on_a_seedless_server() {
             ),
         )
         .await;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        for request_id in 10.. {
-            if state(&mut stream, request_id).await.sessions.len() == 1 {
-                break;
-            }
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "headless create never landed"
-            );
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        state_until(&mut stream, 10, "the headless create to land", |s| {
+            s.sessions.len() == 1
+        })
+        .await;
 
         send_frame(
             &mut stream,
@@ -258,14 +244,7 @@ fn a_deleted_socket_path_is_rebound_to_the_live_server() {
         drop(server.connect().await);
         std::fs::remove_file(&server.socket).expect("unlink the live socket");
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-        while UnixStream::connect(&server.socket).await.is_err() {
-            assert!(
-                tokio::time::Instant::now() < deadline,
-                "the socket path was never rebound"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
+        // `connect` polls until the path is rebound.
         let mut stream = server.connect().await;
         send_frame(&mut stream, &attach(AttachTarget::Last, 80, 24)).await;
         assert_eq!(focused_name(&attached(&mut stream).await), seed);

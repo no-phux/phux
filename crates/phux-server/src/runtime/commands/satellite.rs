@@ -15,10 +15,6 @@ use crate::state::{ClientId, Outbound, SharedState};
 /// Stream-establishing commands register a hub-side proxy subscriber with
 /// the relay; `DETACH_RESOURCE` resolves hub-side. Every hub consumer is one
 /// identity on the satellite, so the hub owns lease exclusion.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "caller identity, routed command, mailbox, and negotiated bootstrap context"
-)]
 pub(super) async fn handle_satellite_command(
     ctx: &CommandContext,
     request_id: u32,

@@ -1,0 +1,14 @@
+{
+  "baselined": true,
+  "entries": [
+    {
+      "directory": false,
+      "name": "note",
+      "rev": 2,
+      "size": 4
+    }
+  ],
+  "name": "notes",
+  "prefix": "",
+  "schema_version": 1
+}

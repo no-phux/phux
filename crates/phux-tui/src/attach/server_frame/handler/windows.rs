@@ -2,11 +2,8 @@
 
 use std::collections::HashMap;
 
-use phux_client::layout_ops::{
-    DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, LayoutKeyOwner, layout_key_session,
-};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Scope, SpawnResult};
+use phux_protocol::wire::frame::SpawnResult;
 
 use super::FrameOutcome;
 use super::replies::open_window;
@@ -72,16 +69,6 @@ pub(super) fn focused_session_name(
         .unwrap_or_default()
 }
 
-/// Which session an ADR-0019 layout key (`phux.tui.layout/v1[/<session>]`,
-/// default Group) names; `None` ⇒ not a layout key we can attribute. The
-/// caller must know whose layout arrived before adopting it.
-pub(super) fn layout_key_scope_session(scope: &Scope, key: &str) -> Option<LayoutKeyOwner> {
-    if !matches!(scope, Scope::Group(id) if *id == DEFAULT_GROUP_ID) {
-        return None;
-    }
-    layout_key_session(key)
-}
-
 /// Adopt a layout after the caller establishes its session. An initial read
 /// with no layout keeps the bootstrap; an existing empty layout is real.
 pub(in crate::attach) fn adopt_layout(
@@ -114,7 +101,7 @@ pub(in crate::attach) fn adopt_layout(
 }
 
 /// Whether a persisted layout names panes and none is in the `ATTACHED`
-/// snapshot (ADR-0105): a stale tree of dead panes that would hide the empty
+/// snapshot: a stale tree of dead panes that would hide the empty
 /// state. A known non-Terminal leaf (a document's placeholder) is present.
 fn layout_names_only_absent_panes(
     incoming: &ArrangementDoc,
@@ -207,7 +194,7 @@ fn window_containing_focus(
 }
 
 /// Preserve a valid local focus while adopting `state`'s tree; otherwise the
-/// first depth-first leaf (ADR-0019).
+/// first depth-first leaf.
 fn reconcile_loaded_layout(state: &mut LayoutState, local_focus: Option<&ResourceId>) {
     let tree_leaves = state
         .tree

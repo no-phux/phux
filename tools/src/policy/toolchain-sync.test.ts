@@ -21,8 +21,8 @@ interface Sources {
   clippy: string;
   /** Manifests that may spell a literal `rust-version`, by repository path. */
   cargo: Record<string, string>;
-  /** Manifests that must pin wasm-bindgen exactly, phux-web first. */
-  bindgen: Record<string, string>;
+  /** The phux-web manifest, which must pin wasm-bindgen exactly. */
+  bindgen: string;
   /** Workflow text, by file name. */
   workflows: Record<string, string>;
 }
@@ -39,12 +39,7 @@ function load(): Sources {
     toolsPackage: read("tools/package.json"),
     clippy: read("clippy.toml"),
     cargo: Object.fromEntries(cargo.sort().map((path) => [path, read(path)])),
-    bindgen: Object.fromEntries(
-      ["clients/phux-web/Cargo.toml", "clients/phux-vt-web/Cargo.toml"].map((path) => [
-        path,
-        read(path),
-      ]),
-    ),
+    bindgen: read("clients/phux-web/Cargo.toml"),
     workflows: Object.fromEntries(workflowNames().map((name) => [name, workflowText(name)])),
   };
 }
@@ -169,13 +164,8 @@ function cargoFailures(sources: Sources, pin: Pins): string[] {
   if (str(toml(sources.clippy)["msrv"]) !== pin.msrv) {
     failures.push(`clippy.toml msrv must be ${pin.msrv}`);
   }
-  const [web, ...others] = Object.entries(sources.bindgen);
-  const bindgen = /^wasm-bindgen = "=([^"]+)"/m.exec(web?.[1] ?? "")?.[1];
-  if (bindgen === undefined) return [...failures, `${web?.[0]} must pin wasm-bindgen exactly`];
-  for (const [path, text] of others) {
-    if (!text.includes(`wasm-bindgen = "=${bindgen}"`)) {
-      failures.push(`${path} must pin wasm-bindgen ${bindgen}, as ${web?.[0]} does`);
-    }
+  if (!/^wasm-bindgen = "=[^"]+"/m.test(sources.bindgen)) {
+    failures.push("clients/phux-web/Cargo.toml must pin wasm-bindgen exactly");
   }
   return failures;
 }
@@ -214,7 +204,7 @@ test("flake.nix resolves the same toolchain as mise.toml", () => {
   expect(flakeFailures(SOURCES, PIN)).toEqual([]);
 });
 
-test("Cargo manifests and clippy share the MSRV, and the web clients one wasm-bindgen", () => {
+test("Cargo manifests and clippy share the MSRV, and the web client pins wasm-bindgen", () => {
   expect(cargoFailures(SOURCES, PIN)).toEqual([]);
 });
 
@@ -249,14 +239,9 @@ test("each drift is named", () => {
   expect(failures(edit("flake", (text) => text.replace("libexec/mbx:$PATH", "")))).toEqual([
     "flake.nix shellHook must put the mbx Cargo wrapper first on PATH",
   ]);
-  const vt = "clients/phux-vt-web/Cargo.toml";
-  const bindgen = (text: string) =>
-    text.replace(/^wasm-bindgen = "=[^"]+"/m, 'wasm-bindgen = "=0.0.1"');
   expect(
-    failures(edit("bindgen", (record) => ({ ...record, [vt]: bindgen(record[vt] ?? "") }))),
-  ).toEqual([
-    `${vt} must pin wasm-bindgen ${/wasm-bindgen = "=([^"]+)"/.exec(SOURCES.bindgen[vt] ?? "")?.[1]}, as clients/phux-web/Cargo.toml does`,
-  ]);
+    failures(edit("bindgen", (text) => text.replace(/^wasm-bindgen = "=/m, 'wasm-bindgen = "'))),
+  ).toEqual(["clients/phux-web/Cargo.toml must pin wasm-bindgen exactly"]);
   expect(
     failures(
       edit("workflows", (record) => ({ ...record, "x.yml": "with:\n  node-version: 24\n" })),

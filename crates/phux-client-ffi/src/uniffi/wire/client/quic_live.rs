@@ -6,9 +6,6 @@
 //! dialing, enrollment, event delivery, the arrangement surface, and
 //! forwarding a tapped `localhost` link.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::thread;
 use std::time::{Duration, Instant};
 

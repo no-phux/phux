@@ -30,14 +30,10 @@ impl super::super::SessionLoop {
             unloaded_arrangement_read: arrangement_unloaded
                 .then_some(&mut self.arrangement_read_owed),
             deferred_arrangement_edits: Some(&mut self.deferred_arrangement_edits),
-            arrangement_write_owed: self
-                .arrangement
-                .is_some()
-                .then_some(&mut self.arrangement_write_owed),
+            arrangement_write_owed: &mut self.arrangement_write_owed,
             viewport: self.viewport_dims,
             cell_px: self.cell_px_dims,
             next_request_id: &mut self.next_request_id,
-            organization_supported: self.organization_supported,
             slot_tabs: self.slot_tabs_supported && self.arrangement.is_some(),
             pending_splits: &mut self.mirror.pending_splits,
             pending_windows: &mut self.mirror.pending_windows,
@@ -102,7 +98,7 @@ impl super::super::SessionLoop {
         self.focus_history = ctx.focus_history;
         layout_changed |= self.apply_sidebar_requests();
         if std::mem::take(&mut self.arrangement_write_owed) {
-            self.broadcast_layout(conn).await?;
+            self.broadcast_layout().await;
         }
         let reports = self
             .input_replay

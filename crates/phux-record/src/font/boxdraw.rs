@@ -3,7 +3,7 @@
 //! Tier one is box drawing, blocks, and shades (`U+2500..=U+259F`): computed
 //! lines join their neighbours exactly and cover every heavy/double variant.
 //! Heavy is two pixels, double is two one-pixel lines, dashed variants are
-//! drawn solid, and arcs are square corners (ADR-0060). Tier two is a small
+//! drawn solid, and arcs are square corners. Tier two is a small
 //! curated set of symbols the face lacks; see [`covers_fallback`] for the
 //! lookup order.
 

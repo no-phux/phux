@@ -20,8 +20,8 @@ impl HeadlessCompletion {
             FrameKind::AttachReady {
                 attach_id: ready_id,
             } if *ready_id == attach_id => self.attach_ready = true,
-            // Any answer settles the request. History is pulled lazily
-            // (ADR-0119), so a page stays pending only if the engine asks
+            // Any answer settles the request. History is pulled lazily,
+            // so a page stays pending only if the engine asks
             // for its next cursor.
             FrameKind::HistoryPage {
                 terminal_id,

@@ -180,8 +180,8 @@ impl Desk {
         self.connection
             .others
             .retain(|_, view| view.is_none_or(|view| !dead(view)));
-        let mut changed = self.connection.others.len() != before;
-        if self
+        let pruned = self.connection.others.len() != before;
+        let dropped = if self
             .connection
             .shown
             .as_ref()
@@ -192,9 +192,11 @@ impl Desk {
             if self.connection.wanted.is_none() {
                 self.want_automatic(terminal);
             }
-            changed = true;
-        }
-        changed
+            true
+        } else {
+            false
+        };
+        pruned || dropped
     }
 
     /// Which terminal should be on screen, if it is not yet: the one the user
@@ -249,16 +251,20 @@ impl Desk {
         }
         let topology = self.connection.topology.as_ref()?;
         let name = self.connection.pending_session.as_ref()?;
-        let session = match self.link.created {
-            Some(key) => topology
-                .sessions
-                .iter()
-                .find(|session| session.key == Some(key)),
-            None => topology
-                .sessions
-                .iter()
-                .find(|session| &session.name == name),
-        }?;
+        let session = self.link.created.map_or_else(
+            || {
+                topology
+                    .sessions
+                    .iter()
+                    .find(|session| &session.name == name)
+            },
+            |key| {
+                topology
+                    .sessions
+                    .iter()
+                    .find(|session| session.key == Some(key))
+            },
+        )?;
         if client.selected_session() != Some(session.id) {
             return None;
         }
@@ -281,22 +287,15 @@ impl Desk {
         if !self.connection.owns_client(client) {
             return None;
         }
-        if !self.connection.view_intents.contains_key(terminal) {
-            let intent = super::view_intent::ViewIntent::new(
-                client,
-                terminal,
-                self.connection.view_server.clone(),
-                self.connection.view_epoch,
-            );
-            self.connection
-                .view_intents
-                .insert(terminal.clone(), intent);
-        }
-        let intent = self
-            .connection
-            .view_intents
-            .get_mut(terminal)
-            .expect("captured above");
+        let (server, epoch) = (
+            self.connection.view_server.clone(),
+            self.connection.view_epoch,
+        );
+        let intent = (self.connection.view_intents)
+            .entry(terminal.clone())
+            .or_insert_with(|| {
+                super::view_intent::ViewIntent::new(client, terminal, server, epoch)
+            });
         if let Some(view) = intent.open(client, terminal) {
             return Some(view);
         }
@@ -326,7 +325,7 @@ impl Desk {
             .connection
             .view_intents
             .get(target)
-            .is_some_and(|intent| intent.refused())
+            .is_some_and(super::view_intent::ViewIntent::refused)
         {
             self.connection.wanted = None;
             return;
@@ -334,7 +333,14 @@ impl Desk {
         if self.connection.wanted.is_none() {
             self.want_automatic(target.clone());
         }
-        if let Some(intent) = self.connection.view_intents.get(target) {
+        self.select_wanted_session(client, target);
+    }
+
+    /// Adopt only this window's qualified intent, never a session-name guess.
+    fn select_wanted_session(&self, client: &Client, target: &ResourceId) {
+        if self.connection.owns_client(client)
+            && let Some(intent) = self.connection.view_intents.get(target)
+        {
             intent.select_terminal_session(client, target);
         }
     }
@@ -351,10 +357,12 @@ impl Desk {
             .as_ref()
             .is_some_and(|s| s.resource == target)
         {
+            self.select_wanted_session(client, &target);
             self.connection.wanted = None;
             return false;
         }
         if self.connection.others.contains_key(&target) {
+            self.select_wanted_session(client, &target);
             let returning = self.connection.resources.returning;
             self.focus_pane(&target);
             self.connection.resources.returning = returning;
@@ -370,6 +378,7 @@ impl Desk {
             };
             Some(view)
         };
+        self.select_wanted_session(client, &target);
         // The old focus stays on screen if the layout still shows it.
         if let Some(old) = self.connection.shown.take() {
             self.leaving(&old.resource, &target);
@@ -383,14 +392,10 @@ impl Desk {
         });
         if let Some(phone) = self.phone.as_mut() {
             phone.reset_navigation();
-            self.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-                self.connection
-                    .shown
-                    .as_ref()
-                    .expect("just opened")
-                    .resource
-                    .clone(),
-            ));
+            if let Some(shown) = self.connection.shown.as_ref() {
+                let leaf = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
+                self.connection.layout = Some(leaf);
+            }
         }
         self.connection.wanted = None;
         self.clear_passing_notice();
@@ -409,15 +414,8 @@ mod unstreamed;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     #[test]
     fn a_view_the_engine_forgot_is_asked_for_again() {
@@ -468,3 +466,6 @@ mod tests {
 
 #[cfg(test)]
 mod source_admission;
+
+#[cfg(test)]
+mod session_context;

@@ -27,14 +27,13 @@ fn divider_x() -> u16 {
         .expect("a two-pane split has a divider column")
 }
 
-/// A mouse event over pane 2 (column 70, row 5).
 fn over_pane_2(action: MouseAction, button: MouseButton) -> InputEvent {
     mouse(action, button, 70.0, 5.0)
 }
 
 const TRACKING: &[u8] = b"\x1b[?1049h\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h";
 
-/// ADR-0124: a pane retained after its process exited takes no input; its
+/// A pane retained after its process exited takes no input; its
 /// live neighbour still does.
 #[tokio::test]
 async fn input_to_a_retained_pane_is_dropped_by_the_dispatcher() {
@@ -211,7 +210,7 @@ async fn ctrl_left_press_in_mouse_tracking_pane_starts_host_copy() {
     assert!(sent.frames.is_empty() && env.fx.overlays.is_active());
 }
 
-/// ADR-0058: a right press over a non-tracking pane focuses it and opens the
+/// A right press over a non-tracking pane focuses it and opens the
 /// pane menu; a mouse-tracking app gets the button instead.
 #[tokio::test]
 async fn right_press_opens_the_pane_menu_unless_the_app_owns_the_mouse() {

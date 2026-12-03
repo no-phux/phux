@@ -31,10 +31,13 @@ pub use client::{
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
     stored_credential_id,
 };
-pub use kind::{CredentialId, CredentialKind, WorkloadCredential};
+pub(crate) use kind::CredentialId;
+pub use kind::{CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
-pub use org_roots::{ClientRoots, org_roots_dir};
+pub use org_roots::ClientRoots;
+#[cfg(test)]
+use org_roots::org_roots_dir;
 pub use phux_protocol::scope::ScopeGrammarError;
 pub use reload::{BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry};
 pub use server_identity::{
@@ -68,7 +71,7 @@ const DIGEST_PREFIX: &str = "sha256:";
 
 /// Latest expiry a credential may carry, as seconds from now (20 years).
 /// Also keeps an issued certificate's validity inside X.509's date range.
-pub const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
+pub(crate) const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
 
 /// Default lifetime of a share grant: one hour.
 pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
@@ -80,7 +83,7 @@ pub const MAX_SHARE_TTL_SECONDS: i64 = 12 * 60 * 60;
 /// Extra seconds a loaded share grant may sit past [`MAX_SHARE_TTL_SECONDS`]
 /// so two clocks that disagree by a minute do not refuse a grant that was
 /// minted at the cap.
-pub const SHARE_EXPIRY_SLACK_SECONDS: i64 = 60;
+pub(crate) const SHARE_EXPIRY_SLACK_SECONDS: i64 = 60;
 
 /// Errors from provisioning, enrolling into, or loading workload authority
 /// material. No variant carries key bytes or the CA private-key path.
@@ -141,7 +144,7 @@ pub enum WorkloadError {
     /// A credential was supplied with no scope at all.
     #[error("a workload credential needs at least one scope")]
     NoScopes,
-    /// An expiry at or before now, or beyond [`MAX_EXPIRY_SECONDS`].
+    /// An expiry at or before now, or beyond `MAX_EXPIRY_SECONDS`.
     #[error("a workload credential expiry must be later than now and at most 20 years away")]
     InvalidExpiry,
     /// A share grant expires in the past, or more than twelve hours away.
@@ -219,11 +222,11 @@ impl std::fmt::Debug for WorkloadPaths {
 }
 
 /// Overrides the workload CA certificate location.
-pub const WORKLOAD_CA_ENV: &str = "PHUX_WORKLOAD_CA";
+pub(crate) const WORKLOAD_CA_ENV: &str = "PHUX_WORKLOAD_CA";
 /// Overrides the workload CA private key location.
-pub const WORKLOAD_CA_KEY_ENV: &str = "PHUX_WORKLOAD_CA_KEY";
+pub(crate) const WORKLOAD_CA_KEY_ENV: &str = "PHUX_WORKLOAD_CA_KEY";
 /// Overrides the issued workload key ledger location.
-pub const WORKLOAD_KEYS_ENV: &str = "PHUX_WORKLOAD_KEYS";
+pub(crate) const WORKLOAD_KEYS_ENV: &str = "PHUX_WORKLOAD_KEYS";
 
 impl WorkloadPaths {
     /// The configured locations: each environment override, else the
@@ -298,7 +301,7 @@ pub const PAIRED_DEVICE_SCOPE: &str =
 /// They reach every window and display on the host (`docs/authority.md`).
 /// Watching them is never inherited from [`PAIRED_DEVICE_SCOPE`], so pairing
 /// a human principal adds these; an automation key never gets them.
-pub const PAIRED_DEVICE_WATCH_SCOPES: [&str; 2] = ["observe@display", "observe@window"];
+pub(crate) const PAIRED_DEVICE_WATCH_SCOPES: [&str; 2] = ["observe@display", "observe@window"];
 
 /// The original pairing ceiling, retained only for legacy principal
 /// inference and an explicit owner-requested repair. Loading it never adds verbs.
@@ -376,7 +379,6 @@ pub(crate) struct TestOrg {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test support")]
 impl TestOrg {
     /// A fresh organization with its own root.
     pub(crate) fn new(name: &'static str) -> Self {

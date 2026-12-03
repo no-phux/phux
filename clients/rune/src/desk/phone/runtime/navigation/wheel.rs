@@ -17,8 +17,7 @@ fn first_row_y(rt: &Runtime<Desk>) -> f32 {
 
 #[test]
 fn the_session_footer_does_not_scroll_the_list() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| d.open_phone_sessions());
     rt.settle_all();

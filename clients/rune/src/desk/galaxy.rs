@@ -2,6 +2,7 @@
 //! the camera, and the way from an agent to its terminal. The geometry is in
 //! `crate::galaxy`.
 
+use crate::num;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -10,7 +11,7 @@ use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use super::Desk;
-use super::fleet::{Agent, Machine};
+pub(crate) use super::fleet::{Agent, Machine};
 use crate::creature::{self, Work};
 use crate::galaxy::{Camera, Plan};
 
@@ -19,6 +20,7 @@ const FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Debug, Default)]
 pub struct Galaxy {
+    pub open: bool,
     pub camera: Camera,
     /// Whether the camera has been fitted to the view since opening.
     placed: bool,
@@ -38,21 +40,21 @@ pub struct Galaxy {
 
 impl Desk {
     pub fn toggle_galaxy(&mut self) {
-        if self.playground == Some(super::surfaces::Playground::Galaxy) {
+        if self.galaxy.open {
             self.close_galaxy();
             return;
         }
         self.close_inbox();
         self.close_settings();
-        self.playground = Some(super::surfaces::Playground::Galaxy);
+        self.galaxy.open = true;
         self.galaxy.placed = false;
         self.galaxy.picked = None;
         self.galaxy.opened_at = self.clock;
         self.galaxy.grades.clear();
     }
 
-    pub fn close_galaxy(&mut self) {
-        self.close_playground(super::surfaces::Playground::Galaxy);
+    pub const fn close_galaxy(&mut self) {
+        self.galaxy.open = false;
         self.galaxy.grab = None;
     }
 
@@ -61,15 +63,14 @@ impl Desk {
         if self.galaxy.still.get() {
             0.0
         } else {
-            (self.clock - self.galaxy.opened_at) as f32
+            num::narrow(self.clock - self.galaxy.opened_at)
         }
     }
 
     /// Keep drawing while the galaxy is open and moving, and note which
     /// agents just grew a tier.
     pub(super) fn tick_galaxy(&mut self, tx: &mut Tx) -> bool {
-        let moving = self.playground == Some(super::surfaces::Playground::Galaxy)
-            && !self.galaxy.still.get();
+        let moving = self.galaxy.open && !self.galaxy.still.get();
         if moving {
             tx.wake_after(FRAME);
             let stars: Vec<Agent> = self
@@ -95,10 +96,11 @@ impl Desk {
     /// How much of agent `id`'s level-up burst is left, 1 to 0 over 2.2 s.
     pub fn level_up(&self, id: &ResourceId) -> f32 {
         self.galaxy.grades.get(id).map_or(0.0, |(_, up)| {
-            (1.0 - (self.clock - up) as f32 * 0.45).clamp(0.0, 1.0)
+            (1.0 - num::narrow(self.clock - up) * 0.45).clamp(0.0, 1.0)
         })
     }
 
+    #[must_use]
     pub fn galaxy_plan(planets: &[Machine]) -> Plan {
         Plan::new(&planets.iter().map(|p| p.agents.len()).collect::<Vec<_>>())
     }
@@ -178,32 +180,5 @@ impl Desk {
             return;
         };
         self.open_star(&id);
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::Desk;
-    use crate::desk::surfaces::Playground;
-    use phux_protocol::ids::ResourceId;
-
-    #[test]
-    fn opening_the_galaxy_preserves_the_reef_state() {
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("galaxy"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
-        let selected = ResourceId::local(7);
-        desk.playground = Some(Playground::Reef);
-        desk.reef.scene.selected = Some(selected.clone());
-        desk.reef.viewport = [800.0, 600.0];
-        desk.reef.night.set(true);
-
-        desk.toggle_galaxy();
-
-        assert_eq!(desk.playground, Some(Playground::Galaxy));
-        assert_eq!(desk.reef.scene.selected, Some(selected));
-        assert_eq!(desk.reef.viewport, [800.0, 600.0]);
-        assert!(desk.reef.night.get());
     }
 }

@@ -166,7 +166,6 @@ mod tests {
         }
     }
 
-    /// Every page opens with its H1 and carries the generated-file marker.
     #[test]
     fn every_page_renders_its_scaffolding() {
         for page in pages() {

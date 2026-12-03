@@ -114,11 +114,7 @@ async fn quic_streams_bit_advertised_on_quic_only() {
                 crate::auth::ConnectionIdentity {
                     peer: phux_protocol::policy::PeerIdentity {
                         uid: 0,
-                        pid: None,
-                        exe_path: None,
-                        mcp_host_key: None,
-                        transport,
-                        source_addr: None,
+                        ..crate::test_support::peer(transport)
                     },
                     credential: None,
                     ssh_origin: None,

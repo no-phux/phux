@@ -1,7 +1,5 @@
 //! Unit tests for overlay address and `MagicDNS` detection.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 fn ip(s: &str) -> IpAddr {

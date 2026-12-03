@@ -204,7 +204,9 @@ fn view_scroll_and_pin_wake_an_idle_connected_driver_for_history() {
             if pin {
                 client.pin_viewport_view(view, anchor).unwrap();
             } else {
-                client.scroll_view(view, Scroll::Top).unwrap();
+                client
+                    .with_control(|control| control.scroll_view(view, Scroll::Top))
+                    .unwrap();
             }
             let received = tokio::time::timeout(
                 Duration::from_secs(2),

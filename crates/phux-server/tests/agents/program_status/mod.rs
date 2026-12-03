@@ -24,7 +24,7 @@ use phux_server_testkit::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::net::UnixStream;
-use tokio::time::{Instant, timeout};
+use tokio::time::timeout;
 
 const FENCE: &str = "_sync";
 
@@ -280,15 +280,9 @@ impl Pane {
 }
 
 async fn wait_file(path: &Path) {
-    let end = Instant::now() + Duration::from_secs(60);
-    while !path.exists() {
-        assert!(
-            Instant::now() < end,
-            "child never reached {}",
-            path.display()
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let what = format!("the child to reach {}", path.display());
+    let (limit, tick) = (Duration::from_secs(60), Duration::from_millis(10));
+    phux_server_testkit::eventually(&what, limit, tick, || path.exists().then_some(())).await;
 }
 
 async fn changed(stream: &mut UnixStream, terminal: &ResourceId, key: &str) -> Option<Value> {

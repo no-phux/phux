@@ -17,11 +17,6 @@
 //! [`CredentialKind::Share`]: crate::workload::CredentialKind::Share
 //! [`CredentialKind::Satellite`]: crate::workload::CredentialKind::Satellite
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -394,10 +389,6 @@ async fn watch(
     }
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: connection tasks run on the server's LocalSet"
-)]
 async fn serve(
     connection: quinn::Connection,
     registry: Arc<ReloadingWorkloadRegistry>,
@@ -438,6 +429,5 @@ async fn call(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 #[path = "share_tests.rs"]
 mod tests;

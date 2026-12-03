@@ -2,7 +2,7 @@
 //! host publishes for every client (`phux.usage/v1`, say). Generic over the
 //! key; callers own its meaning.
 
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::Scope;
 
 use crate::attach::AttachError;
 use crate::attach::connection::{Connection, Refusal};
@@ -20,10 +20,6 @@ pub enum WriteError {
 
 /// Read `keys` in one pipelined round trip. A key that is absent, or whose
 /// read the server refused, reads as `None`.
-///
-/// # Errors
-///
-/// Transport and decode failures.
 pub async fn read(
     conn: &mut Connection,
     keys: &[&str],
@@ -50,14 +46,7 @@ pub async fn read(
 /// [`WriteError::Attach`] on transport failure, [`WriteError::Refused`]
 /// when the server refused the read-back.
 pub async fn write(conn: &mut Connection, key: &str, value: Vec<u8>) -> Result<(), WriteError> {
-    conn.send(&FrameKind::SetMetadata {
-        request_id: 1,
-        scope: Scope::Global,
-        key: key.to_owned(),
-        value,
-    })
-    .await?;
-    conn.request_metadata(2, Scope::Global, key.to_owned())
+    conn.set_metadata_confirmed(1, Scope::Global, key, value)
         .await?
         .into_result_ignoring_interleaved()
         .map(drop)

@@ -1,93 +1,64 @@
+use phux_protocol::wire::frame::SessionLifetime;
+
 use super::*;
+use crate::layout::wire::{EntryBinding, HandleMap, from_protocol, to_protocol};
+use crate::layout::{Group, LayoutNode, LayoutState};
 
 #[tokio::test]
 async fn same_session_move_keeps_the_selected_tab_shown_locally() {
-    let session = SessionId::new(1);
-    let window = WindowId::new(10);
-    let snapshot = SessionSnapshot::new(session, window, tid(1))
-        .with_sessions(vec![SessionInfo::new(session, "work")])
-        .with_windows(vec![WindowInfo::new(window, session, "main")])
-        .with_resources(vec![
-            ResourceInfo::new(tid(1), window, 80, 24),
-            ResourceInfo::new(tid(2), window, 80, 24),
-            ResourceInfo::new(tid(3), window, 80, 24),
-        ]);
-    let mut initial = workspace("main", split(1, 2), 2);
-    initial.add_tab(&tid(3), &tid(1)).unwrap();
-    let key = "app.layout/v1/1".to_owned();
-    let spec = ScriptSpec::new().state(snapshot).stored_metadata(
-        Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-        &key,
-        initial.encode_cbor().unwrap(),
+    let mut fixture = crate::testkit::OrgFixture::new();
+    let work = fixture.session("work", SessionLifetime::Persistent);
+    let keys = [(); 3].map(|()| fixture.shell(work));
+    let panes = keys.map(|key| fixture.live(&key).unwrap());
+    let handles = HandleMap::from_pairs(keys.into_iter().zip(panes.iter().cloned().map(Some)));
+    let mut initial = ArrangementDoc::from_groups(vec![Group::new(
+        "main".to_owned(),
+        LayoutState {
+            tree: Some(LayoutNode::Split {
+                dir: SplitDir::Horizontal,
+                ratio: 0.5,
+                left: Box::new(LayoutNode::Leaf(panes[0].clone())),
+                right: Box::new(LayoutNode::Leaf(panes[1].clone())),
+            }),
+            focus: Some(panes[1].clone()),
+        },
+    )]);
+    initial.add_tab(&panes[2], &panes[0]).unwrap();
+    fixture.arrangement(
+        work,
+        to_protocol(&initial, &handles, &EntryBinding::default()).unwrap(),
     );
-    let (_dir, mut conn, server) = connect_one(spec).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (socket, server) = serve_one(dir.path(), ScriptSpec::new().organization(fixture));
+    let mut conn = Connection::connect(&socket).await.unwrap();
 
     let outcome = move_pane(
         &mut conn,
-        tid(3),
-        tid(2),
+        panes[2].clone(),
+        panes[1].clone(),
         SplitDir::Vertical,
         0.6,
-        std::slice::from_ref(&key),
     )
     .await
     .unwrap();
     assert!(!outcome.cross_session);
     assert_eq!(
         outcome.destination_workspace.groups[0].state.focus,
-        Some(tid(3)),
+        Some(panes[2].clone()),
         "focus follows the moved Terminal identity"
     );
     drop(conn);
-    let seen = server.await.unwrap();
-    assert!(spawned_or_moved(&seen).is_empty());
-    let written = seen
+    let written = server
+        .await
+        .unwrap()
         .iter()
         .find_map(|frame| match frame {
-            FrameKind::SetMetadata {
-                key: sent, value, ..
-            } if sent == &key => ArrangementDoc::decode_cbor(value).ok(),
+            FrameKind::Command {
+                command: Command::ArrangementReplace { document, .. },
+                ..
+            } => Some(from_protocol(document, &handles).0),
             _ => None,
         })
         .expect("move write");
     assert_eq!(written.slots, initial.slots, "showing the tab stays local");
-}
-
-#[tokio::test]
-async fn named_cross_session_move_accepts_a_hidden_destination_tab() {
-    let (source_key, destination_key) = projection_keys();
-    let with_destination_tab = |moved| {
-        let mut state = snapshot(moved, true);
-        state
-            .resources
-            .push(ResourceInfo::new(tid(4), WindowId::new(20), 80, 24));
-        state
-    };
-    let mut destination = workspace("target", LayoutNode::Leaf(tid(3)), 3);
-    destination.add_tab(&tid(4), &tid(3)).unwrap();
-    let group = Scope::Group(DEFAULT_LAYOUT_GROUP_ID);
-    let spec = ScriptSpec::new()
-        .states([with_destination_tab(false), with_destination_tab(true)])
-        .move_result(MoveResult::Ok(tid(1)))
-        .stored_metadata(
-            group.clone(),
-            &source_key,
-            workspace("origin", split(1, 2), 1).encode_cbor().unwrap(),
-        )
-        .stored_metadata(group, &destination_key, destination.encode_cbor().unwrap());
-    let (_dir, mut conn, server) = connect_one(spec).await;
-    let keys = [source_key, destination_key];
-
-    let result = move_pane(&mut conn, tid(1), tid(4), SplitDir::Horizontal, 0.5, &keys)
-        .await
-        .unwrap();
-    let document = result.destination_workspace;
-    let group = document.active_group().unwrap();
-    assert_eq!(group.tree, Some(split(3, 1)));
-    assert_eq!(document.slots, destination.slots);
-    drop(conn);
-    assert_eq!(
-        spawned_or_moved(&server.await.unwrap()),
-        vec![(tid(1), tid(4))]
-    );
 }

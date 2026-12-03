@@ -101,7 +101,7 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * never sourced. The copy fails if the file is gone, so it stays on the list.
  * `dev/lib/mbx-target.sh` is copied because `doctor.sh` sources it; a
  * missing sibling fails `doctor.sh core`.
- * `clients/phux-vt-web/vendor/ghostty-vt.wasm` is not: the fixture creates its
+ * `clients/phux-web/vendor/ghostty-vt.wasm` is not: the fixture creates its
  * own empty stand-in. `just/setup.just` is not: the job calls bash, not just.
  */
 export const NATIVE_SETUP_PATHS = [
@@ -124,11 +124,11 @@ export const NATIVE_SETUP_PATHS = [
   "dev/native-smoke.sh",
   "dev/test-env-runner.sh",
   "dev/doctor.sh",
-  "clients/phux-vt-web/scripts/build-vt-wasm.sh",
+  "clients/phux-web/scripts/build-vt-wasm.sh",
   "dev/zig-mirrors/build.zig",
   "dev/zig-mirrors/build.zig.zon",
-  "clients/phux-vt-web/scripts/prepare-vt-wasm.mjs",
-  "clients/phux-vt-web/scripts/smoke-vt-wasm.mjs",
+  "clients/phux-web/scripts/prepare-vt-wasm.mjs",
+  "clients/phux-web/scripts/smoke-vt-wasm.mjs",
   "dev/lib/dev-toolchain.sh",
   "dev/lib/output.sh",
   "dev/lib/apple-toolchain-env.sh",

@@ -5,7 +5,6 @@
 #![allow(clippy::expect_used, reason = "test assertions")]
 #![allow(clippy::unwrap_used, reason = "test assertions")]
 #![allow(clippy::panic, reason = "test assertions")]
-#![allow(clippy::future_not_send, reason = "the server's actors are !Send")]
 
 use std::net::SocketAddr;
 use std::path::Path;

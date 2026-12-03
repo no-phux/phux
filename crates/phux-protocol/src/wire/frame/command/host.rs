@@ -1,5 +1,5 @@
 //! The [`Command`] variants that reach the serving host itself: file
-//! transfer, checkout methods, and host services.
+//! transfer, and checkout methods.
 
 use super::Command;
 use crate::checkout::{CHECKOUT_CONTRACT, CheckoutRequest};
@@ -11,7 +11,7 @@ macro_rules! host_commands {
     ($next:ident!($($rest:tt)*) $($done:tt)*) => {
         $next!($($rest)* $($done)*
     /// Write one acknowledged chunk into the host's server-owned upload
-    /// sandbox (ADR-0059); the server chooses the path. Retries are
+    /// sandbox; the server chooses the path. Retries are
     /// idempotent, and the final chunk carries the SHA-256 digest.
     PutFile {
         /// Non-zero client-generated identifier stable across chunk retries.
@@ -69,29 +69,6 @@ macro_rules! host_commands {
         /// trailing byte, absent (1) from an older client and skipped by an
         /// older server.
         contract: u8,
-    },
-    /// Send one HTTP request to a service on this server's host, or on the
-    /// named satellite's (`docs/protocol-files.md#host-services`). The reply is
-    /// [`CommandValue::ServiceHttpHead`], sent once the response head
-    /// arrives; the body is pulled with [`Command::ServiceHttpRead`].
-    ServiceHttpOpen {
-        /// The request.
-        request: Box<crate::service_http::ServiceHttpRequest>,
-    },
-    /// Read the next body bytes of an open exchange. The reply is
-    /// [`CommandValue::ServiceHttpChunk`]: at least one byte, the end, or,
-    /// after an idle deadline, nothing.
-    ServiceHttpRead {
-        /// The exchange [`CommandValue::ServiceHttpHead`] named.
-        exchange: u64,
-        /// Most bytes to return, at most
-        /// [`MAX_SERVICE_HTTP_READ_BYTES`](crate::service_http::MAX_SERVICE_HTTP_READ_BYTES).
-        max_bytes: u32,
-    },
-    /// End an exchange and release its upstream connection. Idempotent.
-    ServiceHttpClose {
-        /// The exchange [`CommandValue::ServiceHttpHead`] named.
-        exchange: u64,
     },
         );
     };

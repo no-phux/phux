@@ -23,7 +23,7 @@ phux_start_server
 # Hold the producer behind a file latch. No amount of scheduler delay can
 # produce the result before the negative wait below has finished.
 section "send-keys: start a job behind a release signal"
-release="$PHUX_TMPDIR/release"
+release="$EXAMPLE_TMPDIR/release"
 phux send-keys "$PHUX_SESSION" "while [ ! -f '$release' ]; do sleep 0.05; done; printf '%s_%s\\n' JOB FINISHED" Enter
 
 # The deadline expires before output can exist. If the marker were present

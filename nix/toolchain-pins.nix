@@ -7,11 +7,9 @@
 let
   inherit (pkgs.stdenv.hostPlatform) system;
   webManifest = builtins.fromTOML (builtins.readFile ../clients/phux-web/Cargo.toml);
-  vtWebManifest = builtins.fromTOML (builtins.readFile ../clients/phux-vt-web/Cargo.toml);
   wasmBindgenPin = webManifest.dependencies.wasm-bindgen;
   wasmBindgenVersion =
     assert pkgs.lib.hasPrefix "=" wasmBindgenPin;
-    assert vtWebManifest.dependencies.wasm-bindgen == wasmBindgenPin;
     pkgs.lib.removePrefix "=" wasmBindgenPin;
   targets = {
     aarch64-darwin = "aarch64-apple-darwin";

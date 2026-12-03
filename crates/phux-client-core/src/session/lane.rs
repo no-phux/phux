@@ -145,69 +145,6 @@ impl StreamFrame<'_> {
     }
 }
 
-/// The rails every lane keeps alike: the generation fence and staging.
-pub(super) trait LaneRails {
-    /// Record an external tombstone at `now_ms`; staging for that
-    /// generation is dropped.
-    fn on_tombstone(
-        &mut self,
-        generation: GenerationId,
-        record: TombstoneRecord,
-        now_ms: u64,
-    ) -> AttachSignal;
-    /// Bytes and chunks accepted by the open staging generation.
-    fn staged_accounting(&self) -> Option<(usize, usize)>;
-    /// The staging generation its clock has expired, if any.
-    fn expired_staging(&self, now_ms: u64) -> Option<GenerationId>;
-    /// A stall due at `now_ms` that this lane recovers on its own (a
-    /// document's), reported once.
-    fn take_stall(&mut self, _resource_id: &ResourceId, _now_ms: u64) -> Option<KernelStatus> {
-        None
-    }
-    /// The first millisecond a staging cut or an awaited recut is overdue.
-    fn deadline_ms(&self) -> Option<u64>;
-    /// Fence `generation` for exceeding a staging limit and ask for a recut.
-    fn retire_for_limit(
-        &mut self,
-        resource_id: &ResourceId,
-        generation: GenerationId,
-        effects: &mut EffectBuffer,
-    );
-}
-
-/// One kind's codec: how its lane stages, publishes and applies live frames.
-pub(super) trait KindLane<E: EngineAdapter>: LaneRails {
-    fn on_begin(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &BeginFrame,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>>;
-    fn on_chunk(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ChunkFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>>;
-    fn on_ready(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ReadyFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>>;
-    fn on_output(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &OutputFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>>;
-    /// Staged bytes held beyond the accepted payload (engine state, buffered
-    /// effects), counted after a chunk against the byte ceiling.
-    fn retained_staging_bytes(&self, _adapter: &E) -> usize {
-        0
-    }
-}
-
 /// One resource's lane.
 pub(super) enum ResourceLane<R> {
     Terminal(TerminalState<R>),
@@ -244,33 +181,53 @@ impl<R> ResourceLane<R> {
     }
 }
 
-impl<R> LaneRails for ResourceLane<R> {
-    fn on_tombstone(
+impl<R> ResourceLane<R> {
+    /// Record an external tombstone at `now_ms`; staging for that
+    /// generation is dropped.
+    pub(super) fn on_tombstone(
         &mut self,
         generation: GenerationId,
         record: TombstoneRecord,
         now_ms: u64,
     ) -> AttachSignal {
-        each_lane!(self, lane => lane.on_tombstone(generation, record, now_ms))
+        match self {
+            Self::Terminal(lane) => return lane.on_tombstone(generation, record),
+            Self::Agent(lane) => lane.note_external_tombstone(generation, record),
+            Self::Document(lane) => lane.note_external_tombstone(generation, record, now_ms),
+        }
+        AttachSignal::Unchanged
     }
 
-    fn staged_accounting(&self) -> Option<(usize, usize)> {
+    /// Bytes and chunks accepted by the open staging generation.
+    pub(super) fn staged_accounting(&self) -> Option<(usize, usize)> {
         each_lane!(self, lane => lane.staged_accounting())
     }
 
-    fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
+    /// The staging generation its clock has expired, if any.
+    pub(super) fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
         each_lane!(self, lane => lane.expired_staging(now_ms))
     }
 
-    fn take_stall(&mut self, resource_id: &ResourceId, now_ms: u64) -> Option<KernelStatus> {
-        each_lane!(self, lane => lane.take_stall(resource_id, now_ms))
+    /// A stall due at `now_ms` that the lane recovers on its own (a
+    /// document's), reported once.
+    pub(super) fn take_stall(
+        &mut self,
+        resource_id: &ResourceId,
+        now_ms: u64,
+    ) -> Option<KernelStatus> {
+        match self {
+            Self::Document(lane) => lane.take_stall(resource_id, now_ms),
+            Self::Terminal(_) | Self::Agent(_) => None,
+        }
     }
 
-    fn deadline_ms(&self) -> Option<u64> {
+    /// The first millisecond a staging cut or an awaited recut is overdue.
+    pub(super) fn deadline_ms(&self) -> Option<u64> {
         each_lane!(self, lane => lane.deadline_ms())
     }
 
-    fn retire_for_limit(
+    /// Fence `generation` for exceeding a staging limit and ask for a recut.
+    pub(super) fn retire_for_limit(
         &mut self,
         resource_id: &ResourceId,
         generation: GenerationId,
@@ -278,47 +235,71 @@ impl<R> LaneRails for ResourceLane<R> {
     ) {
         each_lane!(self, lane => lane.retire_for_limit(resource_id, generation, effects));
     }
-}
 
-impl<E: EngineAdapter> KindLane<E> for ResourceLane<E::Replica> {
-    fn on_begin(
+    pub(super) fn on_begin<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &BeginFrame,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        each_lane!(self, lane => KindLane::<E>::on_begin(lane, cx, frame, effects))
+        match self {
+            Self::Terminal(lane) => lane.begin(cx, frame, effects),
+            Self::Agent(lane) => lane.on_begin(cx, frame),
+            Self::Document(lane) => {
+                lane.begin(cx.resource_id, frame.generation, frame.base_seq, cx.now_ms)
+            }
+        }
     }
 
-    fn on_chunk(
+    pub(super) fn on_chunk<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &ChunkFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        each_lane!(self, lane => KindLane::<E>::on_chunk(lane, cx, frame, effects))
+        match self {
+            Self::Terminal(lane) => lane.chunk(cx, frame, effects),
+            Self::Agent(lane) => lane.on_chunk(cx, frame, effects),
+            Self::Document(lane) => lane.on_chunk(cx, frame, effects),
+        }
     }
 
-    fn on_ready(
+    pub(super) fn on_ready<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &ReadyFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        each_lane!(self, lane => KindLane::<E>::on_ready(lane, cx, frame, effects))
+        match self {
+            Self::Terminal(lane) => lane.ready(cx, frame, effects),
+            Self::Agent(lane) => lane.on_ready(cx, frame, effects),
+            Self::Document(lane) => lane.on_ready(cx, frame, effects),
+        }
     }
 
-    fn on_output(
+    pub(super) fn on_output<E: EngineAdapter<Replica = R>>(
         &mut self,
         cx: &mut LaneCx<'_, E>,
         frame: &OutputFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
-        each_lane!(self, lane => KindLane::<E>::on_output(lane, cx, frame, effects))
+        match self {
+            Self::Terminal(lane) => lane.output(cx, frame, effects),
+            Self::Agent(lane) => lane.on_output(cx, frame, effects),
+            Self::Document(lane) => lane.on_output(cx, frame, effects),
+        }
     }
 
-    fn retained_staging_bytes(&self, adapter: &E) -> usize {
-        each_lane!(self, lane => KindLane::<E>::retained_staging_bytes(lane, adapter))
+    /// Staged bytes held beyond the accepted payload (engine state, buffered
+    /// effects), counted after a chunk against the byte ceiling.
+    pub(super) fn retained_staging_bytes<E: EngineAdapter<Replica = R>>(
+        &self,
+        adapter: &E,
+    ) -> usize {
+        match self {
+            Self::Terminal(lane) => lane.retained_staging_bytes(adapter),
+            Self::Agent(_) | Self::Document(_) => 0,
+        }
     }
 }
 

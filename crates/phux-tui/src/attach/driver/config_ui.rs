@@ -64,7 +64,7 @@ pub(super) fn adopt_config_reload(
             // The new `[chrome]` thresholds reach the overlay
             // stack immediately, including any modal already open.
             overlays.set_breakpoints(settings.chrome);
-            // ADR-0101: an open settings page that just edited a theme slot
+            // An open settings page that just edited a theme slot
             // shows the new palette rather than the one it was born with.
             overlays.set_theme(&settings.theme);
             // A fresh painter carries the new theme and repaints everything.

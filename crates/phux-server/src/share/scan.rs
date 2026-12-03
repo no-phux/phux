@@ -646,6 +646,10 @@ fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
     }
     let entries = cfg.entries;
     let excludes = cfg.excludes;
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&excludes) {
+        tracing::warn!("{message}");
+        return Vec::new();
+    }
     let state_dir = crate::telemetry::state_dir();
     entries
         .iter()

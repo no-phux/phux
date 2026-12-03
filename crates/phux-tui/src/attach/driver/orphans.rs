@@ -4,7 +4,7 @@
 //! A session switch sends no kill on the way out; those panes become strays,
 //! killed once their satellite next answers ([`StrayKill`]):
 //!
-//! - **Conditional** (ADR-0109): a bound spawn is retried as
+//! - **Conditional**: a bound spawn is retried as
 //!   `KILL_RESOURCE_IF`, which the satellite refuses after a restart, so it
 //!   survives unreachable signals and waits longer ([`BOUND_STRAY_TTL`]).
 //! - **Unconditional**: capped ([`STRAY_CAP`], [`STRAY_TTL`]) and forgotten
@@ -369,7 +369,6 @@ const fn unreachable_message(frame: &FrameKind) -> Option<&String> {
     }
 }
 
-/// The request id a reply frame answers, if it is a reply.
 const fn reply_request_id(frame: &FrameKind) -> Option<u32> {
     match frame {
         FrameKind::CommandResult { request_id, .. } => Some(*request_id),

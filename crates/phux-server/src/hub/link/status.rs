@@ -5,7 +5,7 @@ use super::{Arc, BTreeMap, Duration, LINK_STABLE_AFTER, Mutex, SatelliteHost};
 /// Why the planner refused to dial a satellite (fail closed, ADR-0038).
 /// A configuration error; never retried.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LinkRefusal {
+pub(crate) enum LinkRefusal {
     /// Plaintext `ws://` to a routable host (no TLS, so no pin possible).
     PlaintextRoutable {
         /// The configured endpoint URL.
@@ -58,7 +58,7 @@ impl core::fmt::Display for LinkRefusal {
 
 /// Per-satellite connection state, published by the link supervisor.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LinkStatus {
+pub(crate) enum LinkStatus {
     /// Fail-closed refusal; never dialed until the registry entry changes.
     Refused {
         /// Human-readable refusal, from [`LinkRefusal`]'s `Display`.
@@ -107,31 +107,26 @@ impl core::fmt::Display for LinkStatus {
 /// Shared per-satellite [`LinkStatus`] map; the mutex is never held across
 /// an await.
 #[derive(Debug, Clone, Default)]
-pub struct HubLinkStatuses {
+pub(crate) struct HubLinkStatuses {
     pub(super) inner: Arc<Mutex<BTreeMap<SatelliteHost, LinkStatus>>>,
 }
 
 impl HubLinkStatuses {
     /// Publish `status` for `host`.
-    pub fn set(&self, host: &SatelliteHost, status: LinkStatus) {
+    pub(crate) fn set(&self, host: &SatelliteHost, status: LinkStatus) {
         self.lock().insert(host.clone(), status);
     }
 
     /// The current status for `host`, if its supervisor has reported yet.
     #[must_use]
-    pub fn get(&self, host: &SatelliteHost) -> Option<LinkStatus> {
+    #[cfg(test)]
+    pub(crate) fn get(&self, host: &SatelliteHost) -> Option<LinkStatus> {
         self.lock().get(host).cloned()
     }
 
     /// Forget `host` (its link was stopped).
-    pub fn remove(&self, host: &SatelliteHost) {
+    pub(crate) fn remove(&self, host: &SatelliteHost) {
         self.lock().remove(host);
-    }
-
-    /// Snapshot every satellite's status, in deterministic name order.
-    #[must_use]
-    pub fn snapshot(&self) -> BTreeMap<SatelliteHost, LinkStatus> {
-        self.lock().clone()
     }
 
     pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<SatelliteHost, LinkStatus>> {
@@ -168,7 +163,7 @@ impl Backoff {
     }
 
     /// Record a failure and return the delay before the next attempt.
-    pub fn next_delay(&mut self) -> Duration {
+    pub(crate) fn next_delay(&mut self) -> Duration {
         // Clamp the exponent so the shift cannot overflow.
         let exponent = self.failures.min(20);
         let delay = self
@@ -187,7 +182,7 @@ impl Backoff {
     /// Settle the streak after a lost connection and return the 1-based
     /// attempt number. Only a connection up for `LINK_STABLE_AFTER` clears
     /// the streak.
-    pub fn settle_after_loss(&mut self, up_for: Duration) -> u32 {
+    pub(crate) fn settle_after_loss(&mut self, up_for: Duration) -> u32 {
         if up_for >= LINK_STABLE_AFTER {
             self.reset();
         }

@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "test fixture assertions")]
-
 use std::fs;
 use std::path::Path;
 

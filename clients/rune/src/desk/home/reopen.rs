@@ -1,8 +1,9 @@
 //! Cold launches through the browsing runtime (no initial attach), with real
 //! organization/state replies and preferences shared only by these windows.
 use super::*;
-use crate::wire_fixture::{answer, bootstrap, hello, organization_request, outbound, request};
-use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery};
+use crate::wire_fixture::{answer, bootstrap, caps, greeted, organization, request};
+use phux_client_runtime::control::{ControlOptions, SessionRecovery};
+use phux_protocol::caps::ServerFeatureExt::{Organization, SlotTabs};
 use phux_protocol::ids::{ResourceId, Revision, SessionId, WindowId};
 use phux_protocol::wire::frame::{
     Command, CommandValue, OrganizationPage, ResourceRecord, SessionRecord,
@@ -11,14 +12,11 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 use std::{path::Path, sync::Arc};
 
 fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<Client>, Desk) {
-    let client = Arc::new(phux_client_runtime::Runtime::embedded(ControlOptions {
+    let options = ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
-    }));
-    client.with_control(ControlPlane::connection_opened);
-    outbound(&client);
-    client.feed(hello(1, true)).unwrap();
-    let commands = outbound(&client);
+    };
+    let (client, commands) = greeted(options, caps(&[Organization, SlotTabs]));
     let sid = SessionId::new(1);
     let other = SessionId::new(2);
     let session = SessionKey::new([key; 16]).unwrap();
@@ -60,11 +58,7 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
         request(&commands, |c| matches!(c, Command::GetState { .. })).unwrap(),
         CommandValue::State(snapshot),
     );
-    answer(
-        &client,
-        organization_request(&commands).unwrap(),
-        CommandValue::OrganizationPage(Box::new(org)),
-    );
+    organization(&client, &commands, org);
     for (n, id) in [(1, one), (2, pane)] {
         bootstrap(&client, &id, [n, n], [80, 24], b"ready");
     }
@@ -80,7 +74,7 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
     desk.connection.client = Some(client.clone());
     desk.connection.status = client.status();
     desk.connection.topology = client.topology();
-    desk.connection.seed_view_sources(vec![1; 16], &[]);
+    desk.connection.seed_view_sources(&[1; 16], &[]);
     assert!(client.selected_session().is_none());
     (client, desk)
 }
@@ -93,7 +87,7 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
         let (client, mut first) = open(&path, 1, 1, 2, native);
         first.launch.session = Some("work".into());
         assert!(first.settle_home(&client));
-        first.show(ResourceId::local(2), "work");
+        first.show(&ResourceId::local(2), "work");
         assert_eq!(
             first.connection.shown.as_ref().unwrap().resource,
             ResourceId::local(2)
@@ -106,12 +100,7 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
             reopened.launch.session = Some("newest".into());
             reopened.link.prefer_remembered = true;
         }
-        let mut runtime = crate::test_support::runtime(
-            reopened,
-            crate::ui::view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
+        let mut runtime = crate::test_support::app(reopened, (800.0, 600.0), 1.0);
         runtime.update(|desk, tx| {
             desk.poll(1.0, tx);
         });
@@ -132,7 +121,9 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
             .with_resources(records);
         answer(
             &client,
-            client.refresh_organization().unwrap(),
+            client
+                .with_control(phux_client_runtime::control::ControlPlane::refresh_organization)
+                .unwrap(),
             CommandValue::OrganizationPage(Box::new(page)),
         );
         missing.connection.topology = client.topology();
@@ -170,10 +161,10 @@ fn returning_to_a_window_records_its_unchanged_pane_for_the_next_launch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("prefs.json");
     let (_, mut a) = open(&path, 1, 1, 2, false);
-    a.show(ResourceId::local(2), "work");
+    a.show(&ResourceId::local(2), "work");
     a.focus_changed(false);
     let (b_client, mut b) = open(&path, 1, 1, 2, false);
-    b.show(ResourceId::local(1), "work");
+    b.show(&ResourceId::local(1), "work");
     b.remember_place(&b_client);
 
     let next_focus = || {
@@ -195,7 +186,7 @@ fn a_failed_save_is_retried_without_writing_on_every_frame() {
     std::fs::write(&parent, b"not a directory").unwrap();
     let path = parent.join("prefs.json");
     let (client, mut first) = open(&path, 1, 1, 2, false);
-    first.show(ResourceId::local(2), "work");
+    first.show(&ResourceId::local(2), "work");
     first.remember_place(&client);
     assert!(first.link.saved_place.is_none());
     assert!(first.link.place_retry_at.is_some());

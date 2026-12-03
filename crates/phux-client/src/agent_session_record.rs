@@ -240,10 +240,6 @@ async fn roll_back(
 /// Terminal and turns the result into `SpawnFailed`, so a caller never gets
 /// a pane it does not know about. The spawn's degradation notices print
 /// first, keeping them in order with [`persist_record`]'s inline notices.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`crate::spawn::spawn`].
 pub async fn spawn_with_agent_session(
     conn: &mut Connection,
     frame: &FrameKind,
@@ -273,11 +269,6 @@ pub async fn spawn_with_agent_session(
 }
 
 /// [`spawn_with_agent_session`] over a fresh connection.
-///
-/// # Errors
-///
-/// Transport failures from [`Connection::connect`] or
-/// [`spawn_with_agent_session`].
 pub async fn spawn_with_agent_session_on(
     socket_path: &Path,
     frame: &FrameKind,
@@ -289,43 +280,10 @@ pub async fn spawn_with_agent_session_on(
     Ok(outcome)
 }
 
-/// [`persist_record`] for an already-spawned pane (`phux workspace
-/// restore`), over a fresh connection, with the same rollback on failure.
-///
-/// # Errors
-///
-/// A connect failure, or [`persist_record`]'s failure with the rollback's
-/// outcome folded in.
-pub async fn confirm_agent_session_record_on(
-    socket_path: &Path,
-    terminal: &ResourceId,
-    record: &AgentSessionRecord,
-    request_id: u32,
-) -> Result<(), String> {
-    let mut conn = Connection::connect(socket_path)
-        .await
-        .map_err(|err| format!("could not confirm restored agent session: {err}"))?;
-    let Err(err) = persist_record(&mut conn, terminal, record, request_id).await else {
-        return Ok(());
-    };
-    let cleanup_note = roll_back(
-        &mut conn,
-        terminal,
-        request_id.wrapping_add(3),
-        "restored terminal removed",
-    )
-    .await;
-    drop(conn);
-    Err(format!(
-        "restored agent session record could not be confirmed: {err}; {cleanup_note}"
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{ScriptSpec, serve_one};
-    use phux_protocol::ids::GroupId;
+    use crate::testkit::{ScriptSpec, agent_spawn_frame, serve_one};
 
     #[test]
     fn record_round_trips_and_rejects_untrusted_shape() {
@@ -351,22 +309,6 @@ mod tests {
         assert!(AgentSessionRecord::new("p", "i", "--dangerous").is_err());
     }
 
-    fn spawn_frame() -> FrameKind {
-        FrameKind::SpawnResource {
-            request_id: 1,
-            group: GroupId::new(1),
-            command: Some(vec!["agent".to_owned()]),
-            cwd: None,
-            env: None,
-            term: None,
-            satellite: None,
-            owner_terminal: None,
-            agent_session: None,
-            initial_size: None,
-            resource: None,
-        }
-    }
-
     /// Run [`spawn_with_agent_session`] against `spec`; the result and the
     /// frames the server saw.
     async fn spawn_against(spec: ScriptSpec) -> (SpawnResult, Vec<FrameKind>) {
@@ -376,7 +318,7 @@ mod tests {
 
         let mut conn = Connection::connect(&socket).await.expect("connect");
         let record = AgentSessionRecord::new("com.phux.agents", "codex", "thread-1").unwrap();
-        let result = spawn_with_agent_session(&mut conn, &spawn_frame(), Some(&record))
+        let result = spawn_with_agent_session(&mut conn, &agent_spawn_frame(), Some(&record))
             .await
             .expect("scripted server answers");
         drop(conn);

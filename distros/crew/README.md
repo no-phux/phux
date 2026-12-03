@@ -31,7 +31,7 @@ phux launch crew -- --agent claude
 Or open the command palette and select **Crew: open lead**. Both open a new
 tab running your agent in its own home. **Crew: fleet board** opens live
 mission/agent status. Palette launch defaults to OpenCode; set
-`PHUX_CREW_AGENT=claude` (or `codex`, `pi`, `omp`, `grok`) in phux's launch
+`CREW_AGENT=claude` (or `codex`, `pi`, `omp`, `grok`) in phux's launch
 environment to choose another. Shell launches accept `--agent` explicitly.
 Agents keep their own sign-in, model choice and normal permission prompts.
 Nothing grants blanket autonomy or installs a global hook.

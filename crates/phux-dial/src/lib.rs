@@ -7,7 +7,7 @@
 //! Loopback retains its development exception. This crate stops at the byte
 //! stream; framing stays with callers. The
 //! congestion-tracked QUIC send window ([`window`]) every phux writer shares,
-//! and with `provision` the [`cert`] and [`secret_file`] modules, are
+//! and with `provision` the `cert` and `secret_file` modules, are
 //! `quictun`'s, re-exported so phux names them in one place. With `relay`,
 //! the `relay` module binds `quictun`'s relay to phux's wire for `phux relay`.
 
@@ -85,7 +85,7 @@ pub enum DialError {
     Unreachable(String),
 
     /// The server did not present the certificate authority this client
-    /// pinned (`docs/remote.md#who-can-connect` `authority_changed`, ADR-0153). Never
+    /// pinned (`docs/remote.md#who-can-connect` `authority_changed`). Never
     /// retried: the remedy is re-pairing, after checking the change was the
     /// operator's rotation.
     #[error("{0}")]

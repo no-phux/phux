@@ -86,7 +86,6 @@ fn an_incompatible_version_skew_names_the_stop_recovery() {
     assert!(!hint.contains("phux upgrade"), "{hint}");
 }
 
-/// A clean host gets exactly one pass line.
 #[test]
 fn server_health_passes_when_nothing_applies() {
     let checks = server_health_checks(None, None, None, None, None, || 2);
@@ -95,7 +94,6 @@ fn server_health_passes_when_nothing_applies() {
     assert!(checks[0].detail.contains("2 server starts"));
 }
 
-/// Armed supervision is a warning carrying the shared explanation verbatim.
 #[test]
 fn armed_supervision_is_surfaced_as_informational() {
     let unit = std::path::Path::new("/home/u/Library/LaunchAgents/com.phux.server.plist");
@@ -186,9 +184,6 @@ fn an_unreadable_unit_is_not_flagged_legacy() {
     assert!(!supervisor_unit_is_legacy(path));
 }
 
-/// The legacy verdict for fresh units, the pre-throttle shape, a zero
-/// throttle, and `Restart=always` beside a stray `SuccessfulExit`, and its
-/// agreement with `reconcile_unit` on each.
 #[test]
 #[allow(clippy::unwrap_used, reason = "test code")]
 fn supervisor_unit_is_legacy_and_reconcile_unit_agree_on_known_cases() {

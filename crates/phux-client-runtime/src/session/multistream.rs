@@ -1,18 +1,8 @@
-//! QUIC per-Terminal streams (docs/protocol.md#quic-stream-routing, ADR-0115).
-//!
-//! Each bound Terminal has its own bidi stream, so per-stream backpressure
-//! never stalls another pane or the control channel. The client opens every
-//! stream (the server never does), writes a `STREAM_BIND` header naming the
-//! Terminal and a fresh app-level `StreamId`, then routes that Terminal's
-//! input-side frames on it. A pump task per stream reassembles frames into
-//! one merged channel the session reads beside the control stream.
-//!
-//! Every frame carries its origin (Terminal, `StreamId`, and the binding's
-//! liveness flag), and is dropped at consumption if that binding has since
-//! been retired: the protocol requires rejecting queued frames from retired
-//! bindings. A server-side stream end races `RESOURCE_CLOSED` on control
-//!, so frames still addressed to an ended Terminal are dropped,
-//! not failed.
+//! QUIC per-Terminal streams (docs/protocol.md#quic-stream-routing). The client
+//! opens one bidi stream per bound Terminal, so backpressure on one never stalls
+//! another pane or the control channel, and a pump task per stream merges frames
+//! into one channel. A frame from a retired binding, or addressed to an ended
+//! Terminal, is dropped at consumption.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

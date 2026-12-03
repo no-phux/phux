@@ -1,5 +1,5 @@
 //! Client-local focus transition and one-entry MRU bookkeeping. Focus is
-//! consumer-local (ADR-0019): never serialized or sent over the wire. The
+//! consumer-local: never serialized or sent over the wire. The
 //! panes hear about it only as DEC 1004 reports ([`FocusReports`]).
 
 use phux_protocol::ResourceId;

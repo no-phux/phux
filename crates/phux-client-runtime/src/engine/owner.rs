@@ -30,6 +30,7 @@ mod document;
 #[cfg(feature = "engine")]
 mod gesture;
 mod query;
+#[cfg(feature = "engine")]
 mod replica;
 mod updates;
 

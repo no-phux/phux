@@ -1,4 +1,4 @@
-//! A photo, video or file from a phone. UIKit owns the pickers and the
+//! A photo, video or file from a phone. `UIKit` owns the pickers and the
 //! bytes; each pick goes the way a pasted image does: uploaded to the
 //! pane's host, its path typed at the prompt, for the agent there to read.
 
@@ -14,7 +14,7 @@ const ANSWERABLE: usize = 8;
 /// The pane an attachment is for, chosen when it was asked for: a picker can
 /// stay open while the keyboard, the connection or the machine moves on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Attaching {
+pub(crate) struct Attaching {
     /// Names this request to the host, so a late answer still goes to the
     /// pane it was asked for.
     pub id: u64,
@@ -44,9 +44,9 @@ impl Attaching {
         if control.status() != Status::Attached {
             return Err("Not attached: not connected.");
         }
-        if !control
+        if control
             .server()
-            .is_some_and(|server| server.id == self.incarnation)
+            .is_none_or(|server| server.id != self.incarnation)
         {
             return Err("Not attached: this computer's server restarted.");
         }

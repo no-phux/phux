@@ -1,8 +1,4 @@
 //! Explicit native composition used only by host unit fixtures.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "test-only re-export for sibling host fixtures, not a public server API"
-)]
 /// A peer on `transport` running as the serving user.
 pub(crate) fn peer(
     transport: phux_protocol::policy::TransportType,
@@ -62,4 +58,27 @@ pub(crate) fn credential(id: &str, scopes: &[&str]) -> crate::auth::Authenticate
         subject: None,
         managed: None,
     }
+}
+
+/// The one bearer secret transport fixtures know.
+pub(crate) const TEST_TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
+
+/// A token store file holding only [`TEST_TOKEN`].
+pub(crate) fn token_store() -> (
+    tempfile::NamedTempFile,
+    std::sync::Arc<crate::auth::ReloadingTokenStore>,
+) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
+    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
+    (file, std::sync::Arc::new(store))
+}
+
+/// `case` on a fresh current-thread runtime's `LocalSet`, as the server runs.
+pub(crate) fn block_on_local<T>(case: impl std::future::Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    tokio::task::LocalSet::new().block_on(&runtime, case)
 }

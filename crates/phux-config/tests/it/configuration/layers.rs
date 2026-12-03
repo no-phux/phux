@@ -1,8 +1,5 @@
-//! Layered config resolution (ADR-0039): merge order, `-append`, layer
+//! Layered config resolution: merge order, `-append`, layer
 //! errors, and manifest rewriting.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use std::path::Path;
 

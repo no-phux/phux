@@ -5,7 +5,7 @@
 //! [`SatelliteHost`] that tags `ResourceId::Satellite` on the wire. [`link`]
 //! dials and supervises each satellite; [`relay`] routes frames over the
 //! links, rewriting ids to the satellite's `Local` space and back. A
-//! non-hub server never reads the registry ([`resolve_hub_table`]); a hub
+//! non-hub server never reads the registry (`resolve_hub_table`); a hub
 //! re-reads it on the config-reload doorbell (`reload_satellites`). An
 //! `inbound://` satellite is never dialed: it dials the hub, and its link
 //! supervisor adopts the connection (`hub::adopt`, ADR-0182).
@@ -103,7 +103,7 @@ pub(crate) fn write_ssh_uri(
     Ok(())
 }
 
-/// Errors produced while building a [`HubTable`] from the registry.
+/// Errors produced while building a `HubTable` from the registry.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HubTableError {
     /// An endpoint URI could not be parsed.
@@ -136,7 +136,7 @@ pub enum HubTableError {
 
 /// One validated hub-table entry: dial target plus ADR-0038 auth material.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HubEntry {
+pub(crate) struct HubEntry {
     /// The endpoint parsed into its transport scheme.
     pub target: SatelliteTarget,
     /// Pairing-token file, re-read every attempt. `None` dials only on
@@ -160,12 +160,9 @@ impl HubTable {
     ///
     /// Disabled entries are not validated (they must never block startup)
     /// but still count for duplicate names.
-    ///
-    /// # Errors
-    ///
-    /// [`HubTableError::DuplicateName`] or
-    /// [`HubTableError::MalformedEndpoint`].
-    pub fn from_registry(satellites: &[SatelliteConfigEntry]) -> Result<Self, HubTableError> {
+    pub(crate) fn from_registry(
+        satellites: &[SatelliteConfigEntry],
+    ) -> Result<Self, HubTableError> {
         let mut entries = BTreeMap::new();
         let mut seen = std::collections::HashSet::new();
         for satellite in satellites {
@@ -206,24 +203,24 @@ impl HubTable {
 
     /// Number of enabled, validated satellites in the table.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.entries.len()
     }
 
     /// `true` when no enabled satellites are configured.
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
     /// Look up a satellite's validated entry by host token.
     #[must_use]
-    pub fn get(&self, host: &SatelliteHost) -> Option<&HubEntry> {
+    pub(crate) fn get(&self, host: &SatelliteHost) -> Option<&HubEntry> {
         self.entries.get(host)
     }
 
     /// Iterate the table in deterministic (name) order.
-    pub fn iter(&self) -> impl Iterator<Item = (&SatelliteHost, &HubEntry)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&SatelliteHost, &HubEntry)> {
         self.entries.iter()
     }
 
@@ -231,7 +228,7 @@ impl HubTable {
     /// entry whose endpoint or auth material differs is `changed` (its link
     /// redials); an identical entry appears nowhere (its link is untouched).
     #[must_use]
-    pub fn diff(&self, next: &Self) -> TableDiff {
+    pub(crate) fn diff(&self, next: &Self) -> TableDiff {
         let mut diff = TableDiff::default();
         for (host, entry) in &self.entries {
             match next.entries.get(host) {
@@ -252,7 +249,7 @@ impl HubTable {
 
 /// The link changes one registry reload makes, each list in name order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TableDiff {
+pub(crate) struct TableDiff {
     /// Newly enabled or registered satellites: dialed.
     pub added: Vec<SatelliteHost>,
     /// Disabled or forgotten satellites: their links stop.
@@ -264,7 +261,7 @@ pub struct TableDiff {
 impl TableDiff {
     /// `true` when the reload changes no link.
     #[must_use]
-    pub const fn is_empty(&self) -> bool {
+    pub(crate) const fn is_empty(&self) -> bool {
         self.added.is_empty() && self.removed.is_empty() && self.changed.is_empty()
     }
 }
@@ -296,10 +293,6 @@ impl SatelliteSource {
     /// image's config parser, which rejects keys newer than itself (a
     /// `[host]` table written by the CLI being upgraded to). The upgrade
     /// target's own `phux config check` probe decides whether it parses.
-    ///
-    /// # Errors
-    ///
-    /// The [`HubTableError`] startup would fail with.
     pub(crate) fn validate(&self) -> Result<(), String> {
         let Ok(entries) = self.read() else {
             return Ok(());
@@ -381,12 +374,7 @@ fn log_reload(diff: &TableDiff) {
 
 /// `Ok(None)` when not in hub mode (the registry is ignored entirely);
 /// otherwise the validated [`HubTable`].
-///
-/// # Errors
-///
-/// [`HubTableError`] in hub mode; startup should fail rather than silently
-/// drop satellites.
-pub fn resolve_hub_table(
+pub(crate) fn resolve_hub_table(
     hub: bool,
     satellites: &[SatelliteConfigEntry],
 ) -> Result<Option<HubTable>, HubTableError> {

@@ -5,25 +5,28 @@
 //! phone it is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
+use crate::ui::controls::{Ground, Surface};
 use std::ops::Range;
 
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::icons;
-use super::overlay::{EXTENTS, Glass, empty_note, glass, key_hint, pop};
+use super::overlay::{EXTENTS, Glass, pop};
+use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
+use super::{Rule, element_keys, empty_state, footer_hints, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
 use crate::ui::Cover;
 
 mod header;
 mod marks;
+pub(in crate::ui) use marks::action_mark;
 mod menu;
 mod page;
 mod rows;
 use header::{desktop_header, verb_and_glyph};
-pub use menu::context_menu;
+pub(super) use menu::context_menu;
 use rows::Rows;
 #[cfg(test)]
 use rows::details_keys;
@@ -52,29 +55,32 @@ pub(super) struct Grid {
 impl Grid {
     fn new(t: &Tokens, phone: bool) -> Self {
         let s = &t.space;
+        // The rows' own padding and gaps are the list rhythm's: the grid
+        // only adds the marks' column and the list's inset.
+        let m = super::Rhythm::grouped(phone).metrics(t);
         if phone {
             Self {
                 // A card's rows run to its edges, as an iOS grouped list's
                 // cells do: the row pads its mark in.
                 inset: super::tokens::phone::page_margin(),
-                pad: s.s3 + s.s1,
+                pad: m.pl,
                 // The Sessions page's leading column: its step up to the
                 // grid's text cap, then as wide as the grown mark and a step.
                 slot: ((s.s5 + s.s1) * t.type_scale.min(crate::desk::accessibility::GRID_CAP))
                     .max(t.icon.size.md + s.s1),
-                gap: s.s2,
-                row_h: s.row_h_touch,
-                ty: super::tokens::phone::ty(t.type_scale),
+                gap: m.gap,
+                row_h: m.min_h,
+                ty: t.phone,
                 phone,
             }
         } else {
             Self {
                 inset: s.s2,
-                pad: s.s2,
+                pad: m.pl,
                 slot: s.s6,
-                gap: s.s3,
-                row_h: s.s8,
-                ty: t.ty,
+                gap: m.gap,
+                row_h: m.min_h,
+                ty: t.phone,
                 phone,
             }
         }
@@ -92,7 +98,7 @@ impl Grid {
 
     /// Where the list's rows are inset from: the panel on a desktop, the
     /// page's margin on a phone.
-    fn list_edge(&self) -> f32 {
+    const fn list_edge(&self) -> f32 {
         if self.phone {
             super::tokens::phone::page_margin()
         } else {
@@ -100,13 +106,17 @@ impl Grid {
         }
     }
 
-    /// The marks' column cell for `mark`: centred on a desktop; on a phone
-    /// at the column's leading edge, as the Sessions page sets its marks.
+    /// The marks' column cell for `mark`: a square centred on the title's
+    /// line on a desktop; on a phone at the column's leading edge, as the
+    /// Sessions page sets its marks.
     pub(super) fn mark_cell(&self, key: String, mark: El) -> El {
         if self.phone {
             row().key(key).w(self.slot).items_center().child(mark)
         } else {
-            el().key(key).w(self.slot).center().child(mark)
+            el().key(key)
+                .size(self.slot, self.slot)
+                .center()
+                .child(mark)
         }
     }
 
@@ -129,7 +139,6 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
     let at = rows.start;
     let count = (title == crate::palette::sections::NEEDS_YOU).then(|| rows.len());
     let label = count.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
-    let needs = t.status.state(phux_design::State::NeedsYou);
     let name = text(title)
         .font(g.ty.caption.medium())
         .color(t.roles.text.dim.paint())
@@ -143,7 +152,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         name.truncate()
     };
     row()
-        .key(format!("palette-section-{at}"))
+        .key(element_keys::palette_section(at))
         .w_full()
         .pl(g.pad)
         .pr(g.pad)
@@ -155,20 +164,9 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .label(label)
         .child(name.a11y_hidden())
         .children(count.map(|n| {
-            row()
+            attention_count(n, &g.ty, t)
                 .key("palette-needs-you-count")
-                .gap(s.s1)
-                .items_center()
                 .a11y_hidden()
-                .children(
-                    g.phone
-                        .then(|| rune::icon(needs.icon, t.icon.size.xs).color(needs.tone.ink)),
-                )
-                .child(
-                    text(n.to_string())
-                        .font(g.ty.caption.semibold().figures())
-                        .color(needs.tone.ink),
-                )
         }))
 }
 
@@ -206,7 +204,6 @@ fn runs(
 /// corners the card's.
 fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
     let t = rows.t;
-    let s = &t.space;
     let g = &rows.grid;
     let mut card = col()
         .w_full()
@@ -217,16 +214,7 @@ fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
     let first = range.start;
     for index in range {
         if index > first {
-            card = card.child(
-                el().w_full()
-                    .pl(g.pad + g.slot + g.gap)
-                    .child(
-                        el().w_full()
-                            .h(s.hairline)
-                            .fill(t.roles.border.muted.paint()),
-                    )
-                    .a11y_hidden(),
-            );
+            card = card.child(Rule::Muted.from(g.pad + g.slot + g.gap, t));
         }
         card = card.child(rows.row(&hits[index], index));
     }
@@ -286,7 +274,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
             _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
             _ => "Nothing matches",
         };
-        return results.child(empty_note(empty, t));
+        return results.child(empty_state(None, empty, None, &g.ty, t));
     }
     match search.and_then(|s| s.note.clone()) {
         Some(note) => results.child(
@@ -304,12 +292,12 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
     }
 }
 
-fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
-    let current_terminal = desk.connection.shown.as_ref().map(|s| s.resource.clone());
+fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: &Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
+    let current_terminal = desk.shown_resource().cloned();
     Rows {
         desk,
         t,
-        grid: g,
+        grid: *g,
         picked: desk.palette_picked.min(hits.len().saturating_sub(1)),
         show_pick: desk.palette_pick_shown(),
         ground: if g.phone {
@@ -386,7 +374,7 @@ fn half_row_cap(
 }
 
 /// The room over a section's heading: less over the list's first.
-fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
+const fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
     if g.phone {
         return if at == 0 { t.space.s1 } else { t.space.s2 };
     }
@@ -395,7 +383,7 @@ fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
 
 /// `top` is the room above the panel (a phone's top inset); a short window
 /// scrolls its rows.
-pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;
@@ -408,7 +396,7 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let hits = &hits[..found.min(crate::palette::ROWS)];
     let headings = desk.palette_headings(hits);
     let bare = mode == Mode::Themes || !headings.is_empty();
-    let rows = rows(desk, t, g, hits, bare);
+    let rows = rows(desk, t, &g, hits, bare);
     let results = notes(desk, list(&rows, hits, &headings), hits, &g, t);
     let (width, cap) = if mode == Mode::Paths {
         (EXTENTS.paths_w, EXTENTS.paths_rows_h)
@@ -437,34 +425,19 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .clip_rounded(t.radius.lg)
         .transition(pop(t))
         .child(desktop_header(desk, t, &g, found))
-        .child(el().w_full().px(g.lead()).child(
-            rune::rule(s.hairline, r.border.muted.paint())
-                .w_full()
-                .key("palette-header-rule"),
-        ))
+        .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
-        .child(el().w_full().px(g.lead()).child(
-            rune::rule(s.hairline, r.border.muted.paint())
-                .w_full()
-                .key("palette-footer-rule"),
-        ))
+        .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
         .child(
-            row()
-                .key("palette-footer")
+            el().key("palette-footer")
                 .w_full()
                 .px(g.lead())
                 .py(s.s2)
-                .gap(s.s4)
-                .items_center()
-                // Nothing to move to or open: only Escape does anything.
-                .children((!hits.is_empty()).then(|| key_hint("↑↓", "move", t)))
-                .children((!hits.is_empty()).then(|| key_hint("↩", verb, t)))
-                .child(key_hint("esc", "close", t)),
+                .child(footer_hints(&hints(!hits.is_empty(), verb), t)),
         );
-    let panel = t.elevate_framed(
-        glass(panel, t, r.layer.overlay, Glass::Overlay, false),
-        Tier::Overlay,
-    );
+    let panel = Surface::new(Tier::Overlay)
+        .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
+        .dress(panel, t);
     // Paths open where they'll land.
     if mode == Mode::Paths
         && let Some([x, y]) = desk.cursor_point()
@@ -481,6 +454,14 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
             .items_center()
             .child(panel),
     )
+}
+
+/// The keys the foot teaches: with nothing to move to or open, only
+/// Escape does anything.
+fn hints(rows: bool, verb: &'static str) -> Vec<(&'static str, &'static str)> {
+    let moves = [("↑↓", "move"), ("↩", verb)];
+    let moves = if rows { &moves[..] } else { &[] };
+    moves.iter().copied().chain([("esc", "close")]).collect()
 }
 
 /// The room above the desktop panel: its usual drop, or a share of a short
@@ -517,7 +498,6 @@ const fn try_hint(mode: Mode) -> &'static str {
         Mode::Sessions => "Try another session name, or Return to make it.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
-        Mode::Playground => "Try a scene name.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
         Mode::Mirror(_) => "Try a terminal name.",
@@ -528,39 +508,12 @@ const fn try_hint(mode: Mode) -> &'static str {
 /// A search that found nothing: what was looked for, quoted, and what the
 /// list holds, so the next try is a better one.
 fn no_results(query: &str, mode: Mode, g: &Grid, t: &Tokens) -> El {
-    let s = &t.space;
-    let r = &t.roles;
-    col()
+    let detail = format!(
+        "Nothing matches \u{201c}{query}\u{201d}. {}",
+        try_hint(mode)
+    );
+    empty_state(Some(&icons::SEARCH), "No Results", Some(detail), &g.ty, t)
         .key("palette-no-results")
-        .role("status")
-        .w_full()
-        .px(s.s6)
-        .py(s.s8)
-        .gap(s.s2)
-        .items_center()
-        .child(
-            rune::icon(&icons::SEARCH, t.icon.size.xl)
-                .color(r.text.faint.paint())
-                .a11y_hidden(),
-        )
-        .child(
-            text("No Results")
-                .font(g.ty.lead.semibold())
-                .color(r.text.text.paint())
-                .align(rune::Align::Center),
-        )
-        .child(
-            text(format!(
-                "Nothing matches \u{201c}{query}\u{201d}. {}",
-                try_hint(mode)
-            ))
-            .font(g.ty.body)
-            .color(r.text.dim.paint())
-            .align(rune::Align::Center)
-            .wrap()
-            .w_full()
-            .max_w(EXTENTS.ask_w),
-        )
 }
 
 /// `at` moved back so `size` fits in `window`, `gap` from its edge. A

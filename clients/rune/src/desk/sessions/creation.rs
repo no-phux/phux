@@ -65,7 +65,9 @@ impl Desk {
         };
         let launch =
             phux_protocol::wire::frame::LaunchSpec::new(command.unwrap_or_default()).with_cwd(cwd);
-        let submission = client.create_session(name.clone(), lifetime, Some(Box::new(launch)));
+        let submission = client.with_control(|control| {
+            control.create_session(name.clone(), lifetime, Some(Box::new(launch)))
+        });
         self.select_submitted_session(name, submission);
     }
 
@@ -76,11 +78,13 @@ impl Desk {
         let Some(client) = &self.connection.client else {
             return;
         };
-        let submission = client.ensure_session(
-            name.clone(),
-            phux_protocol::wire::frame::SessionLifetime::Persistent,
-            Some(Box::new(launch)),
-        );
+        let submission = client.with_control(|control| {
+            control.ensure_session(
+                name.clone(),
+                phux_protocol::wire::frame::SessionLifetime::Persistent,
+                Some(Box::new(launch)),
+            )
+        });
         self.select_submitted_session(name, submission);
     }
 
@@ -171,7 +175,8 @@ impl Desk {
                     self.connection.error =
                         Some("Create committed without a session receipt".into());
                 }
-                let _ = client.refresh_topology();
+                let _ = client
+                    .with_control(phux_client_runtime::control::ControlPlane::refresh_topology);
             }
             other => {
                 if matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. }) {

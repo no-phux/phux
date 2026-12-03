@@ -3,11 +3,6 @@
 //! config, credentials and ignore rules behave as they do in the terminal.
 //! Calls block; callers run them off their async runtime.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-private helpers stay `pub(super)`; `unreachable_pub` rejects plain `pub`"
-)]
-
 #[cfg(unix)]
 mod bounded;
 #[cfg(unix)]

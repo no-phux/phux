@@ -1,5 +1,5 @@
 //! The action interpreter: [`run_action`] calls the handler the registry
-//! row names with one [`ActionCall`] (ADR-0172). Handlers live in submodules
+//! row names with one [`ActionCall`]. Handlers live in submodules
 //! by what they act on.
 
 use std::collections::HashMap;
@@ -15,7 +15,6 @@ use super::ctx::DispatchCtx;
 use super::effects::ActionEffects;
 use super::pickers::switch_window;
 
-mod modes;
 mod palette;
 mod panes;
 mod placeholders;
@@ -30,20 +29,15 @@ mod urls;
 pub(in crate::attach) use urls::{copy_mode_key, copy_text, url_picker};
 mod restore;
 pub(in crate::attach) use restore::restore_sessions;
-mod picks;
-pub(in crate::attach) use picks::{display_panes, focus_sidebar};
-mod sync;
-pub(in crate::attach) use sync::sync_panes;
 mod worktree;
 
-pub(in crate::attach) use modes::{enter_mode, exit_mode};
 pub(in crate::attach) use palette::{
     PALETTE_LIVE_KEY, PaletteSources, palette_rows, push_action_finder,
 };
 pub(in crate::attach) use panes::{
-    focus_direction, give_input, kill_focused_pane, last_pane, move_pane, next_pane, next_slot_tab,
-    previous_pane, previous_slot_tab, resize_pane, set_pane, signal_terminal, split_pane,
-    take_input, toggle_sidebar, toggle_zoom,
+    display_panes, focus_direction, focus_sidebar, give_input, kill_focused_pane, last_pane,
+    move_pane, next_pane, next_slot_tab, previous_pane, previous_slot_tab, resize_pane, set_pane,
+    signal_terminal, split_pane, sync_panes, take_input, toggle_sidebar, toggle_zoom,
 };
 pub(in crate::attach) use plugins::{plugin_action, plugin_pane};
 pub(in crate::attach) use sessions::{
@@ -106,7 +100,7 @@ pub(super) fn run_action(
     effects
 }
 
-/// ADR-0109: ask a satellite spawn to bind to the satellite's instance
+/// Ask a satellite spawn to bind to the satellite's instance
 /// token, so a stranded pane can later be killed conditionally; local
 /// spawns are unchanged.
 fn bind_satellite_spawn(frame: &mut FrameKind) {
@@ -180,4 +174,36 @@ fn spawn_place(
         }
     };
     phux_client_core::organization::place_for(Some(&focused_place), source)
+}
+
+/// `enter-mode { name, once? }`: make `name` the active key mode. Bells when
+/// no such mode exists.
+pub(in crate::attach) fn enter_mode(
+    ActionCall {
+        resolved,
+        ctx,
+        effects,
+        ..
+    }: ActionCall<'_, '_>,
+) {
+    let once = resolved
+        .args
+        .get("once")
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
+    let entered =
+        str_arg(resolved, "name").is_some_and(|name| ctx.resolver.enter_mode(&name, once));
+    if entered {
+        tracing::debug!(args = ?resolved.args, "key mode entered");
+    } else {
+        tracing::warn!(args = ?resolved.args, "enter-mode names no key mode");
+        effects.bell = true;
+    }
+}
+
+/// `exit-mode`: leave the active key mode; a no-op outside one.
+pub(in crate::attach) fn exit_mode(ActionCall { ctx, .. }: ActionCall<'_, '_>) {
+    if ctx.resolver.exit_mode() {
+        tracing::debug!("key mode left");
+    }
 }

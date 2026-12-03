@@ -30,14 +30,24 @@ pub struct Chord {
     pub owner: Option<String>,
 }
 
+impl std::fmt::Debug for Chord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chord").finish_non_exhaustive()
+    }
+}
+
 impl Chord {
     /// Whether this window has a quick terminal to set up.
-    pub fn available(&self) -> bool {
+    pub const fn available(&self) -> bool {
         self.panel.is_some()
     }
 }
 
 /// The file's `quick-terminal`: `Some(None)` turns it off (`"none"`, `""`).
+#[expect(
+    clippy::option_option,
+    reason = "None: the file is silent; Some(None): the file turns it off"
+)]
 fn in_file(file: &RuneCfg) -> Option<Option<&str>> {
     let chord = file.quick_terminal.as_deref()?.trim();
     Some(Some(chord).filter(|chord| !chord.is_empty() && *chord != "none"))
@@ -47,20 +57,26 @@ fn in_file(file: &RuneCfg) -> Option<Option<&str>> {
 /// file's, else what Settings saved. Off by default: any chord taken
 /// globally is taken from every other app.
 pub(super) fn at_launch(file: &RuneCfg, prefs: &Prefs) -> (bool, String) {
-    match in_file(file) {
-        Some(chord) => (chord.is_some(), chord.unwrap_or(DEFAULT).to_owned()),
-        None => (
-            prefs.get(ON).unwrap_or(false),
-            prefs
-                .get::<String>(CHORD)
-                .filter(|chord| !chord.is_empty())
-                .unwrap_or_else(|| DEFAULT.to_owned()),
-        ),
-    }
+    in_file(file).map_or_else(
+        || {
+            (
+                prefs.get(ON).unwrap_or(false),
+                prefs
+                    .get::<String>(CHORD)
+                    .filter(|chord| !chord.is_empty())
+                    .unwrap_or_else(|| DEFAULT.to_owned()),
+            )
+        },
+        |chord| (chord.is_some(), chord.unwrap_or(DEFAULT).to_owned()),
+    )
 }
 
 /// A refusal in words, naming who holds the chord when that's known.
-pub fn refusal(error: &ShortcutError, chord: Option<&Shortcut>, owner: Option<&str>) -> String {
+pub(crate) fn refusal(
+    error: &ShortcutError,
+    chord: Option<&Shortcut>,
+    owner: Option<&str>,
+) -> String {
     match (error, chord, owner) {
         (ShortcutError::Conflict, Some(chord), Some(owner)) => {
             let sep = if cfg!(target_os = "macos") { "" } else { "+" };
@@ -100,7 +116,7 @@ impl Desk {
 
     /// Closing the main window keeps the app while the chord can still bring
     /// the panel: on macOS, where the Dock brings the window back.
-    pub fn keeps_running(&self) -> bool {
+    pub const fn keeps_running(&self) -> bool {
         cfg!(target_os = "macos") && self.quick_chord.id.is_some()
     }
 

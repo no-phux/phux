@@ -3,7 +3,7 @@
 //!
 //! It owns the connection, the outer terminal's raw mode and alt screen
 //! (restored on every exit path, ADR-0003), and a replica `Terminal` plus
-//! [`super::render::TerminalRenderer`] per pane (ADR-0013).
+//! [`super::render::TerminalRenderer`] per pane.
 
 #![allow(
     clippy::result_large_err,

@@ -25,7 +25,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::state::SharedState;
 
-pub use plan::{StartupCatalog, StartupSpec, catalog_from_plugins};
+pub(crate) use plan::catalog_from_plugins;
+pub use plan::{StartupCatalog, StartupSpec};
 use supervise::Cmd;
 
 /// How the supervisor re-reads `[[plugins]]` on a config-reload doorbell.
@@ -87,7 +88,7 @@ pub fn config_from(
 /// Handle stored on the server so upgrade and config reload can reach the
 /// supervisor without waiting on it while holding the state lock.
 #[derive(Clone, Debug)]
-pub struct StartupHandle {
+pub(crate) struct StartupHandle {
     tx: mpsc::UnboundedSender<Cmd>,
 }
 

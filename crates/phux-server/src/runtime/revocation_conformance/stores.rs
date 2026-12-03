@@ -53,24 +53,14 @@ fn token_store() -> (tempfile::TempDir, PathBuf, Arc<ReloadingTokenStore>) {
 /// `store`.
 fn phone_identity(store: &Arc<ReloadingTokenStore>) -> ConnectionIdentity {
     let credential = AuthenticatedCredential {
-        id: TOKEN_ID.to_owned(),
         principal: "test-principal".to_owned(),
-        scopes: vec![crate::auth::TERMINAL_CONTROL_SCOPE.to_owned()],
-        issued_at: Timestamp::now(),
-        expires_at: None,
-        generation: 1,
-        registry_instance: None,
-        subject: None,
-        managed: None,
+        ..crate::test_support::credential(TOKEN_ID, &[crate::auth::TERMINAL_CONTROL_SCOPE])
     };
     ConnectionIdentity {
         peer: PeerIdentity {
             uid: 0,
-            pid: None,
-            exe_path: None,
             mcp_host_key: Some(TOKEN_ID.to_owned()),
-            transport: TransportType::WebSocket,
-            source_addr: None,
+            ..crate::test_support::peer(TransportType::WebSocket)
         },
         bearer: Some(BearerAdmission::new(Arc::clone(store), &credential)),
         credential: Some(credential),

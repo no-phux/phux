@@ -4,10 +4,8 @@ use phux_design::{Mode, Roles};
 
 use super::*;
 
-mod shadows;
-
 fn system(dark: bool) -> Rc<Tokens> {
-    Tokens::resolve(&Inputs::system(dark))
+    crate::ui::tokens_for(dark, None)
 }
 
 /// Nesting, as the chrome's surfaces nest: a menu's items inside its
@@ -97,6 +95,139 @@ fn a_theme_changing_under_one_id_changes_the_version() {
     assert_ne!(a.version, b.version);
 }
 
+/// Each input turned on its own, from `base`. The pattern names every
+/// field with no `..`, so a knob added to `Inputs` does not build until it
+/// is turned here too.
+fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
+    let Inputs {
+        form,
+        theme,
+        dark,
+        forced,
+        glass,
+        type_scale,
+        increased_contrast,
+        reduce_transparency,
+        density,
+    } = base;
+    let contrast = forced::Forced::from(crate::test_support::visual::forced_colors(true));
+    let nord = crate::theme::find("nord").copied();
+    let other = match density {
+        Density::Comfortable => Density::Compact,
+        Density::Compact => Density::Comfortable,
+    };
+    vec![
+        (
+            "form",
+            Inputs {
+                form: match form {
+                    Form::Desktop => Form::Phone,
+                    Form::Phone => Form::Desktop,
+                },
+                ..base
+            },
+        ),
+        (
+            "theme",
+            Inputs {
+                theme: if theme.is_some() { None } else { nord },
+                ..base
+            },
+        ),
+        (
+            "dark",
+            Inputs {
+                dark: !dark,
+                ..base
+            },
+        ),
+        (
+            "forced",
+            Inputs {
+                forced: forced.xor(Some(contrast)),
+                ..base
+            },
+        ),
+        (
+            "glass",
+            Inputs {
+                glass: glass + 0.5,
+                ..base
+            },
+        ),
+        (
+            "type_scale",
+            Inputs {
+                type_scale: type_scale * 1.25,
+                ..base
+            },
+        ),
+        (
+            "increased_contrast",
+            Inputs {
+                increased_contrast: !increased_contrast,
+                ..base
+            },
+        ),
+        (
+            "reduce_transparency",
+            Inputs {
+                reduce_transparency: !reduce_transparency,
+                ..base
+            },
+        ),
+        (
+            "density",
+            Inputs {
+                density: other,
+                ..base
+            },
+        ),
+    ]
+}
+
+/// Memos key on `version`, so a knob it missed would leave them painted in
+/// the old look. It hashes the inputs whole: turning any one moves it.
+#[test]
+fn turning_any_input_changes_the_version() {
+    let base = Inputs::system(true);
+    let plain = Tokens::resolve(&base).version;
+    for (name, turned) in each_turned(base) {
+        assert_ne!(turned, base, "{name} turned");
+        assert_ne!(
+            Tokens::resolve(&turned).version,
+            plain,
+            "{name} moved the version"
+        );
+    }
+}
+
+#[test]
+fn density_sets_the_list_rhythm() {
+    let comfortable = system(true);
+    let compact = Tokens::resolve(&Inputs {
+        density: Density::Compact,
+        ..Inputs::system(true)
+    });
+    assert_eq!(comfortable.list, List::at(Density::Comfortable));
+    assert!((comfortable.list.row_h - comfortable.space.s8).abs() < f32::EPSILON);
+    assert!(compact.list.row_h < comfortable.list.row_h);
+    assert!(compact.list.gap < comfortable.list.gap);
+}
+
+/// Unset, the sidebar takes about a quarter of the window between its two
+/// bounds; `[rune] sidebar-width` fixes it, within its own.
+#[test]
+fn the_sidebar_follows_the_window_unless_set() {
+    use super::layout::sidebar_width;
+    assert_eq!(sidebar_width(0.0, None), tok::SPACE.sidebar_w);
+    assert_eq!(sidebar_width(500.0, None), 208.0);
+    assert_eq!(sidebar_width(1000.0, None), 240.0);
+    assert_eq!(sidebar_width(2000.0, None), 264.0);
+    assert_eq!(sidebar_width(2000.0, Some(320.0)), 320.0);
+    assert_eq!(sidebar_width(0.0, Some(20.0)), 160.0);
+}
+
 #[test]
 fn every_state_has_a_mark_and_the_quiet_pair_differ_by_word() {
     let t = system(true);
@@ -177,6 +308,10 @@ fn role_colors(roles: &Roles) -> Vec<rune::Color> {
     out
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "a runtime view takes its state by reference"
+)]
 fn kit_parts(_: &(), cx: &mut rune::Cx<()>) -> rune::El {
     let t = Tokens::resolve(&Inputs::system(cx.system_dark()));
     let k = &t.kit;
@@ -331,5 +466,59 @@ fn a_grey_accent_never_dims_what_it_emphasises() {
                 .accent
                 .accent_text
         );
+    }
+}
+
+const TIERS: [Tier; 3] = [Tier::Raised, Tier::Floating, Tier::Overlay];
+
+fn presented(element: rune::El) -> Vec<rune::Shadow> {
+    let mut rt = crate::test_support::runtime(
+        element.key("shadow-probe").size(80.0, 40.0),
+        |element, _| element.clone(),
+        (120.0, 80.0),
+        rune::Env::new(true, 2.0),
+    );
+    rt.set_system_reduced_motion(true);
+    rt.frame(0.0);
+    rt.presented_pose("shadow-probe")
+        .unwrap()
+        .shadows()
+        .to_vec()
+}
+
+#[test]
+fn own_and_kit_present_css_stacks_back_to_front() {
+    for dark in [false, true] {
+        let t = system(dark);
+        for tier in TIERS {
+            let stored = t.tiers.of(tier);
+            let expected: Vec<_> = stored.iter().rev().copied().collect();
+            let kit = t
+                .kit
+                .shadow_layers(stored)
+                .fold(rune::el(), rune::El::box_shadow);
+            assert_eq!(presented(kit), expected, "Kit {dark}/{tier:?}");
+            assert_eq!(
+                presented(t.elevate(rune::el(), tier)),
+                expected,
+                "OWN {dark}/{tier:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn forced_colors_drop_shadows_from_every_tier() {
+    for dark in [false, true] {
+        let t = Tokens::resolve(&Inputs {
+            forced: Some(forced::Forced::from(
+                crate::test_support::visual::forced_colors(dark),
+            )),
+            ..Inputs::system(dark)
+        });
+        for tier in TIERS {
+            assert!(presented(t.elevate(rune::el(), tier)).is_empty());
+            assert!(presented(t.elevate_panel(rune::el(), tier)).is_empty());
+        }
     }
 }

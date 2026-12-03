@@ -165,13 +165,6 @@ async fn fresh_inventory_discovers_peer_sessions_without_an_endless_sweep() {
         "new graph requires leaf discovery"
     );
     state.peers.sweep_pending = false;
-    state.sweep_peer_layouts(&mut client).await.unwrap();
-    let sent = frames_sent(&mut client, &mut server).await;
-    assert!(
-        sent.iter()
-            .any(|f| matches!(f, FrameKind::GetMetadata { key, .. }
-        if key == &phux_client::layout_ops::layout_key(SessionId::new(2))))
-    );
     state.fold_host_inventory(&result, Vec::new(), &mut RepaintAccumulator::default());
     assert!(
         !state.peers.sweep_pending,
@@ -179,7 +172,7 @@ async fn fresh_inventory_discovers_peer_sessions_without_an_endless_sweep() {
     );
 }
 
-/// ADR-0136: a satellite terminal on an unchanged session list still
+/// A satellite terminal on an unchanged session list still
 /// schedules one discovery sweep, and a second identical inventory does not.
 #[tokio::test(flavor = "current_thread")]
 async fn satellite_terminal_on_an_unchanged_session_list_schedules_one_sweep() {

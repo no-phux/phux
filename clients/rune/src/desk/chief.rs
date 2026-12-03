@@ -14,10 +14,10 @@ use super::Desk;
 use super::questions::response;
 
 /// The session the chief runs in when `[rune] chief` is unset.
-pub const DEFAULT_SESSION: &str = "chief";
+pub(crate) const DEFAULT_SESSION: &str = "chief";
 
 /// The composer and the right Command tap that opens it.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Chief {
     pub open: bool,
     pub draft: TextEdit,
@@ -88,7 +88,7 @@ impl Chief {
 }
 
 /// The session `chief` names, or none when the tap is turned off.
-pub fn session(chief: Option<&str>) -> Option<&str> {
+pub(crate) fn session(chief: Option<&str>) -> Option<&str> {
     match chief.map(str::trim) {
         None | Some("") => Some(DEFAULT_SESSION),
         Some(name) if name.eq_ignore_ascii_case("none") => None,
@@ -98,7 +98,7 @@ pub fn session(chief: Option<&str>) -> Option<&str> {
 
 /// The agent session in phux session `name` that takes typed prompts, and
 /// its activation, re-read from `topology` and each session's `view`.
-pub fn target(
+pub(crate) fn target(
     topology: Option<&Topology>,
     name: &str,
     view: impl Fn(&ResourceId) -> Option<NativeView>,
@@ -202,7 +202,7 @@ impl Desk {
     }
 
     /// Put the composer away; an unsent draft stays for next time.
-    pub fn close_chief(&mut self) {
+    pub const fn close_chief(&mut self) {
         self.chief.open = false;
         self.chief.armed = false;
         self.chief.draft.focused = false;

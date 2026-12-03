@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 
 use super::{announce, list, shorten, stop, withdraw};
 use crate::runtime::commands::CommandContext;
+use crate::runtime::test_support::expect_error_code as code;
 use crate::state::{ClientId, Outbound, SharedState};
 
 fn client(state: &SharedState, id: u64, name: &str) -> (CommandContext, mpsc::Receiver<Outbound>) {
@@ -38,13 +39,6 @@ fn listed(state: &SharedState) -> Vec<ForwardListener> {
     match list(state) {
         CommandResult::OkWith(CommandValue::ForwardListeners(listeners)) => listeners,
         other => panic!("list failed: {other:?}"),
-    }
-}
-
-fn code(result: &CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => *code,
-        other => panic!("expected an error, got {other:?}"),
     }
 }
 

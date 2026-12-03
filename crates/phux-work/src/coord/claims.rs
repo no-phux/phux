@@ -359,7 +359,6 @@ fn sql_secs(secs: u64) -> i64 {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
     use super::*;
 
     fn store() -> (tempfile::TempDir, Store) {

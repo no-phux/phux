@@ -1,15 +1,13 @@
-/// phux-ytxc gap (c): on an `ORGANIZATION` server a control connection that
-/// cannot open is a failed arrangement read, reported, that releases the
-/// write fence; the attach never falls back to the layout key.
+/// phux-ytxc gap (c): a control connection that cannot open is a failed
+/// arrangement read, reported, that releases the write fence; the attach
+/// touches no layout metadata.
 #[tokio::test(flavor = "current_thread")]
-async fn an_unreachable_arrangement_link_never_falls_back_to_the_layout_key() {
+async fn an_unreachable_arrangement_link_is_a_failed_read_that_releases_the_fence() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
     let _ = frames_sent(&mut client, &mut server).await;
-    state.organization_supported = true;
     state.set_control_dial(crate::attach::Dial::uds(&dir.path().join("absent.sock")));
-    let session = state.peers.focused_session.expect("a focused session");
 
     state.subscribe_bootstrap(&mut client, true).await.unwrap();
     assert!(
@@ -17,7 +15,6 @@ async fn an_unreachable_arrangement_link_never_falls_back_to_the_layout_key() {
         "the link is set without connecting"
     );
     assert!(state.arrangement_read_owed);
-    assert!(state.layout_get_request_id.is_none());
     state
         .settle_arrangement_read(
             &mut client,
@@ -35,12 +32,11 @@ async fn an_unreachable_arrangement_link_never_falls_back_to_the_layout_key() {
     assert!(
         !sent.iter().any(|frame| matches!(
             frame,
-            FrameKind::GetMetadata { key, .. }
-                | FrameKind::SubscribeMetadata { key, .. }
-                | FrameKind::SetMetadata { key, .. }
-                if *key == phux_client::layout_ops::layout_key(session)
+            FrameKind::GetMetadata { scope: Scope::Group(_), .. }
+                | FrameKind::SubscribeMetadata { scope: Scope::Group(_), .. }
+                | FrameKind::SetMetadata { .. }
         )),
-        "the layout key is never used: {sent:?}"
+        "no layout metadata is read or written: {sent:?}"
     );
 }
 
@@ -73,7 +69,6 @@ async fn a_failed_first_arrangement_read_never_overwrites_the_stored_record() {
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
     let _ = frames_sent(&mut client, &mut server).await;
-    state.organization_supported = true;
     // The dial names a socket that is not up yet.
     state.set_control_dial(crate::attach::Dial::uds(&dir.path().join("phux.sock")));
     state.peers.focused_session = Some(our_id);
@@ -106,7 +101,7 @@ async fn a_failed_first_arrangement_read_never_overwrites_the_stored_record() {
         ]))
         .organization(fixture);
     let (_socket, org_server) = serve_one(dir.path(), spec);
-    state.broadcast_layout(&mut client).await.unwrap();
+    state.broadcast_layout().await;
     assert!(
         state.arrangement_read_owed,
         "an unsaved edit owes the read again"
@@ -172,7 +167,6 @@ async fn an_empty_arrangement_keeps_the_bootstrap_pane_unarranged() {
 
     let (mut state, mut client, _server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    state.organization_supported = true;
     state.set_control_dial(crate::attach::Dial::uds(&socket));
     state.peers.focused_session = Some(session_id);
     state.mirror.workspace = ArrangementDoc::single(pane.clone());

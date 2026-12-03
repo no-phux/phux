@@ -62,6 +62,23 @@ fn report_launch(
     }
 }
 
+/// Install the notify mode and parent stored on the launch record of the
+/// live pane `wire`.
+pub(in crate::runtime) fn reinstall_launch_metadata(s: &mut ServerState, wire: &ResourceId) {
+    let launch = s
+        .idspace
+        .resource_from_wire(wire)
+        .and_then(|id| s.registry().record(id))
+        .and_then(|record| match &record.launch {
+            Some(LaunchSpec::Terminal(launch)) => Some(launch.clone()),
+            _ => None,
+        });
+    if let Some(launch) = launch {
+        super::notify_mode::install(s, wire, &launch);
+        super::parent::install(s, wire, &launch);
+    }
+}
+
 /// Commit `edit` to the launch record of the live Terminal `terminal`.
 /// Nothing is written when the edit changes nothing, or for a pane with no
 /// current activation or Terminal launch.

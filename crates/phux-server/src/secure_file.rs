@@ -9,10 +9,6 @@
 //! locked directory. Ancestors must also be owner (or root) controlled.
 //! File buffers are sized from metadata and scrubbed when not returned
 //! (best effort). Diagnostics name a file's role, never its path.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-private substrate: the auth and workload stores reach these through this module"
-)]
 
 use std::fs;
 use std::os::unix::fs::MetadataExt;

@@ -1,7 +1,5 @@
 //! Plugin action discovery and binding precedence.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use super::*;
 use crate::keybind::{Feed, parse_chord};
 

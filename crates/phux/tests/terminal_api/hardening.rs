@@ -166,10 +166,7 @@ fn retained_durable_inspection_agrees_with_receipts_for_real_execs() {
         ]))
         .unwrap();
         assert_eq!(record["execution"], receipt["execution"]);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        let runtime = crate::common::runtime();
         let inventory = runtime
             .block_on(phux_client::org::fetch_from_socket(&server.socket))
             .unwrap();

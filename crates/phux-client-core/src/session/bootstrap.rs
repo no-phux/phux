@@ -1,10 +1,8 @@
 //! The Terminal lane's bootstrap staging: begin, chunk validation, limits,
 //! and READY.
 
-use super::lane::{BeginFrame, ChunkFrame, LaneCx, LaneRails, ReadyFrame};
-use super::staging_rules::{
-    StagingClock, chunk_admission, fence_replaced, reject_retired, retire_for_codec_failure,
-};
+use super::lane::{BeginFrame, ChunkFrame, LaneCx, ReadyFrame};
+use super::staging_rules::{StagingClock, chunk_admission};
 use super::{
     EffectBuffer, EngineAdapter, EngineEffect, EngineEffectBuffer, HistoryCursor, KernelError,
     ReplicaKey, Staging, TerminalState, generation_of, mismatch_error, progressive_finish_missing,
@@ -19,7 +17,7 @@ impl<R> TerminalState<R> {
     ) -> Result<(), KernelError<E::Error>> {
         let terminal_id = cx.resource_id;
         let generation = frame.generation;
-        reject_retired(&self.retired, terminal_id, generation)?;
+        self.retired.reject(terminal_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
             return Err(KernelError::DuplicateGeneration {
                 terminal_id: terminal_id.clone(),
@@ -32,8 +30,7 @@ impl<R> TerminalState<R> {
         let engine = match cx.adapter.start_replica(frame.profile, frame.geometry) {
             Ok(engine) => engine,
             Err(error) => {
-                retire_for_codec_failure(
-                    &mut self.retired,
+                self.retired.retire_for_codec_failure(
                     terminal_id,
                     generation,
                     frame.base_seq,
@@ -61,11 +58,8 @@ impl<R> TerminalState<R> {
             accepted_chunks: 0,
             clock: StagingClock::start(cx.now_ms),
         }) {
-            fence_replaced(
-                &mut self.retired,
-                generation_of(&old_staging.key),
-                old_staging.base_seq,
-            );
+            self.retired
+                .fence_replaced(generation_of(&old_staging.key), old_staging.base_seq);
         }
         Ok(())
     }
@@ -94,13 +88,8 @@ impl<R> TerminalState<R> {
     ) {
         engine_effects.clear();
         self.staging = None;
-        retire_for_codec_failure(
-            &mut self.retired,
-            terminal_id,
-            generation,
-            last_valid_seq,
-            effects,
-        );
+        self.retired
+            .retire_for_codec_failure(terminal_id, generation, last_valid_seq, effects);
     }
 
     pub(super) fn chunk<E: EngineAdapter<Replica = R>>(
@@ -111,7 +100,7 @@ impl<R> TerminalState<R> {
     ) -> Result<(), KernelError<E::Error>> {
         let terminal_id = cx.resource_id;
         let generation = frame.generation;
-        reject_retired(&self.retired, terminal_id, generation)?;
+        self.retired.reject(terminal_id, generation)?;
         let staging = self
             .staging
             .as_ref()
@@ -183,7 +172,7 @@ impl<R> TerminalState<R> {
     ) -> Result<(), KernelError<E::Error>> {
         let terminal_id = cx.resource_id;
         let generation = frame.generation;
-        reject_retired(&self.retired, terminal_id, generation)?;
+        self.retired.reject(terminal_id, generation)?;
         let staging = self
             .staging
             .as_ref()

@@ -3,19 +3,20 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::{Desk, NoticeKind};
-use crate::keys::{self, Shortcut};
+use crate::keys::Shortcut;
 use crate::palette::{self, Hit, Mode, Target};
 
 mod menus;
 mod paths;
-pub use menus::with_menus;
-pub use paths::PathSearch;
+pub(crate) use menus::with_menus;
+pub(super) use paths::PathSearch;
 
 /// What right-clicking a tab offers, in order.
-pub const TAB_MENU: [Shortcut; 3] = [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
+pub(crate) const TAB_MENU: [Shortcut; 3] =
+    [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
 
 /// What right-clicking a pane offers, in order.
-pub const CONTEXT_MENU: [Shortcut; 8] = [
+pub(crate) const CONTEXT_MENU: [Shortcut; 8] = [
     Shortcut::Copy,
     Shortcut::Paste,
     Shortcut::Screenshot,
@@ -27,7 +28,7 @@ pub const CONTEXT_MENU: [Shortcut; 8] = [
 ];
 
 impl Desk {
-    pub fn close_menu(&mut self) {
+    pub const fn close_menu(&mut self) {
         self.pointer.menu = None;
         self.pointer.tab_menu = false;
     }
@@ -192,7 +193,7 @@ impl Desk {
                     topology,
                     self.connection.reorder.order(),
                     native,
-                    self.resource_items(),
+                    Self::resource_items(),
                 );
                 self.sectioned(palette::rank(items, query))
             }
@@ -234,16 +235,15 @@ impl Desk {
                 items.extend(super::views::items(&self.views));
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
-                items.extend(self.resource_items());
+                items.extend(Self::resource_items());
                 let listed: Vec<_> = shown.into_iter().map(|r| r.id).collect();
                 let tabs = self.palette_tabs(&listed);
                 self.sectioned(palette::rank_grouped(items, &tabs, query))
             }
-            Mode::Mirror(source) => self.mirror_items(source, query),
+            Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
             Mode::Shortcuts => palette::rank(palette::shortcut_items(), query),
             Mode::Essentials => palette::rank(palette::essential_items(), query),
-            Mode::Playground => palette::rank(palette::action_items(keys::PLAYGROUND), query),
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Sessions => {
                 let mut hits = palette::rank(
@@ -324,7 +324,7 @@ impl Desk {
     }
 
     /// Put a picked path at its pane's prompt as one shell word.
-    fn insert_path(&mut self, path: &str, search: PathSearch) {
+    fn insert_path(&mut self, path: &str, search: &PathSearch) {
         let still_there = self
             .connection
             .topology
@@ -344,17 +344,13 @@ impl Desk {
     pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Only the rendered rows can be highlighted.
         let count = self.palette_hits().len().min(palette::ROWS);
-        match event.key {
+        let moved = super::input::list_nav(count, self.palette_picked, &event.key);
+        match (&event.key, moved) {
             // The first press on a phone's touch list shows the row Return
             // runs before it moves anything.
-            Key::Down | Key::Tab | Key::Up if count > 0 && !self.palette_pick_shown() => {
-                self.palette_keyed = true;
-            }
-            Key::Down | Key::Tab if count > 0 => {
-                self.palette_picked = (self.palette_picked + 1) % count
-            }
-            Key::Up if count > 0 => self.palette_picked = (self.palette_picked + count - 1) % count,
-            Key::Escape => {
+            (_, Some(_)) if !self.palette_pick_shown() => self.palette_keyed = true,
+            (_, Some(next)) => self.palette_picked = next,
+            (Key::Escape, None) => {
                 self.close_palette();
                 tx.blur();
             }
@@ -419,8 +415,8 @@ impl Desk {
             Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
             Target::Screens => self.open_screens(),
-            Target::Screen(host, target) => self.start_screen(host, target),
-            Target::Terminal { id, session } => self.show(id, &session),
+            Target::Screen(host, target) => self.start_screen(host, &target),
+            Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -438,7 +434,7 @@ impl Desk {
             Target::ForwardPort(terminal, port) => self.forward_port(&terminal, port),
             Target::Path(path) => {
                 if let Some(search) = search {
-                    self.insert_path(&path, search);
+                    self.insert_path(&path, &search);
                 }
             }
         }
@@ -485,6 +481,6 @@ impl Desk {
             }
             return;
         };
-        self.show(id, name);
+        self.show(&id, name);
     }
 }

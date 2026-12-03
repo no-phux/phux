@@ -1,7 +1,7 @@
 use super::*;
 
 fn dist(a: Pt, b: Pt) -> f32 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 #[test]

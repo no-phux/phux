@@ -1,11 +1,11 @@
-//! `phux pair` — mint, rotate, or revoke remote credentials (ADR-0031).
+//! `phux pair` — mint, rotate, or revoke remote credentials.
 //!
 //! The token authenticates a device that attaches over `wss://` or QUIC; the
 //! server reads the same token store at `PHUX_WS_TOKENS`. Minting first asks
 //! the running server which remote listeners it has bound (`GET_STATE`'s
 //! listener report) and refuses when none would accept the credential, so a
 //! token, link, or QR is only ever printed for a door that is open, and the
-//! link names the address that door is actually bound to (ADR-0141). When
+//! link names the address that door is actually bound to. When
 //! nothing is bound because `[policy] mode` is unset, a terminal offers to
 //! write `paired` and restart the server (`--enable` does that without
 //! asking; `--json` does not ask). `ls`, `prune`, `rotate`, and `revoke` only edit the store and
@@ -138,7 +138,7 @@ fn build_connect_link_pinned(
     link
 }
 
-/// Build a relay link (ADR-0149): the relay's `quic://` endpoint, the route
+/// Build a relay link: the relay's `quic://` endpoint, the route
 /// it is dialed with as `sni`, the relay's pin, and the server's token.
 fn build_relay_connect_link(
     relay: &str,
@@ -148,9 +148,8 @@ fn build_relay_connect_link(
     token: &str,
 ) -> String {
     let mut link = format!("{CONNECT_URI_PREFIX}?quic=quic://{relay}&sni={route}");
-    // `fp` pins the relay, which terminates the outer TLS (ADR-0149); `ca`
-    // pins the server, which the end-to-end session inside verifies
-    // (ADR-0154).
+    // `fp` pins the relay, which terminates the outer TLS; `ca`
+    // pins the server, which the end-to-end session inside verifies.
     push_link_credentials(&mut link, name, pins, token);
     link
 }
@@ -191,7 +190,7 @@ fn legacy_connect_link(link: &str) -> Option<String> {
 /// Turn a live listener bind into a device-dialable endpoint. An unspecified
 /// bind (`0.0.0.0`/`::`) uses the first overlay address; loopback is not
 /// advertised to another device. An address the host's `MagicDNS` name stands
-/// for is named by that name instead (ADR-0164), so the link survives the
+/// for is named by that name instead, so the link survives the
 /// tailnet reassigning the address.
 fn resolve_bound_endpoint(
     scheme: &str,
@@ -365,7 +364,7 @@ fn advertised_names(
 }
 
 /// Warn when the certificate being fingerprinted does not name the address
-/// the link advertises (ADR-0091). Widening the SANs rotates the fingerprint
+/// the link advertises. Widening the SANs rotates the fingerprint
 /// every paired device pins, so it stays an explicit operator action.
 fn warn_on_uncovered_names(cert: &std::path::Path, key: &std::path::Path, advertised: &[String]) {
     let Ok(uncovered) = phux_server::transport::tls::uncovered_names(cert, advertised) else {
@@ -485,13 +484,13 @@ const fn shows_default_qr(other_form: bool, stdout_is_terminal: bool) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Door {
     /// A bound listener; with `enroll`, the link also carries a single-use
-    /// enrollment ticket (ADR-0154).
+    /// enrollment ticket.
     Listener {
         /// `--enroll`.
         enroll: bool,
     },
     /// A relay route (`--relay-route`, ADR-0149); with `enroll`, as for a
-    /// listener, enrolled end to end through the relay (ADR-0154).
+    /// listener, enrolled end to end through the relay.
     Relay {
         /// The route.
         route: RelayRoute,
@@ -548,8 +547,8 @@ const ENROLL_NEEDS_QUIC: &str = "phone pairing needs a device-dialable QUIC list
      address cannot be advertised to a phone. `--no-enroll` mints a link for a device that is \
      already enrolled";
 
-/// The fields a mint document gained after its first schema: the CA pin
-/// (ADR-0153), an enrollment ticket (ADR-0154), and the single-use link
+/// The fields a mint document gained after its first schema: the CA pin,
+/// an enrollment ticket, and the single-use link
 /// deadline (#2398). Additive: `phux host add` reads them, and older readers
 /// ignore them.
 fn add_pins_to_document(
@@ -569,7 +568,7 @@ fn add_pins_to_document(
 }
 
 /// `phux pair --relay-route ROUTE [--relay HOST:PORT]`: which relay route a
-/// credential is minted for (ADR-0149).
+/// credential is minted for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RelayRoute {
     /// The route the relay enrolled this server's connector under.
@@ -606,13 +605,13 @@ struct LinkOutput<'a> {
 }
 
 /// Mint a credential that reaches this server through a relay route, and
-/// print the relay link (ADR-0149). The door is the server's outbound
+/// print the relay link. The door is the server's outbound
 /// connector, not a listener, so the ADR-0141 gate becomes: the server
 /// answers on `socket`, and the config names the `[[connector]]` relay the
 /// link dials. The link pins the relay's certificate (the relay terminates
 /// only the outer TLS) and carries the route as `sni`, and pins this server's
 /// CA as `ca`: the device runs its session end to end with this server, and
-/// the token crosses the relay inside it (ADR-0180).
+/// the token crosses the relay inside it.
 fn mint_relay_link(
     relay: &RelayRoute,
     socket: &Path,
@@ -632,9 +631,9 @@ fn mint_relay_link(
         }
     };
     // The server's own CA, which a consumer verifies end to end through the
-    // relay (ADR-0154). A relayed consumer is admitted only through that
+    // relay. A relayed consumer is admitted only through that
     // session, so a server whose certificate predates its CA has nothing to
-    // pair through a relay: the plain relayed stream is retired (ADR-0179).
+    // pair through a relay: the plain relayed stream is retired.
     // Refused before anything is minted.
     let Some(authority) =
         phux_server::transport::tls::presented_authority(&resolve_certificate_paths(None).cert)
@@ -747,7 +746,7 @@ struct PairAddresses {
     quic_endpoint: Option<String>,
     /// The names a certificate minted for this run must claim.
     advertised: Vec<String>,
-    /// The `MagicDNS` name an endpoint was named by, when one was (ADR-0164).
+    /// The `MagicDNS` name an endpoint was named by, when one was.
     magic_dns_name: Option<String>,
 }
 
@@ -766,7 +765,7 @@ impl PairAddresses {
     /// `MagicDNS` name is claimed by a certificate this run generates but is
     /// not warned about: it stands for an overlay address that is checked,
     /// the server's own listener provisions most certificates without it,
-    /// and phux's pinning clients never check it (ADR-0164).
+    /// and phux's pinning clients never check it.
     fn checked_names(&self) -> Vec<String> {
         self.advertised
             .iter()
@@ -777,7 +776,7 @@ impl PairAddresses {
 }
 
 /// Resolve every address this run advertises. Runs before the certificate
-/// is provisioned, because SANs are chosen at generation time (ADR-0091).
+/// is provisioned, because SANs are chosen at generation time.
 /// `--host` is the operator's own claim about how devices reach the server,
 /// so it keeps the link on addresses rather than consulting `MagicDNS`.
 fn resolve_pair_addresses(host: Option<&str>, live: LiveListeners) -> PairAddresses {
@@ -892,7 +891,7 @@ fn read_pairing_fingerprint(cert: &std::path::Path) -> Option<String> {
         .ok()
 }
 
-/// The workload CA the server's certificate chains to (ADR-0153); `None` for
+/// The workload CA the server's certificate chains to; `None` for
 /// a self-signed or operator-supplied leaf.
 fn read_pairing_authority(cert: &std::path::Path) -> Option<String> {
     phux_server::transport::tls::presented_authority(cert)
@@ -900,8 +899,8 @@ fn read_pairing_authority(cert: &std::path::Path) -> Option<String> {
         .flatten()
 }
 
-/// Mint the single-use enrollment ticket a `--enroll` link carries
-/// (ADR-0154), with the ceiling `phux host add` enrolls with. `None` after
+/// Mint the single-use enrollment ticket a `--enroll` link carries,
+/// with the ceiling `phux host add` enrolls with. `None` after
 /// reporting a failure.
 fn mint_enrollment_ticket() -> Option<phux_server::workload::tickets::MintedTicket> {
     use phux_server::workload::tickets;
@@ -1302,9 +1301,6 @@ mod tests {
         assert_eq!(host.as_deref(), Some("wss://100.64.0.2:8787"));
     }
 
-    /// A `MagicDNS` link is the same shape, and both legs parse: the CLI's own
-    /// parser accepts `quic://NAME:PORT`, and the certificate SANs carry the
-    /// name whichever leg names it.
     #[test]
     fn a_magic_dns_link_round_trips_and_names_its_sans() {
         let magic = magic_dns();
@@ -1432,9 +1428,6 @@ mod tests {
         }
     }
 
-    /// No listener report, or one with nothing bound, is an unbound result;
-    /// any bound row admits a mint. The unset-mode refusal is one line that
-    /// names `--enable` and the setting; another cause names `--listen`.
     #[test]
     fn a_mint_needs_a_bound_remote_listener() {
         let socket = Path::new("/run/phux.sock");
@@ -1544,7 +1537,7 @@ mod tests {
     }
 
     /// The SAN list must be exactly what a client will ask for: the link's
-    /// host with no scheme, no port, and no v6 brackets (phux-q9a0).
+    /// host with no scheme, no port, and no v6 brackets.
     #[test]
     fn advertised_names_are_the_hosts_a_client_verifies() {
         let overlay = [V4];
@@ -1708,7 +1701,6 @@ mod tests {
         );
     }
 
-    /// The custom-scheme spelling parses to identical credentials.
     #[test]
     fn legacy_scheme_is_the_same_link_under_another_prefix() {
         let link = build_connect_link(
@@ -1787,8 +1779,6 @@ mod tests {
         }
     }
 
-    /// A relay link (ADR-0149) carries the relay as `quic`, the route as
-    /// `sni`, and no `url`; it round-trips under both prefixes.
     #[test]
     fn relay_link_round_trips_without_a_url() {
         let link = build_relay_connect_link(
@@ -1829,8 +1819,6 @@ mod tests {
         }
     }
 
-    /// The relay a link dials is the one configured connector, or the one
-    /// `--relay` names; nothing or an ambiguous choice is refused.
     #[test]
     fn relay_link_dials_a_configured_connector() {
         let one = vec![connector("relay.example:4433")];
@@ -1854,8 +1842,6 @@ mod tests {
         );
     }
 
-    /// `write_paired_mode` creates a missing file and, on an existing one,
-    /// keeps every other key and comment.
     #[test]
     fn write_paired_mode_preserves_existing_keys_and_comments() {
         let dir = tempfile::tempdir().expect("tempdir");

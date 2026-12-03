@@ -1,4 +1,4 @@
-//! Background jobs (ADR-0172): work run off the input loop that reports
+//! Background jobs: work run off the input loop that reports
 //! back as a toast. [`Jobs::start`] refuses a second job of an exclusive
 //! [`JobKind`]; results arrive through [`Jobs::next`]. The production attach
 //! shares one `Jobs` per process ([`Jobs::process`]) so a job and its guard
@@ -15,9 +15,9 @@ use tokio::sync::mpsc;
 /// What a job is, for its in-flight guard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(in crate::attach) enum JobKind {
-    /// A plugin manifest action (ADR-0017); any number run at once.
+    /// A plugin manifest action; any number run at once.
     PluginAction,
-    /// An organize run or undo (ADR-0174); two at once would race on the
+    /// An organize run or undo; two at once would race on the
     /// shared undo record, so one at a time.
     Organize,
 }
@@ -39,19 +39,16 @@ impl JobKind {
 /// A toast's title and body lines, built off the input loop (no theme).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) struct Toast {
-    /// The toast title.
     pub(in crate::attach) title: String,
     /// Its body lines.
     pub(in crate::attach) lines: Vec<String>,
 }
 
 impl Toast {
-    /// A one-line toast.
     pub(in crate::attach) fn new(title: impl Into<String>, line: impl Into<String>) -> Self {
         Self::lines(title, vec![line.into()])
     }
 
-    /// A toast with `lines` as its body.
     pub(in crate::attach) fn lines(title: impl Into<String>, lines: Vec<String>) -> Self {
         Self {
             title: title.into(),
@@ -122,7 +119,6 @@ impl Job {
         self
     }
 
-    /// The job's kind.
     #[cfg(test)]
     pub(in crate::attach) const fn kind(&self) -> JobKind {
         self.kind
@@ -155,7 +151,6 @@ pub(in crate::attach) struct Jobs {
 }
 
 struct Shared {
-    /// Exclusive kinds with a job in flight.
     in_flight: Mutex<HashSet<JobKind>>,
     /// Kept here so the queue never closes while a `Jobs` exists.
     done_tx: mpsc::UnboundedSender<JobDone>,
@@ -240,7 +235,6 @@ impl Jobs {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

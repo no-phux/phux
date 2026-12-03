@@ -1,8 +1,8 @@
-//! The other machines, watched while a playground is open: one
+//! The other machines, watched while the galaxy is open: one
 //! read-only connection each (no attach, no views), folding its topology and
 //! agent events the way this window folds its own, so their agents show as
-//! scene agents, and each one's agent stats ([`crate::creature`]), as
-//! this window's own. Nothing is watched while all playgrounds are closed.
+//! its stars, and each one's agent stats ([`crate::creature`]), as
+//! this window's own. Nothing is watched while it is closed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -20,10 +20,11 @@ use crate::creature::{self, Stats};
 mod handoff;
 mod projection;
 pub(super) use handoff::Handoff;
-pub use projection::{Agent, Machine};
+pub(crate) use projection::{Agent, Machine};
 
 /// One other machine's server, as a watch sees it.
-pub struct Watch {
+#[derive(Debug)]
+pub(crate) struct Watch {
     client: Arc<Client>,
     topology: Option<Topology>,
     /// The original HELLO and epoch of the cached topology, not the latest
@@ -68,7 +69,7 @@ impl WatchScope {
 impl Watch {
     /// Its agents, ids tagged with the machine so they never meet this
     /// window's own; `None` until its topology has arrived.
-    pub fn agents(&self, machine: &Option<String>, now: f64) -> Option<Vec<Agent>> {
+    pub(crate) fn agents(&self, machine: Option<&str>, now: f64) -> Option<Vec<Agent>> {
         let topology = self.topology.as_ref()?;
         let agents = projection::agents_on(
             topology,
@@ -80,18 +81,16 @@ impl Watch {
     }
 
     /// Answering, as far as the last observation says.
-    pub fn online(&self) -> bool {
+    pub(crate) const fn online(&self) -> bool {
         self.topology.is_some() && !self.status.is_terminal()
     }
 }
 
 /// Mark `agents` as `machine`'s, with ids that cannot meet another server's.
-fn tag(mut agents: Vec<Agent>, machine: &Option<String>) -> Vec<Agent> {
-    let name = machine
-        .clone()
-        .unwrap_or_else(|| crate::machines::LOCAL.to_owned());
+fn tag(mut agents: Vec<Agent>, machine: Option<&str>) -> Vec<Agent> {
+    let name = machine.unwrap_or(crate::machines::LOCAL).to_owned();
     for agent in &mut agents {
-        agent.machine.clone_from(machine);
+        agent.machine = machine.map(str::to_owned);
         agent.here = false;
         if let Some(id) = agent.terminal.local_id() {
             agent.id = ResourceId::satellite(name.clone(), id);
@@ -101,7 +100,7 @@ fn tag(mut agents: Vec<Agent>, machine: &Option<String>) -> Vec<Agent> {
 }
 
 #[derive(Default)]
-pub struct Fleet {
+pub(crate) struct Fleet {
     pub watches: HashMap<Option<String>, Watch>,
     /// Machines that could not be dialed this time the views were open.
     refused: HashSet<Option<String>>,
@@ -114,10 +113,14 @@ pub struct Fleet {
 /// The runtime keeps the key subscribed across reattaches.
 fn take_stats(client: &Client, asked: &mut bool, stats: &mut Stats, now: f64) -> bool {
     if !*asked {
-        *asked = client.watch_global_metadata(creature::KEY.to_owned()) != 0;
+        *asked = client
+            .with_control(|control| control.watch_global_metadata(creature::KEY.to_owned()))
+            != 0;
     }
     let mut changed = false;
-    for value in client.take_global_metadata() {
+    for value in
+        client.with_control(phux_client_runtime::control::ControlPlane::take_global_metadata)
+    {
         if value.key == creature::KEY {
             *stats = Stats::parse(value.value.as_deref(), now);
             changed = true;
@@ -129,7 +132,7 @@ fn take_stats(client: &Client, asked: &mut bool, stats: &mut Stats, now: f64) ->
 impl Desk {
     /// Open, drain and close watches. True when any machine's agents changed.
     pub(super) fn tick_fleet(&mut self) -> bool {
-        if self.playground.is_none() {
+        if !self.galaxy.open {
             self.fleet.watches.clear();
             self.fleet.refused.clear();
             return false;
@@ -191,7 +194,8 @@ impl Desk {
         if !Weak::ptr_eq(&fleet.here_client, &Arc::downgrade(&client)) {
             fleet.here = Stats::default();
             // Remembered by the runtime, and asked again on every attach.
-            let _ = client.watch_global_metadata(creature::KEY.to_owned());
+            let _ = client
+                .with_control(|control| control.watch_global_metadata(creature::KEY.to_owned()));
             fleet.here_client = Arc::downgrade(&client);
         }
     }
@@ -271,7 +275,7 @@ mod tests {
     #[test]
     fn another_machines_agents_keep_their_terminal_but_never_share_an_id() {
         let here = agent(9);
-        let there = tag(vec![agent(9)], &Some("powerhouse-1".into())).remove(0);
+        let there = tag(vec![agent(9)], Some("powerhouse-1")).remove(0);
         assert_ne!(
             here.id, there.id,
             "the same @9 on two servers is two agents"
@@ -283,7 +287,7 @@ mod tests {
         );
         assert_eq!(there.machine.as_deref(), Some("powerhouse-1"));
         assert!(!there.here);
-        let local = tag(vec![agent(9)], &None).remove(0);
+        let local = tag(vec![agent(9)], None).remove(0);
         assert_eq!(local.machine, None, "this computer, seen from a remote");
         assert_ne!(local.id, here.id);
     }

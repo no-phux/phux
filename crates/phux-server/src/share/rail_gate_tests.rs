@@ -350,6 +350,48 @@ fn an_excluded_directory_hides_its_descendants() {
 }
 
 #[test]
+fn a_trailing_slash_exclude_forbids_the_folded_name() {
+    let mut fix = Fix::new();
+    let parsed = phux_config::parse_str(
+        "[share]\nexcludes = [\"Secret/\"]\n",
+        std::path::Path::new("config.toml"),
+    )
+    .expect("share config");
+    fix.cfg.excludes = parsed.share.excludes;
+    std::fs::create_dir_all(fix.root.join("secret/a")).unwrap();
+    std::fs::write(fix.root.join("secret/a/b"), b"hidden").unwrap();
+    let path = "secret/a/b";
+    let read = fix.run(ShareRequest::Read {
+        path: path.to_owned(),
+        offset: 0,
+        max: 64,
+    });
+    assert!(
+        matches!(
+            read,
+            ShareAnswer::Error {
+                code: ShareCode::Forbidden,
+                ..
+            }
+        ),
+        "{path} read {read:?}"
+    );
+    let listed = fix.run(ShareRequest::Ls {
+        prefix: path.to_owned(),
+    });
+    assert!(
+        matches!(
+            listed,
+            ShareAnswer::Error {
+                code: ShareCode::Forbidden,
+                ..
+            }
+        ),
+        "{path} ls {listed:?}"
+    );
+}
+
+#[test]
 fn rm_of_an_excluded_file_does_not_return_its_digest() {
     let fix = Fix::new();
     std::fs::write(fix.root.join(".env"), b"secret").unwrap();

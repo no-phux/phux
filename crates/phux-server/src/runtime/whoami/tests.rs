@@ -136,11 +136,7 @@ fn an_origin_on_a_network_route_is_not_reported() {
 fn peer(transport: TransportType, uid: u32) -> PeerIdentity {
     PeerIdentity {
         uid,
-        pid: None,
-        exe_path: None,
-        mcp_host_key: None,
-        transport,
-        source_addr: None,
+        ..crate::test_support::peer(transport)
     }
 }
 
@@ -156,15 +152,8 @@ fn host() -> ServingHost {
 
 fn credential() -> AuthenticatedCredential {
     AuthenticatedCredential {
-        id: "0123abcd".to_owned(),
         principal: "phone".to_owned(),
-        scopes: vec!["terminal.control".to_owned()],
-        issued_at: Timestamp::now(),
-        expires_at: None,
-        generation: 1,
-        registry_instance: None,
-        subject: None,
-        managed: None,
+        ..crate::test_support::credential("0123abcd", &["terminal.control"])
     }
 }
 

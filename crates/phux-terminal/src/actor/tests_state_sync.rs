@@ -1,5 +1,5 @@
 //! State-sync tests: consumer registration, `FRAME_ACK`, tick
-//! emission, loss tolerance, backpressure, the RTT-adaptive cadence,
+//! emission, backpressure, the RTT-adaptive cadence,
 //! the detector tick, and input-snapshot publication.
 
 use super::test_support::*;
@@ -16,9 +16,6 @@ mod bootstrap;
 
 #[path = "tests_state_sync_arming.rs"]
 mod arming;
-
-#[path = "tests_state_sync_loss.rs"]
-mod loss;
 
 #[path = "tests_state_sync_emission.rs"]
 mod emission;

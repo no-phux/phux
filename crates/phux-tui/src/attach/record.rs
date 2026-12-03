@@ -1,4 +1,4 @@
-//! The `phux --rec` session tee (ADR-0060): an asciicast of the client's own
+//! The `phux --rec` session tee: an asciicast of the client's own
 //! composited output, byte-for-byte what the glass received.
 //!
 //! It sits upstream of `StdoutSink`'s backlog drop, so backpressure loses
@@ -14,7 +14,7 @@ use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::os::fd::AsFd;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 use phux_record::cast::{CastHeader, CastVersion, CastWriter};
 use phux_record::error::RecordError;
@@ -35,13 +35,6 @@ fn tty_winsize() -> Option<(u16, u16)> {
     let stdout = io::stdout();
     let size = rustix::termios::tcgetwinsize(stdout.as_fd()).ok()?;
     (size.ws_col > 0 && size.ws_row > 0).then_some((size.ws_col, size.ws_row))
-}
-
-/// Seconds since the Unix epoch, or 0 if the clock is before it.
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
 }
 
 /// The environment asciinema records: just these two, since a recording is
@@ -205,7 +198,7 @@ impl<W: Write + Seek> SessionRecorder<W> {
         let header = CastHeader {
             cols: dims.0,
             rows: dims.1,
-            timestamp: Some(unix_now()),
+            timestamp: Some(super::client_state::unix_now()),
             // Idle clamping belongs to the export step, not the archive.
             idle_time_limit: None,
             command: None,
@@ -460,12 +453,6 @@ impl<W: Write, R: Write + Seek> Write for TeeSink<'_, W, R> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
     use phux_record::cast::{EventCode, read_cast};

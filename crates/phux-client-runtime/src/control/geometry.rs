@@ -144,6 +144,13 @@ impl ControlPlane {
     /// and sends nothing. A positive pair is stored before a replica exists and
     /// applied to each replacement, including the replica a resync publishes.
     /// A zero axis is ignored.
+    #[cfg_attr(
+        not(feature = "engine"),
+        allow(
+            clippy::missing_const_for_fn,
+            reason = "the engine build locks the replica table"
+        )
+    )]
     pub fn set_local_cell_pixels(&self, terminal_id: &ResourceId, width: u16, height: u16) {
         #[cfg(not(feature = "engine"))]
         let _ = (self, terminal_id, width, height);

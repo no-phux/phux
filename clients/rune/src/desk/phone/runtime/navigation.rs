@@ -17,6 +17,16 @@ mod swipe;
 mod switcher;
 mod wheel;
 
+/// Whether local session `id` is folded in the view's fold store.
+fn folded(rt: &Runtime<Desk>, id: u32) -> bool {
+    crate::ui::sidebar_session_fold(&rt.state, id).is_some_and(|(_, folded)| folded)
+}
+
+/// Unfold the Sessions page's Quiet band.
+fn show_quiet(desk: &mut Desk) {
+    desk.toggle_fold(crate::desk::phone::navigation::QUIET, true);
+}
+
 fn inventory(rt: &mut Runtime<Desk>) {
     let session = SessionId::new(1);
     let window = WindowId::new(1);
@@ -30,19 +40,44 @@ fn inventory(rt: &mut Runtime<Desk>) {
                 .with_session(Some(session))
                 .with_title(Some("editor".into())),
         ]);
-    set_inventory(rt, snapshot);
+    set_inventory(rt, &snapshot);
 }
 
-fn set_inventory(rt: &mut Runtime<Desk>, snapshot: SessionSnapshot) {
+fn set_inventory(rt: &mut Runtime<Desk>, snapshot: &SessionSnapshot) {
     let client = rt.state.connection.client.clone().unwrap();
-    let request_id = client.refresh_topology().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     client
         .feed(FrameKind::CommandResult {
             request_id,
             result: CommandResult::OkWith(CommandValue::State(snapshot.clone())),
         })
         .unwrap();
-    rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(&snapshot)));
+    rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(snapshot)));
+}
+
+/// The [`fixture`] holding the [`detailed_inventory`].
+fn detailed() -> (std::sync::Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = fixture();
+    detailed_inventory(&mut rt);
+    (client, rt)
+}
+
+/// [`detailed`] in a `size` point viewport at `scale`.
+fn detailed_at(size: (u32, u32), scale: f32) -> (std::sync::Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = detailed();
+    rt.set_viewport((size.0 as f32, size.1 as f32), scale);
+    (client, rt)
+}
+
+/// The largest accessibility text size, or the default one.
+const fn text_size(largest: bool) -> &'static str {
+    if largest {
+        "UICTContentSizeCategoryAccessibilityXXXL"
+    } else {
+        "UICTContentSizeCategoryL"
+    }
 }
 
 fn detailed_inventory(rt: &mut Runtime<Desk>) {
@@ -56,7 +91,7 @@ fn detailed_inventory(rt: &mut Runtime<Desk>) {
     };
     set_inventory(
         rt,
-        SessionSnapshot::new(session, window, ResourceId::local(1))
+        &SessionSnapshot::new(session, window, ResourceId::local(1))
             .with_sessions(vec![
                 SessionInfo::new(session, "phux"),
                 SessionInfo::new(SessionId::new(2), "api — authentication and permissions"),
@@ -77,13 +112,7 @@ fn detailed_inventory(rt: &mut Runtime<Desk>) {
             (4, "OpenCode", "done"),
         ] {
             d.activities.apply(
-                &phux_client_runtime::control::Event::AgentMetadata {
-                    terminal_id: ResourceId::local(id),
-                    value: Some(
-                        serde_json::to_vec(&serde_json::json!({"name":name,"state":state}))
-                            .unwrap(),
-                    ),
-                },
+                &crate::test_support::server::agent_named(ResourceId::local(id), name, state),
                 &[],
             );
         }
@@ -94,7 +123,7 @@ fn detailed_inventory(rt: &mut Runtime<Desk>) {
 fn top_buttons_have_distinct_destinations_and_never_type_into_the_terminal() {
     let (client, mut rt) = fixture();
     inventory(&mut rt);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-back", 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert!(!rt.state.palette_open);
@@ -120,17 +149,17 @@ fn session_search_filters_and_drawn_keys_stay_in_the_field() {
     let (client, mut rt) = fixture();
     inventory(&mut rt);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     for (index, c) in "empty".chars().enumerate() {
-        rt.update(|d, tx| d.soft(Soft::Char(c), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char(c), tx));
         rt.frame(index as f64 / 60.0);
     }
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
     assert!(rt.find("phone-session-1").is_none());
     assert!(rt.find("phone-session-2").is_some());
-    rt.update(|d, tx| d.soft(Soft::Key(Key::Enter), tx));
+    rt.update(|d, tx| d.soft(&Soft::Key(Key::Enter), tx));
     assert!(!rt.state.phone_keyboard_visible());
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
     no_terminal_input(&client);
@@ -141,7 +170,7 @@ fn selecting_an_empty_session_switches_the_runtime_and_clears_the_old_terminal()
     let (client, mut rt) = fixture();
     inventory(&mut rt);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let _ = client.take_outbound();
     // An empty session is quiet: it is listed by name under Quiet.
     tap(&mut rt, "phone-quiet", 0.05);
@@ -166,13 +195,13 @@ fn selecting_an_empty_session_switches_the_runtime_and_clears_the_old_terminal()
 fn settings_action_closes_navigation_and_opens_settings_not_command_search() {
     let (client, mut rt) = fixture();
     rt.update(|d, _| d.open_phone_actions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.accessibility_action(
         "phone-action-Settings",
         rune::accesskit::Action::Click,
         None
     ));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.settings_open);
     assert!(rt.state.phone_page().is_none());
     assert!(!rt.state.palette_open);
@@ -183,10 +212,10 @@ fn settings_action_closes_navigation_and_opens_settings_not_command_search() {
 fn a_higher_modal_owns_soft_keys_even_with_session_search_retained_underneath() {
     let (client, mut rt) = fixture();
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|d, _| d.inbox.open = true);
-    rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
+    rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "");
     assert_eq!(rt.state.modal(), Some(Modal::Inbox));
     no_terminal_input(&client);
@@ -200,7 +229,7 @@ fn the_native_browser_never_offers_a_nonexistent_local_mac() {
         d.machines.current = Some("mini".into());
         d.open_phone_sessions();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-connections").is_some());
     assert!(
         rt.find(&format!("phone-sessions-host-{}", crate::machines::LOCAL))
@@ -217,7 +246,7 @@ fn navigation_reserves_desktop_traffic_lights_but_not_a_second_native_safe_area(
     let (_, mut rt) = fixture();
     rt.set_titlebar_inset(80.0);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let close = rt.presented("phone-navigation-close").unwrap().0;
     let inset = rt.presented("phone-top").unwrap().0[1];
     assert!(inset > 0.0);
@@ -226,7 +255,7 @@ fn navigation_reserves_desktop_traffic_lights_but_not_a_second_native_safe_area(
         d.native = Some(crate::mobile::Platform::test());
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let close = rt.presented("phone-navigation-close").unwrap().0;
     assert!(close[1] < inset, "UIKit already owns the safe area");
 }

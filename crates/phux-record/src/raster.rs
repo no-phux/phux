@@ -4,8 +4,8 @@
 //! handle, so tests use hand-built frames.
 //!
 //! Every pixel written is exactly some cell's resolved fg or bg; the only
-//! colour arithmetic is `faint`, adding one colour per (fg, bg) pair
-//! (ADR-0060). That keeps GIF palettes exact. [`Rasterizer::colors_of`]
+//! colour arithmetic is `faint`, adding one colour per (fg, bg) pair.
+//! That keeps GIF palettes exact. [`Rasterizer::colors_of`]
 //! reports a frame's colours without drawing it and shares `paint_of` and
 //! `glyph_of` with [`Rasterizer::draw`] so the two cannot drift.
 
@@ -488,7 +488,6 @@ fn fill_rect(surface: &mut Surface, x0: u32, y0: u32, w: u32, h: u32, color: [u8
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_core::screen::CursorState;

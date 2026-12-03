@@ -93,15 +93,8 @@ mod tests {
     use phux_config::plugin::PluginManifestLinkHandler;
 
     use super::*;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("link-handlers"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     #[test]
     fn no_handler_leaves_the_click_alone_and_a_satellite_pane_host_run_is_refused() {

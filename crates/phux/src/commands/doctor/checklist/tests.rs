@@ -130,7 +130,6 @@ fn no_server_makes_server_items_unknown_with_a_start_command() {
     assert_eq!(restore.fix_command.as_deref(), Some("phux service install"));
 }
 
-/// No phone registered is the one item a client fixes in one tap.
 #[test]
 fn no_push_device_offers_the_enable_notifications_action() {
     let item = notifications(Some(&server(Vec::new(), Vec::new())));
@@ -138,7 +137,6 @@ fn no_push_device_offers_the_enable_notifications_action() {
     assert_eq!(item.fix_action, Some("enable_notifications"));
 }
 
-/// Bound listeners and a supervised, lingering server read as working.
 #[test]
 fn bound_listeners_and_supervision_read_as_working() {
     let wss = RemoteListenerSlot::bound(RemoteListenerTransport::Wss, "100.64.0.1:8787");
@@ -168,7 +166,6 @@ fn no_listener_points_at_pairing() {
     assert_eq!(item.fix_command.as_deref(), Some("phux pair"));
 }
 
-/// A not-installed skill is a fix; a stale one too.
 #[test]
 fn a_missing_skill_points_at_skill_setup() {
     let check = Check {

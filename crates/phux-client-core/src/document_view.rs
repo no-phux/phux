@@ -30,7 +30,6 @@ pub enum DocumentContent {
     },
     /// Bytes no client draws.
     Opaque {
-        /// Their content type, as declared.
         content_type: String,
         /// Their size in bytes.
         len: usize,

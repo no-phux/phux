@@ -77,8 +77,7 @@ pub(super) struct SwitchCarry {
     pub peers: super::loop_state::CarriedPeers,
 }
 
-/// Sidebar state carried across an in-process session switch; runtime-only
-/// (ADR-0101).
+/// Sidebar state carried across an in-process session switch; runtime-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct CarriedSidebar {
     /// `toggle-sidebar`'s current state.

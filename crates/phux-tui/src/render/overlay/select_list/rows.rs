@@ -41,7 +41,7 @@ impl SelectList {
     /// Replace the items in place, keeping the query. The selection follows
     /// the selected row's action (a renamed session row, its id), else keeps
     /// its position, snapped.
-    pub fn replace_items(&mut self, items: Vec<SelectItem>) {
+    pub(crate) fn replace_items(&mut self, items: Vec<SelectItem>) {
         let row = self.cursor_row(&self.filtered_indices()).unwrap_or(0);
         let kept = self.selected_action();
         self.items = items.into();

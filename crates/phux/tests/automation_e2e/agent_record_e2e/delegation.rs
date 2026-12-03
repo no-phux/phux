@@ -1,7 +1,3 @@
-/// ADR-0075 point 5 on `agent start`: it types the launch line over
-/// acknowledged input, so a `%name` whose record has the withdrawn shape (a
-/// `kind`, `state: unknown`) is refused as `agent_withdrawn` before anything
-/// is typed, as `send-keys`, `paste`, and `agent prompt` refuse it.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn agent_start_refuses_a_withdrawn_name() {
@@ -57,17 +53,7 @@ fn write_script_integration(root: &std::path::Path, script: &str) -> PathBuf {
          command = [\"${PHUX_PLUGIN_ROOT}/scripts/agent.sh\"]\nworking_directory = \"workspace\"\n",
     )
     .expect("write integration");
-    let agent = scripts.join("agent.sh");
-    std::fs::write(&agent, script).expect("write agent script");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut permissions = std::fs::metadata(&agent)
-            .expect("stat agent script")
-            .permissions();
-        permissions.set_mode(0o755);
-        std::fs::set_permissions(&agent, permissions).expect("make agent executable");
-    }
+    crate::common::write_executable(scripts.join("agent.sh"), script);
     std::fs::write(
         xdg.join("phux/config.toml"),
         format!(
@@ -79,9 +65,6 @@ fn write_script_integration(root: &std::path::Path, script: &str) -> PathBuf {
     xdg
 }
 
-/// ADR-0163 §5: `agent start` runs the agent on a delegated credential. The
-/// typed line points `PHUX_SOCKET` at the credential's own socket, so the
-/// agent's phux commands can read its session but cannot kill a pane.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn agent_start_runs_the_agent_on_a_delegated_credential() {
@@ -172,11 +155,7 @@ fn agent_start_runs_the_agent_on_a_delegated_credential() {
         .trim_end_matches(|ch: char| ch == '│' || ch.is_whitespace())
         .to_owned();
     assert!(!sock.is_empty(), "PHUX_SOCKET was not set: {screen}");
-    assert_ne!(
-        std::path::Path::new(&sock),
-        server.socket.as_path(),
-        "the agent must not run on the owner's socket"
-    );
+    assert_ne!(std::path::Path::new(&sock), server.socket.as_path());
     assert!(
         screen.contains("LS=ok"),
         "the agent reads its session: {screen}"

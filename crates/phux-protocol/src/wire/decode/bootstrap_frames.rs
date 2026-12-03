@@ -2,9 +2,8 @@
 
 use super::{
     DecodeError, Decoder, FrameKind, HistoryRejectionReason, HistoryTombstoneReason,
-    MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS, TombstoneReason, decode_bootstrap_codec,
-    decode_bootstrap_id, decode_bootstrap_stream_profile, decode_stream_id, decode_terminal_id,
-    field, req,
+    MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS, decode_bootstrap_codec, decode_bootstrap_id,
+    decode_bootstrap_stream_profile, decode_stream_id, decode_terminal_id, field, req,
 };
 
 impl Decoder<'_> {
@@ -178,33 +177,6 @@ impl Decoder<'_> {
             next_cursor: next_cursor.map(bytes::Bytes::copy_from_slice),
             payload: bytes::Bytes::copy_from_slice(payload),
             rows,
-        })
-    }
-
-    pub(super) fn decode_bootstrap_tombstone(&mut self) -> Result<FrameKind, DecodeError> {
-        use field::bootstrap_tombstone as f;
-        let mut terminal_id = None;
-        let mut stream_id = None;
-        let mut bootstrap_id = None;
-        let mut reason = None;
-        let mut last_valid_seq = None;
-        for_each_field!(self, value, {
-            f::TERMINAL_ID => terminal_id = Some(sub!(value, decode_terminal_id)),
-            f::STREAM_ID => stream_id = Some(sub!(value, decode_stream_id)),
-            f::BOOTSTRAP_ID => bootstrap_id = Some(sub!(value, decode_bootstrap_id)),
-            f::REASON => {
-                let value = sub!(value, Decoder::read_u8);
-                reason =
-                    Some(TombstoneReason::from_wire(value).unwrap_or(TombstoneReason::Unknown));
-            }
-            f::LAST_VALID_SEQ => last_valid_seq = Some(sub!(value, Decoder::read_u64_be)),
-        });
-        Ok(FrameKind::BootstrapTombstone {
-            terminal_id: req(terminal_id)?,
-            stream_id: req(stream_id)?,
-            bootstrap_id: req(bootstrap_id)?,
-            reason: req(reason)?,
-            last_valid_seq: req(last_valid_seq)?,
         })
     }
 

@@ -19,7 +19,7 @@ impl Document {
         decodes: &mut surface::Decodes,
     ) {
         let source_mode = self.viewer.take().is_some_and(|viewer| viewer.source);
-        self.detail = publication.content_type.clone();
+        self.detail.clone_from(&publication.content_type);
         let content = document_view::decode(
             publication.kind,
             publication.content_type.as_deref(),

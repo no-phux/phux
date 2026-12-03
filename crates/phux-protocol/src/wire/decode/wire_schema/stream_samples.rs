@@ -274,14 +274,13 @@ const fn ok_with(value: CommandValue) -> FrameKind {
     }
 }
 
-/// The port-forward, ssh-agent, and service-HTTP replies, each chunk both
+/// The port-forward and ssh-agent replies, each chunk both
 /// mid-stream at its largest accepted size and as the empty last one.
 pub(super) fn reply_samples() -> Vec<FrameKind> {
     use crate::forward::{
         ForwardChunk, ForwardTraffic, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_CHUNK_BYTES,
         MAX_FORWARD_LISTENERS,
     };
-    use crate::service_http::{MAX_SERVICE_HTTP_READ_BYTES, ServiceHttpChunk, ServiceHttpHead};
     vec![
         ok_with(CommandValue::ForwardOpened(u64::MAX)),
         ok_with(CommandValue::ForwardChunk(ForwardChunk {
@@ -333,19 +332,6 @@ pub(super) fn reply_samples() -> Vec<FrameKind> {
             },
             stamp: None,
         },
-        ok_with(CommandValue::ServiceHttpHead(ServiceHttpHead {
-            exchange: 9,
-            status: 401,
-            headers: vec![("www-authenticate".to_owned(), "Basic".to_owned())],
-        })),
-        ok_with(CommandValue::ServiceHttpChunk(ServiceHttpChunk {
-            bytes: vec![0x5a; MAX_SERVICE_HTTP_READ_BYTES],
-            end: false,
-        })),
-        ok_with(CommandValue::ServiceHttpChunk(ServiceHttpChunk {
-            bytes: Vec::new(),
-            end: true,
-        })),
     ]
 }
 

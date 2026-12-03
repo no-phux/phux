@@ -3,7 +3,7 @@
 //!
 //! Git clones are shallow snapshots: `.git` is removed before the plugin
 //! root is promoted, so the managed tree matches a directory install
-//! (ADR-0041). A subdirectory is walked component by component and refused
+//!. A subdirectory is walked component by component and refused
 //! when any component is a symlink, so the plugin root stays inside the clone.
 
 use std::path::{Path, PathBuf};

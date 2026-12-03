@@ -15,8 +15,9 @@ use crate::commands::{TagAction, partial};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_PARTIAL_VIEW};
 
 /// Dispatch `phux tag <action>`.
-pub(crate) fn run_tag(action: &TagAction, socket: Option<std::path::PathBuf>) -> ExitCode {
-    let (target, json) = match action {
+pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<PathBuf>) -> ExitCode {
+    let action = args.action;
+    let (target, json) = match &action {
         TagAction::Ls { target, json }
         | TagAction::Add { target, json, .. }
         | TagAction::Rm { target, json, .. } => (target, json.json),
@@ -30,7 +31,7 @@ pub(crate) fn run_tag(action: &TagAction, socket: Option<std::path::PathBuf>) ->
                 EXIT_FAILURE,
             )
         })?;
-        let op = match action {
+        let op = match &action {
             TagAction::Ls { .. } => phux_client::tags::TagOp::List,
             TagAction::Add { tags, .. } => phux_client::tags::TagOp::Add(tags),
             TagAction::Rm { tags, .. } => phux_client::tags::TagOp::Remove(tags),
@@ -109,15 +110,8 @@ fn render_tags(id: &ResourceId, tags: &[String]) -> String {
     format!("{}\t{}", selector::format_terminal_id(id), tags.join(" "))
 }
 
-/// Run `phux tag` as parsed.
-pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<std::path::PathBuf>) -> ExitCode {
-    let crate::commands::TagArgs { action } = args;
-    run_tag(&action, socket)
-}
-
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 
@@ -132,8 +126,6 @@ mod tests {
         );
     }
 
-    /// The `phux tag --json` shape is pinned: `schema_version` 1, `terminal`,
-    /// and the full `tags` list.
     #[test]
     fn tags_document_pins_the_shape() {
         let rows = vec![

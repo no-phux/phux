@@ -39,7 +39,7 @@ pub(in crate::commands::server) fn build_server_config(
     let mut cfg = ServerConfig {
         socket_path: socket_path.to_path_buf(),
         native_host_executable: None,
-        // `None` under `--no-seed` (ADR-0105).
+        // `None` under `--no-seed`.
         pre_seeded_session: session.map(str::to_owned),
         seed_with_pty: true,
         seed_command,
@@ -87,12 +87,12 @@ pub(in crate::commands::server) fn build_server_config(
         policy_mode: None,
         tailnet_owner: false,
         hook_catalog,
-        // Ephemeral lifetime (ADR-0063); absent by default.
+        // Ephemeral lifetime; absent by default.
         exit_after_idle: exit_after_idle.map(Duration::from_secs),
         // The one place the `PHUX_*` process configuration is read.
         env: phux_server::ServerEnv::from_process(),
         // The durable organization store under the instance's state
-        // directory (ADR-0162).
+        // directory.
         org_store: phux_server::OrgStoreLocation::for_socket(socket_path),
         // This user's work store, the one `phux mail` uses, for the mail
         // and claims of satellites that joined this hub.

@@ -2,19 +2,10 @@
 
 use super::{
     CLIPBOARD_QUEUE_BYTES, CommandResult, ControlPlane, EVENT_QUEUE_CAP, ErrorCode, Event, Pending,
-    SessionRecovery, Status,
+    Status,
 };
 
 impl ControlPlane {
-    /// Choose who validates the home session before the next reconnect attaches.
-    /// This does not replace the current socket or change its selected session.
-    pub const fn set_session_recovery(&mut self, recovery: SessionRecovery) {
-        self.options.session_recovery = recovery;
-        if matches!(recovery, SessionRecovery::CallerValidated) {
-            self.org.pending_attach = None;
-        }
-    }
-
     /// Begin following native conversations after an inventory-only connection
     /// becomes a working client. Repeated calls do not repeat the catalog read.
     pub fn watch_agent_sessions(&mut self) {
@@ -142,7 +133,7 @@ impl ControlPlane {
                 | Pending::PutFile(_)
                 | Pending::Transcribe(_)
                 | Pending::Checkout(_)
-                | Pending::ServiceHttp
+                | Pending::Call
                 | Pending::AgentSubscription(_)
                 | Pending::AgentRelease => {}
                 Pending::Extension => {

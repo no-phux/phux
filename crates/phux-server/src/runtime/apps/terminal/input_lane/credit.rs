@@ -6,10 +6,6 @@
 //! refuses explicitly until it drains again.
 //!
 //! [`INPUT_CREDITS`]: phux_terminal_api::actor::INPUT_CREDITS
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_terminal_api::actor::TerminalResource as _;
 use std::collections::HashSet;
@@ -106,10 +102,6 @@ impl InputCredits {
 
 /// A credit for one event outside a connection's read loop (a held
 /// `ROUTE_INPUT`), with the same bounded wait.
-///
-/// # Errors
-///
-/// [`InputStalled`] when the pane did not drain in time.
 pub(crate) async fn acquire_credit(
     state: &SharedState,
     terminal_id: &WireResourceId,

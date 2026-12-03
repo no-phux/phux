@@ -12,7 +12,6 @@
 pub struct Place {
     /// Satellite or machine name. `None` is the attached server.
     pub host: Option<String>,
-    /// Working directory on that host.
     pub directory: Option<String>,
 }
 
@@ -23,9 +22,7 @@ pub enum PlaceSource {
     Focused,
     /// A set field replaces the focused pane. An empty string inherits.
     Explicit {
-        /// Explicit host, when the user picked one.
         host: Option<String>,
-        /// Explicit directory, when the user picked one.
         directory: Option<String>,
     },
 }
@@ -80,7 +77,6 @@ pub fn last_name<'a>(history: &'a [&'a str], current: &str) -> Option<&'a str> {
 /// One session as a workspace archive records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrganizedSession {
-    /// Session name.
     pub name: String,
     /// Host. `None` prints `local`.
     pub host: Option<String>,

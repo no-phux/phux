@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
+use phux_client::attach::connection::Connection;
 use phux_config::socket::default_socket_path;
 use tokio::runtime::Runtime;
 
@@ -63,6 +64,12 @@ impl Ctx<ServerTarget> {
     /// The refusal for a failed exchange with this server.
     pub(crate) fn unreachable(&self, err: &AttachError, verb: &str) -> Refusal {
         self.target.classify(err, verb)
+    }
+
+    /// A fresh connection to this server, or the refusal for not reaching it.
+    pub(crate) async fn connect(&self, verb: &str) -> Result<Connection, Refusal> {
+        let conn = self.target.connect().await;
+        conn.map_err(|err| self.unreachable(&err, verb))
     }
 }
 

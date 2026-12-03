@@ -1,7 +1,7 @@
 //! Bounded, per-stream diagnostics for transport queue and write stalls.
 //!
-//! The global registry retains at most [`MAX_STREAMS`] entries. Each stream
-//! retains metadata for at most [`MAX_QUEUED_ITEMS`] admitted ingress items;
+//! The global registry retains at most `MAX_STREAMS` entries. Each stream
+//! retains metadata for at most `MAX_QUEUED_ITEMS` admitted ingress items;
 //! payload bytes and caller-provided labels are never retained.
 
 use std::array;
@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 /// Maximum number of streams exposed by one diagnostic snapshot.
-pub const MAX_STREAMS: usize = 128;
+pub(crate) const MAX_STREAMS: usize = 128;
 /// Maximum number of outstanding ingress queue items tracked per stream.
-pub const MAX_QUEUED_ITEMS: usize = 256;
+pub(crate) const MAX_QUEUED_ITEMS: usize = 256;
 const MAX_ACTIVE_WRITES: usize = 8;
 
 /// The fixed traffic class carried by a stream.
@@ -108,15 +108,15 @@ pub struct StreamSnapshot {
 /// Bounded global diagnostic view returned to a reporting caller.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StreamDiagnosticsSnapshot {
-    /// Registered streams, capped at [`MAX_STREAMS`].
+    /// Registered streams, capped at `MAX_STREAMS`.
     pub streams: Vec<StreamSnapshot>,
     /// Registration attempts suppressed while all stream slots were occupied.
     pub suppressed_streams: u64,
 }
 
-/// A fixed-cardinality registry that can also be instantiated by tests.
+/// A fixed-cardinality registry.
 #[derive(Clone)]
-pub struct StreamDiagnostics {
+pub(crate) struct StreamDiagnostics {
     inner: Arc<RegistryInner>,
 }
 
@@ -214,7 +214,7 @@ pub struct QueueTicket {
 
 /// RAII measurement for one in-progress transport write.
 #[derive(Debug)]
-pub struct WriteGuard {
+pub(crate) struct WriteGuard {
     tracker: Weak<TrackerInner>,
     slot: Option<usize>,
     id: u64,
@@ -229,9 +229,8 @@ impl Default for StreamDiagnostics {
 }
 
 impl StreamDiagnostics {
-    /// Construct an empty fixed-cardinality registry.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(RegistryInner {
                 state: Mutex::new(RegistryState {
@@ -249,7 +248,7 @@ impl StreamDiagnostics {
     /// When all 128 slots are live, the returned tracker remains safe to use
     /// but is absent from snapshots and `suppressed_streams` is incremented.
     #[must_use]
-    pub fn register(&self, context: StreamContext) -> StreamRegistration {
+    pub(crate) fn register(&self, context: StreamContext) -> StreamRegistration {
         let (tracker, slot) = self.insert(context);
         StreamRegistration {
             registry: Arc::downgrade(&self.inner),
@@ -260,13 +259,13 @@ impl StreamDiagnostics {
 
     /// Snapshot at most 128 registered streams.
     #[must_use]
-    pub fn snapshot(&self) -> StreamDiagnosticsSnapshot {
+    pub(crate) fn snapshot(&self) -> StreamDiagnosticsSnapshot {
         self.snapshot_at(Instant::now())
     }
 
     /// Clear interval observations without unregistering streams or
     /// invalidating active queue tickets and write guards.
-    pub fn reset(&self) {
+    pub(crate) fn reset(&self) {
         let mut registry = lock(&self.inner.state);
         registry.retain_and_apply(TrackerInner::reset);
         registry.suppressed_streams = 0;
@@ -363,7 +362,7 @@ impl StreamRegistration {
 
 impl StreamTracker {
     /// Attribute an admitted bootstrap tombstone using a fixed wire vocabulary.
-    pub fn record_tombstone(&self, reason: phux_protocol::wire::frame::TombstoneReason) {
+    pub(crate) fn record_tombstone(&self, reason: phux_protocol::wire::frame::TombstoneReason) {
         use phux_protocol::wire::frame::TombstoneReason;
         let reason = match reason {
             TombstoneReason::RawReplayOverflow => ResyncReason::Lagged,
@@ -427,19 +426,19 @@ impl StreamTracker {
     /// Finishing or dropping the guard records its duration and removes it
     /// from the in-progress gauge.
     #[must_use]
-    pub fn begin_write(&self) -> WriteGuard {
+    pub(crate) fn begin_write(&self) -> WriteGuard {
         self.begin_write_at(Instant::now())
     }
 
     /// Record the latest READY latency using a bounded lifecycle category.
-    pub fn record_ready_latency(&self, kind: ReadyKind, latency: Duration) {
+    pub(crate) fn record_ready_latency(&self, kind: ReadyKind, latency: Duration) {
         if let Some(inner) = &self.inner {
             lock(&inner.state).ready = Some((kind, latency));
         }
     }
 
     /// Record the latest resynchronization reason from a bounded vocabulary.
-    pub fn record_resync(&self, reason: ResyncReason) {
+    pub(crate) fn record_resync(&self, reason: ResyncReason) {
         if let Some(inner) = &self.inner {
             lock(&inner.state).resync_reason = Some(reason);
         }

@@ -1,8 +1,6 @@
 /// Inventory of this host, with no OBSERVE or INPUT: the runbook's CI scope.
 const INVENTORY_HOST_SCOPE: &str = "inventory@host";
 
-/// The CI certificate lists a real session, but cannot read its real terminal
-/// (including scrollback), type into it, or download files.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn inventory_host_key_lists_and_refuses_terminal_observe() {
@@ -39,9 +37,6 @@ fn inventory_host_key_lists_and_refuses_terminal_observe() {
     assert_terminal_input_refused(&mut live, &terminal);
 }
 
-/// The member certificate lists both sessions but reads only the one Patrick
-/// explicitly opts in. The same certificate cannot read the unshared terminal
-/// or type into either terminal, even though both are present in inventory.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn session_observe_key_reads_only_opted_in_session() {

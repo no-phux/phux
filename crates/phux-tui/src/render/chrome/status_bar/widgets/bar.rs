@@ -298,5 +298,4 @@ pub fn row_to_string(row: &[Cell]) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests;

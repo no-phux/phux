@@ -75,9 +75,8 @@ fn unchanged_repaint_is_a_no_op() {
 
 #[test]
 fn host_update_emits_only_its_row_and_invalidation_restores_every_row() {
-    let mut p = SidebarPainter::new(Theme::default());
     // Band off: this test is about the roster rows.
-    p.set_agents_share(0);
+    let mut p = SidebarPainter::new(Theme::default()).with_agents_share(0);
     let rect = r(7, 2, 36, 24);
     let peer = SessionRosterEntry {
         host: "xps".to_owned(),
@@ -166,8 +165,8 @@ fn compact_attention_rows_keep_same_session_agents_distinguishable() {
     assert_ne!(text("claude"), text("codex"));
 }
 
-/// An asking window (ADR-0035) carries the needs-you mark, once, in its
-/// glyph; a retained exited pane (ADR-0124) carries the failed mark and its
+/// An asking window carries the needs-you mark, once, in its
+/// glyph; a retained exited pane carries the failed mark and its
 /// status, or the ended dash for a clean exit. Either flip re-emits.
 #[test]
 fn window_markers_for_attention_and_retained_exit() {
@@ -227,9 +226,8 @@ fn set_windows_reports_change_only_on_difference() {
 /// paints no host line.
 #[test]
 fn windows_nest_under_active_session_without_extra_sections() {
-    let mut p = SidebarPainter::new(Theme::default());
     // Band off: this test is about window nesting under the session.
-    p.set_agents_share(0);
+    let mut p = SidebarPainter::new(Theme::default()).with_agents_share(0);
     p.set_roster(vec![active_roster(), roster("peer", 0, 0, 0)]);
     p.set_windows(vec![
         win_branch("phux", true, "wave2/herdr"),

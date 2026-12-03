@@ -123,7 +123,7 @@ fn a_retracted_stream_hands_the_idle_confirmation_straight_back() {
 }
 
 /// A stream retraction that drops an in-flight idle hold drops its fast
-/// cadence with it; the cadence used to stay `Confirming`.
+/// cadence with it, rather than staying `Confirming`.
 #[test]
 fn a_stream_retraction_during_the_idle_hold_drops_the_fast_cadence() {
     let mut h = Harness::new().past_grace();

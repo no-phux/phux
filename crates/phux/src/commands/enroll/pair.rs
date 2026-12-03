@@ -7,7 +7,7 @@ use std::time::Duration;
 use phux_client::attach::connection::Connection;
 use phux_dial::TlsClientIdentity;
 
-// Default QUIC port for an enrolled server (ADR-0081), the one
+// Default QUIC port for an enrolled server, the one
 // `docs/remote.md#adding-a-machine` uses throughout.
 use phux_client_runtime::target::DEFAULT_QUIC_PORT;
 
@@ -27,7 +27,7 @@ pub(super) const PROBE_DEADLINE_ENV: &str = "PHUX_DIRECT_PROBE_TIMEOUT_MS";
 pub(crate) struct PairReport {
     pub(crate) token: String,
     pub(crate) cert_fingerprint: Option<String>,
-    /// The CA the far server's certificate chains to (ADR-0153), canonical;
+    /// The CA the far server's certificate chains to, canonical;
     /// `None` from a far `phux` that predates it or a self-signed leaf.
     pub(crate) ca_fingerprint: Option<String>,
     pub(crate) overlay_addresses: Vec<String>,
@@ -179,7 +179,7 @@ pub(crate) fn satellite_token_path(state_dir: &Path, name: &str) -> PathBuf {
 /// `phux pair --json` on the host. When `replace_token` is set, the remote
 /// mint revokes that bearer in the same rewrite. A pre-versioning token store
 /// refuses the mint, and that refusal is reported as it is: its migration is
-/// retired (ADR-0179).
+/// retired.
 pub(super) fn pair_over_ssh(
     ssh_host: &str,
     remote_phux: &str,

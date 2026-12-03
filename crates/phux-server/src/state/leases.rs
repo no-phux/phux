@@ -17,7 +17,11 @@ impl ServerState {
     /// holder if the lease was already held (a `Seize` preemption). A change
     /// of holder opens a new epoch and journals `LeaseChanged` (ADR-0163 §7).
     /// Precedence is the caller's: see [`Self::lease_protected_from`].
-    pub fn set_input_lease(&mut self, terminal: ResourceId, client: ClientId) -> Option<ClientId> {
+    pub(crate) fn set_input_lease(
+        &mut self,
+        terminal: ResourceId,
+        client: ClientId,
+    ) -> Option<ClientId> {
         let prior = self.leases.acquire(terminal, client);
         if prior != Some(client) {
             self.journal_lease_changed(terminal, Some(client), Some(client));
@@ -27,7 +31,7 @@ impl ServerState {
 
     /// Release the lease if `client` holds it; `true` if released, which
     /// opens a new epoch and journals `LeaseChanged` with no holder.
-    pub fn release_input_lease(&mut self, terminal: ResourceId, client: ClientId) -> bool {
+    pub(crate) fn release_input_lease(&mut self, terminal: ResourceId, client: ClientId) -> bool {
         let released = self.leases.release(terminal, client);
         if released {
             self.journal_lease_changed(terminal, None, Some(client));
@@ -37,7 +41,7 @@ impl ServerState {
 
     /// Release `terminal`'s lease whoever holds it, as the server (a TTL
     /// expiry); the holder it took the lease from, if any.
-    pub fn expire_input_lease(&mut self, terminal: ResourceId) -> Option<ClientId> {
+    pub(crate) fn expire_input_lease(&mut self, terminal: ResourceId) -> Option<ClientId> {
         let holder = self.leases.holder(terminal)?;
         if self.leases.release(terminal, holder) {
             self.journal_lease_changed(terminal, None, None);
@@ -59,7 +63,7 @@ impl ServerState {
     /// `terminal`'s current input-lease epoch (ADR-0163 §7): `0` before the
     /// first grant, then one more per change of holder.
     #[must_use]
-    pub fn input_lease_epoch(&self, terminal: ResourceId) -> LeaseEpoch {
+    pub(crate) fn input_lease_epoch(&self, terminal: ResourceId) -> LeaseEpoch {
         LeaseEpoch::new(self.leases.epoch(terminal))
     }
 
@@ -69,7 +73,7 @@ impl ServerState {
     /// never protected against, and an agent may still take a free lease or
     /// one another agent holds.
     #[must_use]
-    pub fn lease_protected_from(&self, terminal: ResourceId, client: ClientId) -> bool {
+    pub(crate) fn lease_protected_from(&self, terminal: ResourceId, client: ClientId) -> bool {
         self.leases.holder(terminal).is_some_and(|holder| {
             holder != client
                 && self.principal_kind(holder).is_human()
@@ -131,7 +135,7 @@ impl ServerState {
     /// Invalidate `terminal`'s expiry generation and, when `scheduled`, mint
     /// a fresh one for a new timer. Called in the same lock scope as the
     /// lease change.
-    pub fn refresh_input_lease_expiry(
+    pub(crate) fn refresh_input_lease_expiry(
         &mut self,
         terminal: ResourceId,
         scheduled: bool,
@@ -142,7 +146,7 @@ impl ServerState {
     /// Store the spawned timer's abort handle if still current; `false`
     /// tells the caller to abort it.
     #[must_use]
-    pub fn attach_input_lease_expiry_abort(
+    pub(crate) fn attach_input_lease_expiry_abort(
         &mut self,
         terminal: ResourceId,
         generation: u64,
@@ -152,7 +156,7 @@ impl ServerState {
     }
 
     /// Clear expiry tracking without aborting (the timer's own firing).
-    pub fn clear_input_lease_expiry(&mut self, terminal: ResourceId) {
+    pub(crate) fn clear_input_lease_expiry(&mut self, terminal: ResourceId) {
         self.leases.clear_expiry(terminal);
     }
 }

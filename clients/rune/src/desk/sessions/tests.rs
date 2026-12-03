@@ -170,7 +170,7 @@ fn deferred_commit_selects_its_key_only_on_the_original_server() {
     use phux_protocol::wire::{frame::Committed, info::SessionSnapshot};
     for server in [0xAB, 0xCD] {
         let (client, mut desk) = window();
-        desk.connection.seed_view_sources(vec![0xAB; 16], &[]);
+        desk.connection.seed_view_sources(&[0xAB; 16], &[]);
         desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
         desk.create_session("work".into());
         let request = sent(&client)[0].0;
@@ -253,7 +253,7 @@ fn replacing_runtime_retires_pending_committed_and_unknown_creations() {
         desk.connection.status = replacement.status();
         desk.connection.topology = replacement.topology();
         desk.connection
-            .seed_view_sources(vec![1; 16], &replica.sources);
+            .seed_view_sources(&[1; 16], &replica.sources);
         assert!(desk.link.creating.is_none() && desk.link.created.is_none());
         assert!(desk.link.uncertain_session.is_none());
         assert!(desk.connection.pending_session.is_none());

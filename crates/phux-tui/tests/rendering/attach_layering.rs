@@ -2,9 +2,6 @@
 //! the driver and `attach/mod.rs`; one such `use` would reopen a module
 //! cycle. The comment filter is deliberately naive.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 

@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use super::*;
 
-/// Real adoption inputs, but every init-system executable is a private fake.
 fn arm_fake_service(fixture: &Fixture, script: &str) -> PathBuf {
     let unit = if cfg!(target_os = "macos") {
         fixture
@@ -72,10 +71,7 @@ fn assert_helper_cleaned_up(signal: Option<rustix::process::Signal>, script: &st
                 .expect("nonzero");
         rustix::process::kill_process(pid, signal).expect("cancel ensure");
     }
-    assert!(
-        guard.wait_for_exit(HANG_GUARD).is_some(),
-        "ensure did not exit"
-    );
+    assert!(guard.wait_for_exit(HANG_GUARD).is_some());
     assert!(started.elapsed() < HANG_GUARD);
     assert_eq!(
         guard
@@ -91,10 +87,7 @@ fn assert_helper_cleaned_up(signal: Option<rustix::process::Signal>, script: &st
         "ensure orphaned temporary helper {}",
         helper.0
     );
-    assert!(
-        !fixture.socket.exists(),
-        "cancelled adoption must not auto-spawn"
-    );
+    assert!(!fixture.socket.exists());
 }
 
 #[test]
@@ -140,19 +133,11 @@ fn cancellation_cleans_up_descendants_even_after_the_helper_leader_exits() {
     );
     common::terminate(guard.child_mut().id());
     assert!(guard.wait_for_exit(HANG_GUARD).is_some());
-    assert!(
-        !common::process_exists(helper.0),
-        "helper must be reaped before ensure exits"
-    );
+    assert!(!common::process_exists(helper.0));
     // An orphaned grandchild is reaped by init, not by the ensure process.
-    let deadline = Instant::now() + HANG_GUARD;
-    while common::process_exists(descendant.0) {
-        assert!(
-            Instant::now() < deadline,
-            "temporary descendant survived cancellation"
-        );
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    assert!(common::eventually(HANG_GUARD, || {
+        !common::process_exists(descendant.0)
+    }));
 }
 
 #[test]
@@ -209,10 +194,7 @@ fn live_ensure_sweeps_a_stale_adoption_marker() {
     let marker = fixture.dir.path().join("phux-ensure/service-adopt-pending");
     std::fs::write(&marker, "stale\n").expect("stale marker");
     assert_success(&fixture.ensure());
-    assert!(
-        !marker.exists(),
-        "ensure_server's live path must sweep a marker whose unit has vanished (phux-dqf3)"
-    );
+    assert!(!marker.exists());
     fixture.assert_cleaned_up();
 }
 

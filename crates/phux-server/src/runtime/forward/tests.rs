@@ -10,6 +10,7 @@ use tokio::time::Instant;
 use super::slots::{Forwards, IDLE_REAP, MAX_FORWARDS, UNUSED_REAP};
 use super::{DIAL_DEADLINE, Dial, Target, admit_open, admit_read, connect, read, target, write};
 use crate::runtime::commands::CommandContext;
+use crate::runtime::test_support::expect_error_code as code;
 use crate::state::{ClientId, SharedState};
 
 const IDLE: Duration = Duration::from_millis(50);
@@ -93,13 +94,6 @@ async fn read_exactly(ctx: &CommandContext, forwards: &Forwards, id: u64, len: u
 async fn write_ok(ctx: &CommandContext, forwards: &Forwards, id: u64, bytes: &[u8], fin: bool) {
     let lease = forwards.lease_write(id).unwrap();
     assert_eq!(write(ctx, lease, bytes, fin).await, CommandResult::Ok);
-}
-
-fn code(result: &CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => *code,
-        other => panic!("expected an error, got {other:?}"),
-    }
 }
 
 fn message(result: CommandResult) -> String {

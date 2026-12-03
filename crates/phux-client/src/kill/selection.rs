@@ -264,10 +264,6 @@ impl KillError {
 /// before the kill runs, so a caller can warn even when the kill then
 /// fails. A miss does not append: the [`KillError::Unresolved`] /
 /// [`KillError::NoSuchTarget`] is the whole answer.
-///
-/// # Errors
-///
-/// [`KillError`] — see its variants.
 pub async fn selected(
     conn: &mut Connection,
     selector: &Selector,

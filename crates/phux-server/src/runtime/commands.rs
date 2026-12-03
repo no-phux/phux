@@ -1,10 +1,5 @@
 //! Control-plane command handlers and pane spawning.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "private command modules re-export crate-scoped handlers through this facade; pub would violate unreachable_pub"
-)]
-
 mod agent_append;
 pub(crate) mod attach_terminal;
 mod dispatch;

@@ -15,7 +15,7 @@ const UNTITLED_HANDLE_CELLS: u16 = TITLE_CHROME_CELLS - 1;
 /// An untitled pane keeps the first few cells instead. `None` when the pane
 /// has no title rule.
 #[must_use]
-pub fn title_span(rect: Rect, label: &PaneLabel<'_>, theme: &Theme) -> Option<(u16, u16)> {
+pub(crate) fn title_span(rect: Rect, label: &PaneLabel<'_>, theme: &Theme) -> Option<(u16, u16)> {
     let y = rect.y.checked_sub(1)?;
     if rect.h == 0 || rect.w <= TITLE_CHROME_CELLS {
         return None;

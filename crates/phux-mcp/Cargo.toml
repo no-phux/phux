@@ -17,12 +17,9 @@ name = "phux-mcp"
 path = "src/main.rs"
 
 [dependencies]
-# The adapter reuses the agent surface (snapshot/send-keys/run/wait) and the
-# wire types directly — MCP is a thin adapter, not a separate core
-# (ADR-0022 §5). No MCP framework dep: the JSON-RPC is hand-rolled over
-# serde_json so the surface stays reimplementable in any language.
-# MCP only uses control/transport APIs. The feature guard keeps both TUI
-# chrome and the native terminal engine out of the standalone adapter.
+# A thin adapter over the agent surface (ADR-0022 §5): no MCP framework, the
+# JSON-RPC is hand-rolled over serde_json. `default-features = false` keeps
+# the native terminal engine out of the standalone adapter.
 # The surface tools return PNGs as base64 MCP image content.
 base64.workspace = true
 phux-client = { path = "../phux-client", default-features = false }
@@ -36,13 +33,10 @@ serde.workspace = true
 serde_json.workspace = true
 # `io-std` for async stdin/stdout on the current-thread runtime.
 tokio = { workspace = true, features = ["io-std"] }
+uuid.workspace = true
 
 [dev-dependencies]
-# phux-h5hj.3: the one scripted server the workspace's client-side unit tests
-# speak to. Opting in from here (rather than from `[dependencies]`) keeps the
-# harness out of the shipped adapter while the test build still gets it — and
-# replaces this crate's hand-rolled frame reader, which encoded whatever its
-# author believed the server does.
+# The scripted server, kept out of the shipped adapter.
 phux-client = { path = "../phux-client", default-features = false, features = ["testkit"] }
 tempfile.workspace = true
 phux-server.workspace = true

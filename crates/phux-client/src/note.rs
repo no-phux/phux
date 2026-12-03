@@ -3,9 +3,7 @@
 //! or its `phux.notify/v1` mode.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{
-    FrameKind, PaneNotify, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY, Scope,
-};
+use phux_protocol::wire::frame::{PaneNotify, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY, Scope};
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -14,11 +12,6 @@ use crate::state::Degradation;
 /// Write `value` as `pane`'s note, then read it back with `request_id + 1`:
 /// `SET_METADATA` has no reply, so the read proves the write landed. True
 /// when the server holds exactly `value`.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::send`] /
-/// [`Connection::request_metadata`].
 pub async fn post(
     conn: &mut Connection,
     request_id: u32,
@@ -29,10 +22,6 @@ pub async fn post(
 }
 
 /// Set `pane`'s notify mode, confirmed the same way as [`post`].
-///
-/// # Errors
-///
-/// As [`post`].
 pub async fn set_mode(
     conn: &mut Connection,
     request_id: u32,
@@ -50,16 +39,13 @@ async fn write(
     key: &str,
     value: Vec<u8>,
 ) -> Result<(bool, Degradation), AttachError> {
-    let scope = Scope::Resource(pane.clone());
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: scope.clone(),
-        key: key.to_owned(),
-        value: value.clone(),
-    })
-    .await?;
     let (answer, interleaved) = conn
-        .request_metadata(request_id.wrapping_add(1), scope, key.to_owned())
+        .set_metadata_confirmed(
+            request_id,
+            Scope::Resource(pane.clone()),
+            key,
+            value.clone(),
+        )
         .await?
         .into_parts();
     let held = answer.ok().flatten().is_some_and(|held| held == value);

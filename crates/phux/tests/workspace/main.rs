@@ -1,5 +1,12 @@
 //! Workspace inspection, worktree serialization, and command output contracts.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests"
+)]
+
 #[path = "../common/runner.rs"]
 mod runner;
 

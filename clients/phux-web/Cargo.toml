@@ -33,7 +33,6 @@ name = "style_literals"
 path = "src/style_literals_tests.rs"
 
 [dependencies]
-phux-vt-web = { path = "../phux-vt-web" }
 # The browser client speaks the exact Rust wire codec (ADR-0024 made it wasm-safe).
 phux-protocol = { path = "../../crates/phux-protocol" }
 phux-client-core = { path = "../../crates/phux-client-core" }

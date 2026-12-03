@@ -128,7 +128,6 @@ pub fn check_frame(bytes: &[u8]) -> Result<usize, FramingError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

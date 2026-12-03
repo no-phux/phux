@@ -9,7 +9,7 @@ const GAP: f32 = phux_design::tokens::SPACE.s3;
 /// to its left, else to its right, else at the screen's left edge, where the
 /// drag item (on the sheet's left) still shows. None when they don't overlap.
 /// Rects are `[x, y, w, h]` in global points, y down.
-pub fn beside(sheet: [f32; 4], settings: [f32; 4], screen: [f32; 4]) -> Option<f32> {
+pub(crate) fn beside(sheet: [f32; 4], settings: [f32; 4], screen: [f32; 4]) -> Option<f32> {
     let [x, y, w, h] = sheet;
     let overlaps = x < settings[0] + settings[2]
         && settings[0] < x + w
@@ -20,9 +20,10 @@ pub fn beside(sheet: [f32; 4], settings: [f32; 4], screen: [f32; 4]) -> Option<f
     }
     let left = settings[0] - GAP - w;
     let right = settings[0] + settings[2] + GAP;
+    let screen_right = screen[0] + screen[2];
     Some(if left >= screen[0] {
         left
-    } else if right + w <= screen[0] + screen[2] {
+    } else if right + w <= screen_right {
         right
     } else {
         screen[0]
@@ -34,7 +35,7 @@ pub fn beside(sheet: [f32; 4], settings: [f32; 4], screen: [f32; 4]) -> Option<f
 /// has a window on screen.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-pub fn frame() -> Option<([f32; 4], [f32; 4])> {
+pub(crate) fn frame() -> Option<([f32; 4], [f32; 4])> {
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -62,7 +63,14 @@ pub fn frame() -> Option<([f32; 4], [f32; 4])> {
     }
     const ON_SCREEN_ONLY: u32 = 1;
     const EXCLUDE_DESKTOP: u32 = 1 << 4;
-    let points = |r: Rect| [r.x as f32, r.y as f32, r.w as f32, r.h as f32];
+    let points = |r: Rect| {
+        [
+            crate::num::narrow(r.x),
+            crate::num::narrow(r.y),
+            crate::num::narrow(r.w),
+            crate::num::narrow(r.h),
+        ]
+    };
 
     // Safety: CoreGraphics and AppKit queries with no shared state; the
     // window list is a +1 CFArray (toll-free an NSArray) that `Retained`
@@ -97,7 +105,7 @@ pub fn frame() -> Option<([f32; 4], [f32; 4])> {
             }
             let dict: Option<Retained<AnyObject>> = msg_send![&info, objectForKey: &*bounds];
             let mut rect = Rect::default();
-            CGRectMakeWithDictionaryRepresentation(&*dict?, &mut rect).then_some(rect)
+            CGRectMakeWithDictionaryRepresentation(&raw const *dict?, &raw mut rect).then_some(rect)
         })?;
         let mut display = 0;
         let mut found = 0;
@@ -105,13 +113,13 @@ pub fn frame() -> Option<([f32; 4], [f32; 4])> {
             x: window.x + window.w / 2.0,
             y: window.y + window.h / 2.0,
         };
-        CGGetDisplaysWithPoint(centre, 1, &mut display, &mut found);
+        CGGetDisplaysWithPoint(centre, 1, &raw mut display, &raw mut found);
         (found > 0).then(|| (points(window), points(CGDisplayBounds(display))))
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn frame() -> Option<([f32; 4], [f32; 4])> {
+pub(crate) const fn frame() -> Option<([f32; 4], [f32; 4])> {
     None
 }
 
@@ -119,7 +127,7 @@ pub fn frame() -> Option<([f32; 4], [f32; 4])> {
 /// Full Disk Access has no prompt.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-pub fn request(service: crate::onboarding::Service) -> bool {
+pub(crate) fn request(service: crate::onboarding::Service) -> bool {
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
@@ -164,7 +172,7 @@ pub fn request(service: crate::onboarding::Service) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn request(_: crate::onboarding::Service) -> bool {
+pub(crate) const fn request(_: crate::onboarding::Service) -> bool {
     false
 }
 

@@ -1,14 +1,12 @@
 //! Additive wire shapes of `0.9.0-draft.15`: the journaled `EVENT`
-//! envelope and `SUBSCRIBE_EVENTS.after_seq` (ADR-0123), retain-on-exit and
-//! `RESOURCE_CLOSED.signal` (ADR-0124), and idempotent create (ADR-0126).
+//! envelope and `SUBSCRIBE_EVENTS.after_seq`, retain-on-exit and
+//! `RESOURCE_CLOSED.signal`, and idempotent create.
 //!
 //! Every test pins two things: the new field round-trips, and a frame that
 //! does not use it keeps the bytes a `0.9.0-draft.14` encoder wrote. "What an
 //! older decoder sees" is modelled by renumbering or dropping the new field,
 //! since the current decoder skips an unknown field id by length exactly as
 //! an older one does.
-
-#![allow(clippy::unwrap_used)]
 
 use phux_protocol::ids::{
     ApprovalId, ClientId, IdempotencyKey, ResourceId, ResourceKind, ServerInstance, SessionId,

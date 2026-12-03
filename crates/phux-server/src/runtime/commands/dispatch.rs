@@ -18,7 +18,6 @@ use crate::runtime::commands::state_query::{handle_get_perf, handle_get_state_fe
 /// Run a routed command on this server and return its result.
 #[allow(
     clippy::too_many_lines,
-    clippy::cognitive_complexity,
     reason = "one flat dispatch arm per wire command keeps the catalog auditable"
 )]
 pub(super) async fn dispatch_local(

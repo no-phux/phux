@@ -1,12 +1,6 @@
 //! The private environment the remote-dial lifecycle suites run under:
 //! their own config, state, and runtime dirs, and no ssh or overlay probe.
 
-#![allow(
-    unreachable_pub,
-    reason = "shared by sibling suites in this test binary"
-)]
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -15,16 +9,12 @@ use std::time::Duration;
 
 use crate::common;
 
-/// How long a freshly started server has to answer its first dial.
 pub const READY_DEADLINE: Duration = Duration::from_secs(30);
 
-/// No extra environment for [`phux_with`] and [`await_success`].
 pub const NO_ENV: &[(&str, &Path)] = &[];
 
-/// A running `phux server`, killed and reaped on drop.
 pub type Server = common::ServerProcess;
 
-/// The environment every process in a hermetic test runs under.
 pub fn hermetic_env(dir: &Path) -> Vec<(&'static str, PathBuf)> {
     vec![
         ("XDG_CONFIG_HOME", dir.join("config")),
@@ -37,7 +27,6 @@ pub fn hermetic_env(dir: &Path) -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
-/// Create the config and runtime dirs [`hermetic_env`] points at.
 pub fn prepare_dirs(dir: &Path) {
     std::fs::create_dir_all(dir.join("config/phux")).expect("config dir");
     std::fs::create_dir_all(dir.join("run")).expect("runtime dir");
@@ -85,7 +74,6 @@ pub fn json_doc(out: &Output) -> serde_json::Value {
     })
 }
 
-/// `phux server --socket DIR/s.sock EXTRA...` under [`hermetic_env`].
 pub fn server_command(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Command {
     let mut command = common::phux_cmd(crate::runner::phux_bin());
     command

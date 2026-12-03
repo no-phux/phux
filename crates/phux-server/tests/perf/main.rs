@@ -4,13 +4,7 @@
 //! first drained byte to screen idle, so a quadratic diff or a stalled
 //! broadcast pump blows past the ceilings by orders of magnitude.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
+#![allow(clippy::expect_used, reason = "tests")]
 #![allow(
     clippy::print_stderr,
     reason = "gates print the measurement for triage"

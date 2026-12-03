@@ -117,10 +117,6 @@ fn copy_bundle(src: &Path, dst: &Path, exe: &Path) -> std::io::Result<()> {
 /// Remove the private executable snapshot after a successful re-exec. Unix
 /// keeps the mapped image alive after unlink. `dir` is the snapshot directory
 /// the upgrading image handed down (see [`InheritedUpgradeEnv`]).
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "reachable only via the deliberate super re-export in upgrade/mod.rs"
-)]
 pub(crate) fn cleanup_executable_snapshot(dir: Option<&Path>) {
     let Some(path) = dir else {
         return;
@@ -161,10 +157,6 @@ pub(super) fn pin_validated_executable(
 /// and then removed, so they never leak into panes and steer an unrelated
 /// server started from one onto the wrong binary.
 #[derive(Debug)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "reachable only via the deliberate super re-export in upgrade/mod.rs"
-)]
 pub(crate) struct InheritedUpgradeEnv {
     /// Installed executable the next upgrade pins instead of `current_exe`.
     pub(crate) source_exe: Option<PathBuf>,

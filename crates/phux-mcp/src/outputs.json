@@ -693,5 +693,126 @@
       },
       "resource_id": { "$reuse": "resource_id" }
     }
+  },
+  "phux_share_ls": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "prefix": { "type": "string" },
+      "entries": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "type": "string" },
+            "directory": { "type": "boolean" },
+            "size": { "type": "integer" },
+            "rev": { "type": "integer" }
+          },
+          "required": ["name", "directory", "size", "rev"]
+        }
+      }
+    },
+    "required": ["schema_version", "name", "prefix", "entries"]
+  },
+  "phux_share_read": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "path": { "type": "string" },
+      "rev": { "type": "integer" },
+      "sha256": { "type": "string" },
+      "size": { "type": "integer" },
+      "offset": { "type": "integer" },
+      "text": { "type": "string" },
+      "data_base64": { "type": "string" },
+      "truncated": { "type": "boolean" },
+      "next_offset": { "type": "integer" },
+      "line": { "type": "integer" },
+      "max_lines": { "type": "integer" },
+      "lines": { "type": "array", "items": { "type": "string" } },
+      "next_line": { "type": "integer" }
+    },
+    "required": ["schema_version", "name", "path", "rev", "sha256", "size"]
+  },
+  "phux_share_write": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "path": { "type": "string" },
+      "rev": { "type": "integer" },
+      "sha256": { "type": "string" },
+      "size": { "type": "integer" },
+      "seq": { "type": "integer" },
+      "staged": { "type": "boolean" }
+    },
+    "required": ["schema_version", "name", "path", "rev", "size", "seq", "staged"]
+  },
+  "phux_share_edit": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "path": { "type": "string" },
+      "base_rev": { "type": "integer" },
+      "rev": { "type": "integer" },
+      "sha256": { "type": "string" },
+      "size": { "type": "integer" }
+    },
+    "required": ["schema_version", "name", "path", "rev"]
+  },
+  "phux_share_grep": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "matches": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "line": { "type": "integer" },
+            "text": { "type": "string" }
+          },
+          "required": ["path", "line", "text"]
+        }
+      }
+    },
+    "required": ["schema_version", "name", "matches"]
+  },
+  "phux_share_changes": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "seq": { "type": "integer" },
+      "changes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "rev": { "type": "integer" },
+            "op": { "type": "string" }
+          },
+          "required": ["path", "rev", "op"]
+        }
+      }
+    },
+    "required": ["schema_version", "name", "changes"]
+  },
+  "phux_share_rm": {
+    "type": "object",
+    "properties": {
+      "schema_version": { "$reuse": "schema_version" },
+      "name": { "type": "string" },
+      "path": { "type": "string" },
+      "seq": { "type": "integer" }
+    },
+    "required": ["schema_version", "name", "path", "seq"]
   }
 }

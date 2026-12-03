@@ -1,5 +1,5 @@
 //! Exact SDK command ingress; never translates into terminal key atoms.
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::exit_codes::EXIT_USAGE;
 use phux_protocol::native_agent::{
     NativeCommand, NativeCommandResult, NativeDisposition, NativeIntent,
@@ -8,62 +8,53 @@ use std::{path::PathBuf, process::ExitCode};
 
 pub(super) fn run(
     target: &str,
-    activation: &str,
-    operation_id: u64,
-    intent_json: &str,
-    json: bool,
+    flags: &super::action_flags::NativeCommandFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let (activation, operation_id) = (flags.activation.as_str(), flags.operation_id);
+    let (intent_json, json) = (flags.intent.as_str(), flags.json);
     let parsed = target
         .strip_prefix('@')
         .and_then(|id| id.parse::<u32>().ok())
         .filter(|id| *id != 0);
     let Some(id) = parsed else {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::USAGE_ERROR,
-                "native-command requires the exact local AgentSession @N",
-                "Use the AgentSession ID and activation returned by native launch, not its Terminal or an inferred selector.",
-            ),
+        return json_err::Refusal::new(
+            codes::USAGE_ERROR,
+            "native-command requires the exact local AgentSession @N",
+            "Use the AgentSession ID and activation returned by native launch, not its Terminal or an inferred selector.",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     };
     if operation_id == 0 || activation.is_empty() {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::USAGE_ERROR,
-                "native-command requires a nonzero operation ID and exact activation",
-                "Preserve the original operation identity; do not issue a replacement prompt after an uncertain reply.",
-            ),
+        return json_err::Refusal::new(
+            codes::USAGE_ERROR,
+            "native-command requires a nonzero operation ID and exact activation",
+            "Preserve the original operation identity; do not issue a replacement prompt after an uncertain reply.",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let intent: NativeIntent = match serde_json::from_str(intent_json) {
         Ok(intent) => intent,
         Err(error) => {
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::USAGE_ERROR,
-                    format!("invalid typed native intent: {error}"),
-                    "Use a structured prompt, interrupt, or answer intent.",
-                ),
+            return json_err::Refusal::new(
+                codes::USAGE_ERROR,
+                format!("invalid typed native intent: {error}"),
+                "Use a structured prompt, interrupt, or answer intent.",
                 EXIT_USAGE,
-            );
+            )
+            .emit(json);
         }
     };
     if let Err(message) = intent.validate() {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::USAGE_ERROR,
-                message,
-                "Correct the typed intent; nothing was submitted.",
-            ),
+        return json_err::Refusal::new(
+            codes::USAGE_ERROR,
+            message,
+            "Correct the typed intent; nothing was submitted.",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let runtime = match crate::commands::cli_runtime() {

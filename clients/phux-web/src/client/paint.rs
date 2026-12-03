@@ -184,7 +184,7 @@ impl App {
         id: &phux_protocol::ids::ResourceId,
         rect: &crate::PaneRect,
         active: bool,
-        grid: &phux_vt_web::Grid,
+        grid: &crate::vt::Grid,
         marks: &[Mark],
     ) -> Option<u16> {
         self.clip_to_pane(rect);

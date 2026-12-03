@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::window as win;
 
 use crate::render::chrome::status_bar::widgets::WindowInfo;
 use ratatui::buffer::Buffer;
@@ -23,19 +24,6 @@ mod windows;
 
 const fn r(x: u16, y: u16, w: u16, h: u16) -> Rect {
     Rect { x, y, w, h }
-}
-
-fn win(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        zoomed: false,
-        attention: false,
-        branch: None,
-        exited: None,
-        badge: None,
-        glyphs: crate::render::theme::Glyphs::default(),
-    }
 }
 
 fn win_attention(name: &str, active: bool) -> WindowInfo {

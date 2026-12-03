@@ -23,7 +23,6 @@ use super::{POLL, ambient, server_guard::ServerSpawn, strip_terminal_controls};
 /// The prompt the review prints after the complete recipe.
 const PROMPT: &str = "[y/N]";
 
-/// How long the review may take to print its recipe, and then to exit.
 const REVIEW_DEADLINE: Duration = Duration::from_secs(30);
 
 /// A server whose raw recipe a test will approve: a cleared environment with
@@ -43,12 +42,9 @@ pub fn hermetic_server(spawn: ServerSpawn) -> ServerSpawn {
     spawn.env("SHELL", "/bin/sh").env("LANG", "C")
 }
 
-/// What a review printed and how it exited.
 #[derive(Debug)]
 pub struct Review {
-    /// The exit status of `phux relaunch --approve-raw`.
     pub code: u32,
-    /// Everything it printed, terminal controls removed.
     pub transcript: String,
 }
 

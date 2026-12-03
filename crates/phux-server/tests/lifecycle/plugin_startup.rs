@@ -43,13 +43,17 @@ impl Drop for RestoreEnv {
     fn drop(&mut self) {
         // SAFETY: same as `RestoreEnv::set`. The timing lock outlives this guard.
         match self.1.take() {
+            // SAFETY: see above.
             Some(value) => unsafe { std::env::set_var(self.0, value) },
+            // SAFETY: see above.
             None => unsafe { std::env::remove_var(self.0) },
         }
     }
 }
 
 fn alive(pid: i32) -> bool {
+    // SAFETY: `kill` has no memory-safety preconditions, signal 0 only
+    // checks existence, and `pid > 0` keeps it off process groups.
     pid > 0 && unsafe { libc::kill(pid, 0) == 0 }
 }
 
@@ -164,9 +168,13 @@ impl Drop for Running {
             let pid = std::fs::read_to_string(file.path())
                 .ok()
                 .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-                .and_then(|value| value.get("pid").and_then(serde_json::Value::as_i64));
+                .and_then(|value| value.get("pid").and_then(serde_json::Value::as_i64))
+                .and_then(|pid| i32::try_from(pid).ok())
+                .filter(|pid| *pid > 0);
             if let Some(pid) = pid {
-                unsafe { libc::kill(i32::try_from(pid).unwrap_or(0), libc::SIGKILL) };
+                // SAFETY: `kill` has no memory-safety preconditions, and a
+                // positive pid names one process, never a group or `-1`.
+                unsafe { libc::kill(pid, libc::SIGKILL) };
             }
         }
     }
@@ -288,6 +296,8 @@ fn backoff_resets_after_a_minute_up() {
         let pid = held.expect("held pid");
         tokio::time::advance(Duration::from_secs(61)).await;
         assert!(alive(pid), "virtual time must not kill the live sidecar");
+        // SAFETY: `kill` has no memory-safety preconditions. `pid` is the
+        // live sidecar just checked by `alive`; the server has not reaped it.
         unsafe { libc::kill(pid, libc::SIGTERM) };
         wait_reaped_generation(&starts, &live, 3).await;
         let held = || read_lines(&starts).iter().any(|line| line == "hold");

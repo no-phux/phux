@@ -8,20 +8,21 @@
 
 use super::super::Desk;
 use super::touch::Feedback;
+use crate::num;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
 /// in Settings, goes back): a thumb's reach past a case's lip and a little
 /// over, so a thumb that lands just inside the screen still finds it. The
 /// rest of the stage still pages tabs.
-pub const EDGE: f32 = 32.0;
+pub(crate) const EDGE: f32 = 32.0;
 /// How much of the stage a drag crosses to commit when lifted slowly.
-pub const PAGE_COMMIT: f32 = 0.33;
+pub(crate) const PAGE_COMMIT: f32 = 0.33;
 /// How much of the stage a drag crosses to step over into another session.
-pub const SESSION_COMMIT: f32 = 0.5;
+pub(crate) const SESSION_COMMIT: f32 = 0.5;
 /// How much of the finger's travel the page takes while crossing into
 /// another session: the weight that tells it apart from a tab.
-pub const SESSION_GIVE: f32 = 0.6;
-pub const PULL_COMMIT: f32 = 0.3;
+pub(crate) const SESSION_GIVE: f32 = 0.6;
+pub(crate) const PULL_COMMIT: f32 = 0.3;
 /// A lift at least this fast (points a second) along the drag commits it.
 const FLICK: f32 = 450.0;
 /// A flick still travels this far, so a nudge never pages.
@@ -72,7 +73,7 @@ impl Beside {
 
 /// Sideways travel and its speed, sampled on the app clock.
 #[derive(Debug, Clone, Copy)]
-pub struct Across {
+pub(crate) struct Across {
     dx: f32,
     /// Position paired with `sampled`, independent of later same-frame moves.
     sampled_dx: f32,
@@ -94,7 +95,7 @@ impl Across {
     }
 
     pub(super) fn sample(&mut self, dx: f32, clock: f64) {
-        let dt = (clock - self.sampled) as f32;
+        let dt = num::narrow(clock - self.sampled);
         // A finger that rested has no speed left to throw with, whatever
         // the roll-off of its lift adds.
         if f64::from(dt) > SETTLE {
@@ -201,9 +202,7 @@ impl Desk {
         let session = self.selected_session_name().unwrap_or_default();
         let tab = self.connection.tabs.list.iter().position(|t| t.active);
         let tab = tab.map(|at| self.connection.tabs.list[at].id);
-        let tab: String = tab.map_or_else(String::new, |id| {
-            id.iter().map(|b| format!("{b:02x}")).collect()
-        });
+        let tab: String = tab.map_or_else(String::new, |id| crate::num::hex(&id));
         format!("{session}/{tab}")
     }
 
@@ -311,7 +310,7 @@ impl Desk {
     }
 
     /// Let the page spring home and the drawer go.
-    pub(in crate::desk) fn settle_swipe(&mut self) {
+    pub(in crate::desk) const fn settle_swipe(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.swipe.page = 0.0;
             phone.swipe.paging = false;
@@ -321,7 +320,12 @@ impl Desk {
 }
 
 /// Play `detent` as the drag crosses into committing, not back out.
-pub(super) fn tick(past: &mut bool, now: bool, detent: Feedback, feedback: &mut Option<Feedback>) {
+pub(super) const fn tick(
+    past: &mut bool,
+    now: bool,
+    detent: Feedback,
+    feedback: &mut Option<Feedback>,
+) {
     if now && !*past {
         *feedback = Some(detent);
     }

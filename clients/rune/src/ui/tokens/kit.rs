@@ -7,7 +7,7 @@ use phux_design::solve::over;
 use rune::{Color, TextStyle};
 use rune_kit::{Elevation, Glyphs, Kit, Motion, Palette, Radius, StateColors, Type};
 
-use super::{MONO, MotionPairs, Paint, Tier, Tiers, style};
+use super::{MONO, MotionPairs, Paint, Tier, Tiers, Voice, style};
 use crate::ui::icons;
 
 fn state(roles: &Roles, tone: phux_design::Tone) -> StateColors {
@@ -115,7 +115,8 @@ fn palette(r: &Roles, tiers: &Tiers) -> Palette {
     }
 }
 
-/// The kit type table, at `scale`.
+/// The kit type table, at `scale`: the house roles at the house weights
+/// (`type.weights`), so a kit label sets in the same voice as the chrome's.
 fn type_scale(scale: f32) -> Type {
     use phux_design::tokens::TYPE;
     let r = &TYPE.role;
@@ -123,19 +124,19 @@ fn type_scale(scale: f32) -> Type {
     let caption = style(&r.caption, scale);
     let lead = style(&r.lead, scale);
     let label = style(&r.label, scale);
-    let w = |s: TextStyle, weight: f32| TextStyle { weight, ..s };
     Type {
         ui: body,
-        ui_medium: w(body, 500.0),
-        ui_compact: body.lh(16.0 * scale),
-        small: w(caption, 400.0),
-        small_medium: w(caption, 500.0),
-        body: w(lead, 400.0),
-        body_medium: w(lead, 500.0),
-        text_small: w(body, 400.0),
-        text_small_medium: w(body, 500.0),
-        text_xsmall: w(label, 400.0),
-        text_xsmall_medium: w(label, 500.0),
+        ui_medium: body.medium(),
+        // One-line rows (menus, selects): the body face on the label's line.
+        ui_compact: body.lh(r.label.line_height * scale),
+        small: caption.regular(),
+        small_medium: caption.medium(),
+        body: lead.regular(),
+        body_medium: lead.medium(),
+        text_small: body.regular(),
+        text_small_medium: body.medium(),
+        text_xsmall: label.regular(),
+        text_xsmall_medium: label.medium(),
         mono: TextStyle {
             family: MONO,
             ..label
@@ -210,13 +211,15 @@ pub(super) fn build(roles: &Roles, tiers: &Tiers, motion: &MotionPairs, scale: f
     elevation.raised = tiers.of(Tier::Raised).to_vec();
     elevation.floating = tiers.of(Tier::Floating).to_vec();
     elevation.overlay = tiers.of(Tier::Overlay).to_vec();
-    elevation.md = elevation.floating.clone();
-    elevation.button_neutral = elevation.raised.clone();
-    elevation.button_contrast = kit.elevation.button_contrast.clone();
-    elevation.elements = kit.elevation.elements.clone();
-    elevation.switch_off = kit.elevation.switch_off.clone();
-    elevation.switch_on = kit.elevation.switch_on.clone();
-    elevation.knob = kit.elevation.knob.clone();
+    elevation.md.clone_from(&elevation.floating);
+    elevation.button_neutral.clone_from(&elevation.raised);
+    elevation
+        .button_contrast
+        .clone_from(&kit.elevation.button_contrast);
+    elevation.elements.clone_from(&kit.elevation.elements);
+    elevation.switch_off.clone_from(&kit.elevation.switch_off);
+    elevation.switch_on.clone_from(&kit.elevation.switch_on);
+    elevation.knob.clone_from(&kit.elevation.knob);
     kit.elevation = elevation.with_input(tiers.of(Tier::Raised).to_vec());
     kit.motion = Motion {
         control: motion.control.enter,

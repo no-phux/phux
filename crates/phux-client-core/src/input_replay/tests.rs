@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 

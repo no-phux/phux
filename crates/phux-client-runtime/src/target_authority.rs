@@ -2,9 +2,9 @@
 
 use std::path::Path;
 
-/// The server's certificate-authority pin (ADR-0153): the CA a dial requires
+/// The server's certificate-authority pin: the CA a dial requires
 /// the server's leaf to chain to. It is made at pairing and never learned
-/// from a connection (ADR-0179).
+/// from a connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthorityPin {
     /// The pinned CA, `sha256:` form. `None` pins the leaf alone.

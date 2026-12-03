@@ -83,6 +83,9 @@ pub fn handle(
             "share is off: set [share] enabled = true",
         );
     }
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
@@ -98,7 +101,10 @@ pub fn handle(
         }
     };
     store.set_actor(actor);
-    store.set_limits(cfg);
+    if let Err(message) = store.set_limits(cfg) {
+        park(store);
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     let rail = store_rail_key(actor);
     store.set_rail(&rail, cfg.bulk_delete_window_secs);
     store.set_lens(journal::FeedLens::owner());
@@ -194,10 +200,7 @@ async fn follow_head(
     let mut opened = Pooled::default();
     loop {
         if cancel.is_cancelled() {
-            return json(&ShareAnswer::Changes {
-                changes: Vec::new(),
-                cursor: after,
-            });
+            return abandoned(after);
         }
         // Compare the published head before any database lock. A caught-up
         // waiter waits. Opening the store, including its migration, is on
@@ -209,22 +212,28 @@ async fn follow_head(
             || wait.is_zero()
             || tokio::time::Instant::now() >= deadline
         {
-            let polled =
-                blocking_read(opened.take(), &read, &state_dir, &name, &lens, after, limit).await;
-            match polled {
-                Ok((store, answer))
-                    if !pending(&answer)
-                        || wait.is_zero()
-                        || tokio::time::Instant::now() >= deadline =>
-                {
-                    opened.put(store);
-                    return json(&answer);
-                }
-                Ok((store, _)) => opened.put(store),
-                Err(FeedMiss::Code(code)) => return feed_error(code),
-                Err(FeedMiss::Unavailable(message)) => {
-                    return CommandResult::error(ErrorCode::Unavailable, message);
-                }
+            // The open runs on a blocking thread, which cancel cannot
+            // interrupt. Drop the join so a dropped caller returns while
+            // that open finishes in the background.
+            match join_or_abandon(
+                spawn_read(opened.take(), &read, &state_dir, &name, &lens, after, limit),
+                cancel,
+            )
+            .await
+            {
+                None => return abandoned(after),
+                Some(polled) => match *polled {
+                    Ok((store, answer))
+                        if !pending(&answer)
+                            || wait.is_zero()
+                            || tokio::time::Instant::now() >= deadline =>
+                    {
+                        opened.put(store);
+                        return json(&answer);
+                    }
+                    Ok((store, _)) => opened.put(store),
+                    Err(fail) => return open_fail(fail),
+                },
             }
         }
         let notified = hub.notified();
@@ -236,44 +245,51 @@ async fn follow_head(
         tokio::select! {
             biased;
             () = cancel.cancelled() => {
-                return json(&ShareAnswer::Changes {
-                    changes: Vec::new(),
-                    cursor: after,
-                });
+                return abandoned(after);
             }
             () = &mut notified => {}
             () = tokio::time::sleep_until(deadline) => {
-                return match blocking_read(
-                    opened.take(),
-                    &read,
-                    &state_dir,
-                    &name,
-                    &lens,
-                    after,
-                    limit,
+                return join_or_abandon(
+                    spawn_read(opened.take(), &read, &state_dir, &name, &lens, after, limit),
+                    cancel,
                 )
                 .await
-                {
-                    Ok((store, answer)) => {
-                        opened.put(store);
-                        json(&answer)
-                    }
-                    Err(FeedMiss::Code(code)) => feed_error(code),
-                    Err(FeedMiss::Unavailable(message)) => {
-                        CommandResult::error(ErrorCode::Unavailable, message)
-                    }
-                };
+                .map_or_else(
+                    || abandoned(after),
+                    |polled| match *polled {
+                        Ok((store, answer)) => {
+                            opened.put(store);
+                            json(&answer)
+                        }
+                        Err(fail) => open_fail(fail),
+                    },
+                );
             }
         }
     }
 }
 
-enum FeedMiss {
-    Code(ShareCode),
-    Unavailable(String),
+fn abandoned(after: u64) -> CommandResult {
+    json(&ShareAnswer::Changes {
+        changes: Vec::new(),
+        cursor: after,
+    })
 }
 
-async fn blocking_read(
+/// `None` when the caller cancelled. The blocking open keeps running; this
+/// wait does not.
+async fn join_or_abandon(
+    join: tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), OpenFail>>,
+    cancel: &CancellationToken,
+) -> Option<Box<Result<(ShareStore, ShareAnswer), OpenFail>>> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => None,
+        polled = join => Some(Box::new(polled.unwrap_or(Err(OpenFail::Share(ShareCode::Forbidden))))),
+    }
+}
+
+fn spawn_read(
     store: Option<ShareStore>,
     read: &ShareRead,
     state_dir: &Path,
@@ -281,22 +297,37 @@ async fn blocking_read(
     lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), FeedMiss> {
+) -> tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), OpenFail>> {
     let read = std::sync::Arc::clone(read);
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
     let lens = lens.clone();
     tokio::task::spawn_blocking(move || {
-        let cfg = read().map_err(FeedMiss::Unavailable)?;
+        let cfg = read().map_err(OpenFail::Unavailable)?;
         if !cfg.enabled {
-            return Err(FeedMiss::Unavailable(
+            return Err(OpenFail::Unavailable(
                 "share is off: set [share] enabled = true".to_owned(),
             ));
         }
-        open_and_read(store, &cfg, &state_dir, &name, lens, after, limit).map_err(FeedMiss::Code)
+        if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+            return Err(OpenFail::Unavailable(message));
+        }
+        open_and_read(store, &cfg, &state_dir, &name, lens, after, limit)
     })
-    .await
-    .unwrap_or(Err(FeedMiss::Code(ShareCode::Forbidden)))
+}
+
+/// A feed open failed. An exclude fault keeps its text; other failures stay
+/// share codes.
+enum OpenFail {
+    Share(ShareCode),
+    Unavailable(String),
+}
+
+fn open_fail(fail: OpenFail) -> CommandResult {
+    match fail {
+        OpenFail::Share(code) => feed_error(code),
+        OpenFail::Unavailable(message) => CommandResult::error(ErrorCode::Unavailable, message),
+    }
 }
 
 fn open_and_read(
@@ -307,23 +338,23 @@ fn open_and_read(
     lens: journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+) -> Result<(ShareStore, ShareAnswer), OpenFail> {
     let mut store = match store {
         Some(store) if root_matches(&store, cfg, name) => store,
         Some(previous) => {
             drop(previous);
-            prepare(&cfg.entries, state_dir, name)?
+            prepare(&cfg.entries, state_dir, name).map_err(OpenFail::Share)?
         }
-        None => prepare(&cfg.entries, state_dir, name)?,
+        None => prepare(&cfg.entries, state_dir, name).map_err(OpenFail::Share)?,
     };
     // Every poll, including a store parked by an earlier command. A limit
     // or exclude changed since that open has to apply to this read.
-    store.set_limits(cfg);
+    store.set_limits(cfg).map_err(OpenFail::Unavailable)?;
     store.set_lens(lens);
     store
         .poll_changes(after, limit)
         .map(|answer| (store, answer))
-        .map_err(|_| ShareCode::Forbidden)
+        .map_err(|_| OpenFail::Share(ShareCode::Forbidden))
 }
 
 /// Start the external-change scan. It looks every 30 seconds.
@@ -469,6 +500,68 @@ pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
     }
 }
 
+/// First chunks wait here after the temp file exists and before the cap insert.
+#[cfg(test)]
+pub(super) fn wait_stage_cap_gate() {
+    let gate = STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(gate) = gate {
+        gate.wait();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn arm_stage_cap_gate(parties: usize) {
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
+    *STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+}
+
+#[cfg(test)]
+pub(super) fn clear_stage_cap_gate() {
+    *STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+#[cfg(test)]
+static STAGE_CAP_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    std::sync::Mutex::new(None);
+
+/// Both writers wait here when a quota test has armed the gate.
+#[cfg(test)]
+pub(super) fn wait_stage_quota_gate() {
+    let gate = STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(gate) = gate {
+        gate.wait();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn arm_stage_quota_gate(parties: usize) {
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
+    *STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+}
+
+#[cfg(test)]
+pub(super) fn clear_stage_quota_gate() {
+    *STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+#[cfg(test)]
+static STAGE_QUOTA_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    std::sync::Mutex::new(None);
+
 /// Take the parked store, as a feed wait does, so a test can overlap a chunk.
 #[cfg(test)]
 pub(in crate::share) fn take_pooled(state_dir: &Path, name: &str) -> Option<ShareStore> {
@@ -596,6 +689,14 @@ pub(crate) fn share_with_door(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod live_cfg_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod quota_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod exclude_fault_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
