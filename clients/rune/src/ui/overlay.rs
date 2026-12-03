@@ -11,10 +11,7 @@ use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
-use rune_kit::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SegmentedControl,
-    ToastRegion,
-};
+use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion};
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
 use super::{badge, icons, keep_from_pane, terminal_padding};
@@ -23,6 +20,7 @@ use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
 use crate::host_color::{dot, named};
 
+mod find_case;
 mod phone_toast;
 
 pub(super) use super::tokens::GlassSurface as Glass;
@@ -256,12 +254,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         (desk.connection.find.as_ref()).filter(|f| &f.terminal == id && desk.phone.is_none())?;
     let query = &desk.connection.find_query.text;
     let miss = find.index.is_none() && !query.is_empty();
-    let case = SegmentedControl::new(&["Aa"], find.case_sensitive.then_some(0))
-        .label("Match case")
-        .fit()
-        .on_pick(|d: &mut Desk, _, _| d.toggle_find_case())
-        .build(&t.kit)
-        .key("find-case");
+    let case = find_case::view(find.case_sensitive, t);
     let status = find.status(query);
     let (font, ink) = if miss {
         (t.ty.caption, r.status.failed)

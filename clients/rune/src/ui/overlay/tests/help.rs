@@ -29,6 +29,9 @@ fn tab_to(rt: &mut Runtime<Desk>, key: &str) {
 fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
     let mut rt = toolbar();
     let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
+    tab_to(&mut rt, "find-case");
+    rt.frame(0.15);
+    assert_eq!(rt.help_tooltip().map(|tip| tip.0), Some("Match case"));
     tab_to(&mut rt, "find-older");
     rt.frame(0.15);
     assert_eq!(rt.help_tooltip().map(|tip| tip.0), Some("Older match"));
@@ -45,7 +48,7 @@ fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
 
 #[test]
 fn find_toolbar_escape_closes_find_without_terminal_input() {
-    for key in ["find-older", "find-newer", "find-close"] {
+    for key in ["find-case", "find-older", "find-newer", "find-close"] {
         let mut rt = toolbar();
         tab_to(&mut rt, key);
         let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();

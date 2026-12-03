@@ -80,6 +80,7 @@ pub(crate) fn inventory() -> Inventory {
     }
     connections(&mut put);
     sheets(&mut put);
+    terminal_case(&mut put);
     for state in ["connections", "query-top", "query-bottom", "empty"] {
         for theme in THEMES {
             for (w, h, keyboard) in [(320, 478, 340), (393, 759, 480)] {
@@ -151,6 +152,21 @@ fn connections(put: &mut impl FnMut(String, Geometry)) {
                             w * s
                         ),
                         g(w, h, s),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn terminal_case(put: &mut impl FnMut(String, Geometry)) {
+    for (w, h) in DESKTOPS {
+        for theme in THEMES {
+            for mode in ["normal", "more", "forced"] {
+                for state in ["off", "on", "hover", "focused"] {
+                    put(
+                        format!("terminal-case-{state}-{theme}-{mode}-{w}x{h}-2x-{}", w * 2),
+                        g(w, h, 2),
                     );
                 }
             }
@@ -405,6 +421,7 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         return "phone_actions_visual_review_frames";
     }
     let prefixes = [
+        ("terminal-case-", "terminal_case_visual_review_frames"),
         ("terminal-find-", "terminal_find_visual_review_frames"),
         ("native-", "phone_native_inventory_visual_review_frames"),
         ("batched-swipe-", "batched_swipe_visual_review_frames"),
