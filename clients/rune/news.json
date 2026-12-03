@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-03",
+    "title": "Wait for the server's text on the phone",
+    "body": "In Rune 0.1.79: predictive echo is off by default on native iOS, so local guesses do not look like confirmed terminal output. Existing explicit choices still win; Labs explains the phone default and shows legacy opt-ins correctly."
+  },
+  {
     "date": "2026-12-02",
     "title": "Keep new-terminal actions in the session you chose",
     "body": "In Rune 0.1.78: opening a terminal from a session header keeps the titlebar and subsequent terminal actions in that session."
