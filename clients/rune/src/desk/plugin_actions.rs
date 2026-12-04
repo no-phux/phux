@@ -32,7 +32,15 @@ impl Desk {
         }
     }
 
+    /// Run an action the palette picked.
     pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction) {
+        self.run_plugin_action_as(action, ActionSource::RunePalette);
+    }
+
+    /// Run one enabled plugin's action off the window's thread, with the
+    /// context captured now; `source` says what asked (the palette, or a
+    /// plugin's own UI from a press).
+    pub(crate) fn run_plugin_action_as(&mut self, action: ConfiguredAction, source: ActionSource) {
         if self.plugins.actions.running.is_some() {
             return self.say(NoticeKind::Info, "A plugin action is already running.");
         }
@@ -41,7 +49,7 @@ impl Desk {
             action_id: action.id,
             cwd: None,
             timeout: Some(Duration::from_secs(30)),
-            context: self.capture_plugin_context(),
+            context: self.capture_plugin_context(source),
         };
         let path = self.plugins.actions.config.clone();
         let log = self.plugins.actions.log.clone();
@@ -130,7 +138,7 @@ impl Desk {
 
     /// Only coherent observations from this client incarnation are admitted.
     /// Nothing in the worker re-reads the window's selected pane or route.
-    fn capture_plugin_context(&self) -> ActionContext {
+    fn capture_plugin_context(&self, source: ActionSource) -> ActionContext {
         let snapshot = self.connection.client.as_ref().and_then(|client| {
             let focus = self.keyboard().map(|(id, _)| id);
             let tab = self.connection.tabs.list.iter().find(|tab| tab.active);
@@ -159,7 +167,7 @@ impl Desk {
             })
         });
         let (client, target) = snapshot.unwrap_or_default();
-        ActionContext::observed(ActionSource::RunePalette, client, target)
+        ActionContext::observed(source, client, target)
     }
 }
 

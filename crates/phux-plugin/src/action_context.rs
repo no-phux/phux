@@ -19,6 +19,8 @@ pub enum ActionSource {
     Tui,
     /// A Rune desktop palette commit.
     RunePalette,
+    /// A press on a plugin's own in-app UI in Rune (`[ui]`, `actions.run`).
+    RunePlugin,
 }
 
 /// Host and selection facts for an action invocation.

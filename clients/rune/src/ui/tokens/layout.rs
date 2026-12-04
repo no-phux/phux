@@ -224,6 +224,33 @@ pub(crate) const TITLEBAR: Titlebar = Titlebar {
     widget_max: 160.0,
 };
 
+/// A plugin's own UI (`features::plugins::ui`): the tallest a sidebar
+/// section and a title bar item draw before they clip.
+#[cfg_attr(
+    not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
+    expect(
+        dead_code,
+        reason = "plugin UI draws only in a desktop plugin-ui build"
+    )
+)]
+pub(crate) struct PluginUi {
+    pub(crate) section_max_h: f32,
+    /// The title bar controls' height.
+    pub(crate) status_max_h: f32,
+}
+
+#[cfg_attr(
+    not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
+    expect(
+        dead_code,
+        reason = "plugin UI draws only in a desktop plugin-ui build"
+    )
+)]
+pub(crate) const PLUGIN_UI: PluginUi = PluginUi {
+    section_max_h: 240.0,
+    status_max_h: 22.0,
+};
+
 /// The update's corner card.
 pub(crate) struct Updates {
     pub(crate) card_w: f32,

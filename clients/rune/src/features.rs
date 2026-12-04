@@ -11,6 +11,7 @@ use rune::{Cx, El, KeyEvent, Tx, Waker};
 
 use crate::desk::Desk;
 use crate::keys::Shortcut;
+use crate::palette::Item;
 use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
@@ -20,7 +21,12 @@ pub(crate) mod plugins;
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
 /// wins.
-const ALL: &[&dyn Feature] = &[&opencode::Hooks, &plugins::Hooks, &changes::Hooks];
+const ALL: &[&dyn Feature] = &[
+    &opencode::Hooks,
+    &plugins::Hooks,
+    &plugins::ui::Hooks,
+    &changes::Hooks,
+];
 
 /// One feature's hooks into the window. Every method answers as the window
 /// does without the feature, so a feature implements only the seams it
@@ -97,6 +103,16 @@ pub(crate) trait Feature {
     /// An item in the title bar's trailing group, before the window's own.
     fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
         None
+    }
+
+    /// Rows for the palette's full list, each a `Target::Feature` id.
+    fn palette(&self, _desk: &Desk) -> Vec<Item> {
+        Vec::new()
+    }
+
+    /// Run the palette row `id` picked; true when it was this feature's.
+    fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
+        false
     }
 }
 
@@ -181,6 +197,22 @@ pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> Vec<El> {
         .collect()
 }
 
+/// Every feature's palette rows, in the registry's order.
+pub(crate) fn palette(desk: &Desk) -> Vec<Item> {
+    ALL.iter()
+        .flat_map(|feature| feature.palette(desk))
+        .collect()
+}
+
+/// Run the palette row `id` with the feature it belongs to.
+pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
+    for feature in ALL {
+        if feature.palette_run(desk, id, tx) {
+            return;
+        }
+    }
+}
+
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
 /// own adds a field here, never to `Desk` (DEVELOP.md, "Shape").
@@ -191,4 +223,9 @@ pub(crate) struct Features {
         expect(dead_code, reason = "empty without opencode-view")
     )]
     pub(crate) opencode: opencode::OpenCode,
+    #[cfg_attr(
+        not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
+        expect(dead_code, reason = "empty without plugin-ui on the desktop")
+    )]
+    pub(crate) plugin_ui: plugins::ui::PluginUi,
 }

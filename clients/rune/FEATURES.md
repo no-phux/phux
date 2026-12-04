@@ -20,9 +20,12 @@ the feature, so a feature implements only the seams it uses.
 | Sheet | `sheet_open`, `sheet`, `sheet_key`, `sheet_command` | `Surface::FeatureSheet`, `Modal::FeatureSheet` |
 | Sidebar band | `sidebar` | the sidebar, between the list and the footer |
 | Title bar | `titlebar` | the title bar's trailing group |
+| Palette | `palette`, `palette_run` | the palette's full list; a `Target::Feature` row's pick |
 
 Today `opencode` uses lifecycle, resources, pane, overlays and the keyboard
-field; `changes` the sheet; `plugins` the sidebar and title bar.
+field; `changes` the sheet; `plugins` the sidebar and title bar; and
+`plugins::ui`, the in-app plugin UI ([PLUGIN_UI.md](PLUGIN_UI.md)),
+lifecycle, the sheet, the sidebar, the title bar and the palette.
 
 ## Left direct
 

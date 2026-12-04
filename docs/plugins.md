@@ -222,7 +222,9 @@ capabilities = ["panes.read", "panes.focus", "actions.run"]
 `phux plugin validate` checks that the entry is a regular `.js` file inside
 the folder, the contract parses and its major is this phux's, and every
 capability is known. The terminal UI, the phone and the iOS app ignore
-`[ui]`.
+`[ui]`. Writing the scripts, the prompt that turns a plugin on, and the
+security model are in
+[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md).
 
 ## Startup sidecars
 

@@ -6,6 +6,7 @@ use super::{Desk, NoticeKind};
 use crate::keys::Shortcut;
 use crate::palette::{self, Hit, Mode, Target};
 
+mod extensions;
 mod menus;
 mod paths;
 mod split_hosts;
@@ -230,8 +231,7 @@ impl Desk {
                         item.detail = format!("server too old for {feature}");
                     }
                 }
-                #[cfg(any(target_os = "linux", target_os = "macos"))]
-                items.extend(self.plugins.actions.items());
+                items.extend(self.extension_items());
                 items.extend(super::keep_awake::items(
                     self.connection.keep_awake.as_ref(),
                 ));
@@ -427,6 +427,7 @@ impl Desk {
             Target::Action(action) => self.shortcut(action, tx),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             Target::Extension(action) => self.run_plugin_action(action),
+            Target::Feature(id) => crate::features::palette_run(self, &id, tx),
             Target::MoveToTab => self.move_to_tab(),
             Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
             Target::NewSession(name) => self.create_session(name),

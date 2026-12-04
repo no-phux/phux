@@ -19,6 +19,7 @@ mod actions;
 mod presentation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surfaces;
+pub(crate) mod ui;
 mod view;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
