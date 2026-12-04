@@ -125,7 +125,7 @@ fn refused(code: Code, machine: &str) -> String {
                                    timeline."
             .to_owned(),
         Code::Missing => "OpenCode's background service isn't running. Start it with \
-                          `opencode service start`, and the timeline appears."
+                          ‘opencode service start’ and the timeline appears."
             .to_owned(),
         Code::Untrusted => "OpenCode's service.json can be changed by other users, so phux \
                             won't use it. Make it writable only by you."
@@ -134,7 +134,7 @@ fn refused(code: Code, machine: &str) -> String {
                             background service."
             .to_owned(),
         Code::Stale => "OpenCode's background service has stopped. Start it with \
-                        `opencode service start`, and the timeline reconnects."
+                        ‘opencode service start’ and the timeline reconnects."
             .to_owned(),
         Code::NotLoopback => "OpenCode's service listens beyond this machine, so phux won't \
                               connect to it. Set it to listen on 127.0.0.1."

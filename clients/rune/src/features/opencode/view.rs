@@ -254,6 +254,7 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>) -> String {
     // title, once fetched, is the one thing worth adding.
     let mut words = desk
         .session_title(native)
+        .filter(|title| !title.trim().is_empty())
         .map_or_else(String::new, |title| format!("{title} · "));
     words.push_str("OpenCode timeline · read-only");
     if let Some(state) = state {

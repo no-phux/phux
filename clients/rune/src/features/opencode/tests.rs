@@ -343,7 +343,7 @@ mod on {
             assert!(words.len() <= 160, "{why:?} is long: {words}");
             let sentences = words.matches(". ").count() + 1;
             assert!(sentences <= 2, "{why:?}: {words}");
-            for jargon in ["loopback", "endpoint", "refused", "error", "_"] {
+            for jargon in ["loopback", "endpoint", "refused", "error", "_", "`"] {
                 assert!(!words.contains(jargon), "{why:?} says {jargon}: {words}");
             }
         }

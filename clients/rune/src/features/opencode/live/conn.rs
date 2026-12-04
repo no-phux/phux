@@ -46,6 +46,20 @@ impl Conn {
     }
 }
 
+impl Conn {
+    /// A prompt sent from elsewhere (phux's ACP host, another client) was
+    /// delivered from the session's inbox: the stream carries no user
+    /// message for it, so read the session's messages again. Every
+    /// followed session when the event doesn't name one.
+    fn delivered(&self, data: &serde_json::Value) {
+        match data["sessionID"].as_str() {
+            Some(id) if self.sessions.contains(id) => self.ask(id),
+            Some(_) => {}
+            None => self.sessions.iter().for_each(|id| self.ask(id)),
+        }
+    }
+}
+
 /// Which panes a connection's news stops.
 pub(super) enum Stop {
     /// Every pane on the connection to this URL.
@@ -75,6 +89,10 @@ impl Conn {
                 self.stream = Stream::Down;
                 let wait = backoff(self.rechecks + 2);
                 self.recheck.get_or_insert(now + wait);
+                None
+            }
+            Incoming::Event { ty, data } if ty == "session.inbox.delivered" => {
+                self.delivered(data);
                 None
             }
             Incoming::Failed(error) => match error.status()? {

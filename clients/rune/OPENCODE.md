@@ -42,7 +42,9 @@ another machine forwards the port through its own phux connection, as a
 listed in the palette and stops with the connection. Panes whose answers
 name the same server share one connection. The window reads messages,
 session info and the event stream, and never writes. It never reads
-OpenCode's `service.json` itself.
+OpenCode's `service.json` itself. A prompt sent from elsewhere (phux's ACP
+host, another client) reaches the stream only as an inbox delivery, so the
+window reads that session's messages again when one is delivered.
 
 The password stays in memory in phux's redacting `EndpointSecret`, never
 in logs, diagnostics, snapshots or settings. A pane that leaves the screen
