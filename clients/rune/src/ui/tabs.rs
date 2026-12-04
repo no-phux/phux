@@ -210,6 +210,21 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
         })
 }
 
+/// A tab's actions for assistive technology: rename, and close unless
+/// it is locked.
+fn actions(base: El, index: usize, locked: bool) -> El {
+    let base = base.a11y_action("rename", "Rename tab", move |d: &mut Desk, _| {
+        d.select_tab(index);
+        d.rename_tab(index);
+    });
+    if locked {
+        return base;
+    }
+    base.a11y_action("close", "Close tab", move |d: &mut Desk, _| {
+        d.close_tab(index);
+    })
+}
+
 fn tab_name(label: &str, active: bool, t: &Tokens) -> El {
     let ink = if active {
         t.roles.text.text
@@ -244,7 +259,6 @@ fn tab(
         .as_ref()
         .and_then(|item| item.loudest(&desk.activities));
     let activity = loud.map(|m| face(m, t));
-    let word = activity.as_ref().and_then(|f| f.word);
     let label = navigation_label(desk, tab, all);
     let name = tab_name(&label, tab.active, t).grow(1.0).min_w(0.0);
     let capacity = FIT.capacity(desk.connection.tabs.room);
@@ -272,10 +286,15 @@ fn tab(
         .min_w(min_width)
         .max_w(width)
         .role("tab")
-        .label(label.clone())
-        .description(word.unwrap_or_default())
+        .label(loud.map_or_else(
+            || label.clone(),
+            |m| super::state_marks::spoken(&label, m, t),
+        ))
         .focusable(true)
         .focus_selected(tab.active);
+    // A tab is one control to a screen reader, so the close and rename
+    // its pointer reaches inside it are its actions.
+    let base = actions(base, index, tab.locked);
     let base = super::rows::inset_ring(handled(base, index, grab), t);
     // Where a dragged tab would land.
     let base = drop_outline(base, target, t);

@@ -130,7 +130,7 @@ impl Painter<'_, '_> {
         level
             .shell(element_keys::group(&group.path), t)
             .pressable(t)
-            .role("button")
+            .role("treeitem")
             // The list's arrows press what they reach: a heading they
             // passed would fold, so headings take the pointer only.
             .focusable(false)

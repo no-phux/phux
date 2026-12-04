@@ -341,6 +341,18 @@ fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
     )
 }
 
+/// What a screen reader names an Inbox item: the agent or terminal and
+/// its state (`claude, needs you`), or the approval asked for.
+fn item_name(item: &Item, t: &Tokens) -> String {
+    match item {
+        Item::Approval(approval) => format!("{}, approval", inbox::approval_title(approval)),
+        Item::Terminal(waiting) => {
+            let who = waiting.agent.as_deref().unwrap_or(&waiting.label);
+            super::state_marks::spoken(who, waiting.mark, t)
+        }
+    }
+}
+
 fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) -> El {
     let body = match item {
         Item::Approval(approval) => approval_card(approval, desk.phone.is_some(), t),
@@ -353,6 +365,12 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .py(t.space.s3)
         .radius(t.radius.md);
     let row = if picked { lifted(row, t) } else { row };
+    // One item of the list to a screen reader, named by who asks and what
+    // state it is in; its buttons and chips stay reachable inside it.
+    let row = row
+        .role("listitem")
+        .label(item_name(item, t))
+        .focus_selected(picked);
     row.pressable(t)
         .on_press_tx(move |d: &mut Desk, tx| d.pick_item(index, tx))
         .child(body.role("group"))
@@ -389,7 +407,12 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
     let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
-    let mut list = col().key("inbox-list").w_full().padding(s.s2);
+    let mut list = col()
+        .key("inbox-list")
+        .role("list")
+        .label("Inbox")
+        .w_full()
+        .padding(s.s2);
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
             list = list.child(rule(format!("inbox-item-rule-{index}"), s.s2));

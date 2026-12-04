@@ -389,6 +389,53 @@ fn suggested_answers_are_named_buttons() {
     }
 }
 
+/// An item is one named list item to a screen reader: who asks and its
+/// state's word, selected while it is the picked one, its answers still
+/// buttons inside it. The terminal behind it reads as its text area.
+#[test]
+fn a_screen_reader_hears_an_item_by_who_asks_and_its_state() {
+    let (_, mut rt) = fixture((1100, 720), false, 1.0);
+    rt.frame(0.0);
+    let window = rt.accessibility_json().to_string();
+    assert!(window.contains("\"role\":\"terminal\""), "{window}");
+    assert!(
+        window.contains("native input: waiting for review"),
+        "{window}"
+    );
+    rt.update(|d, _| question(d, &["yes", "no"]));
+    rt.update(|d, _| d.toggle_inbox());
+    rt.frame(1.0);
+    let tree = rt.accessibility_json();
+    let list = crate::ui::keyed(&tree, "inbox-list").expect("the list");
+    assert_eq!(
+        (&list["role"], &list["name"]),
+        (&"list".into(), &"Inbox".into())
+    );
+    let item = crate::ui::keyed(&tree, "inbox-item-0").expect("an item");
+    assert_eq!(item["role"], "list-item", "{item}");
+    assert_eq!(
+        item["name"], "Claude — native release verification, needs you",
+        "{item}"
+    );
+    assert!(
+        item["states"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "selected"),
+        "{item}"
+    );
+    assert!(
+        item["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a == "click"),
+        "{item}"
+    );
+    assert!(item.to_string().contains("\"name\":\"yes\""), "{item}");
+}
+
 /// A card's detail says where the pane is without repeating its title: a
 /// shell's ask is headed by its label, so the label leaves the detail; an
 /// agent's card keeps it beside the session.

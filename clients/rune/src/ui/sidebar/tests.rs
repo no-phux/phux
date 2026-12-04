@@ -35,7 +35,7 @@ fn host_marks_read_in_every_theme() {
 }
 
 /// A window with one session of four terminals in different states.
-pub(super) fn listed(dark: bool) -> rune::Runtime<Desk> {
+pub(in crate::ui) fn listed(dark: bool) -> rune::Runtime<Desk> {
     listed_with(dark, &[])
 }
 
@@ -115,7 +115,7 @@ pub(in crate::ui) fn focusable(rt: &rune::Runtime<Desk>, key: &str) -> bool {
 fn rows_are_one_focusable_source_list_with_their_words() {
     let rt = listed(true);
     let list = crate::ui::element(&rt, "sidebar-list");
-    assert_eq!(list.role, "list");
+    assert_eq!(list.role, "tree");
     for id in 1..=4 {
         assert!(
             focusable(
@@ -488,4 +488,51 @@ fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
             .split('/')
             .any(|part| part == short_key)
     );
+}
+
+/// Whether `node`'s accessibility `field` (`states`, `actions`) lists `word`.
+fn lists(node: &serde_json::Value, field: &str, word: &str) -> bool {
+    node[field]
+        .as_array()
+        .is_some_and(|words| words.iter().any(|w| w == word))
+}
+
+#[test]
+fn a_screen_reader_walks_the_sidebar_as_a_tree_of_named_items() {
+    let mut rt = listed(true);
+    let tree = rt.accessibility_json();
+    let node = |key: &str| crate::ui::keyed(&tree, key).unwrap_or_else(|| panic!("{key}"));
+    let list = node("sidebar-list");
+    assert_eq!(
+        (&list["role"], &list["name"]),
+        (&"tree".into(), &"Sessions".into())
+    );
+    let session = node("select-session-1");
+    assert_eq!(session["role"], "tree-item");
+    assert_eq!(session["name"], "Session work, 1 needs you");
+    assert!(lists(session, "states", "expanded"), "{session}");
+    assert!(lists(session, "actions", "click"), "{session}");
+    // A row is named by its title and its state's word, whatever its
+    // badge shows; where it is and who works it follow.
+    for (id, name) in [
+        (1, "pane 1, working"),
+        (2, "pane 2, needs you"),
+        (3, "pane 3, done"),
+        (4, "pane 4"),
+    ] {
+        let row = node(&element_keys::sidebar_row(&ResourceId::local(id)));
+        assert_eq!(row["role"], "tree-item", "{row}");
+        assert_eq!(row["name"], name, "{row}");
+        assert!(
+            row["description"]
+                .as_str()
+                .is_some_and(|d| d.starts_with("in session work · claude")),
+            "{row}"
+        );
+        assert!(lists(row, "actions", "click"), "{row}");
+        assert!(lists(row, "states", "unselected"), "{row}");
+    }
+    // A reader's press is the row's own: it asks for the pane.
+    let key = element_keys::sidebar_row(&ResourceId::local(2));
+    assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None));
 }

@@ -188,3 +188,56 @@ fn tabs_share_the_room_and_stop_at_their_widest() {
     );
     assert_eq!(FIT.share(100.0, 20), narrowest);
 }
+
+#[test]
+fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
+    let mut rt = laid_out(3, 1, (1100.0, 720.0));
+    let tree = rt.accessibility_json();
+    let strip = crate::ui::keyed(&tree, Desk::TAB_STRIP).expect("the strip");
+    assert_eq!(
+        (&strip["role"], &strip["name"]),
+        (&"tab-list".into(), &"Tabs".into())
+    );
+    for index in 0..3 {
+        let tab = crate::ui::keyed(&tree, &element_keys::tab(index)).expect("a tab");
+        assert_eq!(tab["role"], "tab", "{tab}");
+        assert_eq!(tab["name"], format!("a tab with a long name {index}"));
+        let selected = if index == 1 { "selected" } else { "unselected" };
+        assert!(
+            tab["states"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == selected),
+            "{tab}"
+        );
+        assert!(
+            tab["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "click"),
+            "{tab}"
+        );
+        let actions: Vec<_> = (tab["customActions"]
+            .as_array()
+            .expect("custom actions")
+            .iter())
+        .map(|a| a["description"].as_str().unwrap_or_default())
+        .collect();
+        assert_eq!(actions, ["Rename tab", "Close tab"], "{tab}");
+    }
+    // Rename, from the reader, opens that tab's rename field.
+    let tab = crate::ui::keyed(&tree, &element_keys::tab(2))
+        .cloned()
+        .unwrap();
+    let rename = i32::try_from(tab["customActions"][0]["id"].as_i64().unwrap()).unwrap();
+    assert!(rt.find("rename-field").is_none());
+    assert!(rt.accessibility_action(
+        &element_keys::tab(2),
+        rune::accesskit::Action::CustomAction,
+        Some(rune::accesskit::ActionData::CustomAction(rename)),
+    ));
+    rt.frame(5.0);
+    assert!(rt.find("rename-field").is_some());
+}

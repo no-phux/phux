@@ -414,11 +414,24 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .title_key("sidebar-resource-title")
         .leading(pane.identity(sidebar, t))
         .selected(pane.selected)
-        .label(format!("{} in session {}", pane.name, pane.session))
-        .description(said)
+        .role("treeitem")
+        .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
+        .description(spoken_detail(pane, &said))
         .help(tip);
     let row = pressed(row, pane).build(t);
     dragged(member_keys(row, pane), pane)
+}
+
+/// What a screen reader hears after a row's name: its session, then what
+/// the tooltip says (the agent, where it is, the split's panes).
+fn spoken_detail(pane: &Row<'_>, said: &str) -> String {
+    let session = (!pane.session.is_empty()).then(|| format!("in session {}", pane.session));
+    let said = (!said.is_empty()).then(|| said.to_owned());
+    [session, said]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Pointer selection shows the pane the tab last had the keyboard in.

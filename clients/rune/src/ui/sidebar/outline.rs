@@ -29,7 +29,9 @@ pub(super) fn chevron(folded: bool, t: &Tokens) -> El {
 pub(super) fn list(t: &Tokens) -> El {
     col()
         .key("sidebar-list")
-        .role("list")
+        // Sessions hold rows, and folds open and close: an outline, which
+        // a screen reader walks as a tree of items.
+        .role("tree")
         .label("Sessions")
         .focus_group()
         .focus_follows()
