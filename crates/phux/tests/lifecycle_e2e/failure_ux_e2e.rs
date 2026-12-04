@@ -291,6 +291,22 @@ fn attaching_a_missing_session_names_phux_new() {
     );
 }
 
+/// Without a terminal, a session the running server does not hold is the
+/// error named, not the terminal requirement.
+#[test]
+#[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
+fn attaching_a_missing_session_without_a_terminal_names_the_session() {
+    let iso = Isolation::new();
+    let server = start_server(&iso);
+
+    let (code, _stdout, stderr) = run_captured(&mut server.cmd_in(&iso, &["attach", "nosuch"]));
+    assert_eq!(code, 1, "stderr:\n{stderr}");
+    assert!(
+        stderr.contains("no session named 'nosuch'") && !stderr.contains("terminals"),
+        "the missing session comes first:\n{stderr}"
+    );
+}
+
 /// `phux help exit-codes`: no such target is 1, for every verb that
 /// resolves one, with or without `--json`.
 #[test]
