@@ -15,7 +15,7 @@
 //! composer, with its agent and model pickers and files, and its
 //! permission and question docks (`compose`).
 //!
-//! Not yet here: the phone and fetching media by reference.
+//! Not yet here: the phone.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
 use phux_protocol::ids::ResourceId;

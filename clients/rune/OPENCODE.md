@@ -151,7 +151,13 @@ to disk. The composer lets go of them once OpenCode takes the prompt
 (the timeline then shows OpenCode's copy), and a prompt OpenCode turns
 away gets its files back.
 
-Not yet: the phone, and fetching media by reference.
+**Media.** A prompt's images draw in the timeline as session-view's
+thumbnails, decoded off the window's thread: the frame holds the image's
+place until it is ready, and a press opens the viewer. Any other file
+shows as a card with its name and type. The window asks OpenCode for
+files inline, never by reference, so it fetches no media separately.
+
+Not yet: the phone.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

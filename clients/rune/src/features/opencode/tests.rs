@@ -146,6 +146,7 @@ mod on {
 
     mod attach;
     mod e2e;
+    mod media;
     mod pickers;
     mod writes;
 
