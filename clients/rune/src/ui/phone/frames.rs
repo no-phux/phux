@@ -32,13 +32,15 @@ pub(in crate::ui) fn frame(key: impl Into<String>, region: El) -> El {
 }
 
 /// The pane picker's frame: a modal of its own over the whole phone, so it
-/// owns the dock its keys come from. The picker covers the stage under the
-/// top bar's slot, down to the dock; tabs and a find bar under the stage
-/// are as inert as the stage while it shows, so it covers them too.
-fn picker_frame(desk: &Desk, top: f32) -> Option<El> {
+/// owns the dock its keys come from. The picker covers the spatial shell,
+/// where it lies (the frame stands where the phone does), as it did as the
+/// shell's own child.
+fn picker_frame(desk: &Desk) -> Option<El> {
     let panel = spatial::picker_panel(desk, &page_look(desk))?;
+    let [x, y, w, h] = desk.phone.as_ref()?.shell;
     let room = el()
-        .pin(Some(0.0), Some(top + top_bar_slot()), Some(0.0), Some(0.0))
+        .absolute(x, y)
+        .size(w, h)
         .transition(rune::Transition::none())
         .child(panel);
     Some(
@@ -92,7 +94,7 @@ fn settings_frame(desk: &Desk, top: f32) -> Option<El> {
 /// and Settings, modals over the stage, come first, as the stage does.
 pub(super) fn surfaces(desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> (Vec<El>, Vec<El>) {
     let mut content = Vec::new();
-    let mut frames: Vec<El> = picker_frame(desk, top)
+    let mut frames: Vec<El> = picker_frame(desk)
         .into_iter()
         .chain(settings_frame(desk, top))
         .collect();

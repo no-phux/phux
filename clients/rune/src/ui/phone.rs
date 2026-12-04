@@ -161,9 +161,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // The background's dock keeps the content's height but is not drawn
     // under the modal's, whose rounded edges would draw twice over it. It
     // shows again at once as the modal goes, under the dock leaving with it.
-    let behind = dock()
-        .opacity(if owned.is_some() { 0.0 } else { 1.0 })
-        .opacity_motion(rune::Anim::INSTANT);
+    // A live value, as a commit's own opacity would ease in.
+    let shown = rune::Live::new(if owned.is_some() { 0.0 } else { 1.0 });
+    let behind = dock().live_opacity(&shown);
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)

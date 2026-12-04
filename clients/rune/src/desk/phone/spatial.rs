@@ -219,6 +219,12 @@ impl Desk {
         }
     }
 
+    pub const fn phone_shell_laid_out(&mut self, rect: [f32; 4]) {
+        if let Some(phone) = self.phone.as_mut() {
+            phone.shell = rect;
+        }
+    }
+
     pub fn phone_picker(&mut self) {
         if self.modal().is_some() {
             return;

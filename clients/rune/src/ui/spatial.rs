@@ -52,14 +52,16 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         .child(pager(phone, &key, content, &page));
     // The toolbar sits on the terminal's ground, so it takes that ground's
     // tokens, as the phone's other controls do.
-    area.key("phone-spatial-shell").child(
-        col()
-            .w_full()
-            .h_full()
-            .min_h(0.0)
-            .child(viewport)
-            .child(toolbar(desk, all.len() > 1, &ground_look(desk))),
-    )
+    area.key("phone-spatial-shell")
+        .on_layout(|d: &mut Desk, r| d.phone_shell_laid_out(r))
+        .child(
+            col()
+                .w_full()
+                .h_full()
+                .min_h(0.0)
+                .child(viewport)
+                .child(toolbar(desk, all.len() > 1, &ground_look(desk))),
+        )
 }
 
 /// The pane picker, while it shows, in `page`'s look: the scrim and the
