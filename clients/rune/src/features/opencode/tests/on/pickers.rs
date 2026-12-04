@@ -98,6 +98,7 @@ fn the_pickers_show_what_the_session_runs_with_from_its_servers_catalog() {
     assert!(words.contains("Build"), "{words}");
     assert!(words.contains("Sonnet"), "{words}");
     assert!(rt.find("agent").is_some() && rt.find("model").is_some());
+    assert!(rt.find("add").is_some(), "the attach button");
 }
 
 #[test]

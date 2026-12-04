@@ -11,10 +11,12 @@ use super::{Compose, Outgoing};
 
 impl Compose {
     /// Drop what came through another phux connection: the person's own
-    /// drafts stay.
+    /// drafts and files stay.
     pub(in crate::features::opencode) fn forget(&mut self) {
         *self = Self {
             drafts: std::mem::take(&mut self.drafts),
+            attached: std::mem::take(&mut self.attached),
+            reads: std::mem::take(&mut self.reads),
             ..Self::default()
         };
     }
@@ -200,10 +202,19 @@ impl Compose {
 
     fn send_failed(&mut self, session: &str, id: &str, error: &WireError) -> bool {
         let sent = match self.outgoing.get(session) {
-            Some(Outgoing::Sending { id: sent, text, .. }) if sent == id => Some(text.clone()),
+            Some(Outgoing::Sending {
+                id: sent,
+                text,
+                files,
+                ..
+            }) if sent == id => Some((text.clone(), files.clone())),
             Some(Outgoing::Queued { id: sent }) if sent == id => None,
             _ => return false,
         };
+        // Its files go back on the prompt, beside any added since.
+        let (sent, files) = sent.unzip();
+        self.attached
+            .restore(session, files.unwrap_or_default(), Vec::new());
         // Its words go back into the field, unless something new is there.
         let draft = self.drafts.entry(session.to_owned()).or_default();
         if let Some(text) = sent.filter(|_| draft.text.trim().is_empty()) {

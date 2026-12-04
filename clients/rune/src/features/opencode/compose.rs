@@ -20,31 +20,34 @@
 //! question tool's form) only ever shows here: phux's ACP host takes none.
 //!
 //! The composer also carries the session's agent and model, picked with
-//! session-view's own pickers (`pick`).
+//! session-view's own pickers (`pick`), and files (`attach`).
 
 use std::collections::{HashMap, HashSet};
 
 use opencode_kit::client::Write;
-use opencode_kit::model::Pending;
+use opencode_kit::model::{Attachment, Pending};
 use phux_protocol::ids::ResourceId;
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
+use session_view::composer::ComposerState;
 use session_view::dock::{self, DockHost, permission};
 use session_view::pickers::PickerHost as _;
 
 use crate::desk::Desk;
 
+pub(super) mod attach;
 mod hear;
 mod host;
 mod pick;
 
 /// How a session's last prompt stands until it lands in the timeline.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum Outgoing {
-    /// Handed to OpenCode, not yet taken: its words come back to the field
-    /// if OpenCode turns it away.
+    /// Handed to OpenCode, not yet taken: its words and files come back to
+    /// the composer if OpenCode turns it away.
     Sending {
         id: String,
         text: String,
+        files: Vec<Attachment>,
         busy: bool,
     },
     /// Taken, and waiting for the turn that is running to end.
@@ -75,10 +78,17 @@ pub(super) struct Compose {
     stopping: HashSet<String>,
     /// The dock face last drawn, so a new one takes the keyboard.
     shown: Option<String>,
-    /// Why an answer or a Stop didn't go, by session.
+    /// Why an answer, a Stop or a file didn't go, by session.
     pub(super) note: HashMap<String, String>,
     /// The agent and model pickers and what they list.
     pub(super) picks: pick::Picks,
+    /// Each session's files for its next prompt (session-view's own
+    /// keeping: only its `files` are used).
+    pub(super) attached: ComposerState,
+    /// Files read off the window's thread, as they land.
+    reads: attach::Reads,
+    /// Files are being dragged over the pane that writes.
+    pub(super) drop_over: bool,
 }
 
 impl std::fmt::Debug for Compose {
@@ -89,6 +99,7 @@ impl std::fmt::Debug for Compose {
             .field("pending", &self.pending.len())
             .field("replying", &self.replying)
             .field("picks", &self.picks)
+            .field("attached", &self.attached.files.len())
             .finish_non_exhaustive()
     }
 }
@@ -147,8 +158,10 @@ pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tok
 pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &desk.features.opencode;
     let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
-    let mut changed =
-        permission::sync(desk) | pick::sync(desk, tx) | pick::close_stray(desk, writes);
+    let mut changed = permission::sync(desk)
+        | pick::sync(desk, tx)
+        | pick::close_stray(desk, writes)
+        | attach::drain(desk);
     changed |= session_view::pickers::hover::poll(desk, desk.features.opencode.clock, tx);
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();

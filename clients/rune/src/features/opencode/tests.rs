@@ -144,6 +144,7 @@ mod on {
 
     use super::super::why::Why;
 
+    mod attach;
     mod e2e;
     mod pickers;
     mod writes;

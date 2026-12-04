@@ -295,6 +295,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         session_view::read_only(desk, p, native, desk.transcript(native))
     };
     let dock = writes.then(|| write_dock(desk, id, p, t));
+    let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
     let open = matches!(seen, Seen::Stopped(_))
         .then(|| open_terminal(desk, id, Size::SMALL, t))
         .flatten();
@@ -314,7 +315,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
                 .min_w(0.0),
         )
         .children(open);
-    col()
+    let pane = col()
         .key(format!("opencode-{id}"))
         .w_full()
         .h_full()
@@ -325,6 +326,38 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .child(head)
         .child(el().w_full().grow(1.0).min_h(0.0).child(body))
         .children(dock)
+        .children(drop_hint);
+    if !writes {
+        return pane;
+    }
+    // Files dropped anywhere on the pane join the prompt.
+    pane.on_drop_files(|d: &mut Desk, paths, _| {
+        d.features.opencode.compose.drop_over = false;
+        compose::attach::paths(d, paths);
+    })
+    .on_drop_hover(|d: &mut Desk, over, _| d.features.opencode.compose.drop_over = over)
+}
+
+/// Over the pane while files are dragged onto it: where they go.
+fn drop_hint(t: &Tokens) -> El {
+    col()
+        .key("opencode-drop")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .fill(t.roles.layer.scrim.paint())
+        .inert()
+        .items_center()
+        .justify_center()
+        .child(
+            el().padding(t.space.s3)
+                .radius(t.radius.md)
+                .fill(t.roles.layer.overlay.paint())
+                .border(t.space.hairline, t.roles.border.focus.paint())
+                .child(
+                    text("Drop to attach to the prompt")
+                        .font(t.ty.body)
+                        .color(t.roles.text.text.paint()),
+                ),
+        )
 }
 
 /// What sits under the timeline of a pane that writes: phux's own question

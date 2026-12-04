@@ -137,7 +137,21 @@ switches the session before OpenCode takes it; once the server says the
 session runs with it, the pick goes, so a change made in OpenCode itself
 shows here. Connecting providers stays in OpenCode.
 
-Not yet: attachments, the phone, and fetching media by reference.
+**Files.** An image pasted from the clipboard, files pasted or dropped on
+the pane, and files chosen with **+** join the prompt as session-view's
+chips, each with its remove button (`compose/attach.rs`). A file is read
+off the window's thread. Images, PDFs and text files go; a prompt carries
+up to 10 files, each up to 20 MB (OpenCode's own limit) and 30 MB
+together; and a model whose server says it reads no images or PDFs takes
+none. A file that can't go says why under the field. The files travel
+inside the prompt's own request, as `data:` URLs, to the OpenCode server
+the pane already writes to, over the same loopback connection or forward
+as everything else. Nothing else receives them, and nothing is written
+to disk. The composer lets go of them once OpenCode takes the prompt
+(the timeline then shows OpenCode's copy), and a prompt OpenCode turns
+away gets its files back.
+
+Not yet: the phone, and fetching media by reference.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

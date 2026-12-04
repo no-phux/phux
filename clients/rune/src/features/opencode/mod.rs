@@ -12,10 +12,10 @@
 //! server is and connects to it, through a forward when the server is
 //! another machine (`live`); a pane that can't says why (`why`). The pane
 //! in front, when it holds that endpoint, also writes: session-view's
-//! composer, with its agent and model pickers, and its
+//! composer, with its agent and model pickers and files, and its
 //! permission and question docks (`compose`).
 //!
-//! Not yet here: the phone, attachments and fetching media by reference.
+//! Not yet here: the phone and fetching media by reference.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
 use phux_protocol::ids::ResourceId;
