@@ -171,7 +171,7 @@ install-surface-check:
 
 
 # Lease this worktree to the running agent session, or refuse (exit 3) when
-# another live session holds it (AGENTS.md "Worktree Isolation"). Human shells
+# another live session holds it (dev/lib/worktree-owner.sh). Human shells
 # and CI are never checked. dev/lib/worktree-owner_test.sh holds the list
 # of recipes that depend on it.
 [private]

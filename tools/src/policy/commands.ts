@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { UsageError, type Command } from "../lib/command.ts";
+import { commitMsgCheck } from "./commit-msg.ts";
 import { fileTokensCheck, mergeBase } from "./file-tokens.ts";
 import { mainRed } from "./main-red.ts";
 import { npmAuditGate } from "./npm-audit-gate.ts";
@@ -7,6 +8,15 @@ import { npmAuditGate } from "./npm-audit-gate.ts";
 const text = { type: "string" } as const;
 
 export const commands: Record<string, Command> = {
+  "commit-msg-check": {
+    summary: "Refuse a commit message header commitlint would reject (the commit-msg hook).",
+    usage: "MESSAGE_FILE",
+    run(args) {
+      const [file] = args;
+      if (file === undefined || args.length > 1) throw new UsageError("expected one message file");
+      return commitMsgCheck(file);
+    },
+  },
   "file-tokens-check": {
     summary: "Reject staged files that are new or grew past the agent token budget.",
     usage: "[--base COMMIT | --merge-base REF]",

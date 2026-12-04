@@ -14,7 +14,7 @@ phux new --json -s agent -c "$PWD" -- claude
 ```
 
 Other installs (Homebrew, source, WSL) are in [install](./install.md). To
-change phux itself, read [AGENTS.md](../AGENTS.md). `phux skill` prints the
+change phux itself, start at [development](./development.md). `phux skill` prints the
 guide built into the binary you have.
 
 ## Drive a pane

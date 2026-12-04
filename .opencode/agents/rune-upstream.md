@@ -82,8 +82,9 @@ from evidence, state the assumption in the PR, and keep going.
   derived data) and keep only the captures and logs your PR or journal cites.
   The tick deletes scratch nothing has touched for a day; a run once left
   100 GB and filled the disk.
-- `AGENTS.md` applies: conventional commits that pass commitlint, the file
-  token budget, `just docs-gen` when a CLI or config surface changes. Your
+- The repository gates apply: the commit-msg hook and commitlint, the
+  pre-commit file token budget, `just docs-gen` when a CLI or config surface
+  changes. Your
   scope is `clients/rune` plus what a Rune change mechanically implies (a new
   license in `clients/rune/deny.toml`, notices, docs). Touch shared crates only
   when an adaptation needs it.

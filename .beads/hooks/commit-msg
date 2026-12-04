@@ -1,0 +1,14 @@
+#!/usr/bin/env sh
+# --- BEGIN PHUX INTEGRATION ---
+# Refuse a header commitlint would reject in CI (tools/src/policy/commit-msg.ts).
+# core.hooksPath is shared by every worktree, so a checkout of a branch from
+# before this gate skips it.
+_phux_top="$(git rev-parse --show-toplevel)"
+if [ ! -f "$_phux_top/tools/src/policy/commit-msg.ts" ]; then
+  exit 0
+fi
+if command -v bun >/dev/null 2>&1; then
+  exec bun "$_phux_top/tools/main.ts" commit-msg-check "$1"
+fi
+echo >&2 "phux: warn: bun is not on PATH; skipping the commit-msg gate (CI's commitlint still runs)"
+# --- END PHUX INTEGRATION ---

@@ -32,10 +32,9 @@ and why. A GitHub issue or PR is enough to coordinate.
   and is gated on a feature bit, not a version bump
   ([protocol](./docs/protocol.md#changing-the-wire)).
 - No new dependency without a paragraph in the PR saying why.
-- Library crates forbid `unsafe` by default. Where it is allowed, clippy
-  (`undocumented_unsafe_blocks`) demands a `// SAFETY:` comment; make it name
-  the invariant.
-- Public items in library crates have doc comments.
+- A `// SAFETY:` comment names the invariant it relies on. Which crates
+  may use `unsafe` or skip doc comments is pinned by
+  `tools/src/policy/crate-attributes.test.ts`; those lists only shrink.
 
 ## Docs
 
@@ -44,7 +43,7 @@ the binary can state (commands, flags, settings, environment variables,
 exit codes, hook events, wire frames) is generated into `docs/reference/`
 and `docs/spec/`; link to it rather than restating it, so there is one
 place to be wrong. Leave out version numbers, dates, and counts that will
-rot. Plain sentences; sentence-case headings; no frontmatter.
+rot. Plain sentences; sentence-case headings.
 
 `just docs-check` gates them.
 
