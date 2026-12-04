@@ -1,5 +1,50 @@
 [
   {
+    "date": "2026-12-04",
+    "title": "Write to an opencode session from its timeline pane",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Connect an opencode timeline through the server's endpoint",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Keep plugin section helpers off the phone build's lint",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Draw opencode's session timeline in an agent pane",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Build the x11 backend rune no longer enables by default",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Keep exit codes off row redraws",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Draw plugin sidebar sections and exec widgets",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Expect shift+insert to paste into a focused field on linux",
+    "body": "In Rune 0.1.82."
+  },
+  {
+    "date": "2026-12-04",
+    "title": "Move to rune 6dbd757 with phone modals owning their dock",
+    "body": "In Rune 0.1.82."
+  },
+  {
     "date": "2026-12-03",
     "title": "Split panes across linked machines",
     "body": "In Rune 0.1.81: use “Split on Another Host…” to start a shell on a reachable linked machine beside your current pane. Mixed-host panes show their machine names; a path from one machine is not reused on another."
@@ -353,65 +398,5 @@
     "date": "2026-11-17",
     "title": "Kitty images and region screenshots",
     "body": "Rune draws Kitty graphics, and you can screenshot a region of the screen straight into the focused agent's pane."
-  },
-  {
-    "date": "2026-11-16",
-    "title": "Interface size and clickable paths",
-    "body": "Scale the chrome without touching the terminal font, and ⌘-click a file path printed in a pane to open it."
-  },
-  {
-    "date": "2026-11-14",
-    "title": "Quick Look, Finder and Handoff",
-    "body": "Quick Look files from a pane, open folders in Rune from Finder, and hand the pane in front to your iPhone."
-  },
-  {
-    "date": "2026-11-13",
-    "title": "Set up from the window",
-    "body": "Rune installs phux when it's missing, pairs your phone from Settings, and adds your other machines from ssh config."
-  },
-  {
-    "date": "2026-11-12",
-    "title": "A Windows 98 theme, previewed as you browse",
-    "body": "Windows 98 joins the themes: silver, navy and the old VGA colours. In the palette, a highlighted theme shows live as you move through the results; Return keeps it and Escape puts yours back."
-  },
-  {
-    "date": "2026-11-10",
-    "title": "Tabs that make room",
-    "body": "Tabs share the title bar instead of running under its buttons: a crowd narrows the resting ones and the active tab keeps its name. Hover a tab to close it, or rest on any button to see what it does and its keys."
-  },
-  {
-    "date": "2026-11-10",
-    "title": "Pair your phone by scanning",
-    "body": "Pairing the phone client starts with the camera: scan the code and you're in, no typing an address."
-  },
-  {
-    "date": "2026-11-09",
-    "title": "Screen mirrors on demand",
-    "body": "List a machine's screens and start a mirror when you want one, and trade clipboards between a viewer and the mirrored host."
-  },
-  {
-    "date": "2026-11-09",
-    "title": "Release channels in Settings",
-    "body": "About & Updates picks Stable or Next for the local phux, and Linux gets the same settings as macOS."
-  },
-  {
-    "date": "2026-11-08",
-    "title": "A signed Mac app and Linux arm64",
-    "body": "Rune ships as a signed DMG, and Linux builds now cover arm64 as well as x86_64."
-  },
-  {
-    "date": "2026-11-08",
-    "title": "Satellite sessions in the sidebar",
-    "body": "A hub lists its satellites' sessions and mirrors alongside its own, so another machine's work is one click away."
-  },
-  {
-    "date": "2026-11-07",
-    "title": "Galaxy and creatures",
-    "body": "The fleet as a galaxy, with creatures that grow as your agents get work done."
-  },
-  {
-    "date": "2026-11-07",
-    "title": "Answer agents from the inbox",
-    "body": "ACP agent questions show up in the inbox, even ones asked before Rune connected, and you answer them right there."
   }
 ]
