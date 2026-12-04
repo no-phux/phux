@@ -189,6 +189,13 @@ session (or `--session NAME`). It never creates a session on its own.
   relative to the pane's directory, with or without a `:line:col` suffix;
   ⌘-click opens the file with its default app. A pane on another machine
   links paths only for a [handler](../../docs/plugins.md#link-handlers).
+- **Plugins.** Enabled [plugins](../../docs/plugins.md#what-each-client-draws)
+  add their actions to the palette and, on Linux and macOS, their
+  `[[sidebar]]` sections and `[[widgets]]` to the desktop window. A section
+  is a heading over its reserved rows below the session list, one row per
+  terminal its `format` resolves for; a press shows it. A short window drops
+  sections, last declared first, before the list gives up rows. `exec` and
+  `text` widgets show plain words in the title bar.
 - **History.** Scrolled back, a pane shows where it is in its history and a
   pill back to the live tail that counts the lines that arrived meanwhile.
 - **Settings.** The sliders button at the right of the desktop title bar
@@ -277,6 +284,10 @@ each line; the window asks first (Return pastes, Esc cancels).
 ## Known gaps
 
 - One window, and the server has no call to rename a single terminal.
+- Plugin sections and widgets are desktop only: the phone form's sessions
+  sheet and status draw neither. Plugin `[[panes]]` are not offered yet, and
+  widget kinds other than `exec` and `text` (a clock, the tab list) stay the
+  terminal UI's, since Rune draws its own.
 - The only custom themes are Ghostty's and Omarchy's. Find covers the history the
   window has loaded, not the server's whole scrollback.
 - A question raised through a hook before the window connected has no text

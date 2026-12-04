@@ -58,6 +58,12 @@ impl Desk {
         crate::ui::tokens::layout::sidebar_width(self.window_w, self.settings.sidebar_width)
     }
 
+    /// The window's height in points, from the root's last layout; 0 until
+    /// then.
+    pub(crate) const fn window_height(&self) -> f32 {
+        self.window_h
+    }
+
     pub(crate) fn sidebar_compact(&self) -> bool {
         self.window_h > 0.0 && self.window_h <= phux_design::tokens::LAYOUT.breakpoint.desktop_min_h
     }

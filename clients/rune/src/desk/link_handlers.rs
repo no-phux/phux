@@ -15,7 +15,7 @@ use crate::links;
 impl Desk {
     /// The handler that takes `url`, if any.
     pub(super) fn link_handler(&self, url: &str) -> Option<&ConfiguredLink> {
-        phux_plugin::handler_for(&self.plugin_actions.links, url)
+        phux_plugin::handler_for(&self.plugins.actions.links, url)
     }
 
     /// Run the handler that takes `url`. False: none does, so the link
@@ -101,7 +101,7 @@ mod tests {
         let mut desk = desk();
         let satellite = ResourceId::satellite("box:2222", 1);
         assert!(!desk.run_link_handler(&satellite, "src/main.rs:3"));
-        desk.plugin_actions.links.push(ConfiguredLink {
+        desk.plugins.actions.links.push(ConfiguredLink {
             plugin: "dev".to_owned(),
             plugin_root: PathBuf::from("/nowhere"),
             handler: PluginManifestLinkHandler {

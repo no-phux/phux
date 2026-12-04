@@ -210,9 +210,15 @@ pub(crate) struct Titlebar {
     /// title) takes against the hover link's one share: nearly all of it,
     /// so a link preview never cuts the session's name first.
     pub(crate) place_share: f32,
+    /// The widest a plugin widget's words run before they truncate, so a
+    /// chatty status line never squeezes the tabs.
+    pub(crate) widget_max: f32,
 }
 
-pub(crate) const TITLEBAR: Titlebar = Titlebar { place_share: 8.0 };
+pub(crate) const TITLEBAR: Titlebar = Titlebar {
+    place_share: 8.0,
+    widget_max: 160.0,
+};
 
 /// The update's corner card.
 pub(crate) struct Updates {
