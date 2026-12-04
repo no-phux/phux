@@ -459,7 +459,7 @@ fn phone_rename(desk: &Desk, title: &'static str, t: &Tokens) -> El {
         .child(save);
     let sheet = super::phone::sheet::BottomSheet {
         which: crate::desk::phone::dismiss::Bottom::Rename,
-        title,
+        title: title.into(),
         close: Desk::cancel_rename,
         body,
         foot: None,

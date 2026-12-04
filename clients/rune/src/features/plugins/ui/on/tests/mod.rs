@@ -19,6 +19,7 @@ use crate::test_support::drive::settle;
 use crate::test_support::{GALLERY, SCALE};
 
 mod example;
+mod log;
 mod prompt;
 mod reload;
 mod sandbox;

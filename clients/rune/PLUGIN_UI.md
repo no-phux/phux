@@ -122,6 +122,15 @@ asking; a new capability still asks. **Not now** holds until Rune quits.
 **Turn Off … in the Window** in the palette stops the plugin and forgets
 its answer.
 
+## Its log
+
+**Show {name}'s Log** in the palette opens a sheet with what the plugin
+wrote with `console.log`, `console.warn` and `console.error`, the warnings
+the window adds (an unknown element prop, a refused service), and, when it
+stopped, the whole reason first. It keeps the newest 64 lines, each cut at
+1000 characters, for this run only: nothing is written to disk. Only the
+person opens it; a script has no way to.
+
 ## Limits
 
 - Files: regular `.js` and `.json` files under the plugin folder, read

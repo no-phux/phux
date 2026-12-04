@@ -23,6 +23,7 @@ use crate::ui::Tokens;
 mod files;
 mod host;
 mod load;
+mod sheets;
 mod trust;
 mod view;
 
@@ -34,8 +35,10 @@ use load::{Bundle, Found, Loader};
 use trust::{Ask, Trust};
 
 /// The palette ids this feature answers: `plugin-ui/<plugin>/<command>`,
-/// and `plugin-ui-off/<plugin>` to turn one off.
+/// `plugin-ui-log/<plugin>` to show one's log, and `plugin-ui-off/<plugin>`
+/// to turn one off.
 const COMMAND: &str = "plugin-ui/";
+const LOG: &str = "plugin-ui-log/";
 const OFF: &str = "plugin-ui-off/";
 
 /// One allowed plugin, running.
@@ -111,6 +114,8 @@ pub(crate) struct PluginUi {
     pub(crate) failed: Vec<(Found, String)>,
     /// Plugins asking to be turned on, the first one shown.
     pub(crate) asking: Vec<Asking>,
+    /// The plugin whose log is open.
+    pub(crate) log: Option<String>,
     /// The facts last copied into the VMs.
     facts: u64,
 }
@@ -156,6 +161,7 @@ impl PluginUi {
         self.running.clear();
         self.failed.clear();
         self.asking.clear();
+        self.log = None;
         self.facts = 0;
         drawn
     }
@@ -344,6 +350,10 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
 
 /// Run palette command `id`, which a pick is: a gesture.
 fn run_command(desk: &mut Desk, id: &str) -> bool {
+    if let Some(plugin) = id.strip_prefix(LOG) {
+        desk.features.plugin_ui.log = Some(plugin.to_owned());
+        return true;
+    }
     if let Some(plugin) = id.strip_prefix(OFF) {
         let name = desk
             .features
@@ -384,8 +394,8 @@ fn run_command(desk: &mut Desk, id: &str) -> bool {
     true
 }
 
-/// The palette's rows: each running plugin's commands, then one to turn
-/// each off.
+/// The palette's rows: each running plugin's commands, then one to show
+/// each one's log and one to turn each off.
 fn palette(desk: &Desk) -> Vec<Item> {
     if !wanted(desk) {
         return Vec::new();
@@ -404,13 +414,19 @@ fn palette(desk: &Desk) -> Vec<Item> {
             })
             .collect::<Vec<_>>()
     });
+    let logs = ui.running.iter().map(|running| Item {
+        title: sheets::log_title(&running.found.name),
+        detail: running.found.id.clone(),
+        kind: "action",
+        target: Target::Feature(format!("{LOG}{}", running.found.id)),
+    });
     let off = ui.running.iter().map(|running| Item {
         title: format!("Turn Off {} in the Window", running.found.name),
         detail: running.found.id.clone(),
         kind: "action",
         target: Target::Feature(format!("{OFF}{}", running.found.id)),
     });
-    commands.chain(off).collect()
+    commands.chain(logs).chain(off).collect()
 }
 
 /// The plugin UI's seams: the loader and timers each poll, sections in the
@@ -428,15 +444,20 @@ impl crate::features::Feature for Hooks {
     }
 
     fn sheet_open(&self, desk: &Desk) -> bool {
-        wanted(desk) && !desk.features.plugin_ui.asking.is_empty()
+        wanted(desk) && (!desk.features.plugin_ui.asking.is_empty() || sheets::log_open(desk))
     }
 
+    /// The prompt first, then a log.
     fn sheet(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        view::prompt(desk, t)
+        view::prompt(desk, t).or_else(|| sheets::log(desk, t))
     }
 
     fn sheet_key(&self, desk: &mut Desk, event: &KeyEvent, _action: Option<Shortcut>, tx: &mut Tx) {
-        view::prompt_key(desk, event, tx);
+        if desk.features.plugin_ui.asking.is_empty() {
+            sheets::log_key(desk, event);
+        } else {
+            view::prompt_key(desk, event, tx);
+        }
     }
 
     fn sidebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {

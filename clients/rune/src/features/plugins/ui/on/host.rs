@@ -42,7 +42,9 @@ pub(crate) const MAX_STATUS: usize = 2;
 /// Most palette commands one plugin adds.
 pub(crate) const MAX_COMMANDS: usize = 16;
 /// Most log lines kept per plugin.
-const MAX_LOG: usize = 64;
+pub(crate) const MAX_LOG: usize = 64;
+/// Longest log line kept, in characters; the rest is cut.
+pub(crate) const MAX_LOG_LINE: usize = 1000;
 
 pub(crate) struct Section {
     pub(crate) id: String,
@@ -192,7 +194,15 @@ impl Reg {
         if log.len() == MAX_LOG {
             log.remove(0);
         }
-        log.push((level, line.to_owned()));
+        log.push((level, clip(line)));
+    }
+}
+
+/// `line`, cut to [`MAX_LOG_LINE`] characters.
+fn clip(line: &str) -> String {
+    match line.char_indices().nth(MAX_LOG_LINE) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_owned(),
     }
 }
 
