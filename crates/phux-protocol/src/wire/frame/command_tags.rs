@@ -142,6 +142,9 @@ pub(crate) const COMMAND_TAG_FORWARD_STOP: u8 = 0x57;
 pub(crate) const COMMAND_TAG_FORWARD_OPEN_UNIX: u8 = 0x58;
 /// Wire tag for [`Command::Share`], gated on `features_ext2.SHARE`.
 pub(crate) const COMMAND_TAG_SHARE: u8 = 0x59;
+/// Wire tag for [`Command::AgentSessionEndpoint`], gated on
+/// `features_ext2.AGENT_SESSION_ENDPOINT`.
+pub(crate) const COMMAND_TAG_AGENT_SESSION_ENDPOINT: u8 = 0x5a;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.
@@ -193,6 +196,8 @@ pub(crate) const COMMAND_VALUE_TAG_FORWARD_OPENED: u8 = 0x0f;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_CHUNK: u8 = 0x10;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_LISTENER: u8 = 0x11;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_LISTENERS: u8 = 0x12;
+/// An agent session's provider endpoint, with its redacted credential.
+pub(crate) const COMMAND_VALUE_TAG_AGENT_ENDPOINT: u8 = 0x13;
 }
 
 // Wire tags for the `AttachTarget` tagged union.

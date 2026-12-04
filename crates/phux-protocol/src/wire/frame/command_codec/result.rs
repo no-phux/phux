@@ -149,6 +149,10 @@ pub(super) fn encode_command_value(value: &CommandValue, enc: &mut Encoder<'_>) 
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_CHECKOUT);
             enc.write_bytes(&crate::checkout::encode_answer(answer));
         }
+        CommandValue::AgentEndpoint(answer) => {
+            enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_AGENT_ENDPOINT);
+            enc.write_bytes(&crate::agent_endpoint::encode_answer(answer));
+        }
         CommandValue::ForwardOpened(id) => {
             enc.write_u8(crate::wire::frame::COMMAND_VALUE_TAG_FORWARD_OPENED);
             enc.write_u64_be(*id);
@@ -219,6 +223,12 @@ pub(super) fn decode_command_value(dec: &mut Decoder<'_>) -> Result<CommandValue
         crate::wire::frame::COMMAND_VALUE_TAG_CHECKOUT => Ok(CommandValue::Checkout(Box::new(
             crate::checkout::decode_answer(dec.read_bytes()?).map_err(checkout_decode_error)?,
         ))),
+        crate::wire::frame::COMMAND_VALUE_TAG_AGENT_ENDPOINT => {
+            Ok(CommandValue::AgentEndpoint(Box::new(
+                crate::agent_endpoint::decode_answer(dec.read_bytes()?)
+                    .map_err(endpoint_decode_error)?,
+            )))
+        }
         crate::wire::frame::COMMAND_VALUE_TAG_FORWARD_OPENED => {
             Ok(CommandValue::ForwardOpened(dec.read_u64_be()?))
         }
@@ -248,4 +258,18 @@ pub(in crate::wire) fn decode_optional_i32(
     dec.read_option("Option<i32> tag", |d| {
         Ok(i32::from_be_bytes(d.read_u32_be()?.to_be_bytes()))
     })
+}
+
+const fn endpoint_decode_error(error: crate::agent_endpoint::EndpointDecodeError) -> DecodeError {
+    match error {
+        crate::agent_endpoint::EndpointDecodeError::TooLarge
+        | crate::agent_endpoint::EndpointDecodeError::Invalid => {
+            DecodeError::InvalidAgentEndpointPayload
+        }
+        crate::agent_endpoint::EndpointDecodeError::Unsupported => {
+            DecodeError::UnsupportedPayload {
+                payload: "EndpointAnswer",
+            }
+        }
+    }
 }

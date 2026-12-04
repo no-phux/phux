@@ -24,6 +24,10 @@ pub enum ServerFeatureExt2 {
     /// named share (`docs/share.md`). Advertised only while `[share] enabled`
     /// is true. A client MUST see the bit first.
     Share = 0x0000_0010,
+    /// The server answers `AGENT_SESSION_ENDPOINT`: the provider endpoint of
+    /// one of its agent sessions (`docs/protocol-files.md#agent-provider-endpoints`).
+    /// A client MUST see the bit first.
+    AgentSessionEndpoint = 0x0000_0020,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -34,6 +38,7 @@ impl ServerFeatureExt2 {
             Self::ForwardRegistry,
             Self::ForwardUnix,
             Self::Share,
+            Self::AgentSessionEndpoint,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -44,6 +49,7 @@ impl ServerFeatureExt2 {
             Self::ForwardRegistry => "FORWARD_REGISTRY",
             Self::ForwardUnix => "FORWARD_UNIX",
             Self::Share => "SHARE",
+            Self::AgentSessionEndpoint => "AGENT_SESSION_ENDPOINT",
         }
     }
     /// The wire mask, not a bit index.

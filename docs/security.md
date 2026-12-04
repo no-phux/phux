@@ -6,8 +6,8 @@ order: 3
 # Security
 
 Control who reaches a phux server and what they may do: scoped keys,
-read-only keys, share grants, held actions, the audit log, 1Password
-credentials, and organization-managed credentials.
+read-only keys, share grants, agent provider endpoints, held actions, the
+audit log, 1Password credentials, and organization-managed credentials.
 
 Two rules hold everywhere. **The local socket gives full access to any
 program running as the server's user**; phux cannot tell those programs
@@ -278,6 +278,40 @@ presenting that key is refused, and no terminal path ever accepted it.
 
 The grant does not open a share listener. Serving the folder is a later
 change and stays off until that is configured.
+
+## Agent provider endpoints
+
+[`AGENT_SESSION_ENDPOINT`](./protocol-files.md#agent-provider-endpoints)
+hands a client the URL and password of an agent's own server, such as
+OpenCode's background service. That password is full control of the agent:
+it can read every conversation the service holds, prompt any session, and
+run tools as the server's user. So:
+
+- The gate is `INPUT` on the session's parent Terminal and `INPUT` on the
+  server. Typing into the pane already lets a caller drive the agent, and
+  reaching the port needs a forward, which is `INPUT` on the server. The
+  answer gives no caller more than those two grants already do. A
+  delegated agent key and a key scoped to sessions or panes hold no server
+  `INPUT` and are refused. A paired device with full control holds it and
+  may ask, exactly as it may open forwards. A satellite session is refused:
+  the hub cannot judge the satellite's pane.
+- A remote caller on a server with `[forward] tcp = false` is refused
+  `forward_disabled`; the owner socket is not.
+- The server reads only the file the provider's manifest names, under the
+  pane program's own `HOME` and directory variables, and only if it is a
+  regular file it owns that no other user can write. It returns only a
+  loopback `http://` URL whose registered process is alive and whose port
+  accepts. Override manifests in `~/.config/phux/agent-rules/` can name
+  endpoint files too: they are the same user's files, so they grant
+  nothing new.
+- The password is never logged, traced, or audited. Its type redacts it in
+  `Debug`, it is zeroed when dropped, and wire fixtures hold a placeholder.
+  A refusal is logged at debug level by code only. `phux doctor`, crash
+  reports, and recordings never see it. A client should hold it only as
+  long as it needs it.
+
+Programs running as the server's user can read the same file directly; the
+request adds nothing for them. It exists for remote clients.
 
 ## Managed by an organization
 

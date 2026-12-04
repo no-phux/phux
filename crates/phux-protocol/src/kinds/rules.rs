@@ -187,6 +187,14 @@ rule_table! {
         [Input],
         Global,
     );
+    // The answer is a credential with full control of the provider's server
+    // on this host, reached through a forward: `INPUT` on the session's
+    // parent Terminal (a grant naming only the child does not suffice) and
+    // `INPUT` on the server, as `FORWARD_OPEN` needs
+    // (`docs/security.md#agent-provider-endpoints`).
+    C_AGENT_SESSION_ENDPOINT = verbs(
+        "`AGENT_SESSION_ENDPOINT`", [Input], ParentOfNamedAndGlobal
+    );
     // Which loopback ports are forwarded, by which client, and how much they
     // carried: inventory of the server, no bytes and no effect, read like
     // `GET_STATE`'s client list.

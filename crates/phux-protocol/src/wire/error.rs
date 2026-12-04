@@ -120,6 +120,10 @@ pub enum DecodeError {
     /// A `CHECKOUT` request or answer was not JSON matching the typed DTO.
     #[error("invalid CHECKOUT JSON payload")]
     InvalidCheckoutPayload,
+    /// An `AGENT_SESSION_ENDPOINT` answer was oversized or not JSON matching
+    /// the typed DTO.
+    #[error("invalid AGENT_SESSION_ENDPOINT JSON payload")]
+    InvalidAgentEndpointPayload,
     /// A `SHARE` request exceeded its JSON byte bound.
     #[error("SHARE payload exceeds protocol limits")]
     ShareLimitExceeded,

@@ -27,6 +27,7 @@ mod macros;
 pub mod input;
 pub mod wire;
 
+pub mod agent_endpoint;
 pub mod api;
 pub mod caps;
 pub mod checkout;

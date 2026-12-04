@@ -159,11 +159,13 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     {
         return Route::ShareFeed;
     }
-    // A copy or paste waits on the producer's clipboard, and a mirror
-    // start for its surface; nothing else on the connection should wait.
+    // A copy or paste waits on the producer's clipboard, a mirror start for
+    // its surface, and an endpoint on its port probe; nothing else on the
+    // connection should wait.
     if matches!(
         command,
         Command::Checkout { .. }
+            | Command::AgentSessionEndpoint { .. }
             | Command::OpenUrl { .. }
             | Command::Credentials {
                 op: phux_protocol::credentials::CredentialOp::Request(_)

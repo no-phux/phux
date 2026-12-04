@@ -38,6 +38,7 @@ Addressed to the server or the connection rather than to one resource.
 | `MIRROR_PROVIDE` | command `0x4b` | OBSERVE (owner socket only) | no | `mirrors` (features_ext) | shipped |
 | `GET_FILE` | command `0x3b` | INPUT | yes | `file_download` (features_ext) | shipped |
 | `SHARE` | command `0x59` | INPUT (owner socket only) | yes | `share` (features_ext2) | shipped |
+| `AGENT_SESSION_ENDPOINT` | command `0x5a` | INPUT | yes | `agent_session_endpoint` (features_ext2) | shipped |
 | `FORWARD_OPEN` | command `0x44` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_READ` | command `0x45` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_WRITE` | command `0x46` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
@@ -367,6 +368,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `SHARE` | INPUT + owner-UDS transport | `Global { owner_uds_only: true }` |
 | `CHECKOUT` | INPUT | `NamedTerminal` |
 | `FORWARD_OPEN`, `FORWARD_OPEN_UNIX`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `AGENT_SESSION_ENDPOINT` | INPUT | `ParentOfNamedAndGlobal` |
 | `FORWARD_LIST` | INVENTORY | `Global { owner_uds_only: false }` |
 | `OPEN_URL`, `OPEN_URL_REPLY` | INPUT | `NamedTerminal` |
 | `TRANSCRIBE` | INPUT | `NamedTerminal` |

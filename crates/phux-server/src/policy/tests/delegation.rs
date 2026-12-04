@@ -95,6 +95,34 @@ fn a_delegated_agent_is_admitted_only_rows_needing_agent_verbs() {
     assert!(admitted > 0, "the agent can still observe and type");
 }
 
+/// An agent may type into its own session's panes but holds no `INPUT` on
+/// the server, so it opens no forward and gets no provider credential, even
+/// for an agent session under a pane it can type into.
+#[test]
+fn a_delegated_agent_gets_no_provider_endpoint() {
+    let mut world = world();
+    let grant = agent(&mut world);
+    let child = super::agent_child(&mut world);
+    let alpha = world.alpha.clone();
+    assert!(admits_command(
+        &world,
+        &grant,
+        Command::RouteInput {
+            terminal_id: alpha,
+            event: phux_protocol::input::InputEvent::Focus(
+                phux_protocol::input::focus::FocusEvent::Gained
+            ),
+        }
+    ));
+    assert!(!admits_command(
+        &world,
+        &grant,
+        Command::AgentSessionEndpoint {
+            agent_session_id: child,
+        }
+    ));
+}
+
 /// `BIND` on its own session (R24): the agent attaches, asks for the input
 /// lease, and reports its agent state there, and nowhere else.
 #[test]

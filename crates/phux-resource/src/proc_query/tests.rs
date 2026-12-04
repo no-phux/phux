@@ -1,0 +1,115 @@
+//! argv, environment, and foreground-group queries.
+
+use super::{argv0_name, foreground_pgid, process_argv};
+
+#[test]
+fn argv0_name_is_the_basename_without_a_login_dash() {
+    let argv = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        argv0_name(&argv(&["/bin/sleep", "30"])),
+        Some("sleep".to_owned())
+    );
+    assert_eq!(argv0_name(&argv(&["-zsh"])), Some("zsh".to_owned()));
+    assert_eq!(
+        argv0_name(&argv(&["vim", "secret.txt"])),
+        Some("vim".to_owned())
+    );
+    assert_eq!(argv0_name(&[]), None);
+    assert_eq!(argv0_name(&argv(&["/usr/bin/"])), None);
+}
+
+/// A non-tty fd has no foreground group: `None`, not an error.
+#[test]
+fn foreground_pgid_on_a_non_tty_is_none() {
+    use std::os::fd::AsRawFd;
+    let file = tempfile::tempfile().expect("temp file");
+    assert_eq!(foreground_pgid(file.as_raw_fd()), None);
+}
+
+/// The test binary can read its own argv back from the kernel.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn process_argv_of_self_contains_the_test_binary() {
+    let pid = i32::try_from(std::process::id()).expect("pid fits i32");
+    let argv = process_argv(pid).expect("self argv is queryable");
+    assert!(!argv.is_empty());
+    // argv[0] is the test binary's path, whatever the harness chose.
+    let own = std::env::args().next().expect("argv[0]");
+    assert_eq!(argv[0], own);
+}
+
+#[test]
+fn process_argv_of_impossible_pids_is_none() {
+    assert_eq!(process_argv(0), None);
+    assert_eq!(process_argv(-1), None);
+    assert_eq!(process_argv(i32::MAX), None);
+    assert_eq!(super::process_env(0, &["HOME"]), None);
+    assert_eq!(super::process_env(-1, &["HOME"]), None);
+    assert_eq!(super::process_env(i32::MAX, &["HOME"]), None);
+}
+
+#[test]
+fn pick_env_keeps_only_named_variables_in_order() {
+    let raw: &[u8] = b"SECRET=x\0B=2\0A=1\0A=shadowed\0NOEQ\0\0";
+    let picked = super::pick_env(raw.split(|b| *b == 0), &["A", "B", "C"]);
+    assert_eq!(
+        picked,
+        vec![
+            ("A".to_owned(), "1".to_owned()),
+            ("B".to_owned(), "2".to_owned())
+        ]
+    );
+}
+
+/// This process reads its own environment back from the kernel. The
+/// values are compared, never printed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn process_env_of_self_matches_std() {
+    let pid = i32::try_from(std::process::id()).expect("pid fits i32");
+    let env = super::process_env(pid, &["PATH"]).expect("own environment is readable");
+    let expected = std::env::var("PATH").ok();
+    assert!(
+        env.first().map(|(_, value)| value.clone()) == expected,
+        "PATH read back from the kernel differs from std::env"
+    );
+}
+
+/// A child's own environment is read, not this process's. Linux only:
+/// macOS hides the environment of platform binaries like `/bin/sleep`
+/// (it answers an empty list), which a third-party program is not.
+#[cfg(target_os = "linux")]
+#[test]
+fn process_env_reads_the_childs_environment() {
+    let mut child = std::process::Command::new("/bin/sleep")
+        .arg("30")
+        .env_clear()
+        .env("HOME", "/nonexistent/home")
+        .env("XDG_STATE_HOME", "/nonexistent/state")
+        .env("OTHER", "kept-out")
+        .spawn()
+        .expect("spawn sleep");
+    let pid = i32::try_from(child.id()).expect("pid fits i32");
+    let env = super::process_env(pid, &["XDG_STATE_HOME", "HOME", "UNSET"]);
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(
+        env,
+        Some(vec![
+            ("XDG_STATE_HOME".to_owned(), "/nonexistent/state".to_owned()),
+            ("HOME".to_owned(), "/nonexistent/home".to_owned()),
+        ])
+    );
+}
+
+#[test]
+fn boot_ids_parse_as_uuids() {
+    assert_eq!(
+        super::parse_boot_id("01234567-89ab-cdef-0123-456789abcdef\n"),
+        Some([
+            0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
+            0xcd, 0xef
+        ])
+    );
+    assert_eq!(super::parse_boot_id("short"), None);
+}

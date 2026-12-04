@@ -300,6 +300,8 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     // Named folders on the server (`docs/share.md`). Off unless
     // `[share] enabled` is true, which is also when `SHARE` is advertised.
     "SHARE" => Command(COMMAND_TAG_SHARE) [C_SHARE] ext2(Share);
+    // Where an agent session's provider serves, with its credential.
+    "AGENT_SESSION_ENDPOINT" => Command(COMMAND_TAG_AGENT_SESSION_ENDPOINT) [C_AGENT_SESSION_ENDPOINT] ext2(AgentSessionEndpoint);
     // TCP port forwarding (`docs/ssh.md#forwarding-a-port`).
     "FORWARD_OPEN" => Command(COMMAND_TAG_FORWARD_OPEN) [C_FORWARD] ext(ForwardTcp);
     "FORWARD_READ" => Command(COMMAND_TAG_FORWARD_READ) [C_FORWARD] ext(ForwardTcp);

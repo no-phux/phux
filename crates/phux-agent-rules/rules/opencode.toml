@@ -34,6 +34,28 @@ binaries = ["opencode", "opencode2", "@opencode-ai"]
 [identity]
 family = "open_code"
 
+# Where OpenCode's background service registers itself, for
+# `AGENT_SESSION_ENDPOINT` (`docs/protocol-files.md#agent-provider-endpoints`).
+#
+# VERIFIED against OpenCode 2.4.4 (`opencode service start` with an isolated
+# HOME and XDG dirs): the service writes
+# `${XDG_STATE_HOME:-$HOME/.local/state}/opencode/service.json` as
+# `{"id","version","url","pid","password"}`, with `url`
+# `http://127.0.0.1:<port>`, and checks a client with HTTP Basic
+# `opencode:<password>` (401 without it). A session `opencode acp` creates
+# is served there too (`GET /api/session/<id>` answers 200). The config
+# directory's `opencode/service.json` holds service settings (`port`,
+# `hostname`, ...), not a registration, so it is not a candidate.
+# `--standalone` runs a private server and `--server URL` another one; a
+# pane started with either is refused as not the shared service.
+[endpoint]
+files = [{ dir-env = "XDG_STATE_HOME", home-default = ".local/state", path = "opencode/service.json" }]
+url-field = "url"
+password-field = "password"
+pid-field = "pid"
+auth = { scheme = "basic", username = "opencode" }
+private-flags = ["--standalone", "--server"]
+
 # --- Screen rules -----------------------------------------------------------
 
 # While a turn runs, OpenCode paints an interrupt affordance into its footer

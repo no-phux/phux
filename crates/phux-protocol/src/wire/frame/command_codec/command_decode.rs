@@ -120,6 +120,11 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
         }
         COMMAND_TAG_OPEN_URL | COMMAND_TAG_OPEN_URL_REPLY => super::open_url::decode(tag, dec),
         crate::wire::frame::COMMAND_TAG_SHARE => super::json_decode::decode_share_command(dec),
+        crate::wire::frame::COMMAND_TAG_AGENT_SESSION_ENDPOINT => {
+            Ok(Command::AgentSessionEndpoint {
+                agent_session_id: decode_terminal_id(dec)?,
+            })
+        }
         _ => Err(unknown_command(tag)),
     }
 }

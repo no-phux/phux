@@ -134,6 +134,9 @@ pub struct ManifestSpec {
     /// Environment a pane must not inherit ([`crate::env`]).
     #[serde(default)]
     pub(crate) scrub_env: Vec<String>,
+    /// Where the agent's own server registers itself ([`crate::endpoint`]).
+    #[serde(default)]
+    pub(crate) endpoint: Option<crate::endpoint::EndpointTable>,
 }
 
 // ---------------------------------------------------------------------------

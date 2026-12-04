@@ -7,6 +7,7 @@
     reason = "tests"
 )]
 
+mod agent_endpoint;
 mod agent_session;
 mod attach_roles;
 mod common;

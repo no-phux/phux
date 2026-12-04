@@ -65,10 +65,11 @@ const fn command_variant(command: &Command) -> usize {
         Command::OpenUrl { .. } => 50,
         Command::SessionEnsure { .. } => 51,
         Command::Share { .. } => 62,
+        Command::AgentSessionEndpoint { .. } => 63,
     }
 }
 
-const COMMAND_VARIANTS: usize = 63;
+const COMMAND_VARIANTS: usize = 64;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -413,6 +414,12 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 },
             },
             &C_SHARE,
+        ),
+        (
+            Command::AgentSessionEndpoint {
+                agent_session_id: terminal(),
+            },
+            &C_AGENT_SESSION_ENDPOINT,
         ),
         (
             Command::Checkout {

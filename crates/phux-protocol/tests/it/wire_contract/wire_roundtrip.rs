@@ -46,6 +46,7 @@ use phux_protocol::wire::{DecodeError, decode::Decoder, frame::FrameKind};
 use crate::common;
 use common::{assert_round_trip, framed_tlv, local_id_bytes, record, tlv_field};
 
+mod agent_endpoint;
 mod attach_and_checkout;
 mod codec_props;
 mod command_payloads;

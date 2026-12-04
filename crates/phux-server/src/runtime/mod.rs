@@ -12,6 +12,7 @@ use tracing::trace;
 
 #[cfg(test)]
 mod actor_conformance;
+mod agent_endpoint;
 mod api;
 pub(crate) mod apps;
 mod checklist;

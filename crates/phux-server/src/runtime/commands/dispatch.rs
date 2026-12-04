@@ -64,6 +64,9 @@ pub(super) async fn dispatch_local(
         Command::PrivacyStatus => super::super::privacy::handle(state, client_id).await,
         Command::Credentials { op } => super::super::credentials::handle(ctx, op).await,
         Command::HostChecklist => super::super::checklist::handle(state).await,
+        Command::AgentSessionEndpoint { agent_session_id } => {
+            super::super::agent_endpoint::handle(state, client_id, &agent_session_id).await
+        }
         Command::PerfControl { op } => super::super::perf_control::handle(state, op).await,
         Command::KillResources { ids, operation_id } => {
             handle_kill_terminals(state, client_id, &ids, operation_id).await

@@ -39,6 +39,7 @@ pub use crate::handshake::ServerInfo;
 use crate::publication::Publication;
 
 mod agent_delivery;
+mod agent_endpoint;
 mod agents;
 mod approvals;
 mod calls;
@@ -71,6 +72,7 @@ mod subscriptions;
 mod tab_lock;
 mod topology;
 
+pub use agent_endpoint::EndpointError;
 pub use checklist::ChecklistError;
 pub use checkout::{CheckoutFailure, CheckoutOutcome, CheckoutResponse, MAX_CHECKOUT_ANSWERS};
 pub use commands::WorkflowSubmission;
