@@ -450,3 +450,46 @@ fn a_newer_checkout_answer_settles_and_new_fields_are_skipped() {
     let error = FrameKind::decode(&malformed).unwrap_err();
     assert!(!error.is_unsupported(), "{error:?}");
 }
+
+/// An `AGENT_SESSION_ENDPOINT` answer body: `OK_WITH`, value tag `0x13`,
+/// then the length-prefixed JSON.
+fn endpoint_reply(json: &[u8]) -> Vec<u8> {
+    let mut result = vec![0x01, 0x13];
+    result.extend_from_slice(&u32::try_from(json.len()).unwrap().to_be_bytes());
+    result.extend_from_slice(json);
+    reply(phux_protocol::wire::frame::TYPE_COMMAND_RESULT, &result)
+}
+
+/// A newer server's endpoint answer kind settles the request as unreadable;
+/// a newer refusal code folds to `unknown` and a newer field is skipped.
+#[test]
+fn a_newer_agent_endpoint_answer_settles_and_folds() {
+    use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointRefusalCode};
+    use phux_protocol::wire::frame::{CommandResult, CommandValue};
+
+    let FrameKind::CommandResult {
+        request_id: 7,
+        result: CommandResult::Error { code, .. },
+    } = decode(&endpoint_reply(br#"{"kind":"redirect","to":"x"}"#)).unwrap()
+    else {
+        panic!("the endpoint request settles");
+    };
+    assert_eq!(code, ErrorCode::UNREADABLE_REPLY);
+
+    let grown = endpoint_reply(br#"{"kind":"refused","code":"quota","message":"m","later":1}"#);
+    let FrameKind::CommandResult {
+        result: CommandResult::OkWith(CommandValue::AgentEndpoint(answer)),
+        ..
+    } = decode(&grown).unwrap()
+    else {
+        panic!("a known answer with a newer code decodes");
+    };
+    assert_eq!(
+        *answer,
+        EndpointAnswer::refused(EndpointRefusalCode::Unknown, "m")
+    );
+
+    let malformed = endpoint_reply(br#"{"kind":"endpoint","port":"x"}"#);
+    let error = FrameKind::decode(&malformed).unwrap_err();
+    assert!(!error.is_unsupported(), "{error:?}");
+}

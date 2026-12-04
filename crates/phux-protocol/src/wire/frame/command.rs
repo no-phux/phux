@@ -220,6 +220,9 @@ pub enum CommandValue {
     FileChunk(FileChunk),
     /// A checkout answer (reply to `CHECKOUT`).
     Checkout(Box<crate::checkout::CheckoutAnswer>),
+    /// An agent session's provider endpoint (reply to
+    /// `AGENT_SESSION_ENDPOINT`). Its credential prints redacted.
+    AgentEndpoint(Box<crate::agent_endpoint::EndpointAnswer>),
     /// The id of a dialed forward (reply to `FORWARD_OPEN`). Never reused
     /// by the server that issued it.
     ForwardOpened(u64),

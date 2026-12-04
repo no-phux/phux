@@ -3,8 +3,11 @@
 //!
 //! [`foreground_pgid`] (`tcgetpgrp` via `nix`) finds the process group
 //! owning a tty; [`process_argv`] reads its argv (Linux
-//! `/proc/<pid>/cmdline`, macOS `sysctl(KERN_PROCARGS2)`). Screen content is
-//! never read, and pgids and argv are logged at `trace` at most.
+//! `/proc/<pid>/cmdline`, macOS `sysctl(KERN_PROCARGS2)`) and
+//! [`process_env`] the named variables of its environment (Linux
+//! `/proc/<pid>/environ`, the same macOS blob). Screen content is never
+//! read, pgids and argv are logged at `trace` at most, and environment
+//! values are never logged.
 
 #![allow(
     clippy::similar_names,
@@ -37,6 +40,42 @@ pub fn process_argv(pid: i32) -> Option<Vec<String>> {
         return None;
     }
     platform::process_argv(pid)
+}
+
+/// The variables of `pid`'s environment named in `names`, in `names`
+/// order, skipping those it does not set; `None` when the environment
+/// cannot be read (gone, another user's, or unsupported here). Only the
+/// named variables are kept: the rest of the environment, which may hold
+/// secrets, never leaves this function. The kernel's copy is the
+/// environment the process started with.
+#[must_use]
+pub fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
+    if pid <= 0 {
+        return None;
+    }
+    platform::process_env(pid, names)
+}
+
+/// The `NAME=value` entries among `entries` whose name is in `names`, in
+/// `names` order; the first entry wins for a repeated name.
+fn pick_env<'a>(entries: impl Iterator<Item = &'a [u8]>, names: &[&str]) -> Vec<(String, String)> {
+    let mut found: Vec<Option<String>> = vec![None; names.len()];
+    for entry in entries {
+        let Some(eq) = entry.iter().position(|b| *b == b'=') else {
+            continue;
+        };
+        let (name, value) = (&entry[..eq], &entry[eq + 1..]);
+        if let Some(slot) = names.iter().position(|wanted| wanted.as_bytes() == name)
+            && found[slot].is_none()
+        {
+            found[slot] = Some(String::from_utf8_lossy(value).into_owned());
+        }
+    }
+    names
+        .iter()
+        .zip(found)
+        .filter_map(|(name, value)| Some(((*name).to_owned(), value?)))
+        .collect()
 }
 
 /// A process's display name: argv0's basename without a login dash. The
@@ -261,6 +300,12 @@ mod platform {
             .collect();
         (!argv.is_empty()).then_some(argv)
     }
+
+    /// `/proc/<pid>/environ`: NUL-separated `NAME=value` entries.
+    pub(super) fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
+        let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
+        Some(super::pick_env(raw.split(|b| *b == 0), names))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -271,7 +316,19 @@ mod platform {
     /// [argv...\0][env...]`; read exactly `argc` strings, else `None`.
     pub(super) fn process_argv(pid: i32) -> Option<Vec<String>> {
         let buf = procargs2(pid)?;
-        parse_procargs2(&buf)
+        parse_procargs2(&buf).map(|(argv, _)| argv)
+    }
+
+    /// The environment that follows argv in the same blob, up to the first
+    /// empty string.
+    pub(super) fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
+        let buf = procargs2(pid)?;
+        let (_, env_start) = parse_procargs2(&buf)?;
+        let entries = buf
+            .get(env_start..)?
+            .split(|b| *b == 0)
+            .take_while(|entry| !entry.is_empty());
+        Some(super::pick_env(entries, names))
     }
 
     /// Fetch the raw `KERN_PROCARGS2` blob for `pid`.
@@ -315,8 +372,9 @@ mod platform {
         Some(buf)
     }
 
-    /// Pure parser for the `KERN_PROCARGS2` layout.
-    fn parse_procargs2(buf: &[u8]) -> Option<Vec<String>> {
+    /// Pure parser for the `KERN_PROCARGS2` layout: argv, and the offset
+    /// in `buf` where the environment starts.
+    fn parse_procargs2(buf: &[u8]) -> Option<(Vec<String>, usize)> {
         const ARGC_LEN: usize = 4;
         let argc_bytes: [u8; ARGC_LEN] = buf.get(..ARGC_LEN)?.try_into().ok()?;
         let argc = usize::try_from(i32::from_ne_bytes(argc_bytes)).ok()?;
@@ -340,12 +398,19 @@ mod platform {
             argv.push(String::from_utf8_lossy(&tail[..end]).into_owned());
             cursor += end + 1;
         }
-        Some(argv)
+        Some((argv, ARGC_LEN + cursor))
     }
 
     #[cfg(test)]
     mod tests {
         use super::parse_procargs2;
+
+        #[test]
+        fn the_environment_starts_after_argv() {
+            let raw = blob(1, "/bin/x", 2, &["x"]);
+            let (_, env_start) = parse_procargs2(&raw).expect("parses");
+            assert_eq!(&raw[env_start..], b"PATH=/usr/bin\0");
+        }
 
         fn blob(argc: i32, exec_path: &str, pad: usize, argv: &[&str]) -> Vec<u8> {
             let mut out = argc.to_ne_bytes().to_vec();
@@ -363,7 +428,7 @@ mod platform {
         #[test]
         fn parses_argv_past_exec_path_and_padding() {
             let raw = blob(2, "/usr/local/bin/node", 6, &["node", "/opt/cli.js"]);
-            let argv = parse_procargs2(&raw).expect("parses");
+            let (argv, _) = parse_procargs2(&raw).expect("parses");
             assert_eq!(argv, vec!["node".to_owned(), "/opt/cli.js".to_owned()]);
         }
 
@@ -385,171 +450,17 @@ mod platform {
     pub(super) fn process_argv(_pid: i32) -> Option<Vec<String>> {
         None
     }
-}
 
-#[cfg(test)]
-mod start_tests {
-    use super::start::{parse_btime, parse_stat_starttime, ticks_since_boot_to_unix_ms};
-    use super::{process_parent, process_start_ms, process_start_time};
-
-    /// A real `/proc/<pid>/stat` prefix, truncated after `starttime`.
-    fn stat_line(comm: &str, starttime: u64) -> String {
-        let mut fields = vec!["S".to_owned()]; // field 3
-        // Fields 4..=21 — eighteen more before `starttime` (field 22).
-        for i in 4..=21u64 {
-            fields.push(i.to_string());
-        }
-        fields.push(starttime.to_string());
-        fields.push("999999".to_owned()); // field 23, must not be read
-        format!("1234 ({comm}) {}", fields.join(" "))
-    }
-
-    #[test]
-    fn reads_field_22_of_proc_stat() {
-        assert_eq!(
-            parse_stat_starttime(&stat_line("claude", 4_242_424)),
-            Some(4_242_424),
-        );
-    }
-
-    /// `comm` with spaces and parentheses parses correctly.
-    #[test]
-    fn a_comm_containing_spaces_and_parens_does_not_shift_the_fields() {
-        assert_eq!(
-            parse_stat_starttime(&stat_line("sh -c (weird) ((", 77)),
-            Some(77),
-            "anchoring on the LAST paren is what makes this parse",
-        );
-    }
-
-    #[test]
-    fn a_truncated_or_malformed_stat_line_is_no_answer() {
-        assert_eq!(parse_stat_starttime(""), None);
-        assert_eq!(
-            parse_stat_starttime("1234 (claude) S 1 2 3"),
-            None,
-            "too few fields to reach starttime",
-        );
-        assert_eq!(parse_stat_starttime("1234 claude S"), None, "no paren");
-        let non_numeric = stat_line("claude", 5).replace(" 5 ", " notanumber ");
-        assert_eq!(
-            parse_stat_starttime(&non_numeric),
-            None,
-            "a field that is not a number is no answer, never a guess",
-        );
-    }
-
-    #[test]
-    fn btime_is_read_from_its_own_line() {
-        let proc_stat = "cpu  1 2 3\nintr 5\nbtime 1700000000\nprocesses 9\n";
-        assert_eq!(parse_btime(proc_stat), Some(1_700_000_000));
-        assert_eq!(parse_btime("cpu 1\n"), None, "no btime line");
-        assert_eq!(parse_btime("btime soon\n"), None, "non-numeric");
-    }
-
-    #[test]
-    fn ticks_convert_to_unix_ms_and_refuse_a_zero_rate() {
-        // 250 ticks at 100 Hz is 2.5 s after a boot at t = 1000 s.
-        assert_eq!(ticks_since_boot_to_unix_ms(250, 1000, 100), Some(1_002_500));
-        assert_eq!(ticks_since_boot_to_unix_ms(250, 1000, 0), None);
-        assert_eq!(ticks_since_boot_to_unix_ms(u64::MAX, 1, 100), None);
-    }
-
-    #[test]
-    fn impossible_pids_are_no_answer() {
-        for pid in [0, -1, i32::MAX] {
-            assert_eq!(process_start_time(pid), None);
-            assert_eq!(process_start_ms(pid), None);
-            assert_eq!(process_parent(pid), None);
-        }
-    }
-
-    /// This process reads its own start time, identically twice.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn process_start_ms_of_self_is_stable_and_nonzero() {
-        let pid = i32::try_from(std::process::id()).expect("pid fits i32");
-        let raw = process_start_time(pid).expect("our own start time is queryable");
-        assert!(raw > 0, "a real start time, not a placeholder");
-        assert_eq!(process_start_time(pid), Some(raw), "stable across calls");
-
-        let first = process_start_ms(pid).expect("our own start ms is queryable");
-        assert!(process_parent(pid).is_some(), "a live process has a parent");
-        assert_eq!(process_start_ms(pid), Some(first), "stable across calls");
-        let now_ms = u64::try_from(
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock after epoch")
-                .as_millis(),
-        )
-        .expect("ms fits u64");
-        assert!(first > 1_577_836_800_000, "a Unix-ms value, got {first}");
-        assert!(
-            first <= now_ms + 1_000,
-            "{first} is in the future of {now_ms}"
-        );
+    pub(super) fn process_env(_pid: i32, _names: &[&str]) -> Option<Vec<(String, String)>> {
+        None
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{argv0_name, foreground_pgid, process_argv};
+mod start_tests;
 
-    #[test]
-    fn argv0_name_is_the_basename_without_a_login_dash() {
-        let argv = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            argv0_name(&argv(&["/bin/sleep", "30"])),
-            Some("sleep".to_owned())
-        );
-        assert_eq!(argv0_name(&argv(&["-zsh"])), Some("zsh".to_owned()));
-        assert_eq!(
-            argv0_name(&argv(&["vim", "secret.txt"])),
-            Some("vim".to_owned())
-        );
-        assert_eq!(argv0_name(&[]), None);
-        assert_eq!(argv0_name(&argv(&["/usr/bin/"])), None);
-    }
-
-    /// A non-tty fd has no foreground group: `None`, not an error.
-    #[test]
-    fn foreground_pgid_on_a_non_tty_is_none() {
-        use std::os::fd::AsRawFd;
-        let file = tempfile::tempfile().expect("temp file");
-        assert_eq!(foreground_pgid(file.as_raw_fd()), None);
-    }
-
-    /// The test binary can read its own argv back from the kernel.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
-    #[test]
-    fn process_argv_of_self_contains_the_test_binary() {
-        let pid = i32::try_from(std::process::id()).expect("pid fits i32");
-        let argv = process_argv(pid).expect("self argv is queryable");
-        assert!(!argv.is_empty());
-        // argv[0] is the test binary's path, whatever the harness chose.
-        let own = std::env::args().next().expect("argv[0]");
-        assert_eq!(argv[0], own);
-    }
-
-    #[test]
-    fn process_argv_of_impossible_pids_is_none() {
-        assert_eq!(process_argv(0), None);
-        assert_eq!(process_argv(-1), None);
-        assert_eq!(process_argv(i32::MAX), None);
-    }
-
-    #[test]
-    fn boot_ids_parse_as_uuids() {
-        assert_eq!(
-            super::parse_boot_id("01234567-89ab-cdef-0123-456789abcdef\n"),
-            Some([
-                0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
-                0xcd, 0xef
-            ])
-        );
-        assert_eq!(super::parse_boot_id("short"), None);
-    }
-}
+#[cfg(test)]
+mod tests;
 
 mod identity;
 

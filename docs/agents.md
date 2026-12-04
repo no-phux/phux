@@ -50,7 +50,10 @@ optional `[identity]` table names the kind in `phux agent list --json`
 (`family`, its `agent.kind`; without one the kind reports as `declared`) and
 the markers that guess it on a pane with no record (`label`,
 `screen-token`, `title-words`, `priority`). An override without the table
-keeps the built-in one.
+keeps the built-in one. An optional `[endpoint]` table says where the
+provider registers its own server (`files`, `url-field`, `password-field`,
+`pid-field`, `auth`, `private-flags`), for
+[agent provider endpoints](./protocol-files.md#agent-provider-endpoints).
 
 ```sh
 phux agent show @7      # one pane

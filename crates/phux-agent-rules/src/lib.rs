@@ -9,6 +9,7 @@
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+pub mod endpoint;
 pub mod env;
 pub mod explain;
 pub mod identity;

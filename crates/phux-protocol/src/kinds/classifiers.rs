@@ -136,6 +136,7 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::GetFile { .. } => &C_GET_FILE,
         Command::Share { .. } => &C_SHARE,
         Command::Checkout { .. } => &C_CHECKOUT,
+        Command::AgentSessionEndpoint { .. } => &C_AGENT_SESSION_ENDPOINT,
         Command::Forward {
             op: crate::forward::ForwardOp::List,
         } => &C_FORWARD_LIST,

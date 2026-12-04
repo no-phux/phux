@@ -222,6 +222,10 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_str(name);
             enc.write_bytes(&crate::share::encode_request(request));
         }
+        Command::AgentSessionEndpoint { agent_session_id } => {
+            enc.write_u8(crate::wire::frame::COMMAND_TAG_AGENT_SESSION_ENDPOINT);
+            encode_terminal_id(agent_session_id, enc);
+        }
         Command::Checkout {
             terminal_id,
             request,

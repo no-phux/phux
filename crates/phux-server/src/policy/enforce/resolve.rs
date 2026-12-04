@@ -79,6 +79,9 @@ fn command_terminal(command: &Command) -> Option<&WireResourceId> {
         | Command::AppendResourceOutput { terminal_id, .. }
         | Command::PublishResourceState { terminal_id, .. } => Some(terminal_id),
         Command::ResourceTerminate { target, .. } => Some(&target.resource),
+        Command::AgentSessionEndpoint {
+            agent_session_id, ..
+        } => Some(agent_session_id),
         _ => None,
     }
 }

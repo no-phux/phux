@@ -223,6 +223,10 @@ pub enum Subject {
     /// The named resource's parent Terminal. A grant naming only the child
     /// does not suffice.
     ParentOfNamed,
+    /// Both the named resource's parent Terminal, as [`Self::ParentOfNamed`],
+    /// and the Global selector: the row's verbs on each. A satellite child
+    /// fails closed.
+    ParentOfNamedAndGlobal,
     /// The session a `phux.session.keep_empty/v1` value names, resolved
     /// side-effect-free by name.
     NamedSession,

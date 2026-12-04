@@ -6,7 +6,7 @@ order: 5
 # Host operations
 
 The [protocol](./protocol.md) commands that reach the server's host: files,
-Git checkout, push, and the host checklist. Tags, verbs, and
+Git checkout, push, the host checklist, and agent provider endpoints. Tags, verbs, and
 feature bits are in the [kinds reference](./reference/kinds.md); check the bit
 before sending. A hub relays a request naming a satellite `host` only to a
 satellite that advertises the bit, and otherwise refuses
@@ -141,3 +141,58 @@ answer within the same caller, share, and path.
 `HOST_CHECKLIST` answers the `checklist` document of the host's
 `phux doctor --json`, or `UNAVAILABLE` with the reason. It needs `INVENTORY`
 on the server.
+
+## Agent provider endpoints
+
+`AGENT_SESSION_ENDPOINT` (feature `AGENT_SESSION_ENDPOINT`) names an
+agent session and answers where its provider's own server listens on the
+server's host, with the credential to use it. A client then talks to that
+server directly; a remote client reaches the port through a TCP forward
+(`LocalForwards::ensure` in `phux-client-runtime`).
+
+- It is `INPUT` on the session's parent Terminal and `INPUT` on the server:
+  the grant that types into the pane and the grant that opens a forward. A
+  grant naming only the session, its Group, or the host is not enough.
+  [Security](./security.md#agent-provider-endpoints) explains why.
+- The answer is JSON (at most 16 KiB): `{"kind":"endpoint","provider",
+  "url","port","auth"}` or `{"kind":"refused","code","message"}`. `auth` is
+  `{"scheme":"none"}` or `{"scheme":"basic","username","password"}`. Skip
+  unknown fields; fold an unknown `kind`, `scheme`, or `code` to `unknown`.
+  The [types](../crates/phux-protocol/src/agent_endpoint.rs) own the shapes.
+- `url` is always `http://` on a loopback address with an explicit port and
+  no path, user info, query, or fragment.
+- A missing resource is `NOT_FOUND`, one that is not an agent session
+  `INVALID_COMMAND`, a denied grant `PERMISSION_DENIED`: command errors.
+  Everything else is a typed refusal.
+
+| Code | Means |
+| --- | --- |
+| `no_endpoint` | The session's provider has no endpoint data. |
+| `forward_disabled` | A remote caller, and `[forward] tcp = false`. |
+| `no_process` | The pane has no live program, or its environment is unreadable. |
+| `not_shared_service` | The program runs a server of its own (`opencode --server URL`, `--standalone`), or its arguments are unreadable. |
+| `missing` | No registration file where the program's environment puts it. |
+| `untrusted` | The file is not a regular file the server's user owns that no one else can write. |
+| `malformed` | The file is not JSON, is over 64 KiB, or lacks a required field. |
+| `stale` | The registered process has exited, or nothing accepts on the port. |
+| `not_loopback` | The registered URL is not plain HTTP on a loopback address. |
+
+Where to look comes from the provider's [agent manifest](./agents.md#agent-states)
+`[endpoint]` table, not from code. The server reads the session's pane
+program (the foreground process group leader): its arguments, to refuse a
+private server, and its `HOME` and named directory variables, to find the
+file where that program would. OpenCode's background service writes
+`$XDG_STATE_HOME/opencode/service.json` (else
+`~/.local/state/opencode/service.json`) with `url`, `password`, and `pid`,
+and takes HTTP Basic `opencode:<password>`. Sessions an `opencode acp`
+process opens are visible to that service, so the endpoint serves them too.
+
+A program with a private server can be supported once phux can learn its
+address and credential: its URL from the arguments and its password from
+its environment, or the program reporting both itself. Until then it is
+`not_shared_service`.
+
+A hub does not relay the request: a satellite session fails closed with
+`PERMISSION_DENIED`. An older server lacks the bit; check it first. An
+older client reading a newer answer kind settles the request
+`UNREADABLE_REPLY`.

@@ -291,6 +291,10 @@ pub(super) fn needs_for(
         Subject::ParentOfNamed => named_terminal(request)
             .and_then(|id| parent_subject(s, id))
             .map(one),
+        // Both, all-or-nothing: the parent Terminal, then the server.
+        Subject::ParentOfNamedAndGlobal => named_terminal(request)
+            .and_then(|id| parent_subject(s, id))
+            .map(|parent| vec![Need::new(verbs, parent), Need::new(verbs, Point::Global)]),
         Subject::MetadataScope => metadata_scope(request).map(|scope| one(scope_subject(s, scope))),
         Subject::HeldAction => super::hold::held_action_needs(s, request),
         // A filtered result needs its verb somewhere; what it returns is
@@ -325,6 +329,7 @@ const fn subject_kind(subject: Subject) -> &'static str {
         | Subject::AttachedTerminals
         | Subject::MovedAndOwnerTerminals
         | Subject::ParentOfNamed
+        | Subject::ParentOfNamedAndGlobal
         | Subject::KeyedResource => "terminal",
         Subject::ObservableTerminals | Subject::InventoryMatches | Subject::OrganizationView => {
             "any"

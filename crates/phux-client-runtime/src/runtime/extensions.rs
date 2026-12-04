@@ -61,4 +61,20 @@ impl Client {
             .with(crate::control::ControlPlane::host_checklist)?;
         call.await
     }
+
+    /// The provider endpoint of agent session `agent_session_id`
+    /// (`docs/protocol-files.md#agent-provider-endpoints`): a loopback URL
+    /// and its credential on the server's host, or the server's typed
+    /// reason there is none. A remote client reaches the port through
+    /// [`LocalForwards::ensure`](crate::local_forward::LocalForwards::ensure); the
+    /// credential's `Debug` is redacted, so never format it any other way.
+    pub async fn agent_session_endpoint(
+        &self,
+        agent_session_id: phux_protocol::ids::ResourceId,
+    ) -> Result<phux_protocol::agent_endpoint::EndpointAnswer, crate::control::EndpointError> {
+        let call = self
+            .inner
+            .with(|control| control.agent_session_endpoint(agent_session_id))?;
+        call.await
+    }
 }

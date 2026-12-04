@@ -56,6 +56,16 @@ macro_rules! host_commands {
         /// The operation.
         request: crate::share::ShareRequest,
     },
+    /// The provider endpoint of the `AgentSession` `agent_session_id`: where
+    /// its program's own server listens and the credential it takes
+    /// ([`crate::agent_endpoint`]). `INPUT` on the session's parent Terminal
+    /// and on the server (`docs/security.md#agent-provider-endpoints`). The
+    /// reply is [`CommandValue::AgentEndpoint`](super::CommandValue::AgentEndpoint);
+    /// gated on `features_ext2.AGENT_SESSION_ENDPOINT`.
+    AgentSessionEndpoint {
+        /// The `AgentSession` resource.
+        agent_session_id: ResourceId,
+    },
     /// One typed Git operation on the checkout `terminal_id` is in, resolved
     /// from the Terminal's live working directory by the server that owns
     /// it. The reply is [`CommandValue::Checkout`].

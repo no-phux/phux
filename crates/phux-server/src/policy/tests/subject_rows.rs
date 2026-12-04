@@ -450,6 +450,7 @@ fn rows(world: &mut World) -> Vec<Row> {
         })),
         on_global(command(Command::GetPerf { reset: false }), "observe"),
         on_global(command(Command::GetPerf { reset: true }), "observe,bind"),
+        endpoint_row(command, &child, &ta, &ga, &tc),
         // Through the parent: a grant naming only the child fails.
         row(
             command(Command::AppendResourceOutput {

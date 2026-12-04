@@ -1,5 +1,5 @@
 //! Correlated commands whose answer resolves a waiting call (`FORWARD_*`,
-//! `MIRROR`, `HOST_CHECKLIST`). A disconnect drops every answer slot.
+//! `MIRROR`, `HOST_CHECKLIST`, `AGENT_SESSION_ENDPOINT`). A disconnect drops every answer slot.
 
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 

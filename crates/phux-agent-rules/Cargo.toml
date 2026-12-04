@@ -16,9 +16,7 @@ workspace = true
 # Manifest predicates compile once at load; evaluation is a linear scan.
 regex = "1"
 serde.workspace = true
+# An `[endpoint]` registration file is JSON (`src/endpoint.rs`).
+serde_json.workspace = true
 toml.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-# Region parsing tests deserialize the manifest spelling through JSON.
-serde_json.workspace = true
