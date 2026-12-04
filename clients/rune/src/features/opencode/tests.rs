@@ -144,7 +144,10 @@ mod on {
 
     use super::super::why::Why;
 
+    mod attach;
     mod e2e;
+    mod media;
+    mod pickers;
     mod writes;
 
     /// The window with the lab on, the fixture transcript held and the

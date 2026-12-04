@@ -145,3 +145,73 @@ fn refused(code: Code, machine: &str) -> String {
         ),
     }
 }
+
+/// Why a file didn't join the prompt (`compose::attach`): one short
+/// sentence under the composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Unattached {
+    /// Over OpenCode's limit for one file.
+    TooBig(String),
+    /// The prompt already carries as many files as one may.
+    TooMany,
+    /// It would take the prompt's files past what one prompt carries.
+    TooMuch(String),
+    /// Not an image, a PDF or text.
+    Kind(String),
+    /// A folder, not a file.
+    Folder(String),
+    /// It couldn't be read.
+    Unreadable(String),
+    /// Already attached.
+    Again(String),
+    /// The model picked reads no such file: what it is (`images`, `PDFs`)
+    /// and the model's name.
+    Model { what: &'static str, model: String },
+}
+
+/// A file name short enough for a sentence.
+fn short(name: &str) -> String {
+    const MOST: usize = 40;
+    if name.chars().count() <= MOST {
+        return name.to_owned();
+    }
+    let kept: String = name.chars().take(MOST - 1).collect();
+    format!("{kept}…")
+}
+
+impl Unattached {
+    pub(super) fn sentence(&self) -> String {
+        use super::compose::attach::{MOST_FILES, MOST_MB, TOGETHER_MB};
+        match self {
+            Self::TooBig(name) => format!(
+                "{} is over {MOST_MB} MB, the most OpenCode takes in one file.",
+                short(name)
+            ),
+            Self::TooMany => {
+                format!("A prompt carries up to {MOST_FILES} files. Remove one to add another.")
+            }
+            Self::TooMuch(name) => format!(
+                "{} would take this prompt past {TOGETHER_MB} MB of files. Send these first.",
+                short(name)
+            ),
+            Self::Kind(name) => format!(
+                "{} isn't an image, a PDF or a text file, so it can't go with a prompt.",
+                short(name)
+            ),
+            Self::Folder(name) => {
+                format!(
+                    "{} is a folder. Attach the files in it instead.",
+                    short(name)
+                )
+            }
+            Self::Unreadable(name) => format!(
+                "phux couldn't read {}. Check that it still exists and that you can open it.",
+                short(name)
+            ),
+            Self::Again(name) => format!("{} is already attached.", short(name)),
+            Self::Model { what, model } => {
+                format!("{model} doesn't read {what}. Pick another model to attach one.")
+            }
+        }
+    }
+}

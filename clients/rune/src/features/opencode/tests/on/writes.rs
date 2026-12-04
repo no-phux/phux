@@ -14,22 +14,22 @@ use session_view::dock::DockHost as _;
 use super::*;
 
 /// What the test holds of the pane's connection.
-struct Lanes {
+pub(super) struct Lanes {
     writes: Receiver<Write>,
     said: Sender<Incoming>,
 }
 
 impl Lanes {
-    fn taken(&self) -> Vec<Write> {
+    pub(super) fn taken(&self) -> Vec<Write> {
         self.writes.try_iter().collect()
     }
 
-    fn say(&self, rt: &mut Runtime<Desk>, m: Incoming) {
+    pub(super) fn say(&self, rt: &mut Runtime<Desk>, m: Incoming) {
         self.said.send(m).unwrap();
         settle(rt);
     }
 
-    fn event(&self, rt: &mut Runtime<Desk>, ty: &str, data: serde_json::Value) {
+    pub(super) fn event(&self, rt: &mut Runtime<Desk>, ty: &str, data: serde_json::Value) {
         let ty = ty.to_owned();
         self.say(rt, Incoming::Event { ty, data });
     }
@@ -37,7 +37,7 @@ impl Lanes {
 
 /// The fixture timeline in front, its pane given an endpoint whose lanes
 /// the test holds.
-fn writing(dark: bool) -> (Replica, Runtime<Desk>, Lanes) {
+pub(super) fn writing(dark: bool) -> (Replica, Runtime<Desk>, Lanes) {
     let (replica, mut rt) = timeline(dark);
     let (writes, said) = rt
         .state
@@ -49,19 +49,19 @@ fn writing(dark: bool) -> (Replica, Runtime<Desk>, Lanes) {
     (replica, rt, Lanes { writes, said })
 }
 
-fn press(rt: &mut Runtime<Desk>, key: &str) {
+pub(super) fn press(rt: &mut Runtime<Desk>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn"));
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
     settle(rt);
 }
 
-fn key(rt: &mut Runtime<Desk>, key: Key, mods: Mods) {
+pub(super) fn key(rt: &mut Runtime<Desk>, key: Key, mods: Mods) {
     rt.key(KeyEvent { key, mods });
     settle(rt);
 }
 
-fn type_text(rt: &mut Runtime<Desk>, words: &str) {
+pub(super) fn type_text(rt: &mut Runtime<Desk>, words: &str) {
     for c in words.chars() {
         key(rt, Key::Text(c.to_string()), Mods::default());
     }
@@ -112,7 +112,7 @@ fn draft(rt: &Runtime<Desk>) -> String {
     rt.state.composer_edit().text.clone()
 }
 
-fn refused(status: u16, path: &str) -> WireError {
+pub(super) fn refused(status: u16, path: &str) -> WireError {
     WireError {
         method: "POST",
         path: path.to_owned(),
