@@ -52,19 +52,19 @@ owns all token, certificate, CA and enrollment validation before persistence.
 
 ## Direct build integration
 
-`ios/tailnet.py` exports:
+`xtask/src/ios/build/tailnet` exports:
 
-```python
-result = prepare(out: Path, env: dict, target: str, release: bool)
+```rust
+prepare(helper, out: &Path, env: &Env, target: &str, release: bool) -> Result<Payload>
 ```
 
-`target` is `device` or `simulator`. Append `result["swift_flags"]` directly to
+`target` is `device` or `simulator`. Append its `swift_flags` directly to
 the app's `swiftc` command. It includes the static NIO/SSH dependency closure,
 Swift modules, C shim module maps, framework search path and app rpath.
-Copy `result["frameworks"]` into the app's `Frameworks` directory and sign each
-framework before signing the app. Copy `result["resources"]` to the app root,
+Copy its `frameworks` into the app's `Frameworks` directory and sign each
+framework before signing the app. Copy its `resources` to the app root,
 preserving bundle names. This includes static-package privacy bundles and
-the first-party privacy manifest. Append `result["notices"]` to app notices.
+the first-party privacy manifest. Append its `notices` to app notices.
 
 All source mirrors, package caches, artifact files, module caches and build
 products are under `out/tailnet`. The helper never accesses signing keys or
@@ -86,7 +86,7 @@ notices. No worktree `.build` is created.
 
 ## Tests and attribution
 
-`python3 clients/rune/scripts/test_ios_tailnet.py` tests the helper without a
+`cargo test -p xtask ios::build` (in `clients/rune`) tests the helper without a
 network or Apple credentials. Swift package tests cover directory JSON,
 tunnel/netmap guards, bounded script parsing, safe POSIX quoting, destination
 binding, and real local SSH exchanges: `none`/password authentication, pins,
@@ -101,8 +101,8 @@ owner's authorization from phux-mobile's PhuxTailnet and OpenCodeTailnet
 modules and SHA-256 values of the actual artifact's license texts. The helper
 fetches the exact public upstream license texts, verifies each hash, and caches
 them under `out/tailnet/licenses`; no private phux-mobile access is needed.
-`license_sources.py` reproduces this small metadata file from the pinned
+`cargo xtask ios license-sources` reproduces this small metadata file from the pinned
 `scripts/licenses/tailscalekit.json` build inventory (its commit and file hash
-are recorded in the script). No full generated inventory is vendored or split.
+are recorded in `xtask/src/ios/build/license_sources.rs`). No full generated inventory is vendored or split.
 Other Swift package license texts are collected from the exact resolved
 dependency checkouts during the build.

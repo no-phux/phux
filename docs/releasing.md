@@ -115,7 +115,7 @@ Rune skips Release Please. Every two hours `rune-auto-release.yml` opens a
 draft patch bump when feat, fix or perf commits touched `clients/rune`, marks
 it ready once, and arms auto-merge through the same `pr-ready-ci` gate; then
 it tags the merged bump once `ci-green` passes
-(`clients/rune/scripts/release.py`). The bump also puts each of those
+(`cargo xtask release` in `clients/rune`). The bump also puts each of those
 changes on top of `clients/rune/news.json`, the notes behind the bell's
 What's new panel; edit a title there in the bump PR to polish it.
 `RUNE_AUTO_RELEASE=false` stops it; merge your own bump to ship hand-written
@@ -132,7 +132,7 @@ By hand:
    `Cargo.toml` or the notes, or fails `ci-green`; a refused tag costs its
    number, unless `ci` or `rune-macos` was still running on the commit:
    then rerun the job. `rune-build.yml` then packages, signs, notarizes, and launches the
-   final archive against a same-source server (`clients/rune/scripts/qualify.sh`).
+   final archive against a same-source server (`cargo xtask qualify`).
    The feed moves last; rerunning an older tag leaves it alone.
 
 **Floors.** Linux archives need glibc 2.39 (the `ubuntu-24.04` build host).

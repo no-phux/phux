@@ -8,8 +8,8 @@
        manifests are shipped separately in their original resource bundles.
        UserDefaults holds Rune's own public connection preferences. The
        linked Rust core references statfs/fstatvfs for its own container
-       writes; no disk-space figure is displayed or sent. tailnet.py copies
-       this file to the app root, the only place Apple reads it. -->
+       writes; no disk-space figure is displayed or sent. The xtask tailnet step
+       copies this file to the app root, the only place Apple reads it. -->
   <key>NSPrivacyTracking</key><false/>
   <key>NSPrivacyTrackingDomains</key><array/>
   <key>NSPrivacyCollectedDataTypes</key><array/>

@@ -1,0 +1,136 @@
+//! The isolated, paired dev server the simulator connects to.
+
+use std::fs::{self, File};
+use std::os::unix::fs::FileTypeExt as _;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::lane::{Env, Lane, strings, text, wait_until};
+use super::reports::SESSION;
+
+/// `urllib.parse.quote`'s safe set, which the app's link parser expects.
+const UNRESERVED: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.');
+const QUOTE: &AsciiSet = &UNRESERVED.remove(b'_').remove(b'~').remove(b'/');
+
+/// The isolated server's environment: fresh private directories only.
+pub(crate) fn server_environment(scratch: &Path) -> Result<Env> {
+    for name in ["home", "config", "prefs"] {
+        fs::create_dir(scratch.join(name))?;
+    }
+    let at = |name: &str| text(&scratch.join(name));
+    #[rustfmt::skip]
+    let pairs = [
+        ("HOME", at("home")), ("XDG_CONFIG_HOME", at("config")),
+        ("XDG_DATA_HOME", at("data")), ("XDG_STATE_HOME", at("state")),
+        ("PATH", "/usr/bin:/bin".into()), ("SHELL", "/bin/sh".into()),
+        ("TERM", "xterm-256color".into()), ("TMPDIR", text(scratch)),
+        ("PHUX_PROFILE", "rune-ios-qualification".into()), ("PHUX_WS_SECURE", "1".into()),
+        ("RUNE_PREFS_DIR", at("prefs")),
+    ];
+    let env = pairs.into_iter().map(|(k, v)| (k.into(), v.into()));
+    Ok(env.collect())
+}
+
+/// `phux pair --json --enroll`: the fields the pairing link carries.
+#[derive(Deserialize)]
+struct Pair {
+    quic_addr: String,
+    ws_addr: Option<String>,
+    cert_fingerprint: String,
+    ca_fingerprint: String,
+    token: String,
+    enrollment_ticket: String,
+}
+
+impl Lane {
+    /// Start the isolated, paired dev server: the connection document the
+    /// fresh simulator imports.
+    pub(crate) fn start_server(&mut self) -> Result<Value> {
+        let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
+        let mut env = server_environment(&self.scratch)?;
+        // Extra server phases are opt-in for this isolated fixture only.
+        let log = "phux=info,warn,phux_server::publication_diagnostics=debug,\
+                   phux_server::enrollment_diagnostics=debug";
+        env.insert("RUST_LOG".into(), log.into());
+        let config = self.scratch.join("config/phux");
+        fs::create_dir_all(&config)?;
+        fs::write(config.join("config.toml"), "[policy]\nmode = \"paired\"\n")?;
+        let phux = text(&self.phux);
+        // Offline, so not --socket; HOME/config/state are this lane's own.
+        let init = strings([&phux, "workload", "authority", "--init"]);
+        self.run(&init, 30, Some(&env))?;
+        let log = File::create(self.out.join("server.log"))?;
+        let mut command = Command::new(&self.phux);
+        command.args(["--socket", &address, "server", "--session", SESSION]);
+        command.args(["--quic", "127.0.0.1:0", "--listen", "127.0.0.1:0"]);
+        command.env_clear().envs(&env).current_dir(&self.scratch);
+        command.stdin(Stdio::null());
+        command.stdout(log.try_clone()?).stderr(log);
+        let server = command.spawn().context("cannot start the dev server")?;
+        fs::write(
+            self.out.join("server-pid.txt"),
+            format!("{}\n", server.id()),
+        )?;
+        let server = self.server.insert(server);
+        let deadline = self.host.clock.now() + 30.0;
+        while !fs::metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
+            if server.try_wait()?.is_some() {
+                bail!("isolated dev server exited; see server.log");
+            }
+            let late = self.host.clock.now() >= deadline;
+            ensure!(!late, "isolated dev server never listened");
+            self.host.clock.sleep(0.1);
+        }
+        // Never log the pairing document: only the simulator's Documents see it.
+        let pair = strings([&phux, "--socket", &address, "pair", "--json", "--enroll"]);
+        let (paired, output) = self.quiet(&pair, Some(&env), 30)?;
+        ensure!(paired, "phux pair failed");
+        let pair = serde_json::from_str(&output).context("unexpected phux pair output")?;
+        self.connection(&pair)
+    }
+
+    /// The direct QUIC-only pairing link native SSH setup produces, plus the
+    /// WSS endpoint to qualify; the app runs its real importer and enrollment.
+    fn connection(&self, pair: &Pair) -> Result<Value> {
+        let quic = format!("quic://{}", pair.quic_addr);
+        #[rustfmt::skip]
+        let fields = [
+            ("quic", &*quic), ("name", SESSION), ("fp", &pair.cert_fingerprint),
+            ("ca", &pair.ca_fingerprint), ("token", &pair.token),
+            ("enroll", &pair.enrollment_ticket),
+        ];
+        let field = |(k, v): &(&str, &str)| format!("{k}={}", utf8_percent_encode(v, QUOTE));
+        let query: Vec<String> = fields.iter().map(field).collect();
+        let link = format!("https://phux.sh/connect?{}", query.join("&"));
+        let mut configuration = json!({ "pairing_link": link });
+        if self.transport == "wss" {
+            let endpoint = pair.ws_addr.as_ref();
+            let endpoint = endpoint.context("phux pair reported no WSS address")?;
+            configuration["qualification_endpoint"] = format!("wss://{endpoint}").into();
+        }
+        Ok(configuration)
+    }
+
+    /// Stop the server this lane started, by its own PID: TERM, then KILL.
+    pub(crate) fn stop_server(&mut self) -> Result<()> {
+        let Some(server) = &mut self.server else {
+            return Ok(());
+        };
+        if server.try_wait()?.is_some() {
+            return Ok(());
+        }
+        kill(Pid::from_raw(i32::try_from(server.id())?), Signal::SIGTERM)?;
+        if wait_until(server, 10)?.is_none() {
+            server.kill()?;
+            wait_until(server, 10)?.context("server survived SIGKILL")?;
+        }
+        Ok(())
+    }
+}

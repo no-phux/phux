@@ -1,0 +1,21 @@
+name: Rune xtask
+description: >-
+  Build clients/rune's xtask (`cargo xtask` there) for a job that has no Rust
+  toolchain of its own, and put the binary's path in RUNE_XTASK.
+runs:
+  using: composite
+  steps:
+    # The toolchain installs through tools/main.ts.
+    - uses: ./.github/actions/setup-bun
+    - name: Rust toolchain
+      shell: bash
+      run: bun tools/main.ts setup-rust core
+    - name: Build the xtask
+      shell: bash
+      env:
+        # The root .cargo/config.toml links Linux targets with mold, which
+        # these jobs do not install. The xtask needs no particular linker.
+        RUSTFLAGS: ""
+      run: |
+        cargo build --locked --quiet --manifest-path clients/rune/Cargo.toml --package xtask
+        echo "RUNE_XTASK=$PWD/clients/rune/target/debug/xtask" >> "$GITHUB_ENV"

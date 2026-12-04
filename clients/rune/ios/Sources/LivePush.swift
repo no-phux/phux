@@ -2,7 +2,7 @@ import ActivityKit
 import Foundation
 
 /// Keeps the Lock Screen card current while the app is closed: the phone's
-/// computers post their agent counts to the gateway (build.py
+/// computers post their agent counts to the gateway (`ios build`
 /// `--live-gateway`), which pushes them to the card. No account: the grant
 /// minted here is the only key, and the gateway stores only its hash.
 @MainActor

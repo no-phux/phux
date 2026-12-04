@@ -132,7 +132,7 @@ and run the policy tests. `opencode_rune_pins_our_rune` fails, naming
 both revisions, when that commit pins a different Rune than ours. A Rune
 bump has the same constraint in reverse: move opencode-rune to a commit
 on the same Rune, or bump Rune no further than opencode-rune's pin.
-`scripts/package.sh` builds and writes notices for a feature build when
+`cargo xtask package` builds and writes notices for a feature build when
 `PHUX_RUNE_FEATURES=opencode-view` is set.
 
 The feature also unifies features into shared dependencies: rune's

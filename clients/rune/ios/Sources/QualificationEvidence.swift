@@ -132,7 +132,7 @@ enum QualificationEvidence {
         var capturedReport = report
         capturedReport["tree_marker_seen"] = true
         capturedReport["tree_frames"] = frames
-        // The Python driver treats report existence as readiness. Each write
+        // The xtask driver treats report existence as readiness. Each write
         // is atomic; a report can never expose an absent or preceding tree.
         try write(capturedTree, "rune-tree.json")
         try write(capturedReport, "rune-qualification.json")

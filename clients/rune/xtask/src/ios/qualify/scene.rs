@@ -1,0 +1,172 @@
+//! Driving the running app: collecting its reports, the real `UIKit` scene's
+//! background/foreground cycle, the Liquid Glass step, and the relaunch that
+//! must reconnect from the saved identity alone.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail, ensure};
+use serde_json::Value;
+
+use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
+use super::reports::{GLASS_SIGNAL, INPUT_GATE, SESSION, Scene, input_gate_reason};
+use super::reports::{validate_cycle, validate_glass, validate_report, validate_tree};
+
+fn json(path: &Path) -> Result<Value> {
+    let data = fs::read(path)?;
+    serde_json::from_slice(&data).context(format!("malformed {}", path.display()))
+}
+
+impl Lane {
+    /// Poll for `path` within `seconds` while the app and server live:
+    /// whether it appeared.
+    fn wait_for(&mut self, path: &Path, pid: u32, seconds: f64) -> Result<bool> {
+        let deadline = self.host.clock.now() + seconds;
+        while !path.is_file() {
+            if self.host.clock.now() >= deadline {
+                return Ok(false);
+            }
+            self.require_alive(pid)?;
+            self.host.clock.sleep(0.5);
+        }
+        Ok(true)
+    }
+
+    fn await_file(&mut self, path: &Path, pid: u32, message: &str) -> Result<()> {
+        ensure!(self.wait_for(path, pid, 30.0)?, "{message}");
+        Ok(())
+    }
+
+    pub(crate) fn await_scene_report(&mut self, path: &Path, pid: u32, why: &str) -> Result<Value> {
+        self.await_file(path, pid, why)?;
+        json(path)
+    }
+
+    fn documents(&self) -> Result<PathBuf> {
+        let documents = self.documents.clone();
+        documents.context("app data container was not resolved before launch")
+    }
+
+    /// Collect, keep and validate one process's report and tree, then its
+    /// screenshots around a real OS lifecycle cycle.
+    pub(crate) fn collect_report(&mut self, pid: u32, resumed: bool) -> Result<Value> {
+        let prefix = if resumed { "resume-" } else { "" };
+        let documents = self.documents()?;
+        let source = documents.join("rune-qualification.json");
+        if !self.wait_for(&source, pid, 90.0)? {
+            let reason = input_gate_reason(&documents);
+            bail!("native qualification report not written within 90s{reason}");
+        }
+        let kept = self.out.join(format!("{prefix}rune-qualification.json"));
+        fs::copy(&source, &kept)?;
+        let report = json(&kept)?;
+        validate_report(&report, &self.transport, resumed)?;
+        let tree = self.out.join(format!("{prefix}rune-tree.json"));
+        fs::copy(documents.join("rune-tree.json"), &tree)?;
+        let marker = if resumed {
+            format!("{MARKER}_RESUMED")
+        } else {
+            MARKER.to_owned()
+        };
+        validate_tree(&json(&tree)?, &report, &marker)?;
+        self.require_alive(pid)?;
+        self.screenshot(&format!("{prefix}ios-system-keyboard.png"))?;
+        self.cycle_scene(&documents, pid, prefix)?;
+        self.host.clock.sleep(3.0);
+        self.require_alive(pid)?;
+        self.screenshot(&format!("{prefix}ios-native.png"))?;
+        self.diagnostic_reports.insert(prefix);
+        Ok(report)
+    }
+
+    /// Drive the actual `UIKit` scene to background and foreground on the
+    /// owned simulator; an in-app state toggle is not OS lifecycle evidence.
+    pub(crate) fn cycle_scene(&mut self, documents: &Path, pid: u32, prefix: &str) -> Result<()> {
+        let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
+        let out = self.out.clone();
+        let keep = |name: &str, data: &[u8]| fs::write(out.join(prefix.to_owned() + name), data);
+        let background = documents.join("rune-background.json");
+        remove(&background)?;
+        // Home is already running (cold Settings startup can stall its launch
+        // call), and Home twice is still Home: a stalled call may be retried.
+        let home = ["launch", &udid, "com.apple.springboard"];
+        self.simctl_with(&home, 30, QUERY_ATTEMPTS)?;
+        let acknowledged = "native scene did not acknowledge OS backgrounding";
+        self.await_file(&background, pid, acknowledged)?;
+        let background_data = fs::read(&background)?;
+        let receipt = Scene::parse(&background_data)?;
+        receipt.background_frames()?;
+        let marker = receipt.foreground_marker()?;
+        keep("rune-background.json", &background_data)?;
+        self.require_alive(pid)?;
+        let lifecycle = documents.join("rune-lifecycle.json");
+        let foreground = documents.join("rune-foreground.json");
+        remove(&lifecycle)?;
+        remove(&foreground)?;
+        self.simctl(&["launch", &udid, &bundle])?;
+        let input = "no native terminal input after foregrounding";
+        self.await_file(&foreground, pid, input)?;
+        let ready = fs::read(&foreground)?;
+        let submission = Scene::parse(&ready)?;
+        let native = submission.input_through_native == Some(true);
+        if submission.foreground_marker()? != marker || !native {
+            bail!("no native input for this background transition");
+        }
+        keep("rune-foreground.json", &ready)?;
+        let fresh = "no presented frame with fresh post-resume output";
+        self.await_file(&lifecycle, pid, fresh)?;
+        let resumed = fs::read(&lifecycle)?;
+        validate_cycle(&receipt, &Scene::parse(&resumed)?)?;
+        keep("rune-lifecycle.json", &resumed)?;
+        Ok(())
+    }
+
+    /// Post the glass signal inside the owned simulator: the app's probe
+    /// records the top bar's glass controls, taps the real back button, and
+    /// reports once Sessions hid that bar's glass and showed its own dock.
+    pub(crate) fn qualify_glass(&mut self, pid: u32) -> Result<Value> {
+        let source = self.documents()?.join("rune-glass.json");
+        remove(&source)?;
+        let udid = self.owned()?;
+        self.simctl(&["spawn", &udid, "notifyutil", "-p", GLASS_SIGNAL])?;
+        let missing = "native Liquid Glass controls were not qualified";
+        let glass = self.await_scene_report(&source, pid, missing)?;
+        fs::copy(&source, self.out.join("rune-glass.json"))?;
+        validate_glass(&glass)?;
+        // The page's entrance settles before its picture is evidence.
+        self.host.clock.sleep(2.0);
+        self.require_alive(pid)?;
+        self.screenshot("ios-glass-sessions.png")?;
+        Ok(glass)
+    }
+
+    /// Relaunch with no ticket or configuration: only saved public
+    /// preferences plus the Keychain token and held key may reconnect, as
+    /// the same device identity.
+    pub(crate) fn resume_identity(&mut self, original: &Value) -> Result<Value> {
+        self.finish_connection_diagnostics()?;
+        let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
+        self.simctl_with(&["terminate", &udid, &bundle], 60, 1)?;
+        self.preserve_connection_diagnostics(Some(&[""]), true)?;
+        let documents = self.documents()?;
+        for name in ["rune-qualification.json", "rune-tree.json", INPUT_GATE] {
+            remove(&documents.join(name))?;
+        }
+        self.diagnostic_prefixes.push("resume-");
+        let marker = format!("{MARKER}_RESUMED");
+        let input = marker_command(&marker);
+        #[rustfmt::skip]
+        let launch = [
+            "launch", &udid, &bundle, "--qualification-resume", "--qualification-session",
+            SESSION, "--qualification-input", &input, "--qualification-marker", &marker,
+        ];
+        let launched = self.simctl_with(&launch, 120, 1)?;
+        let pid = self.launched_pid(&launched);
+        let pid = pid.context("simulator did not report the resumed app PID")?;
+        self.diagnostic_pid = Some(pid);
+        let report = self.collect_report(pid, true)?;
+        let same = report.get("key_id") == original.get("key_id");
+        ensure!(same, "relaunch did not use the same saved device identity");
+        Ok(report)
+    }
+}

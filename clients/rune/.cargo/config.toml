@@ -1,0 +1,4 @@
+# `cargo xtask <command>`, from clients/rune: the release train, the update
+# feed, packaging, qualification and the iOS drivers (xtask/src/main.rs).
+[alias]
+xtask = "run --locked --quiet --package xtask --"

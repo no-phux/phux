@@ -5,7 +5,7 @@
 # After green ci and native proof on main, tag a
 # merged bump; rune-client.yml then builds, qualifies and publishes it.
 # Repository variable RUNE_AUTO_RELEASE=false stops it; docs/releasing.md's
-# hand steps still work. Logic: clients/rune/scripts/release.py.
+# hand steps still work. Logic: clients/rune/xtask/src/release (`cargo xtask release`).
 # A release SHA that is still not green after six hours fails the run once.
 # Later runs find that line in this workflow's failed logs and exit 0.
 #
@@ -56,6 +56,7 @@ jobs:
           fetch-tags: true
           token: ${{ steps.app-token.outputs.token }}
       - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/rune-xtask
       - name: One step of the Rune train
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -64,4 +65,4 @@ jobs:
         run: |
           git config user.name "phux-release[bot]"
           git config user.email "phux-release[bot]@users.noreply.github.com"
-          python3 clients/rune/scripts/release.py
+          "$RUNE_XTASK" release

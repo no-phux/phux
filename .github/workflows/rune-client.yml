@@ -20,7 +20,8 @@ jobs:
   preflight:
     name: tag preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Room to build the xtask on a cold runner.
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
@@ -32,10 +33,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/rune-xtask
       - name: The tag, Cargo.toml and the release notes agree
         env:
           TAG: ${{ github.ref_name }}
-        run: python3 clients/rune/scripts/feed.py preflight "$TAG" clients/rune/Cargo.toml clients/rune/RELEASE_NOTES.md
+        run: |
+          "$RUNE_XTASK" feed preflight "$TAG" clients/rune/Cargo.toml clients/rune/RELEASE_NOTES.md
       # Tag after ci and rune-macos finish on main; rerun this job if either was still going.
       - name: The commit is on main with green ci and rune-macos
         env:
@@ -68,6 +71,7 @@ jobs:
           pattern: rune-*
           path: dist
           merge-multiple: true
+      - uses: ./.github/actions/rune-xtask
       # Minisign stays off the build hosts, as in release.yml. The updater
       # refuses a checksum no release key signed.
       - name: Sign the checksums
@@ -78,7 +82,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          python3 clients/rune/scripts/feed.py build "${TAG#rune-v}" "$GITHUB_SHA" dist \
+          "$RUNE_XTASK" feed build "${TAG#rune-v}" "$GITHUB_SHA" dist \
             crates/phux-protocol/src/lib.rs > "$RUNNER_TEMP/rune.json"
       - name: Publish
         env:
@@ -90,7 +94,7 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
-            mapfile -t flags < <(python3 clients/rune/scripts/feed.py release-flags "${TAG#rune-v}")
+            mapfile -t flags < <("$RUNE_XTASK" feed release-flags "${TAG#rune-v}")
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
               "${flags[@]}" --latest=false --verify-tag \
               --notes-file clients/rune/RELEASE_NOTES.md
@@ -102,10 +106,10 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          # Rerunning an old tag must not move the feed backwards. feed.py
+          # Rerunning an old tag must not move the feed backwards. `feed newest`
           # orders as clients do, and fails on a tag they couldn't read.
           gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts \
             --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/tags"
-          newest="$(python3 clients/rune/scripts/feed.py newest < "$RUNNER_TEMP/tags")"
+          newest="$("$RUNE_XTASK" feed newest < "$RUNNER_TEMP/tags")"
           [[ "$newest" == "$TAG" ]] || { echo "$newest is newer; feed unchanged"; exit 0; }
           gh release upload channels "$RUNNER_TEMP/rune.json" --clobber --repo "$GITHUB_REPOSITORY"

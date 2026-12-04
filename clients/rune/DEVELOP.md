@@ -115,12 +115,12 @@ On macOS, notifications need the signed bundle (`rune_notify::available`);
 `cargo run` can't post, and Settings says so. On Linux any build posts while
 `notify-send` is on `PATH`, and withdraws through `gdbus`.
 
-`scripts/package.sh VERSION OUT_DIR` builds the release archive for the
+[`cargo xtask package`](./xtask) `VERSION OUT_DIR` builds the release archive for the
 host (ad-hoc signed; a local build may link the dev shell's libraries, so
 ship only CI builds), and needs `bun` for its notices.
 `just rune-check` is the gate, `just rune-deny` checks the lockfile, and both
 run as the `rune` lane of `ci`, which also packages and launches the archive
-with `scripts/qualify.sh ARCHIVE target/debug/phux`. On a dev machine that
+with `cargo xtask qualify ARCHIVE PHUX`. On a dev machine that
 check can fail on what a Nix shell linked; CI's rustup builds are the real
 answer. [Releasing](../../docs/releasing.md#phux-rune) covers tags and what to
 do about a bad release.

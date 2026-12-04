@@ -185,7 +185,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             } catch { probe.preparationFailure(error.localizedDescription); self?.show(error.localizedDescription) }
         }
     }
-    /// The schemes the bundle declares (build.py `--url-scheme`), so a
+    /// The schemes the bundle declares (`cargo xtask ios build --url-scheme`), so a
     /// distributor's own scheme pairs exactly like the preview's.
     private static let pairingSchemes: Set<String> = Set(
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] ?? [])

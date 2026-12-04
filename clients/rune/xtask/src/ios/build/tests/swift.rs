@@ -1,0 +1,173 @@
+//! The Swift-executing tests: each compiles shipped ios/Sources code with
+//! inert adapters for the macOS host and runs it; skipped off macOS.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use super::temporary;
+use crate::ios::build::run::{Env, apple_environment, capture, cmd};
+use crate::paths;
+
+fn sources() -> PathBuf {
+    paths::ios().join("Sources")
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+fn darwin() -> bool {
+    cfg!(target_os = "macos") || {
+        eprintln!("skipped: Swift execution needs Xcode");
+        false
+    }
+}
+
+/// Compile `files` and run the binary; the compiler and binary run in
+/// `env`, or this process's.
+fn execute(files: &[&Path], env: Option<&Env>, timeout: u64) {
+    let (_dir, root) = temporary();
+    let binary = root.join("check");
+    let mut swiftc = cmd(
+        "/usr/bin/xcrun --sdk macosx swiftc -swift-version 6 -warnings-as-errors",
+        &[],
+    );
+    swiftc.extend(files.iter().map(|file| file.display().to_string()));
+    swiftc.extend(cmd("-o {}", &[&binary]));
+    capture(&swiftc, env, 120).unwrap();
+    capture(&[binary.display().to_string()], env, timeout).unwrap();
+}
+
+fn main_swift(root: &Path, source: &str) -> PathBuf {
+    let main = root.join("main.swift");
+    fs::write(&main, source).unwrap();
+    main
+}
+
+/// Keep the shipped method body, including its nested control flow.
+fn member(source: &str, signature: &str) -> String {
+    let start = source.find(signature).expect(signature);
+    let end = source[start..].find("\n    }").expect("a member end") + start + "\n    }".len();
+    source[start..end].to_owned()
+}
+
+fn members(source: &str, signatures: &[&str]) -> String {
+    signatures
+        .iter()
+        .map(|signature| member(source, signature))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn pasted_images_obey_the_file_admission_limit() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("Attachments.swift"));
+    let methods = members(
+        &source,
+        &[
+            "static func pasted()",
+            "nonisolated static func file(_ data:",
+        ],
+    );
+    let limit = source
+        .lines()
+        .find(|line| line.contains("static let maximumBytes ="))
+        .unwrap();
+    let file_type = member(&source, "struct File:");
+    let (head, tail) = (
+        include_str!("swift/admission_pasted_head.swift"),
+        include_str!("swift/admission_pasted_tail.swift"),
+    );
+    let (_dir, root) = temporary();
+    execute(
+        &[&main_swift(
+            &root,
+            &format!("{head}{limit}\n{file_type}\n{methods}{tail}"),
+        )],
+        None,
+        30,
+    );
+}
+
+#[test]
+fn failed_saved_host_read_preserves_the_current_computer() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("ConnectionForm.swift"));
+    let mut methods = members(
+        &source,
+        &[
+            "static var computers:",
+            "static func select(",
+            "static func load()",
+        ],
+    );
+    if source.contains("private static func load(_") {
+        methods = [methods, member(&source, "private static func load(_")].join("\n");
+    }
+    // In-memory defaults and a fake Security API ensure these tests never
+    // touch the user's saved hosts, Keychain, credentials or device.
+    let methods = methods.replace("UserDefaults.standard", "defaults");
+    let (head, tail) = (
+        include_str!("swift/admission_hosts_head.swift"),
+        include_str!("swift/admission_hosts_tail.swift"),
+    );
+    let (_dir, root) = temporary();
+    execute(
+        &[&main_swift(&root, &format!("{head}{methods}{tail}"))],
+        None,
+        30,
+    );
+}
+
+#[test]
+fn shipped_callbacks_preserve_request_identity_and_lifecycle() {
+    if !darwin() {
+        return;
+    }
+    let request = read(&sources().join("HeldMenuRequest.swift"));
+    let menu = read(&sources().join("HeldMenu.swift")).replace("import UIKit", "");
+    let (adapters, checks) = (
+        include_str!("swift/held_menu_adapters.swift"),
+        include_str!("swift/held_menu_checks.swift"),
+    );
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, &format!("{adapters}{request}{menu}{checks}"));
+    execute(&[&main], Some(&apple_environment().unwrap()), 10);
+}
+
+#[test]
+fn composer_delivery_diagnostics_are_strict_and_change_sensitive() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(
+        &root,
+        &read(&paths::ios().join("Tests/ComposerDelivery.swift")),
+    );
+    let evidence = sources().join("QualificationEvidence.swift");
+    execute(&[&evidence, &main], Some(&apple_environment().unwrap()), 10);
+}
+
+#[test]
+fn failed_drawables_and_unpresented_evidence_never_claim_success() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/frame_cadence_main.swift"));
+    let (cadence, evidence) = (
+        sources().join("FrameCadence.swift"),
+        sources().join("QualificationEvidence.swift"),
+    );
+    execute(
+        &[&cadence, &evidence, &main],
+        Some(&apple_environment().unwrap()),
+        10,
+    );
+}

@@ -6,13 +6,14 @@ rune-check: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     cd clients/rune
-    cargo fmt --check
+    cargo fmt --all --check
     # The shipping build has no optional features; opencode-view and plugin-ui are.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
+    # The packaging, release and iOS drivers (`cargo xtask`).
+    cargo clippy --locked --all-targets --package xtask -- -D warnings
     cargo test --locked --all-features
-    # The packaging, release and iOS drivers still in Python.
-    python3 -B -m unittest discover -s scripts -p 'test_*.py'
+    cargo test --locked --package xtask
     bun test scripts/notice-texts.test.ts
 
 # Each `*_visual_review_frames` test paints through Rune's real renderer;
@@ -47,7 +48,7 @@ rune-review DIR: worktree-claim
 [group('rune')]
 [doc('Film the themes demo headless into clients/rune/demo/themes.mp4 (needs ffmpeg)')]
 rune-demo: build
-    bash clients/rune/scripts/demo.sh target/debug/phux
+    cd clients/rune && cargo xtask demo ../../target/debug/phux
 
 [group('rune')]
 [doc("Advisories, licenses and sources over Rune's own lockfile")]

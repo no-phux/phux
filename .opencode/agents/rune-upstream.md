@@ -225,7 +225,7 @@ from evidence, state the assumption in the PR, and keep going.
      described in its linked `DELIVERY.md` before signing; same-version dev builds
      must be distinguishable. Record the source revision and marketing/build
      versions in private evidence.
-   - Reuse `package_ota.py`, the authorized profile/device and local identity.
+   - Reuse `cargo xtask ios package-ota`, the authorized profile/device and local identity.
      Keep all entitlement, signature and device-coverage checks. Publish only
      `site/` to a fresh immutable subdirectory of the configured working host;
      never republish another preview's root. Verify HTTPS page/manifest MIME

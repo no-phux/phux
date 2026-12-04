@@ -28,7 +28,7 @@ Reject malformed configuration and missing fields; never guess another device,
 profile, signing identity, path or host.
 
 `keychain` is optional. When supplied, require an absolute existing file and
-pass it as `package_ota.py --keychain`; it scopes CMS decoding and every
+pass it as `ios package-ota --keychain`; it scopes CMS decoding and every
 signature without changing global keychain defaults, trust or key access.
 Check lock state and the configured identity in that exact keychain. A
 process-default system keychain being locked does not mean the selected login
@@ -75,11 +75,11 @@ build = f"{1 + n // 10000}.{(n // 100) % 100}.{n % 100}"
 ```
 
 This increases along main and fits Apple's numeric build components. Build
-that exact clean revision with `build.py --target device --release` in an
+that exact clean revision with `cargo xtask ios build --target device --release` in an
 isolated worktree; verify `build.json`'s revision, target and release profile.
 Stamp the derived build number and a `PhuxRuneSourceRevision` string containing
 the full revision into the **unsigned** app's Info.plist, before calling
-`package_ota.py`. Keep `CFBundleShortVersionString` unchanged. Record the source
+`cargo xtask ios package-ota`. Keep `CFBundleShortVersionString` unchanged. Record the source
 revision and both versions in private evidence. Never modify the source tree
 or a previously signed bundle.
 
@@ -133,12 +133,12 @@ evidence is not launch, OS keyboard/IME, accessibility or physical-feel proof.
 ## One permanent download page
 
 The existing private HTTPS host can serve a bookmarkable `/scheduled/` page
-using `serve_ota.py`. Point it at the **public site root**, whose `scheduled/`
+using `cargo xtask ios serve-ota`. Point it at the **public site root**, whose `scheduled/`
 child contains the immutable published build directories, and the HTTPS URL
 already mapped to that root:
 
 ```sh
-python3 clients/rune/ios/serve_ota.py \
+cargo xtask ios serve-ota \
   --directory /absolute/existing-public-root \
   --base-url https://private.example/rune-preview/ \
   --port 18464

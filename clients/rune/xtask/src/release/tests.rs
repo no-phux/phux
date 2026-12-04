@@ -1,0 +1,494 @@
+//! The release train (was `scripts/test_release.py` and `test_release_open.py`).
+
+mod lookup;
+
+use std::collections::VecDeque;
+
+use std::collections::HashMap;
+
+use anyhow::{Result, anyhow};
+use serde_json::{Value, json};
+
+use super::*;
+
+const SHA: &str = "3bbef2bd820c1c16118c96d0d2e6fa2c216149c6";
+const OTHER: &str = "e2f9f3d69e3dd5a45105761c55b23de160dfbef8";
+
+/// A scripted reply, as the Python tests' `sh` side effects.
+#[derive(Debug, Clone)]
+enum Reply {
+    /// `sh(...)` returning this text (a check=True call's stdout).
+    Out(&'static str),
+    Text(String),
+    /// A `CompletedProcess(code, stdout, stderr)`.
+    Done(i32, &'static str, &'static str),
+    /// `CalledProcessError`.
+    Fail,
+}
+
+#[derive(Debug, Default)]
+struct Fake {
+    replies: VecDeque<Reply>,
+    /// Each call's argv and whether it was `check=True`.
+    calls: Vec<(Vec<String>, bool)>,
+}
+
+impl Fake {
+    fn new(replies: Vec<Reply>) -> Self {
+        Self {
+            replies: replies.into(),
+            calls: Vec::new(),
+        }
+    }
+
+    fn next(&mut self, args: &[&str], check: bool) -> Reply {
+        self.calls
+            .push((args.iter().map(|s| (*s).to_owned()).collect(), check));
+        self.replies.pop_front().unwrap_or(Reply::Out(""))
+    }
+
+    fn argv(&self) -> Vec<Vec<String>> {
+        self.calls.iter().map(|(a, _)| a.clone()).collect()
+    }
+}
+
+impl Shell for Fake {
+    fn run(&mut self, args: &[&str]) -> Result<Done> {
+        match self.next(args, false) {
+            Reply::Out(s) => Ok(Done {
+                code: 0,
+                stdout: s.to_owned(),
+                stderr: String::new(),
+            }),
+            Reply::Text(s) => Ok(Done {
+                code: 0,
+                stdout: s,
+                stderr: String::new(),
+            }),
+            Reply::Done(code, out, err) => Ok(Done {
+                code,
+                stdout: out.to_owned(),
+                stderr: err.to_owned(),
+            }),
+            Reply::Fail => Err(anyhow!("CalledProcessError")),
+        }
+    }
+
+    fn out(&mut self, args: &[&str]) -> Result<String> {
+        match self.next(args, true) {
+            Reply::Out(s) => Ok(s.to_owned()),
+            Reply::Text(s) => Ok(s),
+            Reply::Done(0, out, _) => Ok(out.trim().to_owned()),
+            Reply::Done(..) | Reply::Fail => Err(anyhow!("CalledProcessError")),
+        }
+    }
+}
+
+fn call(args: &[&str]) -> Vec<String> {
+    args.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn train<'a>(sh: &'a mut Fake, root: &std::path::Path, tag_only: &str) -> Train<'a> {
+    let env = HashMap::from([("RUNE_RELEASE_TAG_ONLY".to_owned(), tag_only.to_owned())]);
+    Train {
+        sh,
+        root: root.to_path_buf(),
+        env,
+        now: 1_780_000_000,
+        printed: Vec::new(),
+    }
+}
+
+fn pr() -> Value {
+    json!({ "number": 42, "headRefOid": SHA, "isDraft": false })
+}
+
+fn with(base: &Value, key: &str, value: impl Into<Value>) -> Value {
+    let mut value_out = base.clone();
+    value_out[key] = value.into();
+    value_out
+}
+
+fn current() -> Value {
+    json!({ "headRefOid": SHA, "isDraft": false, "state": "OPEN" })
+}
+
+fn guard() -> Vec<String> {
+    call(&["bun", "tools/main.ts", "pr-ready-ci", "42", SHA])
+}
+
+fn view() -> Vec<String> {
+    call(&[
+        "gh",
+        "pr",
+        "view",
+        "42",
+        "--json",
+        "state,isDraft,headRefOid",
+    ])
+}
+
+fn merge() -> Vec<String> {
+    call(&[
+        "gh",
+        "pr",
+        "merge",
+        "42",
+        "--auto",
+        "--squash",
+        "--match-head-commit",
+        SHA,
+    ])
+}
+
+fn lookup_call() -> Vec<String> {
+    call(&[
+        "gh",
+        "pr",
+        "list",
+        "--base",
+        "main",
+        "--head",
+        BRANCH,
+        "--state",
+        "open",
+        "--json",
+        "number,isDraft,headRefOid,isCrossRepository",
+    ])
+}
+
+#[test]
+fn next_version_counts_alphas_then_patches() {
+    assert_eq!(next_version("0.1.0-alpha.19").unwrap(), "0.1.0-alpha.20");
+    assert_eq!(next_version("0.1.0").unwrap(), "0.1.1");
+    assert!(next_version("0.1.0-beta.1").is_err());
+}
+
+#[test]
+fn only_user_visible_commits_ship() {
+    let subjects = [
+        "fix(rune): show an acp question raised before rune connected (#2070)",
+        "chore(rune): release 0.1.0-alpha.19",
+        "feat!: breaking thing",
+        "test(rune): drop document (#2062)",
+    ];
+    assert_eq!(
+        shippable(&subjects),
+        [
+            "Show an acp question raised before rune connected (#2070)",
+            "Breaking thing"
+        ]
+    );
+}
+
+#[test]
+fn notes_open_with_the_header_preflight_wants() {
+    let text = notes("0.1.0-alpha.20", "alpha.19", &["One".to_owned()]);
+    assert!(text.starts_with("**Phux Rune 0.1.0-alpha.20**: 1 change since alpha.19."));
+}
+
+#[test]
+fn news_puts_the_release_on_top_of_the_bell() {
+    let old = vec![json!({ "date": "2026-11-01", "title": "Old", "body": "Kept." }); NEWS_KEPT];
+    let changes = ["Paint faster (#3010)".to_owned(), "Two".to_owned()];
+    let feed = news(&json!(old).to_string(), "0.1.58", "2026-11-26", &changes).unwrap();
+    let feed: Vec<Value> = serde_json::from_str(&feed).unwrap();
+    assert_eq!(feed.len(), NEWS_KEPT);
+    assert_eq!(
+        feed[0],
+        json!({ "date": "2026-11-26", "title": "Paint faster", "body": "In Rune 0.1.58." })
+    );
+    assert_eq!(feed[1]["title"], "Two");
+    assert_eq!(feed[2]["title"], "Old");
+}
+
+#[test]
+fn bump_rewrites_the_package_and_its_lock_entry_only() {
+    let manifest =
+        "[package]\nname = \"phux-rune\"\nversion = \"0.1.0-alpha.19\"\n[deps]\nversion = \"1\"\n";
+    let lock = "name = \"other\"\nversion = \"1.0\"\n\nname = \"phux-rune\"\nversion = \"0.1.0-alpha.19\"\n";
+    let (m, l) = bump(manifest, lock, "0.1.0-alpha.20").unwrap();
+    assert!(m.contains("version = \"0.1.0-alpha.20\""));
+    assert!(m.contains("version = \"1\""));
+    assert!(l.contains("name = \"other\"\nversion = \"1.0\""));
+    assert!(l.contains("name = \"phux-rune\"\nversion = \"0.1.0-alpha.20\""));
+}
+
+#[test]
+fn stuck_line_is_what_later_runs_recognize() {
+    let line = stuck_line("rune-v0.1.43", SHA, 7 * 3600);
+    assert_eq!(
+        line,
+        format!("rune-v0.1.43: ci is not green on {SHA} after 7h; fix main, then rerun")
+    );
+    assert!(already_reported(&[line], SHA));
+}
+
+#[test]
+fn second_failure_on_the_same_sha_does_not_re_fail() {
+    // The run head can move (main's tip) while the release SHA in the
+    // line stays put. The line is the marker, not the head SHA.
+    let log = format!(
+        "step\tOne step of the Rune train\trune-v0.1.43: ci is not green on {SHA} after 7h; fix main, then rerun\nhead {OTHER}\n"
+    );
+    assert_eq!(
+        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&log))),
+        0
+    );
+    assert_eq!(
+        stuck_exit(8 * 3600, SHA, Some(std::slice::from_ref(&log))),
+        0
+    );
+}
+
+#[test]
+fn a_new_sha_still_fails() {
+    let prior =
+        format!("rune-v0.1.42: ci is not green on {OTHER} after 7h; fix main, then rerun\n");
+    assert!(!already_reported(std::slice::from_ref(&prior), SHA));
+    assert_eq!(
+        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&prior))),
+        1
+    );
+    assert_eq!(stuck_exit(STUCK_SECONDS + 1, SHA, Some(&[][..])), 1);
+}
+
+#[test]
+fn an_unrelated_failure_on_the_same_sha_still_alerts() {
+    let log = format!("CalledProcessError while pushing {SHA}\n");
+    assert_eq!(
+        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&log))),
+        1
+    );
+}
+
+#[test]
+fn unreadable_history_still_fails() {
+    assert_eq!(stuck_exit(STUCK_SECONDS + 1, SHA, None), 1);
+    assert_eq!(stuck_exit(STUCK_SECONDS, SHA, None), 0);
+}
+
+#[test]
+fn draft_is_armed_once_without_guard_or_auto_merge() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::default();
+    assert_eq!(
+        train(&mut sh, dir.path(), "")
+            .reconcile_bump_pr(&with(&pr(), "isDraft", true))
+            .unwrap(),
+        0
+    );
+    assert_eq!(sh.calls, [(call(&["gh", "pr", "ready", "42"]), true)]);
+}
+
+#[test]
+fn pending_failed_or_unreadable_guard_never_enables_auto_merge() {
+    let dir = tempfile::tempdir().unwrap();
+    for code in [1, 2, 3] {
+        let mut sh = Fake::new(vec![Reply::Done(code, "pending or failed", "detail")]);
+        let mut t = train(&mut sh, dir.path(), "");
+        assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
+        assert!(t.printed.contains(&"pending or faileddetail".to_owned()));
+        assert_eq!(sh.calls, [(guard(), false)]);
+    }
+}
+
+#[test]
+fn success_requeries_live_pr_and_binds_auto_merge_to_the_guarded_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![
+        Reply::Done(0, "", ""),
+        Reply::Text(current().to_string()),
+        Reply::Out(""),
+    ]);
+    assert_eq!(
+        train(&mut sh, dir.path(), "")
+            .reconcile_bump_pr(&pr())
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sh.calls,
+        [(guard(), false), (view(), true), (merge(), true)]
+    );
+}
+
+#[test]
+fn later_polls_gate_an_armed_pr_without_rearming_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![
+        Reply::Out(""),
+        Reply::Done(1, "pending", ""),
+        Reply::Done(0, "", ""),
+        Reply::Text(current().to_string()),
+        Reply::Out(""),
+    ]);
+    let mut t = train(&mut sh, dir.path(), "");
+    assert_eq!(
+        t.reconcile_bump_pr(&with(&pr(), "isDraft", true)).unwrap(),
+        0
+    );
+    assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
+    assert_eq!(t.reconcile_bump_pr(&pr()).unwrap(), 0);
+    assert_eq!(
+        sh.argv(),
+        [
+            call(&["gh", "pr", "ready", "42"]),
+            guard(),
+            guard(),
+            view(),
+            merge()
+        ]
+    );
+}
+
+#[test]
+fn stale_head_current_draft_or_closed_pr_blocks_even_after_guard_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let changes: [(&str, Value); 4] = [
+        ("headRefOid", OTHER.into()),
+        ("isDraft", true.into()),
+        ("state", "CLOSED".into()),
+        ("state", "MERGED".into()),
+    ];
+    for (key, value) in changes {
+        let edited = with(&current(), key, value);
+        let mut sh = Fake::new(vec![
+            Reply::Done(0, "", ""),
+            Reply::Text(edited.to_string()),
+        ]);
+        assert_eq!(
+            train(&mut sh, dir.path(), "")
+                .reconcile_bump_pr(&pr())
+                .unwrap(),
+            0
+        );
+        assert_eq!(sh.argv(), [guard(), view()], "{key}");
+    }
+}
+
+#[test]
+fn requery_error_fails_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![Reply::Done(0, "", ""), Reply::Fail]);
+    assert!(
+        train(&mut sh, dir.path(), "")
+            .reconcile_bump_pr(&pr())
+            .is_err()
+    );
+    assert_eq!(sh.argv(), [guard(), view()]);
+}
+
+fn listing(prs: &[Value]) -> Reply {
+    Reply::Text(json!(prs).to_string())
+}
+
+#[test]
+fn existing_bump_is_reconciled_before_tag_only_or_new_change_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    for tag_only in ["", "1"] {
+        let own = with(&with(&pr(), "isCrossRepository", false), "isDraft", true);
+        let mut sh = Fake::new(vec![listing(&[own])]);
+        assert_eq!(
+            train(&mut sh, dir.path(), tag_only)
+                .bump_step("0.1.1")
+                .unwrap(),
+            0
+        );
+        // The lookup, then only reconciliation: no change log, no bump.
+        assert_eq!(
+            sh.argv(),
+            [lookup_call(), call(&["gh", "pr", "ready", "42"])],
+            "{tag_only:?}"
+        );
+    }
+}
+
+#[test]
+fn main_completion_without_existing_bump_never_opens_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sh = Fake::new(vec![listing(&[])]);
+    assert_eq!(
+        train(&mut sh, dir.path(), "1").bump_step("0.1.1").unwrap(),
+        0
+    );
+    assert_eq!(sh.argv(), [lookup_call()]);
+}
+
+fn checkout() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("clients/rune")).unwrap();
+    let write = |name: &str, text: &str| {
+        std::fs::write(dir.path().join("clients/rune").join(name), text).unwrap();
+    };
+    write(
+        "Cargo.toml",
+        "[package]\nname = \"phux-rune\"\nversion = \"0.1.1\"\n",
+    );
+    write(
+        "Cargo.lock",
+        "[[package]]\nname = \"phux-rune\"\nversion = \"0.1.1\"\n",
+    );
+    write("news.json", "[]");
+    write("RELEASE_NOTES.md", "**Phux Rune 0.1.1**\n");
+    dir
+}
+
+#[test]
+fn new_bump_is_created_as_draft_then_armed_without_auto_merge() {
+    let dir = checkout();
+    let mut sh = Fake::new(vec![listing(&[])]);
+    sh.replies
+        .extend(std::iter::repeat_n(Reply::Out("fix(rune): paint"), 8));
+    assert_eq!(
+        train(&mut sh, dir.path(), "").bump_step("0.1.1").unwrap(),
+        0
+    );
+    let commands = sh.argv();
+    let create = commands
+        .iter()
+        .find(|a| a[..3] == ["gh", "pr", "create"])
+        .unwrap();
+    assert!(create.contains(&"--draft".to_owned()));
+    assert_eq!(
+        commands.last().unwrap(),
+        &call(&["gh", "pr", "ready", BRANCH])
+    );
+    assert!(!commands.iter().any(|a| a[..3] == ["gh", "pr", "merge"]));
+    assert!(!commands.iter().any(|a| a[0] == "bun"));
+    let manifest = std::fs::read_to_string(dir.path().join(MANIFEST)).unwrap();
+    assert!(manifest.contains("version = \"0.1.2\""));
+    let notes = std::fs::read_to_string(dir.path().join(NOTES)).unwrap();
+    assert_eq!(
+        notes,
+        "**Phux Rune 0.1.2**: 1 change since 0.1.1.\n\n- Paint\n"
+    );
+}
+
+#[test]
+fn main_completion_reaches_existing_pr_reconciliation() {
+    let dir = checkout();
+    let own = with(&with(&pr(), "isCrossRepository", false), "isDraft", true);
+    let mut sh = Fake::new(vec![Reply::Out("rune-v0.1.1"), listing(&[own])]);
+    assert_eq!(train(&mut sh, dir.path(), "1").step().unwrap(), 0);
+    assert_eq!(
+        sh.argv(),
+        [
+            call(&["git", "tag", "-l", "rune-v0.1.1"]),
+            lookup_call(),
+            call(&["gh", "pr", "ready", "42"])
+        ]
+    );
+}
+
+#[test]
+fn lookup_is_scoped_to_same_repository_open_main_bumps() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = with(&pr(), "isCrossRepository", false);
+    let mut sh = Fake::new(vec![listing(std::slice::from_ref(&own))]);
+    assert_eq!(
+        train(&mut sh, dir.path(), "").open_bump_pr().unwrap(),
+        Some(own)
+    );
+    assert_eq!(sh.calls, [(lookup_call(), false)]);
+}
