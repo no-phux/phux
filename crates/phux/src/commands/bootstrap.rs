@@ -119,16 +119,25 @@ async fn open_listener(
     let result = command_on(&mut conn, 1, command).await;
     drop(conn);
     match result {
-        Ok(CommandResult::OkWith(CommandValue::Json(json))) => serde_json::from_str(&json)
-            .map_err(|err| format!("the server's OPEN_LISTENER reply did not parse: {err}")),
-        Ok(CommandResult::Error { message, .. }) => {
-            Err(format!("the server refused OPEN_LISTENER: {message}"))
-        }
-        Ok(other) => {
-            tracing::debug!(?other, "unexpected OPEN_LISTENER reply");
-            Err("the server sent an unexpected reply to OPEN_LISTENER".to_owned())
-        }
+        Ok(reply) => listener_reply(reply),
         Err(err) => Err(format!("OPEN_LISTENER failed: {err}")),
+    }
+}
+
+/// The listener document in an `OPEN_LISTENER` reply, or why there is none:
+/// a refusal names its code, any other reply its kind.
+fn listener_reply(reply: CommandResult) -> Result<serde_json::Value, String> {
+    match reply {
+        CommandResult::OkWith(CommandValue::Json(json)) => serde_json::from_str(&json)
+            .map_err(|err| format!("the server's OPEN_LISTENER reply did not parse: {err}")),
+        CommandResult::Error { code, message } => Err(format!(
+            "the server refused OPEN_LISTENER ({}): {message}",
+            crate::replies::code(code)
+        )),
+        other => Err(format!(
+            "the server answered OPEN_LISTENER with {}",
+            crate::replies::kind(&other)
+        )),
     }
 }
 
@@ -197,7 +206,22 @@ pub(crate) fn run(args: crate::commands::BootstrapArgs, socket: Option<PathBuf>)
 
 #[cfg(test)]
 mod tests {
-    use super::{document, parse_port_range, protocol_version};
+    use phux_protocol::wire::frame::{CommandResult, ErrorCode};
+
+    use super::{document, listener_reply, parse_port_range, protocol_version};
+
+    #[test]
+    fn a_listener_refusal_names_its_code_and_an_odd_reply_its_kind() {
+        let refused = CommandResult::error(ErrorCode::ResourceExhausted, "no free port");
+        assert_eq!(
+            listener_reply(refused),
+            Err("the server refused OPEN_LISTENER (out of resources): no free port".to_owned())
+        );
+        assert_eq!(
+            listener_reply(CommandResult::Ok),
+            Err("the server answered OPEN_LISTENER with a bare OK".to_owned())
+        );
+    }
 
     #[test]
     fn port_ranges_parse_and_refuse_nonsense() {

@@ -43,18 +43,45 @@ pub(super) fn run(target: &str, state: &str, socket: Option<PathBuf>) -> ExitCod
                     )
                     .await?
                     .into_result_ignoring_interleaved();
-                match reply {
-                    CommandResult::Ok | CommandResult::OkWith(_) => Ok(ExitCode::SUCCESS),
-                    CommandResult::Error { message, .. } => {
-                        error!("agent state report refused: {message}");
-                        Ok(ExitCode::FAILURE)
-                    }
-                    _ => {
-                        error!("unexpected REPORT_AGENT_STATE reply");
-                        Ok(ExitCode::FAILURE)
-                    }
-                }
+                let Some(why) = report_failure(&reply) else {
+                    return Ok(ExitCode::SUCCESS);
+                };
+                error!("{why}");
+                Ok(ExitCode::FAILURE)
             })
         },
     )
+}
+
+/// Why a `REPORT_AGENT_STATE` reply is not success, or `None` when it is: a
+/// refusal names its code, any other reply its kind.
+fn report_failure(reply: &CommandResult) -> Option<String> {
+    match reply {
+        CommandResult::Ok | CommandResult::OkWith(_) => None,
+        CommandResult::Error { code, message } => Some(format!(
+            "agent state report refused ({}): {message}",
+            crate::replies::code(*code)
+        )),
+        other => Some(format!(
+            "the server answered REPORT_AGENT_STATE with {}",
+            crate::replies::kind(other)
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::wire::frame::{CommandResult, ErrorCode};
+
+    use super::report_failure;
+
+    #[test]
+    fn a_refusal_names_its_code() {
+        let reply = CommandResult::error(ErrorCode::TerminalNotFound, "no pane @9");
+        assert_eq!(
+            report_failure(&reply).as_deref(),
+            Some("agent state report refused (pane not found): no pane @9")
+        );
+        assert_eq!(report_failure(&CommandResult::Ok), None);
+    }
 }

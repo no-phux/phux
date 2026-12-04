@@ -34,7 +34,8 @@ pub(crate) fn run(action: ForwardAction, parent: RemoteOpt, socket: Option<PathB
 fn ls(ctx: &Ctx) -> Result<ExitCode, Refusal> {
     let listeners = match ask(ctx, ForwardOp::List)? {
         Some(CommandValue::ForwardListeners(listeners)) => listeners,
-        other => return Err(unexpected(&other)),
+        Some(other) => return Err(unexpected(&crate::replies::value_kind(&other))),
+        None => return Err(unexpected("a bare OK")),
     };
     if ctx.json {
         let listeners: Vec<_> = listeners.iter().map(listener_json).collect();
@@ -68,7 +69,7 @@ fn ask(ctx: &Ctx, op: ForwardOp) -> Result<Option<CommandValue>, Refusal> {
             CommandResult::OkWith(value) => Ok(Some(value)),
             CommandResult::Ok => Ok(None),
             CommandResult::Error { code, message } => Err(refused(code, message)),
-            other => Err(unexpected(&other)),
+            other => Err(unexpected(&crate::replies::kind(&other))),
         }
     })
 }
@@ -98,11 +99,12 @@ fn refused(code: ErrorCode, message: String) -> Refusal {
     Refusal::new(kind, message, "", EXIT_FAILURE)
 }
 
-fn unexpected(answer: &impl std::fmt::Debug) -> Refusal {
-    tracing::debug!(?answer, "unexpected forward answer");
+/// The server answered with `kind` (a [`crate::replies`] phrase), not
+/// what the verb asked for.
+fn unexpected(kind: &str) -> Refusal {
     Refusal::new(
         codes::TRANSPORT,
-        "the server sent an unexpected answer".to_owned(),
+        format!("the server sent an unexpected answer: {kind}"),
         "",
         EXIT_FAILURE,
     )
@@ -251,6 +253,17 @@ mod tests {
             since_ms: 0,
             traffic,
         }
+    }
+
+    /// An answer of the wrong kind is named in words, not dumped as `Debug`.
+    #[test]
+    fn an_unexpected_answer_says_what_kind_it_was() {
+        let reply = CommandResult::OkWith(CommandValue::ForwardOpened(4));
+        let refusal = unexpected(&crate::replies::kind(&reply));
+        assert_eq!(
+            refusal.err.message,
+            "the server sent an unexpected answer: a forward id value"
+        );
     }
 
     #[test]
