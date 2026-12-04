@@ -38,6 +38,7 @@ mod exit_codes;
 mod help;
 mod human;
 mod parse_error;
+mod parse_hints;
 mod refdocs;
 mod refusals;
 mod skill;
