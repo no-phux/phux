@@ -154,7 +154,7 @@ it might fool. The tier adds no authority:
   prompt.
 - **Runaway code is contained** by the limits above.
 
-`src/features/plugins/ui/on/tests.rs` proves each claim against a probe
+`src/features/plugins/ui/on/tests/` proves each claim against a probe
 script: `require` of `fs`, `child_process`, a file outside the folder and
 an absolute path; `fetch`, `XMLHttpRequest`, `WebSocket`; `process`, `Deno`,
 `Bun`; `eval`, indirect `eval`, `Function`, `import()`; an unknown service,
