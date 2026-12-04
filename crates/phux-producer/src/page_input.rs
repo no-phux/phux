@@ -1,71 +1,9 @@
-//! Input for a mirrored browser page: the viewer verbs (`phux agent page
+//! Input for a mirrored browser page: the viewer verbs (the binary's `phux agent page
 //! navigate|click|type|key|scroll`) send a typed intent to the page's surface or
 //! tree, and the page mirror, its producer, maps each intent it receives to
 //! `DevTools` calls.
 
-use std::path::PathBuf;
-use std::process::ExitCode;
-
-use phux_client::tree::{self, DocumentInput, DocumentKey};
-
-use super::{SCHEMA_VERSION, run_on_target};
-use crate::commands::json_err;
-use crate::exit_codes::EXIT_USAGE;
-
-/// The key `name` names, or a usage error listing the keys.
-pub(super) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
-    DocumentKey::parse(name).ok_or_else(|| {
-        let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
-        json_err::Refusal::new(
-            json_err::codes::USAGE_ERROR,
-            format!("unknown key {name:?}"),
-            format!("name one of {}", keys.join(", ")),
-            EXIT_USAGE,
-        )
-        .emit(json)
-    })
-}
-
-/// Send `input` to the producer of the page `target` names.
-pub(super) fn run_send(
-    target: &str,
-    input: DocumentInput,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let verb = "agent page input";
-    run_on_target(target, verb, json, socket, async move |conn, resource| {
-        tree::send_input(conn, resource, input).await?;
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({
-                    "schema_version": SCHEMA_VERSION,
-                    "sent": phux_client::selector::format_terminal_id(resource),
-                })
-            );
-        }
-        Ok(ExitCode::SUCCESS)
-    })
-}
-
-/// Print the host clipboard's text from the producer of the page `target`
-/// names.
-pub(super) fn run_copy(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    let verb = "agent page copy";
-    run_on_target(target, verb, json, socket, async |conn, resource| {
-        let text = tree::copy_clipboard(conn, resource).await?;
-        if json {
-            outln!(
-                "{}",
-                serde_json::json!({ "schema_version": SCHEMA_VERSION, "text": text })
-            );
-        } else {
-            outln!("{text}");
-        }
-        Ok(ExitCode::SUCCESS)
-    })
-}
+use phux_client::tree::{DocumentInput, DocumentKey};
 
 /// How the newest screencast frame maps to the page: CSS pixels per image
 /// pixel on each axis, and the viewport's CSS size.

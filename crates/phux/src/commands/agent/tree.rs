@@ -17,6 +17,7 @@ use std::time::Duration;
 use phux_client::attach::connection::Connection;
 use phux_client::tree::{self, Document, FollowEnd, Kind, TreeError, image_size};
 use phux_config::socket::default_socket_path;
+use phux_producer::{SCHEMA_VERSION, dial, tree as mirror};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::ControlClass;
 
@@ -24,44 +25,18 @@ use super::run_command;
 use crate::commands::{json_err, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
-const SCHEMA_VERSION: u8 = 1;
-
-mod app;
-mod app_launch;
+mod app_run;
 mod click;
-mod clipboard;
 mod doc;
-mod doc_folder;
-mod doc_notifications;
-mod doc_producer;
-mod mirror;
-#[cfg(any(target_os = "linux", test))]
-mod mirror_atspi;
 mod page;
-mod page_input;
-mod page_mirror;
-mod parent_watch;
 mod print;
-mod redial;
 mod surface;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
-mod surface_cadence;
-#[cfg(any(target_os = "linux", test))]
-mod surface_grim;
-#[cfg(any(target_os = "linux", test))]
-mod surface_grim_input;
-#[cfg(any(target_os = "macos", target_os = "linux", test))]
-mod surface_indicator;
-mod surface_input;
-mod surface_mirror;
 mod surface_standing;
-mod surface_targets;
-#[cfg(any(target_os = "linux", test))]
-mod surface_wayland;
 
-pub(crate) use app::{AppAction, run_app};
+pub(crate) use app_run::{AppAction, run_app};
 pub(crate) use doc::{DocAction, run_doc};
 pub(crate) use page::{PageAction, run_page};
+pub(crate) use phux_producer::report;
 pub(crate) use print::print_document;
 pub(crate) use surface::SurfaceAction;
 pub(crate) use surface::run_surface;
@@ -159,7 +134,7 @@ pub(super) fn run_tree(action: &TreeAction, socket: Option<PathBuf>) -> ExitCode
             parent_pid,
             json,
         } => {
-            parent_watch::exit_with(*parent_pid);
+            phux_producer::exit_with(*parent_pid);
             mirror::run_mirror(mirror::MirrorArgs {
                 app,
                 pid: *pid,
@@ -190,6 +165,57 @@ pub(super) fn run_tree(action: &TreeAction, socket: Option<PathBuf>) -> ExitCode
     }
 }
 
+/// The CLI the producers report through ([`phux_producer::Cli`]): this
+/// binary's error contract, stdout, runtime, pane and target resolution.
+/// Installed once before any verb runs.
+pub(crate) struct ProducerCli;
+
+impl phux_producer::Cli for ProducerCli {
+    fn refuse(&self, refusal: &phux_producer::Refusal, json: bool) -> ExitCode {
+        let phux_producer::Refusal {
+            code,
+            message,
+            remedy,
+            exit,
+        } = refusal;
+        json_err::Refusal::new(code, message.as_str(), remedy.as_str(), *exit).emit(json)
+    }
+
+    fn line(&self, args: std::fmt::Arguments<'_>) {
+        crate::output::line(args);
+    }
+
+    fn fragment(&self, args: std::fmt::Arguments<'_>) {
+        crate::output::fragment(args);
+    }
+
+    fn warn(&self, args: std::fmt::Arguments<'_>) {
+        crate::output::diagnostic(crate::output::Severity::Warn, args);
+    }
+
+    fn runtime(&self) -> Result<tokio::runtime::Runtime, ExitCode> {
+        crate::commands::cli_runtime()
+    }
+
+    fn own_terminal_id(&self) -> Option<u32> {
+        crate::environment::own_terminal_id()
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        socket: &'a Path,
+        target: &'a str,
+        verb: &'a str,
+        json: bool,
+    ) -> phux_producer::Resolving<'a> {
+        Box::pin(resolve(socket, target, verb, json))
+    }
+}
+
+// The producers' exit statuses are this binary's.
+const _: () = assert!(phux_producer::EXIT_FAILURE == EXIT_FAILURE);
+const _: () = assert!(phux_producer::EXIT_USAGE == EXIT_USAGE);
+
 /// Resolve `target` to a resource, or report why not.
 pub(super) async fn resolve(
     socket_path: &std::path::Path,
@@ -201,53 +227,6 @@ pub(super) async fn resolve(
     resolve_target(socket_path, &selector, verb)
         .await
         .map_err(|refusal| refusal.emit(json))
-}
-
-/// The pane a mirror binds to: `pane` when given, else the pane this process
-/// runs in (the injected `PHUX_TERMINAL_ID`), or report why there is none.
-pub(super) async fn mirror_pane(
-    socket_path: &std::path::Path,
-    pane: Option<&str>,
-    verb: &str,
-    json: bool,
-) -> Result<phux_protocol::ids::ResourceId, ExitCode> {
-    if let Some(target) = pane {
-        return resolve(socket_path, target, verb, json).await;
-    }
-    crate::environment::own_terminal_id()
-        .map(phux_protocol::ids::ResourceId::local)
-        .ok_or_else(|| {
-            json_err::Refusal::new(
-                json_err::codes::USAGE_ERROR,
-                "not running in a phux pane and no `--pane` given",
-                "run the mirror inside a pane, or pass `--pane @N`",
-                EXIT_USAGE,
-            )
-            .emit(json)
-        })
-}
-
-/// Connect, or report why not.
-pub(super) async fn dial(
-    socket_path: &std::path::Path,
-    json: bool,
-) -> Result<Connection, ExitCode> {
-    connect_socket(socket_path).await.map_err(|err| {
-        json_err::Refusal::new(
-            json_err::codes::NO_SERVER,
-            err.to_string(),
-            "start a server with `phux server --ensure`",
-            EXIT_FAILURE,
-        )
-        .emit(json)
-    })
-}
-
-/// This lane's one wire connection; a mirror redials through it too.
-async fn connect_socket(
-    socket_path: &std::path::Path,
-) -> Result<Connection, phux_client::attach::AttachError> {
-    Connection::connect(socket_path).await
 }
 
 /// Resolve `target` and connect, or report why not.
@@ -266,36 +245,6 @@ fn run_on_target(
             .await
             .map_err(|err| report(json, &err))
     })
-}
-
-pub(crate) fn report(json: bool, err: &TreeError) -> ExitCode {
-    let (code, hint) = match err {
-        TreeError::Unsupported(_) => (
-            json_err::codes::SERVER_TOO_OLD,
-            "update the phux server to one that serves this resource kind",
-        ),
-        TreeError::WrongKind { .. }
-        | TreeError::ParentNotFound { .. }
-        | TreeError::ParentKindMismatch { .. } => (
-            json_err::codes::NO_SUCH_TARGET,
-            "name a tree by its @N id; `open` names the pane the producer runs in",
-        ),
-        TreeError::Invalid(_) => (
-            json_err::codes::RECORD_INVALID,
-            "publish one document of the resource's kind or content type",
-        ),
-        TreeError::NotProducer(_) => (
-            json_err::codes::WORKLOAD,
-            "publish from the local owner connection",
-        ),
-        TreeError::NoProducer(_) => (
-            json_err::codes::WORKLOAD,
-            "keep `phux agent page mirror` running for the page",
-        ),
-        TreeError::Refused(_) => (json_err::codes::WORKLOAD, "see the message"),
-        TreeError::Protocol(_) => (json_err::codes::TRANSPORT, "retry"),
-    };
-    json_err::Refusal::new(code, err.to_string(), hint, EXIT_FAILURE).emit(json)
 }
 
 /// Where a followed document goes, and what ends the follow.

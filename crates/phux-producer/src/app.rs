@@ -16,10 +16,11 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use super::app_launch::{self, Launched, Plan};
-use super::surface::{FrameOpts, Frames};
+use super::surface::Frames;
 use super::{mirror, page_mirror, surface_mirror};
-use crate::commands::{cli_runtime, json_err};
+use crate::cli::cli_runtime;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::json_err;
 
 /// How long the app gets to appear, then to show its first window.
 const STARTUP: Duration = Duration::from_secs(30);
@@ -28,53 +29,34 @@ const POLL: Duration = Duration::from_millis(250);
 /// The application the helper launched, for the signal thread to end.
 static LAUNCHED: Mutex<Option<Launched>> = Mutex::new(None);
 
-/// `phux agent app run`: an application as resources.
-#[derive(Debug, usage::Subcommands)]
-pub(crate) enum AppAction {
-    /// Launch an application and mirror it into this pane until it quits
-    ///
-    /// Killing the pane quits the app. `phux spawn --app` runs this in a new
-    /// pane.
-    Run {
-        /// The application: its name on macOS (`TextEdit`), a command or a
-        /// `.desktop` id on Linux; with `--browser`, the browser (`chrome`,
-        /// `chromium`, or a path).
-        name: String,
-        /// Launch the browser NAME with a fresh profile and a debugging port,
-        /// open URL (default `about:blank`), and mirror the page.
-        #[usage(
-            long,
-            value_name = "URL",
-            num_args = 0..=1,
-            default_missing = "about:blank"
-        )]
-        browser: Option<String>,
-        /// Run the browser with no window on screen.
-        #[usage(long, requires("--browser"))]
-        headless: bool,
-        /// Milliseconds between captures and tree reads (each mirror's default when absent).
-        #[usage(long, value_name = "MS")]
-        interval: Option<u64>,
-        #[usage(flatten)]
-        frames: FrameOpts,
-        /// Print what would be launched and exit, launching nothing.
-        #[usage(long)]
-        dry_run: bool,
-        /// The pane the documents bind to; this process's own pane when absent.
-        #[usage(long, value_name = "PANE")]
-        pane: Option<String>,
-        /// Quit the app and exit once this process is gone, as the app that
-        /// launched the helper passes its own.
-        #[usage(long, value_name = "PID")]
-        parent_pid: Option<u32>,
-        /// Arguments for the application; they follow `--`.
-        #[usage(trailing_var_arg)]
-        args: Vec<String>,
-    },
+/// How `phux agent app run` was asked to run.
+#[derive(Debug)]
+pub struct Launch<'a> {
+    /// The application: its name on macOS, a command or a `.desktop` id on
+    /// Linux; with `browser`, the browser.
+    pub name: &'a str,
+    /// The URL a fresh browser profile opens; it makes `name` a browser.
+    pub browser: Option<&'a str>,
+    /// Run the browser with no window on screen.
+    pub headless: bool,
+    /// Milliseconds between captures and tree reads (each mirror's default when absent).
+    pub interval: Option<u64>,
+    /// How the surface's frames are encoded.
+    pub frames: Frames,
+    /// Print what would be launched and exit, launching nothing.
+    pub dry_run: bool,
+    /// The pane the documents bind to; this process's own pane when absent.
+    pub pane: Option<&'a str>,
+    /// Quit the app and exit once this process is gone.
+    pub parent_pid: Option<u32>,
+    /// Arguments for the application.
+    pub args: &'a [String],
+    pub socket: Option<PathBuf>,
 }
 
-pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
-    let AppAction::Run {
+/// Launch the application and mirror it from this pane until it quits.
+pub fn run(launch: Launch<'_>) -> ExitCode {
+    let Launch {
         name,
         browser,
         headless,
@@ -84,24 +66,14 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
         pane,
         parent_pid,
         args,
-    } = action;
-    // Pages are the high-frame-rate case and default to JPEG; window
-    // mirrors stay PNG for clients that predate JPEG decoding.
-    let default = if browser.is_some() {
-        super::surface::FrameFormat::Jpeg
-    } else {
-        super::surface::FrameFormat::Png
-    };
-    let frames = match frames.resolve(false, default) {
-        Ok(frames) => frames,
-        Err(code) => return code,
-    };
+        socket,
+    } = launch;
     let profile = std::env::temp_dir().join(format!("phux-app-{}", std::process::id()));
-    let plan = match app_launch::plan(name, browser.as_deref(), *headless, args, profile) {
+    let plan = match app_launch::plan(name, browser, headless, args, profile) {
         Ok(plan) => plan,
         Err(message) => return fail(&message, "name an installed application", EXIT_USAGE),
     };
-    if *dry_run {
+    if dry_run {
         outln!(
             "{}",
             serde_json::json!({ "schema_version": 1, "launch": plan.argv() })
@@ -109,7 +81,7 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     if pane.is_none() {
-        if crate::environment::own_terminal_id().is_none() {
+        if crate::cli::own_terminal_id().is_none() {
             return fail(
                 "not running in a phux pane and no `--pane` given",
                 "run `phux spawn --app NAME`, run this inside a pane, or pass `--pane @N`",
@@ -122,7 +94,7 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
     if let Err(message) = end_app_on_signal() {
         return fail(&message, "retry", EXIT_FAILURE);
     }
-    if let Some(pid) = *parent_pid {
+    if let Some(pid) = parent_pid {
         super::parent_watch::watch(pid, quit_and_exit);
     }
     let launched = match Launched::start(&plan, STARTUP) {
@@ -131,11 +103,11 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
     };
     outln!("launched {name} (pid {})", launched.pid);
     let mirrors = Mirrors {
-        name: name.clone(),
-        interval: *interval,
+        name: name.to_owned(),
+        interval,
         frames,
         socket,
-        pane: pane.clone(),
+        pane: pane.map(str::to_owned),
     };
     *LAUNCHED.lock().unwrap_or_else(PoisonError::into_inner) = Some(launched);
     if let Err(message) = start_producers(&plan, mirrors) {

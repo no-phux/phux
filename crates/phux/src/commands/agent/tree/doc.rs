@@ -7,12 +7,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::tree::{self, Kind, TreeError};
+use phux_client::tree::{self, Kind};
 
-use super::doc_producer::{Producer, intent_json};
-use super::{
-    SCHEMA_VERSION, Sink, report, run_command, run_follow, run_on_target, run_publish, run_snapshot,
-};
+use super::{SCHEMA_VERSION, Sink, run_follow, run_on_target, run_publish, run_snapshot};
 
 /// `phux agent doc open|publish|snapshot|follow`.
 #[derive(Debug, usage::Subcommands)]
@@ -132,15 +129,15 @@ pub(crate) fn run_doc(action: &DocAction, socket: Option<PathBuf>) -> ExitCode {
             content_type,
             name,
             pane,
-        } => run_serve(content_type, name.as_deref(), pane.as_deref(), socket),
+        } => phux_producer::doc::serve(content_type, name.as_deref(), pane.as_deref(), socket),
         DocAction::Folder {
             path,
             name,
             pane,
             interval,
-        } => super::doc_folder::run(path, name.as_deref(), pane.as_deref(), *interval, socket),
+        } => phux_producer::doc::folder(path, name.as_deref(), pane.as_deref(), *interval, socket),
         DocAction::Notifications { name, pane, keep } => {
-            super::doc_notifications::run(name.as_deref(), pane.as_deref(), *keep, socket)
+            phux_producer::doc::notifications(name.as_deref(), pane.as_deref(), *keep, socket)
         }
         DocAction::Follow {
             target,
@@ -188,91 +185,4 @@ fn run_open(
         }
         Ok(ExitCode::SUCCESS)
     })
-}
-
-fn run_serve(
-    content_type: &str,
-    name: Option<&str>,
-    pane: Option<&str>,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    run_command(async {
-        let mut producer =
-            Producer::open(socket, pane, content_type, name, "agent doc serve").await?;
-        // A plain thread reads stdin: a blocked read on the runtime's pool
-        // would hold the process open after the loop returns.
-        let (tx, mut lines) = tokio::sync::mpsc::unbounded_channel();
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    return;
-                }
-            }
-        });
-        loop {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
-                woke = producer.recv() => {
-                    let input = producer.settle(woke).await.map_err(|err| report(false, &err))?;
-                    if let Some(line) = input.as_ref().and_then(intent_json) {
-                        outln!("{line}");
-                    }
-                },
-                line = lines.recv() => {
-                    let Some(line) = line else { return Ok(ExitCode::SUCCESS) };
-                    let bytes = match serve_line(&line) {
-                        Ok(Some(bytes)) => bytes,
-                        Ok(None) => continue,
-                        Err(why) => {
-                            eprintln!("phux agent doc serve: skipped a line: {why}");
-                            continue;
-                        }
-                    };
-                    match producer.publish(bytes).await {
-                        Ok(()) => {}
-                        Err(err @ TreeError::Invalid(_)) => {
-                            eprintln!("phux agent doc serve: refused: {err}");
-                        }
-                        Err(err) => return Err(report(false, &err)),
-                    }
-                }
-            }
-        }
-    })
-}
-
-/// The document one stdin line carries: `{"text": ...}` or
-/// `{"base64": ...}`; a blank line carries none.
-fn serve_line(line: &str) -> Result<Option<Vec<u8>>, String> {
-    use base64::Engine as _;
-
-    if line.trim().is_empty() {
-        return Ok(None);
-    }
-    let value: serde_json::Value = serde_json::from_str(line).map_err(|err| err.to_string())?;
-    if let Some(text) = value["text"].as_str() {
-        return Ok(Some(text.as_bytes().to_vec()));
-    }
-    if let Some(b64) = value["base64"].as_str() {
-        let engine = base64::engine::general_purpose::STANDARD;
-        return engine.decode(b64).map(Some).map_err(|err| err.to_string());
-    }
-    Err("expected {\"text\": ...} or {\"base64\": ...}".to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::serve_line;
-
-    #[test]
-    fn a_serve_line_is_text_or_base64() {
-        assert_eq!(
-            serve_line(r##"{"text":"# hi"}"##),
-            Ok(Some(b"# hi".to_vec()))
-        );
-        assert_eq!(serve_line(r#"{"base64":"aGk="}"#), Ok(Some(b"hi".to_vec())));
-        assert_eq!(serve_line("  "), Ok(None));
-        assert!(serve_line(r#"{"other":1}"#).is_err());
-        assert!(serve_line("not json").is_err());
-    }
 }

@@ -11,27 +11,21 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// How the mirror was asked to run.
-#[cfg_attr(
-    not(any(target_os = "macos", target_os = "linux")),
-    expect(
-        dead_code,
-        reason = "only the macOS and Linux producers read the arguments"
-    )
-)]
-pub(super) struct MirrorArgs<'a> {
+#[derive(Debug)]
+pub struct MirrorArgs<'a> {
     /// The application: its process name (`pgrep -x`) on macOS, its AT-SPI
     /// name on Linux; unless `pid` is given.
-    pub(super) app: &'a str,
+    pub app: &'a str,
     /// The application's process id, when known.
-    pub(super) pid: Option<u32>,
+    pub pid: Option<u32>,
     /// The pane the tree binds to; this process's own pane when absent.
-    pub(super) pane: Option<&'a str>,
+    pub pane: Option<&'a str>,
     /// Milliseconds between reads.
-    pub(super) interval_ms: u64,
+    pub interval_ms: u64,
     /// Deepest nesting to read.
-    pub(super) depth: usize,
-    pub(super) json: bool,
-    pub(super) socket: Option<PathBuf>,
+    pub depth: usize,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
 }
 
 /// The child indices an `id` names below the root, or `None` for an id no
@@ -69,9 +63,10 @@ pub(super) const MAX_NODES: usize = 20_000;
     clippy::needless_pass_by_value,
     reason = "one signature for every platform; the producers consume the arguments"
 )]
-pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
-    use crate::commands::json_err;
+#[must_use]
+pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::exit_codes::EXIT_USAGE;
+    use crate::json_err;
     json_err::Refusal::new(
         json_err::codes::USAGE_ERROR,
         "`phux agent tree mirror` reads the macOS Accessibility API or Linux AT-SPI; this build is neither",
@@ -89,7 +84,8 @@ use super::redial::Publisher;
 use macos::App;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
+#[must_use]
+pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_client::tree;
     use phux_config::socket::default_socket_path;
     use std::time::Duration;
@@ -204,9 +200,9 @@ mod macos {
     use core_foundation::string::CFString;
 
     use super::MAX_NODES;
-    use crate::commands::agent::tree::surface_input::{Event, post};
-    use crate::commands::json_err;
     use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+    use crate::json_err;
+    use crate::surface_input::{Event, post};
 
     /// A running application, read through the Accessibility API.
     pub(super) struct App {

@@ -26,23 +26,24 @@ use super::page_input::{Incoming, Viewport, backend_node, cdp_calls, classify, m
 use super::redial::Publisher;
 use super::surface::Frames;
 use super::{report, resolve, run_command};
-use crate::commands::json_err;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::json_err;
 
 /// How the mirror was asked to run.
-pub(super) struct MirrorArgs<'a> {
+#[derive(Debug)]
+pub struct MirrorArgs<'a> {
     /// A fragment of the page's title or URL; `first` for the first page.
-    pub(super) page: &'a str,
+    pub page: &'a str,
     /// The browser's `DevTools` port.
-    pub(super) port: u16,
+    pub port: u16,
     /// The pane the documents bind to; this process's own pane when absent.
-    pub(super) pane: Option<&'a str>,
+    pub pane: Option<&'a str>,
     /// Milliseconds between accessibility-tree reads.
-    pub(super) interval_ms: u64,
+    pub interval_ms: u64,
     /// How the screencast encodes its frames.
-    pub(super) frames: Frames,
-    pub(super) json: bool,
-    pub(super) socket: Option<PathBuf>,
+    pub frames: Frames,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
 }
 
 /// A `DevTools` page, as `/json` lists it.
@@ -138,7 +139,8 @@ fn http_body(raw: &[u8]) -> Option<&str> {
     (body.len() >= length).then_some(body)
 }
 
-pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
+#[must_use]
+pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     let MirrorArgs {
         page,
         port,
@@ -447,7 +449,7 @@ fn usage(json: bool, message: &str) -> ExitCode {
 
 /// The pane this process runs in, from the injected `PHUX_TERMINAL_ID`.
 fn own_pane() -> Option<ResourceId> {
-    crate::environment::own_terminal_id().map(ResourceId::local)
+    crate::cli::own_terminal_id().map(ResourceId::local)
 }
 
 #[cfg(test)]

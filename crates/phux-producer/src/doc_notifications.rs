@@ -50,7 +50,8 @@ fn render(notices: &[Notice]) -> String {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) fn run(
+#[must_use]
+pub fn run(
     _name: Option<&str>,
     _pane: Option<&str>,
     _keep: Option<usize>,
@@ -64,7 +65,8 @@ pub(super) fn run(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn run(
+#[must_use]
+pub fn run(
     name: Option<&str>,
     pane: Option<&str>,
     keep: Option<usize>,

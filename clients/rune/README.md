@@ -265,7 +265,8 @@ mode Ctrl-Shift-X, Ctrl-click opens links); plain Ctrl chords go to the shell. C
 position, so Ctrl-C is ^C on any layout.
 
 In a text field, use the native editing keys: ⌘C/V/A on macOS, plain
-Ctrl+C/V/A on Linux. Terminal clipboard chords never act on the terminal
+Ctrl+C/V/A on Linux, where Shift+Insert (Omarchy's Super+V) also pastes
+into the field. Terminal clipboard chords never act on the terminal
 behind a focused Find field.
 
 On macOS, **Option as Meta** makes Option chords reach the terminal instead

@@ -15,7 +15,7 @@ use phux_protocol::wire::frame::FrameKind;
 use serde_json::{Value, json};
 
 use super::redial::Publisher;
-use super::{SCHEMA_VERSION, mirror_pane, report};
+use super::{SCHEMA_VERSION, mirror_pane, report, run_command};
 
 /// One typed document this process produces.
 pub(super) struct Producer {
@@ -150,6 +150,78 @@ pub(super) fn intent_json(input: &DocumentInput) -> Option<Value> {
     Some(line)
 }
 
+/// `phux agent doc serve`: produce a document over a pipe until stdin ends.
+#[must_use]
+pub fn serve(
+    content_type: &str,
+    name: Option<&str>,
+    pane: Option<&str>,
+    socket: Option<PathBuf>,
+) -> ExitCode {
+    run_command(async {
+        let mut producer =
+            Producer::open(socket, pane, content_type, name, "agent doc serve").await?;
+        // A plain thread reads stdin: a blocked read on the runtime's pool
+        // would hold the process open after the loop returns.
+        let (tx, mut lines) = tokio::sync::mpsc::unbounded_channel();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    return;
+                }
+            }
+        });
+        loop {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
+                woke = producer.recv() => {
+                    let input = producer.settle(woke).await.map_err(|err| report(false, &err))?;
+                    if let Some(line) = input.as_ref().and_then(intent_json) {
+                        outln!("{line}");
+                    }
+                },
+                line = lines.recv() => {
+                    let Some(line) = line else { return Ok(ExitCode::SUCCESS) };
+                    let bytes = match serve_line(&line) {
+                        Ok(Some(bytes)) => bytes,
+                        Ok(None) => continue,
+                        Err(why) => {
+                            eprintln!("phux agent doc serve: skipped a line: {why}");
+                            continue;
+                        }
+                    };
+                    match producer.publish(bytes).await {
+                        Ok(()) => {}
+                        Err(err @ TreeError::Invalid(_)) => {
+                            eprintln!("phux agent doc serve: refused: {err}");
+                        }
+                        Err(err) => return Err(report(false, &err)),
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// The document one stdin line carries: `{"text": ...}` or
+/// `{"base64": ...}`; a blank line carries none.
+fn serve_line(line: &str) -> Result<Option<Vec<u8>>, String> {
+    use base64::Engine as _;
+
+    if line.trim().is_empty() {
+        return Ok(None);
+    }
+    let value: serde_json::Value = serde_json::from_str(line).map_err(|err| err.to_string())?;
+    if let Some(text) = value["text"].as_str() {
+        return Ok(Some(text.as_bytes().to_vec()));
+    }
+    if let Some(b64) = value["base64"].as_str() {
+        let engine = base64::engine::general_purpose::STANDARD;
+        return engine.decode(b64).map(Some).map_err(|err| err.to_string());
+    }
+    Err("expected {\"text\": ...} or {\"base64\": ...}".to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use phux_client::tree::DocumentKey;
@@ -167,5 +239,17 @@ mod tests {
         });
         assert_eq!(key.expect("key")["key"], "Enter");
         assert!(intent_json(&DocumentInput::CopyClipboard { reply: 1 }).is_none());
+    }
+
+    #[test]
+    fn a_serve_line_is_text_or_base64() {
+        assert_eq!(
+            serve_line(r##"{"text":"# hi"}"##),
+            Ok(Some(b"# hi".to_vec()))
+        );
+        assert_eq!(serve_line(r#"{"base64":"aGk="}"#), Ok(Some(b"hi".to_vec())));
+        assert_eq!(serve_line("  "), Ok(None));
+        assert!(serve_line(r#"{"other":1}"#).is_err());
+        assert!(serve_line("not json").is_err());
     }
 }

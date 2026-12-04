@@ -98,6 +98,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
+| `phux-producer` | the tree, surface, page and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim` and Wayland input, `DevTools`; reports through the binary's `Cli` |
 | `phux-frozen` | frozen fixtures for persisted formats; test support |
 | `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
 | `phux-client-runtime` | native connected client: dialing, reconnect, engine thread, grid publication |
@@ -113,7 +114,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-mcp` | MCP over stdio |
 | `phux-server-testkit` | server wire-test fixtures; dev-only |
 | `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
-| `phux` | the `phux` binary: argument parsing and dispatch |
+| `phux` | the `phux` binary: argument parsing and dispatch; the `agent tree`, `surface`, `page`, `doc` and `app` verbs run `phux-producer` |
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
 bridges their ids in [`id_bridge.rs`](../crates/phux-server/src/id_bridge.rs):

@@ -41,7 +41,10 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
         });
         rt.frame(0.0);
     }
-    // Linux also binds Shift+Insert to app Paste.
+    assert_eq!(rt.state.connection.find_query.text, "field sentinel");
+    // Linux also binds Shift+Insert to app Paste (Omarchy's Super+V). Off
+    // macOS Rune now treats it as the field's own paste, as GTK and browsers
+    // do: the clipboard goes into Find, once, and never to the terminal.
     rt.key(KeyEvent {
         key: Key::Insert,
         mods: Mods {
@@ -49,7 +52,20 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
             ..Mods::default()
         },
     });
-    rt.frame(0.0);
+    // Rune queues the field paste and reads the clipboard on a later frame.
+    for _ in 0..3 {
+        rt.frame(0.0);
+    }
+    let after_insert = rt.state.connection.find_query.text.clone();
+    if cfg!(target_os = "macos") {
+        assert_eq!(after_insert, "field sentinel");
+    } else {
+        assert_eq!(
+            after_insert.replacen("clipboard sentinel", "", 1),
+            "field sentinel",
+            "Shift+Insert pastes the clipboard into the field once"
+        );
+    }
     // Menu/palette dispatch shares the same modal gate on every platform.
     for action in [Shortcut::Paste, Shortcut::SelectAll, Shortcut::Copy] {
         rt.update(|d, tx| d.modal_command(Modal::FindField, action, tx));
@@ -59,7 +75,7 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
             "{action:?} addressed the terminal"
         );
     }
-    assert_eq!(rt.state.connection.find_query.text, "field sentinel");
+    assert_eq!(rt.state.connection.find_query.text, after_insert);
     assert_eq!(
         board.text().as_deref().map(String::as_str),
         Some("clipboard sentinel")
