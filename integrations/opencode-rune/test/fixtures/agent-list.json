@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "agents": [
+    {
+      "terminal": "@1",
+      "session": "demo",
+      "window": "window-0",
+      "agent": {
+        "id": "claude",
+        "label": "reviewer",
+        "kind": "claude"
+      },
+      "state": "working",
+      "confidence": 1.0,
+      "attention": "normal",
+      "title": null,
+      "cwd": "/home/me",
+      "sources": [
+        {
+          "kind": "agent_record",
+          "signal": "phux.agent/v1 record published for this pane",
+          "confidence": 1.0,
+          "observed": "{\"name\":\"reviewer\",\"kind\":\"claude\",\"state\":\"working\"}"
+        },
+        {
+          "kind": "detector_fallback",
+          "signal": "no `claude` rule matches this screen",
+          "confidence": 0.3,
+          "observed": "no state-bearing rule matched; the detector fails safe to idle, never blocked"
+        }
+      ],
+      "explanation": "the phux.agent/v1 record for this pane (ADR-0040); nothing in the `claude` manifest matches this screen now (no state-bearing rule matched; the detector fails safe to idle, never blocked)",
+      "agent_session": null,
+      "address": "%reviewer",
+      "address_refusal": null
+    },
+    {
+      "terminal": "@2",
+      "session": "api",
+      "window": "window-0",
+      "agent": {
+        "id": "codex",
+        "label": "deployer",
+        "kind": "codex"
+      },
+      "state": "blocked",
+      "confidence": 1.0,
+      "attention": "high",
+      "title": null,
+      "cwd": "/home/me/src/app",
+      "sources": [
+        {
+          "kind": "agent_record",
+          "signal": "phux.agent/v1 record published for this pane",
+          "confidence": 1.0,
+          "observed": "{\"name\":\"deployer\",\"kind\":\"codex\",\"state\":\"blocked\"}"
+        },
+        {
+          "kind": "detector_fallback",
+          "signal": "no `codex` rule matches this screen",
+          "confidence": 0.3,
+          "observed": "no state-bearing rule matched; the detector fails safe to idle, never blocked"
+        }
+      ],
+      "explanation": "the phux.agent/v1 record for this pane (ADR-0040); nothing in the `codex` manifest matches this screen now (no state-bearing rule matched; the detector fails safe to idle, never blocked)",
+      "agent_session": null,
+      "address": "%deployer",
+      "address_refusal": null
+    },
+    {
+      "terminal": "@3",
+      "session": "web",
+      "window": "window-0",
+      "agent": {
+        "id": "opencode",
+        "label": "builder",
+        "kind": "open_code"
+      },
+      "state": "idle",
+      "confidence": 1.0,
+      "attention": "none",
+      "title": null,
+      "cwd": "/home/me/src/app",
+      "sources": [
+        {
+          "kind": "agent_record",
+          "signal": "phux.agent/v1 record published for this pane",
+          "confidence": 1.0,
+          "observed": "{\"name\":\"builder\",\"kind\":\"opencode\",\"state\":\"idle\"}"
+        },
+        {
+          "kind": "detector_fallback",
+          "signal": "no `opencode` rule matches this screen",
+          "confidence": 0.3,
+          "observed": "no state-bearing rule matched; the detector fails safe to idle, never blocked"
+        }
+      ],
+      "explanation": "the phux.agent/v1 record for this pane (ADR-0040); nothing in the `opencode` manifest matches this screen now (no state-bearing rule matched; the detector fails safe to idle, never blocked)",
+      "agent_session": null,
+      "address": "%builder",
+      "address_refusal": null
+    }
+  ]
+}

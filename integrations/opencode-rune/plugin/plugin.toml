@@ -1,0 +1,23 @@
+id = "phux"
+name = "phux"
+version = "0.1.0"
+contract = "1.15"
+description = "The phux fleet in a panel: every agent and its state, the questions and held approvals waiting on you, and commands to jump to or start a phux session"
+entry = "init.js"
+app = "app.js"
+os = ["macos", "linux"]
+authors = ["phux contributors"]
+homepage = "https://docs.phux.sh/"
+license = "Apache-2.0"
+
+[[stores]]
+name = "executable"
+scope = "global"
+
+[[stores]]
+name = "socket"
+scope = "global"
+
+[[stores]]
+name = "notify"
+scope = "global"

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "authority": "dq7u5i5xn5biuznvt2jkhllaie",
+  "resource": "54wi2lcxq6xu7qrktqlkhcdaqy",
+  "context": { "type": "provider", "connected": true },
+  "questions": [
+    {
+      "type": "provider",
+      "reference": {
+        "authority": "dq7u5i5xn5biuznvt2jkhllaie",
+        "conversation": "54wi2lcxq6xu7qrktqlkhcdaqy",
+        "activation": "906237cf1ef22ebb16be4073a3eae502",
+        "id": "perm-1",
+        "revision": "0000000000000000000000000000000000000000000000000000000000000abc"
+      },
+      "question": {
+        "id": "perm-1",
+        "kind": "permission",
+        "title": "Run a command",
+        "message": "rm -rf build",
+        "options": [
+          { "id": "allow-once", "label": "Allow once", "description": "Only this command" },
+          { "id": "deny-once", "label": "Deny", "description": null }
+        ],
+        "questions": [],
+        "fields": null
+      },
+      "response_supported": true,
+      "response_reserved": false
+    },
+    {
+      "type": "provider",
+      "reference": {
+        "authority": "dq7u5i5xn5biuznvt2jkhllaie",
+        "conversation": "54wi2lcxq6xu7qrktqlkhcdaqy",
+        "activation": "906237cf1ef22ebb16be4073a3eae502",
+        "id": "form-2",
+        "revision": "0000000000000000000000000000000000000000000000000000000000000def"
+      },
+      "question": {
+        "id": "form-2",
+        "kind": "form",
+        "title": "Pick settings",
+        "message": "",
+        "options": [],
+        "questions": [
+          { "id": "a", "question": "Which?", "header": "One", "options": [], "multi": false, "recommended": null }
+        ],
+        "fields": null
+      },
+      "response_supported": true,
+      "response_reserved": false
+    },
+    { "type": "something_newer", "text": "ignored" }
+  ]
+}
