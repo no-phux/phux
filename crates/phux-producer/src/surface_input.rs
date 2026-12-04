@@ -278,18 +278,15 @@ mod macos {
 
     /// Carries out the intents a surface's viewers send to its window (by
     /// CoreGraphics id) or to the main display.
-    pub(in crate::commands::agent::tree) struct Injector {
-        pub(in crate::commands::agent::tree) window: Option<u32>,
+    pub(crate) struct Injector {
+        pub(crate) window: Option<u32>,
         /// Log the events instead of posting them.
-        pub(in crate::commands::agent::tree) dry_run: bool,
+        pub(crate) dry_run: bool,
         warned: bool,
     }
 
     impl Injector {
-        pub(in crate::commands::agent::tree) const fn new(
-            window: Option<u32>,
-            dry_run: bool,
-        ) -> Self {
+        pub(crate) const fn new(window: Option<u32>, dry_run: bool) -> Self {
             Self {
                 window,
                 dry_run,
@@ -300,7 +297,7 @@ mod macos {
         /// Carry out `input` on the newest frame, `frame` pixels in size.
         /// A failure is returned for the mirror to report; the capture goes
         /// on.
-        pub(in crate::commands::agent::tree) fn act(
+        pub(crate) fn act(
             &mut self,
             input: &DocumentInput,
             frame: (u32, u32),
@@ -397,7 +394,7 @@ mod macos {
     }
 
     /// Post `events` to the HID event stream, as if typed and clicked.
-    pub(in crate::commands::agent::tree) fn post(events: &[Event]) -> Result<(), String> {
+    pub(crate) fn post(events: &[Event]) -> Result<(), String> {
         let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
             .map_err(|()| "CoreGraphics gave no event source".to_owned())?;
         let made = |event: Result<CGEvent, ()>| {

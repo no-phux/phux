@@ -26,9 +26,6 @@ phux-protocol.workspace = true
 phux-core.workspace = true
 # `snapshot --format vt` decodes the server's base64 rendered capture.
 base64.workspace = true
-# `phux agent page mirror` speaks the DevTools Protocol over a WebSocket.
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Defaults are controlled by this executable's feature forwarding below.
 phux-server = { path = "../phux-server", default-features = false }
 # The Terminal app: this binary composes the server with what a pane runs.
@@ -57,6 +54,8 @@ phux-work.workspace = true
 phux-plugin.workspace = true
 # `phux agent usage`: the plan-usage collector.
 phux-usage.workspace = true
+# `phux agent tree|surface|page|doc|app`: the producers the verbs run.
+phux-producer.workspace = true
 # `phux doctor` probes its own listener through the dial stack real clients
 # use; `relay` is the reference relay behind `phux relay` and `phux pair`.
 phux-dial = { workspace = true, features = ["relay"] }
@@ -99,6 +98,9 @@ phux-client = { workspace = true, features = ["testkit"] }
 phux-tui = { workspace = true, features = ["testkit"] }
 # Command-level wire mocks encode framed replies with `BytesMut`.
 bytes.workspace = true
+# The WebSocket HELLO test serves a WebSocket handshake.
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The PTY e2e suites run the real `phux attach` in a pseudoterminal and read
 # what it paints through a libghostty oracle.
 portable-pty.workspace = true
@@ -122,16 +124,3 @@ blake2 = "0.11"
 default = ["webtransport"]
 # Omit browser HTTP/3 support with --no-default-features; UDS, WS and QUIC stay.
 webtransport = ["phux-server/webtransport"]
-
-[target.'cfg(target_os = "macos")'.dependencies]
-accessibility = "0.2.0"
-accessibility-sys = "0.2.0"
-core-foundation = "0.10"
-# The safe CGEvent API posts a surface mirror's input; `highsierra` adds scroll events.
-core-graphics = { version = "0.24", features = ["highsierra"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# `phux agent tree mirror` on Linux reads AT-SPI over D-Bus.
-zbus = { version = "6.2", default-features = false, features = ["tokio"] }
-# `net`: the surface mirror's Wayland input sends its keymap fd over `SCM_RIGHTS`.
-rustix = { version = "1.1", default-features = false, features = ["net"] }

@@ -89,7 +89,7 @@ fn replaced(exe: &Path) -> bool {
 /// Report this host's targets; the server answers with `(session, mirror
 /// arguments)` for every mirror to run.
 async fn provide(socket: &Path) -> Result<Vec<(String, Vec<String>)>, String> {
-    let targets = super::surface_targets::list().unwrap_or_default();
+    let targets = phux_producer::surface::targets().unwrap_or_default();
     let targets = serde_json::to_string(&targets).map_err(|err| err.to_string())?;
     let reply = phux_client::mirror::provide(socket, targets)
         .await

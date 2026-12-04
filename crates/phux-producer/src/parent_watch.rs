@@ -11,7 +11,7 @@ use rustix::process::{Pid, test_kill_process};
 const POLL: Duration = Duration::from_millis(250);
 
 /// Exit this process once `pid` is gone; nothing when `None`.
-pub(super) fn exit_with(pid: Option<u32>) {
+pub fn exit_with(pid: Option<u32>) {
     if let Some(pid) = pid {
         watch(pid, || std::process::exit(0));
     }

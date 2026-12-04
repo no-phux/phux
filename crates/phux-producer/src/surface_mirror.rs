@@ -18,29 +18,23 @@ use std::process::ExitCode;
 use super::redial::Publisher;
 
 /// How the mirror was asked to run.
-#[cfg_attr(
-    not(any(target_os = "macos", target_os = "linux")),
-    expect(
-        dead_code,
-        reason = "only the macOS and Linux producers read the arguments"
-    )
-)]
-pub(super) struct MirrorArgs<'a> {
+#[derive(Debug)]
+pub struct MirrorArgs<'a> {
     /// The window, as `App` or `App:title fragment`; `display` for the main
     /// display (on Linux every output, or `display:NAME` for one).
-    pub(super) window: &'a str,
+    pub window: &'a str,
     /// The CoreGraphics window id, when known.
-    pub(super) window_id: Option<u32>,
+    pub window_id: Option<u32>,
     /// The pane the surface binds to; this process's own pane when absent.
-    pub(super) pane: Option<&'a str>,
+    pub pane: Option<&'a str>,
     /// Milliseconds between captures.
-    pub(super) interval_ms: u64,
+    pub interval_ms: u64,
     /// How each capture is encoded.
-    pub(super) frames: super::surface::Frames,
+    pub frames: super::surface::Frames,
     /// Log the input events viewers' intents would post instead of posting.
-    pub(super) dry_run_input: bool,
-    pub(super) json: bool,
-    pub(super) socket: Option<PathBuf>,
+    pub dry_run_input: bool,
+    pub json: bool,
+    pub socket: Option<PathBuf>,
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
@@ -48,9 +42,10 @@ pub(super) struct MirrorArgs<'a> {
     clippy::needless_pass_by_value,
     reason = "the stub keeps the producers' signature"
 )]
-pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
-    use crate::commands::json_err;
+#[must_use]
+pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::exit_codes::EXIT_USAGE;
+    use crate::json_err;
     json_err::Refusal::new(
         json_err::codes::USAGE_ERROR,
         "`phux agent surface mirror` captures on macOS or a wlroots Wayland compositor; this build is neither",
@@ -79,14 +74,15 @@ use super::surface_grim as platform;
 use macos as platform;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
+#[must_use]
+pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_client::tree::{self, Kind};
     use phux_config::socket::default_socket_path;
     use std::time::Duration;
 
     use super::{mirror_pane, report, run_command};
-    use crate::commands::json_err;
     use crate::exit_codes::EXIT_USAGE;
+    use crate::json_err;
 
     let MirrorArgs {
         window,
@@ -292,7 +288,7 @@ async fn publish_until_gone(
 /// A capture the platform refused or that failed.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn refused(json: bool, message: &str) -> ExitCode {
-    use crate::commands::json_err;
+    use crate::json_err;
     json_err::Refusal::new(
         json_err::codes::WORKLOAD,
         message,

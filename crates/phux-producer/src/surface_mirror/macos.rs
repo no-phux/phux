@@ -2,7 +2,7 @@
 
 use std::process::Command;
 
-use crate::commands::agent::tree::surface::Frames;
+use crate::surface::Frames;
 
 /// What `screencapture` is pointed at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +47,7 @@ fn window_by_name(spec: &str) -> Result<u32, String> {
 
 /// The on-screen windows as `[{id, owner, name, layer}]` JSON. Without
 /// Screen Recording access every `name` is empty.
-pub(in crate::commands::agent::tree) fn window_list() -> Result<String, String> {
+pub(crate) fn window_list() -> Result<String, String> {
     let output = Command::new("osascript")
         .args(["-l", "JavaScript", "-e", WINDOW_LIST])
         .output()

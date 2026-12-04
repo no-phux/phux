@@ -232,6 +232,8 @@ pub fn run() -> ExitCode {
     // left up; until the attach adopts it, every way out (a diagnostic, a
     // signal, a panic, a plain return) hands the shell its screen back.
     phux_tui::attach::adopt_alt_screen_handoff();
+    // The producers report through this binary's error contract and stdout.
+    phux_producer::install(&commands::agent::tree::ProducerCli);
     let code = run_cli();
     phux_tui::attach::leave_inherited_alt_screen();
     code

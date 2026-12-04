@@ -110,9 +110,9 @@ mod bus {
     use zbus::{Connection, OwnedObjectPath, OwnedVariant};
 
     use super::{Node, Source, walk};
-    use crate::commands::agent::tree::mirror::MAX_NODES;
-    use crate::commands::json_err;
     use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+    use crate::json_err;
+    use crate::mirror::MAX_NODES;
 
     /// An object on the bus: its connection's name and its path.
     type Ref = (String, OwnedObjectPath);
@@ -125,7 +125,7 @@ mod bus {
     const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 
     /// A running application, read over AT-SPI.
-    pub(in crate::commands::agent::tree) struct App {
+    pub(crate) struct App {
         conn: Connection,
         root: Ref,
         pid: u32,
@@ -133,7 +133,7 @@ mod bus {
 
     impl App {
         /// The registered application named `app` (or owned by `pid`).
-        pub(in crate::commands::agent::tree) async fn find(
+        pub(crate) async fn find(
             app: &str,
             pid: Option<u32>,
             json: bool,
@@ -187,12 +187,12 @@ mod bus {
             .emit(json))
         }
 
-        pub(in crate::commands::agent::tree) const fn pid(&self) -> u32 {
+        pub(crate) const fn pid(&self) -> u32 {
             self.pid
         }
 
         /// The whole tree, or `Null` once the application stops answering.
-        pub(in crate::commands::agent::tree) async fn read(&self, depth: usize) -> Value {
+        pub(crate) async fn read(&self, depth: usize) -> Value {
             let mut budget = MAX_NODES;
             walk(self, &self.root, "0".to_owned(), depth, &mut budget).await
         }
@@ -202,7 +202,7 @@ mod bus {
         /// skipped.
         // ponytail: no pixel fallback here; Linux input lives in the window
         // surface's mirror (`phux agent tree click --pixel`).
-        pub(in crate::commands::agent::tree) async fn activate(&self, id: &str) {
+        pub(crate) async fn activate(&self, id: &str) {
             let Some(at) = super::resolve(self, self.root.clone(), id).await else {
                 eprintln!("phux: activate {id} skipped: no such node");
                 return;

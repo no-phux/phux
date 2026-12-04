@@ -4,10 +4,12 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_client::tree::DocumentInput;
+use phux_client::tree::{self, DocumentInput, DocumentKey};
 
-use super::surface::FrameOpts;
-use super::{page_input, page_mirror};
+use super::surface::{FrameFormat, FrameOpts};
+use super::{SCHEMA_VERSION, run_on_target};
+use crate::commands::json_err;
+use crate::exit_codes::EXIT_USAGE;
 
 /// `phux agent page mirror`: drive a browser page over the Chrome debugging protocol (CDP).
 #[derive(Debug, usage::Subcommands)]
@@ -140,9 +142,9 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
             frames,
             json,
         } => {
-            super::parent_watch::exit_with(*parent_pid);
-            match frames.resolve(*json, super::surface::FrameFormat::Jpeg) {
-                Ok(frames) => page_mirror::run_mirror(page_mirror::MirrorArgs {
+            phux_producer::exit_with(*parent_pid);
+            match frames.resolve(*json, FrameFormat::Jpeg) {
+                Ok(frames) => phux_producer::page::run_mirror(phux_producer::page::MirrorArgs {
                     page,
                     port: port.unwrap_or(9222),
                     pane: pane.as_deref(),
@@ -154,14 +156,14 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
                 Err(code) => code,
             }
         }
-        PageAction::Navigate { target, url, json } => page_input::run_send(
+        PageAction::Navigate { target, url, json } => run_send(
             target,
             DocumentInput::Navigate { url: url.clone() },
             *json,
             socket,
         ),
         PageAction::Click { target, x, y, json } => {
-            page_input::run_send(target, DocumentInput::Click { x: *x, y: *y }, *json, socket)
+            run_send(target, DocumentInput::Click { x: *x, y: *y }, *json, socket)
         }
         PageAction::Drag {
             target,
@@ -170,7 +172,7 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
             x2,
             y2,
             json,
-        } => page_input::run_send(
+        } => run_send(
             target,
             DocumentInput::Drag {
                 from: (*x1, *y1),
@@ -179,14 +181,14 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
             *json,
             socket,
         ),
-        PageAction::Type { target, text, json } => page_input::run_send(
+        PageAction::Type { target, text, json } => run_send(
             target,
             DocumentInput::Type { text: text.clone() },
             *json,
             socket,
         ),
-        PageAction::Key { target, key, json } => match page_input::parse_key(key, *json) {
-            Ok(key) => page_input::run_send(target, DocumentInput::Key { key }, *json, socket),
+        PageAction::Key { target, key, json } => match parse_key(key, *json) {
+            Ok(key) => run_send(target, DocumentInput::Key { key }, *json, socket),
             Err(code) => code,
         },
         PageAction::Scroll {
@@ -194,13 +196,13 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
             dx,
             dy,
             json,
-        } => page_input::run_send(
+        } => run_send(
             target,
             DocumentInput::Scroll { dx: *dx, dy: *dy },
             *json,
             socket,
         ),
-        PageAction::Paste { target, text, json } => page_input::run_send(
+        PageAction::Paste { target, text, json } => run_send(
             target,
             DocumentInput::Paste {
                 text: text.clone(),
@@ -209,6 +211,56 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
             *json,
             socket,
         ),
-        PageAction::Copy { target, json } => page_input::run_copy(target, *json, socket),
+        PageAction::Copy { target, json } => run_copy(target, *json, socket),
     }
+}
+
+/// The key `name` names, or a usage error listing the keys.
+fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
+    DocumentKey::parse(name).ok_or_else(|| {
+        let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
+        json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            format!("unknown key {name:?}"),
+            format!("name one of {}", keys.join(", ")),
+            EXIT_USAGE,
+        )
+        .emit(json)
+    })
+}
+
+/// Send `input` to the producer of the page `target` names.
+fn run_send(target: &str, input: DocumentInput, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    let verb = "agent page input";
+    run_on_target(target, verb, json, socket, async move |conn, resource| {
+        tree::send_input(conn, resource, input).await?;
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": SCHEMA_VERSION,
+                    "sent": phux_client::selector::format_terminal_id(resource),
+                })
+            );
+        }
+        Ok(ExitCode::SUCCESS)
+    })
+}
+
+/// Print the host clipboard's text from the producer of the page `target`
+/// names.
+fn run_copy(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    let verb = "agent page copy";
+    run_on_target(target, verb, json, socket, async |conn, resource| {
+        let text = tree::copy_clipboard(conn, resource).await?;
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({ "schema_version": SCHEMA_VERSION, "text": text })
+            );
+        } else {
+            outln!("{text}");
+        }
+        Ok(ExitCode::SUCCESS)
+    })
 }
