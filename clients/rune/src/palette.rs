@@ -58,6 +58,8 @@ pub enum Target {
     StopForwards,
     /// Forward this port from the pane's machine, for a page that calls it.
     ForwardPort(ResourceId, u16),
+    /// A feature's own row, by the id its `Feature::palette` gave it.
+    Feature(String),
 }
 
 /// What the palette lists.

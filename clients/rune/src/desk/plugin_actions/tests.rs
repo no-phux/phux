@@ -20,7 +20,8 @@ fn desk_with_client() -> Desk {
 #[test]
 fn detached_rune_omits_previous_client_target() {
     let mut desk = desk_with_client();
-    let observed = serde_json::to_value(desk.capture_plugin_context()).unwrap();
+    let observed =
+        serde_json::to_value(desk.capture_plugin_context(ActionSource::RunePalette)).unwrap();
     assert_eq!(observed["source"], "rune_palette");
     assert_eq!(observed["client"], 1);
     assert_eq!(observed["target"]["session_name"], "budget");
@@ -30,7 +31,8 @@ fn detached_rune_omits_previous_client_target() {
     assert!(observed["target"].get("workspace").is_none());
     assert!(observed["target"].get("host").is_none());
     desk.connection.epoch += 1;
-    let stale = serde_json::to_value(desk.capture_plugin_context()).unwrap();
+    let stale =
+        serde_json::to_value(desk.capture_plugin_context(ActionSource::RunePalette)).unwrap();
     assert_eq!(stale["target"], serde_json::json!({}));
     assert!(stale.get("client").is_none());
 }

@@ -400,21 +400,9 @@ fn plugins_data_dir() -> Result<PathBuf, String> {
 }
 
 fn unguarded_plugins_data_dir() -> Result<PathBuf, String> {
-    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
-        && !xdg.is_empty()
-    {
-        return Ok(PathBuf::from(xdg).join("phux").join("plugins"));
-    }
-    let home = std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .ok_or_else(|| {
-            "cannot resolve the phux data dir: neither XDG_DATA_HOME nor HOME is set".to_owned()
-        })?;
-    Ok(PathBuf::from(home)
-        .join(".local")
-        .join("share")
-        .join("phux")
-        .join("plugins"))
+    plugin::installed_dir().ok_or_else(|| {
+        "cannot resolve the phux data dir: neither XDG_DATA_HOME nor HOME is set".to_owned()
+    })
 }
 
 fn load_fetched_manifest(plugin_root: &Path, reference: &str) -> Result<PluginManifest, String> {

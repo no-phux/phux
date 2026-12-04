@@ -115,6 +115,7 @@ the client's working directory.
 | `[[sidebar]]` | between Agents and Sessions | between the session list and its footer |
 | `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
 | `[[panes]]` | palette, keys | no |
+| `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
 Rune runs plugins on Linux and macOS. Its phone form draws actions only,
 and the iOS app runs no plugin commands.
@@ -196,6 +197,34 @@ inject code. A link that starts with `-` matches no handler.
   pane refuses it; open a window on that machine.
 
 The terminal UI's URL picker still only copies.
+
+## In-app UI
+
+A `[ui]` table declares scripts Phux Rune's desktop app runs inside its
+window, in a confined JavaScript engine: no files, network, processes or
+`eval`, only the capabilities the table lists and you allow. It is a lab:
+a build with the `plugin-ui` feature runs them while `[labs] plugin-ui` is
+on.
+
+```toml
+[ui]
+entry = "ui.js"                  # a .js file under the plugin folder
+contract = "0.1"                 # the major must match; a newer minor loads
+capabilities = ["panes.read", "panes.focus", "actions.run"]
+```
+
+| Capability | What the scripts get |
+| --- | --- |
+| `panes.read` | the facts a `[[sidebar]]` format reads: each pane's title, folder, tab, agent and its state |
+| `panes.focus` | show a pane, only when you press something the plugin drew |
+| `actions.run` | run one of this plugin's own `[[actions]]`, only when you press |
+
+`phux plugin validate` checks that the entry is a regular `.js` file inside
+the folder, the contract parses and its major is this phux's, and every
+capability is known. The terminal UI, the phone and the iOS app ignore
+`[ui]`. Writing the scripts, the prompt that turns a plugin on, and the
+security model are in
+[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md).
 
 ## Startup sidecars
 

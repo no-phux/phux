@@ -182,6 +182,7 @@ mod tests {
             sidebar: Vec::new(),
             themes: Vec::new(),
             startup: Vec::new(),
+            ui: None,
         }
     }
 

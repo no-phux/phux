@@ -47,5 +47,6 @@ fn plugin_json(entry: &RegistryEntry) -> serde_json::Value {
         "panes": entry.manifest.panes,
         "links": entry.manifest.links,
         "profiles": entry.manifest.profiles,
+        "ui": entry.manifest.ui,
     })
 }

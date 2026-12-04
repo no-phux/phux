@@ -89,6 +89,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
 | `labs.opencode-timeline` | unset — off. `true` draws an OpenCode agent session as its own timeline in a Rune desktop build with the `opencode-view` feature |
+| `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the dial decides: on when the attach leaves the machine, off otherwise. `true` / `false` force it on every transport |
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |

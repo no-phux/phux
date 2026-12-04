@@ -230,7 +230,7 @@ fn surfaces_load_when_the_config_changes_and_not_before() {
 
 /// A window on session `phux`: two tabs over four terminals and one alone, agents and
 /// exit codes in some, every plugin surface declared.
-fn window(dark: bool, size: (f32, f32)) -> Runtime<Desk> {
+pub(in crate::features::plugins) fn window(dark: bool, size: (f32, f32)) -> Runtime<Desk> {
     let mut replica = crate::test_support::terminal::Replica::new(120, 40, 1);
     replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n");
     let mut desk = crate::test_support::window();

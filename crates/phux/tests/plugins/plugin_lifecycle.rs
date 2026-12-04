@@ -237,6 +237,58 @@ fn validate_rejects_an_event_that_names_no_hook_event() {
 }
 
 #[test]
+fn validate_checks_the_ui_table() {
+    let tmp = TempDir::new().expect("tempdir");
+    let xdg = tmp.path().join("xdg");
+    let plugin = tmp.path().join("plugin");
+    let manifest = write_manifest(&plugin, "example.board");
+    let base = std::fs::read_to_string(&manifest).expect("read manifest");
+    std::fs::write(plugin.join("ui.js"), "module.exports = {};").expect("write entry");
+    let manifest_arg = manifest.to_string_lossy().into_owned();
+    let with_ui = |table: &str| {
+        std::fs::write(&manifest, format!("{base}\n[ui]\n{table}\n")).expect("write manifest");
+        run_with_xdg(&["plugin", "validate", &manifest_arg], &xdg)
+    };
+
+    let (code, stdout, stderr) =
+        with_ui("entry = \"ui.js\"\ncontract = \"0.1\"\ncapabilities = [\"panes.read\"]");
+    assert_eq!(code, 0, "stderr={stderr}");
+    assert!(stdout.contains("valid example.board"), "stdout={stdout}");
+    let (code, stdout, stderr) =
+        run_with_xdg(&["plugin", "validate", &manifest_arg, "--json"], &xdg);
+    assert_eq!(code, 0, "stderr={stderr}");
+    assert!(stdout.contains("\"capabilities\""), "stdout={stdout}");
+
+    let (code, stdout, stderr) = with_ui("entry = \"ui.js\"\ncontract = \"0.9\"");
+    assert_eq!(code, 0, "stderr={stderr}");
+    assert!(
+        stdout.contains("[ui] contract 0.9 is newer"),
+        "stdout={stdout}"
+    );
+
+    for (table, why) in [
+        (
+            "entry = \"missing.js\"\ncontract = \"0.1\"",
+            "does not exist",
+        ),
+        (
+            "entry = \"../ui.js\"\ncontract = \"0.1\"",
+            "relative path under the plugin root",
+        ),
+        ("entry = \"ui.js\"\ncontract = \"1.0\"", "is not supported"),
+        (
+            "entry = \"ui.js\"\ncontract = \"0.1\"\ncapabilities = [\"fs.read\"]",
+            "is unknown",
+        ),
+        ("entry = \"ui.js\"", "missing field `contract`"),
+    ] {
+        let (code, _, stderr) = with_ui(table);
+        assert_ne!(code, 0, "{table}");
+        assert!(stderr.contains(why), "{table}: stderr={stderr}");
+    }
+}
+
+#[test]
 #[cfg(unix)]
 fn lifecycle_refuses_to_overwrite_symlinked_config() {
     let tmp = TempDir::new().expect("tempdir");

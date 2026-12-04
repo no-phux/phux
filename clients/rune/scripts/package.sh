@@ -19,7 +19,7 @@ repo="$(cd "$here/../.." && pwd)"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
-# Optional Cargo features (`opencode-view`); the notices follow the same graph.
+# Optional Cargo features (`opencode-view`, `plugin-ui`); the notices follow the same graph.
 features="${PHUX_RUNE_FEATURES:-}"
 cargo build --locked --release --manifest-path "$here/Cargo.toml" ${features:+--features "$features"}
 binary="$here/target/release/phux-rune"

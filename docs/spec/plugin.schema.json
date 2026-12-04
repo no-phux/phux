@@ -715,6 +715,41 @@
       ],
       "type": "object"
     },
+    "RawPluginManifestUi": {
+      "additionalProperties": false,
+      "description": "`[ui]` as written.",
+      "properties": {
+        "capabilities": {
+          "default": [],
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "capabilities-append": {
+          "default": [],
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contract": {
+          "description": "The contract version the scripts target (`MAJOR.MINOR`, such as `\"0.1\"`).",
+          "type": "string"
+        },
+        "entry": {
+          "description": "The entry module: a `.js` file under the plugin root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entry",
+        "contract"
+      ],
+      "type": "object"
+    },
     "RawPluginManifestWidget": {
       "additionalProperties": true,
       "description": "Raw `[[widgets]]` entry. No `deny_unknown_fields`: every key besides\n`id` / `slot` / `kind` is a kind-specific widget option captured by the\nflattened `opts` map (the same open shape `[status]` widget tables use).",
@@ -927,6 +962,17 @@
         "$ref": "#/definitions/RawPluginManifestTheme"
       },
       "type": "array"
+    },
+    "ui": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RawPluginManifestUi"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "In-app UI for phux Rune's desktop app: scripts in a confined engine\nwith only the capabilities listed."
     },
     "version": {
       "type": "string"

@@ -233,6 +233,15 @@ fn report_validation(entries: &[RegistryEntry], json: bool) -> ExitCode {
     }
     for entry in entries {
         outln!("valid {}", entry.manifest.id);
+        if let Some(ui) = &entry.manifest.ui
+            && plugin::ui_contract_is_newer(&ui.contract)
+        {
+            outln!(
+                "  [ui] contract {} is newer than this phux's {}: what it adds is absent",
+                ui.contract,
+                plugin::UI_CONTRACT
+            );
+        }
     }
     ExitCode::SUCCESS
 }

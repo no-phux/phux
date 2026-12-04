@@ -30,6 +30,9 @@ pub(crate) fn widgets(desk: &Desk, t: &Tokens) -> Option<El> {
     drawn::widgets(desk, t)
 }
 
+#[cfg(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos")))]
+pub(super) use drawn::session_panes;
+
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub(crate) const fn sidebar(_: &Desk, _: &Tokens) -> Option<El> {
     None
@@ -70,6 +73,19 @@ mod drawn {
             .enumerate()
             .map(|(at, r)| pane(desk, &r.id, tabs.len() + at, r.label.clone()));
         tabbed.chain(alone).collect()
+    }
+
+    /// The selected session's name and its terminals as a section's tokens
+    /// read them: the facts a `[ui]` script's `panes.read` reads too.
+    pub(in crate::features::plugins) fn session_panes<R>(
+        desk: &Desk,
+        then: impl FnOnce(&str, &[Pane<'_>]) -> R,
+    ) -> R {
+        let session = desk.selected_session_name().unwrap_or_default();
+        let rest: Vec<Addressable> = (desk.addressable().into_iter())
+            .filter(|r| r.id.host().is_none() && r.session == session)
+            .collect();
+        then(&session, &panes(desk, &rest))
     }
 
     fn pane<'a>(desk: &'a Desk, id: &'a ResourceId, index: usize, window: String) -> Pane<'a> {
@@ -115,11 +131,9 @@ mod drawn {
         if fit == 0 {
             return None;
         }
-        let session = desk.selected_session_name().unwrap_or_default();
-        let rest: Vec<Addressable> = (desk.addressable().into_iter())
-            .filter(|r| r.id.host().is_none() && r.session == session)
-            .collect();
-        let sections = project(&specs[..fit], &panes(desk, &rest));
+        let (session, sections) = session_panes(desk, |session, panes| {
+            (session.to_owned(), project(&specs[..fit], panes))
+        });
         Some(
             col()
                 .key("plugin-sections")

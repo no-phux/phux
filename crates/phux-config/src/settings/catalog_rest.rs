@@ -110,4 +110,15 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  ignore it.",
         applies: Applies::NextAttach,
     },
+    SettingSpec {
+        key: "labs.plugin-ui",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "Plugins' [ui] scripts draw in Rune's window",
+        detail: "Only a Rune desktop build with the plugin-ui feature acts on it: an enabled \
+                 plugin with a [ui] table runs its scripts in a confined engine and draws \
+                 sidebar sections, title bar items and palette commands, once you allow the \
+                 capabilities it asks for. Unset and false run none; other clients ignore it.",
+        applies: Applies::NextAttach,
+    },
 ];

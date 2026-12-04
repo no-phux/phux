@@ -39,6 +39,8 @@ allow-git = [
     "https://github.com/anomalyco/rune",
     # session-view and opencode-kit, under the optional opencode-view.
     "https://github.com/anomalyco/opencode-rune",
+    # psychoscript, rune-psychoscript's engine, under the optional plugin-ui.
+    "https://github.com/anomalyco/psychoscript",
     "https://github.com/no-phux/quictun",
     "https://github.com/phall1/libghostty-rs",
 ]
