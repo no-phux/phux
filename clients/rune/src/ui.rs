@@ -325,15 +325,41 @@ fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
 }
 
 /// Paint exactly the ordering that determines keyboard, IME and paste
-/// ownership. The phone places its keyboard after these layers.
+/// ownership.
 fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     for surface in desk.surfaces() {
-        if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
-            root = root.children(phone::navigation::frost(desk));
-        }
         root = root.children(surface_view(surface, desk, p, top, cx));
     }
     root
+}
+
+/// The phone's floating surfaces in the same order, split by where they
+/// stand: what stays in the content box (the frost, a drawer a finger is
+/// still pulling, the kit's context menu), and the frames of its modals
+/// over the whole phone, back to front ([`phone::frame`]). Each modal
+/// builds its own frame on a phone; one that does not (the galaxy) is
+/// framed here, so it still stands in order among them. The pane picker
+/// and Settings, modals over the stage, come first, as the stage does.
+fn phone_surfaces(desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> (Vec<El>, Vec<El>) {
+    let mut content = Vec::new();
+    let mut frames: Vec<El> = spatial::picker_frame(desk, top)
+        .into_iter()
+        .chain(phone::settings_frame(desk, top))
+        .collect();
+    for surface in desk.surfaces() {
+        if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
+            content.extend(phone::navigation::frost(desk));
+        }
+        let Some(view) = surface_view(surface, desk, p, top, cx) else {
+            continue;
+        };
+        match surface {
+            Surface::PhonePull | Surface::ContextMenu | Surface::Toasts => content.push(view),
+            Surface::Galaxy => frames.push(phone::frame("galaxy-frame", el().child(view))),
+            _ => frames.push(view),
+        }
+    }
+    (content, frames)
 }
 
 fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> Option<El> {

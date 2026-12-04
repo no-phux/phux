@@ -331,13 +331,10 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
             Some(0.0),
             Some(0.0),
         )
-        .modal_tx(true, Desk::settings_escape)
-        .label("Settings")
-        // It arrives as nothing, leaving the entrance to the page; the page
-        // goes as part of it, so it leaves as the page would.
-        .transition(super::phone::motion::holding(super::phone::motion::level(true, t)))
-        // Over the terminal it replaces, which fades where it stood.
-        .paint_order(1)
+        // Its modal is the frame it stands in (`phone::settings_frame`),
+        // which also owns the dock its search is typed with. It arrives as
+        // nothing, leaving the entrance to the page.
+        .transition(rune::Transition::none())
         .child(super::phone::swipeable(
             desk,
             col()

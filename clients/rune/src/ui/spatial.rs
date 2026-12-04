@@ -52,18 +52,43 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         .child(pager(phone, &key, content, &page));
     // The toolbar sits on the terminal's ground, so it takes that ground's
     // tokens, as the phone's other controls do.
-    let mut stage = area.key("phone-spatial-shell").child(
+    area.key("phone-spatial-shell").child(
         col()
             .w_full()
             .h_full()
             .min_h(0.0)
             .child(viewport)
             .child(toolbar(desk, all.len() > 1, &ground_look(desk))),
-    );
-    if desk.phone_picker_visible() {
-        stage = stage.child(picker(desk, &all, &shown.resource, &page));
+    )
+}
+
+/// The pane picker's frame ([`super::phone::frame`]): a modal of its own
+/// over the whole phone, so it owns the dock its keys come from. The
+/// picker covers the stage under the top bar's slot, down to the dock;
+/// tabs and a find bar under the stage are as inert as the stage while it
+/// shows, so it covers them too.
+pub(super) fn picker_frame(desk: &Desk, top: f32) -> Option<El> {
+    if !desk.phone_picker_visible() {
+        return None;
     }
-    stage
+    let phone = desk.phone.as_ref()?;
+    let shown = desk.connection.shown.as_ref()?;
+    let fallback = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
+    let tree = phone.tree.as_ref().unwrap_or(&fallback);
+    let all = spatial::rects(tree);
+    all.iter().find(|(id, _)| id == &shown.resource)?;
+    let page = super::phone::page_look(desk);
+    let stage = super::phone::top_bar_slot();
+    let room = el()
+        .pin(Some(0.0), Some(top + stage), Some(0.0), Some(0.0))
+        .transition(rune::Transition::none())
+        .child(picker(desk, &all, &shown.resource, &page));
+    Some(
+        super::phone::frame("phone-picker-modal", el().child(room))
+            .modal(true, Desk::close_phone_picker)
+            .on_key(|d: &mut Desk, event, _| d.phone_picker_key(event))
+            .on_paste(|_: &mut Desk, _, _| {}),
+    )
 }
 
 /// Move and Panes, only when there is somewhere to go. A lone terminal
@@ -454,12 +479,10 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
                 .child(el().w_full().padding(s.s2).child(controls))
         }));
     let panel = p.elevate(panel, Tier::Floating);
-    el().key("phone-picker-modal")
+    // Its modal is the frame it stands in ([`picker_frame`]).
+    el().key("phone-picker-scrim")
         .cover()
         .fill(p.roles.layer.scrim.paint())
-        .modal(true, Desk::close_phone_picker)
-        .on_key(|d: &mut Desk, event, _| d.phone_picker_key(event))
-        .on_paste(|_: &mut Desk, _, _| {})
         .child(panel)
 }
 

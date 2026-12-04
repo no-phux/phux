@@ -5,7 +5,7 @@
 use crate::ui::controls::{Ground, Surface};
 use rune::{Color, El, Tx, col, el, row};
 
-use super::{Level, Rule, footer_hints, heading, icon_press, scrim};
+use super::{Level, Rule, footer_hints, heading, held, icon_press};
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Bottom;
 use crate::ui::phone::sheet::{BottomSheet, bottom};
@@ -134,7 +134,7 @@ impl Sheet {
     pub(crate) fn build(self, desk: &Desk, body: El, t: &Tokens) -> El {
         match self.bottom.filter(|_| desk.phone.is_some()) {
             Some(which) => self.phone(desk, which, body, t),
-            None => self.desktop(body, t),
+            None => self.desktop(desk, body, t),
         }
     }
 
@@ -150,7 +150,7 @@ impl Sheet {
         bottom(desk, sheet, t)
     }
 
-    fn desktop(mut self, body: El, t: &Tokens) -> El {
+    fn desktop(mut self, desk: &Desk, body: El, t: &Tokens) -> El {
         let header = self.header(t);
         let foot = self.footer(t);
         let body = self.body(body, t);
@@ -178,7 +178,7 @@ impl Sheet {
             Some(dress) => dress(panel),
             None => panel,
         };
-        self.place(panel, t)
+        self.place(desk, panel, t)
     }
 
     /// The title, then `aside` and the close at the trailing edge.
@@ -268,19 +268,19 @@ impl Sheet {
     }
 
     /// The panel on the scrim, `SHEET.top` down when the window has room.
-    fn place(self, panel: El, t: &Tokens) -> El {
+    fn place(self, desk: &Desk, panel: El, t: &Tokens) -> El {
         let s = &t.space;
         let base = col()
             .key(format!("{}-scrim", self.key))
             .py(s.s4)
             .px(s.s4)
             .items_center();
-        let held = scrim(base, self.title, Some(self.close), t);
-        let held = match self.escape {
+        let content = [el().grow(1.0).max_h(SHEET.top - s.s4), panel];
+        let key = format!("{}-modal", self.key);
+        let held = held(desk, &key, base, content, self.title, Some(self.close), t);
+        match self.escape {
             Some(escape) => held.modal_tx(true, escape),
             None => held,
-        };
-        held.child(el().grow(1.0).max_h(SHEET.top - s.s4))
-            .child(panel)
+        }
     }
 }

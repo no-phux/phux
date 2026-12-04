@@ -55,7 +55,8 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
     }
     d.connection.preedit = None;
     // A sheet's focus trap would immediately refocus its first editor after
-    // blur. Keep focus on the post-modal Done control while hiding input.
+    // blur. Keep focus on Done, in the dock the sheet's frame owns, while
+    // hiding input.
     // The focusable control receives pointer focus before this handler. Do
     // not blur it: that would reactivate the sheet's first-field focus trap.
     tx.instant();

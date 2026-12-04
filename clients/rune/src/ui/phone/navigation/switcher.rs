@@ -55,10 +55,6 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
         .pt(top)
         .pb(s.s3)
         .gap(s.s3)
-        .label("Switch session")
-        .modal(true, Desk::close_phone_navigation)
-        .on_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
-        .on_paste(|_: &mut Desk, _, _| {})
         .child(header.max_w(super::column_max()))
         .child(body.px(super::grid::margin()).max_w(super::column_max()))
 }

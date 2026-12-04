@@ -19,25 +19,50 @@ use crate::ui::tokens::GlassSurface;
 /// once.
 pub(super) fn layer(desk: &Desk, page_el: El, page: Page, top: f32, p: &Look) -> El {
     let (away, layer) = if page == Page::Sessions {
-        let drift = p.space.s16;
-        // The list goes ahead of its frost, which clears after it.
-        let springs = list_springs(p);
-        let drawer = rune::Transition::offset(-drift, 0.0)
-            .combined(rune::Transition::opacity())
-            .springs(springs);
         // Over a sheet it replaces (the switcher's All sessions), which
         // lowers under the frost rather than across the list.
-        let layer = el().transition(drawer).paint_order(OVER_LEAVING);
+        let layer = el()
+            .transition(motion_of(page, p))
+            .paint_order(OVER_LEAVING);
         (Away::Sessions, layer.child(page_el))
     } else {
         let sheet = el()
-            .transition(motion::sheet(p))
+            .transition(motion_of(page, p))
             .child(page_el)
             .child(crate::ui::phone::sheet::grabber(top, p));
         (Away::Sheet(page), sheet)
     };
     let layer = layer.key(layer_key(page)).cover();
     crate::ui::phone::swipeable(desk, layer, away, p)
+}
+
+/// How `page`'s layer comes and goes. Sessions drifts in from the left
+/// edge, the list going ahead of its frost, which clears after it; every
+/// other page rises as a sheet.
+fn motion_of(page: Page, p: &Look) -> rune::Transition {
+    if page != Page::Sessions {
+        return motion::sheet(p);
+    }
+    rune::Transition::offset(-p.space.s16, 0.0)
+        .combined(rune::Transition::opacity())
+        .springs(list_springs(p))
+}
+
+/// An open page's modal frame: its key, and how it leaves, taking its
+/// layer and the dock it owns with it as the layer would leave.
+pub(super) fn modal_motion(page: Page, p: &Look) -> (String, rune::Transition) {
+    (format!("{}-modal", layer_key(page)), motion_of(page, p))
+}
+
+/// Where an open page's modal frame paints among the phone's frames:
+/// Sessions over a page leaving as it comes in, as its layer does.
+pub(super) fn frame_order(page: Page) -> i16 {
+    let over = if page == Page::Sessions {
+        OVER_LEAVING
+    } else {
+        0
+    };
+    crate::ui::phone::FRONT + over
 }
 
 /// Where Sessions and its frost paint among the phone's surfaces: over a

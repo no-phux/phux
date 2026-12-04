@@ -44,7 +44,8 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     let p = &super::page_look(desk);
     if page == Page::Switcher {
-        return Some(layer(desk, switcher::view(desk, top, p), page, top, p));
+        let switcher = layer(desk, switcher::view(desk, top, p), page, top, p);
+        return Some(modal(switcher, page, "Switch session", p));
     }
     let title = match page {
         Page::Sessions => "Sessions",
@@ -67,19 +68,28 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
                 phone.page_size = [rect[2], rect[3]];
             }
         })
-        .label(title)
         .child(header)
         .child(body.max_w(column_max()))
         .children(menu::view(desk, p));
     let sheet = drawer(sheet, page, pull, phone.stage[0], p);
-    let sheet = match pull {
-        Some(_) => sheet.inert(),
-        None => sheet
-            .modal(true, Desk::close_phone_navigation)
-            .on_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
-            .on_paste(|_: &mut Desk, _, _| {}),
-    };
-    Some(layer(desk, sheet, page, top, p))
+    Some(match pull {
+        // Not yet open: nothing to own, and nothing it can be pressed for.
+        Some(_) => layer(desk, sheet.inert().label(title), page, top, p),
+        None => modal(layer(desk, sheet, page, top, p), page, title, p),
+    })
+}
+
+/// An open page's modal: the frame its layer comes and goes in, which owns
+/// the dock its search is typed with. The page goes as its layer does.
+fn modal(layer: El, page: Page, title: &'static str, p: &Look) -> El {
+    let (key, leaving) = layer::modal_motion(page, p);
+    super::frame(key, el().child(layer))
+        .label(title)
+        .modal(true, Desk::close_phone_navigation)
+        .on_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
+        .on_paste(|_: &mut Desk, _, _| {})
+        .transition(super::motion::holding(leaving))
+        .paint_order(layer::frame_order(page))
 }
 
 fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
