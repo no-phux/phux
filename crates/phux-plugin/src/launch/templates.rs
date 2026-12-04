@@ -23,108 +23,126 @@ fn load_templates(config_path: &Path) -> Result<Vec<LoadedTemplate>, LaunchError
             });
         }
     }
-    // A declared OpenCode profile always wins, including broken templates
-    // named opencode.toml. Never hide an explicit error behind the fallback.
-    if !out.iter().any(|entry| {
-        template_file_names(&entry.path, "opencode")
-            || entry
-                .template
-                .as_ref()
-                .is_ok_and(|template| template.id == "opencode")
-    }) {
-        out.push(builtin_opencode());
-    }
-    // A declared fx integration owns the name even when it is broken: do not
-    // mask a configuration error with the built-in ACP profile.
-    if !out.iter().any(|entry| {
-        template_file_names(&entry.path, "fx")
-            || entry.template.as_ref().is_ok_and(|template| template.id == "fx")
-    }) {
-        out.push(builtin_fx());
+    // A declared profile owns its id even when it is broken: never mask a
+    // configuration error behind the built-in fallback.
+    for template in builtin_templates() {
+        let declared = out.iter().any(|entry| {
+            template_file_names(&entry.path, &template.id)
+                || entry
+                    .template
+                    .as_ref()
+                    .is_ok_and(|declared| declared.id == template.id)
+        });
+        if !declared {
+            out.push(LoadedTemplate {
+                plugin_id: BUILTIN_PLUGIN_ID.into(),
+                plugin_root: PathBuf::new(),
+                path: PathBuf::from(format!("{}.toml", template.id)),
+                template: Ok(template),
+            });
+        }
     }
     Ok(out)
 }
 
-/// The `OpenCode` executable this host runs: the first `opencode` on `PATH`,
-/// else the installer's `~/.opencode/bin/opencode`. Never a login shell.
-#[must_use]
-pub fn opencode_executable_path() -> Option<PathBuf> {
-    opencode_executable(
+/// Owner id of the templates compiled into the binary.
+const BUILTIN_PLUGIN_ID: &str = "phux.builtin";
+
+include!(concat!(env!("OUT_DIR"), "/builtin_templates.rs"));
+
+/// The `builtin/*.toml` templates, parsed once. One that fails to parse is a
+/// build defect the crate's tests catch, and is skipped here.
+fn parsed_builtins() -> &'static [IntegrationTemplate] {
+    static PARSED: std::sync::OnceLock<Vec<IntegrationTemplate>> = std::sync::OnceLock::new();
+    PARSED.get_or_init(|| {
+        BUILTIN_TEMPLATES
+            .iter()
+            .filter_map(|text| {
+                let mut template =
+                    integration::parse_integration_template(text, Path::new("")).ok()?;
+                template.template_path = PathBuf::new();
+                Some(template)
+            })
+            .collect()
+    })
+}
+
+/// The built-in templates as this host runs them: an `[acp]` program that
+/// declares `install_paths` is pinned to the absolute path found now.
+fn builtin_templates() -> Vec<IntegrationTemplate> {
+    builtin_templates_at(
         std::env::var_os("PATH").as_deref(),
         std::env::var_os("HOME").as_deref(),
     )
 }
 
-fn builtin_opencode() -> LoadedTemplate {
-    let executable = opencode_executable_path().map_or_else(
-        || "opencode".to_owned(),
-        |path| path.to_string_lossy().into_owned(),
-    );
-    LoadedTemplate {
-        plugin_id: "phux.builtin".into(),
-        plugin_root: PathBuf::new(),
-        path: PathBuf::from("opencode.toml"),
-        template: Ok(IntegrationTemplate {
-            id: "opencode".into(),
-            display_name: Some("OpenCode".into()),
-            kind: Some("terminal-agent".into()),
-            launch: None,
-            native: Some(integration::IntegrationNativeLaunch {
-                backend: NativeBackend::Acp,
-                provider: "opencode".into(),
-                launch: IntegrationLaunch {
-                    command: vec![executable.clone(), "acp".into()],
-                    required_executables: vec![executable],
-                    working_directory: LaunchWorkingDirectory::Workspace,
-                },
-            }),
-            template_path: PathBuf::new(),
-            session_identity: None,
-            agent_identity: Some(IntegrationAgentIdentity {
-                name: Some("opencode".into()),
-                kind: Some("opencode".into()),
-            }),
-        }),
-    }
+fn builtin_templates_at(path: Option<&OsStr>, home: Option<&OsStr>) -> Vec<IntegrationTemplate> {
+    parsed_builtins()
+        .iter()
+        .cloned()
+        .map(|mut template| {
+            if let Some(native) = template.native.as_mut() {
+                native.pin_program(path, home);
+            }
+            template
+        })
+        .collect()
 }
 
-/// fx's official ACP server runs on the host that owns the workspace.
-fn builtin_fx() -> LoadedTemplate {
-    LoadedTemplate {
-        plugin_id: "phux.builtin".into(),
-        plugin_root: PathBuf::new(),
-        path: PathBuf::from("fx.toml"),
-        template: Ok(IntegrationTemplate {
-            id: "fx".into(),
-            display_name: Some("fx".into()),
-            kind: Some("terminal-agent".into()),
-            launch: None,
-            native: Some(integration::IntegrationNativeLaunch {
-                backend: NativeBackend::Acp,
-                provider: "fx".into(),
-                launch: IntegrationLaunch {
-                    command: vec!["fx".into(), "acp".into()],
-                    required_executables: vec!["fx".into()],
-                    working_directory: LaunchWorkingDirectory::Workspace,
-                },
-            }),
-            template_path: PathBuf::new(),
-            session_identity: None,
-            agent_identity: Some(IntegrationAgentIdentity {
-                name: Some("fx".into()),
-                kind: Some("fx".into()),
-            }),
-        }),
-    }
+/// Every built-in integration's id and display name, in built-in order.
+#[must_use]
+pub fn builtin_integrations() -> Vec<(String, Option<String>)> {
+    parsed_builtins()
+        .iter()
+        .map(|template| (template.id.clone(), template.display_name.clone()))
+        .collect()
 }
 
-fn opencode_executable(path: Option<&OsStr>, home: Option<&OsStr>) -> Option<PathBuf> {
-    executable_at_path("opencode", path).or_else(|| {
-        let installed = Path::new(home?).join(".opencode/bin/opencode");
-        is_executable(&installed)
-            .then(|| installed.canonicalize().ok())
-            .flatten()
-    })
+/// The executable a built-in integration's ACP program resolves to here.
+///
+/// Only a template that declares `install_paths` resolves: the first on
+/// `PATH`, else the installer's location. Never a login shell.
+#[must_use]
+pub fn builtin_program_path(integration_id: &str) -> Option<PathBuf> {
+    let native = parsed_builtins()
+        .iter()
+        .find(|template| template.id == integration_id)?
+        .native
+        .as_ref()
+        .filter(|native| !native.install_paths.is_empty())?;
+    integration::locate_program(
+        &native.launch.command[0],
+        &native.install_paths,
+        std::env::var_os("PATH").as_deref(),
+        std::env::var_os("HOME").as_deref(),
+    )
+}
+
+/// The sign-in command for a resolved native launch, if its provider has one.
+///
+/// It is the provider's built-in `[acp] auth_args`, offered when the launch
+/// runs that provider's own program (same file name, same arguments) and it
+/// exists on this host. A wrapper or a customized argv gets none.
+#[must_use]
+pub fn auth_command(resolved: &ResolvedLaunch) -> Option<Vec<String>> {
+    let provider = &resolved.native.as_ref()?.provider;
+    let (executable, args) = resolved.argv.split_first()?;
+    let acp = parsed_builtins()
+        .iter()
+        .filter_map(|template| template.native.as_ref())
+        .find(|acp| acp.provider == *provider && !acp.auth_args.is_empty())?;
+    let (program, program_args) = acp.launch.command.split_first()?;
+    if args != program_args
+        || Path::new(executable).file_name()? != Path::new(program).file_name()?
+        || executable_path(executable).is_none()
+    {
+        return None;
+    }
+    Some(
+        std::iter::once(executable.clone())
+            .chain(acp.auth_args.iter().cloned())
+            .collect(),
+    )
 }
 
 fn enabled_plugins(config_path: &Path) -> Result<Vec<EnabledPlugin>, LaunchError> {

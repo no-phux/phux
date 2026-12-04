@@ -36,8 +36,7 @@ fn catalog_at(config: &Path) -> Result<NativeIntegrationCatalog, CommandResult> 
     let mut names = BTreeMap::new();
     // Include built-in profiles even when a broken override suppresses their
     // fallback: a missing button must not conceal a configuration error.
-    names.insert("opencode".to_owned(), Some("OpenCode".to_owned()));
-    names.insert("fx".to_owned(), Some("fx".to_owned()));
+    names.extend(phux_plugin::builtin_integrations());
     for item in items {
         names.insert(item.integration_id, item.display_name);
         if names.len() > MAX_INTEGRATIONS {
@@ -58,7 +57,7 @@ fn catalog_at(config: &Path) -> Result<NativeIntegrationCatalog, CommandResult> 
                 integration,
                 display_name,
                 native_available: outcome.is_ok(),
-                auth_command: outcome.as_ref().ok().and_then(auth_command),
+                auth_command: outcome.as_ref().ok().and_then(phux_plugin::auth_command),
                 native_detail: outcome.err().map(|error| error.to_string()),
             }
         })
@@ -66,20 +65,6 @@ fn catalog_at(config: &Path) -> Result<NativeIntegrationCatalog, CommandResult> 
     let catalog = NativeIntegrationCatalog { integrations };
     validate_payload(&catalog).map_err(refusal)?;
     Ok(catalog)
-}
-
-fn auth_command(resolved: &phux_plugin::ResolvedLaunch) -> Option<Vec<String>> {
-    let [executable, mode] = resolved.argv.as_slice() else {
-        return None;
-    };
-    if resolved.native.as_ref()?.provider != "opencode"
-        || mode != "acp"
-        || Path::new(executable).file_name()? != "opencode"
-        || phux_plugin::executable_path(executable).is_none()
-    {
-        return None;
-    }
-    Some(vec![executable.clone(), "auth".into(), "login".into()])
 }
 
 pub(super) async fn launch(

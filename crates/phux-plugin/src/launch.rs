@@ -216,14 +216,76 @@ mod tests {
         std::fs::create_dir(&bin).unwrap();
         std::fs::write(&official, "#!/bin/sh\nexit 0\n").unwrap();
         std::fs::set_permissions(&official, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let resolve = || super::opencode_executable(Some(bin.as_os_str()), Some(home.as_os_str()));
-        assert_eq!(resolve(), Some(official.canonicalize().unwrap()));
+        // The pinned program is both argv[0] and the required executable.
+        let resolve = || {
+            let templates =
+                super::builtin_templates_at(Some(bin.as_os_str()), Some(home.as_os_str()));
+            let launch = templates
+                .into_iter()
+                .find(|template| template.id == "opencode")
+                .and_then(|template| template.native)
+                .expect("built-in opencode ACP profile")
+                .launch;
+            assert_eq!(launch.command[1..], ["acp"]);
+            assert_eq!(launch.required_executables, [launch.command[0].clone()]);
+            launch.command[0].clone()
+        };
+        let path_of =
+            |path: &std::path::Path| path.canonicalize().unwrap().to_string_lossy().into_owned();
+        assert_eq!(resolve(), path_of(&official));
         let on_path = bin.join("opencode");
         std::fs::copy(&official, &on_path).unwrap();
-        assert_eq!(resolve(), Some(on_path.canonicalize().unwrap()));
+        assert_eq!(resolve(), path_of(&on_path));
         std::fs::remove_file(&on_path).unwrap();
         std::fs::set_permissions(&official, std::fs::Permissions::from_mode(0o600)).unwrap();
-        assert_eq!(resolve(), None);
+        assert_eq!(resolve(), "opencode");
+    }
+
+    /// The built-ins are the embedded `builtin/*.toml` templates, in file
+    /// order, exactly as the former Rust constructors built them.
+    #[test]
+    fn builtin_templates_are_the_embedded_profiles() {
+        use phux_config::integration::{LaunchWorkingDirectory, NativeBackend};
+        assert_eq!(
+            super::BUILTIN_TEMPLATES.len(),
+            super::parsed_builtins().len()
+        );
+        assert_eq!(
+            super::builtin_integrations(),
+            [
+                ("opencode".to_owned(), Some("OpenCode".to_owned())),
+                ("fx".to_owned(), Some("fx".to_owned())),
+            ]
+        );
+        for template in super::parsed_builtins() {
+            let id = template.id.as_str();
+            assert_eq!(template.kind.as_deref(), Some("terminal-agent"));
+            assert!(template.launch.is_none() && template.session_identity.is_none());
+            assert_eq!(template.template_path, std::path::PathBuf::new());
+            let identity = template.agent_identity.as_ref().expect("identity");
+            assert_eq!(
+                (identity.name.as_deref(), identity.kind.as_deref()),
+                (Some(id), Some(id))
+            );
+            let acp = template.native.as_ref().expect("acp");
+            assert_eq!(
+                (acp.backend, acp.provider.as_str()),
+                (NativeBackend::Acp, id)
+            );
+            assert_eq!(acp.launch.command, [id, "acp"]);
+            assert_eq!(acp.launch.required_executables, [id]);
+            assert_eq!(
+                acp.launch.working_directory,
+                LaunchWorkingDirectory::Workspace
+            );
+        }
+        let fx = &super::parsed_builtins()[1].native.as_ref().expect("acp");
+        assert!(fx.install_paths.is_empty() && fx.auth_args.is_empty());
+        assert_eq!(
+            super::builtin_program_path("fx"),
+            None,
+            "fx is never pinned"
+        );
     }
 
     /// A launchable integration with category `terminal-agent` and an

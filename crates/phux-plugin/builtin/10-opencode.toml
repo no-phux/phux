@@ -1,0 +1,20 @@
+# Built-in ACP profile, embedded in the binary: phux offers it on a fresh
+# install with no plugin enabled. A plugin template with the same id (or a
+# broken `opencode.toml`) replaces it. File names order the built-ins.
+id = "opencode"
+display_name = "OpenCode"
+kind = "terminal-agent"
+
+[agent_identity]
+name = "opencode"
+kind = "opencode"
+
+[acp]
+provider = "opencode"
+command = ["opencode", "acp"]
+required_executables = ["opencode"]
+working_directory = "workspace"
+# The official installer's location, for hosts whose PATH lacks it.
+install_paths = ["~/.opencode/bin/opencode"]
+# `opencode auth login` signs in; offered for any `opencode acp` profile.
+auth_args = ["auth", "login"]

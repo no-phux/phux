@@ -37,6 +37,16 @@ required_executables = ["opencode"]
 working_directory = "workspace"
 ```
 
+Two optional keys exist for installers that keep the agent off `PATH`.
+`install_paths` (absolute or `~/` paths) pins a bare `command[0]` to the
+absolute program that runs: the one on `PATH`, else the first executable
+install path. On a built-in profile, `auth_args` names the sign-in
+arguments (`["auth", "login"]`) offered for any profile of that provider
+that runs the same program with the same arguments. The built-in profiles
+are these same templates,
+compiled in from `crates/phux-plugin/builtin/`; a new built-in is a file
+there.
+
 ```sh
 phux launch --list --acp            # what can launch
 phux launch opencode --print --acp  # what would run
