@@ -48,6 +48,8 @@ pub(crate) struct Surfaces {
     lines: Option<Receiver<(usize, String)>>,
     /// Dropping it stops every `exec` command and kills its child.
     runner: Option<Runner>,
+    /// `Activities::exits` when the sections last asked for a frame.
+    exits: u64,
 }
 
 impl Default for Surfaces {
@@ -81,7 +83,17 @@ impl Surfaces {
             widgets: Vec::new(),
             lines: None,
             runner: None,
+            exits: 0,
         }
+    }
+
+    /// Whether a terminal's last exit code moved since the last look, with
+    /// a section declared to show it: no core row draws an exit code, so
+    /// nothing else asks for that frame.
+    pub(crate) const fn exits_moved(&mut self, exits: u64) -> bool {
+        let moved = exits != self.exits;
+        self.exits = exits;
+        moved && !self.sections.is_empty()
     }
 
     /// Whether config.toml changed since the last load, or none has run;

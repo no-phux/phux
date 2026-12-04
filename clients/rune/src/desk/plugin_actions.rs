@@ -80,7 +80,8 @@ impl Desk {
         {
             self.say(NoticeKind::Error, why);
         }
-        actions | self.plugins.surfaces.pump(self.waker.as_ref())
+        let exits = self.plugins.surfaces.exits_moved(self.activities.exits());
+        actions | exits | self.plugins.surfaces.pump(self.waker.as_ref())
     }
 
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
