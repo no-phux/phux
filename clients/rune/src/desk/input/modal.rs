@@ -2,7 +2,6 @@
 //! pointer modal and the app's keyboard/IME/paste gate must agree.
 
 use crate::desk::Desk;
-use crate::features::opencode;
 use crate::keys::Shortcut;
 
 /// What has the keyboard instead of the terminal, in the order they claim it.
@@ -14,7 +13,8 @@ pub enum Modal {
     Galaxy,
     Machines,
     News,
-    Changes,
+    /// A feature's sheet over the panes (Changes): it takes its own keys.
+    FeatureSheet,
     Settings,
     Rename,
     Palette,
@@ -57,7 +57,7 @@ impl Modal {
             Self::ContextMenu
             | Self::Machines
             | Self::News
-            | Self::Changes
+            | Self::FeatureSheet
             | Self::Rename
             | Self::Chief
             | Self::Confirm
@@ -115,7 +115,7 @@ impl Desk {
                     Modal::Onboarding,
                 ),
                 (self.connection.find_query.focused, Modal::FindField),
-                (opencode::owns_keys(self), Modal::FeatureField),
+                (crate::features::owns_keys(self), Modal::FeatureField),
             ]
             .into_iter()
             .find_map(|(open, modal)| open.then_some(modal))

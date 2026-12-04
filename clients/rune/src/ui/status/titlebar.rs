@@ -249,8 +249,8 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         .fill(fill)
         .leading(tip(sidebar, "Sidebar", Shortcut::ToggleSidebar))
         .tabs(lane);
-    if let Some(widgets) = crate::features::plugins::widgets(desk, p) {
-        bar = bar.trailing(widgets);
+    for item in crate::features::titlebar(desk, p) {
+        bar = bar.trailing(item);
     }
     if let Some(trouble) = link_trouble(desk, t) {
         bar = bar.trailing(trouble);

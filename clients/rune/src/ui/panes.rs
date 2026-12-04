@@ -250,10 +250,10 @@ fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     ))
 }
 
-/// A pane: an OpenCode timeline (`features::opencode`), a document mirror,
-/// or a terminal.
+/// A pane: what a feature draws (`features::pane`), a document mirror, or
+/// a terminal.
 pub(super) fn pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
-    if let Some(content) = crate::features::opencode::pane(desk, id, ink) {
+    if let Some(content) = crate::features::pane(desk, id, ink) {
         return viewless_pane(desk, id, several, content, ink);
     }
     if desk.is_document(id) {

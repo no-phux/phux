@@ -58,7 +58,7 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
         .map(|session| (session.id, session.name.as_str()))
         .collect();
     let agents: HashMap<_, _> = (topology.agent_sessions.iter().rev())
-        .filter(|agent| crate::features::opencode::native_id(agent).is_some())
+        .filter(|agent| crate::features::lists(agent))
         .map(|agent| (&agent.id, agent))
         .collect();
     let mut out: Vec<_> = topology
@@ -148,9 +148,12 @@ impl Desk {
                 return false;
             }
             if r.agent.is_some() {
-                // Listed only while this window draws it (`features::opencode`).
-                r.mirror = "OpenCode timeline";
-                return crate::features::opencode::shows(self, &r.id) && !r.session.is_empty();
+                // Listed only while a feature draws it in this window.
+                let Some(mirror) = crate::features::draws(self, &r.id) else {
+                    return false;
+                };
+                r.mirror = mirror;
+                return !r.session.is_empty();
             }
             if !r.kind.is_terminal() {
                 let Some(document) = self.connection.resources.entries.get(&r.id) else {

@@ -8,7 +8,6 @@ use rune::{Cx, El, col, el, row};
 
 use crate::desk::Desk;
 use crate::desk::surfaces::Surface;
-use crate::features::changes;
 use phux_config_core::rune::TabBar;
 use phux_design::tokens::Space;
 
@@ -222,7 +221,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let root = ground(el().w_full().h_full(), desk.glass(), &t)
         .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
         .child(main);
-    crate::features::opencode::overlays(desk, p, cx);
+    crate::features::overlays(desk, p, cx);
     floating(root, desk, p, band, cx)
 }
 
@@ -355,7 +354,7 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),
         Surface::Machines => machines::sheet(desk, p),
         Surface::News => Some(news::view(desk, p)),
-        Surface::Changes => Some(changes::view(desk, p)),
+        Surface::FeatureSheet => crate::features::sheet(desk, p),
         Surface::Popup => popup::view(desk, p),
         Surface::Rename => tabs::rename_sheet(desk, p),
         Surface::Chief => Some(chief::view(desk, p)),

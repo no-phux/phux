@@ -1,9 +1,11 @@
 //! The shape ratchets (DEVELOP.md "Shape"): Rune grows by features composed
 //! beside a small shared core, not by more state on the window.
 //!
-//! Three hold today's shape and only tighten: `Desk` and `Connection` gain
+//! Four hold today's shape and only tighten: `Desk` and `Connection` gain
 //! no field, a feature under `src/features/` imports no sibling feature,
-//! and shared code names the phone modules no more often than it does now.
+//! shared code names the phone modules no more often than it does now, and
+//! the shell names a feature module no more often either: it reaches them
+//! through the registry in `src/features.rs`.
 
 mod rust;
 
@@ -28,6 +30,14 @@ const CONNECTION_FIELDS: usize = 66;
 /// comments and tests are not coupling. Counting every `phone` word instead
 /// would read about a thousand mostly harmless sites.
 const PHONE_REFERENCES: usize = 89;
+
+/// Times production code outside `src/features/` names one feature module
+/// in a path (`features::opencode`, `use crate::features::{changes, ..}`,
+/// then `changes::view` after that import). The shell reaches features
+/// through the registry in `src/features.rs`, which declares and lists them
+/// and so is not counted; what is left is state the shell still holds and
+/// its `Desk` adapters.
+const FEATURE_REFERENCES: usize = 5;
 
 /// `Err` with the remedy when `found` is not `ceiling`: above it the change
 /// is refused, below it the constant has to follow so the gain is kept.
@@ -112,6 +122,49 @@ fn phone_references(source: &str, modules: &[&str]) -> usize {
         }
     }
     found
+}
+
+/// Times `source`'s production code names one of `features`: each name a
+/// `features::` path reaches, and each later `name::` path once a `use`
+/// brought `name` in from `features`.
+fn feature_references(source: &str, features: &[&str]) -> usize {
+    let tokens = production(&tokens(source));
+    let mut imported: Vec<&str> = Vec::new();
+    let mut in_use = vec![false; tokens.len()];
+    let mut importing = false;
+    let mut found = 0;
+    for (at, token) in tokens.iter().enumerate() {
+        match *token {
+            "use" => importing = true,
+            ";" => importing = false,
+            _ => {}
+        }
+        in_use[at] = importing;
+        if *token == "features" && tokens.get(at + 1) == Some(&"::") {
+            for name in named(&tokens, at + 2) {
+                if features.contains(&name) {
+                    found += 1;
+                    if importing {
+                        imported.push(name);
+                    }
+                }
+            }
+        }
+    }
+    let after_import = tokens.iter().enumerate().filter(|(at, token)| {
+        let before = at.checked_sub(1).and_then(|before| tokens.get(before));
+        !in_use[*at]
+            && imported.contains(token)
+            && tokens.get(at + 1) == Some(&"::")
+            && before != Some(&"::")
+    });
+    found + after_import.count()
+}
+
+/// Whether `rel` is shell code: outside `src/features/` and not the
+/// registry that lists the features.
+fn is_shell(rel: &str) -> bool {
+    feature(rel).is_none() && rel != "src/features.rs" && !super::style::is_test(rel)
 }
 
 /// `rel`'s feature and how many modules deep it sits below `features`:
@@ -296,6 +349,72 @@ fn phone_files_are_told_from_shared_ones() {
     assert!(!is_phone("src/desk/telephone.rs"));
     let files = ["src/ui/phone/a.rs", "src/ui/overlay/phone_toast.rs"].map(str::to_owned);
     assert_eq!(phone_modules(&files), ["phone", "phone_toast"]);
+}
+
+#[test]
+fn the_shell_names_the_feature_modules_no_more_than_it_does() {
+    let files = sources();
+    let mut features: Vec<&str> = files
+        .iter()
+        .filter_map(|rel| feature(rel))
+        .map(|(own, _)| own)
+        .collect();
+    features.dedup();
+    assert!(
+        features.contains(&"opencode"),
+        "no opencode feature under src/features/"
+    );
+    let found: usize = files
+        .iter()
+        .filter(|rel| is_shell(rel))
+        .map(|rel| feature_references(&source(rel), &features))
+        .sum();
+    assert_held(ratchet(
+        "references to the feature modules from the shell",
+        found,
+        FEATURE_REFERENCES,
+        "FEATURE_REFERENCES",
+        "Reach a feature through the registry in `src/features.rs`: implement the \
+         `Feature` seam it needs and list it in `features::ALL`, so the shell iterates \
+         the list instead of naming the feature.",
+    ));
+}
+
+#[test]
+fn a_feature_reference_counts_once_per_path() {
+    let features = ["changes", "opencode", "plugins"];
+    let count = |source: &str| feature_references(source, &features);
+    for (source, wanted) in [
+        ("let el = crate::features::opencode::pane(desk);", 1),
+        ("use crate::features::{changes, plugins::Plugins};", 2),
+        (
+            "use crate::features::changes;\nfn f() { changes::view(); changes::key(); }",
+            3,
+        ),
+        ("pub plugins: crate::features::plugins::Plugins,", 1),
+        // The registry, a field, a sibling module of the same name, and
+        // anything in a comment, a string or a test.
+        (
+            "for f in crate::features::ALL {} let s = crate::features::Features::default();",
+            0,
+        ),
+        (
+            "self.plugins.actions.items(); desk.connection.changes.open",
+            0,
+        ),
+        ("use super::changes; let d = changes::DIFF_SELECTION;", 0),
+        ("// features::opencode\nlet s = \"features::opencode\";", 0),
+        (
+            "#[cfg(test)]\nmod tests { use crate::features::opencode; }",
+            0,
+        ),
+    ] {
+        assert_eq!(count(source), wanted, "{source}");
+    }
+    assert!(is_shell("src/ui/panes.rs"));
+    assert!(!is_shell("src/features.rs"));
+    assert!(!is_shell("src/features/opencode/view.rs"));
+    assert!(!is_shell("src/desk/input/tests.rs"));
 }
 
 #[test]

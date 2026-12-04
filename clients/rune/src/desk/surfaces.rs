@@ -18,7 +18,8 @@ pub enum Surface {
     Settings,
     Machines,
     News,
-    Changes,
+    /// A feature's sheet (`features::sheet`), one at a time.
+    FeatureSheet,
     Popup,
     Rename,
     Palette,
@@ -42,7 +43,7 @@ impl Surface {
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
             Self::News => Modal::News,
-            Self::Changes => Modal::Changes,
+            Self::FeatureSheet => Modal::FeatureSheet,
             Self::Popup => Modal::Popup,
             Self::Rename => Modal::Rename,
             Self::Palette => Modal::Palette,
@@ -69,7 +70,7 @@ impl Desk {
             (self.phone.is_none() && self.settings_open).then_some(Surface::Settings),
             self.machines.open.then_some(Surface::Machines),
             self.news.open.then_some(Surface::News),
-            self.connection.changes.open.then_some(Surface::Changes),
+            crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection.popup.command().map(|_| Surface::Popup),
             self.connection
                 .tabs

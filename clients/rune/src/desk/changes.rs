@@ -48,7 +48,7 @@ impl Desk {
     }
 
     /// Copy/Select All act only within the patch, including from the Edit menu.
-    pub(super) fn changes_selection(&self, action: Shortcut, tx: &mut Tx) {
+    pub(crate) fn changes_selection(&self, action: Shortcut, tx: &mut Tx) {
         if !matches!(self.connection.changes.diff, Some(Ok(_))) {
             return;
         }
@@ -69,7 +69,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn changes_key(&mut self, event: &KeyEvent, action: Option<Shortcut>, tx: &mut Tx) {
+    pub(crate) fn changes_key(&mut self, event: &KeyEvent, action: Option<Shortcut>, tx: &mut Tx) {
         if let Some(action) = action.or_else(|| selection_chord(event)) {
             self.changes_selection(action, tx);
             return;
