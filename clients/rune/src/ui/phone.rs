@@ -154,15 +154,22 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     .then(|| keyboard(phone, keyboard_visible, controls)),
             )
     };
-    if let Some(front) = frames.pop() {
+    let owned = frames.pop().map(|front| {
         // It stands where the background's already is: it arrives whole.
-        frames.push(front.child(dock().instant_entrances()));
-    }
+        front.child(dock().instant_entrances())
+    });
+    // The background's dock keeps the content's height but is not drawn
+    // under the modal's, whose rounded edges would draw twice over it. It
+    // shows again at once as the modal goes, under the dock leaving with it.
+    let behind = dock()
+        .opacity(if owned.is_some() { 0.0 } else { 1.0 })
+        .opacity_motion(rune::Anim::INSTANT);
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)
         .children(frames)
-        .child(dock())
+        .children(owned)
+        .child(behind)
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before
