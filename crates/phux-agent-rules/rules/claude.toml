@@ -24,6 +24,12 @@ name = "claude"
 # which runs under a `node` wrapper; see `agent_detect::identify`.
 binaries = ["claude", "claude-code"]
 
+# Claude Code's nested-session markers. A server started inside Claude Code
+# carries them, and a `claude` that inherits `CLAUDE_CODE_CHILD_SESSION` in a
+# pane silently keeps no transcript, so panes never inherit them. A trailing
+# `*` matches a prefix; Claude Code owns the `CLAUDE_CODE_` vocabulary.
+scrub-env = ["CLAUDE_CODE_*", "CLAUDECODE"]
+
 # How `phux agent list --json` names this kind (`agent.kind`), and how a
 # pane with no record is guessed to run it. See `src/identity.rs`.
 [identity]

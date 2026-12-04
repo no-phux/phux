@@ -14,20 +14,15 @@ pub(crate) fn clear_upgrade_handoff_env(cmd: &mut CommandBuilder) {
     }
 }
 
-/// Claude Code's nested-session markers. A `claude` that inherits
-/// `CLAUDE_CODE_CHILD_SESSION` silently keeps no transcript.
-const CLAUDE_CODE_ENV_PREFIX: &str = "CLAUDE_CODE_";
-const CLAUDE_CODE_ENV_BARE: &str = "CLAUDECODE";
-
-/// Strip Claude Code's `CLAUDE_CODE_*` / `CLAUDECODE` markers from a pane
-/// child's environment. A server started from inside a Claude Code session
-/// carries them forever, and every later `claude` in a pane would then run
-/// as a nested session with no transcript. Matched by prefix because Claude
-/// Code owns that vocabulary.
+/// Strip the agent-host markers the built-in detection manifests declare
+/// (`scrub-env`, e.g. Claude Code's `CLAUDE_CODE_*` / `CLAUDECODE`) from a
+/// pane child's environment. A server started from inside an agent session
+/// carries them forever, and every later agent in a pane would then run as a
+/// nested session (Claude Code keeps no transcript).
 pub(crate) fn clear_agent_host_env(cmd: &mut CommandBuilder) {
     let leaked: Vec<String> = cmd
         .iter_full_env_as_str()
-        .filter(|&(key, _)| key.starts_with(CLAUDE_CODE_ENV_PREFIX) || key == CLAUDE_CODE_ENV_BARE)
+        .filter(|&(key, _)| phux_agent_rules::env::is_scrubbed(key))
         .map(|(key, _)| key.to_owned())
         .collect();
     for key in leaked {
