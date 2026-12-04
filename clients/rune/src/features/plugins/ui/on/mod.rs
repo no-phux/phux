@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 
@@ -27,6 +28,7 @@ mod load;
 mod panel;
 mod services;
 mod sheets;
+mod stops;
 mod storage;
 mod trust;
 mod view;
@@ -36,6 +38,7 @@ mod tests;
 
 use host::{PaneFact, Reg};
 use load::{Bundle, Found, Loader};
+use stops::MAX_STOPS;
 use storage::Store;
 use trust::{Ask, Trust};
 
@@ -54,6 +57,10 @@ pub(crate) struct Running {
     pub(crate) reg: Rc<Reg>,
     /// Why the last reload failed; the card shows it until a save works.
     broken: Option<String>,
+    /// Whether its current stop for time or memory was counted.
+    counted: bool,
+    /// Stopped [`MAX_STOPS`] times this run: a save doesn't start it.
+    held: bool,
 }
 
 impl Running {
@@ -78,12 +85,24 @@ impl Running {
             script,
             reg,
             broken: None,
+            counted: false,
+            held: false,
         }
     }
 
     /// Why the plugin isn't running: its scripts failed, or an entry ran
     /// past its limits and it was stopped until a reload.
+    /// Stopped for time or memory.
+    fn breached(&self) -> bool {
+        self.reg.breach.borrow().is_some()
+    }
+
     pub(crate) fn stopped(&self) -> Option<String> {
+        if self.held {
+            return Some(format!(
+                "Stopped {MAX_STOPS} times this run, so it stays off until you reload it."
+            ));
+        }
         let failed = self.script.error().map(|error| error.message);
         (failed.or_else(|| self.broken.clone())).or_else(|| self.reg.breach.borrow().clone())
     }
@@ -91,6 +110,7 @@ impl Running {
     /// Swap in `bundle`'s scripts, carrying the hot state across.
     fn reload(&mut self, bundle: &Bundle) {
         *self.reg.breach.borrow_mut() = None;
+        self.counted = false;
         self.broken = (self.script.reload(sources(&self.found, bundle)))
             .err()
             .map(|error| error.message);
@@ -128,6 +148,11 @@ pub(crate) struct PluginUi {
     pub(crate) asking: Vec<Asking>,
     /// The plugin whose log is open.
     pub(crate) log: Option<String>,
+    /// Each plugin's stops for time or memory this run.
+    stops: BTreeMap<String, u8>,
+    /// Plugins stopped [`MAX_STOPS`] times, kept off until reloaded from
+    /// their card or turned on again.
+    held: BTreeSet<String>,
     /// The facts last copied into the VMs.
     facts: u64,
 }
@@ -195,6 +220,8 @@ impl PluginUi {
     /// reload what changed, ask about what isn't allowed yet, and stop
     /// what is gone.
     pub(crate) fn install(&mut self, found: Vec<Found>) {
+        // A stop not yet counted is counted before a reload clears it.
+        self.count_stops();
         let mut before = std::mem::take(&mut self.running);
         self.failed.clear();
         self.asking.clear();
@@ -224,8 +251,19 @@ impl PluginUi {
                 .position(|r| r.found.id == plugin.id)
                 .map(|at| before.swap_remove(at));
             let running = match old {
-                // The same grants and actions: swap the scripts in place.
-                Some(mut old) if same_host(&old.found, &plugin) => {
+                // Held off: nothing of it runs until the person says so.
+                Some(mut old) if self.held.contains(&plugin.id) => {
+                    old.found = plugin;
+                    old
+                }
+                // The same grants and actions: swap the scripts in place,
+                // unless it was stopped for time or memory and its scripts
+                // changed: that VM can't hand its hot state over, so a save
+                // starts it fresh.
+                Some(mut old)
+                    if same_host(&old.found, &plugin)
+                        && !(old.breached() && old.hash != bundle.hash) =>
+                {
                     if old.hash != bundle.hash {
                         old.reload(&bundle);
                     }
@@ -243,8 +281,10 @@ impl PluginUi {
         self.facts = 0;
     }
 
-    /// Start `id` again from its scripts as last read, in a fresh VM.
+    /// Start `id` again from its scripts as last read, in a fresh VM: the
+    /// person asked, so its stops are forgotten.
     pub(crate) fn restart(&mut self, id: &str) {
+        self.forgive(id);
         let waker = self.waker.clone();
         let store = self.store();
         let Some(running) = self.running.iter_mut().find(|r| r.found.id == id) else {
@@ -262,6 +302,7 @@ impl PluginUi {
             return;
         }
         let Asking { found, ask } = self.asking.remove(0);
+        self.forgive(&found.id);
         self.trust().allow(&ask);
         if let Ok(bundle) = &found.bundle {
             let bundle = bundle.clone();
@@ -283,6 +324,7 @@ impl PluginUi {
 
     /// Turn `id` off: its answer forgotten, so the next launch asks again.
     pub(crate) fn turn_off(&mut self, id: &str) {
+        self.forgive(id);
         self.running.retain(|r| r.found.id != id);
         self.failed.retain(|(found, _)| found.id != id);
         let trust = self.trust();
@@ -369,6 +411,7 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     }
     let facts = pane_facts(desk);
     let ui = &mut desk.features.plugin_ui;
+    changed |= ui.count_stops();
     changed |= ui.copy_facts(&facts);
     for running in ui.running.iter().filter(|r| r.stopped().is_none()) {
         changed |= running.script.poll(clock, tx);

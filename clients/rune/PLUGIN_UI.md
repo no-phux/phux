@@ -167,7 +167,9 @@ person opens it; a script has no way to.
 - Each entry into a plugin (setup, a render, a press, a timer) may run
   50 ms, and the plugin may hold 16 MiB. Past either, that plugin stops
   with a card in the sidebar, and **Reload** starts it again; the window
-  keeps running.
+  keeps running. A save starts a stopped plugin again too, until its third
+  stop in one run: from then it stays off, and the card says so, until you
+  press **Reload** on the card.
 - An unknown element prop is a warning in the plugin's log.
 - Plugins run while the window is connected to a server: their facts are
   that server's panes.
@@ -212,11 +214,13 @@ an absolute path; `fetch`, `XMLHttpRequest`, `WebSocket`; `process`, `Deno`,
 an ungranted one, `Focus` at setup, from a timer and from a hover;
 another plugin's action, a second `Run` in one press; `OpenPanel` at
 setup, from a timer and from a hover, and a second panel; `Storage`
-ungranted, past each cap, and another plugin's store; a spin and an allocation loop.
+ungranted, past each cap, and another plugin's store; a spin and an
+allocation loop; a third stop holding the plugin off until its card
+reloads it.
 
 Not covered: an assistive technology's invoke on a plugin control counts
 as no gesture (Rune's event carries neither a press point nor a key), so
-it can't focus or run; and the three-stops-and-off rule is a later step.
+it can't focus or run.
 
 ## Phones
 

@@ -71,7 +71,7 @@ fn an_ungranted_capability_is_refused() {
 }
 
 /// Every way out of the VM a script might try, each one's outcome drawn.
-const PROBE: &str = r#"
+pub(super) const PROBE: &str = r#"
 const plugin = require("@phux/plugin");
 const ui = require("@phux/ui");
 function attempt(f) {
