@@ -67,7 +67,8 @@ const ROUTES: Record<string, Surface[]> = {
   // these distribution scripts do not change the Unix Rust build.
   "scripts/install-windows.ps1": [],
   "install/{test-install-windows,test-windows-wsl}.ps1": [],
-  "install/test-windows-{mcp,terminal}.py": [],
+  "install/test-windows-mcp.ts": [],
+  "install/test-windows-terminal.py": [],
   // Standalone install tests own these entrypoints. The installers and their
   // other inputs still request every lane.
   "install/{test,smoke}.sh": [],

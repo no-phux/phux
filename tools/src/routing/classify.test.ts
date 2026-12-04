@@ -82,7 +82,7 @@ test.each<[string[], Surface[]]>([
   [["scripts/install-windows.ps1"], []],
   [["install/test-install-windows.ps1"], []],
   [["install/test-windows-wsl.ps1"], []],
-  [["install/test-windows-mcp.py"], []],
+  [["install/test-windows-mcp.ts"], []],
   [["install/test-windows-terminal.py"], []],
   [["install/test.sh"], []],
   [["install/test-install.sh"], ALL],
