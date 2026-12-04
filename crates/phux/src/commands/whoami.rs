@@ -53,39 +53,35 @@ fn print_record(json: bool, fetched: &Fetched) {
     }
 }
 
-/// The prose view: one field per line, labelled with the JSON field names so
-/// a reader can move between the two views without a translation table.
-/// Pure, for tests.
+/// The prose view: one labelled field per line, in the order of the JSON
+/// document's fields. Pure, for tests.
 fn prose_lines(record: &WhoamiRecord) -> Vec<String> {
     let serving_user = record.serving_user.name.as_ref().map_or_else(
         || format!("uid {}", record.serving_user.uid),
         |name| format!("{name} (uid {})", record.serving_user.uid),
     );
     let fields = [
-        ("principal", or_none(record.principal.as_deref())),
-        ("credential_id", or_none(record.credential_id.as_deref())),
-        ("auth_route", record.auth_route.clone()),
+        ("Principal", or_none(record.principal.as_deref())),
+        ("Credential ID", or_none(record.credential_id.as_deref())),
+        ("Auth route", record.auth_route.clone()),
         (
-            "ssh_client",
+            "SSH client",
             record.ssh_client.as_ref().map_or_else(
                 || NONE.to_owned(),
                 |client| format!("{} port {}", client.addr, client.port),
             ),
         ),
         (
-            "peer_uid",
+            "Peer UID",
             record
                 .peer_uid
                 .map_or_else(|| NONE.to_owned(), |uid| uid.to_string()),
         ),
-        ("serving_user", serving_user),
-        ("host", record.host.clone()),
-        ("server_version", record.server_version.clone()),
+        ("Serving user", serving_user),
+        ("Host", record.host.clone()),
+        ("Server version", record.server_version.clone()),
     ];
-    fields
-        .into_iter()
-        .map(|(label, value)| format!("{:<16}{value}", format!("{label}:")))
-        .collect()
+    crate::human::key_values(&fields)
 }
 
 fn or_none(value: Option<&str>) -> String {
@@ -128,14 +124,14 @@ mod tests {
         assert_eq!(
             prose_lines(&bearer_record()),
             [
-                "principal:      phone",
-                "credential_id:  0123abcd",
-                "auth_route:     bearer-quic",
-                "ssh_client:     none",
-                "peer_uid:       none",
-                "serving_user:   me (uid 501)",
-                "host:           mini",
-                "server_version: 0.30.0",
+                "Principal:       phone",
+                "Credential ID:   0123abcd",
+                "Auth route:      bearer-quic",
+                "SSH client:      none",
+                "Peer UID:        none",
+                "Serving user:    me (uid 501)",
+                "Host:            mini",
+                "Server version:  0.30.0",
             ]
         );
     }
@@ -150,7 +146,7 @@ mod tests {
         });
         assert_eq!(
             prose_lines(&record)[3],
-            "ssh_client:     2001:db8::1 port 40000"
+            "SSH client:      2001:db8::1 port 40000"
         );
     }
 
@@ -163,8 +159,8 @@ mod tests {
         record.peer_uid = Some(501);
         record.serving_user.name = None;
         let lines = prose_lines(&record);
-        assert_eq!(lines[0], "principal:      none");
-        assert_eq!(lines[4], "peer_uid:       501");
-        assert_eq!(lines[5], "serving_user:   uid 501");
+        assert_eq!(lines[0], "Principal:       none");
+        assert_eq!(lines[4], "Peer UID:        501");
+        assert_eq!(lines[5], "Serving user:    uid 501");
     }
 }

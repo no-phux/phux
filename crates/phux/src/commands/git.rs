@@ -112,7 +112,7 @@ pub(crate) fn git_bytes(path: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let detail = stderr.trim();
     let detail = detail.strip_prefix("fatal: ").unwrap_or(detail);
     if detail.is_empty() {
-        Err(format!("git {args:?} failed"))
+        Err(format!("`git {}` failed", args.join(" ")))
     } else {
         Err(detail.to_owned())
     }

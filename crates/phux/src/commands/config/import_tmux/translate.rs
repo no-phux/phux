@@ -106,8 +106,8 @@ pub(super) fn translate(snapshot: &Snapshot) -> Result<Plan, String> {
         .map_err(|e| e.to_string())?;
     if !check.is_ok() {
         return Err(format!(
-            "translated config failed validation: {:?}",
-            check.findings
+            "translated config failed validation: {}",
+            crate::commands::config::finding_summary(&check.findings)
         ));
     }
     Ok(plan)

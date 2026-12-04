@@ -71,6 +71,23 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
     }
 }
 
+/// `findings` as one line for an error message: `path: kind: message`
+/// each, joined with `; `.
+pub(crate) fn finding_summary(findings: &[phux_config::check::Finding]) -> String {
+    findings
+        .iter()
+        .map(|finding| {
+            format!(
+                "{}: {}: {}",
+                finding.path,
+                finding.fault.label(),
+                finding.message
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// `phux config check [PATH] [--json]`: every unknown key and wrong value in
 /// the layer stack with its dotted path and layer, then a semantic pass for
 /// chords that do not parse, unknown actions (with a suggestion), and shadowed

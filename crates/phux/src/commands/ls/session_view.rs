@@ -1,4 +1,5 @@
-//! `phux ls SESSION`: one session's terminals, exceptions first.
+//! `phux ls SESSION`: one session's summary, then its panes, exceptions
+//! first.
 
 use std::process::ExitCode;
 
@@ -8,12 +9,13 @@ use phux_client::org::KeyNames;
 use phux_protocol::wire::info::SessionInfo;
 
 use crate::commands::json_err::{self, codes};
+use crate::human::{Table, key_values, name_cell};
 
-use super::glance_rows::glance_text;
-use super::lines::{format_row, with_key};
+use super::glance_rows::glance_status;
+use super::lines::{lifetime_label, panes_summary};
 
-/// `phux ls SESSION`: the session's glance line (its `-l` line with
-/// `detail`), then one line per terminal, exceptions first.
+/// `phux ls SESSION`: the session's glance fields (its `-l` fields with
+/// `detail`), then one row per pane, exceptions first.
 pub(super) fn print_one_session(sources: Sources<'_>, name: &str, detail: bool) -> ExitCode {
     let Some(session) = sources.snapshot.sessions.iter().find(|s| s.name == name) else {
         return json_err::Refusal::new(
@@ -36,7 +38,8 @@ pub(super) fn one_session_lines(
     detail: bool,
 ) -> Vec<String> {
     let names = sources.organization.map(KeyNames::of_inventory);
-    let header = if detail {
+    let mut fields = vec![("Session", name_cell(&session.name))];
+    if detail {
         let row = phux_client::session_list::session_json(
             sources.snapshot,
             sources.organization,
@@ -47,24 +50,41 @@ pub(super) fn one_session_lines(
             .and_then(|inventory| inventory.session_by_live(session.id))
             .zip(names.as_ref())
             .map(|(record, names)| names.display(*record.key.as_bytes()));
-        with_key(format_row(&row), key.as_deref())
+        fields.push(("Panes", panes_summary(&row)));
+        fields.push(("Tabs", row.windows.to_string()));
+        let lifetime = lifetime_label(row.lifetime);
+        if !lifetime.is_empty() {
+            fields.push(("Lifetime", lifetime.to_owned()));
+        }
+        fields.push(("Clients", row.attached_clients.to_string()));
+        if let Some(key) = key {
+            fields.push(("Key", key));
+        }
     } else {
-        glance_text(&glance::session_glance(sources, session))
-    };
+        let glance = glance::session_glance(sources, session);
+        fields.push(("Status", glance_status(&glance)));
+        fields.push(("Clients", glance.attached_clients.to_string()));
+    }
+    let mut lines = key_values(&fields);
+    lines.push(String::new());
     let members = glance::members(sources, session);
     if members.is_empty() {
-        return vec![header, "  (no terminals)".to_owned()];
+        lines.push("(no panes)".to_owned());
+        return lines;
     }
-    let rows: Vec<Vec<String>> = members
-        .iter()
-        .map(|member| member_cells(member, detail, names.as_ref()))
-        .collect();
-    let mut lines = vec![header];
-    lines.extend(columns(&rows).into_iter().map(|line| format!("  {line}")));
+    let mut table = if detail {
+        Table::new(&["PANE", "KEY", "STATE", "AGENT", "TITLE", "DIRECTORY", "RUN"])
+    } else {
+        Table::new(&["PANE", "STATE", "AGENT", "TITLE", "DIRECTORY"])
+    };
+    for member in &members {
+        table.row(member_cells(member, detail, names.as_ref()));
+    }
+    lines.extend(table.lines());
     lines
 }
 
-/// One terminal's cells: selector, state, agent, title, directory; with
+/// One pane's cells: selector, state, agent, title, directory; with
 /// `detail` also its key and its revision and run.
 pub(super) fn member_cells(
     member: &MemberGlance,
@@ -84,36 +104,6 @@ pub(super) fn member_cells(
         cells.push(member.record.clone().unwrap_or_default());
     }
     cells
-}
-
-/// `rows` as left-aligned columns two spaces apart, dropping columns empty
-/// in every row and trailing blanks.
-pub(super) fn columns(rows: &[Vec<String>]) -> Vec<String> {
-    let count = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let widths: Vec<usize> = (0..count)
-        .map(|col| {
-            rows.iter()
-                .map(|row| row.get(col).map_or(0, |cell| cell.chars().count()))
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    rows.iter()
-        .map(|row| {
-            let mut line = String::new();
-            for (cell, width) in row.iter().zip(&widths) {
-                if *width == 0 {
-                    continue;
-                }
-                if !line.is_empty() {
-                    line.push_str("  ");
-                }
-                line.push_str(cell);
-                line.extend(std::iter::repeat_n(' ', width - cell.chars().count()));
-            }
-            line.trim_end().to_owned()
-        })
-        .collect()
 }
 
 /// Program-set text without control or bidi characters, so it cannot

@@ -56,9 +56,9 @@ fn whoami_reports_the_local_socket_peer() {
     assert!(prose.status.success());
     let text = String::from_utf8_lossy(&prose.stdout);
     let lines: Vec<&str> = text.lines().collect();
-    assert!(lines.contains(&"auth_route:     uds"), "{text}");
-    assert!(lines.contains(&"principal:      none"), "{text}");
-    assert!(lines.contains(&"ssh_client:     none"), "{text}");
+    assert!(lines.contains(&"Auth route:      uds"), "{text}");
+    assert!(lines.contains(&"Principal:       none"), "{text}");
+    assert!(lines.contains(&"SSH client:      none"), "{text}");
 }
 
 #[test]

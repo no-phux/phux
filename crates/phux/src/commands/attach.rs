@@ -328,7 +328,7 @@ pub(crate) use home::{
 };
 #[cfg(test)]
 use local::{missing_session_lines, session_is_missing};
-pub(crate) use local::{run_attach, run_attach_rec, run_naked};
+pub(crate) use local::{missing_session_without_tty, run_attach, run_attach_rec, run_naked};
 pub(crate) use reconnect::attach_with_reconnect;
 pub(crate) use remote::{Repair, run_attach_remote, run_attach_remote_outcome};
 pub(crate) use stdio::run_attach_stdio;

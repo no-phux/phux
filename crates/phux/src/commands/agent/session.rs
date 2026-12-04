@@ -46,8 +46,9 @@ pub(crate) fn prepare_for_launch(
     if let Some(value) = std::env::var_os(&policy.native_env) {
         let native_id = value.into_string().map_err(|_| {
             format!(
-                "integration {:?} session identity in {} is not UTF-8",
-                resolved.integration_id, policy.native_env
+                "integration {} session identity in {} is not UTF-8",
+                crate::output::quoted(&resolved.integration_id),
+                policy.native_env
             )
         })?;
         return prepare(resolved, &native_id).map(Some);
@@ -56,9 +57,12 @@ pub(crate) fn prepare_for_launch(
         return Ok(None);
     }
     let native_id = uuid::Uuid::new_v4().to_string();
-    let argv = resolved
-        .fresh_argv(&native_id)
-        .map_err(|err| format!("integration {:?}: {err}", resolved.integration_id))?;
+    let argv = resolved.fresh_argv(&native_id).map_err(|err| {
+        format!(
+            "integration {}: {err}",
+            crate::output::quoted(&resolved.integration_id)
+        )
+    })?;
     prepare_with_argv(resolved, &native_id, argv).map(Some)
 }
 
@@ -68,9 +72,12 @@ pub(crate) fn prepare(
     resolved: &ResolvedLaunch,
     native_id: &str,
 ) -> Result<PreparedAgentSession, String> {
-    let argv = resolved
-        .resume_argv(native_id)
-        .map_err(|err| format!("integration {:?}: {err}", resolved.integration_id))?;
+    let argv = resolved.resume_argv(native_id).map_err(|err| {
+        format!(
+            "integration {}: {err}",
+            crate::output::quoted(&resolved.integration_id)
+        )
+    })?;
     prepare_with_argv(resolved, native_id, argv)
 }
 
@@ -81,8 +88,8 @@ fn prepare_with_argv(
 ) -> Result<PreparedAgentSession, String> {
     let policy = resolved.session_identity.as_ref().ok_or_else(|| {
         format!(
-            "integration {:?} no longer declares session identity",
-            resolved.integration_id
+            "integration {} no longer declares session identity",
+            crate::output::quoted(&resolved.integration_id)
         )
     })?;
     let record = AgentSessionRecord::new(&resolved.plugin_id, &resolved.integration_id, native_id)?;

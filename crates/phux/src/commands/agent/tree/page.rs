@@ -230,7 +230,7 @@ fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
         let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
         json_err::Refusal::new(
             json_err::codes::USAGE_ERROR,
-            format!("unknown key {name:?}"),
+            format!("unknown key {name}", name = crate::output::quoted(name)),
             format!("name one of {}", keys.join(", ")),
             EXIT_USAGE,
         )

@@ -273,7 +273,7 @@ pub(crate) fn run_attach_remote_outcome(
     let endpoint = match Endpoint::parse(&entry.endpoint) {
         Ok(endpoint) => endpoint,
         Err(err) => {
-            error!("remote {:?}: {err}", entry.name);
+            error!("remote {}: {err}", crate::output::quoted(&entry.name));
             return RemoteAttachOutcome::repairable(ExitCode::FAILURE);
         }
     };
@@ -287,7 +287,7 @@ pub(crate) fn run_attach_remote_outcome(
     let token = match host_registry::read_token(entry) {
         Ok(token) => token,
         Err(err) => {
-            error!("remote {:?}: {err}", entry.name);
+            error!("remote {}: {err}", crate::output::quoted(&entry.name));
             return RemoteAttachOutcome::repairable(ExitCode::FAILURE);
         }
     };

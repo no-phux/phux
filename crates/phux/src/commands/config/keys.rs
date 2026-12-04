@@ -1,6 +1,7 @@
 //! `phux config keys`: the key bindings in effect and the layer that set each.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::keybind::{BindingDiagnostic, Resolver, binding_layer};
@@ -16,7 +17,74 @@ struct Row {
     keys: String,
     action: String,
     args: BTreeMap<String, toml::Value>,
+    /// The layer or plugin that set it, as `--json` reports it.
     source: String,
+    /// The line of the source file that sets it, when a config file did.
+    line: Option<usize>,
+}
+
+impl Row {
+    /// The human SOURCE cell: `config.toml:12`, or the bare source when
+    /// no file line set it.
+    fn location(&self) -> String {
+        self.line.map_or_else(
+            || self.source.clone(),
+            |line| format!("{}:{line}", self.source),
+        )
+    }
+}
+
+/// Each config file a binding came from, parsed once, to find the line
+/// that sets the binding. The user's own file is the text already read.
+struct LayerFiles<'a> {
+    user_path: &'a Path,
+    user_input: &'a str,
+    parsed: HashMap<PathBuf, Option<toml_edit::Document<String>>>,
+}
+
+impl<'a> LayerFiles<'a> {
+    fn new(user_path: &'a Path, user_input: &'a str) -> Self {
+        Self {
+            user_path,
+            user_input,
+            parsed: HashMap::new(),
+        }
+    }
+
+    /// The 1-based line of `path` that sets `binding` in `table_path`.
+    fn line_of(&mut self, path: &Path, table_path: &str, binding: &str) -> Option<usize> {
+        let (user_path, user_input) = (self.user_path, self.user_input);
+        let doc = self
+            .parsed
+            .entry(path.to_path_buf())
+            .or_insert_with(|| {
+                let text = if path == user_path {
+                    Some(user_input.to_owned())
+                } else {
+                    std::fs::read_to_string(path).ok()
+                };
+                text.and_then(|text| toml_edit::Document::parse(text).ok())
+            })
+            .as_ref()?;
+        binding_line(doc, table_path, binding)
+    }
+}
+
+/// The line of `doc` whose key sets `binding` under the dotted
+/// `table_path` (`keybindings.modes.resize`), however the file spells the
+/// tables (headers, dotted keys or inline tables).
+fn binding_line(
+    doc: &toml_edit::Document<String>,
+    table_path: &str,
+    binding: &str,
+) -> Option<usize> {
+    let mut table: &dyn toml_edit::TableLike = doc.as_table();
+    for segment in table_path.split('.') {
+        table = table.get(segment)?.as_table_like()?;
+    }
+    let (key, _) = table.get_key_value(binding)?;
+    let start = key.span()?.start;
+    Some(doc.raw().get(..start)?.matches('\n').count() + 1)
 }
 
 /// `phux config keys [ACTION] [--json]`.
@@ -51,15 +119,21 @@ pub(super) fn run_config_keys(filter: Option<&str>, json: bool) -> ExitCode {
     );
     let (_, skipped) = Resolver::new_lenient(&keybindings);
 
-    let prefix_source = binding_source(&provenance, "keybindings", "prefix", None);
-    let rows: Vec<Row> = rows(&keybindings, &provenance)
+    let mut files = LayerFiles::new(&path, &user_input);
+    let (prefix_source, prefix_line) =
+        binding_source(&provenance, "keybindings", "prefix", None, &mut files);
+    let rows: Vec<Row> = rows(&keybindings, &provenance, &mut files)
         .into_iter()
         .filter(|row| filter.is_none_or(|action| row.action == action))
         .collect();
     if json {
         return print_json(&keybindings.prefix, &prefix_source, &rows, &skipped);
     }
-    print_human(&keybindings.prefix, &prefix_source, &rows, filter);
+    let prefix_location = prefix_line.map_or_else(
+        || prefix_source.clone(),
+        |line| format!("{prefix_source}:{line}"),
+    );
+    print_human(&keybindings.prefix, &prefix_location, &rows, filter);
     for diagnostic in &skipped {
         warn!("skipped {diagnostic}");
     }
@@ -68,7 +142,11 @@ pub(super) fn run_config_keys(filter: Option<&str>, json: bool) -> ExitCode {
 
 /// Global bindings first, then the prefix table, then each key mode, each
 /// in key order. A mode's keys read `mode:<name> <key>`.
-fn rows(keybindings: &KeybindingsCfg, provenance: &ConfigProvenance) -> Vec<Row> {
+fn rows(
+    keybindings: &KeybindingsCfg,
+    provenance: &ConfigProvenance,
+    files: &mut LayerFiles<'_>,
+) -> Vec<Row> {
     let mut tables = vec![
         ("global".to_owned(), &keybindings.global, None),
         (
@@ -97,12 +175,14 @@ fn rows(keybindings: &KeybindingsCfg, provenance: &ConfigProvenance) -> Vec<Row>
                 .then(|| plugin_actions::plugin_action_target(&args))
                 .flatten()
                 .map(|(plugin, _)| plugin);
+            let (source, line) = binding_source(provenance, &table_path, binding, plugin, files);
             rows.push(Row {
                 table: table.clone(),
                 keys: lead
                     .as_ref()
                     .map_or_else(|| binding.clone(), |lead| format!("{lead} {binding}")),
-                source: binding_source(provenance, &table_path, binding, plugin),
+                source,
+                line,
                 action,
                 args,
             });
@@ -111,26 +191,28 @@ fn rows(keybindings: &KeybindingsCfg, provenance: &ConfigProvenance) -> Vec<Row>
     rows
 }
 
-/// The layer that set a binding (`defaults`, a layer's file name), or the
-/// plugin that contributed it.
+/// The layer that set a binding (`defaults`, a layer's file name) with the
+/// line of that file that sets it, or the plugin that contributed it.
 fn binding_source(
     provenance: &ConfigProvenance,
     table_path: &str,
     binding: &str,
     plugin: Option<&str>,
-) -> String {
+    files: &mut LayerFiles<'_>,
+) -> (String, Option<usize>) {
     let layer = binding_layer(provenance, table_path, binding)
         .and_then(|layer| provenance.layers.get(layer));
     match (layer, plugin) {
-        (Some(LayerSource::Defaults), _) => "defaults".to_owned(),
+        (Some(LayerSource::Defaults), _) => ("defaults".to_owned(), None),
         (Some(LayerSource::Extended(path) | LayerSource::User(path)), _) => {
-            path.file_name().map_or_else(
+            let name = path.file_name().map_or_else(
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
-            )
+            );
+            (name, files.line_of(path, table_path, binding))
         }
-        (None, Some(plugin)) => format!("plugin {plugin}"),
-        (None, None) => "plugin".to_owned(),
+        (None, Some(plugin)) => (format!("plugin {plugin}"), None),
+        (None, None) => ("plugin".to_owned(), None),
     }
 }
 
@@ -146,7 +228,7 @@ fn render_args(args: &BTreeMap<String, toml::Value>) -> String {
 }
 
 fn print_human(prefix: &str, prefix_source: &str, rows: &[Row], filter: Option<&str>) {
-    outln!("prefix  {prefix}  ({prefix_source})");
+    crate::human::print_key_values(&[("Prefix", format!("{prefix} ({prefix_source})"))]);
     outln!();
     if rows.is_empty() {
         match filter {
@@ -155,30 +237,22 @@ fn print_human(prefix: &str, prefix_source: &str, rows: &[Row], filter: Option<&
         }
         return;
     }
-    let args: Vec<String> = rows.iter().map(|row| render_args(&row.args)).collect();
-    let keys_w = rows.iter().map(|r| r.keys.len()).max().unwrap_or(0).max(3);
-    let action_w = rows
-        .iter()
-        .map(|r| r.action.len())
-        .max()
-        .unwrap_or(0)
-        .max(6);
-    let args_w = args.iter().map(String::len).max().unwrap_or(0).max(4);
-    outln!(
-        "{:<keys_w$}  {:<action_w$}  {:<args_w$}  SOURCE",
-        "KEY",
-        "ACTION",
-        "ARGS"
-    );
-    for (row, args) in rows.iter().zip(&args) {
-        outln!(
-            "{:<keys_w$}  {:<action_w$}  {:<args_w$}  {}",
-            row.keys,
-            row.action,
-            args,
-            row.source
-        );
+    keys_table(rows).print();
+}
+
+/// The bindings as a table, each sourced to `file:line` where a config
+/// file set it.
+fn keys_table(rows: &[Row]) -> crate::human::Table {
+    let mut table = crate::human::Table::new(&["KEY", "ACTION", "ARGS", "SOURCE"]);
+    for row in rows {
+        table.row([
+            row.keys.clone(),
+            row.action.clone(),
+            render_args(&row.args),
+            row.location(),
+        ]);
     }
+    table
 }
 
 fn print_json(
@@ -220,7 +294,39 @@ mod tests {
         let cfg = phux_config::parse_with_defaults(user, path).expect("parses");
         let (_, provenance) =
             phux_config::merged_config_with_provenance(user, path).expect("merges");
-        rows(&cfg.keybindings, &provenance)
+        rows(
+            &cfg.keybindings,
+            &provenance,
+            &mut LayerFiles::new(path, user),
+        )
+    }
+
+    /// A binding from your file is sourced to the line that sets it,
+    /// whether the file spells its table as a header or an inline table;
+    /// a shipped one has no line.
+    #[test]
+    fn your_bindings_name_the_line_that_sets_them() {
+        let rows = rows_for(
+            "# mine\n[keybindings.global]\n\"M-Enter\" = \"toggle-zoom\"\n\n\
+             [keybindings.modes]\nresize = { x = \"exit-mode\" }\n",
+        );
+        let global = rows.iter().find(|r| r.keys == "M-Enter").expect("global");
+        assert_eq!(global.location(), "config.toml:3");
+        let x = rows
+            .iter()
+            .find(|r| r.keys == "mode:resize x")
+            .expect("mode key");
+        assert_eq!(x.location(), "config.toml:6");
+        let zoom = rows.iter().find(|r| r.keys == "C-a z").expect("shipped");
+        assert_eq!(zoom.location(), "defaults");
+        let lines = keys_table(&rows).lines();
+        assert!(lines[0].starts_with("KEY "), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("M-Enter") && l.ends_with("config.toml:3")),
+            "{lines:#?}"
+        );
     }
 
     #[test]
@@ -290,7 +396,7 @@ mod tests {
                 keys: Some(keys.to_owned()),
             }],
         );
-        rows(&keybindings, &provenance)
+        rows(&keybindings, &provenance, &mut LayerFiles::new(path, user))
     }
 
     #[test]

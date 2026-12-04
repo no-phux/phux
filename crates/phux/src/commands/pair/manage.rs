@@ -283,11 +283,17 @@ fn parse_duration(raw: &str, flag: &str) -> Result<jiff::SignedDuration, String>
     let split = raw.find(|c: char| !c.is_ascii_digit()).unwrap_or(raw.len());
     let (digits, unit) = raw.split_at(split);
     if digits.is_empty() {
-        return Err(format!("invalid {flag} duration: {raw:?}"));
+        return Err(format!(
+            "invalid {flag} duration: {raw}",
+            raw = crate::output::quoted(raw)
+        ));
     }
-    let value: i64 = digits
-        .parse()
-        .map_err(|_| format!("invalid {flag} duration: {raw:?}"))?;
+    let value: i64 = digits.parse().map_err(|_| {
+        format!(
+            "invalid {flag} duration: {raw}",
+            raw = crate::output::quoted(raw)
+        )
+    })?;
     if value <= 0 {
         return Err(format!("{flag} must be greater than zero"));
     }
@@ -297,7 +303,10 @@ fn parse_duration(raw: &str, flag: &str) -> Result<jiff::SignedDuration, String>
         "h" => value.saturating_mul(3600),
         "d" => value.saturating_mul(86400),
         _ => {
-            return Err(format!("invalid {flag} unit in {raw:?}; use s, m, h, or d"));
+            return Err(format!(
+                "invalid {flag} unit in {raw}; use s, m, h, or d",
+                raw = crate::output::quoted(raw)
+            ));
         }
     };
     Ok(jiff::SignedDuration::from_secs(seconds))

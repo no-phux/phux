@@ -140,8 +140,9 @@ fn inbound_entry_enabled(config: &Path, name: &str, adopt_inbound: bool) -> Resu
             Err(CliError::new(
                 codes::REGISTRY,
                 format!(
-                    "satellite {name:?} is already registered as inbound://, and this mint will \
-                     not adopt it"
+                    "satellite {name} is already registered as inbound://, and this mint will \
+                     not adopt it",
+                    name = crate::output::quoted(name)
                 ),
                 "pick another name",
             ))
@@ -149,8 +150,9 @@ fn inbound_entry_enabled(config: &Path, name: &str, adopt_inbound: bool) -> Resu
         Some(entry) => Err(CliError::new(
             codes::REGISTRY,
             format!(
-                "satellite {name:?} is already registered at {}, which this hub dials",
-                entry.endpoint
+                "satellite {name} is already registered at {}, which this hub dials",
+                entry.endpoint,
+                name = crate::output::quoted(name)
             ),
             "pick another name, or run `phux host rm NAME` first to replace it with an \
              inbound satellite",
@@ -363,6 +365,11 @@ fn read_code(arg: &str) -> Result<String, String> {
     Ok(line.trim().to_owned())
 }
 
+/// `value` as a TOML basic string, quoted and escaped for pasting.
+fn toml_string(value: &impl std::fmt::Display) -> String {
+    toml::Value::String(value.to_string()).to_string()
+}
+
 /// The ticket is spent and the hub holds the credential, so a failed
 /// `config.toml` write names the stored identity and the entry to add by
 /// hand instead of leaving the files with nothing pointing at them.
@@ -371,12 +378,12 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
     let server_name = entry
         .server_name
         .as_ref()
-        .map(|name| format!("server-name = {name:?}\n"))
+        .map(|name| format!("server-name = {}\n", toml_string(name)))
         .unwrap_or_default();
     let link = if entry.link.is_full() {
         String::new()
     } else {
-        format!("\nlink = {:?}", entry.link.as_str())
+        format!("\nlink = {}", toml_string(&entry.link.as_str()))
     };
     CliError::new(
         codes::REGISTRY,
@@ -386,13 +393,13 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
         ),
         format!(
             "add this entry to config.toml and run `phux config reload`:\n[[uplink]]\n\
-             name = {:?}\nhub = {:?}\n{server_name}ca-fingerprint = {:?}\n\
-             client-cert = {:?}\nclient-key = {:?}\nenabled = true{link}",
-            entry.name,
-            entry.hub,
-            entry.ca_fingerprint,
-            entry.client_cert.display().to_string(),
-            entry.client_key.display().to_string(),
+             name = {}\nhub = {}\n{server_name}ca-fingerprint = {}\n\
+             client-cert = {}\nclient-key = {}\nenabled = true{link}",
+            toml_string(&entry.name),
+            toml_string(&entry.hub),
+            toml_string(&entry.ca_fingerprint),
+            toml_string(&entry.client_cert.display()),
+            toml_string(&entry.client_key.display()),
         ),
     )
 }

@@ -48,6 +48,41 @@ impl PrivacyService {
             Self::Accessibility => "Accessibility",
         }
     }
+
+    /// The service a `PRIVACY_STATUS` row names (`full_disk_access`).
+    fn from_wire(name: &str) -> Option<Self> {
+        match name {
+            "full_disk_access" => Some(Self::FullDiskAccess),
+            "screen_recording" => Some(Self::ScreenRecording),
+            "accessibility" => Some(Self::Accessibility),
+            _ => None,
+        }
+    }
+
+    /// The `--open` value that shows this service's pane.
+    const fn cli_name(self) -> &'static str {
+        match self {
+            Self::FullDiskAccess => "full-disk-access",
+            Self::ScreenRecording => "screen-recording",
+            Self::Accessibility => "accessibility",
+        }
+    }
+}
+
+/// A `PRIVACY_STATUS` service as System Settings names it, or the wire
+/// name of one this binary does not know.
+pub(crate) fn service_label(wire: &str) -> &str {
+    PrivacyService::from_wire(wire).map_or(wire, |service| service.label())
+}
+
+/// The `--open` value for a `PRIVACY_STATUS` service, when it has one.
+pub(crate) fn service_cli_name(wire: &str) -> Option<&'static str> {
+    PrivacyService::from_wire(wire).map(PrivacyService::cli_name)
+}
+
+/// A grant status in words: `not_determined` reads `not determined`.
+pub(crate) fn status_label(status: &str) -> String {
+    status.replace('_', " ")
 }
 
 /// `phux server permissions [--json] [--open SERVICE]`. Does not start a
@@ -107,18 +142,20 @@ fn print_report(json: bool, mut report: serde_json::Value, bundle: Option<&Path>
         return;
     }
     let text = |key: &str| report[key].as_str().unwrap_or("unknown").to_owned();
-    outln!("server       {}", text("executable"));
-    outln!("charged to   {}", text("responsible_path"));
+    let mut fields = vec![
+        ("Server".to_owned(), text("executable")),
+        ("Charged to".to_owned(), text("responsible_path")),
+    ];
     if let Some(app) = &bundle_app {
-        outln!("bundle       {}", app.display());
+        fields.push(("Bundle".to_owned(), app.display().to_string()));
     }
     for row in report["permissions"].as_array().into_iter().flatten() {
-        outln!(
-            "{:<18} {}",
-            row["service"].as_str().unwrap_or("?"),
-            row["status"].as_str().unwrap_or("unknown")
-        );
+        fields.push((
+            service_label(row["service"].as_str().unwrap_or("?")).to_owned(),
+            status_label(row["status"].as_str().unwrap_or("unknown")),
+        ));
     }
+    crate::human::print_key_values(&fields);
 }
 
 /// Open `service`'s System Settings pane and print the path to add there.

@@ -3,16 +3,17 @@ use std::process::ExitCode;
 use phux_client::session::RenameError;
 
 use crate::commands::ctx;
-use crate::commands::json_err::Refusal;
+use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
-use crate::exit_codes::EXIT_USAGE;
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// `phux rename TARGET NEW_NAME`. A pane selector labels that resource
 /// ([`crate::commands::org::run_rename_resource`]). A session is renamed by
 /// [`phux_client::session::rename_checked`]: one `SESSION_RENAME` against a
 /// server that advertises `ORGANIZATION`, else the `SESSION_NAME_KEY` write,
 /// checked against a fresh `GET_STATE` first (a no-op sends nothing) and
-/// confirmed by a second. Exit 0 success, 1 no server, 2 refusal.
+/// confirmed by a second. Exit 0 success, 1 no server or no such session,
+/// 2 refusal.
 pub(crate) fn run_rename(target: &str, new_name: &str, json: bool, server: ServerSpec) -> ExitCode {
     if crate::commands::org::names_resource(target) {
         return crate::commands::org::run_rename_resource(target, new_name, json, server);
@@ -55,19 +56,32 @@ pub(crate) async fn rename_session(
             "renamed_from": session,
         })));
     }
-    outln!("renamed {session:?} to {new_name:?}");
+    outln!(
+        "renamed {} to {}",
+        crate::output::quoted(session),
+        crate::output::quoted(new_name)
+    );
     Ok(ExitCode::SUCCESS)
 }
 
-/// A rename that did not happen: unreachable server, exit 1, or the
-/// server's refusal, exit 2.
+/// A rename that did not happen: unreachable server, exit 1; no such
+/// session, exit 1; or the server's refusal, exit 2.
 fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Refusal {
     if let RenameError::Attach(err) = err {
         return target.classify(&err, "rename");
     }
+    if matches!(err, RenameError::NoSuchSession | RenameError::SessionGone) {
+        return Refusal::new(
+            codes::NO_SUCH_TARGET,
+            format!("no such session: {session}"),
+            "run `phux ls` to see session names",
+            EXIT_FAILURE,
+        );
+    }
+    let session = crate::output::quoted(session);
     Refusal::new(
         "server_error",
-        format!("rename refused for session {session:?}: {}", err.reason()),
+        format!("rename refused for session {session}: {}", err.reason()),
         "run `phux ls` to see session names; a NEW_NAME already in use is refused",
         EXIT_USAGE,
     )

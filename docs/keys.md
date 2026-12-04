@@ -166,12 +166,13 @@ as `no command named NAME`. Menus still show the built-in chords.
 ## Inspecting and debugging
 
 `phux config keys [ACTION]` prints every binding in effect, merged exactly as
-the TUI merges them, with its source (`defaults`, a file name, or
-`plugin <id>`). Bindings phux would skip are listed as warnings.
+the TUI merges them, with its source (`defaults`, the file and line that
+set it, such as `config.toml:12`, or `plugin <id>`; `--json` reports the
+file name alone). Bindings phux would skip are listed as warnings.
 
 ```text
 $ phux config keys split-pane
-prefix  C-a  (defaults)
+Prefix:  C-a (defaults)
 
 KEY    ACTION      ARGS                  SOURCE
 C-a "  split-pane  direction=horizontal  defaults

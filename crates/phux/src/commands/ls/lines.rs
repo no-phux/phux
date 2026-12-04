@@ -1,4 +1,4 @@
-//! The full session listing: per-host groups, satellite terminals, agent
+//! The full session listing: per-host groups, satellite panes, agent
 //! sessions nested under their pane, and the JSON document.
 
 use std::process::ExitCode;
@@ -11,42 +11,51 @@ use phux_core::session_list::{ExecCounts, SessionJson, SessionListJson};
 
 use phux_protocol::wire::info::{HostInventory, HostSessionInfo, SessionInfo, SessionSnapshot};
 
+use crate::human::{Row, Table, name_cell};
+
 /// Header for this host's group in the host-grouped listing.
 pub(crate) const LOCAL_HOST_LABEL: &str = "This host";
 
-/// This host's name-sorted session lines with their nested agent-session
-/// lines, unindented. With organization records, each session line ends in
-/// its key (`work: ...  ^ab12cd`), the shortest prefix no other record
-/// shares, so `phux rm ^ab12cd` can address it; the `name:` prefix scripts
-/// match stays as it was.
-pub(super) fn local_session_lines(
+/// The `phux ls -l` columns. Counts sit right; a column empty in every row
+/// (no attached client, no organization records) is left out.
+pub(crate) fn detail_table() -> Table {
+    Table::new(&["SESSION", "PANES", "TABS", "LIFETIME", "CLIENTS", "KEY"])
+        .right(2)
+        .right(4)
+}
+
+/// This host's name-sorted session rows with their nested agent-session
+/// and resume lines. With organization records, each session row ends in
+/// its key, the shortest prefix no other record shares, so `phux rm ^ab12cd`
+/// can address it.
+pub(super) fn local_session_rows(
     snapshot: &SessionSnapshot,
     organization: Option<&OrgInventory>,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
-) -> Vec<String> {
+) -> Vec<Row> {
     let mut sessions: Vec<_> = snapshot.sessions.iter().collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     let names = organization.map(phux_client::org::KeyNames::of_inventory);
-    let mut lines: Vec<String> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     for session in sessions {
         let row = phux_client::session_list::session_json(snapshot, organization, session);
         let key = organization
             .and_then(|inventory| inventory.session_by_live(session.id))
             .zip(names.as_ref())
             .map(|(record, names)| names.display(*record.key.as_bytes()));
-        lines.push(with_key(format_row(&row), key.as_deref()));
-        lines.extend(agent_session_lines(snapshot, session));
-        lines.extend(resume_lines(organization, session, resumes));
+        rows.push(Row::Cells(detail_cells(&row, key.as_deref())));
+        rows.extend(agent_session_rows(snapshot, session));
+        rows.extend(resume_rows(organization, session, resumes));
     }
-    lines
+    rows
 }
 
 /// Escaped OSC 7577 commands for panes in `session`.
-fn resume_lines(
+fn resume_rows(
     organization: Option<&OrgInventory>,
     session: &SessionInfo,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
-) -> Vec<String> {
+) -> Vec<Row> {
     let Some(inventory) = organization else {
         return Vec::new();
     };
@@ -60,208 +69,175 @@ fn resume_lines(
         .filter(|resource| resource.session == record.key)
         .filter_map(|resource| {
             let line = resumes.get(&resource.key.to_string())?;
-            Some(format!(
-                "  {}  {}",
-                names.display(*resource.key.as_bytes()),
-                line.display()
-            ))
-        })
-        .collect()
-}
-
-/// `line` with `key`, when there is one, after two spaces.
-pub(super) fn with_key(line: String, key: Option<&str>) -> String {
-    match key {
-        Some(key) => format!("{line}  {key}"),
-        None => line,
-    }
-}
-
-/// The host-grouped listing: a [`LOCAL_HOST_LABEL`] header over this host's
-/// sessions, then one header per satellite with its sessions beneath. An
-/// unreachable satellite keeps its header, marked, instead of vanishing.
-pub(super) fn host_grouped_lines(
-    snapshot: &SessionSnapshot,
-    local: Vec<String>,
-    satellite: impl Fn(&HostInventory) -> Vec<String>,
-) -> Vec<String> {
-    let mut lines = vec![LOCAL_HOST_LABEL.to_owned()];
-    if local.is_empty() {
-        lines.push("  (no sessions)".to_owned());
-    }
-    lines.extend(local.into_iter().map(|line| format!("  {line}")));
-    for host in snapshot.hosts() {
-        lines.extend(satellite(host));
-    }
-    lines
-}
-
-/// One satellite's group: its header, its name-sorted sessions, then that
-/// satellite's Terminals as the `host/@N` selectors every Terminal-facet
-/// verb accepts through the hub — the addressable handles the flat listing
-/// printed, kept under the host they live on.
-pub(super) fn satellite_host_lines(
-    snapshot: &SessionSnapshot,
-    host: &HostInventory,
-) -> Vec<String> {
-    if !host.is_reachable() {
-        // The diagnostic itself goes to stderr with the partial-view
-        // warning; the listing only marks the host.
-        return vec![format!("{} (unreachable)", host.host)];
-    }
-    let mut lines = vec![host.host.to_string()];
-    if host.sessions.is_empty() {
-        lines.push("  (no sessions)".to_owned());
-    }
-    let mut sessions: Vec<_> = host.sessions.iter().collect();
-    sessions.sort_by(|a, b| a.name.cmp(&b.name));
-    lines.extend(
-        sessions
-            .into_iter()
-            .map(|s| format!("  {}", format_host_session_line(s))),
-    );
-    lines.extend(satellite_terminal_lines(snapshot, &host.host));
-    lines
-}
-
-/// `  host/@N: satellite terminal` for each of one satellite's Terminals that
-/// no listed session claims (#2051), in snapshot order. A claimed pane is
-/// already counted on its session's line.
-pub(super) fn satellite_terminal_lines(
-    snapshot: &SessionSnapshot,
-    host: &phux_protocol::ids::SatelliteHost,
-) -> Vec<String> {
-    resource::terminals(snapshot)
-        .filter(|pane| pane.id.host().is_some_and(|h| h == host))
-        .filter(|pane| snapshot.host_session_of(&pane.id).is_none())
-        .map(|pane| {
-            format!(
-                "  {}: satellite terminal",
-                phux_client::selector::format_terminal_id(&pane.id)
+            Some(
+                Row::line(format!(
+                    "{}  {}",
+                    names.display(*resource.key.as_bytes()),
+                    line.display()
+                ))
+                .indented(1),
             )
         })
         .collect()
 }
 
-/// One satellite session's line: the local line's shape plus its pane
-/// count, which is all a hub knows about a session it does not own.
-pub(super) fn format_host_session_line(s: &HostSessionInfo) -> String {
-    let windows = plural(s.window_count, "window", "windows");
-    let panes = plural(s.pane_count, "pane", "panes");
-    format!(
-        "{}: {windows}, {panes}{}",
-        s.name,
-        attached_note(s.attached_client_count)
-    )
+/// The host-grouped listing: a [`LOCAL_HOST_LABEL`] heading over this
+/// host's sessions, then one heading per satellite with its sessions
+/// beneath. An unreachable satellite keeps its heading, marked, instead of
+/// vanishing.
+pub(super) fn host_grouped_rows(
+    snapshot: &SessionSnapshot,
+    local: Vec<Row>,
+    satellite: impl Fn(&HostInventory) -> Vec<Row>,
+) -> Vec<Row> {
+    let mut rows = vec![Row::line(LOCAL_HOST_LABEL)];
+    if local.is_empty() {
+        rows.push(Row::line("(no sessions)").indented(1));
+    }
+    rows.extend(local.into_iter().map(|row| row.indented(1)));
+    for host in snapshot.hosts() {
+        rows.extend(satellite(host));
+    }
+    rows
 }
 
-pub(super) fn plural(n: u16, one: &str, many: &str) -> String {
-    if n == 1 {
-        format!("1 {one}")
-    } else {
-        format!("{n} {many}")
+/// One satellite's group: its heading, its name-sorted sessions, then that
+/// satellite's panes as the `host/@N` selectors every pane verb accepts
+/// through the hub, kept under the host they live on.
+pub(super) fn satellite_host_rows(snapshot: &SessionSnapshot, host: &HostInventory) -> Vec<Row> {
+    if !host.is_reachable() {
+        // The diagnostic itself goes to stderr with the partial-view
+        // warning; the listing only marks the host.
+        return vec![Row::line(format!("{} (unreachable)", host.host))];
     }
+    let mut rows = vec![Row::line(host.host.to_string())];
+    if host.sessions.is_empty() {
+        rows.push(Row::line("(no sessions)").indented(1));
+    }
+    let mut sessions: Vec<_> = host.sessions.iter().collect();
+    sessions.sort_by(|a, b| a.name.cmp(&b.name));
+    rows.extend(
+        sessions
+            .into_iter()
+            .map(|s| Row::Cells(host_session_cells(s)).indented(1)),
+    );
+    rows.extend(
+        satellite_pane_rows(snapshot, &host.host)
+            .into_iter()
+            .map(|row| row.indented(1)),
+    );
+    rows
+}
+
+/// `host/@N  satellite pane` for each of one satellite's panes that no
+/// listed session claims (#2051), in snapshot order. A claimed pane is
+/// already counted on its session's row.
+pub(super) fn satellite_pane_rows(
+    snapshot: &SessionSnapshot,
+    host: &phux_protocol::ids::SatelliteHost,
+) -> Vec<Row> {
+    resource::terminals(snapshot)
+        .filter(|pane| pane.id.host().is_some_and(|h| h == host))
+        .filter(|pane| snapshot.host_session_of(&pane.id).is_none())
+        .map(|pane| satellite_pane_row(&pane.id))
+        .collect()
+}
+
+fn satellite_pane_row(id: &phux_protocol::ids::ResourceId) -> Row {
+    Row::line(format!(
+        "{}  satellite pane",
+        phux_client::selector::format_terminal_id(id)
+    ))
+}
+
+/// One satellite session's cells in the [`detail_table`] columns: its pane
+/// and tab counts and attached clients, which is all a hub knows about a
+/// session it does not own.
+pub(super) fn host_session_cells(s: &HostSessionInfo) -> Vec<String> {
+    vec![
+        name_cell(&s.name),
+        s.pane_count.to_string(),
+        s.window_count.to_string(),
+        String::new(),
+        clients_cell(s.attached_client_count),
+        String::new(),
+    ]
 }
 
 /// The pre-host-inventory listing: this host's sessions, then satellite
-/// Terminals that cannot be joined to hub-local sessions.
-pub(super) fn flat_session_lines(snapshot: &SessionSnapshot, local: Vec<String>) -> Vec<String> {
-    let mut lines = local;
+/// panes that cannot be joined to hub-local sessions.
+pub(super) fn flat_session_rows(snapshot: &SessionSnapshot, local: Vec<Row>) -> Vec<Row> {
+    let mut rows = local;
     for pane in resource::terminals(snapshot) {
         if pane.id.host().is_some() && snapshot.host_session_of(&pane.id).is_none() {
-            lines.push(format!(
-                "{}: satellite terminal",
-                phux_client::selector::format_terminal_id(&pane.id)
-            ));
+            rows.push(satellite_pane_row(&pane.id));
         }
     }
-    lines
+    rows
 }
 
-/// The nested lines under one session: `  @7` for each of its panes that
-/// hosts an agent session, then `    @9: agent session <provider> (<state>)`
-/// per session child.
-pub(super) fn agent_session_lines(
-    snapshot: &SessionSnapshot,
-    session: &SessionInfo,
-) -> Vec<String> {
-    let mut lines = Vec::new();
+/// The nested lines under one session: `@7` for each of its panes that
+/// hosts an agent session, then `@9  agent session <provider> (<state>)`
+/// per session child, one level deeper.
+pub(super) fn agent_session_rows(snapshot: &SessionSnapshot, session: &SessionInfo) -> Vec<Row> {
+    let mut rows = Vec::new();
     for pane in resource::terminals_in(snapshot, session.id) {
         let children: Vec<_> = resource::children_of(snapshot, &pane.id).collect();
         if children.is_empty() {
             continue;
         }
-        lines.push(format!(
-            "  {}",
-            phux_client::selector::format_terminal_id(&pane.id)
-        ));
+        rows.push(Row::line(phux_client::selector::format_terminal_id(&pane.id)).indented(1));
         for child in children {
             let facet = child.agent.as_ref();
             let provider = facet.map_or("agent session", |facet| facet.provider.as_str());
             let state = facet.map_or("unknown", |facet| facet.state.as_str());
-            lines.push(format!(
-                "    {}: agent session {provider} ({state})",
-                phux_client::selector::format_terminal_id(&child.id)
-            ));
+            rows.push(
+                Row::line(format!(
+                    "{}  agent session {provider} ({state})",
+                    phux_client::selector::format_terminal_id(&child.id)
+                ))
+                .indented(2),
+            );
         }
     }
-    lines
+    rows
 }
 
-/// One session's `ls` line, with the real attached-client count (zero says
-/// nothing) and `(empty)` for a windowless session. Shared with
-/// `phux status`.
-pub(crate) fn format_session_line(s: &SessionInfo) -> String {
-    let windows = if s.window_count == 1 {
-        "window"
-    } else {
-        "windows"
-    };
-    let empty = if s.is_empty() { " (empty)" } else { "" };
-    format!(
-        "{}: {} {windows}{empty}{}",
-        s.name,
-        s.window_count,
-        attached_note(s.attached_client_count)
-    )
+/// One session's [`detail_table`] cells from its [`SessionJson`] row: pane
+/// count with the panes' execution states, tab count, lifetime, attached
+/// clients, and key.
+pub(crate) fn detail_cells(row: &SessionJson, key: Option<&str>) -> Vec<String> {
+    vec![
+        name_cell(&row.name),
+        panes_summary(row),
+        row.windows.to_string(),
+        lifetime_label(row.lifetime).to_owned(),
+        clients_cell(row.attached_clients),
+        key.unwrap_or_default().to_owned(),
+    ]
 }
 
-/// One `phux ls` session line from its [`SessionJson`] row: member count
-/// with the members' execution states, window count, lifetime, and attached
-/// clients. A session with no members reads `empty`, so a persistent session
-/// kept after its last process explains itself; the lifetime is omitted when
-/// the server does not report one.
-pub(crate) fn format_row(row: &SessionJson) -> String {
-    let mut parts = Vec::new();
+/// `3 (2 running, 1 completed)`, or `empty` for a session with no panes,
+/// so a persistent session kept after its last process explains itself.
+pub(crate) fn panes_summary(row: &SessionJson) -> String {
     if row.members == 0 && (row.lifetime.is_some() || row.empty) {
-        parts.push("empty".to_owned());
+        return "empty".to_owned();
+    }
+    let states = exec_summary(&row.exec);
+    if states.is_empty() {
+        row.members.to_string()
     } else {
-        let members = plural32(row.members, "member", "members");
-        let states = exec_summary(&row.exec);
-        parts.push(if states.is_empty() {
-            members
-        } else {
-            format!("{members} ({states})")
-        });
+        format!("{} ({states})", row.members)
     }
-    if row.windows > 0 {
-        parts.push(plural(row.windows, "window", "windows"));
+}
+
+/// `persistent`, `ephemeral`, or blank when the server reports none.
+pub(crate) const fn lifetime_label(lifetime: Option<SessionLifetime>) -> &'static str {
+    match lifetime {
+        Some(SessionLifetime::Persistent) => "persistent",
+        Some(SessionLifetime::Ephemeral) => "ephemeral",
+        None => "",
     }
-    if let Some(lifetime) = row.lifetime {
-        parts.push(
-            match lifetime {
-                SessionLifetime::Persistent => "persistent",
-                SessionLifetime::Ephemeral => "ephemeral",
-            }
-            .to_owned(),
-        );
-    }
-    format!(
-        "{}: {}{}",
-        row.name,
-        parts.join(", "),
-        attached_note(row.attached_clients)
-    )
 }
 
 /// The non-zero execution counts, most active first:
@@ -292,13 +268,13 @@ pub(super) fn plural32(n: u32, one: &str, many: &str) -> String {
     }
 }
 
-/// The ` (N clients attached)` suffix a session line carries, or nothing at
-/// zero. Shared so a satellite session line reads like a local one.
-pub(super) fn attached_note(clients: u16) -> String {
-    match clients {
-        0 => String::new(),
-        1 => " (1 client attached)".to_owned(),
-        n => format!(" ({n} clients attached)"),
+/// The CLIENTS cell: the attached-client count, blank at zero so the
+/// column disappears when nobody is attached.
+pub(crate) fn clients_cell(clients: u16) -> String {
+    if clients == 0 {
+        String::new()
+    } else {
+        clients.to_string()
     }
 }
 

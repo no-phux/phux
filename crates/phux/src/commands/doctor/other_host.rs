@@ -37,9 +37,9 @@ pub(crate) fn run(json: bool, spec: ServerSpec) -> ExitCode {
     let heading = format!("What works on {host}");
     out!(
         "{}",
-        checklist::render_doc(&doc, &heading, color, &|command| fix_from_here(
-            &host, command
-        ))
+        super::render::text(checklist::render_doc(&doc, &heading, color, &|command| {
+            fix_from_here(&host, command)
+        }))
     );
     ExitCode::SUCCESS
 }

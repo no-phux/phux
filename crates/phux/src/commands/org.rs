@@ -173,8 +173,8 @@ pub(crate) fn run_relaunch(
                 return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
                     format!(
-                        "relaunch: {target} is session {:?}; relaunch takes a pane",
-                        record.name
+                        "relaunch: {target} is session {}; relaunch takes a pane",
+                        crate::output::quoted(&record.name)
                     ),
                     format!(
                         "relaunch every pane a restart ended with `phux restore {}`",
@@ -361,7 +361,10 @@ pub(crate) fn run_move_into_session(
             Target::Session(record) => {
                 return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
-                    format!("mv: {source} is session {:?}; mv moves a pane", record.name),
+                    format!(
+                        "mv: {source} is session {}; mv moves a pane",
+                        crate::output::quoted(&record.name)
+                    ),
                     "name one pane (`@N`, `name:N.M`, or a key `^ab23cd`)",
                     1,
                 ));

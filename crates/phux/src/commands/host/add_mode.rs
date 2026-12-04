@@ -51,8 +51,10 @@ impl AddMode {
                         CliError::new(
                             codes::REGISTRY,
                             format!(
-                                "could not derive a name from {:?}",
-                                phux_client_runtime::pairing::redact_uri(target)
+                                "could not derive a name from {}",
+                                crate::output::quoted(phux_client_runtime::pairing::redact_uri(
+                                    target
+                                ))
                             ),
                             "pass --name NAME, or `phux host add NAME ENDPOINT`",
                         )

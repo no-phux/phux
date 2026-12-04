@@ -193,7 +193,7 @@ fn install_build_failure_surfaces_and_does_not_link() {
     assert_ne!(code, 0, "failing build must fail the install");
     assert!(stdout.is_empty(), "no success output: {stdout}");
     assert!(stderr.contains("build step 1"), "{stderr}");
-    assert!(stderr.contains("exit code Some(3)"), "{stderr}");
+    assert!(stderr.contains("exit code 3"), "{stderr}");
     assert!(
         stderr.contains("boom"),
         "captured stderr surfaces: {stderr}"

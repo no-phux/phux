@@ -106,7 +106,7 @@ fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
     if completed {
         ExitCode::SUCCESS
     } else {
-        warn!("download {:?}: {}", receipt.outcome, receipt.message);
+        warn!("download refused: {}", receipt.message);
         ExitCode::FAILURE
     }
 }

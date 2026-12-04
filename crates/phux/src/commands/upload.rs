@@ -138,9 +138,13 @@ fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
     if completed {
         ExitCode::SUCCESS
     } else {
+        let outcome = match receipt.outcome {
+            phux_client::upload::UploadOutcome::Refused => "refused",
+            _ => "outcome unknown",
+        };
         warn!(
-            "upload {:?}: {}; do not blindly retry",
-            receipt.outcome, receipt.message
+            "upload {outcome}: {}; do not blindly retry",
+            receipt.message
         );
         ExitCode::FAILURE
     }

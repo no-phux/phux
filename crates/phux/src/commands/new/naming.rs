@@ -41,7 +41,10 @@ pub(super) fn report_invalid_session_name(
     use crate::commands::json_err::{Refusal, codes};
     Refusal::new(
         codes::INVALID_SESSION_NAME,
-        format!("invalid session name {name:?}: {invalid}"),
+        format!(
+            "invalid session name {name}: {invalid}",
+            name = crate::output::quoted(name)
+        ),
         "pick a non-empty name of at most 256 bytes, without control characters, a leading \
              `@`, `#`, or `%`, `:`, or `/@`",
         2,

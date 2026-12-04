@@ -84,8 +84,9 @@ fn validate_plugin_id(name: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "plugin name {name:?} is not a plugin id: use ASCII letters, digits, \
-             '.', '_', '-', or ':' (at most {PLUGIN_ID_MAX_CHARS} characters)"
+            "plugin name {name} is not a plugin id: use ASCII letters, digits, \
+             '.', '_', '-', or ':' (at most {PLUGIN_ID_MAX_CHARS} characters)",
+            name = crate::output::quoted(name)
         ))
     }
 }

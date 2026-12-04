@@ -2,6 +2,7 @@ use super::Cli;
 use crate::commands::Command;
 
 mod aliases;
+mod debug_format;
 mod help;
 mod scope;
 mod verbs;

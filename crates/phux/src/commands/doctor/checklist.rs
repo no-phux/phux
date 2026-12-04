@@ -57,7 +57,7 @@ pub(super) struct Item {
 }
 
 impl Item {
-    fn new(
+    pub(super) fn new(
         id: &'static str,
         title: &'static str,
         verdict: Verdict,
@@ -506,18 +506,19 @@ pub(super) fn to_json(items: &[Item]) -> serde_json::Value {
 }
 
 /// The human section `phux doctor` ends with.
-pub(super) fn render_human(items: &[Item], color: bool) -> String {
+pub(super) fn render_human(items: &[Item], color: bool) -> Vec<crate::human::Row> {
     render_doc(&to_json(items), "What works here", color, &str::to_owned)
 }
 
-/// A `checklist` document as text under `heading`, each fix command line
-/// shown through `fix`; a remote host's document reads the same as ours.
+/// A `checklist` document as table rows under `heading`, each fix command
+/// line shown through `fix`; a remote host's document reads the same as
+/// ours.
 pub(super) fn render_doc(
     doc: &serde_json::Value,
     heading: &str,
     color: bool,
     fix: &dyn Fn(&str) -> String,
-) -> String {
+) -> Vec<crate::human::Row> {
     let items = doc["items"].as_array().map_or(&[][..], Vec::as_slice);
     let rows: Vec<_> = items
         .iter()
@@ -529,7 +530,12 @@ pub(super) fn render_doc(
             notes: text(item, "fix_command").lines().map(fix).collect(),
         })
         .collect();
-    format!("\n{heading}\n{}", render::rows(&rows, color))
+    let mut out = vec![
+        crate::human::Row::line(""),
+        crate::human::Row::line(heading),
+    ];
+    out.extend(render::rows(&rows, color));
+    out
 }
 
 /// A checklist row's string field, empty when absent.

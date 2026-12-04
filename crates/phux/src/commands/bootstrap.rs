@@ -121,10 +121,13 @@ async fn open_listener(
     match result {
         Ok(CommandResult::OkWith(CommandValue::Json(json))) => serde_json::from_str(&json)
             .map_err(|err| format!("the server's OPEN_LISTENER reply did not parse: {err}")),
-        Ok(CommandResult::Error { code, message }) => Err(format!(
-            "the server refused OPEN_LISTENER ({code:?}): {message}"
-        )),
-        Ok(other) => Err(format!("unexpected reply to OPEN_LISTENER: {other:?}")),
+        Ok(CommandResult::Error { message, .. }) => {
+            Err(format!("the server refused OPEN_LISTENER: {message}"))
+        }
+        Ok(other) => {
+            tracing::debug!(?other, "unexpected OPEN_LISTENER reply");
+            Err("the server sent an unexpected reply to OPEN_LISTENER".to_owned())
+        }
         Err(err) => Err(format!("OPEN_LISTENER failed: {err}")),
     }
 }
@@ -158,13 +161,21 @@ pub(crate) fn parse_port_range(raw: &str) -> Result<(u16, u16), String> {
             .parse::<u16>()
             .ok()
             .filter(|port| *port != 0)
-            .ok_or_else(|| format!("{text:?} is not a port in 1-65535"))
+            .ok_or_else(|| {
+                format!(
+                    "{text} is not a port in 1-65535",
+                    text = crate::output::quoted(text)
+                )
+            })
     };
     // A single port is the range from it to itself.
     let (min, max) = raw.split_once('-').unwrap_or((raw, raw));
     let (min, max) = (port(min)?, port(max)?);
     if min > max {
-        return Err(format!("{raw:?} has its lower bound last"));
+        return Err(format!(
+            "{raw} has its lower bound last",
+            raw = crate::output::quoted(raw)
+        ));
     }
     Ok((min, max))
 }

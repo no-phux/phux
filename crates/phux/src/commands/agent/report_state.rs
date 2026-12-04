@@ -45,8 +45,8 @@ pub(super) fn run(target: &str, state: &str, socket: Option<PathBuf>) -> ExitCod
                     .into_result_ignoring_interleaved();
                 match reply {
                     CommandResult::Ok | CommandResult::OkWith(_) => Ok(ExitCode::SUCCESS),
-                    CommandResult::Error { code, message } => {
-                        error!("agent state report refused ({code:?}): {message}");
+                    CommandResult::Error { message, .. } => {
+                        error!("agent state report refused: {message}");
                         Ok(ExitCode::FAILURE)
                     }
                     _ => {

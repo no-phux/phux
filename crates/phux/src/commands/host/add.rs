@@ -199,7 +199,10 @@ pub(super) fn relay_route_authority(
         .ok_or_else(|| {
             CliError::new(
                 codes::REGISTRY,
-                format!("--ca-fingerprint {pin:?} is not a CA pin"),
+                format!(
+                    "--ca-fingerprint {pin} is not a CA pin",
+                    pin = crate::output::quoted(pin)
+                ),
                 "pass sha256: and 64 hex digits, as `phux pair --relay-route` prints it",
             )
         })

@@ -174,12 +174,62 @@ pub(super) fn session_is_missing(
 /// is lookup-only, so the remedy is the verb that creates one.
 pub(super) fn missing_session_lines(name: &str) -> Vec<String> {
     vec![
-        format!("no session named {name:?} on this server"),
+        format!(
+            "no session named {} on this server",
+            crate::output::quoted(name)
+        ),
         format!(
             "create it with `phux new {}`, or run `phux ls` to list sessions",
             crate::commands::ssh_bootstrap::shell_quote(name)
         ),
     ]
+}
+
+/// How long the pre-terminal lookup waits for a local server to answer
+/// before leaving the verdict to the terminal check.
+const MISSING_SESSION_PROBE: Duration = Duration::from_secs(2);
+
+/// `phux attach NAME` without a terminal: when a local server already runs
+/// and holds no `NAME`, that is the mistake to report, ahead of the terminal
+/// requirement (attach never creates). Never starts a server; any other
+/// answer, a remote transport, or a registered host name leaves the
+/// decision to the usual path. `None` with a terminal.
+pub(crate) fn missing_session_without_tty(
+    args: &crate::commands::AttachArgs,
+    socket: Option<&std::path::Path>,
+) -> Option<ExitCode> {
+    use std::io::IsTerminal as _;
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        return None;
+    }
+    let name = args.session.as_deref()?;
+    let remote = args.quic.is_some() || args.ws.is_some() || args.ssh.is_some();
+    if remote || args.remote.is_some() {
+        return None;
+    }
+    if socket.is_none() && host_registry::find(name).is_some() {
+        return None;
+    }
+    let socket_path = socket.map_or_else(default_socket_path, std::path::Path::to_path_buf);
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .ok()?;
+    let view = rt
+        .block_on(async {
+            tokio::time::timeout(
+                MISSING_SESSION_PROBE,
+                phux_client::state::get_state(&socket_path),
+            )
+            .await
+        })
+        .ok()?
+        .ok()?;
+    if !session_is_missing(view.snapshot(), name) {
+        return None;
+    }
+    crate::output::error_block(missing_session_lines(name).iter().map(String::as_str));
+    Some(ExitCode::FAILURE)
 }
 
 /// Naked `phux` shares the default attach policy and reconnect pacing.

@@ -107,7 +107,7 @@ async fn create(
     args: CreateArgs,
 ) -> Result<ResourceId, Box<dyn std::error::Error>> {
     phux_client::rename::check_session_name(&args.session)
-        .map_err(|e| format!("invalid session: {e:?}"))?;
+        .map_err(|e| format!("invalid session name: {e}"))?;
     let inventory = org::fetch(conn, OrgFilter::All, 1).await?;
     if inventory.session_named(&args.session).is_none() {
         // Concurrent windows may race to create the session. Refetch and

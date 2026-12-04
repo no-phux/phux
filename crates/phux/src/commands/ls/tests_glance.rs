@@ -3,70 +3,77 @@
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::{ResourceId, SessionId, WindowId};
 
+use crate::human::Row;
+
 use super::session_lines;
-use super::tests::{federated_snapshot, session};
+use super::tests::{federated_snapshot, flat, session};
+
+/// One glance row as [`flat`] text.
+fn glance_text(row: &phux_client::glance::SessionGlance) -> String {
+    flat(&[Row::Cells(super::glance_rows::glance_cells(row))]).remove(0)
+}
 
 #[test]
-fn a_glance_line_names_only_counts_and_exceptions() {
+fn a_glance_row_names_only_counts_and_exceptions() {
     use phux_client::glance::SessionGlance;
     let row = |name: &str| SessionGlance {
         name: name.to_owned(),
         ..SessionGlance::default()
     };
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             waiting: 1,
             failed: 1,
             running: 5,
             ..row("api")
         }),
-        "api: needs you (1 agent waiting, 1 failed), 5 running"
+        "api | needs you (1 agent waiting, 1 failed), 5 running"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             running: 12,
             attached_clients: 1,
             ..row("build")
         }),
-        "build: 12 running (1 client attached)"
+        "build | 12 running | 1"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             ephemeral: true,
             ..row("scratch")
         }),
-        "scratch: empty, ephemeral"
+        "scratch | empty, ephemeral"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             done: 3,
             ..row("ci")
         }),
-        "ci: 3 done"
+        "ci | 3 done"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             not_started: 2,
             to_organize: Some(2),
             ..row("inbox")
         }),
-        "inbox: 2 in Intake, 2 not started"
+        "inbox | 2 in Intake, 2 not started"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             waiting: 1,
             running: 1,
             to_organize: Some(2),
             ..row("my queue")
         }),
-        "my queue: needs you (1 agent waiting), 2 in Intake, 1 running"
+        "'my queue' | needs you (1 agent waiting), 2 in Intake, 1 running"
     );
     assert_eq!(
-        super::glance_rows::glance_text(&SessionGlance {
+        glance_text(&SessionGlance {
             to_organize: Some(0),
             ..row("inbox")
         }),
-        "inbox: Intake, empty"
+        "inbox | Intake, empty"
     );
 }
 
@@ -85,15 +92,15 @@ fn a_swarm_collapses_its_quiet_sessions() {
         .collect();
     rows[700].failed = 1;
     rows[900].waiting = 1;
-    let lines = super::glance_rows::collapse(rows);
+    let lines = flat(&super::glance_rows::collapse(rows));
     assert_eq!(
         lines.len(),
         super::glance_rows::GLANCE_ROWS + 1,
         "{lines:?}"
     );
-    assert!(lines[0].starts_with("s0700: needs you"), "{lines:?}");
-    assert!(lines[1].starts_with("s0900: needs you"), "{lines:?}");
-    assert_eq!(lines[2], "s0000: 1 running");
+    assert!(lines[0].starts_with("s0700 | needs you"), "{lines:?}");
+    assert!(lines[1].starts_with("s0900 | needs you"), "{lines:?}");
+    assert_eq!(lines[2], "s0000 | 1 running");
     assert_eq!(
         lines[super::glance_rows::GLANCE_ROWS],
         "+980 quiet sessions; `phux ls -l` lists every session"
@@ -133,21 +140,21 @@ fn a_linked_session_glances_under_its_project() {
         identity,
         link: link.map(str::to_owned),
     };
-    let lines = super::glance_rows::collapse_by_project(vec![
+    let lines = flat(&super::glance_rows::collapse_by_project(vec![
         (glance("main"), row(Some(phux), None)),
         (glance("notes"), row(None, Some("phux"))),
         (glance("ops-a"), row(None, Some("ops"))),
         (glance("ops-b"), row(None, Some("ops"))),
-    ]);
+    ]));
     assert_eq!(
         lines,
         [
-            "phux (project)",
-            "  main: 1 running",
-            "  notes: 1 running",
-            "ops (project)",
-            "  ops-a: 1 running",
-            "  ops-b: 1 running",
+            "phux | project",
+            "  main | 1 running",
+            "  notes | 1 running",
+            "ops | project",
+            "  ops-a | 1 running",
+            "  ops-b | 1 running",
         ]
     );
 }
@@ -179,20 +186,23 @@ fn the_glance_groups_sessions_by_project() {
         identity,
         link: None,
     };
-    let lines = super::glance_rows::collapse_by_project(vec![
+    let rows = super::glance_rows::collapse_by_project(vec![
         (glance("feat-auth", 1), of(Some(feat))),
         (glance("scratch", 0), of(None)),
         (glance("phux", 0), of(Some(main))),
         (glance("other", 0), of(Some(lone))),
     ]);
+    let mut table = super::glance_rows::glance_table();
+    table.extend(rows);
     assert_eq!(
-        lines,
+        table.lines(),
         [
-            "phux (project, 1 needs you)",
-            "  phux: 1 running",
-            "    feat-auth: needs you (1 agent waiting), 1 running",
-            "other: 1 running",
-            "scratch: 1 running",
+            "SESSION        STATUS",
+            "phux           project, 1 needs you",
+            "  phux         1 running",
+            "    feat-auth  needs you (1 agent waiting), 1 running",
+            "other          1 running",
+            "scratch        1 running",
         ]
     );
 }
@@ -223,7 +233,9 @@ fn the_collapse_line_agrees_with_its_count() {
             row.waiting = 0;
             row.running = 1;
         }
-        super::glance_rows::collapse(rows).pop().unwrap_or_default()
+        flat(&super::glance_rows::collapse(rows))
+            .pop()
+            .unwrap_or_default()
     };
     assert_eq!(
         swarm(1),
@@ -236,8 +248,8 @@ fn the_collapse_line_agrees_with_its_count() {
 }
 
 /// A hub's satellite glances like this host: its sessions that need
-/// you first, the quiet rest folded into one count, its terminals left
-/// to `-l`, which still prints every session and terminal.
+/// you first, the quiet rest folded into one count, its panes left to
+/// `-l`, which still prints every session and pane.
 #[test]
 fn a_satellite_swarm_collapses_like_this_host() {
     use std::collections::HashMap;
@@ -280,18 +292,18 @@ fn a_satellite_swarm_collapses_like_this_host() {
         organization: None,
         agents: &agents,
     };
-    let lines = super::glance_rows::glance_lines(sources);
+    let lines = flat(&super::glance_rows::glance_rows(sources));
     assert_eq!(
         lines[..4],
         [
             "This host",
-            "  work: 1 running",
+            "  work | 1 running",
             "edge",
-            "  s321: needs you (1 failed)",
+            "  s321 | needs you (1 failed)",
         ],
         "{lines:?}"
     );
-    assert_eq!(lines[4], "  s000: 1 running");
+    assert_eq!(lines[4], "  s000 | 1 running");
     assert_eq!(
         lines[3 + super::glance_rows::GLANCE_ROWS],
         "  +480 quiet sessions; `phux ls -l` lists every session"
@@ -303,11 +315,15 @@ fn a_satellite_swarm_collapses_like_this_host() {
     assert_eq!(lines.len(), 5 + super::glance_rows::GLANCE_ROWS);
 
     let detail = session_lines(&snapshot, None, &std::collections::BTreeMap::new());
-    assert_eq!(detail.len(), 2 + 1 + 500 + 500 + 1, "-l keeps every line");
+    assert_eq!(
+        detail.len(),
+        1 + 2 + 1 + 500 + 500 + 1,
+        "-l keeps every line under its header"
+    );
 }
 
 #[test]
-fn unjoined_satellite_terminals_glance_as_one_line_per_host() {
+fn unjoined_satellite_panes_glance_as_one_row_per_host() {
     use std::collections::HashMap;
 
     use phux_client::glance::Sources;
@@ -343,20 +359,21 @@ fn unjoined_satellite_terminals_glance_as_one_line_per_host() {
         agents: &agents,
     };
     assert_eq!(
-        super::glance_rows::glance_lines(sources),
+        flat(&super::glance_rows::glance_rows(sources)),
         [
-            "work: empty",
-            "edge terminals: needs you (1 failed), 299 running"
+            "work | empty",
+            "edge panes | needs you (1 failed), 299 running"
         ]
     );
     assert_eq!(
         session_lines(&snapshot, None, &std::collections::BTreeMap::new()).len(),
-        301
+        302,
+        "a header, the session, and every pane"
     );
 }
 
 #[test]
-fn a_session_view_lists_terminals_exceptions_first() {
+fn a_session_view_lists_panes_exceptions_first() {
     use std::collections::HashMap;
 
     use phux_client::agent_meta::{AgentMetaState, AgentRecord};
@@ -392,16 +409,20 @@ fn a_session_view_lists_terminals_exceptions_first() {
         agents: &agents,
     };
     assert_eq!(
-        super::glance_rows::glance_lines(sources),
-        ["api: needs you (1 agent waiting, 1 failed), 1 running"]
+        flat(&super::glance_rows::glance_rows(sources)),
+        ["api | needs you (1 agent waiting, 1 failed), 1 running"]
     );
     assert_eq!(
         super::session_view::one_session_lines(sources, &snapshot.sessions[0], false),
         [
-            "api: needs you (1 agent waiting, 1 failed), 1 running",
-            "  @7  waiting          claude blocked",
-            "  @9  failed (exit 1)",
-            "  @3  running                          zsh",
+            "Session:  api",
+            "Status:   needs you (1 agent waiting, 1 failed), 1 running",
+            "Clients:  0",
+            "",
+            "PANE  STATE            AGENT           TITLE",
+            "@7    waiting          claude blocked",
+            "@9    failed (exit 1)",
+            "@3    running                          zsh",
         ]
     );
 }

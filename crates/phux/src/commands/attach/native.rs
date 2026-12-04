@@ -211,10 +211,21 @@ impl DialRefusal {
         }
     }
 
+    /// The refusal itself, without the attach-specific remedies.
+    fn summary(&self) -> String {
+        self.attach_lines().into_iter().next().unwrap_or_default()
+    }
+
     /// Print the attach wording and return the failure exit code.
     pub(crate) fn report_for_attach(&self) -> ExitCode {
         crate::output::error_block(self.attach_lines().iter().map(String::as_str));
         ExitCode::FAILURE
+    }
+}
+
+impl std::fmt::Display for DialRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.summary())
     }
 }
 

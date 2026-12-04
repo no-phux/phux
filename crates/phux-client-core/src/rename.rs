@@ -40,7 +40,7 @@ pub enum RenameRefusal {
     #[error("no such session")]
     NoSuchSession,
     /// `new_name` is already held by another session.
-    #[error("{new_name:?} already exists")]
+    #[error("'{new_name}' already exists")]
     AlreadyExists { new_name: String },
     /// `new_name` could not be typed back as a session selector.
     #[error(transparent)]

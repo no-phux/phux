@@ -72,7 +72,10 @@ impl Action {
                 let method = PublicOperation::parse(&operation).ok_or_else(|| {
                     (
                         ErrorCode::Unsupported,
-                        format!("unknown public operation {operation:?}"),
+                        format!(
+                            "unknown public operation {}",
+                            crate::output::quoted(&operation)
+                        ),
                     )
                 })?;
                 let input = request_input(&request_json)

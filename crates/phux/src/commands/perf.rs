@@ -285,8 +285,30 @@ fn print_report(json: bool, report: &PerfReport, interval: Option<Duration>) {
     if json {
         outln!("{}", report.to_json());
     } else {
-        out!("{}", phux_perf::render_report(report, interval));
+        for line in report_lines(report, interval) {
+            outln!("{line}");
+        }
     }
+}
+
+/// The human report: the labelled header fields, a blank line, then the
+/// metric table with a blank line between name groups.
+fn report_lines(report: &PerfReport, interval: Option<Duration>) -> Vec<String> {
+    use phux_perf::render;
+    let mut lines = crate::human::key_values(&render::header_fields(report, interval));
+    lines.push(String::new());
+    let mut table = (1..render::COLUMNS.len()).fold(
+        crate::human::Table::new(&render::COLUMNS),
+        crate::human::Table::right,
+    );
+    for row in render::rows(report, interval) {
+        if row.starts_group {
+            table.line("");
+        }
+        table.row(std::iter::once(row.name).chain(row.cols));
+    }
+    lines.extend(table.lines());
+    lines
 }
 
 /// Run `phux perf` as parsed.
@@ -306,4 +328,52 @@ pub(crate) fn run(args: crate::commands::PerfArgs, socket: Option<std::path::Pat
         action,
         socket,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_perf::{MetricSnapshot, MetricValue, PerfReport, Unit};
+
+    use super::report_lines;
+
+    fn report() -> PerfReport {
+        let counter = |name: &str, n| MetricSnapshot {
+            name: name.to_owned(),
+            unit: Unit::Count,
+            value: MetricValue::Counter(n),
+        };
+        PerfReport {
+            schema_version: phux_perf::SCHEMA_VERSION,
+            role: "server".to_owned(),
+            pid: 42,
+            captured_unix_ms: 0,
+            uptime_ms: 828_000,
+            process: None,
+            metrics: vec![counter("pty.reads", 15), counter("wire.writes", 7)],
+            stream_diagnostics: None,
+            rss_bytes: Some(2048),
+            alloc: None,
+        }
+    }
+
+    /// The header names what its uptime measures, and the metric table
+    /// right-aligns numbers with a blank line between name groups.
+    #[test]
+    fn the_report_labels_its_uptime_and_aligns_the_table() {
+        assert_eq!(
+            report_lines(&report(), None),
+            [
+                "Process:         server (pid 42)",
+                "Process uptime:  13m48s (since this process started or was upgraded)",
+                "RSS:             2.0KiB",
+                "",
+                "METRIC       COUNT  RATE/S  TOTAL  P50  P90  P99  MAX",
+                "pty.reads       15       -      -    -    -    -    -",
+                "",
+                "wire.writes      7       -      -    -    -    -    -",
+            ]
+        );
+        let watched = report_lines(&report(), Some(std::time::Duration::from_secs(2)));
+        assert_eq!(watched[1], "Interval:  last 2.0s");
+    }
 }
