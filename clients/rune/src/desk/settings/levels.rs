@@ -28,6 +28,7 @@ impl Desk {
         }
         self.settings_open = false;
         self.settings_ui.query.focused = false;
+        self.settings_ui.back_from_themes = false;
     }
 
     /// Settings is open, or leaving: the phone's stage lands where the top

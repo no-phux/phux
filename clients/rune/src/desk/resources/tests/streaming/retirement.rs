@@ -49,6 +49,9 @@ fn alone(name: &str, body: fn()) {
 
 struct Release {
     blocked: Arc<(Mutex<bool>, Condvar)>,
+    /// The warmers' handles. Rune's decoder holds a job's image weakly and
+    /// skips one nobody still wants, so a dropped warmer occupies no worker.
+    _warmers: Vec<rune::Image>,
 }
 
 impl Drop for Release {
@@ -69,21 +72,20 @@ fn busy_cache(rt: &mut Runtime<Desk>, base: &[u8]) -> (Release, mpsc::Receiver<(
         let guard = barrier.0.lock().unwrap();
         drop(barrier.1.wait_while(guard, |released| !*released).unwrap());
     })));
-    let release = Release { blocked }; // releases workers even if an assertion panics.
     let workers = std::thread::available_parallelism()
         .map_or(1, std::num::NonZero::get)
         .min(surface::MAX_DECODES);
-    for n in 0..workers {
-        // Warmers deliberately bypass the application's admission gate: they
-        // occupy all actual workers before the application's first PNG job.
-        rt.state
-            .connection
-            .resources
-            .images
-            .as_ref()
-            .unwrap()
-            .load(stamped(base, 10_000 + n as u64));
-    }
+    let images = rt.state.connection.resources.images.as_ref().unwrap();
+    // Warmers deliberately bypass the application's admission gate: they
+    // occupy all actual workers before the application's first PNG job.
+    let warmers = (0..workers)
+        .map(|n| images.load(stamped(base, 10_000 + n as u64)))
+        .collect();
+    // Releases workers even if an assertion panics.
+    let release = Release {
+        blocked,
+        _warmers: warmers,
+    };
     for _ in 0..workers {
         wake.recv_timeout(Duration::from_secs(10)).unwrap();
     }

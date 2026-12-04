@@ -143,12 +143,17 @@ fn native_field_ink_follows_live_themes_in_both_forms() {
                         && i.rect[3] > 10.0
                 })
                 .expect("drawn caret");
-            assert_eq!(
-                drawn.fill,
-                ink.premul(1.0),
-                "{} phone={phone} caret",
-                theme.id
-            );
+            // Rune draws in the space it blends in: sRGB-encoded, as a
+            // window does, unless the runtime asks for linear light.
+            let srgb = rt.srgb_blend();
+            let paint = move |c: rune::Color| {
+                if srgb {
+                    c.premul_srgb(1.0)
+                } else {
+                    c.premul(1.0)
+                }
+            };
+            assert_eq!(drawn.fill, paint(ink), "{} phone={phone} caret", theme.id);
             rt.key(KeyEvent {
                 key: Key::Command('a'),
                 mods: Mods {
@@ -159,9 +164,7 @@ fn native_field_ink_follows_live_themes_in_both_forms() {
             });
             rt.frame(0.0);
             assert!(
-                rt.instances
-                    .iter()
-                    .any(|i| i.fill == ink.alpha(0.2).premul(1.0)),
+                rt.instances.iter().any(|i| i.fill == paint(ink.alpha(0.2))),
                 "{} phone={phone} selection follows the foreground",
                 theme.id
             );
