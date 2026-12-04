@@ -4,6 +4,33 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Folder</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Phux Rune</string>
 	<key>CFBundleExecutable</key>
@@ -41,6 +68,8 @@
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>A program running in a phux terminal wants to control another app with AppleScript. phux does not send these commands itself.</string>
+	<key>NSAppleScriptEnabled</key>
+	<true/>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>A program running in a phux terminal wants to record your Mac's audio. phux does not record audio itself.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -104,10 +133,27 @@
 				<string>public.folder</string>
 			</array>
 		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New phux Session at Folder</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newSessionAtFolder</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>sh.phux.pane</string>
 	</array>
+	<key>OSAScriptingDefinition</key>
+	<string>phux.sdef</string>
 </dict>
 </plist>

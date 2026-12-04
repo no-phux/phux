@@ -1,7 +1,9 @@
-//! Finder's "New phux Terminal at Folder": the `NSServices` entry in the
-//! bundle's Info.plist names `newTerminalAtFolder:userData:error:`, and the
-//! provider here answers it with a new tab in that folder, in this window's
-//! session.
+//! Finder's "New phux Terminal at Folder" and "New phux Session at Folder":
+//! the `NSServices` entries in the bundle's Info.plist name
+//! `newTerminalAtFolder:userData:error:` and
+//! `newSessionAtFolder:userData:error:`, and the provider here answers them
+//! with a new tab in that folder, in this window's session, or a new
+//! session there.
 
 use std::path::PathBuf;
 
@@ -11,13 +13,7 @@ use std::path::PathBuf;
 fn folders(urls: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
     urls.into_iter()
         .filter_map(|url| url::Url::parse(&url).ok()?.to_file_path().ok())
-        .filter_map(|path| {
-            if path.is_dir() {
-                Some(path)
-            } else {
-                path.parent().map(PathBuf::from)
-            }
-        })
+        .filter_map(|path| super::folder_of(&path))
         .collect()
 }
 
@@ -35,6 +31,7 @@ mod mac {
     use objc2_foundation::NSString;
     use rune::AppHandle;
 
+    use super::super::At;
     use crate::desk::Desk;
 
     thread_local! {
@@ -57,17 +54,35 @@ mod mac {
                 _data: Option<&AnyObject>,
                 _error: *mut *mut AnyObject,
             ) {
-                let folders = super::folders(file_urls(pasteboard));
-                PROVIDER.with(|provider| {
-                    let Some((app, _)) = provider.get() else { return };
-                    for folder in folders {
-                        app.open();
-                        app.update(move |desk, _| desk.terminal_at_folder(&folder));
-                    }
-                });
+                open(pasteboard, At::Tab);
+            }
+
+            #[unsafe(method(newSessionAtFolder:userData:error:))]
+            fn new_session_at_folder(
+                &self,
+                pasteboard: &AnyObject,
+                _data: Option<&AnyObject>,
+                _error: *mut *mut AnyObject,
+            ) {
+                open(pasteboard, At::Session);
             }
         }
     );
+
+    /// Each folder on the service's pasteboard, opened as `at`.
+    fn open(pasteboard: &AnyObject, at: At) {
+        let folders = super::folders(file_urls(pasteboard));
+        PROVIDER.with(|provider| {
+            let Some((app, _)) = provider.get() else {
+                return;
+            };
+            app.update(move |desk, _| {
+                for folder in folders {
+                    desk.open_at_folder(at, folder);
+                }
+            });
+        });
+    }
 
     /// The `public.file-url` strings on the service's pasteboard.
     fn file_urls(pasteboard: &AnyObject) -> Vec<String> {
@@ -123,5 +138,50 @@ mod tests {
         let got = folders([url(&dir), url(&dir.join("a.txt")), "nonsense".to_owned()]);
         assert_eq!(got, [dir.clone(), dir.clone()]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    const PLIST: &str = include_str!("../../../packaging/Info.plist");
+
+    /// The `<string>` after each `<key>` ending in `suffix`.
+    fn values(suffix: &str) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        PLIST.split("<key>").skip(1).filter_map(move |entry| {
+            let (key, rest) = entry.split_once("</key>")?;
+            let value = rest
+                .trim()
+                .strip_prefix("<string>")?
+                .split_once("</string>")?
+                .0;
+            key.ends_with(suffix).then_some((key, value))
+        })
+    }
+
+    #[test]
+    fn the_bundle_names_both_services_this_provider_answers() {
+        let messages: Vec<&str> = values("NSMessage").map(|(_, v)| v).collect();
+        assert_eq!(messages, ["newTerminalAtFolder", "newSessionAtFolder"]);
+        for item in ["New phux Terminal at Folder", "New phux Session at Folder"] {
+            assert!(
+                PLIST.contains(&format!("<string>{item}</string>")),
+                "{item}"
+            );
+        }
+        assert!(PLIST.contains("<string>public.folder</string>"));
+    }
+
+    #[test]
+    fn every_usage_string_says_whose_request_it_is() {
+        let usages: Vec<_> = values("UsageDescription").collect();
+        assert!(usages.len() >= 20, "{usages:?}");
+        for (key, words) in usages {
+            assert!(
+                words.starts_with("A program running in a phux terminal wants to")
+                    || key == "NSLocalNetworkUsageDescription",
+                "{key}: {words}"
+            );
+            assert!(
+                words.ends_with('.') && !words.contains("Phux"),
+                "{key}: {words}"
+            );
+        }
     }
 }

@@ -113,23 +113,39 @@ impl Desk {
         let Some(id) = topology.and_then(|t| t.session_keyed(&key)).map(|s| s.id) else {
             return;
         };
-        self.spawn_into(&client, Some(id), None);
+        self.spawn_into(&client, Some(id), None, None);
     }
 
     pub(super) fn new_terminal_at(&mut self, cwd: Option<String>) {
+        self.new_terminal_running(cwd, None);
+    }
+
+    /// A terminal in the selected session running `command` (`None`: the
+    /// shell).
+    pub(super) fn new_terminal_running(
+        &mut self,
+        cwd: Option<String>,
+        command: Option<Vec<String>>,
+    ) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         let session_id = client.selected_session();
-        self.spawn_into(&client, session_id, cwd);
+        self.spawn_into(&client, session_id, cwd, command);
     }
 
     /// A terminal spawned into `session_id` (`None`: the attached one).
-    fn spawn_into(&mut self, client: &Client, session_id: Option<u32>, cwd: Option<String>) {
+    fn spawn_into(
+        &mut self,
+        client: &Client,
+        session_id: Option<u32>,
+        cwd: Option<String>,
+        command: Option<Vec<String>>,
+    ) {
         let Some(request) = self.spawn_request(
             client,
             SpawnRequest {
-                command: None,
+                command,
                 cwd,
                 env: None,
                 session_id,

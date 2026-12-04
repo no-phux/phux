@@ -15,17 +15,27 @@ use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
 pub(crate) mod opencode;
+pub(crate) mod opened;
 pub(crate) mod plugins;
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
 /// wins.
-const ALL: &[&dyn Feature] = &[&opencode::Hooks, &plugins::Hooks, &changes::Hooks];
+const ALL: &[&dyn Feature] = &[
+    &opencode::Hooks,
+    &plugins::Hooks,
+    &changes::Hooks,
+    &opened::Hooks,
+];
 
 /// One feature's hooks into the window. Every method answers as the window
 /// does without the feature, so a feature implements only the seams it
 /// uses, and keeps its own `cfg` gates behind them.
 pub(crate) trait Feature {
+    /// The desktop app is made and its loop is about to run: `window` is
+    /// the main window, for handlers the system calls from outside it.
+    fn launch(&self, _window: &rune::AppHandle<Desk>) {}
+
     /// The window is about to open and has a waker for workers.
     fn listen(&self, _desk: &mut Desk, _waker: &Waker) {}
 
@@ -97,6 +107,12 @@ pub(crate) trait Feature {
     /// An item in the title bar's trailing group, before the window's own.
     fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
         None
+    }
+}
+
+pub(crate) fn launch(window: &rune::AppHandle<Desk>) {
+    for feature in ALL {
+        feature.launch(window);
     }
 }
 
@@ -191,4 +207,6 @@ pub(crate) struct Features {
         expect(dead_code, reason = "empty without opencode-view")
     )]
     pub(crate) opencode: opencode::OpenCode,
+    /// Folders the system opened the app with, and the Dock menu.
+    pub(crate) opened: opened::Opened,
 }
