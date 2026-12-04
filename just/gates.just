@@ -90,7 +90,7 @@ integration-check PACKAGE: worktree-claim
 [group('gates')]
 [doc('Every agent integration, including the shared runtime and the Hex iOS bridge.')]
 agent-integrations-check: (integration-check "runtime") (integration-check "opencode-v2") (integration-check "omp") (integration-check "pi") (integration-check "claude") (integration-check "grok") (integration-check "muse") (integration-check "opencode-rune")
-    python3 -B -m unittest discover -s integrations/hex-ios
+    cd tools && bun test src/integrations/hex-ios.test.ts
 
 
 # Format every Rust file in place.

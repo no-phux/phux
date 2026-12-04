@@ -17,6 +17,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["main.ts", "src", "oxlint.config.ts"],
+  "include": ["main.ts", "src", "oxlint.config.ts", "../integrations/hex-ios/serve.ts"],
   "exclude": ["node_modules"]
 }
