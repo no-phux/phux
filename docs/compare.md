@@ -9,7 +9,7 @@ How phux differs from four tools that also keep terminal or agent work
 running and can be scripted or extended. Facts about tmux, Herdr and cmux
 were checked against their own docs on 2026-10-19 (tmux 3.8, Herdr 0.9.5,
 cmux 0.65.2). Facts about OpenCode (Rune) were checked against
-[its repository](https://github.com/anomalyco/opencode-rune) on 2026-12-03
+[its repository](https://github.com/anomalyco/opencode-rune) on 2026-12-04
 (dev build 0.0.0-dev-533; [dev is its only channel](https://github.com/anomalyco/opencode-rune/blob/dev/docs/releasing.md#channels)).
 
 OpenCode (Rune) is the OpenCode desktop app rewritten in Rust on
