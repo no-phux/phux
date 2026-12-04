@@ -129,7 +129,7 @@ fn rejects_malformed_endpoints() {
     let cases: &[(&str, &str)] = &[
         ("devbox:8788", "missing '<scheme>://'"),
         ("://devbox", "empty scheme"),
-        ("http://devbox", "unsupported scheme \"http\""),
+        ("http://devbox", "unsupported scheme 'http'"),
         ("quic://", ""),
         ("quic://:8788", ""),
         ("ws:///path", ""),

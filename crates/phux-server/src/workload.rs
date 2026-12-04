@@ -363,7 +363,8 @@ impl std::str::FromStr for EnrolledFor {
             "human" => Ok(Self::Human),
             "automation" => Ok(Self::Automation),
             _ => Err(WorkloadError::Malformed(format!(
-                "principal must be human or automation, not {value:?}"
+                "principal must be human or automation, not {}",
+                phux_protocol::text::quoted(value)
             ))),
         }
     }

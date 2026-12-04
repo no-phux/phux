@@ -274,7 +274,7 @@ impl KillResults {
 
 /// `@N` for a local id, `host/@N` for a satellite one: the selector a user
 /// would type for it.
-fn selector_form(id: &ResourceId) -> String {
+pub(crate) fn selector_form(id: &ResourceId) -> String {
     match id {
         ResourceId::Local { id } => format!("@{id}"),
         ResourceId::Satellite { host, id } => format!("{host}/@{id}"),

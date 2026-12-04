@@ -45,7 +45,7 @@ pub(super) async fn handle_satellite_command(
         None => CommandResult::Error {
             code: ErrorCode::UnsupportedSatelliteRoute,
             message: format!(
-                "no satellite route to {host:?}: this server is not a federation hub \
+                "no satellite route to {host}: this server is not a federation hub \
                  for that host (check `phux server --hub` and the [[satellites]] registry)"
             ),
         },

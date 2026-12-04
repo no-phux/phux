@@ -80,8 +80,11 @@ pub enum AttachError {
     /// No session with that name was found in the registry.
     #[error("unknown session: {0}")]
     UnknownSession(String),
+    /// The session a live handle named was removed before the attach.
+    #[error("the session ended before the attach")]
+    SessionGone,
     /// The given [`ClientId`] is already attached.
-    #[error("client {0:?} is already attached")]
+    #[error("client {} is already attached", .0.0)]
     AlreadyAttached(ClientId),
     /// The session cannot fit the bounded aggregate attach preflight.
     #[error("session exceeds aggregate attach resource limits")]

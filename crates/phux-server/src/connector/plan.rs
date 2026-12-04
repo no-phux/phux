@@ -30,7 +30,10 @@ impl core::fmt::Display for ConnectorSpec {
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConnectorError {
     /// The relay was not a valid `HOST:PORT` endpoint.
-    #[error("connector relay {relay:?} is malformed: {reason}")]
+    #[error(
+        "connector relay {} is malformed: {reason}",
+        phux_protocol::text::quoted(relay)
+    )]
     Malformed {
         /// Original endpoint.
         relay: String,

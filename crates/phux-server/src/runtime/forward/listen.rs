@@ -51,7 +51,8 @@ fn loopback(listen_host: &str) -> Result<&'static [IpFamily], CommandResult> {
             ErrorCode::PermissionDenied,
             format!(
                 "a server listener binds only loopback (`localhost`, `127.0.0.1`, or `::1`), \
-                 not {other:?}"
+                 not {}",
+                phux_protocol::text::quoted(other)
             ),
         )),
     }

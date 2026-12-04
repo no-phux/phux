@@ -44,7 +44,7 @@ pub(crate) fn prepare_attach(
             .registry()
             .session(session)
             .map(|found| found.name.clone())
-            .ok_or_else(|| AttachError::UnknownSession(format!("{session:?}")))?;
+            .ok_or(AttachError::SessionGone)?;
         if bootstrap_profile.is_none() && super::session_needs_terminal_profile(s, session) {
             return Err(AttachError::TerminalProfileUnavailable);
         }
@@ -125,7 +125,11 @@ pub(super) async fn prepare_attach_or_refuse(
     let (code, message) = match error {
         AttachError::UnknownSession(name) => (
             ErrorCode::SessionNotFound,
-            format!("session {name:?} not found"),
+            format!("session {} not found", phux_protocol::text::quoted(&name)),
+        ),
+        AttachError::SessionGone => (
+            ErrorCode::SessionNotFound,
+            "the session ended before the attach".to_owned(),
         ),
         AttachError::AlreadyAttached(_) => (
             ErrorCode::AlreadyAttached,

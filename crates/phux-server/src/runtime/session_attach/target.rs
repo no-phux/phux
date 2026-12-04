@@ -26,7 +26,9 @@ pub(super) async fn resolve_attach_target(
         return pinned;
     }
     let refusal = match target {
-        AttachTarget::ByName(name) => format!("session {name:?} not found"),
+        AttachTarget::ByName(name) => {
+            format!("session {} not found", phux_protocol::text::quoted(name))
+        }
         AttachTarget::ById(id) => format!("session id {} not found", id.get()),
         AttachTarget::Last => {
             "AttachTarget::Last: the server holds no session to attach".to_owned()
@@ -75,7 +77,7 @@ async fn create_attach_session(
         send_error(
             out_tx,
             ErrorCode::SessionNotFound,
-            &format!("session {name:?} not found"),
+            &format!("session {} not found", phux_protocol::text::quoted(name)),
         )
         .await;
     }
@@ -165,7 +167,10 @@ async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
         send_error(
             out_tx,
             ErrorCode::SessionNotFound,
-            &format!("CreateIfMissing: failed to create session {name:?}: {err}"),
+            &format!(
+                "failed to create session {}: {err}",
+                phux_protocol::text::quoted(name)
+            ),
         )
         .await;
         return None;

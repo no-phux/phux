@@ -161,7 +161,7 @@ fn subscribe_via_hub(
             out_tx,
             ErrorCode::UnsupportedSatelliteRoute,
             format!(
-                "no satellite route to {host:?}: this server is not a federation hub for that host"
+                "no satellite route to {host}: this server is not a federation hub for that host"
             ),
         );
         return;

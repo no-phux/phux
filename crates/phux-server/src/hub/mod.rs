@@ -21,6 +21,7 @@ use std::path::PathBuf;
 
 use phux_config::SatelliteConfigEntry;
 use phux_protocol::ids::SatelliteHost;
+use phux_protocol::text::quoted;
 
 /// A satellite endpoint parsed into its transport scheme: the server's own
 /// listener transports plus SSH-stdio (`ssh://`).
@@ -107,7 +108,11 @@ pub(crate) fn write_ssh_uri(
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum HubTableError {
     /// An endpoint URI could not be parsed.
-    #[error("satellite {name:?}: malformed endpoint {endpoint:?}: {reason}")]
+    #[error(
+        "satellite {}: malformed endpoint {}: {reason}",
+        quoted(name),
+        quoted(endpoint)
+    )]
     MalformedEndpoint {
         /// Hub-local satellite name of the offending entry.
         name: String,
@@ -118,7 +123,7 @@ pub enum HubTableError {
     },
 
     /// A client certificate without its key, or a relative path.
-    #[error("satellite {name:?}: {reason}")]
+    #[error("satellite {}: {reason}", quoted(name))]
     ClientIdentity {
         /// Hub-local satellite name of the offending entry.
         name: String,
@@ -127,7 +132,7 @@ pub enum HubTableError {
     },
 
     /// Two registry entries share a name (disabled ones included).
-    #[error("duplicate satellite name {name:?} in registry")]
+    #[error("duplicate satellite name {} in registry", quoted(name))]
     DuplicateName {
         /// The name that appears more than once.
         name: String,
@@ -415,9 +420,12 @@ fn parse_endpoint(endpoint: &str) -> Result<SatelliteTarget, String> {
             if host.is_empty() {
                 return Err("quic endpoint has an empty host".to_owned());
             }
-            let port: u16 = port
-                .parse()
-                .map_err(|_| format!("quic endpoint port {port:?} is not a valid port number"))?;
+            let port: u16 = port.parse().map_err(|_| {
+                format!(
+                    "quic endpoint port {} is not a valid port number",
+                    quoted(port)
+                )
+            })?;
             if port == 0 {
                 return Err("quic endpoint port must be non-zero".to_owned());
             }
@@ -444,7 +452,8 @@ fn parse_endpoint(endpoint: &str) -> Result<SatelliteTarget, String> {
         }
         "ssh" => parse_ssh_authority(rest),
         other => Err(format!(
-            "unsupported scheme {other:?} (expected quic://, ws://, wss://, ssh://, or inbound://)"
+            "unsupported scheme {} (expected quic://, ws://, wss://, ssh://, or inbound://)",
+            quoted(other)
         )),
     }
 }
@@ -476,14 +485,16 @@ fn parse_ssh_authority(rest: &str) -> Result<SatelliteTarget, String> {
             .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%'))
         {
             return Err(format!(
-                "ssh endpoint IPv6 host {host:?} has invalid characters"
+                "ssh endpoint IPv6 host {} has invalid characters",
+                quoted(host)
             ));
         }
         match after.strip_prefix(':') {
             None if after.is_empty() => (host.to_owned(), None),
             None => {
                 return Err(format!(
-                    "ssh endpoint has trailing garbage after ']': {after:?}"
+                    "ssh endpoint has trailing garbage after ']': {}",
+                    quoted(after)
                 ));
             }
             Some(port) => (host.to_owned(), Some(parse_ssh_port(port)?)),
@@ -506,7 +517,8 @@ fn validate_ssh_word(word: &str, what: &str) -> Result<(), String> {
     }
     if word.starts_with('-') {
         return Err(format!(
-            "ssh endpoint {what} {word:?} must not start with '-'"
+            "ssh endpoint {what} {} must not start with '-'",
+            quoted(word)
         ));
     }
     if let Some(bad) = word
@@ -514,7 +526,9 @@ fn validate_ssh_word(word: &str, what: &str) -> Result<(), String> {
         .find(|c| !(c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')))
     {
         return Err(format!(
-            "ssh endpoint {what} {word:?} has invalid character {bad:?}"
+            "ssh endpoint {what} {} has invalid character {}",
+            quoted(word),
+            quoted(bad)
         ));
     }
     Ok(())
@@ -522,9 +536,12 @@ fn validate_ssh_word(word: &str, what: &str) -> Result<(), String> {
 
 /// Parse an explicit ssh port: 1-65535.
 fn parse_ssh_port(port: &str) -> Result<u16, String> {
-    let parsed: u16 = port
-        .parse()
-        .map_err(|_| format!("ssh endpoint port {port:?} is not a valid port number"))?;
+    let parsed: u16 = port.parse().map_err(|_| {
+        format!(
+            "ssh endpoint port {} is not a valid port number",
+            quoted(port)
+        )
+    })?;
     if parsed == 0 {
         return Err("ssh endpoint port must be non-zero".to_owned());
     }
