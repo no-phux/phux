@@ -163,9 +163,8 @@ const fn agent_fact(state: AgentState) -> phux_design::Agent {
 }
 
 /// What a row shows of a terminal: an event that leaves this alone changes
-/// nothing on screen, so it asks for no frame. The last exit code is what a
-/// plugin's sidebar section reads as `{exit}`.
-type Face = (Mark, Option<Agent>, Option<Ask>, Option<i32>);
+/// nothing on screen, so it asks for no frame.
+type Face = (Mark, Option<Agent>, Option<Ask>);
 
 /// The terminal an event is about, when it is one this folds.
 const fn subject(event: &Event) -> Option<&ResourceId> {
@@ -347,12 +346,7 @@ impl Activity {
     }
 
     fn face(&self) -> Face {
-        (
-            self.mark(),
-            self.agent.clone(),
-            self.ask.clone(),
-            self.last_exit,
-        )
+        (self.mark(), self.agent.clone(), self.ask.clone())
     }
 }
 
@@ -360,6 +354,9 @@ impl Activity {
 pub struct Activities {
     terminals: HashMap<ResourceId, Activity>,
     revision: u64,
+    /// Bumped when a terminal's last exit code changes. No row shows it,
+    /// so it moves no [`Self::revision`]; a plugin's `{exit}` reads it.
+    exits: u64,
 }
 
 impl Activities {
@@ -371,22 +368,32 @@ impl Activities {
             return false;
         };
         let before = self.terminals.get(id).map(Activity::face);
+        let exit = self.last_exit(id);
         if matches!(event, Event::TerminalClosed { .. }) {
             self.terminals.remove(id);
         } else {
             let entry = self.terminals.entry(id.clone()).or_default();
             entry.fold(event, on_screen.contains(id));
         }
+        if self.last_exit(id) != exit {
+            self.exits += 1;
+        }
         self.settled(id, before)
+    }
+
+    /// How many times a last exit code changed: a reader of `{exit}`
+    /// compares it to the count it last drew.
+    pub const fn exits(&self) -> u64 {
+        self.exits
     }
 
     /// Note what moved since `before`: a mark's change dates it for ⌘J.
     fn settled(&mut self, id: &ResourceId, before: Option<Face>) -> bool {
-        let before = before.unwrap_or((Mark::None, None, None, None));
+        let before = before.unwrap_or((Mark::None, None, None));
         let after = self.terminals.get_mut(id);
         let face = after
             .as_ref()
-            .map_or((Mark::None, None, None, None), |a| a.face());
+            .map_or((Mark::None, None, None), |a| a.face());
         if face == before {
             return false;
         }

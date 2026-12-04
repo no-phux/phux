@@ -78,13 +78,27 @@ fn a_finished_command_is_the_exit_token() {
         terminal_id: id.clone(),
         exit_code: Some(1),
     };
-    assert!(
-        activities.apply(&finished, std::slice::from_ref(&id)),
-        "an exit code on screen still redraws the sections that read it"
-    );
+    activities.apply(&finished, std::slice::from_ref(&id));
     assert_eq!(activities.last_exit(&id), Some(1));
+    assert_eq!(activities.exits(), 1);
+    // The same code again is no change.
+    activities.apply(&finished, std::slice::from_ref(&id));
+    assert_eq!(activities.exits(), 1);
     activities.apply(&agent(3, "claude", "working"), &[]);
     assert_eq!(activities.agent_state(&id), Some("working"));
+
+    // Only a declared section asks for the frame that redraws `{exit}`.
+    let mut surfaces = Surfaces::at(std::path::PathBuf::new());
+    assert!(!surfaces.exits_moved(activities.exits()));
+    surfaces.sections = vec![spec("Exits", "{exit}", 1)];
+    assert!(!surfaces.exits_moved(activities.exits()), "already seen");
+    let again = Event::CommandFinished {
+        terminal_id: id,
+        exit_code: Some(0),
+    };
+    activities.apply(&again, &[]);
+    assert!(surfaces.exits_moved(activities.exits()));
+    assert!(!surfaces.exits_moved(activities.exits()));
 }
 
 fn widget(id: &str, slot: PluginWidgetSlot, kind: WidgetKind) -> ConfiguredWidget {
