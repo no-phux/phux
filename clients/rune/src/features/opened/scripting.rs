@@ -7,13 +7,22 @@
 //! Folders and session names come from another process, so a folder must be
 //! a directory here, and a command line only ever runs as typed into a new
 //! tab's shell. macOS asks the person before another app may send these.
+//!
+//! A script that launched the app arrives before the server's sessions are
+//! known, so each command waits for them as an opened folder does: Cocoa
+//! scripting suspends it, and it resumes once it ran, or with the script's
+//! error when it couldn't.
 
 use std::path::PathBuf;
+
+mod queue;
+
+pub(crate) use queue::Script;
 
 /// What a script asked for, once its arguments were read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-enum Request {
+pub(super) enum Request {
     Run {
         line: String,
         folder: Option<PathBuf>,
@@ -51,12 +60,13 @@ pub(crate) use mac::register;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod mac {
-    use std::cell::OnceCell;
+    use std::cell::{Cell, OnceCell, RefCell};
+    use std::collections::HashMap;
     use std::ffi::CStr;
 
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
-    use objc2::{class, msg_send, sel};
+    use objc2::{Message as _, class, msg_send, sel};
     use objc2_foundation::NSString;
     use rune::AppHandle;
 
@@ -66,6 +76,10 @@ mod mac {
     thread_local! {
         /// The window scripts act on; set once, on the main thread.
         static WINDOW: OnceCell<AppHandle<Desk>> = const { OnceCell::new() };
+        /// Suspended commands, by the number their reply carries.
+        static SUSPENDED: RefCell<HashMap<u64, Retained<AnyObject>>> =
+            RefCell::new(HashMap::new());
+        static NEXT: Cell<u64> = const { Cell::new(0) };
     }
 
     /// How a command's arguments become a request, or the script's error.
@@ -105,16 +119,16 @@ mod mac {
     }
 
     /// `performDefaultImplementation`: read the command, then hand it to
-    /// the window. Returns nothing; a bad argument is the script's error.
+    /// the window, suspended until the window answers. Returns nothing; a
+    /// bad argument, or one the window couldn't do, is the script's error.
     extern "C" fn perform(this: &AnyObject, _: Sel) -> *mut AnyObject {
         let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let name = this.class().name();
             let Some((_, read)) = COMMANDS.iter().find(|(class, _)| *class == name) else {
                 return;
             };
-            match read(this) {
-                Ok(request) => act(request),
-                Err(why) => fail(this, &why),
+            if let Err(why) = read(this).and_then(|request| act(this, request)) {
+                fail(this, &why);
             }
         }));
         if caught.is_err() {
@@ -123,21 +137,44 @@ mod mac {
         std::ptr::null_mut()
     }
 
-    fn act(request: Request) {
+    /// Suspend `command` and queue `request` in the window, which resumes
+    /// it once it ran.
+    fn act(command: &AnyObject, request: Request) -> Result<(), String> {
         WINDOW.with(|window| {
-            let Some(app) = window.get() else { return };
-            app.open();
-            app.update(move |desk, _| match request {
-                Request::Run { line, folder } => desk.run_in_new_tab(&line, folder.as_deref()),
-                Request::NewSession { name, folder } => {
-                    desk.session_at_folder(folder.as_deref(), name.as_deref());
-                }
-                Request::Show {
-                    session: Some(name),
-                } => desk.show_session(&name),
-                Request::Show { session: None } => {}
+            let app = window
+                .get()
+                .ok_or_else(|| "phux has no window to do that in.".to_owned())?;
+            let id = NEXT.with(|next| {
+                next.set(next.get() + 1);
+                next.get()
             });
-        });
+            // Safety: `NSScriptCommand`'s own suspension, on the main
+            // thread, inside its `performDefaultImplementation`.
+            unsafe {
+                let _: () = msg_send![command, suspendExecution];
+            }
+            SUSPENDED.with(|suspended| suspended.borrow_mut().insert(id, command.retain()));
+            app.open();
+            app.update(move |desk, _| {
+                desk.queue_script(request, Box::new(move |result| resume(id, result)));
+            });
+            Ok(())
+        })
+    }
+
+    /// Answer suspended command `id`: its error, if any, then resume it.
+    /// The window answers on the main thread, where it was suspended.
+    fn resume(id: u64, result: Result<(), String>) {
+        let Some(command) = SUSPENDED.with(|suspended| suspended.borrow_mut().remove(&id)) else {
+            return;
+        };
+        if let Err(why) = result {
+            fail(&command, &why);
+        }
+        // Safety: resumes the command suspended in `act`, on the main thread.
+        unsafe {
+            let _: () = msg_send![&*command, resumeExecutionWithResult: Option::<&AnyObject>::None];
+        }
     }
 
     fn fail(command: &AnyObject, why: &str) {
@@ -279,9 +316,13 @@ mod tests {
             )
         );
         let show = make(c"PhuxRuneShowCommand");
-        // Safety: as above; with no window registered it does nothing.
+        // Safety: as above; with no window registered it can't be done,
+        // and says so rather than reporting success.
         let _: *mut AnyObject = unsafe { msg_send![&*show, performDefaultImplementation] };
-        assert_eq!(error(&show).0, 0);
+        assert_eq!(
+            error(&show),
+            (-2700, Some("phux has no window to do that in.".to_owned()))
+        );
     }
 
     #[test]
