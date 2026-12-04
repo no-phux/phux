@@ -1,0 +1,118 @@
+---
+group: customize
+order: 8
+---
+
+# Lua: run Rex configuration, plugins, and scripts on phux
+
+phux runs the Lua that Rex runs: an `init.lua` that binds keys and defines
+actions, the plugins it loads, and scripts. The same `rex` table is there,
+with the same phase rules, ids, and errors, backed by phux sessions, panes,
+and tabs. Lua 5.1 runs it, as in Rex, with `io.popen` and `os.execute`
+turned off; `rex.exec` runs commands.
+
+## Point phux at the file
+
+```toml
+# config.toml
+[lua]
+init = "~/.config/rex/init.lua"
+```
+
+Without `init`, phux loads `init.lua` beside `config.toml` when there is one.
+A relative path is taken from the folder `config.toml` is in.
+
+```sh
+phux lua check            # load it; list problems with the line that caused each
+phux lua actions          # the actions it defines
+phux lua keymap           # its keys, and each in phux's key syntax
+```
+
+Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
+
+## In the terminal client
+
+`phux attach` loads the file. Its actions are in the command palette, and its
+keys work as keys bound in `config.toml` do:
+
+- A key without a mode goes in `[keybindings.global]`, so it works without
+  the prefix. `mode/key` goes in that key mode.
+- Rex's `cmd` is phux's `D-` (Super): `alt+cmd+f` is `M-D-f`. A terminal
+  sends `D-` keys only when it speaks the kitty keyboard protocol and does
+  not keep the key for itself.
+- A key may name one of Rex's own actions, such as
+  `rex.bind("cmd+d", "pane.split", { direction = "down" })`.
+- `rex.mode` declares a phux key mode. `client.mode.enter { name = ... }`
+  is phux's `enter-mode`, and `client.mode.exit` is `exit-mode`.
+- `rex.unbind` removes a key phux binds by default.
+- `config.toml` wins: a key it binds or unbinds keeps its meaning there.
+- `phux config reload` reloads the Lua file too.
+- The client reads the file's keys on its own thread and gives it 3
+  seconds: a file that runs longer, or waits on a slow `rex.exec` at load,
+  loses the keys after that point. The Lua thread allows 30 seconds.
+
+What only a client can do runs in the client that ran the action, since
+phux keeps focus, zoom, and floating panes in each client:
+
+| Rex | In the terminal client |
+| --- | --- |
+| `pane.split`, `pane.split.left` ... | `split-pane`; a left or up split opens right or below |
+| `pane.focus`, `session.focus_direction` | `focus-direction` |
+| `session.focus_block` | `focus-pane` |
+| `pane.zoom`, `session.zoom_block` | `toggle-zoom` |
+| `pane.resize` | `resize-pane` |
+| `pane.send_key` | the key's bytes, typed into the pane |
+| `client.tab.*`, `session.focus_window` | `new-window`, `select-window`, ... |
+| `session.select` | `switch-session` |
+| `session.new_layer` | `popup` running the layer's first block |
+| `client.url.open` | the system's opener |
+| `rex.ui.pick`, `rex.ui.input` | a list, or a one-line prompt |
+
+`pane.move`, `pane.rename`, and closing a layer by id are not available. A
+question waits until no other question is on screen. It answers
+`cancelled` when you dismiss it, and `timeout` after its timeout, when it
+leaves the screen. Errors from an action show on the status bar.
+
+Lua reaches the server over the socket the client attached through. Attached
+over SSH or QUIC, Lua runs without a server: its server calls fail.
+
+## From a shell
+
+```sh
+phux lua do pick_file                 # an action from the file
+phux lua do tidy.lua --all            # a script; --for 10 keeps it 10 seconds
+phux lua do -e 'return rex.call("session.list")'
+```
+
+`phux lua do` runs a script against the server, with `rex.on`, `rex.wait`,
+timers, and events. Run from inside a pane, it starts in that pane's
+session. A script has no client, so client actions fail with `no_client`.
+
+## What differs from Rex
+
+- Ids are phux's: `session:<key>`, `window:<session>/<tab>`, `block:<N>`
+  (the pane's `PHUX_TERMINAL_ID`).
+- `session.new_window` does not make the new tab active.
+- `session.new_split` places a block only beside another block, not beside a
+  split.
+- `terminal.process_changed` comes from a once-a-second check.
+- The client runs the file's top level twice on each load: once to read
+  its keys, once on the Lua thread that runs its actions. Server calls fail
+  on the first run.
+
+## Plugins that run `rex`
+
+Some plugins run the Rex command-line tool from their helper scripts, such
+as a file picker that types its choice with `rex send`. phux writes its own
+`rex` to `rex-bin/` in its state folder (`~/.local/state/phux`). It names
+that folder in `REX_BIN_DIR` for Lua, for the commands Lua starts, and for
+the panes Lua floats. That `rex` runs these on phux:
+
+| Command | On phux |
+| --- | --- |
+| `rex send -b PANE -- TEXT` | types `TEXT` into the pane |
+| `rex block capture -b PANE` | prints the pane's screen and scrollback |
+| `rex do SCRIPT KEY=VALUE ...` | `phux lua do`; `--for 30m` takes Rex's units |
+| `rex focus PANE` | succeeds while the pane exists: a float hands focus back when it closes |
+
+Other commands exit 2. `-S` is ignored: it runs on the server Lua uses.

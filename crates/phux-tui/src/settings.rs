@@ -217,10 +217,12 @@ impl TuiSettings {
                 Some(StatusBarPainter::error_line(config_error_line(&err)))
             }
         };
-        let plugin_actions = actions::entries_from_manifests(&manifests);
+        let lua = crate::lua::snapshot(cfg);
+        let mut plugin_actions = actions::entries_from_manifests(&manifests);
+        plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions);
+        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref());
         let (resolver, diagnostics) = build_resolver_from(&keybindings);
         if !diagnostics.is_empty()
             && !status_bar
@@ -232,6 +234,7 @@ impl TuiSettings {
             )));
         }
         let theme = Theme::from_cfg(&viewed_theme(cfg), &manifests);
+        crate::lua::adopt(cfg);
         Self::assemble(
             cfg,
             keybindings,
@@ -254,10 +257,12 @@ impl TuiSettings {
         // Widget composition is the one post-parse validation step that can
         // still reject the config.
         let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
-        let plugin_actions = actions::entries_from_manifests(&manifests);
+        let lua = crate::lua::snapshot(cfg);
+        let mut plugin_actions = actions::entries_from_manifests(&manifests);
+        plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions);
+        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref());
         // Strict on purpose: reload is all-or-nothing. The refusal names the
         // binding, so the toast says which line of the file to fix.
         let (resolver, diagnostics) = Resolver::new_lenient(&keybindings);
@@ -267,6 +272,7 @@ impl TuiSettings {
         // A `[theme] name` that resolves to nothing is a config error too.
         let theme =
             Theme::resolve(&viewed_theme(cfg), &manifests).map_err(|err| err.to_string())?;
+        crate::lua::adopt(cfg);
         Ok(Self::assemble(
             cfg,
             keybindings,
@@ -367,9 +373,16 @@ fn enabled_manifests(cfg: &Config) -> Vec<PluginManifest> {
 }
 
 /// Keybindings with plugin `keys` merged in (user config wins), cached.
-fn merged_keybindings(cfg: &Config, plugin_actions: &[PluginActionEntry]) -> KeybindingsCfg {
+fn merged_keybindings(
+    cfg: &Config,
+    plugin_actions: &[PluginActionEntry],
+    lua: Option<&phux_lua::worker::Loaded>,
+) -> KeybindingsCfg {
     let mut kb = cfg.keybindings.clone();
     actions::merge_plugin_bindings(&mut kb, plugin_actions);
+    if let Some(lua) = lua {
+        crate::lua::merge_bindings(&mut kb, lua);
+    }
     for problem in crate::render::overlay::copy_mode::set_copy_mode_keys(&kb.modes) {
         tracing::warn!("{problem}");
     }

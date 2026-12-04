@@ -60,9 +60,14 @@ pub(crate) struct PromptOverlay {
     /// The committing button's label, naming what Enter does (`Rename`).
     verb: &'static str,
     /// Dim text shown while the input is empty, saying what it wants.
-    placeholder: &'static str,
+    placeholder: std::borrow::Cow<'static, str>,
     /// The arg key the typed text is bound to (e.g. `"name"`).
     arg_key: String,
+    /// Args committed beside the text.
+    fixed: BTreeMap<String, toml::Value>,
+    /// Whether an empty field is an answer (a Lua question) rather than a
+    /// mistake.
+    allow_empty: bool,
     model: Model,
     ui: DialogSurface<Model, Msg>,
 }
@@ -95,8 +100,10 @@ impl PromptOverlay {
             title: title.to_owned(),
             action: action.to_owned(),
             verb: "OK",
-            placeholder: "",
+            placeholder: "".into(),
             arg_key: arg_key.to_owned(),
+            fixed: BTreeMap::new(),
+            allow_empty: false,
             model: Model {
                 focus: FocusState::intent([DIALOG, INPUT]),
                 input: selected(initial),
@@ -112,7 +119,7 @@ impl PromptOverlay {
     pub(crate) fn rename_window(current_name: &str, theme: &Theme) -> Self {
         Self {
             verb: "Rename",
-            placeholder: "Tab name",
+            placeholder: "Tab name".into(),
             ..Self::new("Rename tab", "rename-window", "name", current_name, theme)
         }
     }
@@ -122,7 +129,7 @@ impl PromptOverlay {
     pub(crate) fn rename_session(current_name: &str, theme: &Theme) -> Self {
         Self {
             verb: "Rename",
-            placeholder: "Session name",
+            placeholder: "Session name".into(),
             ..Self::new(
                 "Rename session",
                 "rename-session",
@@ -138,7 +145,7 @@ impl PromptOverlay {
     pub(crate) fn new_session(theme: &Theme) -> Self {
         Self {
             verb: "Create",
-            placeholder: "Session name",
+            placeholder: "Session name".into(),
             ..Self::new("New session", "new-session", "name", "", theme)
         }
     }
@@ -148,7 +155,7 @@ impl PromptOverlay {
     pub(crate) fn popup(theme: &Theme) -> Self {
         Self {
             verb: "Run",
-            placeholder: "Shell command",
+            placeholder: "Shell command".into(),
             ..Self::new("Run command in popup", "popup", "command", "", theme)
         }
     }
@@ -159,20 +166,42 @@ impl PromptOverlay {
     pub(crate) fn new_worktree(theme: &Theme) -> Self {
         Self {
             verb: "Create",
-            placeholder: "Branch name",
+            placeholder: "Branch name".into(),
             ..Self::new("New worktree", "new-worktree", "branch", "", theme)
         }
+    }
+
+    /// Commit these args too, beside the typed text.
+    #[must_use]
+    pub(crate) fn with_args(mut self, args: BTreeMap<String, toml::Value>) -> Self {
+        self.fixed = args;
+        self
+    }
+
+    /// Commit an empty field instead of asking for text.
+    #[must_use]
+    pub(crate) const fn allowing_empty(mut self) -> Self {
+        self.allow_empty = true;
+        self
+    }
+
+    /// Show `placeholder` while the field is empty.
+    #[must_use]
+    pub(crate) fn with_placeholder(mut self, placeholder: String) -> Self {
+        self.placeholder = placeholder.into();
+        self
     }
 
     /// Reject a blank submission in place, putting the caret back in the field.
     fn submit(&mut self) -> OverlayCommand {
         let text = self.model.input.value();
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && !self.allow_empty {
             self.model.submitted = true;
             self.model.focus = FocusState::intent([DIALOG, INPUT]);
             return OverlayCommand::Stay;
         }
-        let args = BTreeMap::from([(self.arg_key.clone(), toml::Value::String(text.to_owned()))]);
+        let mut args = self.fixed.clone();
+        args.insert(self.arg_key.clone(), toml::Value::String(text.to_owned()));
         OverlayCommand::Commit(crate::attach::resolved(&self.action, args))
     }
 
@@ -196,12 +225,13 @@ impl PromptOverlay {
     /// Declare the dialog filling `area` (the modal rect).
     fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
         let title = self.title.clone();
-        let placeholder = self.placeholder;
+        let placeholder = self.placeholder.clone();
         let verb = self.verb;
         let stacked = stack_dialog_actions(area.width, CANCEL_LABEL, verb);
         let error = self.validation_message();
         let error_style = Style::default().fg(self.ui.theme.error);
         move |ctx| {
+            let placeholder = placeholder.clone();
             let dialog = dialog(title.clone(), area)
                 .on_dismiss(|| Msg::Cancel)
                 .content(2, move |ctx| {
@@ -213,7 +243,7 @@ impl PromptOverlay {
                     }
                     let field = Input::new()
                         .value(|m: &Model| &m.input, Msg::Input)
-                        .placeholder(placeholder)
+                        .placeholder(placeholder.clone())
                         .on_submit(|| Msg::Submit);
                     ctx.component(INPUT, field, Rect::new(row.x, row.y, row.width, 1));
                     if let Some(error) = error.filter(|_| row.height > 1) {

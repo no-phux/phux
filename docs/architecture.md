@@ -97,6 +97,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-work` | SQLite work store with a single-writer keeper, and missions |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
+| `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts on a phux server and client |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
 | `phux-producer` | the tree, surface, page and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim` and Wayland input, `DevTools`; reports through the binary's `Cli` |
 | `phux-frozen` | frozen fixtures for persisted formats; test support |

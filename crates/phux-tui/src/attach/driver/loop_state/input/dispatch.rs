@@ -17,6 +17,7 @@ impl super::super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         events: &mut Vec<phux_protocol::input::InputEvent>,
     ) -> Result<bool, AttachError> {
+        let lua_ops = std::mem::take(&mut self.lua.ops);
         let sidebar_targets = self.input_sidebar_targets(events);
         let arrangement_unloaded = self.arrangement_unloaded();
         let mut ctx = DispatchCtx {
@@ -95,8 +96,25 @@ impl super::super::SessionLoop {
             &mut ctx,
         )
         .await?;
+        // What the Lua thread asked this client to do runs after the keys.
+        layout_changed |= super::super::lua::run_ops(
+            lua_ops,
+            out,
+            conn,
+            &mut self.mirror.focused_resource,
+            &mut self.mirror.predict,
+            &mut self.mirror.panes,
+            &mut ctx,
+        )
+        .await?;
         self.focus_history = ctx.focus_history;
-        layout_changed |= self.apply_sidebar_requests();
+        Ok(self.after_dispatch().await | layout_changed)
+    }
+
+    /// What a dispatched batch leaves to do: sidebar requests, a layout
+    /// broadcast, and notices; true when the strip or bar changed.
+    async fn after_dispatch(&mut self) -> bool {
+        let mut changed = self.apply_sidebar_requests();
         if std::mem::take(&mut self.arrangement_write_owed) {
             self.broadcast_layout().await;
         }
@@ -104,11 +122,11 @@ impl super::super::SessionLoop {
             .input_replay
             .as_ref()
             .map_or_else(Vec::new, |journal| journal.borrow_mut().take_reports());
-        layout_changed |= self.show_notices(undelivered_notices(reports));
+        changed |= self.show_notices(undelivered_notices(reports));
         if let Some(line) = self.rename_notice.take() {
-            layout_changed |= self.show_notices([Notice::warn(line)]);
+            changed |= self.show_notices([Notice::warn(line)]);
         }
-        Ok(layout_changed)
+        changed
     }
 
     /// Only mouse batches hit-test the sidebar; other input avoids cloning

@@ -92,6 +92,8 @@ pub struct Config {
     pub restore: RestoreCfg,
     /// `[forward]`: what `phux forward` may reach from this server.
     pub forward: ForwardCfg,
+    /// `[lua]`: the Rex-compatible Lua configuration clients load.
+    pub lua: phux_config_core::LuaCfg,
 }
 
 mod defaults;

@@ -38,6 +38,7 @@ unicode-width.workspace = true
 jiff.workspace = true
 # Runs plugin manifest actions through the runtime `phux config run` uses.
 phux-plugin.workspace = true
+phux-lua.workspace = true
 # Fatal-signal terminal restore; the `unsafe` it needs stays behind that crate.
 phux-crash.workspace = true
 # The asciicast codec for `--rec`. By path because a member cannot turn off a

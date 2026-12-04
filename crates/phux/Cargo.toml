@@ -52,6 +52,7 @@ phux-resource.workspace = true
 # `phux mission`: the mission documents and the work store's keeper and client.
 phux-work.workspace = true
 phux-plugin.workspace = true
+phux-lua.workspace = true
 # `phux agent usage`: the plan-usage collector.
 phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.

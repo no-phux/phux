@@ -24,6 +24,7 @@ the version you have.
 - [Status bar and sidebar](./status-bar.md): what they show and how to change it.
 - [Hooks](./hooks.md): run a command when something happens.
 - [Plugins](./plugins.md): actions, panes, and sidebar sections.
+- [Lua](./lua.md): run Rex configuration, plugins, and scripts.
 - [Maintained plugins](../plugins/README.md): the shipped plugin packages.
 - [Distributions](./distros.md): curated defaults, including Omarchy.
 - [Projects](./projects.md): open a project's session from a recipe in its repository.

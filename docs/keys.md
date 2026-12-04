@@ -50,8 +50,9 @@ command palette, which runs any action and shows its key.
 ## Writing keys
 
 Zero or more modifiers then one key, joined by `-`: `C-` Ctrl, `M-` or `A-`
-Alt, `S-` Shift. `C-M-x` is Ctrl+Alt+X. Modifiers are uppercase; `Ctrl-a` is
-not a key.
+Alt, `S-` Shift, `D-` Super (Cmd on a Mac). `C-M-x` is Ctrl+Alt+X. Modifiers
+are uppercase; `Ctrl-a` is not a key. A terminal reports `D-` keys only when
+it speaks the kitty keyboard protocol and does not keep the key for itself.
 
 The key is a character (`a`, `7`, `[`) or a case-sensitive name: `Tab`,
 `BackTab`, `Enter`, `Esc`, `Space`, `Backspace`, `Delete`, `Insert`, arrows

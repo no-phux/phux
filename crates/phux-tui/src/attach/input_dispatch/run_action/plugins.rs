@@ -34,6 +34,26 @@ pub(in crate::attach) fn plugin_action(
         effects.bell = true;
         return;
     };
+    // Lua actions run on the Lua thread, which asks this loop for what
+    // only a client can do.
+    let lua_scope = || {
+        let session_id = ctx.peers.focused_session;
+        let session = ctx
+            .peers
+            .sessions
+            .iter()
+            .find(|s| Some(s.id) == session_id)
+            .map(phux_lua::session_id);
+        let origin = match ctx.plugin_action_source {
+            phux_plugin::ActionSource::TuiPalette => phux_lua::Origin::Palette,
+            _ => phux_lua::Origin::Key,
+        };
+        crate::lua::scope(origin, session, focused)
+    };
+    if plugin == crate::lua::PLUGIN {
+        crate::lua::route(plugin, action_id, &resolved.args, lua_scope());
+        return;
+    }
     let mut context = plugin_actions::capture_context(ctx, focused);
     if let Some(input) = resolved.args.get("input") {
         let Ok(input) = serde_json::to_value(input) else {

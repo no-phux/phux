@@ -83,6 +83,7 @@ pub(crate) mod kill;
 pub(crate) mod launch;
 pub(crate) mod logs;
 pub(crate) mod ls;
+pub(crate) mod lua;
 pub(crate) mod man;
 pub(crate) mod mcp;
 pub(crate) mod migrate;
@@ -217,6 +218,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ServiceAction::PruneLogs { .. } => Some("service prune-logs"),
         },
         Command::Plugin(..) => Some("plugin"),
+        Command::Lua(LuaArgs { action }) => lua::socketless(action),
         // `set` rings the reload doorbell after editing the file.
         Command::Theme(ThemeArgs { action }) => match action {
             ThemeAction::Set { .. } => None,

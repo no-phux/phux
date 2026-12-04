@@ -1,0 +1,37 @@
+[package]
+name = "phux-lua"
+description = "Lua 5.1 runtime that runs Rex configuration files, plugins, and scripts on phux."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,
+# unpack, loadstring and module, which Rex plugins call.
+mlua = { version = "0.12", features = ["lua51", "vendored"] }
+serde_json.workspace = true
+thiserror.workspace = true
+# `PhuxHost`: Rex's server methods over the phux client library. Without
+# the native terminal engine, as the MCP adapter builds it.
+base64.workspace = true
+phux-client = { path = "../phux-client", default-features = false }
+phux-config.workspace = true
+phux-protocol.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# `h:kill(signal)` and stopping commands with SIGTERM, as Rex does.
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+# An in-process server for `PhuxHost`'s integration test.
+phux-server-testkit.workspace = true

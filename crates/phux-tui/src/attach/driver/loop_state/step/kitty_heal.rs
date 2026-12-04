@@ -19,6 +19,11 @@ impl super::super::SessionLoop {
                 .borrow()
                 .deadline()
                 .map(tokio::time::Instant::from_std),
+            self.lua.asking_until.map(tokio::time::Instant::from_std),
+            self.lua
+                .focus
+                .as_ref()
+                .map(|f| tokio::time::Instant::from_std(f.until)),
         ]
         .into_iter()
         .flatten()
@@ -36,6 +41,13 @@ impl super::super::SessionLoop {
     ) {
         self.on_notify_due(out);
         self.heal_kitty_images(out, sidebar, Instant::now(), false);
+        if self
+            .lua
+            .asking_until
+            .is_some_and(|until| until <= Instant::now())
+        {
+            self.lua.asking_until = None;
+        }
         if self.overlays.dismiss_expired() {
             self.repaint_view(out, sidebar, RepaintLevel::Full);
             self.paint_overlay(out, sidebar);

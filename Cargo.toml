@@ -84,6 +84,7 @@ phux-beneath = { path = "crates/phux-beneath" }
 # `--manifest-path clients/rune/Cargo.toml`.
 quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.1.0", default-features = false }
 phux-plugin = { path = "crates/phux-plugin" }
+phux-lua = { path = "crates/phux-lua" }
 phux-usage = { path = "crates/phux-usage" }
 phux-producer = { path = "crates/phux-producer" }
 phux-frozen = { path = "crates/phux-frozen" }

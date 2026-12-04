@@ -186,6 +186,32 @@ pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSin
     Ok(layout_changed)
 }
 
+/// Run actions that came from outside the keyboard (the Lua thread) the
+/// way a key runs them; true when one changed the layout.
+pub(in crate::attach) async fn dispatch_resolved_actions<W: crate::attach::RenderSink>(
+    out: &mut W,
+    conn: &mut Connection,
+    actions: &[phux_config::keybind::ResolvedAction],
+    focused_resource: &mut Option<ResourceId>,
+    predict: &mut PredictionState,
+    panes: &mut HashMap<ResourceId, PaneSlot>,
+    ctx: &mut DispatchCtx<'_>,
+) -> Result<bool, AttachError> {
+    let mut env = EventEnv {
+        out,
+        conn,
+        focused_resource,
+        predict,
+        panes,
+        ctx,
+    };
+    let mut layout_changed = false;
+    for resolved in actions {
+        layout_changed |= env.run_resolved(resolved).await?;
+    }
+    Ok(layout_changed)
+}
+
 /// Passthrough popups never eat input: a key dismisses and then executes
 /// (Esc also cancels the prefix); mouse input dismisses and routes normally.
 fn dismiss_passthrough_popup(ctx: &mut DispatchCtx<'_>, ev: &InputEvent) -> StageOutcome {

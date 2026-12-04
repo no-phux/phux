@@ -19,7 +19,7 @@ pub(super) use crate::attach::connection::{Connection, NegotiatedBootstrap};
 pub(super) use crate::attach::input::StdinParser;
 pub(super) use crate::attach::input_dispatch::{
     DeferredArrangementEdit, DispatchCtx, DragGrab, PendingSessionRename, ReattachTarget,
-    dispatch_input_events, sync_overlays_to_focused_pane,
+    dispatch_input_events, dispatch_resolved_actions, sync_overlays_to_focused_pane,
 };
 
 /// The QUIC connection keeps one of its 128 bidi streams for control.
@@ -123,39 +123,6 @@ pub(super) enum FrameStep {
     Rebootstrap,
     /// The attach is over; unwind out of the burst.
     Exit(LoopExit),
-}
-
-/// Drain every frame already queued so an output burst applies all its writes
-/// and paints once, on the final frame. Stops the moment the socket would block.
-pub(super) fn drain_frame_batch(
-    conn: &mut Connection,
-    first: FrameKind,
-) -> Result<Vec<FrameKind>, AttachError> {
-    let mut batch = vec![first];
-    while batch.len() < FRAME_COALESCE_CAP {
-        match conn.try_recv() {
-            Ok(Some(more)) => batch.push(more),
-            // Socket drained, or a clean EOF the next `recv()` will surface
-            // as Disconnected.
-            Ok(None) | Err(AttachError::Disconnected) => break,
-            Err(err) => return Err(err),
-        }
-    }
-    Ok(batch)
-}
-
-/// Whether an input event expects output back, and so should arm the pacer's
-/// reply grace. Pointer motion does not: under `?1002h` a drag streams motion
-/// events fast enough to keep the grace alive and pacing off forever.
-pub(super) const fn input_expects_a_reply(event: &phux_protocol::input::InputEvent) -> bool {
-    match event {
-        phux_protocol::input::InputEvent::Mouse(mouse) => !matches!(
-            mouse.action,
-            phux_protocol::input::mouse::MouseAction::Motion
-        ),
-        // Keys, focus, pastes, and any future atom expect a reply.
-        _ => true,
-    }
 }
 
 /// Whether an inbound burst must discharge the pacer's withheld debt before
@@ -327,6 +294,8 @@ pub(super) struct SessionLoop {
     /// Decoded input events, reused across reads; always drained by
     /// [`Self::dispatch_batch`].
     input_events: Vec<phux_protocol::input::InputEvent>,
+    /// What the Lua thread asked of this client and is waiting on.
+    lua: lua::LuaState,
     /// Terminal resize notifications.
     sigwinch: Signal,
     /// SIGINT/SIGTERM/SIGHUP run terminal cleanup before exiting non-zero.
@@ -509,6 +478,7 @@ impl SessionLoop {
             stdin: TtyInput::open(),
             stdin_buf: [0u8; 4096],
             input_events: Vec::new(),
+            lua: lua::LuaState::default(),
             sigwinch: signal(SignalKind::window_change()).map_err(AttachError::Io)?,
             sigint: signal(SignalKind::interrupt()).map_err(AttachError::Io)?,
             sigterm: signal(SignalKind::terminate()).map_err(AttachError::Io)?,
@@ -546,10 +516,13 @@ impl SessionLoop {
 mod agent;
 mod arrangement;
 mod bootstrap;
+mod frame_batch;
+pub(super) use frame_batch::{drain_frame_batch, input_expects_a_reply};
 mod frames;
 mod handover;
 mod input;
 mod inventory;
+mod lua;
 pub(super) use inventory::answers::{
     HostAnswers, federation_notices, host_answers, host_inventory_overdue,
     unexplained_unreachable_notices,

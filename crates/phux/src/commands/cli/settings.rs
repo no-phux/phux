@@ -426,3 +426,132 @@ pub(crate) enum MigrateSource {
     Herdr,
     Rex,
 }
+
+/// Run Rex Lua configuration, plugins, and scripts
+///
+/// phux runs the Lua that Rex (<https://www.superlogical.com/rex>) runs: an
+/// `init.lua` that binds keys and defines actions, the plugins it loads,
+/// and scripts. The file is `--config`, else `[lua] init` in config.toml,
+/// else `~/.config/phux/init.lua`. Attached clients load it themselves;
+/// these subcommands check it and run its actions and scripts from a shell.
+#[derive(Debug, Args)]
+#[usage(
+    example = "phux lua check",
+    example = "phux lua actions",
+    example = "phux lua do dev_layout file=app.log"
+)]
+pub(crate) struct LuaArgs {
+    #[usage(subcommand)]
+    pub(crate) action: LuaAction,
+}
+
+/// `phux lua <action>`.
+#[derive(Debug, Subcommands)]
+pub(crate) enum LuaAction {
+    /// Load the Lua configuration and report what it found
+    ///
+    /// Runs the file top to bottom, as a client does when it loads it, and
+    /// lists its actions, bindings, and every warning and error with the
+    /// line that caused it. Exits 1 when the file has errors.
+    Check {
+        /// The file to load instead of the configured one.
+        #[usage(long, value_name = "FILE")]
+        config: Option<std::path::PathBuf>,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Perform an action from the Lua configuration, or run a Lua script
+    ///
+    /// A name without a slash that doesn't end in `.lua` is an action the
+    /// configuration defines with `rex.action`. Anything else is a script
+    /// path, `-` reads the script from stdin, and `-e` gives it inline. A
+    /// script calls the same API as the configuration; its return value
+    /// prints the way an action's result does.
+    ///
+    /// Arguments are KEY=VALUE pairs typed against the action's arguments,
+    /// or a JSON object with `--args`. A script reads them from `rex.args`.
+    /// A script that registers `rex.on` handlers or timers keeps running
+    /// until it calls `rex.stop(CODE)`, `--for` passes, or the last session
+    /// it hears ends.
+    #[usage(
+        name = "do",
+        example = "phux lua do dev_layout file=app.log",
+        example = "phux lua do ./layout.lua branch=main",
+        example = "phux lua do -e 'return rex.call(\"session.list\")' --json",
+        example = "phux lua do ~/.config/rex/init.lua --action dev_layout file=app.log"
+    )]
+    Do {
+        /// The action, or the script's path (`-` for stdin).
+        #[usage(value_name = "ACTION|SCRIPT")]
+        target: Option<String>,
+
+        /// KEY=VALUE arguments.
+        #[usage(value_name = "KEY=VALUE")]
+        pairs: Vec<String>,
+
+        /// Run this Lua code as a script.
+        #[usage(short = 'e', long = "eval", value_name = "CODE")]
+        eval: Option<String>,
+
+        /// Pass the arguments as a JSON object (`@FILE`, or `-` for stdin).
+        #[usage(long = "args", value_name = "JSON")]
+        args_json: Option<String>,
+
+        /// Run the script, then the action it defines with this name.
+        #[usage(short = 'a', long = "action", value_name = "NAME")]
+        action: Option<String>,
+
+        /// The session the action or script applies to.
+        #[usage(short = 's', long, value_name = "SESSION")]
+        session: Option<String>,
+
+        /// The pane the action or script applies to.
+        #[usage(short = 'b', long, value_name = "PANE")]
+        block: Option<String>,
+
+        /// Hear events from every session, including later ones.
+        #[usage(long)]
+        all: bool,
+
+        /// Stop hearing events after this many seconds.
+        #[usage(long = "for", value_name = "SECONDS")]
+        run_for: Option<f64>,
+
+        /// Exit at the first `rex.on` handler that fails.
+        #[usage(long)]
+        fail_fast: bool,
+
+        /// The configuration file whose actions to use.
+        #[usage(long, value_name = "FILE")]
+        config: Option<std::path::PathBuf>,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// List the actions the Lua configuration defines
+    Actions {
+        /// The file to load instead of the configured one.
+        #[usage(long, value_name = "FILE")]
+        config: Option<std::path::PathBuf>,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// List the keys the Lua configuration binds, and how phux binds them
+    Keymap {
+        /// The file to load instead of the configured one.
+        #[usage(long, value_name = "FILE")]
+        config: Option<std::path::PathBuf>,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+}
