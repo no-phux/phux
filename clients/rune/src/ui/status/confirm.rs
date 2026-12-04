@@ -223,11 +223,11 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
             card.key("confirm-bar")
                 .w_full()
                 .max_w(SheetWidth::Compact.max())
-                .transition(rune::Transition::opacity()),
+                .transition(crate::ui::motion::fade(t)),
         );
     Some(
         t.frosted_scrim(el().key("confirm-scrim").cover())
-            .transition(rune::Transition::opacity())
+            .transition(crate::ui::motion::fade(t))
             // The scrim takes the press and the wheel: nothing under a
             // question is touched until it is answered.
             .on_drag(keep_from_pane)
