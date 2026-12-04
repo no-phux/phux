@@ -3,7 +3,7 @@
 //! `open -a`), Finder's services (`services`) and `AppleScript`
 //! (`scripting`), and the Dock menu's picks. A folder waits until the
 //! server's sessions are known, so the one that launched the app still
-//! opens.
+//! opens; so does an `AppleScript` command.
 
 use std::path::{Path, PathBuf};
 
@@ -35,9 +35,9 @@ impl super::Feature for Hooks {
         let _ = window;
     }
 
-    fn poll(&self, desk: &mut Desk, _clock: f64, _tx: &mut Tx) -> bool {
+    fn poll(&self, desk: &mut Desk, clock: f64, _tx: &mut Tx) -> bool {
         desk.sync_dock_menu();
-        desk.follow_opened()
+        desk.follow_opened() | desk.follow_scripts(clock)
     }
 }
 
@@ -54,6 +54,8 @@ pub(crate) enum At {
 pub(crate) struct Opened {
     /// Folders waiting for the server's sessions.
     folders: Vec<(At, PathBuf)>,
+    /// `AppleScript` commands waiting for the server's sessions.
+    scripts: Vec<scripting::Script>,
     /// The Dock menu as last handed to the system.
     dock: Option<DockMenu>,
 }
