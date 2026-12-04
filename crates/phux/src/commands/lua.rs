@@ -322,8 +322,9 @@ impl Host for CliHost {
     fn invoke(&self, name: &str, args: Args, scope: &Scope) -> Result<Value, ApiError> {
         let mut loaded = self.loaded.borrow_mut();
         if loaded.is_none() {
-            let path = config_file(self.config.clone())
-                .ok_or_else(|| ApiError::not_found(format!("unknown action {}", crate::output::quoted(name))))?;
+            let path = config_file(self.config.clone()).ok_or_else(|| {
+                ApiError::not_found(format!("unknown action {}", crate::output::quoted(name)))
+            })?;
             let runtime = Runtime::new(
                 Kind::Config,
                 Rc::new(Forward(Rc::clone(&self.server))),
