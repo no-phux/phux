@@ -11,6 +11,12 @@ use usage::Args;
 /// does). A name registered with `phux host add` dials that host instead
 /// of the local session of the same name; `--socket` forces the local one.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux attach",
+    example = "phux attach work",
+    example = "phux attach --remote me@mini",
+    example = "phux attach --viewer work"
+)]
 #[allow(
     clippy::struct_excessive_bools,
     reason = "each flag is an independent CLI switch"
@@ -75,7 +81,7 @@ pub(crate) struct AttachArgs {
     /// PORT defaults to 8788.
     #[usage(
         long,
-        value_name = "[USER@]HOST[:PORT]",
+        value_name = "HOST",
         conflicts("--quic", "--ws", "--ssh"),
         help_heading = "Remote host"
     )]
@@ -158,6 +164,7 @@ pub(crate) struct AttachArgs {
 /// argument, every attached client on the server. Each client's TUI exits
 /// cleanly.
 #[derive(Debug, Args)]
+#[usage(example = "phux detach work", example = "phux detach --yes")]
 pub(crate) struct DetachArgs {
     /// Session to detach clients from. Omit to detach every attached
     /// client on the server.

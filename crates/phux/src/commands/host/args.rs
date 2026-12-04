@@ -146,8 +146,8 @@ pub(crate) enum HostAction {
 
     /// List registered machines from both registries
     ///
-    /// With no `--role`, remotes and satellites are merged into one table
-    /// with a ROLE column; `--role` filters to one registry.
+    /// With no `--role`, remotes and linked machines are merged into one
+    /// table with a ROLE column; `--role` filters to one registry.
     #[usage(name = "ls", alias = "list")]
     List {
         /// Show only this registry.
@@ -283,8 +283,8 @@ pub(crate) enum HostAction {
         name: String,
     },
 
-    /// Enable a satellite (a running local hub dials it now), or resume a
-    /// paused remote
+    /// Enable a linked machine (a running local hub dials it now), or resume
+    /// a paused remote
     Enable {
         /// Registered host name.
         name: String,
@@ -292,9 +292,9 @@ pub(crate) enum HostAction {
         json: JsonOpt,
     },
 
-    /// Disable a satellite or pause a remote without forgetting it
+    /// Disable a linked machine or pause a remote without forgetting it
     ///
-    /// A running hub drops a disabled satellite's link; a paused remote stays
+    /// A running hub drops a disabled machine's link; a paused remote stays
     /// registered and nothing dials it.
     Disable {
         /// Registered host name.
@@ -306,16 +306,16 @@ pub(crate) enum HostAction {
     /// Mint a one-time code a machine this hub cannot reach joins with
     ///
     /// For a sandbox or VM behind NAT. Registers NAME as an `inbound://`
-    /// satellite and prints a single-use join code; `phux host join CODE`
+    /// linked machine and prints a single-use join code; `phux host join CODE`
     /// on that machine enrolls a key and dials out to this hub. The hub
     /// must run `[policy] mode = "paired"`. Revoke an unused code with
     /// `phux workload revoke t-…`, and the joined machine with `phux host
     /// rm NAME`.
     Ticket {
-        /// Satellite name: how this hub addresses the machine's terminals.
+        /// The machine's name: how this hub addresses its panes.
         name: String,
 
-        /// `HOST:PORT` the satellite dials. Omitted: this server's live QUIC
+        /// `HOST:PORT` the machine dials. Omitted: this server's live QUIC
         /// listener, as `phux pair` advertises it.
         #[usage(long, value_name = "HOST:PORT")]
         hub: Option<String>,
@@ -332,12 +332,12 @@ pub(crate) enum HostAction {
         expires_in: i64,
 
         /// For mail and claims only: register no `inbound://` entry, so this
-        /// hub never reaches the machine's terminals.
+        /// hub never reaches the machine's panes.
         #[usage(long)]
         mail_only: bool,
 
         /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`,
-        /// and the hub enrolls a share credential, never a satellite one.
+        /// and the hub enrolls a share credential, never a linked machine's.
         #[usage(long)]
         share_only: bool,
 
@@ -359,24 +359,24 @@ pub(crate) enum HostAction {
         json: JsonOpt,
     },
 
-    /// Join a hub as a satellite with the code `phux host ticket` printed
+    /// Join a hub as a linked machine with the code `phux host ticket` printed
     ///
     /// Generates a key here, enrolls it with the code's single-use ticket,
     /// records an `[[uplink]]` entry, and asks the running server to dial
     /// the hub and keep that connection up. The hub reaches this machine's
-    /// terminals through it.
+    /// panes through it.
     Join {
         /// The `phux://satellite?...` code from the hub, or `-` to read it
         /// from stdin and keep it out of `ps` and shell history.
         code: String,
 
         /// For mail and claims only: `phux mail` and `phux claim` here use
-        /// the hub's store, and the hub reaches no terminal here.
+        /// the hub's store, and the hub reaches no pane here.
         #[usage(long)]
         mail_only: bool,
 
         /// For the share channel only: record `link = "share-only"` and do
-        /// not dial the hub, so the hub reaches no terminal here.
+        /// not dial the hub, so the hub reaches no pane here.
         #[usage(long)]
         share_only: bool,
 
@@ -384,7 +384,7 @@ pub(crate) enum HostAction {
         json: JsonOpt,
     },
 
-    /// Make Minimal boxes join this hub as satellites
+    /// Make Minimal boxes join this hub as linked machines
     ///
     /// A Minimal (minimal.dev) box cannot be dialed, but it reaches this
     /// machine's loopback as `host.min.internal`. `setup` once, then every

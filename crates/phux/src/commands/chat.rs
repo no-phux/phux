@@ -24,6 +24,12 @@ const SCHEMA: &str = "phux.chat/v1";
 /// mail store. The hub can read them; neither participant gets terminal
 /// access. Local mail, claims and existing hub connections are unchanged.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux chat invite ana",
+    example = "phux chat join ana",
+    example = "phux chat send ana -m \"lunch at noon?\"",
+    after_help = "See also: `phux mail` passes messages between agents on your own machines."
+)]
 pub(crate) struct ChatArgs {
     #[usage(subcommand)]
     pub(crate) action: ChatAction,

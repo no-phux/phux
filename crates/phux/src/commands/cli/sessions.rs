@@ -5,18 +5,24 @@ use usage::Args;
 
 /// List sessions
 ///
-/// Prints one line per session: how many terminals run, and only what
-/// needs you. Sessions that need you come first; past twenty lines the
-/// quiet ones collapse into a count. `SESSION` lists that session's
-/// terminals. Does not start a server: with none running it says so and
-/// exits non-zero. `--json` is always complete.
+/// Prints one line per session: how many panes run, and only what needs
+/// you. Sessions that need you come first; past twenty lines the quiet
+/// ones collapse into a count. `SESSION` lists that session's panes. Does
+/// not start a server: with none running it says so and exits non-zero.
+/// `--json` is always complete.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux ls",
+    example = "phux ls -l work",
+    example = "phux ls --all",
+    after_help = "See also: `phux status` reports on the server itself."
+)]
 pub(crate) struct LsArgs {
-    /// List this session's terminals.
+    /// List this session's panes.
     #[usage(conflicts("--json", "--all"))]
     pub(crate) session: Option<String>,
 
-    /// Show keys, lifetimes, windows, and runs; never collapse.
+    /// Show keys, lifetimes, tabs, and runs; never collapse.
     #[usage(short = 'l', long, conflicts("--json"))]
     pub(crate) detail: bool,
 
@@ -28,7 +34,7 @@ pub(crate) struct LsArgs {
 
     /// List this machine and every registered host (`phux host ls`),
     /// grouped by machine. A host that does not answer is listed as
-    /// unreachable. With `--json` the document is `phux.hosts/v1`.
+    /// unreachable.
     #[usage(short = 'a', long, conflicts("--remote"))]
     pub(crate) all: bool,
 }
@@ -44,6 +50,11 @@ pub(crate) struct LsArgs {
 /// With `--json`, creates the session without attaching and prints the
 /// seed pane's id. `--json` requires an explicit `-s NAME`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux new work",
+    example = "phux new work -- htop",
+    example = "phux new --json -s build -c /tmp"
+)]
 pub(crate) struct NewArgs {
     /// Session name. Omitted: the `session-name-template` (default: the
     /// cwd basename), disambiguated with a numeric suffix.
@@ -59,8 +70,7 @@ pub(crate) struct NewArgs {
     #[usage(short = 'c', long = "cwd")]
     pub(crate) cwd: Option<std::path::PathBuf>,
 
-    /// Emit stable, versioned JSON on stdout instead of the human view;
-    /// on failure stderr carries one JSON error object. Requires `-s NAME`.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long, requires("--session"))]
     pub(crate) json: bool,
 
@@ -103,14 +113,20 @@ pub(crate) struct NewArgs {
     pub(crate) command: Vec<String>,
 }
 
-/// Kill a session, group, pane, or the server
+/// Kill a session, tab, pane, or the server
 ///
 /// `TARGET` uses the selector grammar (`phux help targets`):
 /// `name`, `name:N`, `name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`.
-/// A selector naming a whole session ends every member and deletes the
-/// session; any other kills the Terminals it resolves to. `--server` stops
+/// A selector naming a whole session ends every pane in it and deletes the
+/// session; any other kills the panes it resolves to. `--server` stops
 /// the server process instead (local socket only).
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux kill work:1.0",
+    example = "phux kill --yes work",
+    example = "phux kill --server",
+    after_help = "See also: `phux rm` removes a pane that has already stopped."
+)]
 pub(crate) struct KillArgs {
     /// What to kill (selector).
     #[usage(group = "kill_what", required_unless = "--server")]
@@ -121,8 +137,8 @@ pub(crate) struct KillArgs {
     pub(crate) server: bool,
 
     /// Make the kill safe to retry: a repeat with the same key (32 hex
-    /// digits) answers the first kill's result and kills nothing. The
-    /// server must advertise `keyed_signal`.
+    /// digits) answers the first kill's result and kills nothing. Needs a
+    /// server new enough to keep the key.
     #[usage(long = "idempotency-key", value_name = "HEX32", conflicts("--server"))]
     pub(crate) idempotency_key: Option<String>,
     /// Kill without asking. Without it, `phux kill TARGET` asks on a
@@ -130,8 +146,7 @@ pub(crate) struct KillArgs {
     /// never asks.
     #[usage(long)]
     pub(crate) yes: bool,
-    /// Emit a schema-versioned JSON result or error: `target`, and
-    /// `killed`, the members a session kill ended (`null` for a pane kill).
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long, conflicts("--server"))]
     pub(crate) json: bool,
 
@@ -145,6 +160,7 @@ pub(crate) struct KillArgs {
 /// key `^ab23cd`) whose label to set. An unknown `TARGET`, or a session
 /// `NEW_NAME` already in use, is an error.
 #[derive(Debug, Args)]
+#[usage(example = "phux rename work build", example = "phux rename @7 server")]
 pub(crate) struct RenameArgs {
     /// Current session name, or a pane selector.
     pub(crate) target: String,
@@ -165,6 +181,7 @@ pub(crate) struct RenameArgs {
 /// every close, from any client, until `phux unlock`. Killing the whole
 /// session still ends it.
 #[derive(Debug, Args)]
+#[usage(example = "phux lock work:1", example = "phux lock work:editor")]
 pub(crate) struct LockArgs {
     /// The tab: `SESSION:N` or `SESSION:NAME`.
     #[usage(value_name = "TAB")]
@@ -181,6 +198,7 @@ pub(crate) struct LockArgs {
 ///
 /// `TAB` is `SESSION:N` (0-based) or `SESSION:NAME`, as for `phux lock`.
 #[derive(Debug, Args)]
+#[usage(example = "phux unlock work:1", example = "phux unlock work:editor")]
 pub(crate) struct UnlockArgs {
     /// The tab: `SESSION:N` or `SESSION:NAME`.
     #[usage(value_name = "TAB")]
@@ -196,10 +214,15 @@ pub(crate) struct UnlockArgs {
 /// Remove a stopped pane, or delete an empty session
 ///
 /// `TARGET` is a pane selector (`@N`, `name:N.M`, a key `^ab23cd`) whose
-/// process has ended, or a session name with no members. A pane that
-/// still runs, or a session that still has members, is refused: stop it
-/// with `phux kill` first.
+/// process has ended, or a session name with no panes. A pane that still
+/// runs, or a session that still has panes, is refused: stop it with
+/// `phux kill` first.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux rm @7",
+    example = "phux rm --yes work",
+    after_help = "See also: `phux kill` stops a pane or session that still runs."
+)]
 pub(crate) struct RmArgs {
     /// The pane or session to remove.
     pub(crate) target: String,
@@ -207,7 +230,7 @@ pub(crate) struct RmArgs {
     /// refuses with exit 2 when stdin is not one.
     #[usage(long)]
     pub(crate) yes: bool,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -219,6 +242,11 @@ pub(crate) struct RmArgs {
 /// and explicitly confirm it on the local owner socket. Never replaces a
 /// running or uncertain execution.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux relaunch @7",
+    example = "phux relaunch --approve-raw ^3f9a2c",
+    after_help = "See also: `phux restore` relaunches every pane a server restart ended, and `phux mission restore` brings back an archived task."
+)]
 pub(crate) struct RelaunchArgs {
     /// The pane to start again.
     pub(crate) target: String,
@@ -226,7 +254,7 @@ pub(crate) struct RelaunchArgs {
     /// operation interactively. Local owner only; never implied by --json.
     #[usage(long)]
     pub(crate) approve_raw: bool,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -239,6 +267,11 @@ pub(crate) struct RelaunchArgs {
 /// template admits is refused; its line names `phux relaunch ^KEY
 /// --approve-raw`. Prints one summary line plus one line per refused pane.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux restore",
+    example = "phux restore --dry-run work",
+    after_help = "See also: `phux relaunch` starts one stopped pane, and `phux mission restore` brings back an archived task."
+)]
 pub(crate) struct RestoreArgs {
     /// Only this session's panes.
     pub(crate) session: Option<String>,
@@ -248,24 +281,29 @@ pub(crate) struct RestoreArgs {
     /// Print what each pane would run, including an escaped OSC 7577 command, and change nothing.
     #[usage(long)]
     pub(crate) dry_run: bool,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
 
 /// Put every pane in the session it belongs in
 ///
-/// Groups panes into sessions by repository and task. The Jev model judges
+/// Sorts panes into sessions by repository and task. The Jev model judges
 /// each pane when `TYPESAFE_API_KEY` is set or `organize.jev-key-command`
 /// prints a key (names, titles, directories, and repositories are sent,
 /// never screen contents); otherwise, or with `--offline`, repository
-/// matching decides. Moves change membership only; every process keeps
-/// running. `--undo` reverses the last run.
+/// matching decides. A move changes only which session a pane is in;
+/// every process keeps running. `--undo` reverses the last run.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"
 )]
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux organize --dry-run",
+    example = "phux organize --offline work",
+    example = "phux organize --undo"
+)]
 pub(crate) struct OrganizeArgs {
     /// Only this session's panes may move.
     pub(crate) session: Option<String>,
@@ -288,7 +326,7 @@ pub(crate) struct OrganizeArgs {
     /// Reverse the last organize run.
     #[usage(long, conflicts("--dry-run", "--offline"))]
     pub(crate) undo: bool,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }

@@ -204,8 +204,9 @@ phux snapshot --json --unwrap @7
 <!-- phux-skill-region: full -->
 ## Discovering the rest of the surface
 
-Do not rely on a static command inventory. Run `phux --help`,
-`phux help <verb>`, and `phux runtime-info --json` against the installed binary.
+Do not rely on a static command inventory. Run `phux help all` (every
+command; `phux --help` lists the main ones), `phux help <verb>`, and
+`phux runtime-info --json` against the installed binary.
 For MCP, load the `using-phux-mcp` skill and use `phux mcp --schema`.
 
 phux is not a scheduler or credential channel, and a claim is advisory, not a

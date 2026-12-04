@@ -9,7 +9,7 @@ pub(crate) struct ExplainFlags {
     /// Target selector (resolves to one pane). Omit for the focused
     /// pane. Not used in offline (`--file`) mode.
     pub(crate) target: Option<String>,
-    /// Emit machine-readable JSON instead of the table.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
     /// Evaluate a captured screen offline instead of querying the
@@ -45,7 +45,7 @@ pub(crate) struct ListFlags {
     /// Every word must match; terminal contents are not searched.
     #[usage(long, value_name = "TEXT")]
     pub(crate) query: Option<String>,
-    /// Emit machine-readable JSON instead of the table.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -62,7 +62,7 @@ pub(crate) struct NativeCommandFlags {
     /// `NativeIntent` JSON: prompt, interrupt or answer with exact IDs.
     #[usage(long)]
     pub(crate) intent: String,
-    /// Emit the actual command receipt as JSON.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -86,8 +86,7 @@ pub(crate) struct SetFlags {
     /// Free-form association label (fleet/job name).
     #[usage(long)]
     pub(crate) session: Option<String>,
-    /// Print the confirmed `{schema_version, action, terminal, record}`
-    /// document; failures are one JSON error line on stderr.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -117,8 +116,7 @@ pub(crate) struct PromptFlags {
     /// was still delivered. Requires `--wait`.
     #[usage(long, value_name = "SECS")]
     pub(crate) timeout: Option<u64>,
-    /// Emit the machine-readable result document instead of staying
-    /// quiet on success.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -132,7 +130,7 @@ pub(crate) struct SendKeysFlags {
     /// Require the pane's declared agent kind slug to be this one.
     #[usage(long, value_name = "KIND")]
     pub(crate) expect_kind: Option<String>,
-    /// Emit machine-readable JSON instead of staying quiet on success.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -156,7 +154,7 @@ pub(crate) struct AnswerFlags {
     /// Permit a `--text` answer outside the ask's published suggestions.
     #[usage(long, requires("--text"))]
     pub(crate) allow_unlisted: bool,
-    /// Emit machine-readable JSON instead of the one-line confirmation.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -190,7 +188,7 @@ pub(crate) struct StartFlags {
     /// into the pane whatever is running there.
     #[usage(long)]
     pub(crate) force: bool,
-    /// Emit the machine-readable result document instead of a line.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -208,7 +206,7 @@ pub(crate) struct EmitFlags {
     /// stdin. `{}` when omitted.
     #[usage(long, value_name = "JSON")]
     pub(crate) data: Option<String>,
-    /// Emit the stamped record header as JSON instead of staying quiet.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -222,8 +220,7 @@ pub(crate) struct LogFlags {
     /// Return only the last N retained records.
     #[usage(long, value_name = "N")]
     pub(crate) tail: Option<usize>,
-    /// Emit JSON: one envelope document, or under `--follow` one record
-    /// per line with no envelope (the `watch --json` rule).
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -231,7 +228,7 @@ pub(crate) struct LogFlags {
 /// `phux agent usage` flags.
 #[derive(Debug, usage::Args)]
 pub(crate) struct UsageFlags {
-    /// Print the `phux.usage/v1` document instead of the human view.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
     /// Write the snapshot to the server's `phux.usage/v1` key.
@@ -263,7 +260,7 @@ pub(crate) struct WaitFlags {
     /// omitted, matching `phux wait` — always pass one in a script.
     #[usage(long, value_name = "SECS")]
     pub(crate) timeout: Option<u64>,
-    /// Emit the machine-readable result document instead of a line.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -292,7 +289,7 @@ pub(crate) struct InstallShimFlags {
     /// Shell rc file to activate (auto-detected from SHELL).
     #[usage(long, choices("zsh", "bash", "fish"))]
     pub(crate) shell: Option<String>,
-    /// Print the per-agent result as JSON (`phux.agent-shims/v1`).
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -303,7 +300,7 @@ pub(crate) struct UninstallShimFlags {
     /// Only this agent (repeatable). Default: all of them.
     #[usage(long, value_enum, value_name = "AGENT")]
     pub(crate) agent: Vec<crate::skill::setup::SkillAgent>,
-    /// Print the per-agent result as JSON (`phux.agent-shims/v1`).
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }

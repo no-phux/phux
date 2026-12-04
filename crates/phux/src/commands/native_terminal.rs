@@ -12,10 +12,15 @@ use std::{
 };
 use usage::{Args, Subcommands};
 
-/// Run one terminal in a native emulator window
+/// Show one pane in a native terminal window
 ///
-/// Ctrl-] detaches; the server-owned process survives.
+/// The pane lives on the server; Ctrl-] detaches and the process keeps
+/// running.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux native create -- htop",
+    example = "phux native attach @7"
+)]
 pub(crate) struct NativeArgs {
     #[usage(subcommand)]
     action: TerminalAction,
@@ -23,9 +28,9 @@ pub(crate) struct NativeArgs {
 
 #[derive(Debug, Subcommands)]
 enum TerminalAction {
-    /// Create a distinct terminal in a shared persistent session and display it
+    /// Create a pane in a shared persistent session and show it
     Create(CreateArgs),
-    /// Reattach an exact local terminal; never selects a focused pane
+    /// Reattach one exact local pane; never picks the focused one
     Attach(AttachArgs),
 }
 

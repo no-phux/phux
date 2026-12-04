@@ -27,7 +27,7 @@ pub(crate) enum AuditAction {
         /// Only records with this seq or later.
         #[usage(long, value_name = "SEQ")]
         since_seq: Option<u64>,
-        /// Print each record as its stored JSON line instead of a summary.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

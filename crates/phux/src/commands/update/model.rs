@@ -193,9 +193,7 @@ pub(crate) struct UpdateOpts {
     #[usage(long, conflicts("--check", "--dry-run", "--no-restart"))]
     pub(crate) close_agent_sessions: bool,
 
-    /// Emit the stable, versioned JSON document on stdout instead of the
-    /// human view. On failure, stdout stays empty and stderr carries one
-    /// JSON error object.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }

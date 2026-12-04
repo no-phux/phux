@@ -202,7 +202,8 @@ pub fn tone_of(i: &ToneInput) -> State {
     }
 }
 
-/// A status word by its vocabulary key (`needs_you`, `failed`, …).
+/// A word by its vocabulary key: a status (`needs_you`, `failed`, …) or
+/// one of the layout nouns (`tab`, `pane`).
 #[must_use]
 pub fn word(key: &str) -> Option<&'static str> {
     let w = &tokens::VOCABULARY.words;
@@ -215,6 +216,8 @@ pub fn word(key: &str) -> Option<&'static str> {
         "idle" => w.idle,
         "ended" => w.ended,
         "bell" => w.bell,
+        "tab" => w.tab,
+        "pane" => w.pane,
         _ => return None,
     })
 }
@@ -230,6 +233,7 @@ pub fn plural(key: &str, count: u64) -> Option<String> {
         "count.done" => c.done,
         "count.panes" => c.panes,
         "count.sessions" => c.sessions,
+        "count.tabs" => c.tabs,
         "count.terminals" => c.terminals,
         _ => return None,
     };

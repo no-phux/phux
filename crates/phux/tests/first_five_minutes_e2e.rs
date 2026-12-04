@@ -405,7 +405,7 @@ fn run_journey(harness: &mut Harness) {
     let short = assert_success("phux -h", &short);
     assert!(short.contains("Start here:"), "short help:\n{short}");
     assert!(
-        short.contains("Run `phux --help` for every command"),
+        short.contains("`phux help all` for every command"),
         "short help must point to complete help:\n{short}"
     );
     assert!(

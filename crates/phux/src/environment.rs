@@ -246,7 +246,7 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_SSH",
         lines: &[
             "OpenSSH-compatible program used to reach ssh:// hosts and",
-            "satellites (default: `ssh` on PATH).",
+            "linked machines (default: `ssh` on PATH).",
         ],
     },
     EnvVarSpec {
