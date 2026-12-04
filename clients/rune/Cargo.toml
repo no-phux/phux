@@ -70,6 +70,10 @@ default = []
 # Desktop only, off by default: an OpenCode agent session's pane draws
 # OpenCode's timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:rune-knobs"]
+# Desktop only, off by default: a plugin's `[ui]` scripts draw in the window
+# while `[labs] plugin-ui` is on (PLUGIN_UI.md). The phone builds never
+# link the engine: the dependency is a desktop target's.
+plugin-ui = ["dep:rune-psychoscript"]
 
 [dev-dependencies]
 # Frame builders the tests feed the embedded client; pure Rust, no new graph.
@@ -77,6 +81,11 @@ phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 phux-plugin = { path = "../../crates/phux-plugin" }
+# The plugin UI tier's JavaScript engine (`plugin-ui`, above): MIT, a crate
+# of Rune's workspace at our Rune pin, with psychoscript from the commit
+# that Rune revision names (tests/policy/pins.rs). No `watch`: its `notify`
+# is CC0-1.0, which deny.toml refuses, so the tier polls file stamps.
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", optional = true }
 
 # Catching SIGXFSZ, so a write past RLIMIT_FSIZE fails instead of killing
 # the app (src/file_size.rs); already in the graph.

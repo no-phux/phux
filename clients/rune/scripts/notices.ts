@@ -4,7 +4,7 @@
  *
  * Usage: bun clients/rune/scripts/notices.ts TARGET [FEATURES] > THIRD-PARTY-NOTICES.txt
  *
- * FEATURES is the build's Cargo feature list (`opencode-view`), so a build
+ * FEATURES is the build's Cargo feature list (`opencode-view,plugin-ui`), so a build
  * with an optional feature lists the crates that feature links.
  */
 import { dirname, resolve } from "node:path";

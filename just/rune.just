@@ -7,7 +7,7 @@ rune-check: worktree-claim
     set -euo pipefail
     cd clients/rune
     cargo fmt --check
-    # The shipping build has no optional features; opencode-view is one.
+    # The shipping build has no optional features; opencode-view and plugin-ui are.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
     cargo test --locked --all-features
@@ -24,7 +24,7 @@ rune-snap DIR FILTER="visual_review_frames": worktree-claim
     set -euo pipefail
     [[ "{{DIR}}" == /* ]] || { echo "rune-snap: DIR must be absolute: {{DIR}}" >&2; exit 2; }
     cd clients/rune
-    # All features, as rune-check tests: the opencode-view gallery paints too.
+    # All features, as rune-check tests: the opencode-view and plugin-ui galleries paint too.
     # A filter that names no test would paint nothing and pass.
     tests="$(cargo test --locked --all-features --lib -- --list "{{FILTER}}")"
     grep -q ': test$' <<<"$tests" || { echo "rune-snap: no test matches {{FILTER}}" >&2; exit 1; }
