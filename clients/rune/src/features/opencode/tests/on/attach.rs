@@ -298,13 +298,21 @@ fn opencode_attach_visual_review_frames() {
             &format!("opencode-attach-chips-{tag}"),
             "a pasted image and a dropped file as chips on the composer",
         );
+        let _ = std::fs::remove_dir_all(dir);
+
+        // A second frame from one window loses its text, so the drag gets
+        // a window of its own.
+        let (_replica, mut rt, _lanes) = picking(dark);
+        press(&mut rt, "prompt");
+        paste_image(&mut rt);
         rt.update(|d, _| d.features.opencode.compose.drop_over = true);
-        settle(&mut rt);
+        for _ in 0..4 {
+            settle(&mut rt);
+        }
         snap(
             &mut rt,
             &format!("opencode-attach-drop-{tag}"),
             "files dragged over the OpenCode pane that writes",
         );
-        let _ = std::fs::remove_dir_all(dir);
     }
 }
