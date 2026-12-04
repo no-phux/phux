@@ -18,6 +18,9 @@
 //! goes over ACP and both sides close it; OpenCode's copy of the request
 //! stays out of the dock (`acp_holds`). A question OpenCode asks (its
 //! question tool's form) only ever shows here: phux's ACP host takes none.
+//!
+//! The composer also carries the session's agent and model, picked with
+//! session-view's own pickers (`pick`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -26,11 +29,13 @@ use opencode_kit::model::Pending;
 use phux_protocol::ids::ResourceId;
 use rune::{El, Key, KeyEvent, TextEdit, Tx};
 use session_view::dock::{self, DockHost, permission};
+use session_view::pickers::PickerHost as _;
 
 use crate::desk::Desk;
 
 mod hear;
 mod host;
+mod pick;
 
 /// How a session's last prompt stands until it lands in the timeline.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,6 +77,8 @@ pub(super) struct Compose {
     shown: Option<String>,
     /// Why an answer or a Stop didn't go, by session.
     pub(super) note: HashMap<String, String>,
+    /// The agent and model pickers and what they list.
+    pub(super) picks: pick::Picks,
 }
 
 impl std::fmt::Debug for Compose {
@@ -81,6 +88,7 @@ impl std::fmt::Debug for Compose {
             .field("outgoing", &self.outgoing.len())
             .field("pending", &self.pending.len())
             .field("replying", &self.replying)
+            .field("picks", &self.picks)
             .finish_non_exhaustive()
     }
 }
@@ -139,7 +147,9 @@ pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tok
 pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     let oc = &desk.features.opencode;
     let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
-    let mut changed = permission::sync(desk);
+    let mut changed =
+        permission::sync(desk) | pick::sync(desk, tx) | pick::close_stray(desk, writes);
+    changed |= session_view::pickers::hover::poll(desk, desk.features.opencode.clock, tx);
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();
     if shown == desk.features.opencode.compose.shown {
@@ -158,9 +168,13 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The keys a dock takes while its pane has the keyboard: the question's
-/// own keys, and ⌘↩ / ⌘⌫ to allow once or deny a permission.
+/// The keys an open picker or a dock takes while its pane has the
+/// keyboard: the picker's own, the question's own, and ⌘↩ / ⌘⌫ to allow
+/// once or deny a permission.
 pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if desk.pickers().open().is_some() {
+        return desk.picker_key(ev, tx);
+    }
     if dock::question::id(desk).is_some() {
         return dock::question::key(desk, ev, tx);
     }

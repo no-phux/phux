@@ -9,6 +9,7 @@ use session_view::TimelineHost;
 use session_view::composer::ComposerHost;
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
+use session_view::pickers::PickerHost;
 
 use super::{Outgoing, acp_holds, guard_approval, lane};
 use crate::desk::Desk;
@@ -33,27 +34,32 @@ impl ComposerHost for Desk {
     }
 
     fn composer_send(&mut self, _tx: &mut Tx) {
-        let text = self.composer_edit().text.trim().to_owned();
-        if text.is_empty() {
+        if !session_view::composer::ready(self) {
             return;
         }
-        let Some((session, lane)) = lane(self) else {
+        let text = self.composer_edit().text.trim().to_owned();
+        let Some((session, _)) = lane(self) else {
             return;
         };
         let busy = self.is_session_live(&session);
         let id = opencode_kit::client::message_id();
         let sent = text.clone();
+        let (agent, model) = self.picked_choice();
         let prompt = Prompt {
             id: Some(id.clone()),
             text,
+            agent,
+            model,
             ..Prompt::default()
         };
-        let went = lane
-            .send(Write::Send {
+        let choice = (prompt.agent.clone(), prompt.model.clone());
+        let went = lane(self).is_some_and(|(_, lane)| {
+            lane.send(Write::Send {
                 session: session.clone(),
                 prompt,
             })
-            .is_ok();
+            .is_ok()
+        });
         let compose = &mut self.features.opencode.compose;
         compose.note.remove(&session);
         if !went {
@@ -63,6 +69,9 @@ impl ComposerHost for Desk {
             compose.outgoing.insert(session, Outgoing::Failed { why });
             return;
         }
+        compose
+            .picks
+            .send(&id, &session, choice.0.as_deref(), choice.1.as_ref());
         compose.outgoing.insert(
             session,
             Outgoing::Sending {
@@ -97,9 +106,16 @@ impl ComposerHost for Desk {
         }
     }
 
-    fn composer_toolbar_items(&self, _p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
-        // Attachments, agents and models stay in OpenCode itself for now.
-        vec![spacer().key("room")]
+    /// The agent, model and effort the next prompt runs with. Files stay
+    /// in OpenCode itself for now.
+    fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        let mut items = session_view::pickers::view::triggers(self, p);
+        items.push(spacer().key("room").min_w(0.0));
+        items
+    }
+
+    fn composer_set_hovered(&mut self, hovered: bool) {
+        self.pickers_mut().composer_hovered = hovered;
     }
 
     fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
@@ -149,6 +165,9 @@ impl ComposerHost for Desk {
     }
 
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.pickers().open().is_some() && self.picker_key(ev, tx) {
+            return true;
+        }
         if self.composer_busy() && session_view::composer::is_stop_shortcut_tx(ev, tx) {
             if !tx.key_repeat() {
                 self.composer_stop(tx);

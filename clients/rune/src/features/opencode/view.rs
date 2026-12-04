@@ -366,7 +366,11 @@ pub(crate) fn owns_keys(desk: &Desk) -> bool {
         return false;
     };
     compose::writable(desk, front)
-        && (desk.composer_edit().focused || session_view::dock::shown(desk).is_some())
+        && (desk.composer_edit().focused
+            || session_view::dock::shown(desk).is_some()
+            || session_view::pickers::PickerHost::pickers(desk)
+                .open()
+                .is_some())
 }
 
 /// A key while the OpenCode pane in front has the keyboard
@@ -424,5 +428,17 @@ pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
     let p = palette(desk, t);
     for overlay in session_view::overlays(desk, p, cx) {
         crate::ui::kit_overlay(overlay);
+    }
+    // The open picker, over the pane that writes.
+    let writes = desk
+        .features
+        .opencode
+        .front
+        .as_ref()
+        .is_some_and(|front| compose::writable(desk, front));
+    if writes {
+        for overlay in session_view::pickers::view::layer(desk, p) {
+            crate::ui::kit_overlay(overlay);
+        }
     }
 }

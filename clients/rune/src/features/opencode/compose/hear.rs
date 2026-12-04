@@ -10,7 +10,8 @@ use serde_json::Value;
 use super::{Compose, Outgoing};
 
 impl Compose {
-    /// Drop what came through another phux connection.
+    /// Drop what came through another phux connection: the person's own
+    /// drafts stay.
     pub(in crate::features::opencode) fn forget(&mut self) {
         *self = Self {
             drafts: std::mem::take(&mut self.drafts),
@@ -80,7 +81,7 @@ impl Compose {
         match heard {
             Incoming::Info(info) => {
                 self.parents.insert(info.id.clone(), info.parent.clone());
-                false
+                self.picks.info(info)
             }
             Incoming::Pending {
                 session,
@@ -89,8 +90,14 @@ impl Compose {
                 ..
             } => self.reread(session, permissions, forms),
             Incoming::Event { ty, data } => self.event(ty, data),
-            Incoming::PromptAccepted { session, id } => self.accepted(session, id, busy(session)),
-            Incoming::SendFailed { session, id, error } => self.send_failed(session, id, error),
+            Incoming::PromptAccepted { session, id } => {
+                self.picks.accepted(id);
+                self.accepted(session, id, busy(session))
+            }
+            Incoming::SendFailed { session, id, error } => {
+                self.picks.failed(id);
+                self.send_failed(session, id, error)
+            }
             Incoming::RequestReplied(_) => true,
             Incoming::InterruptAcknowledged { session, .. } => self.stopping.remove(session),
             Incoming::Failed(error) if error.method != "GET" => self.write_failed(error),
@@ -137,6 +144,7 @@ impl Compose {
                 let id = data["id"].as_str().or_else(|| data["form"]["id"].as_str());
                 id.is_some_and(|id| self.settle(id))
             }
+            "session.agent.selected" | "session.model.selected" => self.picks.selected(ty, data),
             "session.inbox.enqueued" => self.inbox(data, true),
             "session.inbox.delivered" | "session.inbox.cancelled" => self.inbox(data, false),
             "session.execution.succeeded"

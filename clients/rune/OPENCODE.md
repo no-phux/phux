@@ -27,7 +27,7 @@ terminal from it. With the lab off, or without the feature, every call in
 
 ```sh
 cargo run --features opencode-view -- --socket /tmp/phux-test/s
-just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-{timeline,compose}-*.png
+just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ```
 
 ## Reaching OpenCode
@@ -90,10 +90,11 @@ shortcut while a turn runs, interrupts the run (`resume=true`, as
 OpenCode's desktop app does). A write that fails never stops the pane,
 and a 404 on one means the request was already settled elsewhere.
 
-While the composer has focus, or a dock stands in its place, the window
-is in `Modal::FeatureField`: like the find field, it owns typing, paste
-and IME, and the window's clipboard and screenshot commands don't run
-over it. The pane has no terminal view, so nothing typed reaches one.
+While the composer has focus, a picker is open, or a dock stands in its
+place, the window is in `Modal::FeatureField`: like the find field, it
+owns typing, paste and IME, and the window's clipboard and screenshot
+commands don't run over it. The pane has no terminal view, so nothing
+typed reaches one.
 
 A request OpenCode raises (a permission, or its question tool's form)
 replaces the composer with session-view's dock, a subagent's on its
@@ -123,8 +124,20 @@ that already types into the agent. A window without it, or a pane still
 looking or stopped, draws no composer and no dock and writes nothing; its
 caption says read-only.
 
-Not yet: attachments, agent and model pickers, the phone, and fetching
-media.
+**Agent and model.** The composer's toolbar shows the agent and model the
+session runs with, as its server last said, and session-view's own
+pickers for them (`compose/pick.rs`). They list what that server offers
+for the session's directory: its providers, models, agents and
+configured model, read once per server and directory off the window's
+thread (`live/catalog.rs`). A read that comes back without models or
+agents (a server that has only just started lists none yet) is read
+again a few seconds later, up to five times, and whenever a picker
+opens. A pick holds for its session and rides on the next prompt, which
+switches the session before OpenCode takes it; once the server says the
+session runs with it, the pick goes, so a change made in OpenCode itself
+shows here. Connecting providers stays in OpenCode.
+
+Not yet: attachments, the phone, and fetching media by reference.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

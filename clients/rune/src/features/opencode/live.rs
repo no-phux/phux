@@ -30,9 +30,11 @@ use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointAuth, EndpointSecret
 use phux_protocol::ids::ResourceId;
 use rune::Waker;
 
+use self::catalog::Catalog;
 use self::conn::{Conn, Stop, open};
 use super::why::Why;
 
+pub(super) mod catalog;
 mod conn;
 #[cfg(test)]
 mod tests;
@@ -371,6 +373,52 @@ impl Live {
             Reach::Open { url } => Some(&self.conns.get(url)?.write),
             _ => None,
         }
+    }
+
+    /// The URL of the connection pane `id` follows its session on.
+    pub(super) fn url(&self, id: &ResourceId) -> Option<&str> {
+        match &self.panes.get(id)?.reach {
+            Reach::Open { url } => Some(url),
+            _ => None,
+        }
+    }
+
+    /// Read the pickers' catalog for `directory` on pane `id`'s connection,
+    /// unless a read is under way. True when one is under way now.
+    pub(super) fn read_catalog(&mut self, id: &ResourceId, directory: &str) -> bool {
+        let Some(url) = self.url(id).map(str::to_owned) else {
+            return false;
+        };
+        self.conns
+            .get_mut(&url)
+            .is_some_and(|conn| conn.read_catalog(directory))
+    }
+
+    /// The catalogs that landed since the last look, each with the URL of
+    /// the connection that read it.
+    pub(super) fn catalogs(&mut self) -> Vec<(String, Catalog)> {
+        let mut landed = Vec::new();
+        for (url, conn) in &mut self.conns {
+            while let Ok(catalog) = conn.catalogs.1.try_recv() {
+                conn.reading.remove(&catalog.directory);
+                landed.push((url.clone(), catalog));
+            }
+        }
+        landed
+    }
+
+    /// Where a test answers the catalog reads on the connection to `url`,
+    /// and the directories asked for so far.
+    #[cfg(test)]
+    pub(super) fn catalog_lane(
+        &self,
+        url: &str,
+    ) -> (std::sync::mpsc::Sender<Catalog>, Vec<String>) {
+        let conn = self.conns.get(url).expect("a connection");
+        (
+            conn.catalogs.0.clone(),
+            conn.reading.iter().cloned().collect(),
+        )
     }
 
     /// Open pane `id` on a connection to `url` whose lanes the test holds:

@@ -4,13 +4,14 @@
 //! that holds the endpoint (`compose`).
 
 use std::collections::HashSet;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
 use opencode_kit::client::{self, Incoming, Request, Server, Write};
 use phux_protocol::agent_endpoint::EndpointSecret;
 use rune::Waker;
 
+use super::catalog::{self, Catalog};
 use super::{Stream, Target, backoff};
 use crate::features::opencode::why::Why;
 
@@ -32,6 +33,14 @@ pub(super) struct Conn {
     /// service may have moved or stopped.
     pub(super) recheck: Option<Instant>,
     pub(super) rechecks: u32,
+    /// Where the pickers' catalog reads go: the server this connection
+    /// reaches, with its credential. `None` for a test's plugged lanes.
+    server: Option<Server>,
+    wake: Waker,
+    /// Catalogs read, as they land.
+    pub(super) catalogs: (Sender<Catalog>, Receiver<Catalog>),
+    /// The directories whose catalog is being read.
+    pub(super) reading: HashSet<String>,
 }
 
 impl std::fmt::Debug for Conn {
@@ -40,7 +49,32 @@ impl std::fmt::Debug for Conn {
             .field("secret", &self.secret)
             .field("stream", &self.stream)
             .field("sessions", &self.sessions.len())
+            .field("reading", &self.reading.len())
             .finish_non_exhaustive()
+    }
+}
+
+impl Conn {
+    /// Read the catalog for `directory` unless a read is under way. True
+    /// when one is under way now.
+    pub(super) fn read_catalog(&mut self, directory: &str) -> bool {
+        if self.reading.contains(directory) {
+            return true;
+        }
+        let started = match &self.server {
+            Some(server) => catalog::spawn(
+                server.clone(),
+                directory.to_owned(),
+                self.catalogs.0.clone(),
+                self.wake.clone(),
+            ),
+            // A test's lanes: the test answers.
+            None => true,
+        };
+        if started {
+            self.reading.insert(directory.to_owned());
+        }
+        started
     }
 }
 
@@ -172,7 +206,7 @@ pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> 
     if target.remote {
         server = server.with_remote_files();
     }
-    let (req, write, inbox) = client::connect(server, waker.clone());
+    let (req, write, inbox) = client::connect(server.clone(), waker.clone());
     Conn {
         secret: target.secret,
         req,
@@ -183,6 +217,10 @@ pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> 
         looked: HashSet::new(),
         recheck: None,
         rechecks: 0,
+        server: Some(server),
+        wake: waker.clone(),
+        catalogs: channel(),
+        reading: HashSet::new(),
     }
 }
 
@@ -203,6 +241,10 @@ pub(super) fn plugged(sessions: HashSet<String>) -> (Conn, Receiver<Write>, Send
         looked: HashSet::new(),
         recheck: None,
         rechecks: 0,
+        server: None,
+        wake: std::sync::Arc::new(|| {}),
+        catalogs: channel(),
+        reading: HashSet::new(),
     };
     (conn, writes, said)
 }
