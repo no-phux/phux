@@ -92,6 +92,9 @@ pub enum EndpointAuthSpec {
 pub struct EndpointSpec {
     /// The manifest kind slug, matched against a session's provider.
     pub kind: String,
+    /// The manifest's program names, lowercased: which process in a pane
+    /// is the provider's own ([`Self::names_program`]).
+    pub binaries: Vec<String>,
     /// Candidate files, in order: the first that exists is read.
     pub files: Vec<EndpointFile>,
     /// The JSON field holding the URL.
@@ -187,6 +190,18 @@ impl EndpointSpec {
             .collect()
     }
 
+    /// Whether `argv` is one of the provider's programs: its first word's
+    /// file name, without a login dash, is one of [`Self::binaries`].
+    #[must_use]
+    pub fn names_program(&self, argv: &[String]) -> bool {
+        let Some(first) = argv.first() else {
+            return false;
+        };
+        let name = first.rsplit('/').next().unwrap_or(first);
+        let name = name.trim_start_matches('-').to_lowercase();
+        self.binaries.contains(&name)
+    }
+
     /// Whether `argv` says the program runs a server of its own.
     #[must_use]
     pub fn runs_private_server(&self, argv: &[String]) -> bool {
@@ -259,7 +274,7 @@ pub(crate) fn build(sources: Vec<(String, String)>) -> Vec<EndpointSpec> {
         let Some(table) = spec.endpoint.as_ref() else {
             continue;
         };
-        match compile(&spec.kind, table) {
+        match compile(&spec.kind, &spec.binaries, table) {
             Some(endpoint) => {
                 by_kind.insert(endpoint.kind.clone(), endpoint);
             }
@@ -288,7 +303,7 @@ fn relative_ok(path: &str) -> bool {
             .all(|part| matches!(part, Component::Normal(_)))
 }
 
-fn compile(kind: &str, table: &EndpointTable) -> Option<EndpointSpec> {
+fn compile(kind: &str, binaries: &[String], table: &EndpointTable) -> Option<EndpointSpec> {
     if table.files.is_empty() || table.files.len() > MAX_ENTRIES {
         return None;
     }
@@ -328,6 +343,7 @@ fn compile(kind: &str, table: &EndpointTable) -> Option<EndpointSpec> {
     let auth_ok = matches!(auth, EndpointAuthSpec::None) == table.password_field.is_none();
     (fields_ok && flags_ok && auth_ok).then(|| EndpointSpec {
         kind: kind.to_owned(),
+        binaries: binaries.iter().map(|name| name.to_lowercase()).collect(),
         files,
         url_field: table.url_field.clone(),
         password_field: table.password_field.clone(),
@@ -366,6 +382,26 @@ mod tests {
             }
         );
         assert_eq!(spec.env_names(), ["HOME", "XDG_STATE_HOME"]);
+    }
+
+    #[test]
+    fn the_providers_program_is_named_by_its_file_name() {
+        let spec = build(vec![source(
+            &TABLE.replace("['acme']", "['Acme', 'acme2']"),
+        )])
+        .remove(0);
+        let argv = |args: &[&str]| args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        for yes in [
+            &["acme"][..],
+            &["/opt/bin/acme", "acp"],
+            &["-acme2"],
+            &["ACME"],
+        ] {
+            assert!(spec.names_program(&argv(yes)), "{yes:?}");
+        }
+        for no in [&[][..], &["phux", "acme"], &["/acme/bin/node"], &["acme3"]] {
+            assert!(!spec.names_program(&argv(no)), "{no:?}");
+        }
     }
 
     #[test]

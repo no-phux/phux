@@ -276,3 +276,28 @@ async fn the_probe_reaches_a_real_listener_and_not_a_closed_port() {
         i32::try_from(std::process::id()).expect("pid")
     ));
 }
+
+#[test]
+fn the_provider_is_read_where_phuxs_acp_host_runs_it() {
+    // Group 10: phux's ACP host (10) runs `opencode acp` (11) and a helper (12).
+    let members = |leader: i32| {
+        if leader == 10 {
+            vec![10, 11, 12]
+        } else {
+            vec![leader]
+        }
+    };
+    let table = |pid: i32| match pid {
+        10 => Some(argv(&["/usr/local/bin/phux", "agent", "host"])),
+        11 => Some(argv(&["/Users/me/.opencode/bin/opencode", "acp"])),
+        12 => Some(argv(&["git", "status"])),
+        20 => Some(argv(&["-opencode"])),
+        _ => None,
+    };
+    let found = |leader| super::provider_process(spec(), leader, members, table);
+    assert_eq!(found(10), 11, "the host's provider child");
+    assert_eq!(found(20), 20, "the provider leads the job itself");
+    assert_eq!(found(30), 30, "no provider: the leader, as before");
+    let none = |_: i32| vec![10, 12];
+    assert_eq!(super::provider_process(spec(), 10, none, table), 10);
+}

@@ -39,6 +39,27 @@ fn outside_group(
     false
 }
 
+/// `leader` and its descendants in its own process group, parents before
+/// children: one job, such as a pane's foreground program and the children
+/// it runs in its group. Empty for an impossible pid; bounded like
+/// [`process_tree`].
+#[must_use]
+pub fn group_members(leader: i32) -> Vec<i32> {
+    let pgid = |pid: i32| {
+        nix::unistd::getpgid(Some(nix::unistd::Pid::from_raw(pid)))
+            .ok()
+            .map(nix::unistd::Pid::as_raw)
+    };
+    in_group(process_tree(leader), leader, pgid)
+}
+
+/// The pure filter behind [`group_members`].
+fn in_group(tree: Vec<i32>, leader: i32, pgid: impl Fn(i32) -> Option<i32>) -> Vec<i32> {
+    tree.into_iter()
+        .filter(|pid| pgid(*pid) == Some(leader))
+        .collect()
+}
+
 /// Most processes [`process_tree`] returns, so a fork bomb can't stall the
 /// detector tick.
 const MAX_TREE: usize = 512;
@@ -134,7 +155,9 @@ const fn child_pids(_pid: i32) -> Vec<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_TREE, lineage, outside_group, process_tree, walk_tree};
+    use super::{
+        MAX_TREE, group_members, in_group, lineage, outside_group, process_tree, walk_tree,
+    };
 
     #[test]
     fn a_tree_lists_the_root_then_its_descendants_and_stays_bounded() {
@@ -174,6 +197,18 @@ mod tests {
             2 => vec![3, 4],
             _ => vec![],
         }
+    }
+
+    #[test]
+    fn a_group_is_its_leader_and_the_descendants_it_kept() {
+        // Leader 2 kept helper 3; 4 detached into its own group.
+        let pgid = |pid| Some(if pid == 4 { 4 } else { 2 });
+        assert_eq!(in_group(vec![2, 3, 4], 2, pgid), vec![2, 3]);
+        assert_eq!(in_group(vec![2, 3], 2, |_| None), Vec::<i32>::new());
+        let me = i32::try_from(std::process::id()).unwrap();
+        let mine = nix::unistd::getpgid(None).unwrap().as_raw();
+        assert_eq!(group_members(me).first() == Some(&me), me == mine);
+        assert!(group_members(0).is_empty());
     }
 
     #[test]

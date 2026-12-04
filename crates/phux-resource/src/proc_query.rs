@@ -475,7 +475,7 @@ pub use exe::runs_replaced_executable;
 
 mod tree;
 
-pub use tree::{background_descendant, lineage};
+pub use tree::{background_descendant, group_members, lineage};
 
 mod ports;
 

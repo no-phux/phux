@@ -144,9 +144,15 @@ async fn program_pid(terminal: Option<&TerminalHandle>) -> Option<i32> {
     process.foreground.map(|foreground| foreground.pgid)
 }
 
-/// Read the registration for the program `pid`: its argv and environment
-/// from the kernel, then the file.
-fn read_for_process(spec: &EndpointSpec, pid: i32) -> Result<Registration, EndpointAnswer> {
+/// Read the registration for the provider's program in the foreground job
+/// `leader` leads: its argv and environment from the kernel, then the file.
+fn read_for_process(spec: &EndpointSpec, leader: i32) -> Result<Registration, EndpointAnswer> {
+    let pid = provider_process(
+        spec,
+        leader,
+        phux_resource::proc_query::group_members,
+        phux_resource::proc_query::process_argv,
+    );
     let argv = phux_resource::proc_query::process_argv(pid);
     let env = phux_resource::proc_query::process_env(pid, &spec.env_names());
     registration(
@@ -155,6 +161,33 @@ fn read_for_process(spec: &EndpointSpec, pid: i32) -> Result<Registration, Endpo
         env.as_deref(),
         nix::unistd::geteuid().as_raw(),
     )
+}
+
+/// The provider's own process in the foreground job `leader` leads: the
+/// leader when it runs one of the provider's programs, else the first
+/// process of that same group that does, else the leader.
+///
+/// phux's ACP host leads its pane's job and runs the provider (`opencode
+/// acp`) as a child in its group, with the environment and arguments the
+/// launch profile gave it. Reading the provider rather than the host keeps
+/// the private-server check and the registration lookup on the program
+/// that actually talks to the service. The search never leaves the pane's
+/// foreground group, so it reads no process the pane's own job doesn't
+/// run.
+fn provider_process(
+    spec: &EndpointSpec,
+    leader: i32,
+    members: impl Fn(i32) -> Vec<i32>,
+    argv: impl Fn(i32) -> Option<Vec<String>>,
+) -> i32 {
+    let is_provider = |pid: &i32| argv(*pid).is_some_and(|argv| spec.names_program(&argv));
+    if is_provider(&leader) {
+        return leader;
+    }
+    members(leader)
+        .into_iter()
+        .find(is_provider)
+        .unwrap_or(leader)
 }
 
 /// The registration `spec` names for a program with `argv` and `env`
