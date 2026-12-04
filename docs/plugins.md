@@ -115,6 +115,7 @@ the client's working directory.
 | `[[sidebar]]` | between Agents and Sessions | between the session list and its footer |
 | `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
 | `[[panes]]` | palette, keys | no |
+| `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
 
 Rune runs plugins on Linux and macOS. Its phone form draws actions only,
 and the iOS app runs no plugin commands.
@@ -201,7 +202,9 @@ The terminal UI's URL picker still only copies.
 
 A `[ui]` table declares scripts Phux Rune's desktop app runs inside its
 window, in a confined JavaScript engine: no files, network, processes or
-`eval`, only the capabilities the table lists and you allow.
+`eval`, only the capabilities the table lists and you allow. It is a lab:
+a build with the `plugin-ui` feature runs them while `[labs] plugin-ui` is
+on.
 
 ```toml
 [ui]

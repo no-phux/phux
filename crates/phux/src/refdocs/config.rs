@@ -271,6 +271,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          timeline in a Rune desktop build with the `opencode-view` feature",
     ),
     (
+        "labs.plugin-ui",
+        "unset — off. `true` runs plugins' `[ui]` scripts in a Rune desktop \
+         build with the `plugin-ui` feature",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \
