@@ -168,7 +168,7 @@ pub(crate) struct Inputs {
     pub(crate) type_scale: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
-    /// How tightly lists draw (`[sidebar.views] density`).
+    /// How tightly the chrome draws (`Desk::density`).
     pub(crate) density: Density,
 }
 
@@ -380,8 +380,7 @@ impl Tokens {
     }
 
     /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the glass setting and the sidebar view's
-    /// density.
+    /// appearance and contrast, the glass setting and the density.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
@@ -391,7 +390,7 @@ impl Tokens {
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
             type_scale: desk.type_scale(),
-            density: desk.views.spec.density,
+            density: desk.density(),
             ..Inputs::system(dark)
         })
     }

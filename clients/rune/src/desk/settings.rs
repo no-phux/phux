@@ -2,6 +2,7 @@
 //! changing it reaches the runtime.
 
 use phux_config_core::rune::{TabBar, TitleBar};
+use phux_config_core::views::Density;
 use phux_config_core::{ClientConfig, RuneCfg};
 use rune::Tx;
 use rune::prefs::Prefs;
@@ -48,6 +49,7 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 mod bars;
 mod labs;
 mod levels;
+mod look;
 pub(super) mod pair;
 mod sidebar;
 
@@ -174,6 +176,11 @@ pub struct Settings {
     pub title_bar: TitleBar,
     /// Where the terminal tabs go.
     pub tab_bar: TabBar,
+    /// How tightly the chrome draws: lists' rows and panes' title rows.
+    /// A sidebar view set compact (`[sidebar.views] density`) stays so.
+    pub density: Density,
+    /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
+    pub font_features: &'static str,
 }
 
 impl Settings {
@@ -197,6 +204,10 @@ impl Settings {
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
+            density: prefs.get("density").unwrap_or_default(),
+            font_features: grid::font_features(
+                &prefs.get::<String>("font_features").unwrap_or_default(),
+            ),
         }
     }
 
@@ -223,6 +234,8 @@ impl Settings {
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
+            density: self.density,
+            font_features: self.font_features,
         }
     }
 }
