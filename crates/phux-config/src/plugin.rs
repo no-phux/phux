@@ -420,6 +420,28 @@ pub enum PluginPanePlacement {
     Zoomed,
 }
 
+/// Where `phux plugin install` puts plugins.
+///
+/// `$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`;
+/// `None` with neither set. A plugin anywhere else was linked
+/// (`phux plugin link`) from a folder of its own.
+#[must_use]
+pub fn installed_dir() -> Option<PathBuf> {
+    if let Some(xdg) = std::env::var_os("XDG_DATA_HOME")
+        && !xdg.is_empty()
+    {
+        return Some(PathBuf::from(xdg).join("phux").join("plugins"));
+    }
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(
+        PathBuf::from(home)
+            .join(".local")
+            .join("share")
+            .join("phux")
+            .join("plugins"),
+    )
+}
+
 /// Resolve a configured manifest path against the config file's directory.
 #[must_use]
 pub fn resolve_manifest_path(manifest: &Path, config_path: &Path) -> PathBuf {
