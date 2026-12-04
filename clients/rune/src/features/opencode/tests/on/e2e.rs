@@ -9,6 +9,11 @@
 //!   cargo test --all-features --lib opencode_e2e -- --ignored --nocapture
 //! ```
 
+#![allow(
+    clippy::print_stderr,
+    reason = "a manual run reports what the real server did"
+)]
+
 use std::time::{Duration, Instant};
 
 use phux_protocol::agent_endpoint::{
@@ -23,6 +28,9 @@ use super::super::super::compose::Outgoing;
 use super::super::super::live::{Seen, Stream};
 use super::*;
 
+/// The prompt the composer sends.
+const PROMPT: &str = "Reply with the single word pong.";
+
 /// Settle until `done`, or panic after `secs`.
 fn wait(rt: &mut Runtime<Desk>, secs: u64, what: &str, done: impl Fn(&Desk) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(secs);
@@ -33,40 +41,35 @@ fn wait(rt: &mut Runtime<Desk>, secs: u64, what: &str, done: impl Fn(&Desk) -> b
     }
 }
 
-#[test]
-#[ignore = "needs an isolated OpenCode server: see the module doc"]
-fn opencode_e2e_the_composer_writes_to_a_real_server() {
+/// The server's URL and password, from the environment.
+fn server() -> (String, String) {
     let url = std::env::var("RUNE_OPENCODE_E2E_URL").expect("RUNE_OPENCODE_E2E_URL");
     let file = std::env::var_os("RUNE_OPENCODE_E2E_PASSWORD_FILE").expect("a password file");
     let password = std::fs::read_to_string(file).expect("the password file");
-    let password = password.trim().to_owned();
+    (url, password.trim().to_owned())
+}
+
+/// A window whose agent pane names `session` and was handed the endpoint,
+/// its event stream up.
+fn connected(url: String, password: &str, session: &str) -> (Replica, Runtime<Desk>) {
     let port: u16 = url
         .rsplit(':')
         .next()
         .and_then(|p| p.parse().ok())
         .expect("a port");
-
-    let server = opencode_kit::client::Server::anonymous(&url).with_password(&password);
-    let dir = std::env::temp_dir().to_string_lossy().into_owned();
-    let session = server
-        .create_session(&dir)
-        .expect("a session to write to")
-        .id;
-    eprintln!("e2e: session {session}");
-
     let (replica, mut rt) = window_on(endpoint_server(), "opencode", true, true);
-    list_agent_on(&replica.client, &replica.terminal, "opencode", &session);
+    list_agent_on(&replica.client, &replica.terminal, "opencode", session);
     settle(&mut rt);
     rt.update(|d, _| d.show(&agent(), "work"));
     settle(&mut rt);
     let request = asked(&replica)[0];
     let endpoint = EndpointAnswer::Endpoint(ProviderEndpoint {
         provider: "opencode".to_owned(),
-        url: url.clone(),
+        url,
         port,
         auth: EndpointAuth::Basic {
             username: "opencode".to_owned(),
-            password: EndpointSecret::new(password.clone()),
+            password: EndpointSecret::new(password.to_owned()),
         },
     });
     let value = CommandValue::AgentEndpoint(Box::new(endpoint));
@@ -79,58 +82,63 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
     });
     assert!(rt.find("prompt").is_some(), "the composer is drawn");
     let _ = replica.client.take_outbound();
+    (replica, rt)
+}
 
-    // A prompt from the composer.
+/// Type [`PROMPT`] into the composer and press Return; wait for OpenCode's
+/// answer, and when it took the prompt, for the prompt in the timeline.
+fn send(rt: &mut Runtime<Desk>, session: &str) {
     let (x, y) = rt.find("prompt").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    settle(&mut rt);
-    for c in "Reply with the single word pong.".chars() {
+    settle(rt);
+    for c in PROMPT.chars() {
         rt.key(rune::KeyEvent {
             key: rune::Key::Text(c.to_string()),
             mods: rune::Mods::default(),
         });
     }
-    settle(&mut rt);
+    settle(rt);
     rt.key(rune::KeyEvent {
         key: rune::Key::Enter,
         mods: rune::Mods::default(),
     });
-    settle(&mut rt);
-    let outgoing = |d: &Desk| d.features.opencode.compose.outgoing.get(&session).cloned();
-    assert!(
-        matches!(outgoing(&rt.state), Some(Outgoing::Sending { .. })),
-        "sent: {:?}",
-        outgoing(&rt.state).map(|o| std::mem::discriminant(&o))
-    );
-    wait(&mut rt, 20, "OpenCode's answer to the prompt", |d| {
+    settle(rt);
+    let outgoing = |d: &Desk| d.features.opencode.compose.outgoing.get(session).cloned();
+    assert!(matches!(
+        outgoing(&rt.state),
+        Some(Outgoing::Sending { .. })
+    ));
+    wait(rt, 20, "OpenCode's answer to the prompt", |d| {
         !matches!(outgoing(d), Some(Outgoing::Sending { .. }))
     });
     match outgoing(&rt.state) {
         None => eprintln!("e2e: prompt accepted and delivered"),
         Some(Outgoing::Queued { .. }) => eprintln!("e2e: prompt accepted, queued"),
-        Some(Outgoing::Failed { why }) => eprintln!("e2e: prompt refused: {why}"),
+        Some(Outgoing::Failed { why }) => {
+            eprintln!("e2e: prompt refused: {why}");
+            return;
+        }
         Some(Outgoing::Sending { .. }) => unreachable!(),
     }
-    let accepted = !matches!(outgoing(&rt.state), Some(Outgoing::Failed { .. }));
-    if accepted {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while !texts(&rt).contains("Reply with the single word pong.") {
-            assert!(
-                Instant::now() < deadline,
-                "the prompt never reached the timeline"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-            settle(&mut rt);
-        }
-        eprintln!("e2e: the prompt is in the timeline");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !texts(rt).contains(PROMPT) {
+        assert!(
+            Instant::now() < deadline,
+            "the prompt never reached the timeline"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        settle(rt);
     }
+    eprintln!("e2e: the prompt is in the timeline");
+}
 
-    // Stop.
-    rt.update(|d, tx| d.composer_stop(tx));
-    assert!(rt.state.features.opencode.compose.stopping(&session));
-    wait(&mut rt, 20, "Stop's answer", |d| {
-        !d.features.opencode.compose.stopping(&session)
+/// Stop, answered without a complaint.
+fn stop(rt: &mut Runtime<Desk>, session: &str) {
+    rt.update(Desk::composer_stop);
+    assert!(rt.state.features.opencode.compose.stopping(session));
+    wait(rt, 20, "Stop's answer", |d| {
+        !d.features.opencode.compose.stopping(session)
     });
     let note = rt
         .state
@@ -138,16 +146,18 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
         .opencode
         .compose
         .note
-        .get(&session)
+        .get(session)
         .cloned();
     eprintln!("e2e: Stop answered; note: {note:?}");
     assert!(note.is_none(), "Stop was refused: {note:?}");
+}
 
-    // An answer to a permission OpenCode no longer has: refused, said, and
-    // the pane stays open.
+/// An answer to a permission OpenCode no longer has: refused, said, and
+/// the pane stays open.
+fn answer_a_settled_request(rt: &mut Runtime<Desk>, session: &str) {
     let gone = opencode_kit::model::Pending::Permission {
         id: "per_e2e_gone".to_owned(),
-        session: session.clone(),
+        session: session.to_owned(),
         action: "bash".to_owned(),
         resources: vec!["true".to_owned()],
         message: String::new(),
@@ -157,8 +167,8 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
     };
     rt.state.features.opencode.compose.pending.push(gone);
     rt.update(|d, _| d.dock_reply_permission("per_e2e_gone", "reject"));
-    wait(&mut rt, 20, "the refused answer", |d| {
-        d.features.opencode.compose.note.contains_key(&session)
+    wait(rt, 20, "the refused answer", |d| {
+        d.features.opencode.compose.note.contains_key(session)
     });
     let note = rt
         .state
@@ -166,7 +176,7 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
         .opencode
         .compose
         .note
-        .get(&session)
+        .get(session)
         .cloned();
     eprintln!("e2e: answer to a settled request: {note:?}");
     assert!(
@@ -176,6 +186,21 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
         ),
         "a refused write never stops the pane"
     );
+}
+
+#[test]
+#[ignore = "needs an isolated OpenCode server: see the module doc"]
+fn opencode_e2e_the_composer_writes_to_a_real_server() {
+    let (url, password) = server();
+    let opencode = opencode_kit::client::Server::anonymous(&url).with_password(&password);
+    let dir = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = opencode.create_session(&dir).expect("a session").id;
+    eprintln!("e2e: session {session}");
+
+    let (replica, mut rt) = connected(url, &password, &session);
+    send(&mut rt, &session);
+    stop(&mut rt, &session);
+    answer_a_settled_request(&mut rt, &session);
 
     crate::test_support::no_terminal_input(&rt.state);
     assert!(

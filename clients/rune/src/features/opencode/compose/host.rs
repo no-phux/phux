@@ -99,7 +99,7 @@ impl ComposerHost for Desk {
 
     fn composer_toolbar_items(&self, _p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
         // Attachments, agents and models stay in OpenCode itself for now.
-        vec![spacer().key("room").h(28.0).min_w(0.0)]
+        vec![spacer().key("room")]
     }
 
     fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
@@ -119,8 +119,10 @@ impl ComposerHost for Desk {
             row()
                 .key("opencode-compose-state")
                 .w_full()
-                .px(16.0)
-                .pb(10.0)
+                // session-view's own dock inset and gap, so the words sit
+                // in the composer's grid.
+                .px(session_view::style::DOCK_SIDE)
+                .pb(session_view::style::NESTED_GAP)
                 .child(
                     text(words)
                         .key("opencode-compose-words")

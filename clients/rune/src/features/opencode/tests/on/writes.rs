@@ -287,7 +287,7 @@ fn stays_open(rt: &Runtime<Desk>) -> bool {
 #[test]
 fn stop_interrupts_the_running_turn_once() {
     let (_replica, mut rt, lanes) = writing(true);
-    rt.update(|d, tx| d.composer_stop(tx));
+    rt.update(Desk::composer_stop);
     let writes = lanes.taken();
     assert!(
         matches!(writes.as_slice(), [Write::Interrupt(s)] if s == NATIVE),
@@ -304,7 +304,7 @@ fn stop_interrupts_the_running_turn_once() {
     );
     assert!(!rt.state.features.opencode.compose.stopping(NATIVE));
     // A Stop OpenCode turned away says so, and the pane stays.
-    rt.update(|d, tx| d.composer_stop(tx));
+    rt.update(Desk::composer_stop);
     let _ = lanes.taken();
     let path = format!("/api/session/{NATIVE}/interrupt?resume=true");
     lanes.say(&mut rt, Incoming::Failed(refused(500, &path)));
@@ -416,9 +416,11 @@ fn a_question_is_dismissed_through_opencode() {
 #[test]
 fn a_subagents_permission_shows_on_its_parents_pane() {
     let (_replica, mut rt, lanes) = writing(true);
-    let mut info = opencode_kit::model::SessionInfo::default();
-    info.id = "ses_child".to_owned();
-    info.parent = Some(NATIVE.to_owned());
+    let info = opencode_kit::model::SessionInfo {
+        id: "ses_child".to_owned(),
+        parent: Some(NATIVE.to_owned()),
+        ..Default::default()
+    };
     lanes.say(&mut rt, Incoming::Info(info));
     let mut asked = permission("per_child");
     asked["sessionID"] = json!("ses_child");
@@ -508,7 +510,7 @@ fn opencode_compose_visual_review_frames() {
         ),
         ("sending", "a prompt on its way to OpenCode", |rt, lanes| {
             *rt.state.composer_edit_mut() = rune::TextEdit::new("Now add the docks");
-            rt.update(|d, tx| d.composer_send(tx));
+            rt.update(Desk::composer_send);
             let _ = lanes.taken();
             settle(rt);
         }),
@@ -517,7 +519,7 @@ fn opencode_compose_visual_review_frames() {
             "a prompt OpenCode turned away, its words back",
             |rt, lanes| {
                 *rt.state.composer_edit_mut() = rune::TextEdit::new("Now add the docks");
-                rt.update(|d, tx| d.composer_send(tx));
+                rt.update(Desk::composer_send);
                 let id = prompt_id(&lanes.taken()[0]);
                 let mut error = refused(400, &format!("/api/session/{NATIVE}/prompt"));
                 error.kind = WireKind::Status {
