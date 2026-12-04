@@ -1,0 +1,16 @@
+# Built-in ACP profile, embedded in the binary. fx's official ACP server runs
+# on the host that owns the workspace. A plugin template with the same id (or
+# a broken `fx.toml`) replaces it.
+id = "fx"
+display_name = "fx"
+kind = "terminal-agent"
+
+[agent_identity]
+name = "fx"
+kind = "fx"
+
+[acp]
+provider = "fx"
+command = ["fx", "acp"]
+required_executables = ["fx"]
+working_directory = "workspace"

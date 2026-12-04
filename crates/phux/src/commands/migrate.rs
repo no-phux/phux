@@ -310,7 +310,7 @@ fn installed_agents() -> Vec<(MigrateAgent, PathBuf)> {
         (MigrateAgent::Codex, find("codex")),
         (
             MigrateAgent::Opencode,
-            phux_plugin::opencode_executable_path(),
+            phux_plugin::builtin_program_path(agent_id(MigrateAgent::Opencode)),
         ),
     ]
     .into_iter()
