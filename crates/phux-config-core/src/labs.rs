@@ -62,7 +62,7 @@ pub struct Lab {
 /// `[labs] predictive-echo`: Mosh-class predictive local echo.
 pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 
-/// `[labs] opencode-timeline`: Rune draws an OpenCode session's own timeline.
+/// `[labs] opencode-timeline`: Rune draws an `opencode` agent session's own timeline.
 pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
 
 /// Every lab, in display order.

@@ -39,10 +39,11 @@ fn outside_group(
     false
 }
 
-/// `leader` and its descendants in its own process group, parents before
-/// children: one job, such as a pane's foreground program and the children
-/// it runs in its group. Empty for an impossible pid; bounded like
-/// [`process_tree`].
+/// `leader` and its descendants in its own process group.
+///
+/// One job, parents before children: a foreground program and the
+/// children it runs in its group. Empty for an impossible pid; at most
+/// 512 processes are walked, so a fork bomb can't stall the caller.
 #[must_use]
 pub fn group_members(leader: i32) -> Vec<i32> {
     let pgid = |pid: i32| {

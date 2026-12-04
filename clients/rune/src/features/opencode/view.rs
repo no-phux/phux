@@ -282,6 +282,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
             text(caption(desk, native, seen))
                 .font(t.ty.caption)
                 .color(t.roles.text.dim.paint())
+                .wrap()
                 .grow(1.0)
                 .min_w(0.0),
         )
