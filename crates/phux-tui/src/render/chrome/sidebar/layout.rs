@@ -92,21 +92,21 @@ fn push_agents(rows: &mut Vec<SidebarRow>, count: usize, budget: usize) {
 
 /// Append the first `n` plugin sections, each a header plus exactly its
 /// reserved rows: entries, an empty placeholder, or entries with a `+N` last
-/// row when the population overflows.
+/// row when the population overflows (`phux_plugin::sidebar::slots`).
 fn push_plugin_sections(rows: &mut Vec<SidebarRow>, shape: PluginShape, n: usize) {
+    use phux_plugin::sidebar::Slot;
     for (s, (reserved, count)) in shape.sections().take(n).enumerate() {
-        let end = rows.len() + 1 + usize::from(reserved);
         rows.push(SidebarRow::PluginHeader(s));
-        let room = usize::from(reserved);
-        if count == 0 {
-            rows.push(SidebarRow::PluginEmpty(s));
-        } else if count > room {
-            rows.extend((0..room - 1).map(|j| SidebarRow::PluginEntry(s, j)));
-            rows.push(SidebarRow::PluginOverflow(s));
-        } else {
-            rows.extend((0..count).map(|j| SidebarRow::PluginEntry(s, j)));
-        }
-        rows.resize(end, SidebarRow::Blank);
+        rows.extend(
+            phux_plugin::sidebar::slots(reserved, count)
+                .into_iter()
+                .map(|slot| match slot {
+                    Slot::Entry(j) => SidebarRow::PluginEntry(s, j),
+                    Slot::Empty => SidebarRow::PluginEmpty(s),
+                    Slot::More(_) => SidebarRow::PluginOverflow(s),
+                    Slot::Blank => SidebarRow::Blank,
+                }),
+        );
     }
 }
 
