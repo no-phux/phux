@@ -1,8 +1,185 @@
-//! Feature-owned state, presentation, and views.
+//! Feature-owned state, presentation, and views, and the registry the shell
+//! reaches them through ([FEATURES.md](../FEATURES.md)).
+//!
+//! Each feature under `src/features/` implements [`Feature`] for the seams
+//! it uses and is listed once in [`ALL`]. The shell asks the free functions
+//! here at each seam and never names a feature (DEVELOP.md, "Shape").
+
+use phux_client_runtime::control::AgentSessionDescriptor;
+use phux_protocol::ids::ResourceId;
+use rune::{Cx, El, KeyEvent, Tx, Waker};
+
+use crate::desk::Desk;
+use crate::keys::Shortcut;
+use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
 pub(crate) mod opencode;
 pub(crate) mod plugins;
+
+/// Every feature, in the order each seam asks them: where one answer is
+/// wanted (a pane, the keyboard, a sheet) the first feature to give one
+/// wins.
+const ALL: &[&dyn Feature] = &[&opencode::Hooks, &plugins::Hooks, &changes::Hooks];
+
+/// One feature's hooks into the window. Every method answers as the window
+/// does without the feature, so a feature implements only the seams it
+/// uses, and keeps its own `cfg` gates behind them.
+pub(crate) trait Feature {
+    /// The window is about to open and has a waker for workers.
+    fn listen(&self, _desk: &mut Desk, _waker: &Waker) {}
+
+    /// Once a poll, after the shown resource is settled. True when anything
+    /// drawn may have changed.
+    fn poll(&self, _desk: &mut Desk, _clock: f64, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// Whether `agent` is an agent session this feature might draw: such a
+    /// session is a candidate place to go, kept while [`Self::draws`] says so.
+    fn lists(&self, _agent: &AgentSessionDescriptor) -> bool {
+        false
+    }
+
+    /// What lists call the resource `id` while this window draws it in
+    /// place of a terminal, or `None` when the feature does not draw it.
+    fn draws(&self, _desk: &Desk, _id: &ResourceId) -> Option<&'static str> {
+        None
+    }
+
+    /// The pane's content for the resource `id`, when the feature draws it.
+    fn pane(&self, _desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<El> {
+        None
+    }
+
+    /// Overlays above the whole window.
+    fn overlays(&self, _desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
+
+    /// Whether a field of the feature's own, inside its pane, has the
+    /// keyboard (`Modal::FeatureField`).
+    fn owns_keys(&self, _desk: &Desk) -> bool {
+        false
+    }
+
+    /// A key while [`Self::owns_keys`]; true when taken.
+    fn key(&self, _desk: &mut Desk, _event: &KeyEvent, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// Whether the feature's sheet is open (`Surface::FeatureSheet`).
+    fn sheet_open(&self, _desk: &Desk) -> bool {
+        false
+    }
+
+    /// The open sheet.
+    fn sheet(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
+        None
+    }
+
+    /// A key while the sheet has the keyboard.
+    fn sheet_key(
+        &self,
+        _desk: &mut Desk,
+        _event: &KeyEvent,
+        _action: Option<Shortcut>,
+        _tx: &mut Tx,
+    ) {
+    }
+
+    /// A command, by chord or menu pick, while the sheet has the keyboard.
+    fn sheet_command(&self, _desk: &mut Desk, _action: Shortcut, _tx: &mut Tx) {}
+
+    /// A section in the sidebar's band between the list and its footer.
+    fn sidebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
+        None
+    }
+
+    /// An item in the title bar's trailing group, before the window's own.
+    fn titlebar(&self, _desk: &Desk, _t: &Tokens) -> Option<El> {
+        None
+    }
+}
+
+pub(crate) fn listen(desk: &mut Desk, waker: &Waker) {
+    for feature in ALL {
+        feature.listen(desk, waker);
+    }
+}
+
+/// Every feature polls, whatever an earlier one answered.
+pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
+    ALL.iter().fold(false, |changed, feature| {
+        feature.poll(desk, clock, tx) | changed
+    })
+}
+
+pub(crate) fn lists(agent: &AgentSessionDescriptor) -> bool {
+    ALL.iter().any(|feature| feature.lists(agent))
+}
+
+pub(crate) fn draws(desk: &Desk, id: &ResourceId) -> Option<&'static str> {
+    ALL.iter().find_map(|feature| feature.draws(desk, id))
+}
+
+pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+    ALL.iter().find_map(|feature| feature.pane(desk, id, t))
+}
+
+pub(crate) fn overlays(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
+    for feature in ALL {
+        feature.overlays(desk, t, cx);
+    }
+}
+
+/// The feature whose field has the keyboard.
+fn keyboard(desk: &Desk) -> Option<&'static dyn Feature> {
+    ALL.iter().copied().find(|feature| feature.owns_keys(desk))
+}
+
+pub(crate) fn owns_keys(desk: &Desk) -> bool {
+    keyboard(desk).is_some()
+}
+
+pub(crate) fn key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
+    keyboard(desk).is_some_and(|feature| feature.key(desk, event, tx))
+}
+
+/// The feature whose sheet is open: one at a time, the first listed.
+fn sheet_owner(desk: &Desk) -> Option<&'static dyn Feature> {
+    ALL.iter().copied().find(|feature| feature.sheet_open(desk))
+}
+
+pub(crate) fn sheet_open(desk: &Desk) -> bool {
+    sheet_owner(desk).is_some()
+}
+
+pub(crate) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
+    sheet_owner(desk)?.sheet(desk, t)
+}
+
+pub(crate) fn sheet_key(desk: &mut Desk, event: &KeyEvent, action: Option<Shortcut>, tx: &mut Tx) {
+    if let Some(feature) = sheet_owner(desk) {
+        feature.sheet_key(desk, event, action, tx);
+    }
+}
+
+pub(crate) fn sheet_command(desk: &mut Desk, action: Shortcut, tx: &mut Tx) {
+    if let Some(feature) = sheet_owner(desk) {
+        feature.sheet_command(desk, action, tx);
+    }
+}
+
+pub(crate) fn sidebar(desk: &Desk, t: &Tokens) -> Vec<El> {
+    ALL.iter()
+        .filter_map(|feature| feature.sidebar(desk, t))
+        .collect()
+}
+
+pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> Vec<El> {
+    ALL.iter()
+        .filter_map(|feature| feature.titlebar(desk, t))
+        .collect()
+}
 
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its

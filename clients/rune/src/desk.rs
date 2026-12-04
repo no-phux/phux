@@ -489,7 +489,7 @@ impl Desk {
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.
-        changed |= crate::features::opencode::poll(self, clock, tx);
+        changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();
         changed |= self.autoscroll(tx);
         changed |= self.phone_touch_tick(tx);

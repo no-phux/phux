@@ -17,6 +17,11 @@
 //! Not yet here: the phone, attachments and fetching media.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
+use phux_protocol::ids::ResourceId;
+use rune::{Cx, El, KeyEvent, Tx, Waker};
+
+use crate::desk::Desk;
+use crate::ui::tokens::Tokens;
 
 /// The provider slug an OpenCode agent session declares.
 const PROVIDER: &str = "opencode";
@@ -54,6 +59,44 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{OpenCode, key, listen, overlays, owns_keys, pane, poll, shows};
+
+/// The timeline's seams: its pane and overlays, the keyboard while its
+/// composer or a dock has it, and following its sessions each poll.
+pub(crate) struct Hooks;
+
+impl crate::features::Feature for Hooks {
+    fn listen(&self, desk: &mut Desk, waker: &Waker) {
+        listen(desk, waker);
+    }
+
+    fn poll(&self, desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
+        poll(desk, clock, tx)
+    }
+
+    fn lists(&self, agent: &AgentSessionDescriptor) -> bool {
+        native_id(agent).is_some()
+    }
+
+    fn draws(&self, desk: &Desk, id: &ResourceId) -> Option<&'static str> {
+        shows(desk, id).then_some("OpenCode timeline")
+    }
+
+    fn pane(&self, desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
+        pane(desk, id, t)
+    }
+
+    fn overlays(&self, desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) {
+        overlays(desk, t, cx);
+    }
+
+    fn owns_keys(&self, desk: &Desk) -> bool {
+        owns_keys(desk)
+    }
+
+    fn key(&self, desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
+        key(desk, event, tx)
+    }
+}
 
 #[cfg(test)]
 mod tests;

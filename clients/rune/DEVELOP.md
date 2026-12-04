@@ -173,16 +173,16 @@ Queued clipboard and native editing callbacks are fenced to their originating
 runtime namespace and incarnation, not just a numeric pane handle.
 
 Keep feature state transitions with the feature, with small `Desk` adapters
-for window effects. Pure presentation and the Rune view remain separate
-responsibilities inside that module. Shared chrome belongs in `ui`; test
-fixtures belong in `test_support`, not a benchmark or another feature.
+for window effects; presentation and the Rune view stay separate inside it.
+Shared chrome belongs in `ui`; test fixtures in `test_support`.
 
 ### Shape
 
-`tests/policy/shape.rs` holds three ratchets that only tighten. `Desk` and
+`tests/policy/shape.rs` holds four ratchets that only tighten. `Desk` and
 `Connection` gain no field: new state goes under `src/features/`, reached
 through `Desk::features`. No feature imports a sibling. Shared code names
-phone modules no more often. Lower a ceiling you beat.
+phone and feature modules no more often; it asks the
+[feature registry](./FEATURES.md). Lower a ceiling you beat.
 
 ## Design tokens
 

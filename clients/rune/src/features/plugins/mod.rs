@@ -8,6 +8,11 @@
 //! is drawn as plain text. Every process runs off the window's thread.
 //! Plugins run on Linux and macOS only; elsewhere the views draw nothing.
 
+use rune::El;
+
+use crate::desk::Desk;
+use crate::ui::Tokens;
+
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod actions;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -20,7 +25,20 @@ mod view;
 pub(crate) use actions::{Actions, Catalog, receive, worker};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) use surfaces::Surfaces;
-pub(crate) use view::{sidebar, widgets};
+
+/// The plugin surfaces' seams: sections in the sidebar's band and widgets
+/// in the title bar. Both draw nothing off Linux and macOS (`view`).
+pub(crate) struct Hooks;
+
+impl crate::features::Feature for Hooks {
+    fn sidebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
+        view::sidebar(desk, t)
+    }
+
+    fn titlebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
+        view::widgets(desk, t)
+    }
+}
 
 /// The window's plugin state.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
