@@ -24,6 +24,7 @@ pub(crate) enum DocAction {
         /// A name for the document.
         #[usage(long, value_name = "NAME")]
         name: Option<String>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -34,6 +35,7 @@ pub(crate) enum DocAction {
         /// The document; stdin when absent.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -47,6 +49,7 @@ pub(crate) enum DocAction {
         /// Where the document goes; stdout when absent.
         #[usage(long, value_name = "PATH")]
         out: Option<PathBuf>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -106,6 +109,7 @@ pub(crate) enum DocAction {
         /// Give up after this many seconds.
         #[usage(long, value_name = "SECS")]
         timeout: Option<u64>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

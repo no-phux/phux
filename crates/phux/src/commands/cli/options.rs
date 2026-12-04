@@ -137,9 +137,7 @@ pub(crate) struct RecOpts {
 /// short flag (`docs/scripting.md#json-output-and-errors`).
 #[derive(Debug, Args)]
 pub(crate) struct JsonOpt {
-    /// Emit stable, versioned JSON on stdout instead of the human view.
-    /// On failure, stdout stays empty and stderr carries one JSON error
-    /// object.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -148,13 +146,8 @@ pub(crate) struct JsonOpt {
 /// lives in [`server_target`].
 #[derive(Debug, Args)]
 pub(crate) struct RemoteOpt {
-    /// Run against the phux server on another machine instead of the local
-    /// socket, ssh-style: `--remote me@mini`. A registered host is dialed
-    /// directly; an unregistered one is paired over ssh first, except by
-    /// `ls`, `version`, `whoami`, `doctor`, `upload`, `download`, and
-    /// `--json` calls, which refuse it. PORT defaults to 8788. Cannot
-    /// combine with `--socket`.
-    #[usage(long, value_name = "[USER@]HOST[:PORT]")]
+    /// Use the server on another machine (`phux help remote`).
+    #[usage(long, value_name = "HOST")]
     pub(crate) remote: Option<String>,
 }
 

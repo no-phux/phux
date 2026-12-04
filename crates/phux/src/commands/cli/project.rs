@@ -11,6 +11,12 @@ use usage::{Args, Subcommands};
 /// machine (`trust`); a live session's recipe is never rerun.
 /// `[[projects]]` entries in config.toml name checkouts.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux project open",
+    example = "phux project open api",
+    example = "phux project trust",
+    example = "phux project list"
+)]
 pub(crate) struct ProjectArgs {
     #[usage(subcommand)]
     pub(crate) action: ProjectAction,
@@ -21,6 +27,11 @@ pub(crate) struct ProjectArgs {
 /// Each worktree binds to one session whose name is derived from the
 /// worktree's directory basename; phux stores no worktree state.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux worktree new feature/login",
+    example = "phux worktree list",
+    example = "phux worktree open feature/login"
+)]
 pub(crate) struct WorktreeArgs {
     #[usage(subcommand)]
     pub(crate) action: WorktreeAction,
@@ -34,14 +45,13 @@ pub(crate) enum ProjectAction {
     /// TARGET is a `[[projects]]` name or a directory (default: the current
     /// one). An unapproved recipe must be approved at the terminal; without
     /// one, or with `--json`, it is refused (exit 2) until `phux project
-    /// trust`. No recipe opens one shell at the root.
+    /// trust`. No recipe opens one shell at the root. With `--json`, the
+    /// session is built without attaching and its document printed.
     Open {
         /// Project name or directory.
         target: Option<String>,
 
-        /// Build the session without attaching and print a stable JSON
-        /// document: project, path, session, whether it was created now,
-        /// and the seed pane's `terminal_id`.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
 
@@ -54,7 +64,7 @@ pub(crate) enum ProjectAction {
     /// List the `[[projects]]` catalog and whether each session is open
     #[usage(alias = "ls")]
     List {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -89,16 +99,16 @@ pub(crate) enum ProjectAction {
         /// Project name or directory (default: the current one).
         target: Option<String>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
 
     /// Link a session into a named project, on any machine
     ///
-    /// The link is stored on the server that owns SESSION and groups
-    /// sessions by project name across hosts, outranking the session's git
-    /// repository. Relinking replaces the link.
+    /// The link is stored on the server that owns SESSION and files
+    /// sessions under their project name across hosts, outranking the
+    /// session's git repository. Relinking replaces the link.
     Link {
         /// Session name or key (`^ab23cd`).
         session: String,
@@ -106,7 +116,7 @@ pub(crate) enum ProjectAction {
         /// Project name (at most 256 bytes, no control characters).
         name: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
 
@@ -114,7 +124,7 @@ pub(crate) enum ProjectAction {
         remote: RemoteOpt,
     },
 
-    /// Clear a session's project link; it groups by its repository again
+    /// Clear a session's project link; it sorts by its repository again
     ///
     /// Only the link is cleared, never the free-text project a recipe or
     /// archive recorded.
@@ -122,7 +132,7 @@ pub(crate) enum ProjectAction {
         /// Session name or key (`^ab23cd`).
         session: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
 
@@ -140,7 +150,7 @@ pub(crate) enum ProjectAction {
         #[usage(default = ".")]
         path: std::path::PathBuf,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -160,7 +170,7 @@ pub(crate) enum WorktreeAction {
         #[usage(default = ".")]
         path: std::path::PathBuf,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -195,8 +205,7 @@ pub(crate) enum WorktreeAction {
         #[usage(long)]
         attach: bool,
 
-        /// Emit a stable JSON document (branch, path, session, and the seed
-        /// pane's `terminal_id`) instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long, conflicts("--attach"))]
         json: bool,
 
@@ -221,8 +230,7 @@ pub(crate) enum WorktreeAction {
         #[usage(long)]
         attach: bool,
 
-        /// Emit the same document `worktree new --json` emits, whether the
-        /// session was created now or was already live.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long, conflicts("--attach"))]
         json: bool,
     },
@@ -245,7 +253,7 @@ pub(crate) enum WorktreeAction {
         #[usage(long, default = ".", value_name = "PATH")]
         repo: std::path::PathBuf,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

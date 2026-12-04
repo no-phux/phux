@@ -30,6 +30,7 @@ pub(crate) enum SurfaceAction {
         /// input; without this flag only the owner socket can.
         #[usage(long, value_enum, value_name = "CLASS")]
         control: Option<Control>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -40,6 +41,7 @@ pub(crate) enum SurfaceAction {
         /// The PNG or JPEG; stdin when absent.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -51,6 +53,7 @@ pub(crate) enum SurfaceAction {
         /// terminal.
         #[usage(long, value_name = "PATH")]
         out: Option<PathBuf>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -83,6 +86,7 @@ pub(crate) enum SurfaceAction {
         /// a refused capture publishes a blank frame.
         #[usage(long)]
         dry_run_input: bool,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -99,6 +103,7 @@ pub(crate) enum SurfaceAction {
     },
     /// List the displays and windows `mirror` can name on this host
     Targets {
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -112,6 +117,7 @@ pub(crate) enum SurfaceAction {
         /// Give up after this many seconds.
         #[usage(long, value_name = "SECS")]
         timeout: Option<u64>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

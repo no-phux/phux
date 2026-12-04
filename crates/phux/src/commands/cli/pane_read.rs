@@ -3,7 +3,7 @@
 use crate::commands::{JsonOpt, SnapshotFormat};
 use usage::Args;
 
-/// Read a pane's screen as text or JSON
+/// Read a pane's screen, or a document, as text or JSON
 ///
 /// Reads what is on screen as JSON (`--json`) or a boxed text view. The
 /// read neither attaches nor resizes the pane, so it is safe to poll a
@@ -13,9 +13,13 @@ use usage::Args;
 /// A TARGET naming a document resource (`@N` or `^key`) is read by its
 /// kind: an accessibility tree prints its JSON, a text document its
 /// content, and a pixel surface needs `--out FILE`. The screen flags
-/// apply to a terminal only.
+/// apply to a pane only.
 #[derive(Debug, Args)]
-#[usage(about = "Read a pane's screen, or a document, as text or JSON")]
+#[usage(
+    example = "phux snapshot work",
+    example = "phux snapshot @7 --tail 40",
+    example = "phux snapshot --json work:1.0"
+)]
 pub(crate) struct SnapshotArgs {
     /// Target selector. Omit for the most-recently-focused session.
     #[usage(value_name = "TARGET")]
@@ -29,8 +33,9 @@ pub(crate) struct SnapshotArgs {
     #[usage(long, value_name = "N", num_args = 0..=1, default_missing = "0")]
     pub(crate) scrollback: Option<u32>,
 
-    /// Populate the JSON `cells` array with per-cell styles and OSC-133
-    /// semantic marks (sparse). No effect on the boxed view.
+    /// Populate the JSON `cells` array with per-cell styles and the
+    /// prompt and command marks a shell reports (sparse). No effect on the
+    /// boxed view.
     #[usage(long)]
     pub(crate) cells: bool,
 
@@ -83,7 +88,7 @@ pub(crate) struct SnapshotArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Block until a pane meets a condition",
-    long_about = "Block until a pane meets a condition.\n\n\
+    long_about = "Block until a pane meets a condition\n\n\
             Polls the side-effect-free screen read, so it needs no shell \
             integration. Exits 0 when the condition is met and 124 when \
             `--timeout` expires first. Omit TARGET for the \
@@ -94,11 +99,10 @@ pub(crate) struct SnapshotArgs {
             `--regex`; a binary document or a surface is refused (exit 2), \
             and a document that closes before it matches exits 1.\n\n\
             A bare `--tail` reads the next word as N, so spell N out when \
-            TARGET follows it.\n\n\
-            Examples:\n  \
-            phux wait --until \"BUILD SUCCESSFUL\" build\n  \
-            phux wait --regex \"test result: (ok|FAILED)\" --output-only build\n  \
-            phux wait --idle 750 repl"
+            TARGET follows it.",
+    example = "phux wait --until \"BUILD SUCCESSFUL\" build",
+    example = "phux wait --regex \"test result: (ok|FAILED)\" --output-only build",
+    example = "phux wait --idle 750 repl"
 )]
 pub(crate) struct WaitArgs {
     /// Target selector. Omit for the most-recently-focused session.
@@ -124,8 +128,8 @@ pub(crate) struct WaitArgs {
     pub(crate) tail: Option<u32>,
 
     /// Ignore lines the shell marked as your own typed input. Needs a
-    /// shell with OSC-133 integration; with none, nothing is filtered and
-    /// phux says so on stderr.
+    /// shell that marks its prompts (`phux config shell-integration`);
+    /// with none, nothing is filtered and phux says so on stderr.
     #[usage(long)]
     pub(crate) output_only: bool,
 
@@ -148,17 +152,16 @@ pub(crate) struct WaitArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Stream a pane's events as they happen",
-    long_about = "Stream a pane's live events.\n\n\
+    long_about = "Stream a pane's events as they happen\n\n\
             Subscribes to the server's event stream and prints one event per line \
             (one JSON object with `--json`). The subscription neither attaches nor \
             resizes the pane. Omit TARGET for the most-recently-focused session.\n\n\
             With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` \
             prints the first matching event and exits 0; `--timeout SECS` exits \
-            124; a stream the server closes before an `--until` event exits 1.\n\n\
-            Examples:\n  \
-            phux watch build\n  \
-            phux watch --json work:1.0\n  \
-            phux watch --until asked --timeout 120 reviewer"
+            124; a stream the server closes before an `--until` event exits 1.",
+    example = "phux watch build",
+    example = "phux watch --json work:1.0",
+    example = "phux watch --until asked --timeout 120 reviewer"
 )]
 pub(crate) struct WatchArgs {
     /// Target selector. Omit for the most-recently-focused session.
@@ -189,12 +192,13 @@ pub(crate) struct WatchArgs {
 /// Run a local command on each matching live pane event
 #[derive(Debug, Args)]
 #[usage(
-    long_about = "Run a local command on each matching live pane event.\n\n\
-        Example: phux on bell --target @7 -- ./notify 'build pane'\n\n\
+    long_about = "Run a local command on each matching live pane event\n\n\
         Pass the command as argv after `--`; phux does not invoke a shell. \
         Each invocation gets one `phux watch --json` line on stdin and has 30 seconds \
         to finish. Commands run one at a time with only PATH inherited. A gap, \
-        disconnect, or command failure stops the subscription."
+        disconnect, or command failure stops the subscription.",
+    example = "phux on bell --target @7 -- ./notify 'build pane'",
+    example = "phux on command_finished --target build -- say done"
 )]
 pub(crate) struct OnArgs {
     /// Exact journal event name from `phux watch`; metadata and gap notices are not dispatched.

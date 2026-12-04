@@ -9,6 +9,12 @@ use usage::{Args, Subcommands};
 /// on top. These subcommands never touch a running server, except
 /// `reload`, which signals attached clients to re-read their config.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux config check",
+    example = "phux config show",
+    example = "phux config reload",
+    example = "phux config init"
+)]
 pub(crate) struct ConfigArgs {
     #[usage(subcommand)]
     pub(crate) action: config_action::ConfigAction,
@@ -20,6 +26,11 @@ pub(crate) struct ConfigArgs {
 /// and `disable` also signal a running server to start or stop that
 /// plugin's `[[startup]]` sidecars.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux plugin list",
+    example = "phux plugin new my-plugin",
+    example = "phux plugin validate"
+)]
 pub(crate) struct PluginArgs {
     #[usage(subcommand)]
     pub(crate) action: PluginAction,
@@ -32,6 +43,11 @@ pub(crate) struct PluginArgs {
 /// contribute more. `set` edits `[theme] name` in your config and
 /// signals attached clients to repaint; everything else is local.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux theme list",
+    example = "phux theme set tokyo-night",
+    example = "phux theme show"
+)]
 pub(crate) struct ThemeArgs {
     #[usage(subcommand)]
     pub(crate) action: ThemeAction,
@@ -43,7 +59,7 @@ pub(crate) enum ThemeAction {
     /// List installed and plugin-provided themes; `*` marks the selected one
     #[usage(alias = "ls")]
     List {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -58,7 +74,7 @@ pub(crate) enum ThemeAction {
         /// Catalog name. Omit for the theme `config.toml` selects.
         name: Option<String>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -90,7 +106,7 @@ pub(crate) enum ThemeAction {
         #[usage(value_name = "SOURCE")]
         source: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -112,6 +128,11 @@ pub(crate) enum ThemeAction {
 /// Super+Ctrl+Return opens it, and its server starts with the desktop
 /// session. `remove` undoes all of it; your own config.toml keeps winning.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux omarchy setup --dry-run",
+    example = "phux omarchy setup",
+    example = "phux omarchy status"
+)]
 pub(crate) struct OmarchyArgs {
     #[usage(subcommand)]
     pub(crate) action: OmarchyAction,
@@ -135,7 +156,7 @@ pub(crate) enum OmarchyAction {
 
     /// Show which parts of the Omarchy integration are in place
     Status {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -162,7 +183,7 @@ pub(crate) enum PluginAction {
     /// List configured plugin manifests
     #[usage(alias = "ls")]
     List {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -176,7 +197,7 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         disabled: bool,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -197,7 +218,7 @@ pub(crate) enum PluginAction {
         #[usage(long, value_name = "PATH")]
         dir: Option<std::path::PathBuf>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -239,7 +260,7 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         yes: bool,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -263,7 +284,7 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         yes: bool,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -276,7 +297,7 @@ pub(crate) enum PluginAction {
         /// Plugin id from its manifest.
         id: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -286,7 +307,7 @@ pub(crate) enum PluginAction {
         /// Plugin id from its manifest.
         id: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -296,7 +317,7 @@ pub(crate) enum PluginAction {
         /// Plugin id from its manifest.
         id: String,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -306,7 +327,7 @@ pub(crate) enum PluginAction {
         /// Optional path to a `phux-plugin.toml` file or plugin directory.
         manifest: Option<std::path::PathBuf>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -327,7 +348,7 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         failed: bool,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
 
@@ -354,6 +375,11 @@ pub(crate) enum PluginAction {
 /// split; elsewhere in a new session named `migrate`. `--print` prints the
 /// prompt instead.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux migrate",
+    example = "phux migrate --print",
+    example = "phux migrate --agent codex --source tmux"
+)]
 pub(crate) struct MigrateArgs {
     /// The agent to start. Default: the one installed, or ask when there
     /// are several.
@@ -378,8 +404,7 @@ pub(crate) struct MigrateArgs {
     #[usage(long)]
     pub(crate) advanced: bool,
 
-    /// Emit one JSON document: the sources found, the agent, the config
-    /// path and what was launched (with `--print`, the prompt too).
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }

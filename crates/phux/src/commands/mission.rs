@@ -102,6 +102,7 @@ pub(crate) enum MissionAction {
         json: super::JsonOpt,
     },
     /// Archive a task
+    #[usage(after_help = "See also: `phux archive` exports sessions to a file.")]
     Archive {
         /// Task alias in `repo/n` form, such as `phux/3`.
         #[usage(value_name = "ALIAS")]
@@ -114,6 +115,9 @@ pub(crate) enum MissionAction {
         json: super::JsonOpt,
     },
     /// Restore an archived task
+    #[usage(
+        after_help = "See also: `phux restore` and `phux relaunch` start panes again; this brings back a task."
+    )]
     Restore {
         /// Task alias in `repo/n` form, such as `phux/3`.
         #[usage(value_name = "ALIAS")]
@@ -125,13 +129,13 @@ pub(crate) enum MissionAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Run the keeper that writes the work store
+    /// Run the background process that writes the work store
     ///
     /// The one process that opens this state directory's work store. The
     /// other verbs start it on demand, so it rarely needs running by hand.
-    /// While a task is working or queued, the keeper stays up and projects
-    /// that task's agent into its state. It exits after `--idle-exit` seconds
-    /// without a request only when nothing is working or queued.
+    /// While a task is working or queued, it stays up and writes that
+    /// task's agent state into the task. It exits after `--idle-exit`
+    /// seconds without a request only when nothing is working or queued.
     Keeper {
         /// Seconds without a request before exiting, when no task is working
         /// or queued. Default 600.

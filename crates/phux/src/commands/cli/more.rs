@@ -5,6 +5,7 @@ use usage::{Args, Subcommands};
 
 /// Inspect this binary's protocol and capabilities
 #[derive(Debug, Args)]
+#[usage(example = "phux runtime-info", example = "phux runtime-info --json")]
 pub(crate) struct RuntimeInfoArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -17,6 +18,7 @@ pub(crate) struct RuntimeInfoArgs {
 /// as), and the server's version. With `--remote HOST` it reports what
 /// that dial authenticated as there. Does not start a server.
 #[derive(Debug, Args)]
+#[usage(example = "phux whoami", example = "phux whoami --remote mini")]
 pub(crate) struct WhoamiArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -31,6 +33,11 @@ pub(crate) struct WhoamiArgs {
 /// server it reaches (`--remote HOST`: that host's). Without a server it
 /// prints the client's lines and exits 1. Does not start a server.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux version",
+    example = "phux version --json",
+    example = "phux version --remote mini"
+)]
 pub(crate) struct VersionArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -42,8 +49,12 @@ pub(crate) struct VersionArgs {
 /// Print the phux(1) manual page
 ///
 /// Writes the manual page as roff on stdout, rendered from this build's
-/// help text. To read it without installing: `phux man | man -l -`
+/// help text.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux man | man -l -",
+    example = "phux man > ~/.local/share/man/man1/phux.1"
+)]
 pub(crate) struct ManArgs {}
 
 /// Show the server's performance telemetry
@@ -54,6 +65,11 @@ pub(crate) struct ManArgs {}
 /// server. `phux perf trace` records a span trace for Perfetto; `phux perf
 /// alloc on|off` switches heap accounting.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux perf",
+    example = "phux perf --watch 1",
+    example = "phux perf --json"
+)]
 pub(crate) struct PerfArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<PerfAction>,
@@ -74,6 +90,12 @@ pub(crate) struct PerfArgs {
 /// an archive's missing sessions, persistent and with their panes as
 /// dormant records, without starting any process.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux archive export -o sessions.json",
+    example = "phux archive import --plan sessions.json",
+    example = "phux archive import sessions.json",
+    after_help = "See also: `phux mission archive` archives a task, not sessions."
+)]
 pub(crate) struct ArchiveArgs {
     #[usage(subcommand)]
     pub(crate) action: ArchiveAction,
@@ -105,16 +127,17 @@ pub(crate) struct BootstrapArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Print or install a shell completion script",
-    long_about = "Print a shell completion script on stdout, or with `--install` \
-            write it where the shell looks.\n\n\
+    long_about = "Print or install a shell completion script\n\n\
+            Prints the script on stdout, or with `--install` writes it where \
+            the shell looks. \
             The script asks this binary for candidates on every Tab, so it \
             does not go stale after an upgrade. Nothing here contacts a \
             server or reads config. `--install` never edits a startup file: \
-            when the shell needs a line added once, it is printed.\n\n\
-            Examples:\n  \
-            phux completion zsh --install\n  \
-            phux completion zsh  > ~/.zfunc/_phux   (~/.zfunc must be on $fpath)\n  \
-            phux completion fish > ~/.config/fish/completions/phux.fish"
+            when the shell needs a line added once, it is printed. A script \
+            written by hand for zsh goes in a directory on `$fpath`.",
+    example = "phux completion zsh --install",
+    example = "phux completion zsh > ~/.zfunc/_phux",
+    example = "phux completion fish > ~/.config/fish/completions/phux.fish"
 )]
 pub(crate) struct CompletionArgs {
     /// Shell dialect to generate for.
@@ -138,6 +161,7 @@ pub(crate) struct CompletionArgs {
 /// serves MCP over stdin/stdout; discovery modes include `--skill`,
 /// `--schema`, `--help`, and `--version`.
 #[derive(Debug, Args)]
+#[usage(example = "phux mcp")]
 pub(crate) struct McpArgs {
     /// Arguments forwarded unchanged to the MCP companion.
     #[usage(value_name = "ARGS", trailing_var_arg, allow_hyphen_values)]
@@ -148,19 +172,21 @@ pub(crate) struct McpArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Print the agent skill this binary ships with",
-    long_about = "Print the agent skill this binary ships with, on stdout.\n\n\
+    long_about = "Print the agent skill this binary ships with\n\n\
+            Prints it on stdout. \
             The text is compiled into the executable, so it describes the verbs \
             and flags this build has. It contacts no server and reads no \
             config.\n\n\
             Scopes are `quick` (core loop and safety), `agent` (lifecycle and \
             identity), `terminal` (screen and input mechanics), and `full` \
-            (everything, the default). Examples:\n  \
-            phux skill\n  \
-            phux skill agent\n  \
-            phux --skill=quick | pbcopy\n\n\
+            (everything, the default).\n\n\
             `phux skill setup` installs a small `phux` skill in each installed \
             agent's skill directory that points the agent here, plus a Claude \
-            Code session hook; `status` reports it and `remove` takes it out."
+            Code session hook; `status` reports it and `remove` takes it out.",
+    example = "phux skill",
+    example = "phux skill agent",
+    example = "phux skill quick | pbcopy",
+    example = "phux skill setup --dry-run"
 )]
 pub(crate) struct SkillArgs {
     #[usage(subcommand)]
@@ -197,7 +223,7 @@ pub(crate) enum SkillAction {
         /// beside a `using-phux` one.
         #[usage(long)]
         force: bool,
-        /// Print the per-agent result as JSON (`phux.skill-setup/v1`).
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -209,7 +235,7 @@ pub(crate) enum SkillAction {
         /// Report the repository's skills instead of the home directory's.
         #[usage(long)]
         project: bool,
-        /// Print the per-agent result as JSON (`phux.skill-setup/v1`).
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -227,7 +253,7 @@ pub(crate) enum SkillAction {
         /// Report what would change and change nothing.
         #[usage(long)]
         dry_run: bool,
-        /// Print the per-agent result as JSON (`phux.skill-setup/v1`).
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

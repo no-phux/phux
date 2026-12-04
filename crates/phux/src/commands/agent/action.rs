@@ -17,7 +17,7 @@ pub(crate) enum AgentAction {
     /// This never pastes, sends keys, takes another viewer's lease, or
     /// assumes that a queued dialog response was consumed.
     NativeCommand {
-        /// `AgentSession` resource @N, not its parent Terminal.
+        /// `AgentSession` resource @N, not the pane it belongs to.
         target: String,
         #[usage(flatten)]
         flags: NativeCommandFlags,
@@ -36,10 +36,10 @@ pub(crate) enum AgentAction {
     /// Read a previously submitted response receipt without resending
     QuestionReceipt {
         /// Original exact question reference as JSON.
-        #[usage(long)]
+        #[usage(long, value_name = "JSON")]
         question_json: String,
         /// Original nonzero decimal operation ID.
-        #[usage(long)]
+        #[usage(long, value_name = "ID")]
         operation_id: String,
     },
     /// List every pane's detected or declared agent and current state
@@ -58,7 +58,7 @@ pub(crate) enum AgentAction {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
         target: Option<String>,
-        /// Emit machine-readable JSON instead of the table.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -113,7 +113,8 @@ pub(crate) enum AgentAction {
     ///
     /// The prompt text and Enter ride one acknowledged, idempotent
     /// operation, so a caller that gets no answer can ask again without
-    /// risking a duplicate turn. An older server or a satellite target is
+    /// risking a duplicate turn. An older server or a pane on a linked
+    /// machine is
     /// refused rather than downgraded. An OK means the bytes were queued,
     /// not consumed. If delivery comes back UNKNOWN, do not resend: read
     /// the pane.
@@ -188,8 +189,7 @@ pub(crate) enum AgentAction {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
         target: Option<String>,
-        /// Print the confirmed `{schema_version, action, terminal, record}`
-        /// document; failures are one JSON error line on stderr.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -301,7 +301,7 @@ pub(crate) enum AgentAction {
     },
     /// Show the AI plan limits this host can see
     ///
-    /// Reads each signed-in subscription's limit windows from the vendor's
+    /// Reads each signed-in subscription's usage limits from the vendor's
     /// own credentials (Claude Code, Codex, Grok Build) and prints
     /// utilization and reset times per plan. Credentials are only read,
     /// never refreshed, and go only to the vendor that issued them;

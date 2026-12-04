@@ -7,7 +7,7 @@ use usage::Args;
 #[derive(Debug, Args)]
 #[usage(
     about = "Send keys to a pane",
-    long_about = "Send keys to a pane.\n\n\
+    long_about = "Send keys to a pane\n\n\
             Each KEY is a named key (`Enter`, `Tab`, `Escape`, `Up`, `C-c`, \
             `M-x`, …) or a literal string. A literal run immediately before \
             `Enter` is delivered as a paste followed by the real key. The pane \
@@ -16,12 +16,12 @@ use usage::Args;
             TARGET is taken as a key to send.\n\n\
             A failure partway carries `error.recovery` in `--json`: part of the \
             keys reached the pane, so read it before sending again.\n\n\
-            Examples:\n  \
-            phux send-keys demo \"echo hi\" Enter\n  \
-            phux send-keys work:1.0 C-c"
+",
+    example = "phux send-keys demo \"echo hi\" Enter",
+    example = "phux send-keys work:1.0 C-c"
 )]
 pub(crate) struct SendKeysArgs {
-    /// Target selector: session, session:group, session:group.pane,
+    /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
     pub(crate) target: String,
 
@@ -36,12 +36,15 @@ pub(crate) struct SendKeysArgs {
 /// Upload a local file without attaching or submitting input
 #[derive(Debug, Args)]
 #[usage(
-    long_about = "Upload a file from this client's filesystem, not the pane cwd.
+    long_about = "Upload a local file without attaching or submitting input
 
-Prints the authoritative path on the terminal-owning host (including satellites). Does not attach, resize, paste, or submit input, and never pairs over SSH. --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit nonzero: do not blindly retry."
+The file is read from this client's filesystem, not the pane's working directory. Prints the path it landed at on the machine that runs the pane, which may be another machine. Does not attach, resize, paste, or submit input, and never pairs over ssh. --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit nonzero: do not blindly retry.",
+    example = "phux upload @7 ./screenshot.png",
+    example = "phux upload --json work:1.0 notes.md",
+    after_help = "See also: `phux download` fetches a file from the server, `phux cp` copies one between machines, and `phux share` syncs a folder."
 )]
 pub(crate) struct UploadArgs {
-    /// Target selector: session, session:group.pane, @id, or `.`.
+    /// Target selector: session, session:tab.pane, @id, or `.`.
     pub(crate) target: String,
     /// File on this client's filesystem.
     pub(crate) file: std::path::PathBuf,
@@ -51,7 +54,7 @@ pub(crate) struct UploadArgs {
     /// Overall deadline in seconds, bounded to 1..=3600.
     #[usage(long, default = "60", value_name = "SECS")]
     pub(crate) timeout: u64,
-    /// Print the structured receipt on stdout, including non-success outcomes.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
     #[usage(flatten)]
@@ -62,20 +65,19 @@ pub(crate) struct UploadArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Paste text into a pane",
-    long_about = "Paste text into a pane.\n\n\
+    long_about = "Paste text into a pane\n\n\
             Delivers the payload as one paste event, so the pane is neither \
             attached nor resized. With bracketed paste on, the program \
             receives it as a single block; otherwise the bytes arrive as if \
             typed.\n\n\
             A paste inserts; it does not submit. Follow with \
             `phux send-keys TARGET Enter` to run what you pasted.\n\n\
-            Omit TEXT to read the payload from stdin.\n\n\
-            Examples:\n  \
-            phux paste demo 'SELECT count(*) FROM users;'\n  \
-            git diff | phux paste review"
+            Omit TEXT to read the payload from stdin.",
+    example = "phux paste demo 'SELECT count(*) FROM users;'",
+    example = "git diff | phux paste review"
 )]
 pub(crate) struct PasteArgs {
-    /// Target selector: session, session:group, session:group.pane,
+    /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
     pub(crate) target: String,
 
@@ -96,7 +98,7 @@ pub(crate) struct PasteArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Run a command in a pane and capture its exit code",
-    long_about = "Run a command in a pane and capture its exit code.\n\n\
+    long_about = "Run a command in a pane and capture its exit code\n\n\
             Reports the command's exit code, output, and duration. It drives \
             sh, bash, zsh, and fish, and refuses (exit 2) when a shell is not \
             what is reading the pane unless `--force` is given. The process \
@@ -105,13 +107,12 @@ pub(crate) struct PasteArgs {
             input already delivered. The pane is neither attached nor \
             resized.\n\n\
             Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede \
-            TARGET, or they are swallowed into the trailing command.\n\n\
-            Examples:\n  \
-            phux run build \"cargo test\"\n  \
-            phux run --timeout 30 work:1.0 \"cargo test\""
+            TARGET, or they are swallowed into the trailing command.",
+    example = "phux run build \"cargo test\"",
+    example = "phux run --timeout 30 work:1.0 \"cargo test\""
 )]
 pub(crate) struct RunArgs {
-    /// Target selector: session, session:group, session:group.pane,
+    /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
     pub(crate) target: String,
 

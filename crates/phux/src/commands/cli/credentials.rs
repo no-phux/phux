@@ -10,6 +10,10 @@ use super::RemoteOpt;
 /// a LOCAL process only after approval and provider completion. Review requests
 /// with `phux approvals`; decide them with `phux approve ID` or `phux deny ID`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux credentials serve --name op",
+    example = "phux credentials run --provider op --env T=op://V/i/f --purpose ci -- make"
+)]
 pub(crate) struct CredentialsArgs {
     #[usage(subcommand)]
     pub(crate) action: CredentialsAction,

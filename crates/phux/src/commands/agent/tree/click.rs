@@ -30,7 +30,7 @@ pub(crate) struct ClickArgs {
     /// With `--name`, only nodes of this role (`AXButton`, `push button`).
     #[usage(long, value_name = "ROLE", requires("--name"))]
     role: Option<String>,
-    /// Click the node's centre on the window surface beside the tree,
+    /// Click the node's centre on the app's window surface beside the tree,
     /// skipping the producer's semantic action.
     #[usage(long)]
     pixel: bool,
@@ -40,6 +40,7 @@ pub(crate) struct ClickArgs {
     /// Give up waiting after this many seconds.
     #[usage(long, value_name = "SECS", requires("--wait-until"))]
     timeout: Option<u64>,
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     json: bool,
 }

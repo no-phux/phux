@@ -32,6 +32,7 @@ pub(crate) enum PageAction {
         parent_pid: Option<u32>,
         #[usage(flatten)]
         frames: FrameOpts,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -41,6 +42,7 @@ pub(crate) enum PageAction {
         target: String,
         /// The URL to load.
         url: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -54,6 +56,7 @@ pub(crate) enum PageAction {
         /// Pixels from the image's top edge.
         #[usage(value_name = "Y")]
         y: u32,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -76,6 +79,7 @@ pub(crate) enum PageAction {
         /// Where the release lands: pixels from the image's top edge.
         #[usage(value_name = "Y2")]
         y2: u32,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -85,6 +89,7 @@ pub(crate) enum PageAction {
         target: String,
         /// The text to insert.
         text: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -94,6 +99,7 @@ pub(crate) enum PageAction {
         target: String,
         /// The key, e.g. `Enter` or `ArrowDown`.
         key: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -107,6 +113,7 @@ pub(crate) enum PageAction {
         /// Vertical pixels; positive scrolls down.
         #[usage(value_name = "DY", allow_negative_numbers)]
         dy: i32,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -119,6 +126,7 @@ pub(crate) enum PageAction {
         target: String,
         /// The text to paste.
         text: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -126,6 +134,7 @@ pub(crate) enum PageAction {
     Copy {
         /// The document's surface or tree.
         target: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

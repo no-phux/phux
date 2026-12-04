@@ -84,7 +84,7 @@ struct Cli {
     #[usage(flatten)]
     rec: commands::RecOpts,
 
-    /// Server socket to dial (default: `$PHUX_SOCKET`)
+    /// Server socket (default: `$PHUX_SOCKET`)
     // Global: `phux --socket X ls` == `phux ls --socket X`.
     // Verbs that never dial refuse it (`commands::socketless_verb`).
     #[usage(long, global, value_name = "PATH")]
@@ -103,7 +103,7 @@ struct Cli {
 
     /// Attach to a phux server on another machine
     // The naked attach's copy; verbs that take `--remote` carry their own.
-    #[usage(long, value_name = "[USER@]HOST")]
+    #[usage(long, value_name = "HOST")]
     remote: Option<String>,
 
     /// Print machine-readable capabilities (with --json)

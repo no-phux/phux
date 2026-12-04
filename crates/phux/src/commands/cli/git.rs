@@ -7,11 +7,16 @@ use super::JsonOpt;
 /// Read the Git checkout a pane is in
 ///
 /// The server that owns the pane resolves the checkout from the pane's live
-/// working directory and runs Git there, so a pane on a satellite reads that
-/// host's checkout. Nothing attaches. A typed refusal (`not_a_repository`,
-/// `git_unavailable`, `no_pull_request`, ...) exits 1 with the answer still
-/// printed under `--json`.
+/// working directory and runs Git there, so a pane on another machine reads
+/// that machine's checkout. Nothing attaches. A typed refusal
+/// (`not_a_repository`, `git_unavailable`, `no_pull_request`, ...) exits 1
+/// with the answer still printed under `--json`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux git status @7",
+    example = "phux git diff @7 src/main.rs",
+    example = "phux git log --limit 5 @7"
+)]
 pub(crate) struct GitArgs {
     #[usage(subcommand)]
     pub(crate) action: GitAction,
@@ -21,7 +26,7 @@ pub(crate) struct GitArgs {
 pub(crate) enum GitAction {
     /// Branch, upstream, and every changed file with line counts
     Status {
-        /// Target selector: session, session:group, session:group.pane,
+        /// Target selector: session, session:tab, session:tab.pane,
         /// @id, or `.` (focused).
         target: String,
         #[usage(flatten)]

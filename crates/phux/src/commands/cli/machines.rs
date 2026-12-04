@@ -7,39 +7,46 @@ use usage::Args;
 #[derive(Debug, Args)]
 #[usage(
     about = "Copy one file between hosts",
-    long_about = "Copy one file from one host on the hub to another.
+    long_about = "Copy one file between hosts
 
-SRC is an absolute path on the server you connect to, or `HOST:/absolute/path` on a satellite. DEST is `HOST:` with no path: the file lands in that host's upload sandbox and the command prints the path. A live terminal on the destination selects the host; `--pane` names one.
+The file goes from one host on the hub to another. SRC is an absolute path on the server you connect to, or `HOST:/absolute/path` on a linked machine. DEST is `HOST:` with no path: the file lands in that host's upload sandbox and the command prints the path. A live pane on the destination selects the host; `--pane` names one.
 
-The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over SSH."
+The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over ssh.",
+    example = "phux cp /srv/logs/app.log mini:",
+    example = "phux cp --pane @7 edge:/var/log/syslog mini:",
+    after_help = "See also: `phux upload` and `phux download` move a file between this machine and a server, and `phux share` syncs a folder."
 )]
 pub(crate) struct CpArgs {
-    /// Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+    /// Absolute path on the server, or `HOST:/absolute/path` on a linked
+    /// machine.
     pub(crate) src: String,
     /// Destination host, written `HOST:` with no path.
     pub(crate) dst: String,
-    /// Terminal on the destination host. Without it, any live terminal there.
+    /// Pane on the destination host. Without it, any live pane there.
     #[usage(long, value_name = "TARGET")]
     pub(crate) pane: Option<String>,
     /// Overall deadline in seconds, bounded to 1..=3600.
     #[usage(long, default = "60", value_name = "SECS")]
     pub(crate) timeout: u64,
-    /// Print `src`, `dst_host`, `dst_path`, `bytes`, and `sha256` on stdout.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
 }
 
-/// Download a file from a server or one of its satellites
+/// Download a file from a server or a machine linked to it
 #[derive(Debug, Args)]
 #[usage(
-    long_about = "Download a file from the server you connect to, or from one of its satellites, to this client's filesystem.
+    long_about = "Download a file from a server or a machine linked to it
 
-SOURCE is an absolute path on that server or `HOST:/path` on a satellite. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over SSH. Refused exits nonzero."
+The file comes from the server you connect to, or from a machine linked to it, to this client's filesystem. SOURCE is an absolute path on that server or `HOST:/path` on a linked machine. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over ssh. Refused exits nonzero.",
+    example = "phux download /srv/logs/app.log",
+    example = "phux download --force edge:/var/log/syslog ./syslog",
+    after_help = "See also: `phux upload` sends a file the other way, `phux cp` copies one between machines, and `phux share` syncs a folder."
 )]
 pub(crate) struct DownloadArgs {
-    /// Absolute path on the server, or `HOST:/path` on a satellite.
+    /// Absolute path on the server, or `HOST:/path` on a linked machine.
     pub(crate) source: String,
     /// Destination file or directory on this client's filesystem.
     pub(crate) local: Option<std::path::PathBuf>,
@@ -49,7 +56,7 @@ pub(crate) struct DownloadArgs {
     /// Overall deadline in seconds, bounded to 1..=3600.
     #[usage(long, default = "60", value_name = "SECS")]
     pub(crate) timeout: u64,
-    /// Print the structured receipt on stdout, including refusals.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
     #[usage(flatten)]
@@ -60,7 +67,12 @@ pub(crate) struct DownloadArgs {
 #[derive(Debug, Args)]
 #[usage(
     subcommand_negates_reqs = true,
-    long_about = "Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`, through the phux connection you already have.
+    example = "phux forward -L 3000:localhost:8080",
+    example = "phux forward @3",
+    example = "phux forward ls",
+    long_about = "Forward ports or your ssh-agent to or from the server
+
+Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`, through the phux connection you already have.
 
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; `-L 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback unless its `[forward] allow` lists the target. A target that is an absolute path is a Unix socket. `@3` forwards the ports pane @3 listens on; `@3:5173` only that one.
 
@@ -126,7 +138,7 @@ impl ForwardArgs {
 pub(crate) enum ForwardAction {
     /// List every forward listener on the server, from every client
     Ls {
-        /// Print the listeners as JSON on stdout.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
         #[usage(flatten)]
@@ -157,12 +169,17 @@ pub(crate) enum ForwardAction {
 #[derive(Debug, Args)]
 // Every flag here mints a credential or is a global the actions repeat, so
 // one in front of `ls`, `prune`, `rotate` or `revoke` is a mistake.
-#[usage(args_conflicts_with_subcommands = true)]
+#[usage(
+    args_conflicts_with_subcommands = true,
+    example = "phux pair",
+    example = "phux pair --reusable --name studio",
+    example = "phux pair ls"
+)]
 pub(crate) struct PairArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<PairAction>,
 
-    /// Versioned credential store to update. Defaults to `PHUX_WS_TOKENS`.
+    /// Credential store (default: `$PHUX_WS_TOKENS`).
     #[usage(long, global, value_name = "PATH")]
     pub(crate) tokens: Option<std::path::PathBuf>,
 
@@ -209,8 +226,7 @@ pub(crate) struct PairArgs {
     #[usage(long, value_name = "NAME")]
     pub(crate) name: Option<String>,
 
-    /// Emit the mint, rotation, revocation, list, or prune result as JSON
-    /// on stdout. `phux host add` consumes the mint document over ssh.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long, global)]
     pub(crate) json: bool,
 
@@ -234,7 +250,8 @@ pub(crate) struct PairArgs {
 
     /// Also mint a single-use enrollment ticket (ten minutes) into the
     /// link, so a device without ssh can enroll a workload certificate.
-    /// Terminal mints imply it; `--json` needs it spelled out.
+    /// A mint printed on a terminal implies it; `--json` needs it spelled
+    /// out.
     #[usage(long)]
     pub(crate) enroll: bool,
 
@@ -257,11 +274,16 @@ pub(crate) struct PairArgs {
 /// contact a server; a running server applies each change on its next
 /// connection.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux workload list",
+    example = "phux workload authority --init",
+    example = "phux workload --json list"
+)]
 pub(crate) struct WorkloadArgs {
     #[usage(subcommand)]
     pub(crate) action: workload::WorkloadAction,
 
-    /// Emit the result as JSON on stdout.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long, global)]
     pub(crate) json: bool,
 }
@@ -269,9 +291,14 @@ pub(crate) struct WorkloadArgs {
 /// Add and manage the machines phux reaches
 ///
 /// `--role remote` (the default) manages the servers `phux attach <name>`
-/// dials (`[[remote]]`); `--role satellite` manages the peers a federation
-/// hub dials for its users (`[[satellites]]`).
+/// dials (`[[remote]]`); `--role satellite` manages the machines a hub
+/// links and dials for its users (`[[satellites]]`).
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux host add me@mini",
+    example = "phux host ls",
+    example = "phux host rm mini"
+)]
 pub(crate) struct HostArgs {
     #[usage(subcommand)]
     pub(crate) action: host::HostAction,

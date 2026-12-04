@@ -8,11 +8,16 @@ use usage::{Args, Subcommands};
 /// With `--target`, the server creates and places the pane atomically
 /// beside a split leaf; otherwise it joins the most recently active
 /// session. The new pane's id prints to stdout. `--satellite NAME` on a
-/// federation hub routes the spawn to that satellite and qualifies the id
-/// with its host. Does not auto-start a server.
+/// hub routes the spawn to that linked machine and prefixes the id with
+/// its host. Does not auto-start a server.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux spawn -- htop",
+    example = "phux spawn --target work:1.0 --split vertical -- npm run dev",
+    example = "phux spawn --json -c /tmp"
+)]
 pub(crate) struct SpawnArgs {
-    /// Route the spawn to a configured federation satellite (a name from
+    /// Route the spawn to a machine linked to this hub (a name from
     /// `phux host ls --role satellite`).
     #[usage(long, value_name = "NAME")]
     pub(crate) satellite: Option<String>,
@@ -94,6 +99,10 @@ pub(crate) struct SpawnArgs {
 /// session. This command does not spawn: create `NEW_PANE` first with
 /// `phux spawn`, then insert it. Omitted direction defaults horizontal.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux insert-pane work:1.0 @9",
+    example = "phux insert-pane --split vertical --ratio 0.3 @7 @9"
+)]
 pub(crate) struct InsertPaneArgs {
     /// Existing layout leaf beside which `NEW_PANE` is inserted.
     pub(crate) target: String,
@@ -112,18 +121,22 @@ pub(crate) struct InsertPaneArgs {
         validate_error = "ratio must be finite and strictly between 0 and 1"
     )]
     pub(crate) ratio: f32,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
 
 /// Move a pane into another session, or beside another pane
 ///
-/// When DEST names a session, SOURCE becomes a member of it and keeps its
+/// When DEST names a session, SOURCE joins it as a pane and keeps its
 /// process, scrollback, and id; it is not placed in the destination's
 /// layout. Otherwise DEST is a pane and SOURCE is inserted beside it,
 /// crossing sessions when needed.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux mv @7 review",
+    example = "phux mv --split vertical @7 work:0.1"
+)]
 pub(crate) struct MvArgs {
     /// Pane to move.
     pub(crate) source: String,
@@ -143,7 +156,7 @@ pub(crate) struct MvArgs {
         validate_error = "ratio must be finite and strictly between 0 and 1"
     )]
     pub(crate) ratio: f32,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -153,12 +166,16 @@ pub(crate) struct MvArgs {
 /// Both selectors must each resolve to exactly one local pane. Split
 /// geometry is preserved and attached clients retain their local focus.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux swap-pane work:0.0 work:0.1",
+    example = "phux swap-pane @7 @9"
+)]
 pub(crate) struct SwapPaneArgs {
     /// First pane selector.
     pub(crate) first: String,
     /// Second pane selector.
     pub(crate) second: String,
-    /// Emit a schema-versioned JSON result or error.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 }
@@ -167,19 +184,19 @@ pub(crate) struct SwapPaneArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Set a pane's grid size",
-    long_about = "Set a pane's grid size, with no TTY.\n\n\
+    long_about = "Set a pane's grid size\n\n\
             Names one pane and gives it an exact cell geometry, without \
-            attaching. Under the default `window-size = \"smallest\"` policy \
-            the next attach, detach, or window resize recomputes the size; \
+            attaching or a TTY. Under the default `window-size = \"smallest\"` \
+            policy the next attach, detach, or resize of a client's terminal \
+            recomputes the size; \
             set `window-size = \"manual\"` when an explicit size must hold. \
             The verb reads the server's real size back and exits nonzero if \
-            it is not the one you asked for.\n\n\
-            Examples:\n  \
-            phux resize demo 120x40\n  \
-            phux resize @7 200x50 --json"
+            it is not the one you asked for.",
+    example = "phux resize demo 120x40",
+    example = "phux resize --json @7 200x50"
 )]
 pub(crate) struct ResizeArgs {
-    /// Target selector: session, session:group, session:group.pane,
+    /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
     pub(crate) target: String,
 
@@ -192,11 +209,16 @@ pub(crate) struct ResizeArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Create and place terminals; inspect creation receipts
+/// Create and place panes from JSON; read creation receipts
 ///
-/// Always returns versioned JSON. Creation commits membership, placement and
-/// launch intent together; a receipt is not process or task completion.
+/// Always returns versioned JSON. Creation commits the pane's session,
+/// placement, and launch together; a receipt is not process or task
+/// completion.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux terminal run --session work -- cargo test",
+    example = "phux terminal run --session work --timeout 60 -- make check"
+)]
 pub(crate) struct TerminalArgs {
     #[usage(subcommand)]
     pub(crate) action: TerminalAction,
@@ -208,6 +230,11 @@ pub(crate) struct TerminalArgs {
 /// local socket. This does not start a server or enroll a new host.
 /// Discovery can display operations this CLI does not yet know how to call.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux api list",
+    example = "phux api describe terminal.create",
+    example = "phux api --remote mini list"
+)]
 pub(crate) struct ApiArgs {
     /// Registered phux host to connect to instead of the local server.
     #[usage(long, value_name = "HOST")]
@@ -240,7 +267,7 @@ pub(crate) enum ApiAction {
 /// `phux terminal <action>` — the complete-intention terminal workflow.
 #[derive(Debug, Subcommands)]
 pub(crate) enum TerminalAction {
-    /// Start argv directly in a new terminal and wait for that exact execution
+    /// Start argv directly in a new pane and wait for that exact execution
     Run(TerminalRunArgs),
     /// Recover a retained creation receipt without executing or retrying anything
     ///
@@ -256,11 +283,11 @@ pub(crate) enum TerminalAction {
         #[usage(long, value_name = "HOST")]
         remote: Option<String>,
     },
-    /// Create, place, and start a terminal from one strict JSON intention
+    /// Create, place, and start a pane from one strict JSON intention
     ///
     /// Use `api describe terminal.create` for the complete nested request schema.
     /// Argv runs in a new process, never by typing into an existing shell.
-    /// The resource and failed/completed execution remain until explicit removal.
+    /// The pane and its finished execution remain until it is removed.
     Create {
         /// JSON intention containing `idempotency_key`, session and optional argv/cwd/env/name/placement.
         #[usage(long = "request-json", value_name = "JSON")]
@@ -268,9 +295,9 @@ pub(crate) enum TerminalAction {
     },
 }
 
-/// Direct argv execution with no shell input or focus selection.
+/// Start argv directly in a new pane and wait for that exact execution
 ///
-/// Waits by default. Prints a JSON result, then returns the child's exit status
+/// No shell input and no focus selection. Waits by default. Prints a JSON result, then returns the child's exit status
 /// (128 plus signal if signaled). The JSON result distinguishes a child exit
 /// from a phux timeout, failed launch, or unknown outcome.
 #[derive(Debug, Args)]
@@ -307,6 +334,11 @@ pub(crate) struct TerminalRunArgs {
 /// `--timeout` (exit 124), and prints a cursor that resumes it. `methods`
 /// lists what the resource answers. None of them attaches or resizes.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux resource show @7",
+    example = "phux resource wait --timeout 60 @7",
+    example = "phux resource methods @7"
+)]
 pub(crate) struct ResourceArgs {
     #[usage(subcommand)]
     pub(crate) action: ResourceAction,
@@ -318,6 +350,11 @@ pub(crate) struct ResourceArgs {
 /// the `#tag` selector addresses every pane carrying that tag — e.g.
 /// `phux kill #build`, `phux snapshot #web`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux tag add @7 build",
+    example = "phux tag ls work",
+    example = "phux tag rm @7 build"
+)]
 pub(crate) struct TagArgs {
     #[usage(subcommand)]
     pub(crate) action: TagAction,
@@ -401,7 +438,7 @@ pub(crate) enum TagAction {
     /// List the tags on each pane a selector resolves to
     #[usage(alias = "list")]
     Ls {
-        /// Target selector (session, `session:group`, `@id`, `.`, `#tag`).
+        /// Target selector (session, `session:tab`, `@id`, `.`, `#tag`).
         target: String,
 
         #[usage(flatten)]

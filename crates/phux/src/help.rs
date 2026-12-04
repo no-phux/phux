@@ -10,11 +10,19 @@ use crate::{Cli, environment, exit_codes, output};
 /// by [`help_topic`].
 const ROOT_LEARN_MORE: &str = "\
 Learn more:
+  phux help all            Every command, including the ones not listed here
   phux <command> --help    Flags and examples for one command
-  phux help targets        How TARGET names sessions, groups, panes, agents
+  phux help targets        How TARGET names sessions, tabs, panes, agents
+  phux help json           What --json prints, for scripts
+  phux help remote         Run a command against another machine
   phux help environment    Environment variables phux reads
   phux help exit-codes     Exit statuses, for scripts
 ";
+
+/// The `surface` a root verb declares to leave the root page: it is listed
+/// by `phux help all` and keeps its own page, completions, and reference
+/// section. The root page shows the verbs most sessions need.
+pub(crate) const EXTENDED_SURFACE: &str = "extended";
 
 /// The `phux help targets` topic: the selector grammar every TARGET-taking
 /// verb shares. The sigils are the ones `selector::Selector` parses; the
@@ -26,10 +34,10 @@ TARGETS
   take, give, signal, ask) reads the same grammar:
 
   name              A session by name             phux snapshot work
-  name:G            Group (tab) G of a session    phux kill work:1
-  name:G.P          Pane P of group G             phux send-keys work:1.0 C-c
+  name:T            Tab T of a session            phux kill work:1
+  name:T.P          Pane P of tab T               phux send-keys work:1.0 C-c
   @N                A pane by id (`phux ls`)      phux run @7 \"cargo test\"
-  host/@N           A pane on a federation peer   phux snapshot edge/@7
+  host/@N           A pane on another machine     phux snapshot edge/@7
   #tag              Every pane carrying a tag     phux kill #build
   %agent            The pane an agent runs in     phux wait %reviewer
   ^key              A session or pane by key      phux kill ^3f9a2c
@@ -37,10 +45,47 @@ TARGETS
 
   `=` is reserved: it means the attached view's focus history, which a
   headless caller does not have, so the verbs refuse it and say so.
-  Group and pane numbers count from zero; a group name works in place
-  of G. A key prefix (`phux ls -l` shows keys) needs six or more digits. A name that is also a
-  registered host (`phux host ls`) dials that host from `phux attach`;
-  pass `--socket` to force the local reading.
+  Tab and pane numbers count from zero; a tab name works in place of T.
+  A key prefix (`phux ls -l` shows keys) needs six or more digits. A
+  name that is also a registered host (`phux host ls`) dials that host
+  from `phux attach`; pass `--socket` to force the local reading.
+";
+
+/// The `phux help json` topic: the contract every `--json` flag shares,
+/// which its one-line flag description points at.
+const JSON_HELP: &str = "\
+JSON OUTPUT
+  `--json` prints one versioned JSON document on stdout instead of text.
+  Each document names its schema, so a script can check what it reads.
+
+  On failure stdout stays empty and stderr carries one JSON error object
+  with a stable `error.code` and a `remedy`; the exit status is the same
+  as without `--json` (`phux help exit-codes`). Verbs that follow a
+  stream (`watch`, `--follow`) print one JSON record per line instead of
+  one document.
+
+  Example:
+    phux ls --json
+";
+
+/// The `phux help remote` topic: what `--remote HOST` does on every verb
+/// that takes it, so each flag needs only one line.
+const REMOTE_HELP: &str = "\
+REMOTE
+  `--remote HOST` runs a command against the phux server on another
+  machine instead of the local socket, ssh-style: `--remote me@mini`.
+  HOST is `[USER@]HOST[:PORT]`; PORT defaults to 8788.
+
+  A host registered with `phux host add` is dialed directly. An
+  unregistered one is paired over ssh first, except by `ls`, `version`,
+  `whoami`, `doctor`, `upload`, `download`, and `--json` calls, which
+  refuse it: register the host first. `--remote` cannot be combined
+  with `--socket`.
+
+  Examples:
+    phux ls --remote me@mini
+    phux kill --remote me@mini work:1
+    phux host add me@mini
 ";
 
 /// Deliberately small `phux -h` start-here view. `phux --help` owns the full
@@ -58,7 +103,8 @@ Start here:\n  \
   phux agent list          See agents and their current state\n  \
   phux api list            Discover the connected server's public operations\n  \
   phux --skill             Teach an agent how to drive phux\n\n\
-Run `phux --help` for every command or `phux <command> --help` for details.\n";
+Run `phux --help` for the main commands, `phux help all` for every command,\n\
+or `phux <command> --help` for details.\n";
 
 pub(crate) fn short_help_requested() -> bool {
     short_help_requested_in(std::env::args_os().skip(1))
@@ -91,10 +137,19 @@ where
 /// The names (and aliases) `phux help <topic>` answers: pages that are not
 /// commands.
 const HELP_TOPICS: &[(&str, &[&str])] = &[
+    ("all", &["commands"]),
     ("targets", &["target", "selectors", "selector"]),
+    ("json", &[]),
+    ("remote", &["remotes"]),
     ("environment", &["env", "environment-variables"]),
     ("exit-codes", &["exit-status", "exit-code", "exit"]),
 ];
+
+/// Every topic's canonical name, in the order `phux help` lists them.
+#[cfg(test)]
+pub(crate) fn topic_names() -> Vec<&'static str> {
+    HELP_TOPICS.iter().map(|(name, _)| *name).collect()
+}
 
 /// Render one help topic by name or alias, or `None` for a word that is
 /// not a topic.
@@ -103,7 +158,10 @@ pub(crate) fn help_topic(word: &str) -> Option<String> {
         .iter()
         .find(|(name, aliases)| *name == word || aliases.contains(&word))?;
     Some(match *topic {
+        "all" => render_inventory(usage::help::Style::PLAIN),
         "targets" => TARGETS_HELP.to_owned(),
+        "json" => JSON_HELP.to_owned(),
+        "remote" => REMOTE_HELP.to_owned(),
         "environment" => environment::environment_section(),
         "exit-codes" => {
             let mut page = exit_codes::exit_status_section();
@@ -126,6 +184,10 @@ pub(crate) fn help_request(args: &[std::ffi::OsString]) -> Option<ExitCode> {
         return Some(ExitCode::SUCCESS);
     };
     let word = word.to_string_lossy();
+    if word == "all" || word == "commands" {
+        output::bytes(render_inventory(help_style()).as_bytes());
+        return Some(ExitCode::SUCCESS);
+    }
     if let Some(page) = help_topic(&word) {
         output::bytes(page.as_bytes());
         return Some(ExitCode::SUCCESS);
@@ -206,32 +268,97 @@ pub(crate) fn help_style() -> usage::help::Style {
 
 /// Render one command's help page. Every help surface (`--help`, `phux
 /// help`, the generated reference) goes through here so they agree; the
-/// root long page gains [`ROOT_LEARN_MORE`], appended rather than declared
-/// as `after_help` because the renderer would reflow its columns.
+/// root page lists only the verbs not on the [`EXTENDED_SURFACE`], and its
+/// long form gains [`ROOT_LEARN_MORE`], appended rather than declared as
+/// `after_help` because the renderer would reflow its columns.
 pub(crate) fn render_help_page(
     cmd: &usage::Command<'_>,
     long: bool,
     style: usage::help::Style,
 ) -> Option<String> {
-    let mut page = bare_required_flags(&usage::help::render_styled(Cli::spec(), cmd, long, style)?);
-    if long && std::ptr::eq(cmd, Cli::spec().root.cmd) {
-        page.push('\n');
-        // Colour is decided by the style, not the palette: a palette on a
-        // plain style still renders plain.
-        if style.palette(usage::help::Palette::DEFAULT) == usage::help::Style::PLAIN {
-            page.push_str(ROOT_LEARN_MORE);
-        } else {
-            // The same weight the palette gives every other heading.
-            let (heading, rest) = ROOT_LEARN_MORE
-                .split_once('\n')
-                .unwrap_or((ROOT_LEARN_MORE, ""));
-            page.push_str("\x1b[1m");
-            page.push_str(heading);
-            page.push_str("\x1b[0m\n");
-            page.push_str(rest);
-        }
+    if std::ptr::eq(cmd, Cli::spec().root.cmd) {
+        return render_root_page(root_page_spec(), long, style);
+    }
+    Some(bare_required_flags(&usage::help::render_styled(
+        Cli::spec(),
+        cmd,
+        long,
+        style,
+    )?))
+}
+
+/// The full grouped inventory `phux help all` prints: the root page with
+/// every visible verb, extended ones included.
+pub(crate) fn render_inventory(style: usage::help::Style) -> String {
+    render_root_page(Cli::spec(), true, style).unwrap_or_default()
+}
+
+/// Render the root page from `spec`, with the Learn more footer on the
+/// long page.
+fn render_root_page(
+    spec: &usage::spec::Spec<'_>,
+    long: bool,
+    style: usage::help::Style,
+) -> Option<String> {
+    let mut page = bare_required_flags(&usage::help::render_styled(
+        spec,
+        Cli::spec().root.cmd,
+        long,
+        style,
+    )?);
+    if !long {
+        return Some(page);
+    }
+    page.push('\n');
+    // Colour is decided by the style, not the palette: a palette on a
+    // plain style still renders plain.
+    if style.palette(usage::help::Palette::DEFAULT) == usage::help::Style::PLAIN {
+        page.push_str(ROOT_LEARN_MORE);
+    } else {
+        // The same weight the palette gives every other heading.
+        let (heading, rest) = ROOT_LEARN_MORE
+            .split_once('\n')
+            .unwrap_or((ROOT_LEARN_MORE, ""));
+        page.push_str("\x1b[1m");
+        page.push_str(heading);
+        page.push_str("\x1b[0m\n");
+        page.push_str(rest);
     }
     Some(page)
+}
+
+/// Whether a root verb is listed only by `phux help all`.
+pub(crate) fn is_extended(sub: &usage::spec::CommandMeta<'_>) -> bool {
+    sub.extra.surface == Some(EXTENDED_SURFACE)
+}
+
+/// The spec the root page renders from: [`Cli::spec`] with every
+/// [`EXTENDED_SURFACE`] verb hidden from the root's command list. Only the
+/// root page reads it, so the verbs keep their pages, completions, and
+/// parse table; the renderer finds a command by address, which the copies
+/// keep.
+fn root_page_spec() -> &'static usage::spec::Spec<'static> {
+    static SPEC: std::sync::OnceLock<usage::spec::Spec<'static>> = std::sync::OnceLock::new();
+    SPEC.get_or_init(|| {
+        let full = Cli::spec();
+        let subcommands: Vec<&'static usage::spec::CommandMeta<'static>> = full
+            .root
+            .subcommands
+            .iter()
+            .map(|&sub| {
+                if is_extended(sub) {
+                    &*Box::leak(Box::new(usage::spec::CommandMeta { hide: true, ..*sub }))
+                } else {
+                    sub
+                }
+            })
+            .collect();
+        let root = Box::leak(Box::new(usage::spec::CommandMeta {
+            subcommands: Box::leak(subcommands.into_boxed_slice()),
+            ..*full.root
+        }));
+        usage::spec::Spec { root, ..*full }
+    })
 }
 
 /// Rewrite the `Usage:` block of rendered help or a parse failure so a
