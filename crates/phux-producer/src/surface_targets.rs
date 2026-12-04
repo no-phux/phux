@@ -4,16 +4,11 @@
 //! `display`); macOS lists on-screen windows, whose titles only a process
 //! with Screen Recording access sees, so Rune runs it there.
 
-use std::process::ExitCode;
-
 use serde::Serialize;
-
-use crate::commands::json_err;
-use crate::exit_codes::EXIT_FAILURE;
 
 /// One thing a mirror can be pointed at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub(crate) struct CaptureTarget {
+pub struct CaptureTarget {
     /// What `phux agent surface mirror` takes.
     pub target: String,
     /// `display` or `window`.
@@ -22,37 +17,12 @@ pub(crate) struct CaptureTarget {
     pub label: String,
 }
 
-pub(super) fn run_targets(json: bool) -> ExitCode {
-    match list() {
-        Ok(targets) if json => {
-            outln!(
-                "{}",
-                serde_json::json!({ "schema_version": 1, "targets": targets })
-            );
-            ExitCode::SUCCESS
-        }
-        Ok(targets) => {
-            for t in targets {
-                outln!("{}\t{}\t{}", t.kind, t.target, t.label);
-            }
-            ExitCode::SUCCESS
-        }
-        Err(message) => json_err::Refusal::new(
-            json_err::codes::WORKLOAD,
-            message,
-            "capture targets are listed on macOS and on Linux under Hyprland",
-            EXIT_FAILURE,
-        )
-        .emit(json),
-    }
-}
-
 /// This host's capture targets.
 #[cfg_attr(
     target_os = "linux",
     allow(clippy::unnecessary_wraps, reason = "fails on macOS")
 )]
-pub(crate) fn list() -> Result<Vec<CaptureTarget>, String> {
+pub fn list() -> Result<Vec<CaptureTarget>, String> {
     #[cfg(target_os = "linux")]
     {
         let env = super::surface_grim::session_env();

@@ -6,12 +6,13 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::tree::Kind;
+use phux_producer::surface::{self as surface_mirror, Frames};
 use usage::ValueEnum;
 
 use crate::commands::json_err;
-use crate::exit_codes::EXIT_USAGE;
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
-use super::{Sink, run_follow, run_open, run_publish, run_snapshot, surface_mirror};
+use super::{Sink, run_follow, run_open, run_publish, run_snapshot};
 
 /// `phux agent surface open|publish|snapshot|follow`: the same verbs over a
 /// `PixelSurface`, whose documents are PNG or JPEG images and go to files.
@@ -143,7 +144,7 @@ pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> Ex
             dry_run_input,
             json,
         } => {
-            super::parent_watch::exit_with(*parent_pid);
+            phux_producer::exit_with(*parent_pid);
             match frames.resolve(*json, FrameFormat::Png) {
                 Ok(frames) => surface_mirror::run_mirror(surface_mirror::MirrorArgs {
                     window,
@@ -159,10 +160,10 @@ pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> Ex
             }
         }
         SurfaceAction::Standing { parent_pid } => {
-            super::parent_watch::exit_with(*parent_pid);
+            phux_producer::exit_with(*parent_pid);
             super::surface_standing::run_standing(socket)
         }
-        SurfaceAction::Targets { json } => super::surface_targets::run_targets(*json),
+        SurfaceAction::Targets { json } => run_targets(*json),
         SurfaceAction::Follow {
             target,
             out,
@@ -179,6 +180,32 @@ pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> Ex
             *json,
             socket,
         ),
+    }
+}
+
+/// `phux agent surface targets`: what `mirror` can name on this host.
+fn run_targets(json: bool) -> ExitCode {
+    match phux_producer::surface::targets() {
+        Ok(targets) if json => {
+            outln!(
+                "{}",
+                serde_json::json!({ "schema_version": 1, "targets": targets })
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(targets) => {
+            for t in targets {
+                outln!("{}\t{}\t{}", t.kind, t.target, t.label);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(message) => json_err::Refusal::new(
+            json_err::codes::WORKLOAD,
+            message,
+            "capture targets are listed on macOS and on Linux under Hyprland",
+            EXIT_FAILURE,
+        )
+        .emit(json),
     }
 }
 
@@ -230,16 +257,9 @@ pub(crate) enum FrameFormat {
     Jpeg,
 }
 
-/// [`FrameOpts`], checked: the JPEG quality when frames are JPEG, and the
-/// widest frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Frames {
-    pub(super) jpeg: Option<u8>,
-    pub(super) max_width: Option<u32>,
-}
-
 impl FrameOpts {
-    /// `default` is the format when `--format` is not given.
+    /// Check the options into [`Frames`]; `default` is the format when
+    /// `--format` is not given.
     pub(super) fn resolve(&self, json: bool, default: FrameFormat) -> Result<Frames, ExitCode> {
         let usage = |message: &str| {
             json_err::Refusal::new(

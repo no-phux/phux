@@ -1,0 +1,48 @@
+[package]
+name = "phux-producer"
+description = "The accessibility-tree, pixel-surface, page and document producers behind `phux agent tree|surface|page|doc|app`."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+phux-protocol.workspace = true
+phux-client.workspace = true
+phux-config.workspace = true
+# Page screencast frames and `phux agent doc serve` lines carry base64.
+base64.workspace = true
+# `phux agent page mirror` speaks the DevTools Protocol over a WebSocket.
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+# Folder and notification documents stamp local times.
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+# `process`: an app's or a parent's liveness and its quit signal.
+rustix = { version = "1.1", default-features = false, features = ["std", "process"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+accessibility = "0.2.0"
+accessibility-sys = "0.2.0"
+core-foundation = "0.10"
+# The safe CGEvent API posts a surface mirror's input; `highsierra` adds scroll events.
+core-graphics = { version = "0.24", features = ["highsierra"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# `phux agent tree mirror` on Linux reads AT-SPI over D-Bus.
+zbus = { version = "6.2", default-features = false, features = ["tokio"] }
+# `net`: the surface mirror's Wayland input sends its keymap fd over `SCM_RIGHTS`;
+# `fs`: its keymap is a sealed memfd.
+rustix = { version = "1.1", default-features = false, features = ["net", "fs"] }

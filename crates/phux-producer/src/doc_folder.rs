@@ -25,7 +25,8 @@ struct Entry {
     modified: Option<SystemTime>,
 }
 
-pub(super) fn run(
+#[must_use]
+pub fn run(
     path: &Path,
     name: Option<&str>,
     pane: Option<&str>,

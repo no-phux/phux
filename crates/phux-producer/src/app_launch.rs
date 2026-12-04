@@ -376,7 +376,7 @@ mod mac {
 }"#;
 
     /// The windows on screen as `{id, pid, layer}`.
-    pub(in crate::commands::agent::tree) const WINDOWS: &str = r#"ObjC.import("CoreGraphics");
+    pub(crate) const WINDOWS: &str = r#"ObjC.import("CoreGraphics");
 const list = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly | $.kCGWindowListExcludeDesktopElements, 0);
 const windows = ObjC.deepUnwrap(ObjC.castRefToObject(list)) || [];
 JSON.stringify(windows.map(w => ({ id: w.kCGWindowNumber, pid: w.kCGWindowOwnerPID, layer: w.kCGWindowLayer })));"#;
@@ -402,7 +402,7 @@ JSON.stringify(windows.map(w => ({ id: w.kCGWindowNumber, pid: w.kCGWindowOwnerP
     }
 
     /// The on-screen window listing, for [`super::window_of_pid`].
-    pub(in crate::commands::agent::tree) fn windows() -> String {
+    pub(crate) fn windows() -> String {
         jxa(WINDOWS, &[]).unwrap_or_default()
     }
 }

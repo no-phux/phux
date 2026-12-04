@@ -2519,14 +2519,10 @@ dependencies = [
 name = "phux"
 version = "0.176.1"
 dependencies = [
- "accessibility",
- "accessibility-sys",
  "anstyle",
  "base64 0.23.1",
  "blake2",
  "bytes",
- "core-foundation",
- "core-graphics",
  "futures-util",
  "jiff",
  "jsonschema",
@@ -2545,6 +2541,7 @@ dependencies = [
  "phux-frozen",
  "phux-perf",
  "phux-plugin",
+ "phux-producer",
  "phux-protocol",
  "phux-record",
  "phux-resource",
@@ -2572,7 +2569,6 @@ dependencies = [
  "tracing",
  "usage-rs",
  "uuid",
- "zbus",
 ]
 
 [[package]]
@@ -2889,6 +2885,30 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "phux-producer"
+version = "0.176.1"
+dependencies = [
+ "accessibility",
+ "accessibility-sys",
+ "base64 0.23.1",
+ "core-foundation",
+ "core-graphics",
+ "futures-util",
+ "jiff",
+ "phux-client",
+ "phux-config",
+ "phux-protocol",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
+ "zbus",
 ]
 
 [[package]]
