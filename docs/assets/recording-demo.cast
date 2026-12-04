@@ -7,7 +7,7 @@
 [0.762, "o", "$ "]
 [1.394, "o", "phux ls"]
 [1.394, "o", "\r\n"]
-[1.406, "o", "recdemo: 1 window\r\nwork: 1 window\r\n"]
+[1.406, "o", "SESSION  STATUS\r\nrecdemo  1 running\r\nwork     1 running\r\n"]
 [1.407, "o", "$ "]
 [3.407, "o", "# record one of them. a pure obser"]
 [3.408, "o", "ver: no attach, no resize"]
