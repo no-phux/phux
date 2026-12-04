@@ -88,6 +88,9 @@ const NAMES: [string, string][] = [
   ["motion.loop", "Loops"],
   ["motion.loop.pulse", "Pulse"],
   ["motion.loop.*", "Period"],
+  ["density", "Densities"],
+  ["density.*", "Density"],
+  ["density.*.list", "ListRhythm"],
   ["material", "Material"],
   ["material.glass", "Glass"],
   ["material.glass.blur", "GlassBlur"],
@@ -280,6 +283,11 @@ export function tokenRoots(
       value: d.motion,
     },
     { key: "material", doc: "Glass and metal (spec §1.9).", value: d.material },
+    {
+      key: "density",
+      doc: "How tightly the chrome draws: comfortable and compact (variants/density.json).",
+      value: d.variants.density,
+    },
     { key: "identity", doc: "Host, session and provider identity colours.", value: d.identity },
     {
       key: "status",

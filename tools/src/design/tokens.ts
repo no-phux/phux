@@ -21,6 +21,7 @@ import {
   coreOf,
   terminalTheme,
   validateCatalog,
+  validateDensity,
   validateHouseColor,
   type CatalogTheme,
   type Sources,
@@ -225,6 +226,7 @@ export function resolveTokens(S: Sources): Resolved {
       forced_colors: Object.fromEntries(
         Object.entries(S.forcedColors).filter(([k]) => k !== "source"),
       ),
+      density: validateDensity(S.density),
     },
     vocabulary,
     status: S.status.ladder,

@@ -1,0 +1,11 @@
+{
+  "source": "How tightly the chrome draws, after Rex's comfortable and compact densities: a list's row height, its padding above and below, the gap between rows, and the height of a pane's title row. Comfortable rows hold a name and a detail line; compact rows hold one line at the house row height, flush. Values sit on the 4 pt grid (space.*).",
+  "comfortable": {
+    "list": { "row_h": 32, "row_py": 2, "gap": 2 },
+    "pane_header_h": 28
+  },
+  "compact": {
+    "list": { "row_h": 28, "row_py": 0, "gap": 0 },
+    "pane_header_h": 24
+  }
+}

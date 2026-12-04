@@ -541,6 +541,25 @@ pub struct Material {
     pub metal: Metal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ListRhythm {
+    pub row_h: f32,
+    pub row_py: f32,
+    pub gap: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Density {
+    pub list: ListRhythm,
+    pub pane_header_h: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Densities {
+    pub comfortable: Density,
+    pub compact: Density,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostColor {
     pub id: &'static str,
@@ -1693,6 +1712,26 @@ pub const MATERIAL: Material = Material {
             },
             passes: 1,
         },
+    },
+};
+
+/// How tightly the chrome draws: comfortable and compact (variants/density.json).
+pub const DENSITY: Densities = Densities {
+    comfortable: Density {
+        list: ListRhythm {
+            row_h: 32.0,
+            row_py: 2.0,
+            gap: 2.0,
+        },
+        pane_header_h: 28.0,
+    },
+    compact: Density {
+        list: ListRhythm {
+            row_h: 28.0,
+            row_py: 0.0,
+            gap: 0.0,
+        },
+        pane_header_h: 24.0,
     },
 };
 
