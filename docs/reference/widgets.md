@@ -31,7 +31,7 @@ Options:
 
 ## `exec`
 
-The first output line of a user-supplied command, run by the client on an interval as a bounded child process (10s hard cap, `kill_on_drop`) — render never blocks on it; the bar shows the last completed run, and a failed or timed-out run keeps the last good output.
+The first output line of a user-supplied command (read to at most 4 KiB, the rest drained), run by the client on an interval as a bounded child process (10s hard cap, `kill_on_drop`) — render never blocks on it; the bar shows the last completed run, and a failed or timed-out run keeps the last good output.
 
 Options:
 

@@ -363,6 +363,21 @@ pub fn strip_escapes(line: &str) -> String {
     parse_ansi_line(line).into_iter().map(|c| c.ch).collect()
 }
 
+/// The most characters [`plain_text`] keeps.
+pub const MAX_TEXT_CHARS: usize = 256;
+
+/// A widget's words for a client that draws text in its own ink: escape
+/// sequences and control characters dropped, trimmed, at most
+/// [`MAX_TEXT_CHARS`].
+#[must_use]
+pub fn plain_text(line: &str) -> String {
+    strip_escapes(line)
+        .trim()
+        .chars()
+        .take(MAX_TEXT_CHARS)
+        .collect()
+}
+
 const ESC: char = '\u{1b}';
 const BEL: char = '\u{7}';
 
