@@ -36,7 +36,11 @@ over the server's `/api/pty` WebSocket, beside the session timeline. It is
 MIT-licensed, and other Rune apps can
 [embed its crates](https://github.com/anomalyco/opencode-rune/blob/dev/README.md#architecture)
 (the session timeline, the terminal pane, the OpenCode client) by git
-dependency.
+dependency. Phux Rune does this behind a lab: a build with the
+`opencode-view` feature draws an OpenCode session's
+[timeline in a pane](../clients/rune/OPENCODE.md) beside your terminals, and
+phux ships a [plugin](../integrations/opencode-rune/README.md) that shows
+phux agents inside OpenCode (Rune).
 
 ## Choose by the job
 
