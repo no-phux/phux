@@ -98,4 +98,15 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  still read when this is unset.",
         applies: Applies::NextAttach,
     },
+    SettingSpec {
+        key: "labs.opencode-timeline",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "OpenCode agent sessions open as OpenCode's own timeline in Rune",
+        detail: "Only a Rune desktop build with the opencode-view feature acts on it: an \
+                 OpenCode agent session that names its native session becomes a place the \
+                 window can go, drawn as OpenCode's read-only timeline. Unset and false keep \
+                 the terminal; other clients ignore it.",
+        applies: Applies::NextAttach,
+    },
 ];

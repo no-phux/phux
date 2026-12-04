@@ -245,8 +245,12 @@ impl Desk {
         }
         changed
     }
+    /// Whether `id` is drawn without a terminal view: a document mirror, or
+    /// an agent session a feature draws (`features::opencode::shows`).
+    /// Nothing typed, pasted or dropped reaches either as terminal input.
     pub fn is_document(&self, id: &ResourceId) -> bool {
         self.connection.resources.entries.contains_key(id)
+            || crate::features::opencode::shows(self, id)
     }
 
     pub(super) fn listed_resources(&self) -> Vec<ResourceId> {

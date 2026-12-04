@@ -60,7 +60,7 @@ fn form(draft: &Draft) -> Result<Value, String> {
         .and_then(Value::as_object)
         .ok_or("Provider form has no supported properties schema. Nothing was submitted.")?;
     let mut values = serde_json::Map::new();
-    for (id, schema) in properties {
+    for (id, schema) in by_name(properties) {
         if let Some(value) = form_field(draft, id, schema)? {
             values.insert(id.clone(), value);
         }
@@ -133,6 +133,15 @@ pub(crate) fn required(question: &NativeQuestion, id: &str) -> bool {
         .get("required")
         .and_then(Value::as_array)
         .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(id)))
+}
+
+/// A form schema's fields by name. `serde_json` keeps an object's own order
+/// only when something in the build enables `preserve_order` (the
+/// `opencode-view` feature's crates do); a form must not change with that.
+pub(crate) fn by_name(properties: &serde_json::Map<String, Value>) -> Vec<(&String, &Value)> {
+    let mut fields: Vec<_> = properties.iter().collect();
+    fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    fields
 }
 
 /// A form's fields that offer a fixed set (`oneOf` consts, `enum`, or a

@@ -67,6 +67,7 @@ impl Satellite<'_> {
             program: (desk.connection.topology.as_ref())
                 .and_then(|t| t.pane(self.id))
                 .map(Program::of),
+            agent: None,
         }
     }
 }

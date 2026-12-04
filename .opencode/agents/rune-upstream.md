@@ -128,7 +128,10 @@ from evidence, state the assumption in the PR, and keep going.
    `cargo update --manifest-path clients/rune/Cargo.toml -p rune`;
    `tests/policy/pins.rs` checks agreement and holds the pin until its
    stated adaptation lands (update its crate sets if upstream's patch set
-   changes). Run the upstream `ImeSync` tests listed in
+   changes). The optional `opencode-view` feature's opencode-rune entries
+   must sit on a commit that pins the same Rune: move them with the bump
+   (`-p session-view`), or bump Rune no further than opencode-rune's pin
+   (`clients/rune/OPENCODE.md`). Run the upstream `ImeSync` tests listed in
    `clients/rune/DEVELOP.md`. Fix every break the way upstream fixed its examples:
    real code, no shims, no new `#[allow]`, no skipped tests. **Adopt** what
    upstream now offers that phux works around or lacks: search `clients/rune`

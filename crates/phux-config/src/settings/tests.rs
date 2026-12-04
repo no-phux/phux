@@ -12,6 +12,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "defaults.fixed-cwd",
     "defaults.attach-session",
     "labs.predictive-echo",
+    "labs.opencode-timeline",
     "voice.transcriber",
     "voice.timeout-secs",
     "organize.jev-key-command",

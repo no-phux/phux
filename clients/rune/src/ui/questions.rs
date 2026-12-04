@@ -240,7 +240,7 @@ fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     // The panel already leaves s2 before its actions; this margin makes that
     // action separation s4, without changing the question's heading or message.
     let mut fields = col().w_full().gap(t.space.s3).mb(t.space.s2);
-    for (id, schema) in properties {
+    for (id, schema) in crate::desk::questions::response::by_name(properties) {
         if at.phone {
             let group = col().key(at.owner.form_key(id)).w_full().gap(t.space.s1);
             fields = fields.child(form_field(group, draft, id, schema, at, t));

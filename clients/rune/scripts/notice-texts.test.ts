@@ -45,6 +45,22 @@ test("a same-named crate outside the pinned checkout keeps its own license", () 
     .toEqual(["Another license"]);
 });
 
+test("opencode-rune's crates retain their own workspace copyright", () => {
+  const rune = fixture();
+  writeFileSync(join(rune.root, "LICENSE"), "Rune workspace license");
+  const opencode = fixture();
+  const license = canonicalLicenses().MIT.replace("{holders}", "2026 Anomaly");
+  writeFileSync(join(opencode.root, "LICENSE"), license);
+  const crates = [rune.crate("rune"), opencode.crate("session-view"), opencode.crate("opencode-kit")];
+  const read = runeNoticeReader(crates, canonicalLicenses());
+  expect(read(crates[0]!).get("workspace/LICENSE")).toBe("Rune workspace license");
+  for (const entry of crates.slice(1)) expect(read(entry).get("workspace/LICENSE")).toBe(license);
+  expect(renderNotices(crates, read, "Phux Rune")).not.toContain("The session-view authors");
+  const bare = fixture();
+  expect(() => runeNoticeReader([crates[0]!, bare.crate("session-view")], canonicalLicenses()))
+    .toThrow("opencode-rune's workspace LICENSE is missing");
+});
+
 test("missing Rune or workspace license fails closed", () => {
   expect(() => runeNoticeReader([], canonicalLicenses())).toThrow("missing from the shipping graph");
   const { crate } = fixture();

@@ -1,0 +1,125 @@
+//! `Desk` as session-view's host. The timeline's state lives in
+//! `Desk::features.opencode`; these are its accessors and the few callbacks
+//! a read-only timeline uses.
+
+use opencode_kit::model::Transcript;
+use rune::Tx;
+use rune_knobs::Knobs;
+use session_view::TimelineHost;
+use session_view::{copied, diagram, disclosure, images, jump, line_reveal, working};
+
+use crate::desk::Desk;
+
+/// The schemes a link in a timeline opens with: the web and mail, never a
+/// file or an app's own scheme.
+fn openable(url: &str) -> bool {
+    ["https://", "http://", "mailto:"].iter().any(|scheme| {
+        url.get(..scheme.len())
+            .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
+    })
+}
+
+impl TimelineHost for Desk {
+    fn knobs(&self) -> &Knobs {
+        &self.features.opencode.knobs
+    }
+
+    fn clock(&self) -> f64 {
+        self.features.opencode.clock
+    }
+
+    fn now_ms(&self) -> i64 {
+        self.features.opencode.now_ms
+    }
+
+    fn active_session_id(&self) -> Option<&str> {
+        self.features.opencode.active.as_deref()
+    }
+
+    fn transcript(&self, session: &str) -> Option<&Transcript> {
+        let held = self.features.opencode.sessions.get(session)?;
+        Some(&held.transcript)
+    }
+
+    fn transcript_version(&self, session: &str) -> Option<u64> {
+        Some(self.features.opencode.sessions.get(session)?.version)
+    }
+
+    fn session_title(&self, session: &str) -> Option<String> {
+        self.features.opencode.titles.get(session).cloned()
+    }
+
+    fn for_each_tracked_session(&self, mut f: impl FnMut(&str)) {
+        self.features.opencode.sessions.keys().for_each(|id| f(id));
+    }
+
+    fn open_link(&mut self, url: &str, tx: &mut Tx) {
+        if openable(url) {
+            let _ = tx.open_url(url);
+        }
+    }
+
+    fn expanded(&self) -> &disclosure::Disclosures {
+        &self.features.opencode.view.expanded
+    }
+    fn expanded_mut(&mut self) -> &mut disclosure::Disclosures {
+        &mut self.features.opencode.view.expanded
+    }
+    fn copied_state(&self) -> &copied::Copied {
+        &self.features.opencode.view.copied
+    }
+    fn copied_state_mut(&mut self) -> &mut copied::Copied {
+        &mut self.features.opencode.view.copied
+    }
+    fn working_state(&self) -> &working::Working {
+        &self.features.opencode.view.working
+    }
+    fn working_state_mut(&mut self) -> &mut working::Working {
+        &mut self.features.opencode.view.working
+    }
+    fn diagrams(&self) -> &diagram::Diagrams {
+        &self.features.opencode.view.diagram
+    }
+    fn diagrams_mut(&mut self) -> &mut diagram::Diagrams {
+        &mut self.features.opencode.view.diagram
+    }
+    fn media_store(&self) -> &images::MediaStore {
+        &self.features.opencode.view.media
+    }
+    fn media_store_mut(&mut self) -> &mut images::MediaStore {
+        &mut self.features.opencode.view.media
+    }
+    fn line_hold(&self) -> &line_reveal::Hold {
+        &self.features.opencode.view.line_hold
+    }
+    fn line_hold_mut(&mut self) -> &mut line_reveal::Hold {
+        &mut self.features.opencode.view.line_hold
+    }
+    fn ends(&self) -> &jump::Ends {
+        &self.features.opencode.view.ends
+    }
+    fn ends_mut(&mut self) -> &mut jump::Ends {
+        &mut self.features.opencode.view.ends
+    }
+    fn math_client(&self) -> Option<&rune_kit::math::Client> {
+        Some(&self.features.opencode.view.math)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_web_and_mail_links_open() {
+        for url in ["https://phux.sh", "HTTP://example.com/a", "mailto:a@b.c"] {
+            assert!(super::openable(url), "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "vscode://x",
+            "ftp://a",
+        ] {
+            assert!(!super::openable(url), "{url}");
+        }
+    }
+}

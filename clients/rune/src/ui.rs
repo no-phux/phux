@@ -220,6 +220,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let root = ground(el().w_full().h_full(), desk.glass(), &t)
         .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
         .child(main);
+    crate::features::opencode::overlays(desk, p, cx);
     floating(root, desk, p, band, cx)
 }
 

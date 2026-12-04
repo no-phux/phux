@@ -2,7 +2,10 @@
  * Print the third-party notice Phux Rune ships, over this workspace's Cargo
  * graph.
  *
- * Usage: bun clients/rune/scripts/notices.ts TARGET > THIRD-PARTY-NOTICES.txt
+ * Usage: bun clients/rune/scripts/notices.ts TARGET [FEATURES] > THIRD-PARTY-NOTICES.txt
+ *
+ * FEATURES is the build's Cargo feature list (`opencode-view`), so a build
+ * with an optional feature lists the crates that feature links.
  */
 import { dirname, resolve } from "node:path";
 import {
@@ -12,8 +15,8 @@ import {
 } from "./third-party.ts";
 import { identityNotices, runeNoticeReader } from "./notice-texts.ts";
 
-const [target] = process.argv.slice(2);
-if (target === undefined) throw new Error("usage: notices.ts TARGET");
+const [target, features = ""] = process.argv.slice(2);
+if (target === undefined) throw new Error("usage: notices.ts TARGET [FEATURES]");
 const manifest = resolve(dirname(import.meta.path), "../Cargo.toml");
 const metadata = Bun.spawnSync(
   [
@@ -26,6 +29,7 @@ const metadata = Bun.spawnSync(
     target,
     "--manifest-path",
     manifest,
+    ...(features === "" ? [] : ["--features", features]),
   ],
   { stderr: "inherit" },
 );

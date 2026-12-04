@@ -287,6 +287,7 @@ fn ancestry_and_cycles_never_invent_tab_membership() {
         mirror: "",
         parent: parent.map(ResourceId::local),
         program: None,
+        agent: None,
     };
     // 3 is 2's child, so it sits with 2 under 1; 4's parent closed; 5 and
     // 6 name each other.

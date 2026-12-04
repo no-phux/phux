@@ -62,16 +62,30 @@ pub struct Lab {
 /// `[labs] predictive-echo`: Mosh-class predictive local echo.
 pub const PREDICTIVE_ECHO: &str = "predictive-echo";
 
+/// `[labs] opencode-timeline`: Rune draws an OpenCode session's own timeline.
+pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
+
 /// Every lab, in display order.
-pub const LABS: &[Lab] = &[Lab {
-    id: PREDICTIVE_ECHO,
-    title: "Predictive echo",
-    detail: "Draws your typing before the server echoes it, so a slow link feels \
-             local. Unset turns it on over a remote dial only; true or false applies \
-             everywhere.",
-    scope: LabScope::Client,
-    default: None,
-}];
+pub const LABS: &[Lab] = &[
+    Lab {
+        id: PREDICTIVE_ECHO,
+        title: "Predictive echo",
+        detail: "Draws your typing before the server echoes it, so a slow link feels \
+                 local. Unset turns it on over a remote dial only; true or false applies \
+                 everywhere.",
+        scope: LabScope::Client,
+        default: None,
+    },
+    Lab {
+        id: OPENCODE_TIMELINE,
+        title: "OpenCode timeline",
+        detail: "In a Rune desktop build with the opencode-view feature, an OpenCode \
+                 agent session opens as OpenCode's own read-only timeline beside its \
+                 terminal. Unset is off; other builds and clients ignore it.",
+        scope: LabScope::Client,
+        default: Some(false),
+    },
+];
 
 /// The lab registered under `id`, if any.
 #[must_use]

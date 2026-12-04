@@ -118,7 +118,7 @@ test("inline Rune recipe parity requires every ordered command and its effective
   const script = run(check ?? {});
   const cwd = str(check?.["working-directory"]) ?? ".";
   const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(5);
+  expect(commands).toHaveLength(6);
   expect(cwd).toBe("clients/rune");
   const matches = (script: string, directory = cwd) =>
     runsRecipe(["rune-check"], body, [{ script, cwd: directory }]);
