@@ -191,7 +191,7 @@ impl Injector {
         if *dry_run && let Some(place) = &place {
             eprintln!(
                 "dry-run: {} on a {}x{} frame of {} at {}",
-                input_name(input),
+                input_label(input),
                 image.0,
                 image.1,
                 target_label(target),
@@ -543,7 +543,7 @@ fn shown(argv: &[String]) -> String {
 
 #[path = "surface_grim_input_dry_run.rs"]
 mod dry_run;
-use dry_run::{input_name, op_label, target_label, yes_no};
+use dry_run::{input_label, op_label, target_label, yes_no};
 
 #[cfg(test)]
 #[path = "surface_grim_input_tests.rs"]
