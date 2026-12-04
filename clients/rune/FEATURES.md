@@ -32,8 +32,9 @@ field; `changes` the sheet; `plugins` the sidebar and title bar.
   effects for one feature each.
 - Shortcuts and palette items. `Shortcut::Changes` and the plugin actions
   are commands with their own dispatch, not seams.
-- The plugin pump. It runs early in `Desk::poll` and feeds layout, not
-  `changed`; moving it into `Feature::poll` would reorder the poll.
+- The plugin pump. It runs before `Desk::poll` checks for a client, so
+  plugins keep running while disconnected; `Feature::poll` runs only with a
+  client, after the shown resource is settled.
 
 ## A new feature
 

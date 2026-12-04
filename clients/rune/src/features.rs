@@ -29,8 +29,8 @@ pub(crate) trait Feature {
     /// The window is about to open and has a waker for workers.
     fn listen(&self, _desk: &mut Desk, _waker: &Waker) {}
 
-    /// Once a poll, after the shown resource is settled. True when anything
-    /// drawn may have changed.
+    /// Once a poll while connected, after the shown resource is settled.
+    /// True when anything drawn may have changed.
     fn poll(&self, _desk: &mut Desk, _clock: f64, _tx: &mut Tx) -> bool {
         false
     }
