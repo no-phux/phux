@@ -11,11 +11,12 @@ const KIND: &str = "exec";
 /// Doc and validation spec of the `exec` kind.
 pub const SPEC: WidgetKindSpec = WidgetKindSpec {
     kind: KIND,
-    summary: "The first output line of a user-supplied command, run by the \
-              client on an interval as a bounded child process (10s hard \
-              cap, `kill_on_drop`) — render never blocks on it; the bar \
-              shows the last completed run, and a failed or timed-out run \
-              keeps the last good output.",
+    summary: "The first output line of a user-supplied command (read to at \
+              most 4 KiB, the rest drained), run by the client on an \
+              interval as a bounded child process (10s hard cap, \
+              `kill_on_drop`) — render never blocks on it; the bar shows \
+              the last completed run, and a failed or timed-out run keeps \
+              the last good output.",
     options: &[
         WidgetOptSpec {
             name: "command",

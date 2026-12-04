@@ -107,6 +107,11 @@ fn sgr_styles_and_every_other_escape_is_dropped() {
         "abcde"
     );
     assert_eq!(strip_escapes("x\u{1b}[1mA\u{1b}[31"), "xA");
+    assert_eq!(plain_text("  \u{1b}[32mok\u{1b}[0m\t "), "ok");
+    assert_eq!(
+        plain_text(&"y".repeat(MAX_TEXT_CHARS + 9)).chars().count(),
+        MAX_TEXT_CHARS
+    );
 }
 
 fn manifest(body: &str) -> (tempfile::TempDir, std::path::PathBuf) {
