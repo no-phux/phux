@@ -3,8 +3,10 @@
 //! Views style with tokens (src/ui/tokens.rs). This finds the raw literals
 //! that bypass them -- radii, blur, opacity, springs, spacing and sizes,
 //! type, borders, colours, and local style constants -- outside the owner
-//! paths (where tokens are defined) and the illustration art. Any one fails,
-//! named by file and line with the token to use instead.
+//! paths (where tokens are defined) and the illustration art. A file that
+//! calls itself illustration (`HEADER`) outside the art paths still takes
+//! its radii and padding from tokens: its buttons and chips are chrome.
+//! Any one fails, named by file and line with the token to use instead.
 
 mod scan;
 
@@ -48,25 +50,31 @@ pub(super) fn is_test(rel: &str) -> bool {
     in_tests || matches!(name, "tests.rs" | "test_support.rs") || name.ends_with("_tests.rs")
 }
 
-fn exempt(rel: &str, text: &str) -> bool {
-    let head = text
-        .char_indices()
-        .nth(2000)
-        .map_or(text, |(end, _)| &text[..end]);
+fn exempt(rel: &str) -> bool {
     [OWNERS, ART]
         .iter()
         .any(|paths| paths.iter().any(|p| rel.starts_with(p)))
         || is_test(rel)
-        || head.contains(HEADER)
+}
+
+/// Whether `text` opens with the illustration [`HEADER`].
+fn illustration(text: &str) -> bool {
+    let head = text
+        .char_indices()
+        .nth(2000)
+        .map_or(text, |(end, _)| &text[..end]);
+    head.contains(HEADER)
 }
 
 /// The raw literals in `text` at `rel`; local style constants, tables and
 /// struct updates count only in a view (`rel` of `None` counts as one).
 fn literals(text: &str, rel: Option<&str>) -> Vec<(Kind, usize)> {
     let view = rel.is_none_or(|rel| VIEWS.iter().any(|v| rel.starts_with(v)));
+    let art = illustration(text);
     find(text)
         .into_iter()
         .filter(|(kind, _)| view || !kind.view_only())
+        .filter(|(kind, _)| !art || kind.chrome())
         .collect()
 }
 
@@ -94,7 +102,7 @@ fn problems(root: &Path) -> Vec<String> {
     let mut problems = Vec::new();
     for rel in files {
         let text = super::read(&root.join(&rel));
-        if exempt(&rel, &text) {
+        if exempt(&rel) {
             continue;
         }
         for (kind, at) in literals(&text, Some(&rel)) {
@@ -226,10 +234,19 @@ fn owner_art_and_test_paths_are_exempt() {
         "src/ui/sidebar/tests.rs",
         "src/ui/gallery_tests/fixture.rs",
     ] {
-        assert!(exempt(rel, ""), "{rel}");
+        assert!(exempt(rel), "{rel}");
     }
-    assert!(exempt("src/ui/x.rs", "//! style-literals: illustration\n"));
-    assert!(!exempt("src/ui/sidebar.rs", ""));
+    assert!(!exempt("src/ui/sidebar.rs"));
+}
+
+#[test]
+fn illustration_keeps_only_its_chrome_on_tokens() {
+    let art = "//! style-literals: illustration\nfn f() {\n    el.w(120.0).fill(0x1e1f22ff)\n}\n";
+    assert_eq!(count(art, Some("src/ui/x.rs")), 0, "its drawing is its own");
+    for chrome in [".radius(6.0)", ".px(8.0)", ".py(5.0)", ".pt(40.0)"] {
+        let text = format!("//! style-literals: illustration\nfn f() {{ el{chrome} }}\n");
+        assert_eq!(count(&text, Some("src/ui/x.rs")), 1, "{chrome}");
+    }
 }
 
 #[test]

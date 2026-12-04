@@ -12,6 +12,9 @@ pub(crate) enum Kind {
     Opacity,
     Spring,
     Scale,
+    /// Padding (`.px(8.0)`): a control's inset, kept on tokens even in
+    /// illustration art.
+    Padding,
     Space,
     Type,
     TypeStruct,
@@ -46,6 +49,13 @@ impl Kind {
         )
     }
 
+    /// The forms that style a control's chrome: a corner and an inset.
+    /// Illustration art draws its own shapes, but a button in it still
+    /// takes the chrome's radius and padding.
+    pub(crate) const fn chrome(self) -> bool {
+        matches!(self, Self::Radius | Self::Padding)
+    }
+
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Radius => "radius",
@@ -53,6 +63,7 @@ impl Kind {
             Self::Opacity => "opacity",
             Self::Spring => "spring",
             Self::Scale => "scale",
+            Self::Padding => "padding",
             Self::Space => "spacing/size",
             Self::Type | Self::TypeStruct => "type",
             Self::Border => "border",
@@ -72,6 +83,7 @@ impl Kind {
             Self::Blur => "use the glass material (src/ui/tokens/glass.rs)",
             Self::Opacity | Self::ColorUpdate => "use a wash role or Tokens::alpha",
             Self::Spring | Self::Scale => "use tokens.motion",
+            Self::Padding => "use tokens.space.*",
             Self::Space => "use tokens.space.*, tokens.list.* or tokens.icon.*",
             Self::Type | Self::TypeStruct | Self::TypeUpdate => {
                 "use a type role (tokens.ty.*) or its Voice variants"
@@ -99,10 +111,15 @@ const CALLS: &[(Kind, &[&str], Arg)] = &[
         Arg::Fraction,
     ),
     (
+        Kind::Padding,
+        &["p", "px", "py", "pt", "pb", "pl", "pr", "padding"],
+        Arg::Nonzero,
+    ),
+    (
         Kind::Space,
         &[
-            "p", "px", "py", "pt", "pb", "pl", "pr", "padding", "m", "mx", "my", "mt", "mb", "ml",
-            "mr", "gap", "w", "h", "min_w", "min_h", "max_w", "max_h", "size",
+            "m", "mx", "my", "mt", "mb", "ml", "mr", "gap", "w", "h", "min_w", "min_h", "max_w",
+            "max_h", "size",
         ],
         Arg::Nonzero,
     ),

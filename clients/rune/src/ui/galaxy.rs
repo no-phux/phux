@@ -20,6 +20,9 @@ use super::state_marks::mark_color;
 use super::{Tokens, pressable};
 
 const TITLEBAR_H: f32 = phux_design::tokens::SPACE.titlebar_h;
+/// How far under a star its name starts, past the star's own drawing:
+/// illustration geometry, as the star's size is.
+const NAME_DROP: f32 = 40.0;
 use crate::activity::Mark;
 use crate::creature;
 use crate::desk::Desk;
@@ -294,8 +297,8 @@ impl Scene<'_> {
         pressable(format!("galaxy-star-{:?}", star.id), p)
             .absolute(s[0] - 60.0, s[1] - 22.0)
             .w(120.0)
-            .radius(8.0)
-            .pt(40.0 + below)
+            .radius(p.radius.md)
+            .pt(NAME_DROP + below)
             .label(format!("{}, {word}{said}", star.name))
             .on_press(move |desk: &mut Desk| desk.open_star(&id))
             .children(shown.then(|| {
@@ -355,9 +358,9 @@ impl Scene<'_> {
             .justify_end()
             .child(
                 pressable("galaxy-fit", p)
-                    .px(8.0)
-                    .py(5.0)
-                    .radius(6.0)
+                    .px(p.space.s2)
+                    .py(p.space.s1)
+                    .radius(p.radius.sm)
                     .label("Fit the whole galaxy")
                     .on_press(Desk::fit_galaxy)
                     .child(
@@ -368,9 +371,9 @@ impl Scene<'_> {
             )
             .children((waiting > 0).then(|| {
                 pressable("galaxy-next-waiting", p)
-                    .px(8.0)
-                    .py(5.0)
-                    .radius(6.0)
+                    .px(p.space.s2)
+                    .py(p.space.s1)
+                    .radius(p.radius.sm)
                     .label("Show the next agent that needs you")
                     .on_press(Desk::next_waiting)
                     .child(
@@ -398,16 +401,16 @@ fn planet_name(planet: &Machine, centre: Pt, at: Pt, p: &Tokens) -> El {
     pressable(format!("galaxy-planet-{}", planet.name), p)
         .absolute(at[0] - 70.0, at[1] + 14.0)
         .w(140.0)
-        .radius(8.0)
+        .radius(p.radius.md)
         .label(planet.name.clone())
         .on_press(move |desk: &mut Desk| desk.fly_to(centre))
         .child(
             col().w_full().items_center().child(
                 col()
                     .items_center()
-                    .px(8.0)
-                    .py(3.0)
-                    .radius(6.0)
+                    .px(p.space.s2)
+                    .py(p.space.s0_5)
+                    .radius(p.radius.sm)
                     .fill(p.roles.layer.ground.paint().alpha(0.88))
                     .child(
                         text(planet.name.to_uppercase())
