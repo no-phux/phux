@@ -7,6 +7,8 @@ rune-check: worktree-claim
     set -euo pipefail
     cd clients/rune
     cargo fmt --check
+    # The shipping build has no optional features; opencode-view is one.
+    cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
     cargo test --locked --all-features
     # The packaging, release and iOS drivers still in Python.
@@ -22,13 +24,14 @@ rune-snap DIR FILTER="visual_review_frames": worktree-claim
     set -euo pipefail
     [[ "{{DIR}}" == /* ]] || { echo "rune-snap: DIR must be absolute: {{DIR}}" >&2; exit 2; }
     cd clients/rune
+    # All features, as rune-check tests: the opencode-view gallery paints too.
     # A filter that names no test would paint nothing and pass.
-    tests="$(cargo test --locked --lib -- --list "{{FILTER}}")"
+    tests="$(cargo test --locked --all-features --lib -- --list "{{FILTER}}")"
     grep -q ': test$' <<<"$tests" || { echo "rune-snap: no test matches {{FILTER}}" >&2; exit 1; }
     # Never a production server's address or another run's preferences.
     unset $(compgen -e | grep -E '^(SIMCTL_CHILD_)?PHUX_')
     RUNE_SNAP_DIR="{{DIR}}" RUNE_PREFS_DIR="{{DIR}}/prefs" \
-        cargo test --locked --lib "{{FILTER}}" -- --test-threads=1
+        cargo test --locked --all-features --lib "{{FILTER}}" -- --test-threads=1
 
 # Claim a fresh DIR, paint every frame into it, then package and check it
 # (src/test_support/review.rs). See clients/rune/VISUAL_REVIEW.md.

@@ -11,8 +11,16 @@ use toml::{Table, Value};
 
 const UPSTREAM: &str = "https://github.com/anomalyco/rune";
 
-/// Direct Rune crates.
-const DIRECT: &[&str] = &["rune", "rune-notify", "rune-perf", "rune-kit"];
+/// Direct Rune crates (`rune-knobs` for the optional `opencode-view`).
+const DIRECT: &[&str] = &["rune", "rune-notify", "rune-perf", "rune-kit", "rune-knobs"];
+
+/// opencode-rune (MIT), whose `session-view` draws an OpenCode timeline
+/// under the optional `opencode-view` feature. Its crates come from one
+/// commit, and that commit's own Rune pin must be ours: a git dependency
+/// brings its Rune with it, and two revisions would link two Runes.
+const OPENCODE_RUNE: &str = "https://github.com/anomalyco/opencode-rune";
+/// The opencode-rune crates the manifest names.
+const OPENCODE_DIRECT: &[&str] = &["session-view", "opencode-kit"];
 /// The crates.io patches Rune's own workspace applies.
 const PATCHES: &[&str] = &[
     "winit",
@@ -174,5 +182,178 @@ fn lockfile_resolves_every_rune_crate_to_the_pin() {
     assert_eq!(
         sources, wanted,
         "run `cargo update --manifest-path clients/rune/Cargo.toml -p rune`"
+    );
+}
+
+/// The manifest's entries that pin `url`.
+fn entries_of<'a>(manifest: &'a Table, url: &str) -> BTreeMap<&'a str, Vec<&'a Table>> {
+    let mut all = BTreeMap::new();
+    git_entries(manifest, &mut all);
+    all.retain(|_, specs| {
+        specs
+            .iter()
+            .any(|spec| spec.get("git").and_then(Value::as_str) == Some(url))
+    });
+    all
+}
+
+/// The one `rev` every entry pinning `url` names.
+fn one_rev(manifest: &Table, url: &str) -> String {
+    let revs: BTreeSet<Option<&str>> = entries_of(manifest, url)
+        .values()
+        .flatten()
+        .map(|spec| spec.get("rev").and_then(Value::as_str))
+        .collect();
+    assert_eq!(revs.len(), 1, "{url} pins disagree: {revs:?}");
+    revs.into_iter()
+        .next()
+        .flatten()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The commit a lockfile `source` (`git+URL?rev=R#R`) or a dependency's
+/// spelled-out source (`name version (git+URL?rev=R#R)`) pins `url` at.
+fn locked_rev<'a>(source: &'a str, url: &str) -> Option<&'a str> {
+    let start = source.find(&format!("git+{url}?rev="))?;
+    let rest = &source[start + "git+?rev=".len() + url.len()..];
+    let end = rest.find(['#', ')']).unwrap_or(rest.len());
+    Some(&rest[..end])
+}
+
+/// The Rune revision opencode-rune's own root manifest pins at `commit`,
+/// read from Cargo's checkout of it when one exists (a build fetched it).
+fn checked_out_rune_rev(commit: &str) -> Option<String> {
+    let home = std::env::var_os("CARGO_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cargo")))?;
+    let checkouts = std::fs::read_dir(home.join("git/checkouts")).ok()?;
+    let manifest = checkouts
+        .filter_map(Result::ok)
+        .filter(|dir| {
+            dir.file_name()
+                .to_string_lossy()
+                .starts_with("opencode-rune-")
+        })
+        .flat_map(|dir| std::fs::read_dir(dir.path()).into_iter().flatten())
+        .filter_map(Result::ok)
+        .find(|rev| commit.starts_with(&*rev.file_name().to_string_lossy()))?
+        .path()
+        .join("Cargo.toml");
+    let theirs = super::toml(&manifest);
+    theirs
+        .get("workspace")?
+        .get("dependencies")?
+        .get("rune")?
+        .get("rev")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+#[test]
+fn opencode_rune_is_one_optional_commit() {
+    let manifest = manifest();
+    let entries = entries_of(&manifest, OPENCODE_RUNE);
+    let named: BTreeSet<&str> = entries.keys().copied().collect();
+    assert_eq!(
+        named,
+        names(OPENCODE_DIRECT),
+        "the crates pinned to {OPENCODE_RUNE}"
+    );
+    for (name, specs) in &entries {
+        for spec in specs {
+            assert!(
+                !spec.contains_key("branch") && !spec.contains_key("tag"),
+                "{name} names a branch or tag: {spec}"
+            );
+            assert_eq!(
+                spec.get("optional").and_then(Value::as_bool),
+                Some(true),
+                "{name} is only for the opencode-view feature"
+            );
+        }
+    }
+    let rev = one_rev(&manifest, OPENCODE_RUNE);
+    assert!(
+        rev.len() == 40
+            && rev
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()),
+        "pin opencode-rune to a full commit: {rev:?}"
+    );
+    let prefix = format!("git+{OPENCODE_RUNE}");
+    for package in packages() {
+        let source = field(&package, "source");
+        if source.starts_with(&prefix) {
+            assert_eq!(
+                source,
+                format!("{prefix}?rev={rev}#{rev}"),
+                "{} is not at the pinned opencode-rune commit; run \
+                 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`",
+                field(&package, "name")
+            );
+        }
+    }
+}
+
+#[test]
+fn opencode_rune_pins_our_rune() {
+    let manifest = manifest();
+    let ours = one_rev(&manifest, UPSTREAM);
+    let commit = one_rev(&manifest, OPENCODE_RUNE);
+    let remedy = |theirs: &str| {
+        format!(
+            "opencode-rune {commit} pins Rune {theirs}, but phux-rune pins Rune {ours}. \
+             Bump them together: move the opencode-rune rev in clients/rune/Cargo.toml to a \
+             commit whose root Cargo.toml pins Rune {ours} (or move every Rune pin to \
+             {theirs}), then run `cargo update --manifest-path clients/rune/Cargo.toml \
+             -p session-view -p rune`."
+        )
+    };
+    // What Cargo resolved from that commit: a Rune crate at another revision
+    // is a second package, which a dependency names with its source.
+    let prefix = format!("git+{OPENCODE_RUNE}");
+    for package in packages()
+        .iter()
+        .filter(|p| field(p, "source").starts_with(&prefix))
+    {
+        let deps = package.get("dependencies").and_then(Value::as_array);
+        for dep in deps.into_iter().flatten().filter_map(Value::as_str) {
+            if let Some(theirs) = locked_rev(dep, UPSTREAM).filter(|rev| *rev != ours) {
+                panic!(
+                    "{} depends on {dep}: {}",
+                    field(package, "name"),
+                    remedy(theirs)
+                );
+            }
+        }
+    }
+    // The commit's own manifest, once a build has checked it out.
+    if let Some(theirs) = checked_out_rune_rev(&commit) {
+        assert!(theirs == ours, "{}", remedy(&theirs));
+    }
+}
+
+#[test]
+fn a_locked_source_names_its_commit() {
+    let url = "https://github.com/anomalyco/rune";
+    assert_eq!(
+        locked_rev("git+https://github.com/anomalyco/rune?rev=abc#abc", url),
+        Some("abc")
+    );
+    assert_eq!(
+        locked_rev(
+            "rune 0.0.1 (git+https://github.com/anomalyco/rune?rev=def#def)",
+            url
+        ),
+        Some("def")
+    );
+    assert_eq!(locked_rev("rune", url), None);
+    assert_eq!(
+        locked_rev(
+            "git+https://github.com/anomalyco/opencode-rune?rev=abc#abc",
+            url
+        ),
+        None
     );
 }

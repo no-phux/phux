@@ -19,14 +19,16 @@ repo="$(cd "$here/../.." && pwd)"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 
-cargo build --locked --release --manifest-path "$here/Cargo.toml"
+# Optional Cargo features (`opencode-view`); the notices follow the same graph.
+features="${PHUX_RUNE_FEATURES:-}"
+cargo build --locked --release --manifest-path "$here/Cargo.toml" ${features:+--features "$features"}
 binary="$here/target/release/phux-rune"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 notices() {
     cp "$repo/LICENSE" "$repo/NOTICE" "$here/assets/fonts/"*-OFL.txt "$2/"
-    bun "$here/scripts/notices.ts" "$1" > "$2/THIRD-PARTY-NOTICES.txt"
+    bun "$here/scripts/notices.ts" "$1" "$features" > "$2/THIRD-PARTY-NOTICES.txt"
 }
 
 checksum() {
