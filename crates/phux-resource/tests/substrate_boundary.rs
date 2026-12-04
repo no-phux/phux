@@ -1,6 +1,10 @@
 //! The substrate stays kind-neutral: no crate of an app below it, and no
 //! Terminal or agent concept in its production source. A kind's needs belong
 //! in the app that serves it, reached through `ResourceOps` or a companion.
+//!
+//! The narrower rule that no substrate crate (this one included) names an
+//! agent harness is held for all of them at once by
+//! `tools/src/policy/substrate-harness-names.test.ts`.
 
 #![allow(
     clippy::expect_used,

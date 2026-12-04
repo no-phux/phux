@@ -1,12 +1,14 @@
 //! Code policy that `cargo test` holds with everything else: Rune's lint
-//! table against the root workspace's, the Rune dependency pins, and the
-//! raw-style-literal ratchet over `src/` (docs/design-language.md).
+//! table against the root workspace's, the Rune dependency pins, the
+//! raw-style-literal ratchet over `src/` (docs/design-language.md), and the
+//! shape ratchets (DEVELOP.md "Shape").
 
 #![allow(clippy::expect_used, reason = "test assertions")]
 #![allow(clippy::panic, reason = "test assertions")]
 
 mod lints;
 mod pins;
+mod shape;
 mod style;
 
 use std::path::{Path, PathBuf};

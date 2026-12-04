@@ -139,6 +139,14 @@ These hold because a gate fails when they break.
   source-directory placement is not an engine-ownership proof.
 - [`substrate_boundary.rs`](../crates/phux-resource/tests/substrate_boundary.rs):
   `phux-resource` names no kind's concepts.
+- [`substrate-harness-names.test.ts`](../tools/src/policy/substrate-harness-names.test.ts)
+  (`just guards`): the production code of `phux-core`, `phux-protocol`,
+  `phux-resource`, `phux-client-runtime`, `phux-terminal-api` and `phux-vt`
+  names no agent harness (`claude`, `codex`, `opencode`, …). A harness is
+  data there; its code lives in the app or integration that serves it.
+- Rune's [shape ratchets](../clients/rune/DEVELOP.md#shape): `Desk` and
+  `Connection` gain no field, features import no sibling, and shared code
+  names the phone modules no more often than today.
 - `phux-client-core` builds for wasm in the browser lane (`just/web.just`).
 - `design-gen --check` and the generated reference pages fail on hand edits
   or stale exports.
