@@ -309,6 +309,22 @@ terminals, and can start a page, tree or surface producer.
 [MIRRORS.md](./MIRRORS.md) covers live and read-only mirrors and starting a
 source.
 
+## OpenCode timeline (lab)
+
+A desktop build with the `opencode-view` feature can draw an OpenCode agent
+session as OpenCode's own timeline, using `session-view` from
+[opencode-rune](https://github.com/anomalyco/opencode-rune) (MIT) on the
+window's palette. Release builds leave the feature off. With
+`[labs] opencode-timeline = true`, an `AgentSession` whose provider is
+`opencode` and that names its native session is listed beside its terminal.
+Its pane shows the timeline read-only. With the lab off, or in a build
+without the feature, nothing changes.
+
+phux can't yet ask its server how to reach the OpenCode server behind a
+session, so the pane offers the session's terminal unless a local
+development override names one. [OPENCODE.md](./OPENCODE.md)
+explains how to try it.
+
 ## Develop
 
 [DEVELOP.md](./DEVELOP.md) covers running against a dev server, the headless

@@ -134,6 +134,7 @@ do about a bad release.
 | `desk` | the window's preferences, platform services and composition; `desk/connection` owns a runtime client's workspace, view leases and request namespace |
 | `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing |
 | `features/changes` | checkout presentation, feature-owned state transitions, view and tests; `desk/changes` supplies focus and window effects |
+| `features/opencode` | the [OpenCode timeline](./OPENCODE.md) lab |
 | `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
 | `galaxy`, `desk/galaxy`, `ui/galaxy` | the fleet as a galaxy: geometry, Desk state and view; `playground` holds the harness colours and `ui/playground` the chrome over it |
 | `test_support` | isolated window preferences and configurable embedded clients, shared by feature tests and renderer budgets |
@@ -179,8 +180,9 @@ fixtures belong in `test_support`, not a benchmark or another feature.
 
 `tests/policy/shape.rs` holds three ratchets that only tighten. `Desk` and
 `Connection` gain no field: new state goes in its module under
-`src/features/`. A feature imports no sibling feature. Shared code names the
-phone modules no more often than today. Lower a ceiling when you go under it.
+`src/features/`, reached through `Desk::features`. A feature imports no
+sibling feature. Shared code names the phone modules no more often than
+today. Lower a ceiling when you go under it.
 
 ## Design tokens
 
