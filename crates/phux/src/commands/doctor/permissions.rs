@@ -66,9 +66,10 @@ fn bundle_check(report: &serde_json::Value, bundle: Option<&Path>) -> Check {
     }
 }
 
-/// The three statuses, and what macOS charges them to. A denied grant
-/// warns, naming the command that opens its System Settings pane; one not
-/// asked for yet is not a problem until a feature needs it.
+/// The three statuses, and what macOS charges them to. Every grant not
+/// given yet gets a hint naming the command that opens its System Settings
+/// pane; only a denied one warns, since one not asked for yet (or unknown)
+/// is not a problem until a feature needs it.
 fn permissions_check(report: &serde_json::Value) -> Check {
     use crate::commands::server::permissions::{service_cli_name, service_label, status_label};
     let rows: Vec<(&str, &str)> = report["permissions"]
@@ -90,9 +91,9 @@ fn permissions_check(report: &serde_json::Value) -> Check {
     if let Some(charged) = report["responsible_path"].as_str() {
         detail = format!("{detail} (charged to {charged})");
     }
-    let denied: Vec<String> = rows
+    let hints: Vec<String> = rows
         .iter()
-        .filter(|(_, status)| *status == "denied")
+        .filter(|(_, status)| *status != "granted")
         .map(|(service, _)| {
             let open = service_cli_name(service).unwrap_or("SERVICE");
             format!(
@@ -101,10 +102,13 @@ fn permissions_check(report: &serde_json::Value) -> Check {
             )
         })
         .collect();
-    if denied.is_empty() {
-        return Check::pass("permissions", detail);
+    if rows.iter().any(|(_, status)| *status == "denied") {
+        return Check::warn("permissions", detail, hints.join("\n"));
     }
-    Check::warn("permissions", detail, denied.join("\n"))
+    Check {
+        hint: (!hints.is_empty()).then(|| hints.join("\n")),
+        ..Check::pass("permissions", detail)
+    }
 }
 
 #[cfg(test)]
@@ -142,7 +146,10 @@ mod tests {
         assert_eq!(check.status, Status::Warn, "a denied grant is not a pass");
         assert_eq!(
             check.hint.as_deref(),
-            Some("grant Screen Recording with `phux server permissions --open screen-recording`")
+            Some(
+                "grant Screen Recording with `phux server permissions --open screen-recording`\n\
+                 grant Accessibility with `phux server permissions --open accessibility`"
+            )
         );
     }
 
@@ -160,5 +167,14 @@ mod tests {
             check.detail,
             "Full Disk Access granted, Accessibility not determined"
         );
+        assert_eq!(
+            check.hint.as_deref(),
+            Some("grant Accessibility with `phux server permissions --open accessibility`"),
+            "a grant not asked for yet still names the command that asks"
+        );
+        let all_granted = serde_json::json!({
+            "permissions": [{"service": "full_disk_access", "status": "granted"}],
+        });
+        assert_eq!(permissions_check(&all_granted).hint, None);
     }
 }
