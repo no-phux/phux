@@ -50,9 +50,11 @@ mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;
 pub(crate) use sidebar::{
-    Drawn as SidebarDrawn, Heading as SidebarHeading, drawn as sidebar_drawn, return_from_sidebar,
-    session_fold as sidebar_session_fold,
+    Drawn as SidebarDrawn, drawn as sidebar_drawn, session_fold as sidebar_session_fold,
 };
+// Plugin sections draw on the desktop only.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use sidebar::{Heading as SidebarHeading, return_from_sidebar};
 mod spatial;
 mod state_marks;
 mod status;

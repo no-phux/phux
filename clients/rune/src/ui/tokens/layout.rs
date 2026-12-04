@@ -212,6 +212,10 @@ pub(crate) struct Titlebar {
     pub(crate) place_share: f32,
     /// The widest a plugin widget's words run before they truncate, so a
     /// chatty status line never squeezes the tabs.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "plugin widgets draw on the desktop only")
+    )]
     pub(crate) widget_max: f32,
 }
 

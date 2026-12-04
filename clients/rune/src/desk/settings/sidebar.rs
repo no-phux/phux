@@ -60,6 +60,10 @@ impl Desk {
 
     /// The window's height in points, from the root's last layout; 0 until
     /// then.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        expect(dead_code, reason = "plugin sections draw on the desktop only")
+    )]
     pub(crate) const fn window_height(&self) -> f32 {
         self.window_h
     }
