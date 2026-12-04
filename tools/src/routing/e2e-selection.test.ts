@@ -1,25 +1,14 @@
 import { expect, test } from "bun:test";
 import { recipeBody } from "../lib/just.ts";
-import { capture } from "../lib/process.ts";
-import { ROOT } from "../lib/repo.ts";
+import { selectE2e } from "../dev/e2e.ts";
 import { table } from "../lib/value.ts";
 import { action, job, run, steps, workflow } from "../policy/workflows.ts";
 import { Classifier } from "./classify.ts";
 import { plan } from "./plan.ts";
 
 function select(specs: string): string[] {
-  return capture(
-    [
-      "bash",
-      "-euo",
-      "pipefail",
-      "-c",
-      'source dev/lib/e2e-selection.sh; e2e_select; printf "%s\\n" "$e2e_filter" "${e2e_targets[@]}" ${e2e_partition_extra[@]+"${e2e_partition_extra[@]}"}',
-    ],
-    { cwd: ROOT, env: { ...process.env, PHUX_UNIT_TARGETS: specs } },
-  )
-    .trim()
-    .split("\n");
+  const selection = selectE2e(specs);
+  return [selection.filter, ...selection.targets, ...selection.partitionExtra];
 }
 
 test("a narrow archive builds exactly the e2e binaries the runner selects, plus MCP", () => {
@@ -71,8 +60,8 @@ test("the archive and runner use the shared e2e selection", () => {
     ["e2e", '-E "$e2e_filter"'],
   ] as const) {
     const body = recipeBody(recipe);
-    expect(body).toContain("source dev/lib/e2e-selection.sh");
-    expect(body).toContain("e2e_select");
+    expect(body).toContain('selection="$(bun tools/main.ts e2e-select)"');
+    expect(body).toContain('eval "$selection"');
     expect(body).toContain(selection);
   }
 });

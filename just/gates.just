@@ -37,8 +37,6 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
     bun tools/main.ts design-gen --check
     bun tools/main.ts file-tokens-check --merge-base origin/main
     bash packaging/test-release-cpu-baselines.sh
-    bash dev/lib/worktree-owner_test.sh
-    bash dev/worktree-prune_test.sh
     bash examples/agents/tests/program-status-smoke.sh
     python3 -B -m unittest discover -s distros/crew -p 'test_*.py'
 
@@ -68,7 +66,7 @@ integration-check PACKAGE: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     case "{{PACKAGE}}" in runtime|opencode-v2|opencode-rune|omp|pi|claude|grok|muse) ;; *) echo 'choose runtime, opencode-v2, opencode-rune, omp, pi, claude, grok, or muse' >&2; exit 2 ;; esac
-    bash dev/doctor.sh integrations
+    bun tools/main.ts doctor integrations
     # Incidental install audits are off; the explicit audit inside each
     # package's gates script still runs.
     export npm_config_audit=false npm_config_fund=false
@@ -171,34 +169,34 @@ install-surface-check:
 
 
 # Lease this worktree to the running agent session, or refuse (exit 3) when
-# another live session holds it (dev/lib/worktree-owner.sh). Human shells
-# and CI are never checked. dev/lib/worktree-owner_test.sh holds the list
+# another live session holds it (tools/src/dev/lease.ts). Human shells
+# and CI are never checked. tools/src/dev/lease.test.ts holds the list
 # of recipes that depend on it.
 [private]
 worktree-claim:
-    @bash dev/worktree-lease.sh claim
+    @bun tools/main.ts worktree-lease claim
 
 
 # After a long run (`test`, `e2e`): fail (exit 3) when HEAD moved or the lease
 # changed hands since the claim, so a straddled run is not a green.
 [private]
 worktree-verify CALLER:
-    @bash dev/worktree-lease.sh verify "{{CALLER}}"
+    @bun tools/main.ts worktree-lease verify "{{CALLER}}"
 
 
 # Drop this agent session's worktree lease when handing the worktree on.
 [group('setup')]
 [doc("Release this agent session's worktree lease for the next session.")]
 worktree-release:
-    @bash dev/worktree-lease.sh release worktree-release
+    @bun tools/main.ts worktree-lease release worktree-release
 
 
-# Reclaim disk from idle linked worktrees (dev/worktree-prune.sh): remove
+# Reclaim disk from idle linked worktrees (tools/src/dev/prune.ts): remove
 # clean ones whose pushed branch is merged, prune build output from the rest.
 [group('setup')]
 [doc('Prune idle worktrees (dry run; --apply acts, --outputs-only keeps every worktree).')]
 worktree-prune *ARGS:
-    @bash dev/worktree-prune.sh {{ARGS}}
+    @bun tools/main.ts worktree-prune {{ARGS}}
 
 # Verify committed branding without accessing the private source library.
 [group('gates')]

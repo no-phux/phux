@@ -136,6 +136,7 @@ describe("native setup and rust icount", () => {
   test("the native setup list is the job's scripts, the files they read, and ci.yml", () => {
     expect([...NATIVE_SETUP_PATHS]).toEqual([
       ".github/workflows/ci.yml",
+      ".github/actions/setup-bun/**",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/**",
@@ -148,21 +149,17 @@ describe("native setup and rust icount", () => {
       "crates/**/*.h",
       "crates/**/*.ld",
       "crates/**/*.lds",
-      "dev/test-dev-setup.sh",
-      "dev/setup-rust.sh",
-      "dev/install-zig.sh",
-      "dev/native-smoke.sh",
+      "tools/main.ts",
+      "tools/bunfig.toml",
+      "tools/src/test-quiet.ts",
+      "tools/src/lib/**",
+      "tools/src/dev/**",
       "dev/test-env-runner.sh",
-      "dev/doctor.sh",
       "clients/phux-web/scripts/build-vt-wasm.sh",
       "dev/zig-mirrors/build.zig",
       "dev/zig-mirrors/build.zig.zon",
       "clients/phux-web/scripts/prepare-vt-wasm.mjs",
       "clients/phux-web/scripts/smoke-vt-wasm.mjs",
-      "dev/lib/dev-toolchain.sh",
-      "dev/lib/output.sh",
-      "dev/lib/apple-toolchain-env.sh",
-      "dev/lib/mbx-target.sh",
     ]);
     expect([...ICOUNT_PR_PATHS]).toEqual([
       "benchmarks/icount-baseline.json",
@@ -214,12 +211,12 @@ describe("native setup and rust icount", () => {
   });
 
   test("a pull request that changes a native-setup input runs native setup only", () => {
-    const chosen = lanes(["dev/install-zig.sh"], "pull_request");
+    const chosen = lanes(["tools/src/dev/setup.ts"], "pull_request");
     expect(chosen).toContain("native");
     expect(chosen).not.toContain("icount");
-    expect(lanes(["dev/setup-rust.sh"], "pull_request")).toContain("native");
-    expect(lanes(["dev/lib/dev-toolchain.sh"], "pull_request")).toContain("native");
-    expect(lanes(["dev/lib/mbx-target.sh"], "pull_request")).toContain("native");
+    expect(lanes(["tools/src/dev/toolchain.ts"], "pull_request")).toContain("native");
+    expect(lanes(["tools/src/dev/doctor.ts"], "pull_request")).toContain("native");
+    expect(lanes(["tools/src/dev/mbx-target.ts"], "pull_request")).toContain("native");
   });
 
   test.each(["dev/zig-mirrors/build.zig", "dev/zig-mirrors/build.zig.zon"])(

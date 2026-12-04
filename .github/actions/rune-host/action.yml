@@ -53,11 +53,12 @@ runs:
         test -n "$icd"
         echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
         echo 'WGPU_BACKEND=vulkan' >> "$GITHUB_ENV"
+    - uses: ./.github/actions/setup-bun
     - name: Toolchains
       shell: bash
       run: |
-        bash dev/setup-rust.sh core
-        bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+        bun tools/main.ts setup-rust core
+        bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
     # Cold, a leg compiled Rune's graph three ways (clippy, test, release)
     # plus the root `phux` CLI: 15 to 18 minutes (run 41886269436). The
     # third-party artifacts of both workspaces are kept; saves come from
@@ -70,7 +71,6 @@ runs:
         shared-key: rune-${{ inputs.name }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: "true"
-    - uses: ./.github/actions/setup-bun
     # `just rune-check`, without installing just (just/rune.just).
     - name: Check the Rune client
       shell: bash

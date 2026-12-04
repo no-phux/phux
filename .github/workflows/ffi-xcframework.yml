@@ -147,9 +147,13 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "Building ${expected} (run headSha ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
 
+      # The contributor toolchain helpers and the design exports under
+      # design/ come from the tools package.
+      - uses: ./.github/actions/setup-bun
+
       - name: Contributor Zig setup
         run: |
-          bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
           # ghostty's build.zig panics when its HEAD carries a tag that is not vX.Y.Z,
           # and the ghostty fork tags archived branches (phux-1wudz). This step lives
           # in the workflow, not the checkout, so a dispatch for an older tag gets it too.
@@ -159,10 +163,10 @@ jobs:
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
 
       - name: Contributor Rust setup
-        run: bash dev/setup-rust.sh core
+        run: bun tools/main.ts setup-rust core
 
       # After the Rust setup: check-release-version.sh runs `cargo metadata`,
-      # and the pinned toolchain must come from dev/setup-rust.sh, not
+      # and the pinned toolchain must come from `bun tools/main.ts setup-rust`, not
       # from whatever the runner image auto-installs on first use.
       - name: Validate release tag
         if: env.RELEASE_TAG != ''
@@ -187,9 +191,6 @@ jobs:
           key: mini-v1-ffi-xcframework-zig-${{ hashFiles('.config/zig-toolchain.json', 'Cargo.lock') }}
           restore-keys: |
             mini-v1-ffi-xcframework-zig-
-
-      # The design exports under design/ come from the tools package.
-      - uses: ./.github/actions/setup-bun
 
       - name: Build, verify and smoke-test the mobile xcframework
         run: bash packaging/build-mobile-ffi-xcframework.sh --full
