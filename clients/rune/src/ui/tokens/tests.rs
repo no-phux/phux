@@ -106,9 +106,11 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         forced,
         glass,
         type_scale,
-        increased_contrast,
-        reduce_transparency,
+        increased_contrast: _,
+        reduce_transparency: _,
+        reduce_motion: _,
         density,
+        accent,
     } = base;
     let contrast = forced::Forced::from(crate::test_support::visual::forced_colors(true));
     let nord = crate::theme::find("nord").copied();
@@ -162,6 +164,22 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
                 ..base
             },
         ),
+    ]
+    .into_iter()
+    .chain(accessibility_turned(base))
+    .chain(chrome_turned(base, other, accent))
+    .collect()
+}
+
+/// The accessibility inputs turned on their own, from `base`.
+fn accessibility_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
+    let Inputs {
+        increased_contrast,
+        reduce_transparency,
+        reduce_motion,
+        ..
+    } = base;
+    vec![
         (
             "increased_contrast",
             Inputs {
@@ -177,13 +195,71 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
             },
         ),
         (
+            "reduce_motion",
+            Inputs {
+                reduce_motion: !reduce_motion,
+                ..base
+            },
+        ),
+    ]
+}
+
+/// The chrome's density and accent turned on their own, from `base`.
+fn chrome_turned(
+    base: Inputs,
+    other: Density,
+    accent: Option<Rgb8>,
+) -> Vec<(&'static str, Inputs)> {
+    vec![
+        (
             "density",
             Inputs {
                 density: other,
                 ..base
             },
         ),
+        (
+            "accent",
+            Inputs {
+                accent: accent.xor(Some(Rgb8 {
+                    r: 255,
+                    g: 45,
+                    b: 85,
+                })),
+                ..base
+            },
+        ),
     ]
+}
+
+/// Following the system accent recolours the fills and focus ring, with
+/// ink that reads on the new fill, and nothing else.
+#[test]
+fn the_system_accent_takes_the_accent_roles() {
+    let pink = Rgb8 {
+        r: 255,
+        g: 45,
+        b: 85,
+    };
+    let own = Tokens::resolve(&Inputs::system(true));
+    let followed = Tokens::resolve(&Inputs {
+        accent: Some(pink),
+        ..Inputs::system(true)
+    });
+    let r = &followed.roles;
+    assert_eq!(r.accent.accent, pink.opaque());
+    assert_eq!(r.border.focus, pink.opaque());
+    assert_eq!(r.accent.on_accent.rgb(), Rgb8 { r: 0, g: 0, b: 0 });
+    assert_eq!(r.layer, own.roles.layer, "grounds stay");
+    assert_eq!(r.text, own.roles.text, "words stay");
+}
+
+#[test]
+fn a_rune_colour_reads_back_as_its_bytes() {
+    for hex in [0x00_7a_ff, 0x0a_84_ff, 0xff_2d_55, 0x00_00_00, 0xff_ff_ff] {
+        let [_, r, g, b] = u32::to_be_bytes(hex);
+        assert_eq!(super::srgb8(crate::theme::color(hex)), Rgb8 { r, g, b });
+    }
 }
 
 /// Memos key on `version`, so a knob it missed would leave them painted in

@@ -71,7 +71,12 @@ pub(crate) fn deadline_from(raw: Option<&str>) -> Result<Option<std::time::Durat
         .ok()
         .and_then(|secs| std::time::Duration::try_from_secs_f64(secs).ok())
         .map(|deadline| (!deadline.is_zero()).then_some(deadline))
-        .ok_or_else(|| format!("{TIMEOUT_ENV}={raw:?} is not a number of seconds"))
+        .ok_or_else(|| {
+            format!(
+                "{TIMEOUT_ENV}={raw} is not a number of seconds",
+                raw = crate::output::quoted(raw)
+            )
+        })
 }
 
 /// Every environment variable the binary reads, in the order the topic
@@ -246,7 +251,7 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "PHUX_SSH",
         lines: &[
             "OpenSSH-compatible program used to reach ssh:// hosts and",
-            "satellites (default: `ssh` on PATH).",
+            "linked machines (default: `ssh` on PATH).",
         ],
     },
     EnvVarSpec {

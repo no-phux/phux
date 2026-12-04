@@ -41,7 +41,7 @@ use report::{read_data, report_session_error};
 pub(crate) enum SessionAction {
     /// Open an agent session bound to a pane
     ///
-    /// Spawns an `AgentSession` resource whose parent is the Terminal
+    /// Spawns an `AgentSession` resource whose parent is the pane
     /// TARGET resolves to: the event log the agent's harness appends to
     /// with `phux agent emit` and `phux agent log` reads. Closing the pane
     /// closes the session; closing the session never touches the pane. The
@@ -49,8 +49,8 @@ pub(crate) enum SessionAction {
     /// gets a second one. Refused with `unsupported_server` on a server
     /// that does not advertise `RESOURCE_KINDS`.
     Open {
-        /// The parent pane: a selector resolving to one Terminal (`@N`,
-        /// `%name`, `session:group.pane`).
+        /// The parent pane: a selector resolving to one pane (`@N`,
+        /// `%name`, `session:tab.pane`).
         target: String,
         /// Agent provider slug, e.g. `claude`.
         #[usage(long, value_name = "P")]
@@ -58,8 +58,7 @@ pub(crate) enum SessionAction {
         /// The provider's own opaque session id, when it has one.
         #[usage(long, value_name = "ID")]
         native_id: Option<String>,
-        /// Emit the machine-readable result document instead of the bare
-        /// resource id.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

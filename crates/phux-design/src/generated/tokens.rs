@@ -541,6 +541,25 @@ pub struct Material {
     pub metal: Metal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ListRhythm {
+    pub row_h: f32,
+    pub row_py: f32,
+    pub gap: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Density {
+    pub list: ListRhythm,
+    pub pane_header_h: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Densities {
+    pub comfortable: Density,
+    pub compact: Density,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HostColor {
     pub id: &'static str,
@@ -592,6 +611,8 @@ pub struct Words {
     pub idle: &'static str,
     pub ended: &'static str,
     pub bell: &'static str,
+    pub tab: &'static str,
+    pub pane: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -601,6 +622,7 @@ pub struct CountPlurals {
     pub done: &'static str,
     pub panes: &'static str,
     pub sessions: &'static str,
+    pub tabs: &'static str,
     pub terminals: &'static str,
 }
 
@@ -1696,6 +1718,26 @@ pub const MATERIAL: Material = Material {
     },
 };
 
+/// How tightly the chrome draws: comfortable and compact (variants/density.json).
+pub const DENSITY: Densities = Densities {
+    comfortable: Density {
+        list: ListRhythm {
+            row_h: 32.0,
+            row_py: 2.0,
+            gap: 2.0,
+        },
+        pane_header_h: 28.0,
+    },
+    compact: Density {
+        list: ListRhythm {
+            row_h: 28.0,
+            row_py: 0.0,
+            gap: 0.0,
+        },
+        pane_header_h: 24.0,
+    },
+};
+
 /// Host, session and provider identity colours.
 pub const IDENTITY: Identity = Identity {
     host_palette: &[
@@ -1881,6 +1923,8 @@ pub const VOCABULARY: Vocabulary = Vocabulary {
         idle: "idle",
         ended: "ended",
         bell: "bell",
+        tab: "tab",
+        pane: "pane",
     },
     plurals: Plurals {
         count: CountPlurals {
@@ -1889,6 +1933,7 @@ pub const VOCABULARY: Vocabulary = Vocabulary {
             done: "{count, plural, one {# done} other {# done}}",
             panes: "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
             sessions: "{count, plural, one {# session} other {# sessions}}",
+            tabs: "{count, plural, one {# tab} other {# tabs}}",
             terminals: "{count, plural, one {# terminal} other {# terminals}}",
         },
     },

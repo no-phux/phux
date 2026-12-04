@@ -12,7 +12,10 @@ use crate::commands::ctx;
 
 pub(super) fn create(name: &str, path: &str) -> ExitCode {
     if !phux_config::valid_share_name(name) {
-        eprintln!("{name:?} is not a share name");
+        eprintln!(
+            "{name} is not a share name",
+            name = crate::output::quoted(name)
+        );
         return ExitCode::from(2);
     }
     let root = match phux_config::resolve_share_root(path) {

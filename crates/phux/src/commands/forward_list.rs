@@ -99,9 +99,10 @@ fn refused(code: ErrorCode, message: String) -> Refusal {
 }
 
 fn unexpected(answer: &impl std::fmt::Debug) -> Refusal {
+    tracing::debug!(?answer, "unexpected forward answer");
     Refusal::new(
         codes::TRANSPORT,
-        format!("unexpected answer: {answer:?}"),
+        "the server sent an unexpected answer".to_owned(),
         "",
         EXIT_FAILURE,
     )

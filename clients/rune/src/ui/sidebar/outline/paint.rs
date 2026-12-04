@@ -88,7 +88,7 @@ impl Painter<'_, '_> {
         let (s, t) = (&self.t.space, self.t);
         Some(
             el().w_full()
-                .pl(s.s6 + t.icon.grid + s.icon_gap)
+                .pl(crate::ui::tile::word_column(t))
                 .pr(s.s2)
                 .py(s.s0_5)
                 .child(
@@ -130,7 +130,7 @@ impl Painter<'_, '_> {
         level
             .shell(element_keys::group(&group.path), t)
             .pressable(t)
-            .role("button")
+            .role("treeitem")
             // The list's arrows press what they reach: a heading they
             // passed would fold, so headings take the pointer only.
             .focusable(false)

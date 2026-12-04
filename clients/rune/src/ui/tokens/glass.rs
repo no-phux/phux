@@ -124,6 +124,20 @@ impl Tokens {
         }
     }
 
+    /// The ground a desktop sheet's scrim draws: `layer.scrim` frosted with
+    /// the overlay glass's blur (`material.glass.blur.overlay`), so the
+    /// window it holds back reads as behind glass, not greyed over. Flat
+    /// where glass may not draw: increased contrast, reduce transparency
+    /// and forced colours.
+    pub(crate) fn frosted_scrim(&self, base: El) -> El {
+        let base = base.fill(self.roles.layer.scrim.paint());
+        if self.glass_allowed() {
+            base.backdrop_blur(tok::MATERIAL.glass.blur.overlay)
+        } else {
+            base
+        }
+    }
+
     /// The glass tint's alpha for the `Settings.glass` fraction `g`:
     /// `1 − g·(1 − tint_min)`, so full glass stops at the verified floor
     ///. Opaque when glass may not draw.

@@ -188,7 +188,7 @@ fn planner_refusals_name_the_registry_entry() {
         };
         assert_eq!(err.code, expected, "{refusal:?}");
         assert!(
-            err.message.contains("\"mini\""),
+            err.message.contains("'mini'"),
             "{refusal:?}: {}",
             err.message
         );

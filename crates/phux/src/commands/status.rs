@@ -24,7 +24,8 @@ use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
-use crate::commands::{cli_runtime, json_err, ls};
+use crate::commands::{cli_runtime, json_err};
+use crate::human::{Row, Table, key_values, name_cell};
 // Feature bits by their `snake_case` name (the `docs/protocol.md` constant
 // lower-cased), from the table `--capabilities --json` shares.
 
@@ -59,6 +60,8 @@ pub(crate) struct StatusReport {
     features: Vec<&'static str>,
     /// Hub-local sessions, name-sorted (the `phux ls` order).
     sessions: Vec<SessionInfo>,
+    /// Each of [`Self::sessions`]' pane count, in the same order.
+    pane_counts: Vec<usize>,
     /// Formatted ids of satellite Terminals — panes that exist on federated
     /// satellites and cannot be joined to hub-local sessions.
     satellite_terminals: Vec<String>,
@@ -146,6 +149,10 @@ fn build_report(
 ) -> StatusReport {
     let mut sessions = snapshot.sessions.clone();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
+    let pane_counts = sessions
+        .iter()
+        .map(|s| phux_client::resource::terminals_in(snapshot, s.id).count())
+        .collect();
     let satellite_terminals = snapshot
         .resources
         .iter()
@@ -166,6 +173,7 @@ fn build_report(
         client_version: env!("CARGO_PKG_VERSION"),
         features: features.iter().map(ServerFeature::snake_name).collect(),
         sessions,
+        pane_counts,
         satellite_terminals,
         unreachable: degradation.notices().to_vec(),
         server_log: phux_config::instance::server_log_path(),
@@ -175,17 +183,17 @@ fn build_report(
     }
 }
 
-/// `remote: quic 0.0.0.0:8788, relay relay.example:4433 redialing (…)`, or
-/// `remote: local socket only` when nothing reaches the server from off
-/// this machine.
-fn remote_line(report: Option<&RemoteListenersReport>) -> String {
+/// `quic 0.0.0.0:8788, relay relay.example:4433 redialing (…)`, or
+/// `local socket only` when nothing reaches the server from off this
+/// machine.
+fn remote_value(report: Option<&RemoteListenersReport>) -> String {
     let rows: Vec<String> = report
         .map(|report| report.listeners.iter().map(remote_row).collect())
         .unwrap_or_default();
     if rows.is_empty() {
-        return "remote: local socket only".to_owned();
+        return "local socket only".to_owned();
     }
-    format!("remote: {}", rows.join(", "))
+    rows.join(", ")
 }
 
 /// One listener or relay tunnel: where, and why it is not up when it is not.
@@ -201,16 +209,16 @@ fn remote_row(slot: &RemoteListenerSlot) -> String {
     format!("{transport} {addr} {}", slot.unbound_label())
 }
 
-/// `keep awake: on (2 agents working)` / `idle` / `unavailable`, from the
-/// server's record.
-fn keep_awake_line(record: &serde_json::Value) -> String {
+/// `on (2 agents working)` / `idle` / `unavailable`, from the server's
+/// keep-awake record.
+fn keep_awake_value(record: &serde_json::Value) -> String {
     let state = record["state"].as_str().unwrap_or("unknown");
     match record["working"].as_u64() {
         Some(n) if n > 0 && state != "idle" => {
             let plural = if n == 1 { "" } else { "s" };
-            format!("keep awake: {state} ({n} agent{plural} working)")
+            format!("{state} ({n} agent{plural} working)")
         }
-        _ => format!("keep awake: {state}"),
+        _ => state.to_owned(),
     }
 }
 
@@ -241,80 +249,109 @@ fn total_clients(sessions: &[SessionInfo]) -> u32 {
         .sum()
 }
 
-/// The human report: six labeled lines, indented per-session and
-/// per-satellite lines under `sessions:`, and one `partial view:` line per
-/// unreachable satellite.
+/// The human report: labelled fields, then the session table with the
+/// satellite panes under it.
 fn render_human(report: &StatusReport, now_unix_secs: i64) -> Vec<String> {
-    let mut lines = Vec::new();
+    let mut lines = key_values(&fields(report, now_unix_secs));
+    let mut table = Table::new(&["SESSION", "TABS", "PANES", "CLIENTS"])
+        .right(1)
+        .right(2)
+        .right(3);
+    for (session, panes) in report.sessions.iter().zip(&report.pane_counts) {
+        table.row([
+            name_cell(&session.name),
+            session.window_count.to_string(),
+            panes.to_string(),
+            crate::commands::ls::clients_cell(session.attached_client_count),
+        ]);
+    }
+    table.extend(
+        report
+            .satellite_terminals
+            .iter()
+            .map(|pane| Row::line(format!("{pane}  satellite pane"))),
+    );
+    if !table.is_empty() {
+        lines.push(String::new());
+        lines.extend(table.lines());
+    }
+    lines
+}
+
+/// The labelled fields above the session table. `Serving since` is when
+/// the server bound its socket, which a graceful upgrade keeps; `phux perf`
+/// reports the current process's uptime instead, which an upgrade resets.
+fn fields(report: &StatusReport, now_unix_secs: i64) -> Vec<(&'static str, String)> {
     let pid = report
         .pid
         .map_or_else(|| "unknown".to_owned(), |pid| pid.to_string());
-    lines.push(format!(
-        "server: running (pid {pid}) at {}",
-        report.socket.display()
-    ));
-    lines.push(report.since_unix_secs.map_or_else(
-        || "since: unknown".to_owned(),
-        |secs| {
-            format!(
-                "since: {} (up {})",
-                format_utc(secs),
-                format_uptime(now_unix_secs.saturating_sub(secs))
-            )
-        },
-    ));
-    lines.push(protocol_line(report.protocol, report.client_protocol));
+    let mut fields = vec![
+        ("Server", format!("running (pid {pid})")),
+        ("Socket", report.socket.display().to_string()),
+        (
+            "Serving since",
+            report.since_unix_secs.map_or_else(
+                || "unknown".to_owned(),
+                |secs| {
+                    format!(
+                        "{} ({}, across upgrades)",
+                        format_utc(secs),
+                        format_uptime(now_unix_secs.saturating_sub(secs))
+                    )
+                },
+            ),
+        ),
+        (
+            "Protocol",
+            protocol_value(report.protocol, report.client_protocol),
+        ),
+    ];
     if let Some(theirs) = report
         .server_version
         .as_deref()
         .filter(|theirs| *theirs != report.client_version)
     {
-        lines.push(format!(
-            "version: {theirs} (this client: {})",
-            report.client_version
+        fields.push((
+            "Version",
+            format!("{theirs} (this client: {})", report.client_version),
         ));
     }
-    lines.push(format!(
-        "clients: {} attached",
-        total_clients(&report.sessions)
+    fields.push((
+        "Clients",
+        format!("{} attached", total_clients(&report.sessions)),
     ));
-    let sessions_label = if report.satellite_terminals.is_empty() {
-        format!("sessions: {}", report.sessions.len())
+    let sessions = if report.satellite_terminals.is_empty() {
+        report.sessions.len().to_string()
     } else {
         let n = report.satellite_terminals.len();
         let plural = if n == 1 { "" } else { "s" };
-        format!(
-            "sessions: {} (+ {n} satellite terminal{plural})",
-            report.sessions.len()
-        )
+        format!("{} (+ {n} satellite pane{plural})", report.sessions.len())
     };
-    lines.push(sessions_label);
-    for session in &report.sessions {
-        lines.push(format!("  {}", ls::format_session_line(session)));
-    }
-    for terminal in &report.satellite_terminals {
-        lines.push(format!("  {terminal}: satellite terminal"));
-    }
+    fields.push(("Sessions", sessions));
     for notice in &report.unreachable {
-        lines.push(format!("  partial view: {notice}"));
+        fields.push(("Partial view", notice.clone()));
     }
-    lines.push(remote_line(report.remote.as_ref()));
+    fields.push(("Remote", remote_value(report.remote.as_ref())));
     if let Some(record) = &report.keep_awake {
-        lines.push(keep_awake_line(record));
+        fields.push(("Keep awake", keep_awake_value(record)));
     }
-    lines.push(format!(
-        "logs: server {}; clients {}",
-        report.server_log.display(),
-        report.client_log_dir.join("client-<pid>.log").display()
+    fields.push(("Server log", report.server_log.display().to_string()));
+    fields.push((
+        "Client logs",
+        report
+            .client_log_dir
+            .join("client-<pid>.log")
+            .display()
+            .to_string(),
     ));
-    lines
+    fields
 }
 
-/// `protocol: <server>`, naming this client's own version only when the two
-/// differ (same major interoperates, so a skew is informational).
-fn protocol_line(server: (u16, u16, u16), client: (u16, u16, u16)) -> String {
+/// The server's protocol, naming this client's own version only when the
+/// two differ (same major interoperates, so a skew is informational).
+fn protocol_value(server: (u16, u16, u16), client: (u16, u16, u16)) -> String {
     let (major, minor, patch) = server;
-    let line = format!("protocol: {major}.{minor}.{patch}");
+    let line = format!("{major}.{minor}.{patch}");
     if server == client {
         return line;
     }

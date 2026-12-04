@@ -122,8 +122,9 @@ pub(super) fn classify_source_in(
     }
     if looks_like_url(reference) {
         return Err(format!(
-            "{reference:?} is not an allowed git URL. Use https://, ssh://, git://, \
-             file://, or git@host:path"
+            "{reference} is not an allowed git URL. Use https://, ssh://, git://, \
+             file://, or git@host:path",
+            reference = crate::output::quoted(reference)
         ));
     }
     if is_path_shaped(reference) {
@@ -131,18 +132,20 @@ pub(super) fn classify_source_in(
     }
     if is_tarball_name(reference) {
         return Err(format!(
-            "{reference:?} is neither an existing local path nor a git URL. \
+            "{reference} is neither an existing local path nor a git URL. \
              It was chosen as a tarball path because its name ends in .tar, \
-             .tar.gz, or .tgz, and that file does not exist"
+             .tar.gz, or .tgz, and that file does not exist",
+            reference = crate::output::quoted(reference)
         ));
     }
     if let Some(shorthand) = parse_github_shorthand(reference) {
         return classify_shorthand(shorthand, rev, subdir);
     }
     Err(format!(
-        "{reference:?} is neither an existing local path nor a git URL. \
+        "{reference} is neither an existing local path nor a git URL. \
          GitHub shorthand is owner/repo or owner/repo/sub/dir, which clones \
-         {GITHUB_CLONE_HOST}/owner/repo; this reference does not match"
+         {GITHUB_CLONE_HOST}/owner/repo; this reference does not match",
+        reference = crate::output::quoted(reference)
     ))
 }
 
@@ -232,8 +235,10 @@ fn classify_shorthand(
     let subdir = match (shorthand.subdir, normalize_subdir_flag(subdir_flag)?) {
         (Some(from_ref), Some(from_flag)) => {
             return Err(format!(
-                "the reference names subdirectory {from_ref:?} and --subdir names \
-                 {from_flag:?}; neither was chosen, pass only one"
+                "the reference names subdirectory {from_ref} and --subdir names \
+                 {from_flag}; neither was chosen, pass only one",
+                from_ref = crate::output::quoted(&from_ref),
+                from_flag = crate::output::quoted(&from_flag)
             ));
         }
         (Some(subdir), None) | (None, Some(subdir)) => Some(subdir),
@@ -319,7 +324,8 @@ fn canonicalize(path: &Path) -> Result<PathBuf, String> {
 fn reject_option_token(label: &str, value: &str) -> Result<(), String> {
     if value.starts_with('-') {
         Err(format!(
-            "{label} {value:?} starts with '-'; rejected before git so it cannot be passed as an option"
+            "{label} {value} starts with '-'; rejected before git so it cannot be passed as an option",
+            value = crate::output::quoted(value)
         ))
     } else {
         Ok(())
@@ -510,8 +516,9 @@ fn normalize_subdir_flag(flag: Option<&str>) -> Result<Option<String>, String> {
     let trimmed = flag.trim().trim_end_matches(['/', '\\']);
     if trimmed.is_empty() || is_path_shaped(trimmed) || trimmed.split('/').any(str::is_empty) {
         return Err(format!(
-            "--subdir {flag:?} must be a relative subdirectory of the clone, \
-             with no ., .., or absolute path"
+            "--subdir {flag} must be a relative subdirectory of the clone, \
+             with no ., .., or absolute path",
+            flag = crate::output::quoted(flag)
         ));
     }
     let segments: Vec<&str> = trimmed.split('/').collect();
@@ -520,8 +527,9 @@ fn normalize_subdir_flag(flag: Option<&str>) -> Result<Option<String>, String> {
         .any(|segment| !valid_subdir_segment(segment))
     {
         return Err(format!(
-            "--subdir {flag:?} must be a relative subdirectory of the clone, \
-             with no ., .., or absolute path"
+            "--subdir {flag} must be a relative subdirectory of the clone, \
+             with no ., .., or absolute path",
+            flag = crate::output::quoted(flag)
         ));
     }
     Ok(Some(segments.join("/")))

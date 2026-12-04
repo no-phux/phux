@@ -26,6 +26,9 @@ use rune::{Color, El, Family, TextStyle, el, memo, text};
 use crate::perf;
 use crate::theme::Selection;
 
+pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
+
+mod features;
 mod glyphs;
 mod images;
 mod missing;
@@ -59,19 +62,6 @@ pub(crate) const DEFAULT_FONT_SIZE: f32 = 13.0;
 pub(crate) const MIN_FONT_SIZE: f32 = 8.0;
 pub(crate) const MAX_FONT_SIZE: f32 = 32.0;
 
-/// The families Settings steps through: the default, the bundled face, and
-/// two the platform ships. Prefs can name any other installed family.
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-pub(crate) const FONT_CHOICES: &[&str] =
-    &["", "JetBrainsMonoNL Nerd Font Mono", "Menlo", "Courier New"];
-#[cfg(not(any(target_os = "macos", target_os = "ios")))]
-pub(crate) const FONT_CHOICES: &[&str] = &[
-    "",
-    "JetBrainsMonoNL Nerd Font Mono",
-    "DejaVu Sans Mono",
-    "Liberation Mono",
-];
-
 /// The mono slot with `family`, a comma-separated list, in front, each name
 /// quoted so it is one literal. One that isn't installed, or lacks a glyph,
 /// falls through to the next and then to the default faces behind them.
@@ -97,6 +87,9 @@ pub struct Metrics {
     tracking: f32,
     /// An underline's thickness: a device pixel per 13 points of text.
     line: f32,
+    /// OpenType features the text is shaped with (`FONT_FEATURES`), as a
+    /// CSS `font-feature-settings` list; empty is the face's defaults.
+    features: &'static str,
 }
 
 impl Metrics {
@@ -119,7 +112,14 @@ impl Metrics {
             cell_h: snap(font_size * 1.3),
             tracking: cell_w - natural,
             line: (font_size / 13.0).round().max(1.0) / scale,
+            features: "",
         }
+    }
+
+    /// The same cells, their text shaped with `features` (`FONT_FEATURES`).
+    /// A feature never changes a monospace face's advance, so the cells stay.
+    pub const fn features(self, features: &'static str) -> Self {
+        Self { features, ..self }
     }
 
     /// The same cells in a view zoomed `k` times (`Cx::zoom`): the same
@@ -133,6 +133,7 @@ impl Metrics {
             cell_h: self.cell_h / k,
             tracking: self.tracking / k,
             line: self.line / k,
+            features: self.features,
         }
     }
 
@@ -171,7 +172,8 @@ impl Metrics {
         let style = TextStyle::new(self.font_size, if bold { 700.0 } else { 400.0 })
             .family(Family::Mono)
             .lh(self.cell_h)
-            .tracking(self.tracking);
+            .tracking(self.tracking)
+            .features(self.features);
         if italic { style.italic() } else { style }
     }
 }
@@ -245,6 +247,7 @@ impl Row<'_> {
         metrics.cell_w.to_bits().hash(&mut state);
         metrics.cell_h.to_bits().hash(&mut state);
         metrics.font_size.to_bits().hash(&mut state);
+        metrics.features.hash(&mut state);
         for run in &self.backgrounds {
             (run.start, run.end).hash(&mut state);
             hash_color(run.color, &mut state);
@@ -385,7 +388,7 @@ fn block(m: &Metrics, cell: &BlockCell<Color>) -> El {
 
 fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
     perf::ROWS_BUILT.incr();
-    let mut out = el().w_full().h(m.cell_h);
+    let mut out = el().w_full().h(m.cell_h).a11y_hidden();
     for run in &row.backgrounds {
         out = out.child(rect(m, run.start, run.end.saturating_sub(run.start)).fill(run.color));
     }
@@ -469,7 +472,13 @@ fn build(
         )
         .fill(list.background)
         // A row that moves lands at once: output never slides or fades.
-        .instant_changes();
+        .instant_changes()
+        // A screen reader reads the screen as one read-only text area; the
+        // glyph runs under it are drawing, not words (`row_el`).
+        .role("terminal")
+        .label("Terminal")
+        .read_only(true)
+        .a11y_value(frame.text());
     let (under, over) = images::layers(frame, metrics);
     if let Some(under) = under {
         grid = grid.child(under);

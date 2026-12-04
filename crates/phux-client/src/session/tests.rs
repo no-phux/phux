@@ -54,7 +54,7 @@ async fn rename_rides_one_session_rename() {
     let taken = rename_checked(&mut conn, "notes", "play", &mut notices)
         .await
         .expect_err("taken");
-    assert_eq!(taken.reason(), "\"play\" already exists");
+    assert_eq!(taken.reason(), "'play' already exists");
     let unknown = rename_checked(&mut conn, "gone", "x", &mut notices)
         .await
         .expect_err("unknown session");

@@ -208,15 +208,25 @@ pub(crate) fn report_parse_error(argv: &[&std::ffi::OsStr], err: usage::Error<'_
             output::bytes(format!("phux {}\n", env!("PHUX_VERSION_LABEL")).as_bytes());
             ExitCode::SUCCESS
         }
-        err => {
-            // usage-rs owns parse explanations and suggestions. Adapt its fixed
-            // error-header contract, never classify an arbitrary message. Keep
-            // the usage/context block plain rather than coloring argv values.
-            let rendered = bare_required_flags(&redact_long_base64(&usage::render_failure_plain(
-                Cli::spec(),
-                argv,
+        mut err => {
+            // usage-rs owns parse explanations; phux words Rust's own parse
+            // failures as expectations and re-ranks its suggestions. Adapt its
+            // fixed error-header contract, never classify an arbitrary message.
+            // Keep the usage/context block plain rather than coloring argv values.
+            if let usage::Error::InvalidValue(invalid) = &mut err
+                && let Some(plain) = crate::parse_hints::plain_reason(&invalid.reason)
+            {
+                plain.clone_into(&mut invalid.reason);
+            }
+            let rendered = crate::parse_hints::rewrite_tips(
+                &bare_required_flags(&redact_long_base64(&usage::render_failure_plain(
+                    Cli::spec(),
+                    argv,
+                    &err,
+                ))),
                 &err,
-            )));
+                &words,
+            );
             let (header, context) = rendered.split_once('\n').unwrap_or((&rendered, ""));
             let message = header.strip_prefix("error: ").unwrap_or(header);
             let hint = misplaced_flag_hint(&err, &words);

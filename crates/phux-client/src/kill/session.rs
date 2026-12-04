@@ -36,7 +36,7 @@ pub(super) async fn kill_session_keyed(
     label: &str,
     operation: IdempotencyKey,
 ) -> Result<Selected, KillError> {
-    let label = format!("session {label:?}");
+    let label = format!("session '{label}'");
     let command = Command::SessionKill { operation, session };
     match org::request(conn, 2, command).await {
         Ok((OrgOutcome::Committed(receipt), degradation)) => Ok(Selected {

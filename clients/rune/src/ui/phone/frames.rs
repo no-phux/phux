@@ -53,10 +53,10 @@ fn picker_frame(desk: &Desk) -> Option<El> {
 
 /// The frame of a modal whose scrim, `room`, fades in and out: the frame
 /// arrives as nothing, leaving the fade to the scrim, and goes as it does.
-pub(in crate::ui) fn scrim_frame(key: &str, room: El, label: &str) -> El {
+pub(in crate::ui) fn scrim_frame(key: &str, room: El, label: &str, t: &Tokens) -> El {
     frame(key, el().child(room))
         .label(label.to_owned())
-        .transition(motion::holding(rune::Transition::opacity()))
+        .transition(motion::holding(crate::ui::motion::fade(t)))
 }
 
 /// Settings' frame: the page goes a level in over the stage and up over the

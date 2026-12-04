@@ -202,3 +202,62 @@ fn confirming_an_end_is_the_danger_button() {
         "a\nb".to_owned()
     )));
 }
+
+/// The press targets on screen: every button, tab and link that is drawn,
+/// shown and inside the window, by key and rect.
+fn press_targets(rt: &Runtime<Desk>) -> Vec<(String, [f32; 4])> {
+    let (w, h) = GALLERY;
+    (rt.elements().iter())
+        .filter(|e| matches!(e.role, "button" | "tab" | "link"))
+        .filter(|e| !e.inert && !e.exiting && e.opacity > 0.999)
+        .filter(|e| e.rect[2] >= 1.0 && e.rect[3] >= 1.0)
+        .filter(|e| e.rect[0] >= 0.0 && e.rect[1] >= 0.0)
+        .filter(|e| e.rect[0] + e.rect[2] <= w && e.rect[1] + e.rect[3] <= h)
+        .map(|e| (e.key.clone().unwrap_or_else(|| e.path.clone()), e.rect))
+        .collect()
+}
+
+/// The pixels painted inside `rect` (in points): what a hover wash changes.
+fn painted_in(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, rect: [f32; 4]) -> Vec<u8> {
+    crate::test_support::drive::settle(rt);
+    let sat = |v: f32| crate::num::sat_u32(v * SCALE);
+    let px = (sat(GALLERY.0), sat(GALLERY.1));
+    let pixels = crate::ui::offscreen_as_app(gpu, rt, px);
+    let at = |v: f32| usize::try_from(sat(v)).expect("on screen");
+    let (x0, y0) = (at(rect[0]), at(rect[1]));
+    let (x1, y1) = (at(rect[0] + rect[2]), at(rect[1] + rect[3]));
+    let (w, h) = (at(GALLERY.0), at(GALLERY.1));
+    let stride = w * 4;
+    (y0..y1.min(h))
+        .flat_map(|y| pixels[y * stride + x0 * 4..y * stride + x1.min(w) * 4].to_vec())
+        .collect()
+}
+
+/// The hover audit: every row, tab and icon the chrome draws with a press
+/// shows the pointer hand under the pointer and washes there. A row that
+/// also drags to reorder (a session) shows the open hand instead.
+#[test]
+fn every_press_target_points_and_washes() {
+    let gpu = crate::test_support::gpu();
+    let mut rt = window(true);
+    rt.update(|d, _| d.pending = None);
+    rt.set_srgb_blend(true);
+    crate::test_support::drive::settle(&mut rt);
+    let targets = press_targets(&rt);
+    assert!(targets.len() > 10, "{targets:?}");
+    let (mut unpointed, mut unwashed) = (Vec::new(), Vec::new());
+    for (key, rect) in targets {
+        rt.pointer_move(GALLERY.0 / 2.0, GALLERY.1 - 1.0);
+        let before = painted_in(gpu, &mut rt, rect);
+        rt.pointer_move(rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);
+        let after = painted_in(gpu, &mut rt, rect);
+        if !matches!(rt.cursor(), rune::Cursor::Pointer | rune::Cursor::Grab) {
+            unpointed.push((key.clone(), rt.cursor()));
+        }
+        if after == before {
+            unwashed.push(key);
+        }
+    }
+    assert!(unpointed.is_empty(), "no pointer hand: {unpointed:?}");
+    assert!(unwashed.is_empty(), "no hover wash: {unwashed:?}");
+}

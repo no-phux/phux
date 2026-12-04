@@ -10,6 +10,11 @@ use usage::Args;
 /// start a server: with none running it says so and exits non-zero
 /// (`--json` then prints `{"running": false, ...}`).
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux status",
+    example = "phux status --json",
+    after_help = "See also: `phux ls` lists the sessions the server holds."
+)]
 pub(crate) struct StatusArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -19,23 +24,23 @@ pub(crate) struct StatusArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Update phux, keeping sessions alive",
-    long_about = "Update phux to the latest stable or next release, keeping sessions alive.\n\n\
+    long_about = "Update phux, keeping sessions alive\n\n\
+            Updates to the latest stable or next release. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
             running server to re-exec so live panes survive. `--channel next` \
             follows green `main`; `--channel latest` the numbered releases. A \
-            server, its clients, its satellites, and its relays must all run \
-            the same release.\n\n\
+            server, its clients, its linked machines, and its relays must all \
+            run the same release.\n\n\
             phux updates only installs it maintains: a release archive unpacked into \
             $PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. \
             For a Homebrew, Cargo, or Nix install it prints the native command \
-            instead. `--rollback` puts the previous binaries back.\n\n\
-            Examples:\n  \
-            phux update --check\n  \
-            phux update\n  \
-            phux update --channel next\n  \
-            phux update --dry-run --version v1.2.3\n  \
-            phux update --rollback"
+            instead. `--rollback` puts the previous binaries back.",
+    example = "phux update --check",
+    example = "phux update",
+    example = "phux update --channel next",
+    example = "phux update --rollback",
+    after_help = "See also: `phux upgrade` hands the running server to a binary that is already installed."
 )]
 pub(crate) struct UpdateArgs {
     /// Update options.
@@ -47,15 +52,14 @@ pub(crate) struct UpdateArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Show or switch the release channel",
-    long_about = "Show or switch the release channel.\n\n\
+    long_about = "Show or switch the release channel\n\n\
             Bare `phux channel` reports the rail this install follows and what \
             is published there. `phux channel next` follows green `main`; \
             `phux channel latest` (also `stable`) the numbered releases. \
             Switching persists the choice and updates as `phux update \
-            --channel` does.\n\n\
-            Examples:\n  \
-            phux channel\n  \
-            phux channel next"
+            --channel` does.",
+    example = "phux channel",
+    example = "phux channel next"
 )]
 pub(crate) struct ChannelArgs {
     /// Channel to follow. Omit to report the current rail without changing it.
@@ -69,11 +73,16 @@ pub(crate) struct ChannelArgs {
 /// Hot-swap the running server to the installed binary
 ///
 /// Asks the server to snapshot every pane, re-exec the on-disk binary, and
-/// re-adopt the live PTYs, so every session survives a binary update.
+/// take its running panes back, so every session survives a binary update.
 /// Clients briefly disconnect and reconnect. Downloads nothing: `phux
 /// update` puts a new binary there first. A refusal the server marks as a
 /// passing race is retried for about five seconds.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux upgrade",
+    example = "phux upgrade --close-agent-sessions",
+    after_help = "See also: `phux update` downloads a new release and upgrades the server for you."
+)]
 pub(crate) struct UpgradeArgs {
     /// When an older server refuses because agent sessions exist, close
     /// them and retry without asking. Panes and agent processes keep
@@ -89,8 +98,13 @@ pub(crate) struct UpgradeArgs {
 /// each capability with its reason and fix (`checklist` in `--json`);
 /// `--remote HOST` asks that machine's server for its list instead.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux doctor",
+    example = "phux doctor --json",
+    example = "phux doctor --remote mini"
+)]
 pub(crate) struct DoctorArgs {
-    /// Emit a stable JSON document instead of human text.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
 
@@ -105,11 +119,17 @@ pub(crate) struct DoctorArgs {
 /// Bare `phux logs` prints the inventory: the server log, the per-pid
 /// client logs, and the state dir, with existence, size, and age.
 /// `--server` tails the server log and `--client` the newest client log.
+/// `--json` prints the inventory only; it cannot combine with a tail.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"
 )]
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux logs",
+    example = "phux logs --server -f",
+    example = "phux logs --client -n 50"
+)]
 pub(crate) struct LogsArgs {
     /// Tail the canonical server log.
     #[usage(long, group = "which")]
@@ -133,8 +153,7 @@ pub(crate) struct LogsArgs {
     #[usage(short = 'n', long, value_name = "NUM")]
     pub(crate) lines: Option<u32>,
 
-    /// Emit the path inventory as a stable JSON document instead of
-    /// human text. Inventory only — it cannot combine with a tail.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(
         long,
         conflicts("--server", "--client", "--pid", "--follow", "--lines")
@@ -149,6 +168,11 @@ pub(crate) struct LogsArgs {
 /// bundle; the TUI action `report-bug` (`C-a B`) also includes the live
 /// session, pane, and screen.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux report",
+    example = "phux report new \"attach hangs after sleep\"",
+    example = "phux report show"
+)]
 pub(crate) struct ReportArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<ReportAction>,
@@ -158,11 +182,12 @@ pub(crate) struct ReportArgs {
 
 /// Read and verify this host's signed audit log
 ///
-/// The server appends one signed, hash-chained `phux.audit/v1` record per
-/// security-relevant event to `audit/audit.jsonl` in the state directory.
-/// `tail` prints the newest records; `verify` checks the chain and every
-/// signature. Both work with no server running.
+/// The server appends one signed, hash-chained record per security-relevant
+/// event to `audit/audit.jsonl` in the state directory. `tail` prints the
+/// newest records; `verify` checks the chain and every signature. Both
+/// work with no server running.
 #[derive(Debug, Args)]
+#[usage(example = "phux audit tail", example = "phux audit verify")]
 pub(crate) struct AuditArgs {
     #[usage(subcommand)]
     pub(crate) action: AuditAction,

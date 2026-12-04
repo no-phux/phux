@@ -103,6 +103,21 @@ pub(in crate::ui) fn mark(
         }))
 }
 
+/// The box an app tile stands in, its layers' offsets included: what any
+/// other row's leading mark stands in too, so every row's words start on
+/// the one column.
+pub(in crate::ui) fn cell(t: &Tokens) -> El {
+    el().size(t.space.s5 + t.space.s1, t.space.s5 + t.space.s0_5)
+}
+
+/// Where a sidebar row's words start from the list's edge: the row's
+/// inset, the tile's cell and the gap after it. Headings and notes that
+/// line up with rows read it here.
+pub(in crate::ui) fn word_column(t: &Tokens) -> f32 {
+    let m = super::Rhythm::List.metrics(t);
+    m.pl + t.space.s5 + t.space.s1 + m.gap
+}
+
 /// `members` is actual tab membership, never session size or ancestry.
 pub(in crate::ui) fn tile(
     identity: &Identity,
@@ -114,9 +129,7 @@ pub(in crate::ui) fn tile(
     let size = t.space.s5;
     let step = t.space.s0_5;
     let layers = members.saturating_sub(1).min(2);
-    let mut base = el()
-        .size(size + t.space.s1, size + t.space.s0_5)
-        .a11y_hidden();
+    let mut base = cell(t).a11y_hidden();
     for layer in (1..=layers).rev() {
         let offset = if layer == 1 { step } else { t.space.s1 };
         base = base.child(

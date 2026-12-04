@@ -58,7 +58,10 @@ pub(super) fn run_color(
         let ids: Vec<_> = host_color::PALETTE.iter().map(|(id, _)| *id).collect();
         let err = CliError::new(
             codes::USAGE_ERROR,
-            format!("{color:?} is not a host colour"),
+            format!(
+                "{color} is not a host colour",
+                color = crate::output::quoted(color)
+            ),
             format!("use one of {} or `{AUTO}`", ids.join(", ")),
         );
         return json_err::emit(json, &err, 2);

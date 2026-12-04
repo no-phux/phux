@@ -277,8 +277,9 @@ fn update(
                 .position(|entry| entry.id == name)
                 .ok_or_else(|| {
                     format!(
-                        "plugin {name:?} is not recorded in {}",
-                        lockfile_path(&plugins_dir).display()
+                        "plugin {name} is not recorded in {}",
+                        lockfile_path(&plugins_dir).display(),
+                        name = crate::output::quoted(name)
                     )
                 })?;
             vec![index]
@@ -358,8 +359,10 @@ fn update_one(
     let fetched = fetch_tree(&source, plugins_dir, &entry.source_ref, pin)?;
     if fetched.manifest.id != entry.id {
         return Err(format!(
-            "source {} now provides plugin id {:?} (expected {:?}); refusing to update",
-            entry.source_ref, fetched.manifest.id, entry.id,
+            "source {} now provides plugin id {} (expected {}); refusing to update",
+            entry.source_ref,
+            crate::output::quoted(&fetched.manifest.id),
+            crate::output::quoted(&entry.id),
         ));
     }
     // Same as install: the new steps are known only after the fetch. A
@@ -445,8 +448,10 @@ fn run_build_steps(
             }
             PluginActionOutcome::Completed if output.exit_code != Some(0) => {
                 return Err(format!(
-                    "{label} failed with exit code {:?}\nstdout: {}\nstderr: {}",
-                    output.exit_code,
+                    "{label} failed with exit code {}\nstdout: {}\nstderr: {}",
+                    output
+                        .exit_code
+                        .map_or_else(|| "unknown".to_owned(), |code| code.to_string()),
                     output.stdout.trim(),
                     output.stderr.trim(),
                 ));

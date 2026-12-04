@@ -13,6 +13,11 @@ use usage::Args;
 /// running it, with its agent name and kind set. Extra agent arguments
 /// follow `--`: `phux launch codex -- --model o3`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux launch --list",
+    example = "phux launch codex -- --model o3",
+    example = "phux launch --target work:1.0 --split vertical codex"
+)]
 pub(crate) struct LaunchArgs {
     /// Integration id to launch (from `phux launch --list`).
     #[usage(value_name = "INTEGRATION", required_unless("--list"))]
@@ -69,11 +74,16 @@ pub(crate) struct LaunchArgs {
 
 /// Take exclusive input control of a pane
 ///
-/// While held, only this connection's input reaches the PTY; every other
+/// While held, only this connection's input reaches the pane; every other
 /// client's keystrokes and `send-keys` are locked out. The lease ends when
 /// this command exits: to keep it, use `phux attach --take` or the
 /// `take-input` key.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux take work:1.0",
+    example = "phux take --ttl 300 @7",
+    after_help = "See also: `phux give` hands control back, and `phux claim` reserves file paths rather than a pane."
+)]
 pub(crate) struct TakeArgs {
     /// Target selector (resolves to one pane).
     pub(crate) target: String,
@@ -99,6 +109,11 @@ pub(crate) struct TakeArgs {
 /// with its `give-input` key or by detaching. A no-op if you do not hold
 /// the lease. TARGET is a selector.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux give work:1.0",
+    example = "phux give --json @7",
+    after_help = "See also: `phux take` takes control, and `phux claim` reserves file paths rather than a pane."
+)]
 pub(crate) struct GiveArgs {
     /// Target selector (resolves to one pane).
     pub(crate) target: String,
@@ -111,14 +126,13 @@ pub(crate) struct GiveArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Post a note for a pane, shown as a toast",
-    long_about = "Post a note for a pane.\n\n\
+    long_about = "Post a note for a pane, shown as a toast\n\n\
             Rune and the TUI show the note as a toast; a `warn` or `error` note \
             for a pane out of sight also raises a system notification. Each \
             note replaces the pane's last one. Inside a pane the note is about \
-            that pane; elsewhere, the focused pane.\n\n\
-            Examples:\n  \
-            phux notify \"formatted 3 files\"\n  \
-            phux notify --level error \"build failed\" \"3 errors in src/lib.rs\""
+            that pane; elsewhere, the focused pane.",
+    example = "phux notify \"formatted 3 files\"",
+    example = "phux notify --level error \"build failed\" \"3 errors in src/lib.rs\""
 )]
 pub(crate) struct NotifyArgs {
     /// What the note says, on one line.
@@ -143,18 +157,17 @@ pub(crate) struct NotifyArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Mute or unmute a pane's notifications",
-    long_about = "Set a pane's notify mode.\n\n\
+    long_about = "Mute or unmute a pane's notifications\n\n\
             `unread-only` keeps the pane's state, badges and counts but raises \
             no toast, sound or system notification. `off` also leaves it out \
             of counts. `on` restores notifications. The server keeps the mode \
-            across restarts. A session, group or tag target sets every pane \
-            it holds now.\n\n\
-            Examples:\n  \
-            phux notify-mode @4 off\n  \
-            phux notify-mode '#watchers' on"
+            across restarts. A session, tab or tag target sets every pane \
+            it holds now.",
+    example = "phux notify-mode @4 off",
+    example = "phux notify-mode '#watchers' on"
 )]
 pub(crate) struct NotifyModeArgs {
-    /// The pane, or the session, group or tag whose panes to set.
+    /// The pane, or the session, tab or tag whose panes to set.
     pub(crate) target: String,
 
     /// The mode.
@@ -169,17 +182,17 @@ pub(crate) struct NotifyModeArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Mark a pane seen on every client",
-    long_about = "Clear a pane's unseen mark on every client.\n\n\
+    long_about = "Mark a pane seen on every client\n\n\
+            Clears the pane's unseen mark. \
             The server marks a pane when it prints, rings its bell, or its \
             agent finishes while no client shows it; `phux ls --json` lists \
-            the mark as `unseen`. A session, group or tag target clears every \
-            pane it holds now.\n\n\
-            Examples:\n  \
-            phux seen @4\n  \
-            phux seen work"
+            the mark as `unseen`. A session, tab or tag target clears every \
+            pane it holds now.",
+    example = "phux seen @4",
+    example = "phux seen work"
 )]
 pub(crate) struct SeenArgs {
-    /// The pane, or the session, group or tag whose panes to clear.
+    /// The pane, or the session, tab or tag whose panes to clear.
     pub(crate) target: String,
 
     #[usage(flatten)]
@@ -190,14 +203,13 @@ pub(crate) struct SeenArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Send a signal to a pane's process group",
-    long_about = "Signal a pane's process group.\n\n\
+    long_about = "Send a signal to a pane's process group\n\n\
             Delivers a POSIX signal to the program in the resolved pane and \
             every subprocess it spawned; `phux kill` destroys the pane instead. \
             `freeze` (SIGSTOP) pauses the process and `resume` (SIGCONT) lets \
-            it run again.\n\n\
-            Examples:\n  \
-            phux signal build freeze\n  \
-            phux signal . kill"
+            it run again.",
+    example = "phux signal build freeze",
+    example = "phux signal --yes . interrupt"
 )]
 pub(crate) struct SignalArgs {
     /// Target selector (resolves to one pane).
@@ -209,7 +221,7 @@ pub(crate) struct SignalArgs {
 
     /// Make the signal safe to retry: a repeat with the same key (32 hex
     /// digits) answers the first signal's result and delivers nothing.
-    /// The server must advertise `keyed_signal`.
+    /// Needs a server new enough to keep the key.
     #[usage(long = "idempotency-key", value_name = "HEX32")]
     pub(crate) idempotency_key: Option<String>,
     /// Deliver `interrupt`, `terminate`, or `kill` without asking. Without
@@ -224,14 +236,18 @@ pub(crate) struct SignalArgs {
 
 /// Track tasks in the local work store
 ///
-/// The work store's keeper, started on demand, projects each bound agent's
+/// A background process, started on demand, writes each bound agent's
 /// state into its task. `start` and `add --start` dial the phux server to
 /// create the worktree session and launch the agent.
 ///
-/// `--json` prints a `phux.mission/v1` document. Exit status: 0 success;
-/// 1 the task or store refused; 2 the command line was refused, or a
-/// failed start left its worktree.
+/// Exit status: 0 success; 1 the task or store refused; 2 the command
+/// line was refused, or a failed start left its worktree.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux mission add \"fix the login redirect\"",
+    example = "phux mission list",
+    example = "phux mission start --expected-revision 1 phux/3"
+)]
 pub(crate) struct MissionArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<MissionAction>,
@@ -246,10 +262,15 @@ pub(crate) struct MissionArgs {
 /// delivers it. You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your
 /// pane, else `$USER`.
 ///
-/// `--json` prints a `phux.coord/v1` document. Exit status: 0 success; 1
-/// the message is unknown or the store failed; 2 the command line was
-/// refused.
+/// Exit status: 0 success; 1 the message is unknown or the store failed;
+/// 2 the command line was refused.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux mail send @749 -t login -m \"tests pass on main\"",
+    example = "phux mail read",
+    example = "phux mail wait --json",
+    after_help = "See also: `phux chat` holds a conversation with a person or another agent."
+)]
 pub(crate) struct MailArgs {
     #[usage(subcommand)]
     pub(crate) action: coord::MailAction,
@@ -263,10 +284,15 @@ pub(crate) struct MailArgs {
 /// paths; shared holders coexist. Claims are advisory: nothing stops a
 /// write.
 ///
-/// `--json` prints a `phux.coord/v1` document. Exit status: 0 success; 1
-/// a live acquisition conflicts or the store failed; 2 the command line
-/// was refused.
+/// Exit status: 0 success; 1 a live acquisition conflicts or the store
+/// failed; 2 the command line was refused.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux claim take src/auth --note \"rewriting login\"",
+    example = "phux claim list",
+    example = "phux claim release 42",
+    after_help = "See also: `phux take` and `phux give` control who types into a pane."
+)]
 pub(crate) struct ClaimArgs {
     #[usage(subcommand)]
     pub(crate) action: coord::ClaimAction,
@@ -279,6 +305,7 @@ pub(crate) struct ClaimArgs {
 /// un-held approves or denies them. Lists each waiting action's id, asker,
 /// method, subjects, and time left.
 #[derive(Debug, Args)]
+#[usage(example = "phux approvals", example = "phux approvals --json")]
 pub(crate) struct ApprovalsArgs {
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -290,6 +317,7 @@ pub(crate) struct ApprovalsArgs {
 /// on a terminal; pass `--yes` when stdin is not one. Credential requests
 /// need interactive review and `--yes` cannot approve them.
 #[derive(Debug, Args)]
+#[usage(example = "phux approve 7", example = "phux approve --yes 7")]
 pub(crate) struct ApproveArgs {
     /// The approval id `phux approvals` lists.
     pub(crate) id: String,
@@ -307,6 +335,7 @@ pub(crate) struct ApproveArgs {
 /// Refuses the held action ID: the workload that asked gets a
 /// permission-denied answer and nothing runs.
 #[derive(Debug, Args)]
+#[usage(example = "phux deny 7", example = "phux deny --json 7")]
 pub(crate) struct DenyArgs {
     /// The approval id `phux approvals` lists.
     pub(crate) id: String,
@@ -319,16 +348,15 @@ pub(crate) struct DenyArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Report that an agent is waiting on a human",
-    long_about = "Report that an agent in a pane is waiting on a human answer.\n\n\
+    long_about = "Report that an agent is waiting on a human\n\n\
             Emits the same `asked` event as the `phux-ask` title sentinel \
-            without writing escape sequences into the target terminal. The \
-            command neither attaches nor resizes the pane.\n\n\
-            Examples:\n  \
-            phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"\n  \
-            phux ask @3 --json \"Need approval\""
+            without writing escape sequences into the pane. The command \
+            neither attaches nor resizes the pane.",
+    example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
+    example = "phux ask @3 --json \"Need approval\""
 )]
 pub(crate) struct AskArgs {
-    /// Target selector: session, session:group, session:group.pane,
+    /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
     pub(crate) target: String,
 
@@ -355,15 +383,14 @@ pub(crate) struct AskArgs {
 #[derive(Debug, Args)]
 #[usage(
     about = "Offer a list in the attached client and print the choice",
-    long_about = "Offer a list and print the item chosen.\n\n\
+    long_about = "Offer a list in the attached client and print the choice\n\n\
             Items are the arguments, else stdin's lines. The list is drawn on \
             this terminal; inside a phux pane it is also raised as a `phux-ask` \
             question (at most 16 items) that `phux agent answer` can answer. \
             The choice is printed on stdout with exit 0; Escape, Ctrl-C or \
-            Ctrl-D cancel with exit 1; with no terminal it exits 2.\n\n\
-            Examples:\n  \
-            git branch --format='%(refname:short)' | phux pick --prompt Branch\n  \
-            host=$(phux pick mini macbook powerhouse-1)"
+            Ctrl-D cancel with exit 1; with no terminal it exits 2.",
+    example = "phux pick mini macbook powerhouse-1",
+    example = "git branch --format='%(refname:short)' | phux pick --prompt Branch"
 )]
 pub(crate) struct PickArgs {
     /// The question shown above the list.
@@ -381,6 +408,11 @@ pub(crate) struct PickArgs {
 /// running in each pane. `set`/`clear` write and delete an explicit
 /// per-pane agent identity that overrides inference.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux agent list",
+    example = "phux agent show @7",
+    example = "phux agent prompt --wait @7 \"run the tests and fix failures\""
+)]
 pub(crate) struct AgentArgs {
     #[usage(subcommand)]
     pub(crate) action: agent::AgentAction,

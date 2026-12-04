@@ -136,7 +136,8 @@ pub(crate) fn run_undo(session: Option<&str>, json: bool, socket: Option<PathBuf
         return Refusal::new(
             codes::USAGE_ERROR,
             format!(
-                "organize --undo reverses the whole last run; it takes no session ({session:?})"
+                "organize --undo reverses the whole last run; it takes no session ({session})",
+                session = crate::output::quoted(session)
             ),
             "run `phux organize --undo` alone",
             1,

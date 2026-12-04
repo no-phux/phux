@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!--
+	phux's AppleScript dictionary. Info.plist names this file in
+	OSAScriptingDefinition; each command's cocoa class is made at launch by
+	src/scripting.rs, which hands it to the window the way the palette and
+	Finder's services do.
+
+	There is no Standard Suite here on purpose: its open command would take
+	the open-documents event from Rune's own handler, and folders dropped on
+	the Dock icon or opened with Finder's Open With would open nothing. The
+	system answers activate and quit without it.
+
+	Every four-character code mixes in capitals: Apple reserves codes that are
+	all lowercase.
+-->
+<dictionary title="phux Terminology">
+	<suite name="phux Suite" code="PhxS" description="Open terminals and sessions in phux.">
+		<command name="run command" code="PhxSRunC" description="Open a new tab in the session on screen and run a command line in your login shell. The tab stays open on the shell afterwards, so the output stays on screen.">
+			<cocoa class="PhuxRuneRunCommand"/>
+			<direct-parameter type="text" description="The command line to run, such as &quot;make test&quot;."/>
+			<parameter name="at" code="PhxA" optional="yes" description="The folder to run it in. Without it, the folder of the terminal in front.">
+				<cocoa key="folder"/>
+				<type type="file"/>
+				<type type="text"/>
+			</parameter>
+		</command>
+
+		<command name="new session" code="PhxSNewS" description="Create a phux session and show it.">
+			<cocoa class="PhuxRuneNewSessionCommand"/>
+			<parameter name="named" code="PhxN" type="text" optional="yes" description="The session's name, with -2, -3 and so on added while another session has it. Without it, the folder's name, or one phux chooses.">
+				<cocoa key="name"/>
+			</parameter>
+			<parameter name="at" code="PhxA" optional="yes" description="The folder its first terminal starts in. Without it, the folder of the terminal in front.">
+				<cocoa key="folder"/>
+				<type type="file"/>
+				<type type="text"/>
+			</parameter>
+		</command>
+
+		<command name="show" code="PhxSShow" description="Bring the phux window to the front, showing a session when you name one.">
+			<cocoa class="PhuxRuneShowCommand"/>
+			<direct-parameter type="text" optional="yes" description="The name of the session to show."/>
+		</command>
+	</suite>
+</dictionary>

@@ -50,6 +50,7 @@ pub(crate) enum TreeAction {
         /// The application the tree mirrors.
         #[usage(long, value_name = "APP")]
         app: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -60,6 +61,7 @@ pub(crate) enum TreeAction {
         /// The document; stdin when absent.
         #[usage(long, value_name = "PATH")]
         file: Option<PathBuf>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -67,6 +69,7 @@ pub(crate) enum TreeAction {
     Snapshot {
         /// The tree.
         target: String,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -91,6 +94,7 @@ pub(crate) enum TreeAction {
         /// Exit once this process is gone, as the app that launched the mirror passes its own.
         #[usage(long, value_name = "PID")]
         parent_pid: Option<u32>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -109,6 +113,7 @@ pub(crate) enum TreeAction {
         /// Give up after this many seconds.
         #[usage(long, value_name = "SECS")]
         timeout: Option<u64>,
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -404,7 +409,14 @@ pub(super) fn run_follow(
         }
         Ok(json_err::Refusal::new(
             json_err::codes::WORKLOAD,
-            format!("the tree ended ({end:?}) before a document matched"),
+            format!(
+                "the tree {} before a document matched",
+                if end == FollowEnd::Closed {
+                    "closed"
+                } else {
+                    "disconnected"
+                }
+            ),
             "the producer closed or the connection dropped",
             EXIT_FAILURE,
         )

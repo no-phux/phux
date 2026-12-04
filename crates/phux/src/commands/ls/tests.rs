@@ -3,8 +3,29 @@
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use phux_protocol::{ResourceId, SessionId, WindowId};
 
-use super::lines::{format_row, format_session_line, with_key};
+use crate::human::Row;
+
+use super::lines::detail_cells;
 use super::session_lines;
+
+/// `rows` as compact text for assertions on content rather than layout: a
+/// cell row's cells joined by ` | ` with trailing blanks dropped, a free
+/// line as is. The layout itself is pinned by [`crate::human`]'s tests and
+/// the rendered listings below.
+pub(super) fn flat(rows: &[Row]) -> Vec<String> {
+    rows.iter()
+        .map(|row| match row {
+            Row::Cells(cells) => {
+                let end = cells
+                    .iter()
+                    .rposition(|c| !c.is_empty())
+                    .map_or(0, |i| i + 1);
+                cells[..end].join(" | ")
+            }
+            Row::Line(text) => text.clone(),
+        })
+        .collect()
+}
 
 /// `phux ls --all` with no local server said "unreachable: attach loop
 /// io error: No such file or directory (os error 2)".
@@ -78,11 +99,14 @@ fn all_hosts_listing_groups_by_machine_and_keeps_a_down_host() {
             sessions: Vec::new(),
         },
     ]);
+    let mut table = super::glance_rows::glance_table();
+    table.extend(super::all_hosts::host_list_rows(&doc));
     assert_eq!(
-        super::all_hosts::host_list_lines(&doc),
+        table.lines(),
         [
+            "SESSION  STATUS     CLIENTS",
             "laptop (this machine)",
-            "  work: 2 running (1 client attached)",
+            "  work   2 running        1",
             "mini",
             "  (no sessions)",
             "xps  unreachable: did not answer within 3s",
@@ -96,50 +120,58 @@ pub(super) fn session(name: &str, windows: u16, clients: u16) -> SessionInfo {
         .with_attached_client_count(clients)
 }
 
-/// A session line ends in its key, so the listed prefix is what
-/// `phux rm ^ab12cd` takes; a server without records prints none.
+/// A session row ends in its key, so the listed prefix is what
+/// `phux rm ^ab12cd` takes; a server without records leaves the column
+/// out, as it does the client count when nobody is attached.
 #[test]
-fn a_session_line_ends_in_its_key() {
-    let line = "work: 1 member (1 running), persistent".to_owned();
+fn a_session_row_ends_in_its_key_and_blank_columns_drop() {
+    let row = phux_core::session_list::SessionJson {
+        name: "work".to_owned(),
+        windows: 1,
+        members: 1,
+        exec: phux_core::session_list::ExecCounts {
+            running: 1,
+            ..Default::default()
+        },
+        lifetime: Some(phux_core::activation::SessionLifetime::Persistent),
+        ..Default::default()
+    };
+    let mut table = super::lines::detail_table();
+    table.extend([Row::Cells(detail_cells(&row, Some("^ab12cd")))]);
     assert_eq!(
-        with_key(line.clone(), Some("^ab12cd")),
-        "work: 1 member (1 running), persistent  ^ab12cd"
+        table.lines(),
+        [
+            "SESSION  PANES          TABS  LIFETIME    KEY",
+            "work     1 (1 running)     1  persistent  ^ab12cd",
+        ]
     );
-    assert_eq!(with_key(line.clone(), None), line);
+    let mut table = super::lines::detail_table();
+    table.extend([Row::Cells(detail_cells(&row, None))]);
+    assert_eq!(
+        table.lines(),
+        [
+            "SESSION  PANES          TABS  LIFETIME",
+            "work     1 (1 running)     1  persistent",
+        ]
+    );
 }
 
-/// The client count is real and singular when it is one; ADR-0105: a
-/// session with no windows says so, so a server that stays up with zero
-/// processes explains itself, and a populated keep-empty session is not
-/// marked empty.
+/// A name with a space is quoted, so it cannot read as two columns.
 #[test]
-fn session_lines_count_windows_and_clients_and_mark_empty_sessions() {
-    for (info, line) in [
-        (session("work", 3, 0), "work: 3 windows"),
-        (session("work", 1, 1), "work: 1 window (1 client attached)"),
-        (
-            session("work", 2, 2),
-            "work: 2 windows (2 clients attached)",
-        ),
-        (
-            session("parked", 0, 0).with_keep_empty(true),
-            "parked: 0 windows (empty)",
-        ),
-        (
-            session("parked", 0, 1).with_keep_empty(true),
-            "parked: 0 windows (empty) (1 client attached)",
-        ),
-        (
-            session("work", 1, 0).with_keep_empty(true),
-            "work: 1 window",
-        ),
-    ] {
-        assert_eq!(format_session_line(&info), line);
-    }
+fn a_session_name_with_a_space_is_unambiguous() {
+    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::new(1))
+        .with_sessions(vec![session("my work", 1, 2)]);
+    assert_eq!(
+        session_lines(&snapshot, None, &std::collections::BTreeMap::new()),
+        [
+            "SESSION    PANES  TABS  CLIENTS",
+            "'my work'  0         1        2",
+        ]
+    );
 }
 
 #[test]
-fn rows_show_lifetime_members_and_execution_states() {
+fn rows_show_lifetime_panes_and_execution_states() {
     use phux_core::activation::SessionLifetime;
     use phux_core::session_list::{ExecCounts, SessionJson};
     let row = |name: &str, lifetime, members, exec, windows| SessionJson {
@@ -156,18 +188,19 @@ fn rows_show_lifetime_members_and_execution_states() {
         project_link: None,
         ..Default::default()
     };
+    let cells = |row: SessionJson| flat(&[Row::Cells(detail_cells(&row, None))]).remove(0);
     assert_eq!(
-        format_row(&row(
+        cells(row(
             "parked",
             Some(SessionLifetime::Persistent),
             0,
             ExecCounts::default(),
             0
         )),
-        "parked: empty, persistent"
+        "parked | empty | 0 | persistent"
     );
     assert_eq!(
-        format_row(&row(
+        cells(row(
             "work",
             Some(SessionLifetime::Ephemeral),
             4,
@@ -179,10 +212,10 @@ fn rows_show_lifetime_members_and_execution_states() {
             },
             2
         )),
-        "work: 4 members (2 running, 1 completed, 1 lost), 2 windows, ephemeral"
+        "work | 4 (2 running, 1 completed, 1 lost) | 2 | ephemeral"
     );
     assert_eq!(
-        format_row(&row(
+        cells(row(
             "old",
             None,
             1,
@@ -192,7 +225,7 @@ fn rows_show_lifetime_members_and_execution_states() {
             },
             1
         )),
-        "old: 1 member (1 running), 1 window",
+        "old | 1 (1 running) | 1",
         "a server that reports no lifetime gets none printed"
     );
 }
@@ -220,9 +253,10 @@ fn agent_sessions_nest_under_their_pane() {
     assert_eq!(
         session_lines(&snapshot, None, &std::collections::BTreeMap::new()),
         vec![
-            "work: 3 members (3 running), 1 window",
+            "SESSION  PANES          TABS",
+            "work     3 (3 running)     1",
             "  @7",
-            "    @9: agent session claude (working)",
+            "    @9  agent session claude (working)",
         ]
     );
 }
@@ -284,11 +318,12 @@ fn grouped_listing_keeps_satellite_terminal_selectors() {
     assert_eq!(
         session_lines(&snapshot, None, &std::collections::BTreeMap::new()),
         vec![
+            "SESSION  PANES          TABS  CLIENTS",
             "This host",
-            "  work: 1 member (1 running), 1 window",
+            "  work   1 (1 running)     1",
             "edge",
-            "  build: 2 windows, 3 panes (1 client attached)",
-            "  edge/@9: satellite terminal",
+            "  build  3                 2        1",
+            "  edge/@9  satellite pane",
             "down (unreachable)",
         ]
     );
@@ -325,11 +360,12 @@ fn claimed_satellite_terminals_are_not_listed_twice() {
     assert_eq!(
         session_lines(&snapshot, None, &std::collections::BTreeMap::new()),
         vec![
+            "SESSION  PANES          TABS",
             "This host",
-            "  work: 1 member (1 running), 1 window",
+            "  work   1 (1 running)     1",
             "edge",
-            "  build: 1 window, 1 pane",
-            "  edge/@12: satellite terminal",
+            "  build  1                 1",
+            "  edge/@12  satellite pane",
         ]
     );
 }
@@ -341,6 +377,10 @@ fn lines_are_name_sorted() {
     let lines = session_lines(&snapshot, None, &std::collections::BTreeMap::new());
     assert_eq!(
         lines,
-        vec!["alpha: 0 members, 1 window", "beta: 0 members, 1 window"]
+        vec![
+            "SESSION  PANES  TABS",
+            "alpha    0         1",
+            "beta     0         1",
+        ]
     );
 }

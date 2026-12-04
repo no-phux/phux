@@ -15,37 +15,59 @@ use crate::ui::controls::terminal_icon_press;
 use crate::ui::{PAD, stage_gutters};
 
 /// How the link is, when it isn't simply up: a healthy window says nothing.
-/// Gone is the failed tone's `lost`, its mark beside it; on the way up is
-/// quiet.
+/// Each state is the status ladder's mark, a sentence-case word and the
+/// state's tone together (docs/design-language.md): on the way up is the
+/// working tone's `Connecting…`, gone is the failed tone's `Lost`.
 fn link_trouble(desk: &Desk, t: &Tokens) -> Option<El> {
-    let quiet = |word: &'static str| {
-        text(word)
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint())
-    };
     match desk.connection.status {
         _ if desk.connection.client.is_none() && desk.link_word() != "connecting" => Some(lost(t)),
         Status::Attached => None,
-        Status::Idle | Status::Connecting => Some(quiet("connecting")),
-        Status::Negotiated => Some(quiet("negotiated")),
+        // Negotiated is a step on the way up, not a state to read.
+        Status::Idle | Status::Connecting | Status::Negotiated => Some(link_status(
+            t,
+            "link-connecting",
+            State::Working,
+            "Connecting…",
+        )),
         Status::Closed | Status::Failed => Some(lost(t)),
     }
 }
 
 fn lost(t: &Tokens) -> El {
-    let word = State::Lost.word().unwrap_or("lost");
+    let word = sentence(State::Lost.word().unwrap_or("lost"));
+    link_status(t, "link-lost", State::Lost, &word)
+}
+
+/// `word` with its first letter capital, as a status reads alone.
+fn sentence(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// The link's state in the title bar: `state`'s mark and `word` in its
+/// tone, spoken once as the word.
+fn link_status(t: &Tokens, key: &'static str, state: State, word: &str) -> El {
+    let tone = t.status.state(state).tone.ink;
     row()
-        .key("link-lost")
+        .key(key)
         .gap(t.space.s1)
         .items_center()
-        .label(word)
-        .child(badge::mark(t, State::Lost, t.icon.size.xs).a11y_hidden())
+        .label(word.to_owned())
+        .child(badge::mark(t, state, t.icon.size.xs).a11y_hidden())
         .child(
-            text(word)
-                .font(t.ty.caption)
-                .color(t.roles.status.failed.paint())
+            text(word.to_owned())
+                .font(t.ty.caption.medium())
+                .color(tone)
                 .a11y_hidden(),
         )
+}
+
+/// `e`, out of the accessibility tree when it says nothing: a reader
+/// would stop on an empty label.
+fn spoken_if_any(e: El, words: &str) -> El {
+    if words.is_empty() { e.a11y_hidden() } else { e }
 }
 
 /// What is on screen, unless tabs say that already.
@@ -74,12 +96,13 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         .shrink()
         .grow(TITLEBAR.place_share)
         .items_center()
-        .child(
-            text(session)
+        .child(spoken_if_any(
+            text(session.clone())
                 .font(t.ty.label.medium())
                 .color(t.roles.text.text.paint())
                 .truncate(),
-        )
+            &session,
+        ))
         .children(terminal)
 }
 

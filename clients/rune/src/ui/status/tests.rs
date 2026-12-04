@@ -110,16 +110,69 @@ fn a_touch_confirmation_names_no_key() {
         (session, "End session"),
     ];
     for (pending, verb) in asks {
+        // The word alone: a keyboard's key is its own keycap beside it.
         assert_eq!(question(&pending, true, &bare).1, verb);
-        assert_eq!(
-            question(&pending, false, &bare).1,
-            format!("{verb} (Return)")
-        );
+        assert_eq!(question(&pending, false, &bare).1, verb);
+        assert_eq!(super::confirm::keys(&pending), ("return", "escape"));
         assert_eq!(
             question(&pending, true, &bare).0,
             question(&pending, false, &bare).0
         );
     }
+}
+
+fn confirming(size: (f32, f32)) -> rune::Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.pending = Some(Pending::Close(ResourceId::local(1)));
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, env);
+    rt.frame(0.0);
+    rt
+}
+
+/// Each button's key draws as a glyph of its own beside its word, never
+/// spelt into it.
+#[test]
+fn a_desktop_confirmation_shows_its_keys_as_keycaps() {
+    let rt = confirming((900.0, 600.0));
+    let texts: Vec<String> = (rt.elements().iter())
+        .filter_map(|e| e.text.clone())
+        .collect();
+    assert!(texts.iter().any(|t| t == "Close"), "{texts:?}");
+    assert!(
+        texts
+            .iter()
+            .all(|t| !t.contains("(Return)") && !t.contains("(Esc)")),
+        "{texts:?}"
+    );
+    let cap = if cfg!(target_os = "macos") {
+        "↩"
+    } else {
+        "Return"
+    };
+    assert!(texts.iter().any(|t| t == cap), "{texts:?}");
+}
+
+/// On a desktop the question is a sheet over a scrim covering the stage,
+/// so no terminal text shows beside its words; the sheet is centred on
+/// the stage, narrower than it.
+#[test]
+fn a_desktop_confirmation_is_a_sheet_over_the_stage() {
+    let rt = confirming((1100.0, 700.0));
+    let drawn = |key: &str| rt.presented(key).expect(key).0;
+    let (stage, scrim, sheet) = (drawn("stage"), drawn("confirm-scrim"), drawn("confirm-bar"));
+    assert_eq!(scrim, stage, "the scrim covers the whole stage");
+    let centre = |r: [f32; 4]| r[0] + r[2] / 2.0;
+    assert!(
+        (centre(sheet) - centre(stage)).abs() < 1.0,
+        "{sheet:?} in {stage:?}"
+    );
+    assert!(sheet[2] < stage[2], "a sheet, not a strip: {sheet:?}");
+    // It hangs from the stage's top edge as tall as its words and buttons,
+    // never stretched down over the panes.
+    assert!((sheet[1] - stage[1]).abs() < 1.0, "{sheet:?} in {stage:?}");
+    assert!(sheet[3] < stage[3] / 3.0, "hugs its content: {sheet:?}");
 }
 
 #[test]

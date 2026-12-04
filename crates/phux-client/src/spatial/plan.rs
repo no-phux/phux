@@ -305,7 +305,7 @@ fn selector_count_error(role: &str, matched: usize) -> SpatialRefusal {
             codes::SELECTOR_MISS,
             format!("{role} selector matched no panes"),
             "run `phux ls` to see live sessions and panes",
-            2,
+            1,
         );
     }
     SpatialRefusal::new(

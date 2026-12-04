@@ -6,7 +6,7 @@
 //! choices kit checkboxes, status the OWN `tone_badge`.
 
 use phux_design::State;
-use rune::{Align, Color, Cx, DragItem, El, TextStyle, Transition, col, el, row, text};
+use rune::{Align, Color, Cx, DragItem, El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
 use super::badge::tone_badge;
@@ -81,7 +81,7 @@ pub(super) fn stage(desk: &Desk, p: &Tokens, cx: &Cx<Desk>) -> El {
         return panes::view(desk, p, cx);
     }
     let t = p;
-    desk.onboarding.fox.still.set(cx.is_reduced_motion());
+    desk.onboarding.fox.still.set(p.motion.reduced);
     let ground = t.roles.layer.ground.paint();
     let step = panes::card(
         el().w_full().h_full().fill(ground).child(page(desk, t)),
@@ -141,7 +141,7 @@ fn page(desk: &Desk, t: &Tokens) -> El {
                 .py(s.s5)
                 .gap(s.s4)
                 .items_center()
-                .transition(Transition::opacity())
+                .transition(super::motion::fade(t))
                 .child(body)
                 .children(nav(desk, t)),
         );

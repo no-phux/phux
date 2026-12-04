@@ -270,7 +270,10 @@ fn entry_refusal(entry: &RemoteEntry, refusal: &DialRefusal) -> CliError {
             detail, dns_name, ..
         } => CliError::new(
             codes::TRANSPORT,
-            format!("remote {name:?} ({endpoint}) did not resolve: {detail}"),
+            format!(
+                "remote {name} ({endpoint}) did not resolve: {detail}",
+                name = crate::output::quoted(name)
+            ),
             unresolved_remedy(*dns_name, &re_pair),
         ),
         DialRefusal::Malformed(err) => unusable_entry(
@@ -308,8 +311,9 @@ fn unusable_entry(entry: &RemoteEntry, why: &str, remedy: &str) -> CliError {
     CliError::new(
         codes::REMOTE_UNRESOLVED,
         format!(
-            "remote {:?} ({}) cannot be dialed as registered: {why}",
-            entry.name, entry.endpoint
+            "remote {} ({}) cannot be dialed as registered: {why}",
+            crate::output::quoted(&entry.name),
+            entry.endpoint
         ),
         remedy,
     )
@@ -353,7 +357,10 @@ fn ssh_only_refusal(name: &str, destination: &str, remote_phux: &str, verb: &str
     };
     CliError::new(
         codes::REMOTE_UNRESOLVED,
-        format!("remote {name:?} is an ssh:// entry, which carries an interactive attach only"),
+        format!(
+            "remote {name} is an ssh:// entry, which carries an interactive attach only",
+            name = crate::output::quoted(name)
+        ),
         remedy,
     )
 }

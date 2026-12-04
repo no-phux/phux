@@ -61,7 +61,7 @@ impl Rows<'_> {
         .title_key(element_keys::palette_title(index))
         .matched(spans)
         .role("option")
-        .label(hit.item.title.clone())
+        .label(self.spoken_name(&hit.item))
         .description(self.spoken_detail(&hit.item))
         .leading(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)))
         .selected(picked)
@@ -235,12 +235,21 @@ impl Rows<'_> {
         (!word.is_empty()).then_some((word, ink))
     }
 
-    /// The detail a screen reader hears, in the order it is drawn.
+    /// What a screen reader names the row: its title, then what it is up
+    /// to (`review, needs you`), as the sidebar's rows and the tabs say it.
+    fn spoken_name(&self, item: &Item) -> String {
+        match self.status(item) {
+            Some((word, _)) => format!("{}, {word}", item.title),
+            None => item.title.clone(),
+        }
+    }
+
+    /// The detail a screen reader hears after the name, in the order it
+    /// is drawn.
     fn spoken_detail(&self, item: &Item) -> String {
-        let status = self.status(item).map(|(word, _)| word);
         let current = self.current(item).then_some("current");
         let detail = (!item.detail.is_empty()).then_some(item.detail.as_str());
-        let parts: Vec<&str> = [detail, status, current].into_iter().flatten().collect();
+        let parts: Vec<&str> = [detail, current].into_iter().flatten().collect();
         parts.join(" · ")
     }
 

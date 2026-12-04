@@ -16,6 +16,7 @@ use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
 mod close;
+mod scripted;
 mod strip;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,21 +206,22 @@ impl Desk {
             .shown_resource()
             .filter(|id| id.is_local())
             .and_then(|_| self.focused_cwd());
-        self.new_tab_at(cwd);
+        self.new_tab_at(cwd, None);
     }
 
-    /// A new tab in `cwd`, as `new_tab`.
-    fn new_tab_at(&mut self, cwd: Option<String>) {
+    /// A new tab in `cwd` running `command` (`None`: the shell), as
+    /// `new_tab`.
+    fn new_tab_at(&mut self, cwd: Option<String>, command: Option<Vec<String>>) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         if self.connection.shown.is_none() {
-            return self.new_terminal_at(cwd);
+            return self.new_terminal_running(cwd, command);
         }
         let Some(request) = self.spawn_request(
             &client,
             SpawnRequest {
-                command: None,
+                command,
                 cwd,
                 env: None,
                 session_id: client.selected_session(),
@@ -234,8 +236,8 @@ impl Desk {
         self.connection.zoomed = None;
     }
 
-    /// A tab in a local folder: Finder's service (`services.rs`) or a
-    /// `phux://folder/` link (`reveal.rs`).
+    /// A tab in a local folder: Finder's service (`services.rs`), a folder
+    /// opened with the app, or a `phux://folder/` link (`reveal.rs`).
     pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {
         if self.machines.current.is_some() {
             return self.say(
@@ -243,7 +245,7 @@ impl Desk {
                 "That folder is on this Mac, and this window shows another machine.",
             );
         }
-        self.new_tab_at(Some(folder.display().to_string()));
+        self.new_tab_at(Some(folder.display().to_string()), None);
     }
 
     pub(super) fn write_tab(&mut self, client: &Client, new: &ResourceId) -> Option<OperationId> {

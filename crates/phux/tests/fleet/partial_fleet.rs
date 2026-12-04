@@ -157,7 +157,7 @@ fn rename_warns_but_still_renames_under_a_partial_fleet() {
 fn rename_still_refuses_an_unknown_session_under_a_partial_fleet() {
     // The session name space is complete even when the fleet is not.
     let output = run_verb(partial_fleet(), &["rename", "ghost", "play"]);
-    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.status.code(), Some(1), "no such target is 1");
     assert!(stderr_of(&output).contains("no such session"));
 }
 

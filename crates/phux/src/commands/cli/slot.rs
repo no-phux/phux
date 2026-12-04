@@ -1,15 +1,20 @@
-//! `phux slot`: tabs inside one layout slot.
+//! `phux slot`: several panes stacked in one layout slot.
 
 use crate::commands::SpawnSplit;
 use usage::{Args, Subcommands};
 
-/// Keep several panes in one layout slot, as tabs
+/// Stack several panes in one slot, one shown at a time
 ///
-/// A slot shows one of its tabs and keeps the others running at its size,
+/// A slot shows one of its panes and keeps the others running at its size,
 /// so switching never reflows. Attached clients switch what they show with
 /// their own keys; `next` and `prev` here move the slot's default, what a
 /// fresh attach and older clients show.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux slot add --to work:0.0 @9",
+    example = "phux slot next",
+    example = "phux slot out --split horizontal @9"
+)]
 pub(crate) struct SlotArgs {
     #[usage(subcommand)]
     pub(crate) action: SlotAction,
@@ -18,23 +23,23 @@ pub(crate) struct SlotArgs {
 /// `phux slot <action>`.
 #[derive(Debug, Subcommands)]
 pub(crate) enum SlotAction {
-    /// Make PANE the last tab of the slot showing TO
+    /// Stack PANE last in the slot showing TO
     ///
     /// PANE leaves wherever it was: its own split collapses, or it leaves
     /// another slot.
     Add {
-        /// The pane to make a tab.
+        /// The pane to stack.
         pane: String,
-        /// Any tab of the slot it joins.
+        /// Any pane of the slot it joins.
         #[usage(long, value_name = "PANE")]
         to: String,
-        /// Emit a schema-versioned JSON result or error.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
-    /// Give the tab PANE a slot of its own, split beside the one it left
+    /// Give PANE a slot of its own, split beside the one it left
     Out {
-        /// The tab to take out.
+        /// The pane to take out.
         pane: String,
         /// Split axis: `horizontal` stacks the panes, `vertical` places
         /// them side by side.
@@ -49,25 +54,25 @@ pub(crate) enum SlotAction {
             validate_error = "ratio must be finite and strictly between 0 and 1"
         )]
         ratio: f32,
-        /// Emit a schema-versioned JSON result or error.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
-    /// Make the next tab the slot's default
+    /// Make the slot's next pane its default
     Next {
-        /// Any tab of the slot; `.` for the focused pane.
+        /// Any pane of the slot; `.` for the focused pane.
         #[usage(default = ".")]
         pane: String,
-        /// Emit a schema-versioned JSON result or error.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
-    /// Make the previous tab the slot's default
+    /// Make the slot's previous pane its default
     Prev {
-        /// Any tab of the slot; `.` for the focused pane.
+        /// Any pane of the slot; `.` for the focused pane.
         #[usage(default = ".")]
         pane: String,
-        /// Emit a schema-versioned JSON result or error.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

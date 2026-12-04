@@ -55,7 +55,7 @@ impl Desk {
     }
 
     /// A menu pick: the same rule as the chord.
-    fn menu_command(&mut self, action: Shortcut, tx: &mut Tx) {
+    pub(crate) fn menu_command(&mut self, action: Shortcut, tx: &mut Tx) {
         match self.modal() {
             Some(modal) => self.modal_command(modal, action, tx),
             None => self.shortcut(action, tx),

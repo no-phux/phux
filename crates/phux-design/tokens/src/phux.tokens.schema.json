@@ -18,7 +18,7 @@
       "properties": { "dark": { "$ref": "#/$defs/terminal" }, "light": { "$ref": "#/$defs/terminal" } }
     },
     "variants": {
-      "type": "object", "additionalProperties": false, "required": ["reader", "contrast_more", "forced_colors"],
+      "type": "object", "additionalProperties": false, "required": ["reader", "contrast_more", "forced_colors", "density"],
       "properties": {
         "reader": {
           "type": "object", "additionalProperties": false, "required": ["color", "type"],
@@ -38,6 +38,10 @@
         "contrast_more": {
           "type": "object", "additionalProperties": false, "required": ["color"],
           "properties": { "color": { "$ref": "#/$defs/rolesByMode" } }
+        },
+        "density": {
+          "type": "object", "additionalProperties": false, "required": ["comfortable", "compact"],
+          "properties": { "comfortable": { "$ref": "#/$defs/density" }, "compact": { "$ref": "#/$defs/density" } }
         },
         "forced_colors": {
           "type": "object",
@@ -274,6 +278,16 @@
     "platform": {
       "type": "object", "additionalProperties": false, "required": ["desktop"],
       "properties": { "desktop": { "type": "number" }, "ios": { "type": "number" }, "android": { "type": "number" }, "web": { "type": "number" } }
+    },
+    "density": {
+      "type": "object", "additionalProperties": false, "required": ["list", "pane_header_h"],
+      "properties": {
+        "list": {
+          "type": "object", "additionalProperties": false, "required": ["row_h", "row_py", "gap"],
+          "properties": { "row_h": { "type": "number" }, "row_py": { "type": "number" }, "gap": { "type": "number" } }
+        },
+        "pane_header_h": { "type": "number" }
+      }
     },
     "group": { "type": "object", "additionalProperties": { "$ref": "#/$defs/hex" } },
     "rolesByMode": {

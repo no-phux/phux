@@ -27,7 +27,7 @@ pub(crate) enum ConfigAction {
         #[usage(long)]
         apply: bool,
 
-        /// Emit TOML, the fidelity report, and saved paths in one JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -63,15 +63,17 @@ pub(crate) enum ConfigAction {
 
     /// Print the snippet that makes a shell mark prompts and commands
     ///
-    /// phux reads the prompt and command marks a shell emits (OSC 133):
-    /// `phux wait --output-only`, copy mode's "last command's output" key
-    /// and the exit-code widget rely on them. This prints the snippet for
-    /// zsh, bash or fish; it contacts no server and reads no config.
-    ///
-    /// Examples:
-    ///   eval "$(phux config shell-integration zsh)"      (in ~/.zshrc)
-    ///   eval "$(phux config shell-integration bash)"     (in ~/.bashrc)
-    ///   phux config shell-integration fish | source      (in config.fish)
+    /// phux reads the marks a shell writes around its prompt and each
+    /// command: `phux wait --output-only`, copy mode's "last command's
+    /// output" key and the exit-code widget rely on them. This prints the
+    /// snippet for zsh, bash or fish; it contacts no server and reads no
+    /// config. Add the line for your shell to its startup file
+    /// (`~/.zshrc`, `~/.bashrc`, or `config.fish`).
+    #[usage(
+        example = "eval \"$(phux config shell-integration zsh)\"",
+        example = "eval \"$(phux config shell-integration bash)\"",
+        example = "phux config shell-integration fish | source"
+    )]
     ShellIntegration {
         /// The shell to print the snippet for: zsh, bash or fish.
         #[usage(value_enum, value_name = "SHELL")]
@@ -101,7 +103,7 @@ pub(crate) enum ConfigAction {
         #[usage(value_name = "PATH")]
         path: Option<std::path::PathBuf>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -122,8 +124,7 @@ pub(crate) enum ConfigAction {
         #[usage(long)]
         layers: bool,
 
-        /// With --layers: emit a stable JSON document instead of human
-        /// text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long, requires = "layers")]
         json: bool,
     },
@@ -140,7 +141,7 @@ pub(crate) enum ConfigAction {
         #[usage(value_name = "ACTION")]
         action: Option<String>,
 
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -152,11 +153,11 @@ pub(crate) enum ConfigAction {
     /// terminal UI and Rune all read, so one choice reaches every part that
     /// acts on the lab (its scope). Every client lists Labs. `developer`
     /// turns developer mode, observability for working on phux, on or off.
-    ///
-    /// Examples:
-    ///   phux config labs list
-    ///   phux config labs set predictive-echo on
-    ///   phux config labs developer on
+    #[usage(
+        example = "phux config labs list",
+        example = "phux config labs set predictive-echo on",
+        example = "phux config labs developer on"
+    )]
     Labs {
         #[usage(subcommand)]
         action: LabsAction,
@@ -164,7 +165,7 @@ pub(crate) enum ConfigAction {
 
     /// List plugin manifests declared by `[[plugins]]`
     Plugins {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -172,7 +173,7 @@ pub(crate) enum ConfigAction {
     /// List configured agents, merged with live pane state when a server is
     /// running
     Agents {
-        /// Emit a stable JSON document instead of human text.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -213,7 +214,7 @@ pub(crate) enum ConfigAction {
         #[usage(long, value_name = "JSON")]
         input_json: Option<String>,
 
-        /// Emit the structured action result as JSON.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -225,7 +226,7 @@ pub(crate) enum ConfigAction {
 pub(crate) enum LabsAction {
     /// Every lab with its state and scope, and whether developer mode is on
     List {
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -241,7 +242,7 @@ pub(crate) enum LabsAction {
         /// on, off, or default.
         #[usage(value_enum, value_name = "STATE")]
         state: LabState,
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -250,7 +251,7 @@ pub(crate) enum LabsAction {
         /// on or off.
         #[usage(value_enum, value_name = "STATE")]
         state: Switch,
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -280,13 +281,13 @@ pub(crate) enum Switch {
 pub(crate) enum DistroAction {
     /// List bundled names in search precedence, sorted by name
     List {
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
     /// Show the selected managed distro, not arbitrary user extends layers
     Current {
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
@@ -296,13 +297,13 @@ pub(crate) enum DistroAction {
     Use {
         #[usage(value_name = "NAME_OR_PATH")]
         spec: String,
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },
     /// Remove only the managed distro entry, leaving personal config intact
     Off {
-        /// Emit a stable JSON document.
+        /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
     },

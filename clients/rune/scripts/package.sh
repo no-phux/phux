@@ -47,6 +47,8 @@ Darwin)
     # CFBundleVersion takes only dot-separated integers: drop a prerelease.
     sed -e "s/@VERSION@/$version/g" -e "s/@BUILD@/${version%%-*}/g" \
         "$here/packaging/Info.plist" > "$app/Contents/Info.plist"
+    # AppleScript's dictionary (OSAScriptingDefinition in the Info.plist).
+    cp "$here/packaging/phux.sdef" "$app/Contents/Resources/phux.sdef"
     iconset="$stage/AppIcon.iconset"
     mkdir -p "$iconset"
     for size in 16 32 128 256 512; do

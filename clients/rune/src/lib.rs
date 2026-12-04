@@ -39,7 +39,6 @@ mod quick_look;
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod scheme;
 mod screenshot;
-mod services;
 mod session_color;
 mod ssh_config;
 mod standing;
@@ -148,13 +147,7 @@ pub fn run_desktop() {
     // Settings turns it on, is registered when the windows have started.
     let panel = (!phone).then(|| desk::quick::add(&mut app, resolved.clone()));
     let window = app.handle();
-    // Finder's service needs the running app; headless tooling has none.
-    #[cfg(target_os = "macos")]
-    if !rune::is_headless() {
-        let services = app.handle();
-        app.handle()
-            .update(move |_, _| services::register(services));
-    }
+    features::launch(&window);
     if let Some(panel) = panel {
         window.update(move |desk, _| desk.arm_quick(panel));
     }
@@ -201,7 +194,10 @@ pub fn run_desktop() {
         .modifier_keys()
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
         .on_focus(|desk: &mut Desk, focused, _| desk.focus_changed(focused))
-        .on_open_url(|desk: &mut Desk, url, _| desk.open_system_link(url))
+        .on_open_url(|desk: &mut Desk, url, tx| desk.open_from_system(url, tx))
+        // Finder's Open With, a drop on the Dock icon, `open -a`: a tab at
+        // each folder (`CFBundleDocumentTypes` in the bundle's Info.plist).
+        .on_open_files(|desk: &mut Desk, paths, _| desk.open_files(paths))
         .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn());
     match perf::frame_hook() {
         Some(record) => app.on_frame_encoded(record).run(),

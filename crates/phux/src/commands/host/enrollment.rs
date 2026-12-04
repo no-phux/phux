@@ -76,8 +76,12 @@ pub(crate) fn enroll_remote_over_ssh(
         held,
         narrate,
     )?;
-    let entry = remote::find(name)
-        .ok_or_else(|| registry_failure(format!("{name:?} was written but cannot be read back")))?;
+    let entry = remote::find(name).ok_or_else(|| {
+        registry_failure(format!(
+            "{name} was written but cannot be read back",
+            name = crate::output::quoted(name)
+        ))
+    })?;
     Ok((entry, outcome))
 }
 

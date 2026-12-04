@@ -88,14 +88,15 @@ pub(crate) enum WorkloadAction {
         /// inventory, observe, create, bind, input, signal, organize,
         /// terminate, or `*`, and a selector is global, host, host:NAME,
         /// session:KEY, or resource:KEY (a record's full 26-character key,
-        /// the `key` of a `phux ls --json` row; session and Terminal ids
-        /// restart with the server, so group:ID and terminal:ID are
-        /// refused), or a control class: page, window, display, alone or as
-        /// CLASS:HOST, the only selectors besides resource:KEY that let
-        /// input reach a mirrored page, window or display, or let observe
-        /// watch a mirrored window or display. A human device enrolled with
-        /// the full-control pairing ceiling also gets observe@display and
-        /// observe@window. Repeatable; at least one is required.
+        /// the `key` of a `phux ls --json` row; session and pane ids
+        /// restart with the server, so `group:ID` and `terminal:ID` are
+        /// refused), or a control class: `page`, `window`, `display`, alone
+        /// or as CLASS:HOST, the only selectors besides resource:KEY that
+        /// let input reach a mirrored page, window or display, or let
+        /// observe watch a mirrored window or display. A human device
+        /// enrolled with the full-control pairing ceiling also gets
+        /// `observe@display` and `observe@window`. Repeatable; at least one
+        /// is required.
         #[usage(long, value_name = "VERBS@SELECTOR")]
         scope: Vec<String>,
 
@@ -188,8 +189,8 @@ pub(crate) enum WorkloadAction {
     ///
     /// A running server observes the registry write and closes every
     /// connection the credential admitted; no restart is needed. `phux pair
-    /// revoke` accepts the same `sha256:` ids. A satellite's credential ends
-    /// its link to this hub. A `t-...` ticket id withdraws an enrollment code
+    /// revoke` accepts the same `sha256:` ids. A linked machine's credential
+    /// ends its link to this hub. A `t-...` ticket id withdraws an enrollment code
     /// nobody has used yet.
     Revoke {
         /// Credential id (`sha256:...`) printed by `add-key` or `list`, or

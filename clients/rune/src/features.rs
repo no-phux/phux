@@ -16,6 +16,7 @@ use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
 pub(crate) mod opencode;
+pub(crate) mod opened;
 pub(crate) mod plugins;
 
 /// Every feature, in the order each seam asks them: where one answer is
@@ -26,12 +27,17 @@ const ALL: &[&dyn Feature] = &[
     &plugins::Hooks,
     &plugins::ui::Hooks,
     &changes::Hooks,
+    &opened::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
 /// does without the feature, so a feature implements only the seams it
 /// uses, and keeps its own `cfg` gates behind them.
 pub(crate) trait Feature {
+    /// The desktop app is made and its loop is about to run: `window` is
+    /// the main window, for handlers the system calls from outside it.
+    fn launch(&self, _window: &rune::AppHandle<Desk>) {}
+
     /// The window is about to open and has a waker for workers.
     fn listen(&self, _desk: &mut Desk, _waker: &Waker) {}
 
@@ -113,6 +119,12 @@ pub(crate) trait Feature {
     /// Run the palette row `id` picked; true when it was this feature's.
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
         false
+    }
+}
+
+pub(crate) fn launch(window: &rune::AppHandle<Desk>) {
+    for feature in ALL {
+        feature.launch(window);
     }
 }
 
@@ -228,4 +240,6 @@ pub(crate) struct Features {
         expect(dead_code, reason = "empty without plugin-ui on the desktop")
     )]
     pub(crate) plugin_ui: plugins::ui::PluginUi,
+    /// Folders the system opened the app with, and the Dock menu.
+    pub(crate) opened: opened::Opened,
 }

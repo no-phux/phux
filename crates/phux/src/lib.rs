@@ -36,7 +36,9 @@ mod dispatch;
 mod environment;
 mod exit_codes;
 mod help;
+mod human;
 mod parse_error;
+mod parse_hints;
 mod refdocs;
 mod refusals;
 mod skill;
@@ -84,7 +86,7 @@ struct Cli {
     #[usage(flatten)]
     rec: commands::RecOpts,
 
-    /// Server socket to dial (default: `$PHUX_SOCKET`)
+    /// Server socket (default: `$PHUX_SOCKET`)
     // Global: `phux --socket X ls` == `phux ls --socket X`.
     // Verbs that never dial refuse it (`commands::socketless_verb`).
     #[usage(long, global, value_name = "PATH")]
@@ -103,7 +105,7 @@ struct Cli {
 
     /// Attach to a phux server on another machine
     // The naked attach's copy; verbs that take `--remote` carry their own.
-    #[usage(long, value_name = "[USER@]HOST")]
+    #[usage(long, value_name = "HOST")]
     remote: Option<String>,
 
     /// Print machine-readable capabilities (with --json)
@@ -346,10 +348,18 @@ fn run_cli() -> ExitCode {
 
     // Refuse every alt-screen path before telemetry, dialing, server spawn,
     // filesystem mutation, or terminal-control output can happen.
-    if is_interactive_client(&cli)
-        && let Err(code) = commands::attach::interactive_tty_preflight()
-    {
-        return code;
+    if is_interactive_client(&cli) {
+        // A session name the running server does not hold is the real
+        // mistake; report it before the terminal requirement.
+        if let Some(Command::Attach(args)) = &cli.command
+            && let Some(code) =
+                commands::attach::missing_session_without_tty(args, cli.socket.as_deref())
+        {
+            return code;
+        }
+        if let Err(code) = commands::attach::interactive_tty_preflight() {
+            return code;
+        }
     }
 
     let timeout = std::env::var(environment::TIMEOUT_ENV).ok();

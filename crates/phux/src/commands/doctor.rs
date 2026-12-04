@@ -417,14 +417,12 @@ fn report_human(checks: &[Check], checklist: &[checklist::Item]) -> ExitCode {
     exit_code(checks)
 }
 
-/// The whole human report: the check rows, the checklist, then the summary.
+/// The whole human report: the check rows and the checklist as one table,
+/// so both share a name column, then the summary.
 fn render_report(checks: &[Check], checklist: &[checklist::Item], color: bool) -> String {
-    format!(
-        "{}{}\n{}\n",
-        render_human(checks, color),
-        checklist::render_human(checklist, color),
-        summary(checks),
-    )
+    let mut rows = check_rows(checks, color);
+    rows.extend(checklist::render_human(checklist, color));
+    format!("{}\n{}\n", render::text(rows), summary(checks))
 }
 
 /// Exit 1 when any check failed; warnings alone exit 0.
@@ -443,22 +441,25 @@ fn summary(checks: &[Check]) -> String {
     let failures = count(failed, "failure", "failures");
     let warnings = count(warned, "warning", "warnings");
     match (failed, warned) {
-        (0, 0) => "all checks passed".to_owned(),
+        (0, 0) => "All checks passed".to_owned(),
         (0, _) => format!("{warnings}, no failures"),
         (_, 0) => failures,
         _ => format!("{failures}, {warnings}"),
     }
 }
 
-/// The check rows as the human report prints them. The name column is as
-/// wide as the longest check name, so a long name (`workload-authority`)
-/// cannot push its detail out of alignment with every other row.
-fn render_human(checks: &[Check], color: bool) -> String {
+/// The check rows as the human report prints them, each named by its
+/// [`check_label`]. The name column is as wide as the longest name, so a
+/// long one (`Workload authority`) cannot push its detail out of alignment
+/// with every other row.
+fn check_rows(checks: &[Check], color: bool) -> Vec<crate::human::Row> {
+    let labels: Vec<String> = checks.iter().map(|check| check_label(check.name)).collect();
     let rows: Vec<_> = checks
         .iter()
-        .map(|check| render::Row {
+        .zip(&labels)
+        .map(|(check, label)| render::Row {
             mark: check.status.mark(),
-            name: check.name,
+            name: label,
             detail: &check.detail,
             label: "hint",
             notes: check
@@ -470,6 +471,30 @@ fn render_human(checks: &[Check], color: bool) -> String {
         })
         .collect();
     render::rows(&rows, color)
+}
+
+/// The check rows alone as text, for tests.
+#[cfg(test)]
+fn render_human(checks: &[Check], color: bool) -> String {
+    render::text(check_rows(checks, color))
+}
+
+/// A check's name as a person reads it: `socket-path` is `Socket path`,
+/// `remote-cert` is `Remote certificate`. The JSON keeps the stable name.
+fn check_label(name: &str) -> String {
+    let spelled = match name {
+        "remote-cert" => "remote certificate",
+        "client-certs" => "client certificates",
+        "remote-reachable" => "remote reachability",
+        "audit" => "audit log",
+        other => other,
+    };
+    let mut words = spelled.replace('-', " ");
+    if let Some(first) = words.get(..1) {
+        let upper = first.to_ascii_uppercase();
+        words.replace_range(..1, &upper);
+    }
+    words
 }
 
 fn report_json(checks: &[Check], checklist: &[checklist::Item]) -> ExitCode {

@@ -107,6 +107,20 @@ fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     row
 }
 
+const SYSTEM_ACCENT: Spec = Spec {
+    category: Category::Appearance,
+    title: "Use the system accent colour",
+    detail: || "Buttons, switches and focus rings take the accent colour picked in System Settings.",
+    aliases: "accent color colour highlight tint macos",
+    shown: |d| cfg!(target_os = "macos") && desktop_only(d),
+    managed: |d| d.file.system_accent.is_some(),
+    row: Row::Switch {
+        key: "set-system-accent",
+        on: |d| d.settings.system_accent,
+        press: Desk::toggle_system_accent,
+    },
+};
+
 const HOVER_TOOLBAR: Spec = Spec {
     category: Category::Appearance,
     title: "Show toolbar on hover",
@@ -140,6 +154,28 @@ const INTERFACE_SIZE: Spec = Spec {
     },
 };
 
+const DENSITY: Spec = Spec {
+    category: Category::Appearance,
+    title: "Density",
+    detail: || {
+        "Comfortable rows show where each terminal is; compact rows and pane headers are \
+         tighter."
+    },
+    aliases: "compact comfortable spacing rows tight dense",
+    shown: desktop_only,
+    managed: never,
+    // Density cycles in place, so it has nowhere to point.
+    row: Row::Link {
+        key: "settings-density",
+        value: |d| match d.settings.density {
+            phux_config_core::views::Density::Comfortable => "Comfortable".to_owned(),
+            phux_config_core::views::Density::Compact => "Compact".to_owned(),
+        },
+        press: Desk::next_density,
+        opens: false,
+    },
+};
+
 const TEXT_SIZE: Spec = Spec {
     category: Category::Terminal,
     title: "Text size",
@@ -168,6 +204,26 @@ const FONT: Spec = Spec {
             family => family.to_owned(),
         },
         press: Desk::next_font,
+        opens: false,
+    },
+};
+
+const FONT_FEATURES: Spec = Spec {
+    category: Category::Terminal,
+    title: "Font features",
+    detail: || "OpenType features the terminal's font draws with, where it has them.",
+    aliases: "opentype stylistic set slashed zero ss01 typography",
+    shown: always,
+    managed: never,
+    row: Row::Link {
+        key: "settings-font-features",
+        value: |d| {
+            (crate::grid::FONT_FEATURES.iter())
+                .find(|(_, f)| *f == d.settings.font_features)
+                .map_or("Default", |(name, _)| name)
+                .to_owned()
+        },
+        press: Desk::next_font_features,
         opens: false,
     },
 };
@@ -394,12 +450,15 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 18] = [
+static SPECS: [&Spec; 21] = [
     &THEME,
+    &SYSTEM_ACCENT,
     &HOVER_TOOLBAR,
+    &DENSITY,
     &INTERFACE_SIZE,
     &TEXT_SIZE,
     &FONT,
+    &FONT_FEATURES,
     &COPY_SELECT,
     &CONFIRM_CLOSE,
     &OPTION_META,

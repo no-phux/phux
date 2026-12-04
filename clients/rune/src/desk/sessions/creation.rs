@@ -1,25 +1,62 @@
 //! Journaled session creation and selection of its receipted session.
 
+use std::path::Path;
+
+use phux_client_core::rename::check_session_name;
 use phux_client_runtime::Client;
+use phux_protocol::wire::frame::SessionLifetime;
 
 use crate::desk::{Desk, NoticeKind, link::SessionUncertainty};
 
 impl Desk {
     pub fn new_session(&mut self) {
+        let name = self.fresh_session_name(None);
+        self.create_session(name);
+    }
+
+    /// A new session whose first terminal starts in the local `folder`,
+    /// named after the folder when that name is free: Finder's "New phux
+    /// Session at Folder" and `AppleScript`'s `new session`. `name` wins
+    /// over the folder's.
+    pub fn session_at_folder(&mut self, folder: Option<&Path>, name: Option<&str>) {
+        if folder.is_some() && self.machines.current.is_some() {
+            return self.say(
+                NoticeKind::Error,
+                "That folder is on this Mac, and this window shows another machine.",
+            );
+        }
+        let base = name.or_else(|| folder?.file_name()?.to_str());
+        let name = self.fresh_session_name(base);
+        let cwd = folder.map_or_else(|| self.focused_cwd(), |f| Some(f.display().to_string()));
+        self.create_session_with_lifetime(name, None, SessionLifetime::Persistent, cwd);
+    }
+
+    /// A name no listed session has: `base`, `base-2`, ... while `base`
+    /// makes a valid name, else `rune-N`. The host's create still decides;
+    /// a name taken meanwhile is its refusal.
+    pub(crate) fn fresh_session_name(&mut self, base: Option<&str>) -> String {
         let taken: Vec<String> = self
             .connection
             .topology
             .iter()
             .flat_map(|t| t.sessions.iter().map(|s| s.name.clone()))
             .collect();
-        let name = loop {
+        let free = |name: &String| !taken.contains(name) && check_session_name(name).is_ok();
+        let named = base.and_then(|base| {
+            std::iter::once(base.to_owned())
+                .chain((2..100).map(|n| format!("{base}-{n}")))
+                .find(free)
+        });
+        if let Some(name) = named {
+            return name;
+        }
+        loop {
             self.connection.sessions_seq += 1;
             let name = format!("rune-{}", self.connection.sessions_seq);
             if !taken.contains(&name) {
                 break name;
             }
-        };
-        self.create_session(name);
+        }
     }
 
     /// Create a new durable session; a name collision is a host refusal.
@@ -34,11 +71,8 @@ impl Desk {
         name: String,
         command: Option<Vec<String>>,
     ) {
-        self.create_session_with_lifetime(
-            name,
-            command,
-            phux_protocol::wire::frame::SessionLifetime::Ephemeral,
-        );
+        let cwd = self.focused_cwd();
+        self.create_session_with_lifetime(name, command, SessionLifetime::Ephemeral, cwd);
     }
 
     pub(in crate::desk) fn create_persistent_session_running(
@@ -46,20 +80,17 @@ impl Desk {
         name: String,
         command: Option<Vec<String>>,
     ) {
-        self.create_session_with_lifetime(
-            name,
-            command,
-            phux_protocol::wire::frame::SessionLifetime::Persistent,
-        );
+        let cwd = self.focused_cwd();
+        self.create_session_with_lifetime(name, command, SessionLifetime::Persistent, cwd);
     }
 
     fn create_session_with_lifetime(
         &mut self,
         name: String,
         command: Option<Vec<String>>,
-        lifetime: phux_protocol::wire::frame::SessionLifetime,
+        lifetime: SessionLifetime,
+        cwd: Option<String>,
     ) {
-        let cwd = self.focused_cwd();
         let Some(client) = &self.connection.client else {
             return;
         };

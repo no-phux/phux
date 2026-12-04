@@ -190,10 +190,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .gap(s.s2)
         .items_center()
         .continuous_corners()
-        .transition(Transition::asymmetric(
-            Transition::move_edge(Edge::Bottom).springs(t.motion.pop),
-            Transition::opacity(),
-        ))
+        .transition(super::motion::rise(Edge::Bottom, t.motion.pop, t))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
     let toast = Surface::new(Tier::Floating)

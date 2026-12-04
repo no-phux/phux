@@ -20,17 +20,19 @@ mod tests_glance;
 use all_hosts::render_listing;
 pub(crate) use all_hosts::{local_hostname, run_ls_all};
 use glance_rows::with_hosts;
-pub(crate) use lines::format_session_line;
-use lines::local_session_lines;
+pub(crate) use lines::clients_cell;
+use lines::local_session_rows;
+
+use crate::human::{Row, Table};
 
 /// How deep `phux ls` reads (`docs/reference/cli.md#phux-ls`): the glance by
-/// default, one session's terminals with `SESSION`, and keys, revisions, and
+/// default, one session's panes with `SESSION`, and keys, revisions, and
 /// runs with `-l`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Depth {
-    /// List this session's terminals instead of every session.
+    /// List this session's panes instead of every session.
     pub session: Option<String>,
-    /// Add keys, lifetimes, windows, and runs; never collapse.
+    /// Add keys, lifetimes, tabs, and runs; never collapse.
     pub detail: bool,
 }
 
@@ -40,7 +42,7 @@ impl Depth {
         Self { session, detail }
     }
 
-    /// Whether the text needs each terminal's agent record. The detail
+    /// Whether the text needs each pane's agent record. The detail
     /// listing of every session prints none, so it skips the reads.
     const fn reads_agents(&self) -> bool {
         self.session.is_some() || !self.detail
@@ -68,7 +70,7 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
     };
     let listing = rt.block_on(async {
         let mut conn = target.connect().await?;
-        // The glance prints no window counts, so it skips their reads.
+        // The glance prints no tab counts, so it skips their reads.
         let view = if json || depth.detail {
             phux_client::session_list::listing_view(&mut conn).await?
         } else {
@@ -102,7 +104,7 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
     }
 }
 
-/// The terminals whose agent records the text needs: one session's, or
+/// The panes whose agent records the text needs: one session's, or
 /// every local one.
 fn agent_panes(snapshot: &SessionSnapshot, session: Option<&str>) -> Vec<ResourceId> {
     let session = session.and_then(|name| snapshot.sessions.iter().find(|s| s.name == name));
@@ -130,43 +132,58 @@ const EMPTY_STATE: [&str; 2] = [
     "Start one with `phux` (attaches, auto-starting a server), or `phux new NAME -- CMD`.",
 ];
 
-/// Render the session list, one line per session (tmux-`ls`-ish), followed
-/// by satellite Terminals that cannot be joined to hub-local sessions. An
-/// empty server prints [`EMPTY_STATE`] instead of nothing.
+/// Render the `-l` session table, one row per session, followed by
+/// satellite panes that cannot be joined to hub-local sessions. An empty
+/// server prints [`EMPTY_STATE`] instead of nothing.
 pub(crate) fn print_sessions(
     snapshot: &SessionSnapshot,
     organization: Option<&OrgInventory>,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
 ) {
-    print_lines(session_lines(snapshot, organization, resumes));
+    print_table(
+        lines::detail_table(),
+        session_rows(snapshot, organization, resumes),
+    );
 }
 
-/// Print `lines`, or [`EMPTY_STATE`] when there are none.
-fn print_lines(lines: Vec<String>) {
-    if lines.is_empty() {
+/// Print `rows` under `table`'s headers, or [`EMPTY_STATE`] when there are
+/// none.
+fn print_table(mut table: Table, rows: Vec<Row>) {
+    if rows.is_empty() {
         for line in EMPTY_STATE {
             outln!("{line}");
         }
         return;
     }
-    for line in lines {
-        outln!("{line}");
-    }
+    table.extend(rows);
+    table.print();
 }
 
-/// The `phux ls -l` body: name-sorted session lines with windows, lifetime,
-/// and key, each followed by its panes' agent sessions, then satellite
-/// Terminals. Empty exactly when there is nothing to list ([`EMPTY_STATE`]).
-/// A hub reporting a host inventory renders grouped by host
-/// ([`host_grouped_lines`]). `organization` supplies each session's
-/// lifetime and execution counts when the server reports them.
+/// The `phux ls -l` body: name-sorted session rows with panes, tabs,
+/// lifetime, and key, each followed by its panes' agent sessions, then
+/// satellite panes. Empty exactly when there is nothing to list
+/// ([`EMPTY_STATE`]). A hub reporting a host inventory renders grouped by
+/// host. `organization` supplies each session's lifetime and execution
+/// counts when the server reports them.
+fn session_rows(
+    snapshot: &SessionSnapshot,
+    organization: Option<&OrgInventory>,
+    resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
+) -> Vec<Row> {
+    with_hosts(
+        snapshot,
+        local_session_rows(snapshot, organization, resumes),
+    )
+}
+
+/// [`session_rows`] rendered under the `-l` headers, for tests.
+#[cfg(test)]
 fn session_lines(
     snapshot: &SessionSnapshot,
     organization: Option<&OrgInventory>,
     resumes: &std::collections::BTreeMap<String, crate::commands::program_resume::ResumeLine>,
 ) -> Vec<String> {
-    with_hosts(
-        snapshot,
-        local_session_lines(snapshot, organization, resumes),
-    )
+    let mut table = lines::detail_table();
+    table.extend(session_rows(snapshot, organization, resumes));
+    table.lines()
 }

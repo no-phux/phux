@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use phux_protocol::ids::ResourceId;
-use rune::{Color, Cx, El, Phase, PointerButton, Transition, col, el, row};
+use rune::{Color, Cx, El, Phase, PointerButton, col, el, row};
 
 use super::status::placeholder;
 use super::tokens::Tier;
@@ -17,6 +17,7 @@ use crate::{grid, perf};
 use phux_design::tokens::SPACE;
 
 mod divider;
+mod header;
 use divider::divider;
 #[cfg(test)]
 use divider::step_of;
@@ -244,10 +245,7 @@ fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     if desk.phone.is_none() {
         return card;
     }
-    card.transition(Transition::asymmetric(
-        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
-        Transition::opacity(),
-    ))
+    card.transition(super::motion::grow(t))
 }
 
 /// A pane: what a feature draws (`features::pane`), a document mirror, or
@@ -270,9 +268,37 @@ fn viewless_pane(desk: &Desk, id: &ResourceId, several: bool, content: El, t: &T
     } else {
         let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
         let lit = Lit::of(desk, several, focused);
+        let content = headed(desk, id, several, focused, content, t);
         card(content, t.roles.layer.ground.paint(), lit, t)
     };
     keyed(desk, id, card, t)
+}
+
+/// `content` under `id`'s title row where the pane has one
+/// (`header::shows`): above it, taking its row, or floating over its top
+/// until the pointer leaves the pane with "Show toolbar on hover".
+/// `content` fills what the row leaves.
+fn headed(
+    desk: &Desk,
+    id: &ResourceId,
+    several: bool,
+    focused: bool,
+    content: El,
+    t: &Tokens,
+) -> El {
+    if !header::shows(desk, several) {
+        return content;
+    }
+    let bar = header::view(desk, id, focused, t);
+    // The body gives the row its height: it shrinks rather than overflow.
+    let body = content.min_h(0.0).shrink();
+    let column = col().w_full().h_full().min_h(0.0).hover_group();
+    if header::floats(desk) {
+        // After the body, so it draws over the body's top.
+        column.child(body).child(bar)
+    } else {
+        column.child(bar).child(body)
+    }
 }
 
 /// The bare window's drag band shares the pane's actual ground, including
@@ -326,6 +352,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         let ground = t.roles.layer.ground.paint();
         let words = super::status::opening(desk.opening_stalled(Some(id)), desk.phone.is_some(), t);
         let opening = host.fill(ground).center().child(words);
+        let opening = headed(desk, id, several, focused, opening, t);
         return keyed(desk, id, framed(desk, opening, ground, lit, t), t);
     };
     if focused {
@@ -348,6 +375,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .children(question.map(|card| card.content))
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
+    let host = headed(desk, id, several, focused, host, t);
     let frame = framed(desk, host, ground, lit, t).children(joining.then(|| {
         // Draw over the pane's rim so focus never hides the drop target.
         let radius = if desk.phone.is_some() {

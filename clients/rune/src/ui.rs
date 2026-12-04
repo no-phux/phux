@@ -29,6 +29,7 @@ mod icons;
 mod inbox;
 mod item;
 mod machines;
+pub(crate) mod motion;
 mod news;
 mod onboarding;
 mod overlay;
@@ -135,6 +136,10 @@ fn wire(t: &Tokens, cx: &mut Cx<Desk>) {
     cx.focus_ring(ring.width, ring.offset, t.roles.border.focus.paint());
     cx.help_look(tooltip(t));
     cx.titlebar_height(t.space.titlebar_h);
+    // Every press target points: a row, tab, heading or icon with a press
+    // handler that sets no cursor of its own shows the pointer hand, and a
+    // disabled one the arrow. A terminal keeps its I-beam (`panes.rs`).
+    cx.press_cursor(rune::Cursor::Pointer);
     // `cx.web_focus()` (every pressable a Tab stop) stays off: it
     // moves a modal's first focus and focuses controls on press, which
     // changes Settings search and the context menu's keyboard walk
@@ -344,11 +349,7 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
         Surface::Galaxy => {
             // A child of the view: the view is modal, so anything beside it is inert.
             let right = cx.chrome_insets().trailing;
-            Some(galaxy::view(desk, p, cx).child(playground::esc_chip(
-                p,
-                Desk::close_galaxy,
-                right,
-            )))
+            Some(galaxy::view(desk, p).child(playground::esc_chip(p, Desk::close_galaxy, right)))
         }
         // A phone's Settings is already painted in its stage, not a scrim.
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),

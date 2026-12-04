@@ -92,6 +92,7 @@ Generated from the `phux` binary.
 - [Authority](./authority.md): who may watch or control pages, windows, and displays.
 - [libghostty](./libghostty.md): the terminal engine.
 - [Design language](./design-language.md): tokens, themes, and brand assets.
+- [CLI style](./cli-style.md): words, help pages, errors and output every command shares.
 - [Development](./development.md): set up, build, test.
 - [CI](./ci.md): the lanes and gates.
 - [Releasing](./releasing.md): what ships, and how.

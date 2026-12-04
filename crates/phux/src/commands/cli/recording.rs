@@ -8,7 +8,8 @@ use usage::Args;
 #[derive(Debug, Args)]
 #[usage(
     about = "Record a pane to a cast, GIF, or APNG",
-    long_about = "Record a pane and export it as an asciinema cast, an animated GIF, or an APNG.\n\n\
+    long_about = "Record a pane to a cast, GIF, or APNG\n\n\
+            Exports an asciinema cast, an animated GIF, or an APNG. \
             TARGET is a selector (default: the focused pane). Recording one pane neither \
             attaches the session nor resizes the pane.\n\n\
             --composited records the whole session the way `phux --rec` does (tiled panes, \
@@ -16,12 +17,11 @@ use usage::Args;
             (default 1920x1080, 240x67 cells); real panes keep their size.\n\n\
             The format follows the output extension (.cast, .gif, .png, .apng) unless \
             --format is given. --from re-renders an existing recording. `phux rec mark \
-            LABEL` posts a marker to every recording in progress.\n\n\
-            Examples:\n  \
-            phux rec -o demo.gif\n  \
-            phux rec work:1.0 -o demo.cast --duration 30\n  \
-            phux rec --composited work --size 1920x1080 -o demo.cast\n  \
-            phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels"
+            LABEL` posts a marker to every recording in progress.",
+    example = "phux rec -o demo.gif",
+    example = "phux rec -o demo.cast --duration 30 work:1.0",
+    example = "phux rec --composited --size 1920x1080 -o demo.cast work",
+    example = "phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels"
 )]
 pub(crate) struct RecArgs {
     #[usage(subcommand)]

@@ -26,7 +26,7 @@ pub(super) fn probe(
         },
         None,
     )
-    .map_err(|refusal| format!("{refusal:?}"))?;
+    .map_err(|refusal| refusal.to_string())?;
     let deadline = super::super::enroll::probe_deadline();
     let connected = rt.block_on(async {
         tokio::time::timeout(deadline, phux_tui::attach::connect_for_attach(&plan.dial)).await

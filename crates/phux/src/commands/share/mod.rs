@@ -44,11 +44,17 @@ impl From<ShareAccessFlag> for ShareAccess {
 /// false. `grant`, `grants`, and `revoke` write
 /// the workload registry on this machine and never a terminal scope.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux share create --path /srv/docs docs",
+    example = "phux share ls docs",
+    example = "phux share read docs notes.md",
+    after_help = "See also: `phux cp` copies one file between machines, and `phux upload` and `phux download` move one file to or from a server."
+)]
 pub(crate) struct ShareArgs {
     /// The share verb.
     #[usage(subcommand)]
     pub(crate) action: ShareAction,
-    /// Emit the result as JSON on stdout.
+    /// Print JSON instead of text (`phux help json`).
     #[usage(long, global)]
     pub(crate) json: bool,
 }
@@ -198,7 +204,7 @@ pub(crate) enum ShareAction {
     ///
     /// NAME is the share folder (1 to 64 of a-z, 0-9, and '-'). An optional
     /// /prefix is a relative path inside it. The grant is a share credential,
-    /// not a terminal scope and not a satellite. It expires: the default is
+    /// not a terminal scope and not a linked machine. It expires: the default is
     /// 1h and the longest is 12h. `--no-expiry` is refused. Without
     /// `--ticket`, a certificate or CSR is read the same way as `phux
     /// workload add-key`. `--ticket` prints a single-use enrollment secret
@@ -258,8 +264,8 @@ pub(crate) enum ShareAction {
     },
     /// Revoke a share grant
     ///
-    /// Refuses a terminal or satellite credential; those stay on `phux
-    /// workload revoke`. A `t-...` id withdraws an unspent share ticket.
+    /// Refuses a terminal or linked-machine credential; those stay on
+    /// `phux workload revoke`. A `t-...` id withdraws an unspent share ticket.
     Revoke {
         /// `sha256:...` from `phux share grants`, or an unspent share ticket.
         #[usage(value_name = "CREDENTIAL_ID")]

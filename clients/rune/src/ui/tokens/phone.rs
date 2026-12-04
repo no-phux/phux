@@ -31,24 +31,28 @@ pub(crate) const fn page_margin() -> f32 {
     tok::IOS_SPACE.page_margin
 }
 
-/// The system contrast the phone's view read on its latest run, for the
-/// surfaces it hosts that have no `Cx` (and the host's edge colour).
+/// The system contrast and Reduce Motion the phone's view read on its
+/// latest run, for the surfaces it hosts that have no `Cx` (and the host's
+/// edge colour).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct System {
     increased_contrast: bool,
     forced: Option<forced::Forced>,
+    reduce_motion: bool,
 }
 
 thread_local! {
     static SYSTEM: Cell<System> = Cell::new(System::default());
 }
 
-/// Note the system contrast for this run of the phone's view; every
+/// Note the system contrast and Reduce Motion for this run of the phone's
+/// view; every
 /// [`Tokens::for_phone`] after it takes it.
 pub(crate) fn observe(cx: &Cx<Desk>) {
     SYSTEM.set(System {
         increased_contrast: cx.system_increased_contrast(),
         forced: cx.system_contrast().map(forced::Forced::from),
+        reduce_motion: cx.is_reduced_motion(),
     });
 }
 
@@ -87,6 +91,7 @@ impl Tokens {
             increased_contrast: system.increased_contrast,
             forced: system.forced,
             reduce_transparency: desk.reduce_transparency(),
+            reduce_motion: system.reduce_motion,
             type_scale: scale.of(desk.content_size()),
             ..Inputs::system(dark)
         })

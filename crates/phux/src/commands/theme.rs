@@ -64,25 +64,44 @@ fn list(json: bool) -> Result<ExitCode, String> {
         });
         return Ok(crate::output::json(&doc));
     }
-    if let ThemeSelection::File(file) = cfg.theme.selection() {
-        outln!("* (file) {file}");
-    }
-    if entries.is_empty() {
-        outln!("No themes installed. Install one with `phux theme install URL`.");
-        return Ok(ExitCode::SUCCESS);
-    }
-    for entry in entries {
-        let marker = if active.as_deref() == Some(entry.name.as_str()) {
-            '*'
-        } else {
-            ' '
-        };
-        match &entry.source {
-            ThemeSource::Installed => outln!("{marker} {}", entry.name),
-            ThemeSource::Plugin { plugin } => outln!("{marker} {} (plugin {plugin})", entry.name),
-        }
+    let file = match cfg.theme.selection() {
+        ThemeSelection::File(file) => Some(file),
+        _ => None,
+    };
+    for line in list_lines(file, active.as_deref(), &entries) {
+        outln!("{line}");
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// The human theme list: a table of themes and where each comes from, the
+/// active one marked `*`; a theme file in effect leads as its own row.
+fn list_lines(file: Option<&str>, active: Option<&str>, entries: &[ThemeEntry]) -> Vec<String> {
+    let mut table = crate::human::Table::new(&["", "THEME", "SOURCE"]);
+    if let Some(file) = file {
+        table.row(["*", file, "file"]);
+    }
+    for entry in entries {
+        let marker = if active == Some(entry.name.as_str()) {
+            "*"
+        } else {
+            ""
+        };
+        let source = match &entry.source {
+            ThemeSource::Installed => "installed".to_owned(),
+            ThemeSource::Plugin { plugin } => format!("plugin {plugin}"),
+        };
+        table.row([marker.to_owned(), entry.name.clone(), source]);
+    }
+    let mut lines = if table.is_empty() {
+        Vec::new()
+    } else {
+        table.lines()
+    };
+    if entries.is_empty() {
+        lines.push("No themes installed. Install one with `phux theme install URL`.".to_owned());
+    }
+    lines
 }
 
 fn show(name: Option<&str>, json: bool) -> Result<ExitCode, String> {
@@ -221,7 +240,12 @@ fn install(source: &str, json: bool) -> Result<ExitCode, String> {
     } else {
         theme::name_from_url(source)
     }
-    .ok_or_else(|| format!("{source:?} does not give a usable theme name"))?;
+    .ok_or_else(|| {
+        format!(
+            "{source} does not give a usable theme name",
+            source = crate::output::quoted(source)
+        )
+    })?;
 
     let staging = themes_dir.join(format!(".staging-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
@@ -288,7 +312,10 @@ fn ghostty_theme(file: &Path, staging: &Path) -> Result<(), String> {
 
 fn clone_theme(url: &str, staging: &Path) -> Result<(), String> {
     if url.starts_with('-') {
-        return Err(format!("{url:?} is not a git URL"));
+        return Err(format!(
+            "{url} is not a git URL",
+            url = crate::output::quoted(url)
+        ));
     }
     let output = std::process::Command::new("git")
         .args(["clone", "--depth", "1", "--"])
@@ -367,6 +394,40 @@ fn fail(json: bool, message: &str) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_is_a_table_with_the_active_theme_marked() {
+        let entry = |name: &str, source| ThemeEntry {
+            name: name.to_owned(),
+            dir: PathBuf::from("/t"),
+            source,
+        };
+        let entries = [
+            entry("dracula", ThemeSource::Installed),
+            entry(
+                "nord",
+                ThemeSource::Plugin {
+                    plugin: "pack".to_owned(),
+                },
+            ),
+        ];
+        assert_eq!(
+            list_lines(None, Some("nord"), &entries),
+            [
+                "   THEME    SOURCE",
+                "   dracula  installed",
+                "*  nord     plugin pack",
+            ]
+        );
+        assert_eq!(
+            list_lines(Some("~/mine.toml"), None, &[]),
+            [
+                "   THEME        SOURCE",
+                "*  ~/mine.toml  file",
+                "No themes installed. Install one with `phux theme install URL`.",
+            ]
+        );
+    }
 
     #[test]
     fn a_colors_only_directory_copies_without_git_or_symlinks() {

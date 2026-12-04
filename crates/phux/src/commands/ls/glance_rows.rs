@@ -12,15 +12,22 @@ use phux_core::session_list::SessionJson;
 use phux_protocol::ids::{SatelliteHost, SessionId};
 use phux_protocol::wire::info::{HostInventory, ResourceInfo, SessionSnapshot};
 
+use crate::human::{Row, Table, name_cell};
+
 use super::lines::{
-    attached_note, flat_session_lines, host_grouped_lines, plural32, satellite_host_lines,
+    clients_cell, flat_session_rows, host_grouped_rows, plural32, satellite_host_rows,
 };
 
-/// The default `phux ls` body: one glance line per session, sessions that
+/// The `phux ls` glance columns.
+pub(crate) fn glance_table() -> Table {
+    Table::new(&["SESSION", "STATUS", "CLIENTS"]).right(2)
+}
+
+/// The default `phux ls` body: one glance row per session, sessions that
 /// need you first, collapsed past [`GLANCE_ROWS`] ([`collapse`]), grouped
-/// by host like [`session_lines`]. Intake is left out while it holds
+/// by host like the `-l` listing. Intake is left out while it holds
 /// nothing.
-pub(super) fn glance_lines(sources: Sources<'_>) -> Vec<String> {
+pub(super) fn glance_rows(sources: Sources<'_>) -> Vec<Row> {
     let rows = glance::sessions(sources)
         .into_iter()
         .map(|(row, _)| row)
@@ -43,34 +50,32 @@ pub(super) fn glance_lines(sources: Sources<'_>) -> Vec<String> {
     let local = collapse_by_project(rows);
     let snapshot = sources.snapshot;
     if snapshot.hosts().is_empty() {
-        let mut lines = local;
-        lines.extend(satellite_terminal_glance_lines(sources));
-        return lines;
+        let mut rows = local;
+        rows.extend(satellite_pane_glance_rows(sources));
+        return rows;
     }
-    host_grouped_lines(snapshot, local, |host| {
-        satellite_glance_lines(sources, host)
-    })
+    host_grouped_rows(snapshot, local, |host| satellite_glance_rows(sources, host))
 }
 
-/// `local` (this host's lines) placed in the listing's host shape: flat,
+/// `local` (this host's rows) placed in the listing's host shape: flat,
 /// or under [`LOCAL_HOST_LABEL`] beside each satellite's group.
-pub(super) fn with_hosts(snapshot: &SessionSnapshot, local: Vec<String>) -> Vec<String> {
+pub(super) fn with_hosts(snapshot: &SessionSnapshot, local: Vec<Row>) -> Vec<Row> {
     if snapshot.hosts().is_empty() {
-        return flat_session_lines(snapshot, local);
+        return flat_session_rows(snapshot, local);
     }
-    host_grouped_lines(snapshot, local, |host| satellite_host_lines(snapshot, host))
+    host_grouped_rows(snapshot, local, |host| satellite_host_rows(snapshot, host))
 }
 
 /// One satellite's glance group: its header, then its sessions under the
-/// same rules as this host's ([`collapse`]). Its terminals are left to
+/// same rules as this host's ([`collapse`]). Its panes are left to
 /// `phux ls -l`.
-pub(super) fn satellite_glance_lines(sources: Sources<'_>, host: &HostInventory) -> Vec<String> {
+pub(super) fn satellite_glance_rows(sources: Sources<'_>, host: &HostInventory) -> Vec<Row> {
     if !host.is_reachable() {
-        return vec![format!("{} (unreachable)", host.host)];
+        return vec![Row::line(format!("{} (unreachable)", host.host))];
     }
-    let mut lines = vec![host.host.to_string()];
+    let mut rows = vec![Row::line(host.host.to_string())];
     if host.sessions.is_empty() {
-        lines.push("  (no sessions)".to_owned());
+        rows.push(Row::line("(no sessions)").indented(1));
     }
     let mut by_session: HashMap<SessionId, Vec<&ResourceInfo>> = HashMap::new();
     for pane in satellite_terminals(sources.snapshot, &host.host) {
@@ -85,7 +90,7 @@ pub(super) fn satellite_glance_lines(sources: Sources<'_>, host: &HostInventory)
             by_session.entry(session).or_default().push(pane);
         }
     }
-    let rows = host
+    let glances = host
         .sessions
         .iter()
         .map(|session| {
@@ -99,14 +104,14 @@ pub(super) fn satellite_glance_lines(sources: Sources<'_>, host: &HostInventory)
             row
         })
         .collect();
-    lines.extend(collapse(rows).into_iter().map(|line| format!("  {line}")));
-    lines
+    rows.extend(collapse(glances).into_iter().map(|row| row.indented(1)));
+    rows
 }
 
-/// The flat glance's satellite Terminals, from a hub that does not report
-/// which sessions they belong to: one line per satellite, its terminals
-/// counted (`edge terminals: needs you (1 failed), 11 running`).
-pub(super) fn satellite_terminal_glance_lines(sources: Sources<'_>) -> Vec<String> {
+/// The flat glance's satellite panes, from a hub that does not report
+/// which sessions they belong to: one row per satellite, its panes
+/// counted (`edge panes  needs you (1 failed), 11 running`).
+pub(super) fn satellite_pane_glance_rows(sources: Sources<'_>) -> Vec<Row> {
     let mut hosts: Vec<&SatelliteHost> = Vec::new();
     for pane in resource::terminals(sources.snapshot) {
         if let Some(host) = pane.id.host()
@@ -118,14 +123,18 @@ pub(super) fn satellite_terminal_glance_lines(sources: Sources<'_>) -> Vec<Strin
     hosts
         .into_iter()
         .map(|host| {
-            let name = format!("{host} terminals");
             let terminals = satellite_terminals(sources.snapshot, host);
-            glance_text(&glance::terminals_glance(sources, &name, terminals))
+            let glance = glance::terminals_glance(sources, "", terminals);
+            Row::Cells(vec![
+                format!("{host} panes"),
+                glance_status(&glance),
+                clients_cell(glance.attached_clients),
+            ])
         })
         .collect()
 }
 
-/// One satellite's Terminals in the merged snapshot, in snapshot order.
+/// One satellite's panes in the merged snapshot, in snapshot order.
 pub(super) fn satellite_terminals<'a>(
     snapshot: &'a SessionSnapshot,
     host: &'a SatelliteHost,
@@ -137,10 +146,10 @@ pub(super) fn satellite_terminals<'a>(
 /// into counts.
 pub(super) const GLANCE_ROWS: usize = 20;
 
-/// `rows` as glance lines: sessions that need you first, then the rest,
+/// `rows` as glance rows: sessions that need you first, then the rest,
 /// each group name-sorted. Past [`GLANCE_ROWS`], one line counts what was
 /// left out; a quiet session never displaces one that needs you.
-pub(super) fn collapse(rows: Vec<SessionGlance>) -> Vec<String> {
+pub(super) fn collapse(rows: Vec<SessionGlance>) -> Vec<Row> {
     collapse_by_project(
         rows.into_iter()
             .map(|row| (row, RowProject::default()))
@@ -156,11 +165,10 @@ pub(super) struct RowProject {
     pub(super) link: Option<String>,
 }
 
-/// [`collapse`], then the shown rows of one project grouped
-/// under a `NAME (project)` header: the primary checkout two spaces in,
-/// its linked worktrees four. A project with one shown session stays a
-/// plain line.
-pub(super) fn collapse_by_project(mut rows: Vec<(SessionGlance, RowProject)>) -> Vec<String> {
+/// [`collapse`], then the shown rows of one project grouped under a
+/// `NAME  project` row: the primary checkout one level in, its linked
+/// worktrees two. A project with one shown session stays a plain row.
+pub(super) fn collapse_by_project(mut rows: Vec<(SessionGlance, RowProject)>) -> Vec<Row> {
     rows.sort_by(|(a, _), (b, _)| {
         (a.needs_you() == 0)
             .cmp(&(b.needs_you() == 0))
@@ -183,16 +191,16 @@ pub(super) fn collapse_by_project(mut rows: Vec<(SessionGlance, RowProject)>) ->
     if quiet > 0 {
         counts.push(format!("+{quiet} quiet {}", sessions(quiet)));
     }
-    lines.push(format!(
+    lines.push(Row::line(format!(
         "{}; `phux ls -l` lists every session",
         counts.join(", ")
-    ));
+    )));
     lines
 }
 
-/// Glance lines for `rows` in order, each project of two or more rows under
-/// one header.
-pub(super) fn project_grouped_glance(rows: &[(SessionGlance, RowProject)]) -> Vec<String> {
+/// Glance rows for `rows` in order, each project of two or more rows under
+/// one heading row.
+pub(super) fn project_grouped_glance(rows: &[(SessionGlance, RowProject)]) -> Vec<Row> {
     use phux_client::project_groups::{Block, GroupRow, group_rows};
     let group: Vec<GroupRow<'_>> = rows
         .iter()
@@ -206,15 +214,14 @@ pub(super) fn project_grouped_glance(rows: &[(SessionGlance, RowProject)]) -> Ve
     let mut lines = Vec::new();
     for block in group_rows(&group, 2) {
         match block {
-            Block::Single(index) => lines.push(glance_text(&rows[index].0)),
+            Block::Single(index) => lines.push(Row::Cells(glance_cells(&rows[index].0))),
             Block::Project(project) => {
-                lines.push(match needs_you_count(project.needs_you) {
-                    None => format!("{} (project)", project.name),
-                    Some(count) => format!("{} (project, {count})", project.name),
-                });
+                let label = needs_you_count(project.needs_you)
+                    .map_or_else(|| "project".to_owned(), |count| format!("project, {count}"));
+                lines.push(Row::Cells(vec![name_cell(&project.name), label]));
                 for member in project.members {
-                    let indent = if member.linked { "    " } else { "  " };
-                    lines.push(format!("{indent}{}", glance_text(&rows[member.index].0)));
+                    let depth = if member.linked { 2 } else { 1 };
+                    lines.push(Row::Cells(glance_cells(&rows[member.index].0)).indented(depth));
                 }
             }
         }
@@ -232,9 +239,19 @@ pub(super) fn needs_you_count(count: usize) -> Option<String> {
     phux_design::plural("count.needs_you", count)
 }
 
-/// One session's glance line: what needs you, what runs, and `ephemeral`
-/// when the session vanishes with its last terminal.
-pub(super) fn glance_text(row: &SessionGlance) -> String {
+/// One session's glance cells: its name, [`glance_status`], and attached
+/// clients.
+pub(super) fn glance_cells(row: &SessionGlance) -> Vec<String> {
+    vec![
+        name_cell(&row.name),
+        glance_status(row),
+        clients_cell(row.attached_clients),
+    ]
+}
+
+/// One session's glance status: what needs you, what runs, and `ephemeral`
+/// when the session vanishes with its last pane.
+pub(super) fn glance_status(row: &SessionGlance) -> String {
     let needs = attention_parts(row);
     let mut parts = Vec::new();
     if !needs.is_empty() {
@@ -249,12 +266,7 @@ pub(super) fn glance_text(row: &SessionGlance) -> String {
     if row.ephemeral {
         parts.push("ephemeral".to_owned());
     }
-    format!(
-        "{}: {}{}",
-        row.name,
-        parts.join(", "),
-        attached_note(row.attached_clients)
-    )
+    parts.join(", ")
 }
 
 pub(super) fn attention_parts(row: &SessionGlance) -> Vec<String> {

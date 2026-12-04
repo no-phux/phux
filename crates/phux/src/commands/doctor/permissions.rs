@@ -66,8 +66,11 @@ fn bundle_check(report: &serde_json::Value, bundle: Option<&Path>) -> Check {
     }
 }
 
-/// The three statuses, and what macOS charges them to.
+/// The three statuses, and what macOS charges them to. A denied grant
+/// warns, naming the command that opens its System Settings pane; one not
+/// asked for yet is not a problem until a feature needs it.
 fn permissions_check(report: &serde_json::Value) -> Check {
+    use crate::commands::server::permissions::{service_cli_name, service_label, status_label};
     let rows: Vec<(&str, &str)> = report["permissions"]
         .as_array()
         .into_iter()
@@ -81,16 +84,27 @@ fn permissions_check(report: &serde_json::Value) -> Check {
         .collect();
     let mut detail = rows
         .iter()
-        .map(|(service, status)| format!("{service} {status}"))
+        .map(|(service, status)| format!("{} {}", service_label(service), status_label(status)))
         .collect::<Vec<_>>()
         .join(", ");
     if let Some(charged) = report["responsible_path"].as_str() {
         detail = format!("{detail} (charged to {charged})");
     }
-    if rows.iter().any(|(_, status)| *status != "granted") {
-        detail.push_str("; grant one with `phux server permissions --open SERVICE`");
+    let denied: Vec<String> = rows
+        .iter()
+        .filter(|(_, status)| *status == "denied")
+        .map(|(service, _)| {
+            let open = service_cli_name(service).unwrap_or("SERVICE");
+            format!(
+                "grant {} with `phux server permissions --open {open}`",
+                service_label(service)
+            )
+        })
+        .collect();
+    if denied.is_empty() {
+        return Check::pass("permissions", detail);
     }
-    Check::pass("permissions", detail)
+    Check::warn("permissions", detail, denied.join("\n"))
 }
 
 #[cfg(test)]
@@ -122,9 +136,29 @@ mod tests {
         let check = permissions_check(&report);
         assert_eq!(
             check.detail,
-            "full_disk_access granted, screen_recording denied, accessibility unknown \
-             (charged to /Applications/Ghostty.app); grant one with \
-             `phux server permissions --open SERVICE`"
+            "Full Disk Access granted, Screen Recording denied, Accessibility unknown \
+             (charged to /Applications/Ghostty.app)"
+        );
+        assert_eq!(check.status, Status::Warn, "a denied grant is not a pass");
+        assert_eq!(
+            check.hint.as_deref(),
+            Some("grant Screen Recording with `phux server permissions --open screen-recording`")
+        );
+    }
+
+    #[test]
+    fn grants_not_yet_asked_for_pass() {
+        let report = serde_json::json!({
+            "permissions": [
+                {"service": "full_disk_access", "status": "granted"},
+                {"service": "accessibility", "status": "not_determined"},
+            ],
+        });
+        let check = permissions_check(&report);
+        assert_eq!(check.status, Status::Pass);
+        assert_eq!(
+            check.detail,
+            "Full Disk Access granted, Accessibility not determined"
         );
     }
 }

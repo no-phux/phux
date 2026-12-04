@@ -4,7 +4,9 @@
 //! drift and frost); every other page is a sheet that rises from below and
 //! lowers again; Settings goes a level in from the trailing edge and comes
 //! back out. Pages that share a direction share a spring, and under Reduce
-//! Motion Rune lands their travel at once, leaving only a short fade.
+//! Motion every one lands at once: the springs are the tokens', which are
+//! [`SpringPair::NONE`](rune::SpringPair::NONE) then
+//! ([`MotionPairs::for_motion`](crate::ui::tokens::MotionPairs::for_motion)).
 use rune::{Edge, Effect, Transition, Vec2};
 
 use crate::ui::tokens::Tokens;
@@ -40,6 +42,14 @@ pub(in crate::ui) fn level(deeper: bool, p: &Tokens) -> Transition {
         ..Transition::identity()
     }
     .springs(p.motion.page)
+}
+
+/// Sessions' list: it drifts in from the leading edge as far as a Settings
+/// level's cover drifts out, fading, on `springs` (a pair of the tokens').
+pub(in crate::ui) fn drift(springs: rune::SpringPair, p: &Tokens) -> Transition {
+    Transition::offset(-p.space.s16, 0.0)
+        .combined(Transition::opacity())
+        .springs(springs)
 }
 
 /// What a page's holder (its modal, its scrim) wears: it arrives as

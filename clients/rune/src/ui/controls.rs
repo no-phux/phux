@@ -3,7 +3,7 @@
 //! a rule, and the presses, keycaps and tooltips around them. Each takes the window's
 //! [`Tokens`] and is built only from tokens and the kit.
 
-use rune::{El, Transition, el};
+use rune::{El, el};
 use rune_kit::{IconButton, IconButtonVariant, Keybind};
 
 use super::tokens::{Paint, Tokens};
@@ -33,7 +33,7 @@ pub(crate) fn scrim(base: El, label: &str, close: Option<fn(&mut Desk)>, t: &Tok
     let base = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(Transition::opacity())
+        .transition(super::motion::fade(t))
         .label(label.to_owned());
     modal(base, close)
 }
@@ -58,14 +58,15 @@ pub(crate) fn held(
     t: &Tokens,
 ) -> El {
     if desk.phone.is_none() {
-        return scrim(base, label, close, t).children(content);
+        // A desktop sheet's scrim is frosted (`Tokens::frosted_scrim`).
+        return scrim(t.frosted_scrim(base), label, close, t).children(content);
     }
     let room = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(Transition::opacity())
+        .transition(super::motion::fade(t))
         .children(content);
-    modal(super::phone::scrim_frame(key, room, label), close)
+    modal(super::phone::scrim_frame(key, room, label, t), close)
 }
 
 /// A quiet square button around an icon (kit `IconButton`, ghost); `name`

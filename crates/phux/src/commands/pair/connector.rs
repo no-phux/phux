@@ -21,8 +21,8 @@ pub(super) fn relay_connector(
     // dial before anything is minted.
     validate_quic_endpoint(&format!("quic://{}", connector.relay)).map_err(|err| {
         format!(
-            "the [[connector]] relay {:?} cannot go in a link ({err}); none was minted",
-            connector.relay
+            "the [[connector]] relay {} cannot go in a link ({err}); none was minted",
+            crate::output::quoted(&connector.relay)
         )
     })?;
     Ok(connector)
@@ -49,8 +49,8 @@ pub(super) fn select_relay_connector(
             .find(|entry| entry.relay == relay)
             .ok_or_else(|| {
                 format!(
-                    "no [[connector]] entry dials relay {relay:?} (configured: {}), so none was minted",
-                    if listed.is_empty() { "none" } else { &listed }
+                    "no [[connector]] entry dials relay {relay} (configured: {}), so none was minted",
+                    if listed.is_empty() { "none" } else { &listed }, relay = crate::output::quoted(relay)
                 )
             });
     }

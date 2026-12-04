@@ -75,7 +75,7 @@ pub(crate) enum MinimalAction {
 
     /// Join each running box that has not joined, and forget destroyed ones
     ///
-    /// A box joins as satellite `min-NAME`, NAME being its Minimal session
+    /// A box joins as linked machine `min-NAME`, NAME being its Minimal session
     /// name, and gets session `min-NAME` here: one pane running `min session
     /// attach` into the box, ending when the box is destroyed. A box without
     /// phux on its `PATH` (activated without the `phux` loadout) is skipped.

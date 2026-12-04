@@ -159,8 +159,8 @@ fn human_report_aligns_details_past_the_longest_name() {
         |line: &str, needle: &str| line[..line.find(needle).expect(needle)].chars().count();
     assert_eq!(column(lines[0], "fine"), column(lines[1], "missing"));
     assert_eq!(column(lines[1], "missing"), column(lines[2], "hint: "));
-    assert_eq!(lines[0], "✓ config              fine");
-    assert_eq!(lines[1], "! workload-authority  missing");
+    assert_eq!(lines[0], "✓  Config              fine");
+    assert_eq!(lines[1], "!  Workload authority  missing");
     assert_eq!(lines[2].trim_start(), "hint: init it");
     assert_eq!(lines[3].trim_start(), "hint: then retry", "{rendered}");
     assert!(!rendered.contains("phux:"), "{rendered}");
@@ -173,7 +173,7 @@ fn the_summary_closes_the_report_in_plain_counts() {
     let pass = || Check::pass("a", "fine");
     let warn = || Check::warn("b", "unknown", "do something");
     let fail = || Check::fail("c", "broken", "fix it");
-    assert_eq!(summary(&[pass()]), "all checks passed");
+    assert_eq!(summary(&[pass()]), "All checks passed");
     assert_eq!(summary(&[pass(), warn()]), "1 warning, no failures");
     assert_eq!(summary(&[warn(), warn()]), "2 warnings, no failures");
     assert_eq!(summary(&[fail()]), "1 failure");
@@ -182,6 +182,36 @@ fn the_summary_closes_the_report_in_plain_counts() {
     let report = render_report(&[pass(), warn()], &[], false);
     assert!(
         report.ends_with("\nWhat works here\n\n1 warning, no failures\n"),
+        "{report}"
+    );
+}
+
+/// Check names read as words; the JSON keeps the stable name.
+#[test]
+fn check_names_read_as_labels() {
+    assert_eq!(check_label("config"), "Config");
+    assert_eq!(check_label("socket-path"), "Socket path");
+    assert_eq!(check_label("remote-cert"), "Remote certificate");
+    assert_eq!(check_label("client-certs"), "Client certificates");
+    assert_eq!(check_label("audit"), "Audit log");
+}
+
+/// The check rows and the checklist share one name column.
+#[test]
+fn checks_and_checklist_share_one_name_column() {
+    let checks = [Check::pass("config", "fine")];
+    let items = [checklist::Item::new(
+        "transfer",
+        "File transfer and more",
+        checklist::Verdict::Ok,
+        "works",
+    )];
+    let report = render_report(&checks, &items, false);
+    let lines: Vec<&str> = report.lines().collect();
+    let column = |line: &str, needle: &str| line.find(needle).expect(needle);
+    assert_eq!(
+        column(lines[0], "fine"),
+        column(lines[3], "works"),
         "{report}"
     );
 }

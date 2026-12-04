@@ -15,10 +15,14 @@ use crate::commands::partial;
 use crate::commands::server_target::ServerTarget;
 use phux_core::host_list::{HostJson, HostKind, HostListJson};
 
-use super::glance_rows::{RowProject, collapse_by_project, glance_lines, glance_of_row};
+use crate::human::Row;
+
+use super::glance_rows::{
+    RowProject, collapse_by_project, glance_of_row, glance_rows, glance_table,
+};
 use super::lines::print_sessions_json;
 use super::session_view::print_one_session;
-use super::{Depth, print_lines, print_sessions};
+use super::{Depth, print_sessions, print_table};
 
 /// How long `phux ls --all` waits on any one host. A tailnet peer answers
 /// in well under a second; one that has not answered by now is reported as
@@ -96,9 +100,9 @@ pub(crate) fn run_ls_all(json: bool, socket: Option<std::path::PathBuf>) -> Exit
             }
         };
     }
-    for line in host_list_lines(&doc) {
-        outln!("{line}");
-    }
+    let mut table = glance_table();
+    table.extend(host_list_rows(&doc));
+    table.print();
     ExitCode::SUCCESS
 }
 
@@ -181,10 +185,10 @@ pub(crate) fn local_hostname() -> String {
     phux_config::instance::local_host_name()
 }
 
-/// The human `--all` listing: one header per machine, its sessions' glance
-/// lines indented beneath, and an unreachable machine's reason in place of
+/// The human `--all` listing: one heading per machine, its sessions' glance
+/// rows indented beneath, and an unreachable machine's reason in place of
 /// its sessions.
-pub(super) fn host_list_lines(doc: &HostListJson) -> Vec<String> {
+pub(super) fn host_list_rows(doc: &HostListJson) -> Vec<Row> {
     let mut lines = Vec::new();
     for host in &doc.hosts {
         let header = match host.kind {
@@ -193,12 +197,12 @@ pub(super) fn host_list_lines(doc: &HostListJson) -> Vec<String> {
         };
         if !host.reachable {
             let why = host.error.as_deref().unwrap_or("unreachable");
-            lines.push(format!("{header}  unreachable: {why}"));
+            lines.push(Row::line(format!("{header}  unreachable: {why}")));
             continue;
         }
-        lines.push(header);
+        lines.push(Row::line(header));
         if host.sessions.is_empty() {
-            lines.push("  (no sessions)".to_owned());
+            lines.push(Row::line("(no sessions)").indented(1));
         }
         let rows = host
             .sessions
@@ -214,7 +218,7 @@ pub(super) fn host_list_lines(doc: &HostListJson) -> Vec<String> {
         lines.extend(
             collapse_by_project(rows)
                 .into_iter()
-                .map(|line| format!("  {line}")),
+                .map(|row| row.indented(1)),
         );
     }
     lines
@@ -247,7 +251,7 @@ pub(super) fn render_listing(
     if depth.detail {
         print_sessions(&snapshot, organization.as_ref(), resumes);
     } else {
-        print_lines(glance_lines(sources));
+        print_table(glance_table(), glance_rows(sources));
     }
     partial::warn_partial_view("ls", &degradation);
     ExitCode::SUCCESS

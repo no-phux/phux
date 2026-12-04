@@ -294,8 +294,15 @@ pub(crate) fn create_task_worktree(
             &new::committed_session_error(&name, &receipt),
             1,
         )),
-        Ok(outcome) => {
-            error!("could not seed mission session: {outcome:?}");
+        Ok(phux_client::session::CreateOutcome::ReadRefused(reason)) => {
+            error!("could not seed mission session: {reason}");
+            Err(ExitCode::FAILURE)
+        }
+        Ok(phux_client::session::CreateOutcome::Refused(refusal)) => {
+            error!(
+                "could not seed mission session: {}",
+                phux_client::org::refusal_sentence(&refusal)
+            );
             Err(ExitCode::FAILURE)
         }
         Err(SeedMissionError::Create(error)) => Err(new::report_create_session_error(

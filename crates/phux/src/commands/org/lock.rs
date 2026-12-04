@@ -29,7 +29,7 @@ pub(crate) fn run_lock(target: &str, locked: bool, json: bool, server: ServerSpe
             codes::NO_SUCH_TARGET,
             format!("{verb}: no tab {target}"),
             "run `phux ls` to see sessions and their tabs",
-            2,
+            crate::exit_codes::EXIT_FAILURE,
         )
     };
     run_on_server(server, verb, json, async |conn| {

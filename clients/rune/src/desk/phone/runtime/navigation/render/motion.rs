@@ -398,7 +398,8 @@ fn drawn_pages(rt: &Runtime<Desk>) -> serde_json::Map<String, serde_json::Value>
 /// The page travels its own way: entering, 50 ms in it is still out along
 /// its way from where it settles; leaving, it is out along its way from
 /// where it rested. Under Reduce Motion an entering page is home in the
-/// frame it appears. A sheet comes in whole, never faded.
+/// frame it appears and a leaving one is gone by then. A sheet comes in
+/// whole, never faded.
 fn goes_its_way(
     change: &Change,
     idle: Option<[f32; 4]>,
@@ -409,6 +410,11 @@ fn goes_its_way(
     let along = |from: [f32; 4], to: [f32; 4]| {
         (to[0] - from[0]) * change.way[0] + (to[1] - from[1]) * change.way[1]
     };
+    if reduced && !change.enters {
+        let gone = drawn[1].is_none_or(|(_, opacity)| opacity < 1e-3);
+        assert!(gone, "{name}: {} still drawn at 50 ms", change.page);
+        return;
+    }
     let early = drawn[1].unwrap_or_else(|| panic!("{name}: no {} at 50 ms", change.page));
     if !change.enters {
         let idle = idle.unwrap_or_else(|| panic!("{name}: no {} at rest", change.page));

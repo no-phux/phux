@@ -39,8 +39,7 @@ impl<'a> Owner<'a> {
 
 /// Whether the view shows where each row is under its name.
 fn shows_detail(desk: &Desk) -> bool {
-    let spec = &desk.views.spec;
-    spec.detail && spec.density == Density::Comfortable
+    desk.views.spec.detail && desk.density() == Density::Comfortable
 }
 
 /// A row: one tab of its session, or a resource no tab holds, with its session
@@ -202,14 +201,17 @@ impl<'a> Row<'a> {
         })
     }
 
+    /// Attention's word, ending in `…` if it must, or the place, eliding in
+    /// its middle.
     fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
-        self.attention(t).or_else(|| self.place(quiet, t))
+        (self.attention(t).map(El::truncate)).or_else(|| self.place(quiet, t))
     }
 
     /// What follows the name on a single's one line. What needs you keeps
     /// its word whole and the name gives way; else where it is, in the
-    /// title's size and dim ink, takes only the room the name leaves and
-    /// fades out there, as a prompt's path runs off a narrow window.
+    /// title's size and dim ink, takes only the room the name leaves. A
+    /// path elides in its middle, keeping its root and its leaf, with the
+    /// same `…` the name takes ([`Row::place`]).
     fn inline(&self, t: &Tokens) -> Option<El> {
         if let Some(word) = self.attention(t) {
             return Some(word);
@@ -219,7 +221,7 @@ impl<'a> Row<'a> {
             text(place)
                 .font(Rhythm::List.metrics(t).title)
                 .color(t.roles.text.dim.paint())
-                .truncate_fade()
+                .truncate_middle()
                 .w(0.0)
                 .grow(1.0)
                 .min_w(0.0)
@@ -355,7 +357,7 @@ fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) 
                 )
                 .children(
                     pane.context(quiet, t)
-                        .map(|words| words.max_w(t.space.s16 + t.space.s2).truncate()),
+                        .map(|words| words.max_w(t.space.s16 + t.space.s2)),
                 ),
         )
         // Closing belongs to the session line, not a blank column
@@ -414,11 +416,24 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .title_key("sidebar-resource-title")
         .leading(pane.identity(sidebar, t))
         .selected(pane.selected)
-        .label(format!("{} in session {}", pane.name, pane.session))
-        .description(said)
+        .role("treeitem")
+        .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
+        .description(spoken_detail(pane, &said))
         .help(tip);
     let row = pressed(row, pane).build(t);
     dragged(member_keys(row, pane), pane)
+}
+
+/// What a screen reader hears after a row's name: its session, then what
+/// the tooltip says (the agent, where it is, the split's panes).
+fn spoken_detail(pane: &Row<'_>, said: &str) -> String {
+    let session = (!pane.session.is_empty()).then(|| format!("in session {}", pane.session));
+    let said = (!said.is_empty()).then(|| said.to_owned());
+    [session, said]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// Pointer selection shows the pane the tab last had the keyboard in.

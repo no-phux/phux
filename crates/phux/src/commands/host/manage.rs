@@ -47,7 +47,11 @@ pub(super) fn resolve_host_role(
             Err((
                 CliError::new(
                     codes::REGISTRY,
-                    format!("{name:?} is not registered as a {}", role.as_str()),
+                    format!(
+                        "{name} is not registered as a {}",
+                        role.as_str(),
+                        name = crate::output::quoted(name)
+                    ),
                     remedy,
                 ),
                 1,
@@ -62,7 +66,10 @@ pub(super) fn resolve_host_role(
             Err((
                 CliError::new(
                     codes::REGISTRY,
-                    format!("{name:?} is registered as both a remote and a satellite"),
+                    format!(
+                        "{name} is registered as both a remote and a satellite",
+                        name = crate::output::quoted(name)
+                    ),
                     format!(
                         "name the registry: \
                           `phux host {verb} --role remote {name}{more}` or \
@@ -77,7 +84,10 @@ pub(super) fn resolve_host_role(
         _ => Err((
             CliError::new(
                 codes::REGISTRY,
-                format!("{name:?} is not registered"),
+                format!(
+                    "{name} is not registered",
+                    name = crate::output::quoted(name)
+                ),
                 "`phux host ls` lists every registered host",
             ),
             1,
@@ -181,7 +191,10 @@ pub(super) fn run_attach(name: &str) -> ExitCode {
     };
     json_err::Refusal::new(
         codes::REGISTRY,
-        format!("no remote host named {name:?}"),
+        format!(
+            "no remote host named {name}",
+            name = crate::output::quoted(name)
+        ),
         remedy,
         1,
     )
@@ -313,8 +326,8 @@ pub(super) fn inbound_rename_refusal(row: &HostRow) -> Option<CliError> {
         CliError::new(
             codes::USAGE_ERROR,
             format!(
-                "{:?} is an inbound satellite; its credential is bound to that name",
-                row.name
+                "{} is an inbound satellite; its credential is bound to that name",
+                crate::output::quoted(&row.name)
             ),
             "run `phux host rm NAME` (which revokes it), then `phux host ticket NEW` and \
              `phux host join` on that machine again",
@@ -426,8 +439,9 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
             Ok(count) => Some(count),
             Err(err) => {
                 warn!(
-                    "could not revoke {name:?}'s satellite credential ({err}); revoke it with \
-                     `phux workload revoke`"
+                    "could not revoke {name}'s satellite credential ({err}); revoke it with \
+                     `phux workload revoke`",
+                    name = crate::output::quoted(name)
                 );
                 None
             }

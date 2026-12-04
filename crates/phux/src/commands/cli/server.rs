@@ -5,14 +5,19 @@ use usage::{Args, Subcommands};
 
 /// Run a server in the foreground
 ///
-/// Binds a Unix domain socket, pre-seeds a session whose initial
-/// pane spawns the user's `$SHELL` inside a real PTY, and serves
-/// `ATTACH` requests until Ctrl-C.
+/// Binds a Unix domain socket, pre-seeds a session whose first pane runs
+/// the user's `$SHELL`, and serves clients until Ctrl-C.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"
 )]
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux server",
+    example = "phux server --ensure",
+    example = "phux server --quic 0.0.0.0:8788",
+    after_help = "See also: `phux service` keeps a server running across logout and reboot."
+)]
 pub(crate) struct ServerArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<ServerAction>,
@@ -75,9 +80,9 @@ pub(crate) struct ServerArgs {
     #[usage(long, value_name = "HOST:PORT")]
     pub(crate) connect: Option<String>,
 
-    /// Run as a federation hub: dial and maintain one outbound link per
-    /// enabled `[[satellites]]` entry in `config.toml`. A malformed
-    /// endpoint or a duplicate satellite name fails startup.
+    /// Run as a hub: dial and keep one outbound link to each enabled
+    /// `[[satellites]]` machine in `config.toml`. A malformed endpoint or
+    /// a duplicate machine name fails startup.
     #[usage(long)]
     pub(crate) hub: bool,
 
@@ -152,6 +157,11 @@ pub(crate) enum ServerAction {
 /// `pair` enrolls a route and mints its token, and `connect` hands that
 /// token to the server's `[[connector]]`.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux relay run --listen 0.0.0.0:7443",
+    example = "phux relay pair --route studio",
+    example = "phux relay connect relay.example.com:7443"
+)]
 pub(crate) struct RelayArgs {
     #[usage(subcommand)]
     pub(crate) action: relay::RelayAction,
@@ -164,6 +174,12 @@ pub(crate) struct RelayArgs {
 /// with a server. A restarted server keeps its sessions; `phux restore`
 /// relaunches their processes.
 #[derive(Debug, Args)]
+#[usage(
+    example = "phux service install",
+    example = "phux service status",
+    example = "phux service logs -f",
+    after_help = "See also: `phux server` runs a server in the foreground."
+)]
 pub(crate) struct ServiceArgs {
     #[usage(subcommand)]
     pub(crate) action: ServiceAction,
@@ -193,7 +209,7 @@ pub(crate) enum ServiceAction {
         #[usage(long)]
         restore: bool,
 
-        /// Run the supervised server as a federation hub. The service loads
+        /// Run the supervised server as a hub. The service loads
         /// enabled `[[satellites]]` entries and keeps their links connected
         /// across login, logout, and reboot.
         #[usage(long)]
