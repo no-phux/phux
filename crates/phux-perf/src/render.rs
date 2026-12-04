@@ -1,95 +1,121 @@
-//! Human rendering of a report: the table `phux perf` prints.
+//! Human rendering of a report: the labelled header and the metric rows
+//! `phux perf` lays out with its shared table renderer.
 
 #![allow(
     clippy::cast_precision_loss,
     reason = "rendering counts and durations as floats for display; a 52-bit mantissa is plenty"
 )]
 
-use std::fmt::Write as _;
-
 use crate::{MetricValue, PerfReport, Unit};
 
-/// Render `report` as an aligned text table.
+/// The metric table's column headers; every column after the first holds
+/// numbers and sits right-aligned.
+pub const COLUMNS: [&str; 8] = [
+    "METRIC", "COUNT", "RATE/S", "TOTAL", "P50", "P90", "P99", "MAX",
+];
+
+/// The report's labelled header fields: which process, how long it has run
+/// (or the interval a delta covers), and its CPU, memory and heap figures.
 ///
-/// When `interval` is set the report is a [`PerfReport::delta`] and counters
-/// gain a per-second rate; otherwise counters are lifetime totals. Histogram
-/// `total` is the sum of samples in their declared unit; nested timings
-/// overlap and are not CPU time.
+/// A live report's uptime is the current process image's: it restarts when
+/// a server upgrades in place, unlike the socket's age `phux status` shows.
 #[must_use]
-pub fn render_report(report: &PerfReport, interval: Option<std::time::Duration>) -> String {
-    let mut out = String::new();
-    render_header(&mut out, report, interval);
-    let rows: Vec<Row> = report
-        .metrics
-        .iter()
-        .map(|m| Row::from_metric(m, interval))
-        .collect();
-    let widths = column_widths(&rows);
-    let header = ["count", "rate/s", "total", "p50", "p90", "p99", "max"].map(str::to_owned);
-    write_row(&mut out, "metric", &header, &widths);
-    let mut last_group = "";
-    for row in &rows {
-        let group = row.name.split('.').next().unwrap_or_default();
-        if !last_group.is_empty() && group != last_group {
-            out.push('\n');
-        }
-        last_group = group;
-        write_row(&mut out, &row.name, &row.cols, &widths);
-    }
-    out
-}
-
-/// One aligned line: the name left-aligned, every column right-aligned.
-fn write_row(out: &mut String, name: &str, cols: &[String; 7], widths: &[usize; 8]) {
-    let _ = write!(out, "{name:<w$}", w = widths[0]);
-    for (col, w) in cols.iter().zip(&widths[1..]) {
-        let _ = write!(out, "  {col:>w$}");
-    }
-    out.push('\n');
-}
-
-fn render_header(out: &mut String, report: &PerfReport, interval: Option<std::time::Duration>) {
-    let span = interval.map_or_else(
-        || format!("uptime {}", fmt_duration_ms(report.uptime_ms)),
-        |d| format!("last {}", fmt_duration_ms(crate::duration_ms(d))),
-    );
-    let _ = write!(out, "{} pid {}  {}", report.role, report.pid, span);
+pub fn header_fields(
+    report: &PerfReport,
+    interval: Option<std::time::Duration>,
+) -> Vec<(&'static str, String)> {
+    let mut fields = vec![("Process", format!("{} (pid {})", report.role, report.pid))];
+    fields.push(interval.map_or_else(
+        || {
+            (
+                "Process uptime",
+                format!(
+                    "{} (since this process started or was upgraded)",
+                    fmt_duration_ms(report.uptime_ms)
+                ),
+            )
+        },
+        |d| {
+            (
+                "Interval",
+                format!("last {}", fmt_duration_ms(crate::duration_ms(d))),
+            )
+        },
+    ));
     if let Some(p) = &report.process {
         let cpu_pct = if report.uptime_ms == 0 {
             0.0
         } else {
             (p.cpu_total_us() as f64 / 1000.0) / report.uptime_ms as f64 * 100.0
         };
-        let _ = write!(
-            out,
-            "  cpu {cpu_pct:.1}% (user {} sys {})  peak rss {}  ctx switches vol {} invol {}",
-            fmt_us(p.cpu_user_us),
-            fmt_us(p.cpu_system_us),
-            fmt_bytes(p.max_rss_bytes),
-            p.voluntary_ctx_switches,
-            p.involuntary_ctx_switches,
-        );
+        fields.push((
+            "CPU",
+            format!(
+                "{cpu_pct:.1}% (user {}, system {})",
+                fmt_us(p.cpu_user_us),
+                fmt_us(p.cpu_system_us)
+            ),
+        ));
+        fields.push(("Peak RSS", fmt_bytes(p.max_rss_bytes)));
+        fields.push((
+            "Context switches",
+            format!(
+                "{} voluntary, {} involuntary",
+                p.voluntary_ctx_switches, p.involuntary_ctx_switches
+            ),
+        ));
     }
     if let Some(rss) = report.rss_bytes {
-        let _ = write!(out, "  rss {}", fmt_bytes(rss));
+        fields.push(("RSS", fmt_bytes(rss)));
     }
     if let Some(a) = &report.alloc {
-        let _ = write!(
-            out,
-            "  heap live {} peak {}  allocs {} ({}) frees {}",
-            fmt_signed_bytes(a.live_bytes),
-            fmt_signed_bytes(a.peak_bytes),
-            a.allocs,
-            fmt_bytes(a.alloc_bytes),
-            a.frees,
-        );
+        fields.push((
+            "Heap",
+            format!(
+                "live {}, peak {}; {} allocs ({}), {} frees",
+                fmt_signed_bytes(a.live_bytes),
+                fmt_signed_bytes(a.peak_bytes),
+                a.allocs,
+                fmt_bytes(a.alloc_bytes),
+                a.frees,
+            ),
+        ));
     }
-    out.push('\n');
+    fields
 }
 
-struct Row {
-    name: String,
-    cols: [String; 7],
+/// One metric's cells under [`COLUMNS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The metric's name.
+    pub name: String,
+    /// Count, rate, total, p50, p90, p99, max; `-` where it does not apply.
+    pub cols: [String; 7],
+    /// Whether this metric opens a new name group (`pty.`, `wire.`), which
+    /// the table sets apart with a blank line.
+    pub starts_group: bool,
+}
+
+/// The metric rows of `report`, in report order.
+///
+/// When `interval` is set the report is a [`PerfReport::delta`] and counters
+/// gain a per-second rate; otherwise counters are lifetime totals. Histogram
+/// `total` is the sum of samples in their declared unit; nested timings
+/// overlap and are not CPU time.
+#[must_use]
+pub fn rows(report: &PerfReport, interval: Option<std::time::Duration>) -> Vec<Row> {
+    let mut last_group = "";
+    report
+        .metrics
+        .iter()
+        .map(|m| {
+            let mut row = Row::from_metric(m, interval);
+            let group = m.name.split('.').next().unwrap_or_default();
+            row.starts_group = !last_group.is_empty() && group != last_group;
+            last_group = group;
+            row
+        })
+        .collect()
 }
 
 impl Row {
@@ -139,19 +165,9 @@ impl Row {
         Self {
             name: m.name.clone(),
             cols,
+            starts_group: false,
         }
     }
-}
-
-fn column_widths(rows: &[Row]) -> [usize; 8] {
-    let mut w = [6_usize, 5, 6, 5, 3, 3, 3, 3];
-    for r in rows {
-        w[0] = w[0].max(r.name.len());
-        for (i, c) in r.cols.iter().enumerate() {
-            w[i + 1] = w[i + 1].max(c.len());
-        }
-    }
-    w
 }
 
 fn fmt_unit(v: u64, unit: Unit) -> String {

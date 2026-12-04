@@ -76,22 +76,19 @@ const fn client_protocol() -> (u16, u16, u16) {
     )
 }
 
-/// One labelled field per line, the JSON names as labels (as `phux whoami`
-/// prints). Without a server, the client's lines only. Pure, for tests.
+/// One labelled field per line (as `phux whoami` prints). Without a
+/// server, the client's lines only. Pure, for tests.
 fn prose_lines(server: Option<&Server>) -> Vec<String> {
     let mut fields = vec![
-        ("client", env!("PHUX_VERSION_LABEL").to_owned()),
-        ("client_protocol", triple(client_protocol())),
+        ("Client version", env!("PHUX_VERSION_LABEL").to_owned()),
+        ("Client protocol", triple(client_protocol())),
     ];
     if let Some(server) = server {
         let version = server.version.as_deref().unwrap_or("unknown");
-        fields.push(("server", version.to_owned()));
-        fields.push(("server_protocol", triple(server.protocol)));
+        fields.push(("Server version", version.to_owned()));
+        fields.push(("Server protocol", triple(server.protocol)));
     }
-    fields
-        .into_iter()
-        .map(|(label, value)| format!("{:<17}{value}", format!("{label}:")))
-        .collect()
+    crate::human::key_values(&fields)
 }
 
 fn protocol_json((major, minor, patch): (u16, u16, u16)) -> serde_json::Value {
@@ -124,9 +121,9 @@ mod tests {
         };
         let lines = prose_lines(Some(&server));
         assert_eq!(lines.len(), 4);
-        assert!(lines[0].starts_with("client:          "));
-        assert_eq!(lines[2], "server:          unknown");
-        assert_eq!(lines[3], "server_protocol: 1.2.3");
+        assert!(lines[0].starts_with("Client version:   "));
+        assert_eq!(lines[2], "Server version:   unknown");
+        assert_eq!(lines[3], "Server protocol:  1.2.3");
         assert_eq!(prose_lines(None).len(), 2, "no server, client lines only");
 
         let doc = document(&server);

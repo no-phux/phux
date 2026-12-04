@@ -19,7 +19,7 @@ pub mod dev;
 pub mod echo_hop;
 mod histogram;
 mod process;
-mod render;
+pub mod render;
 mod report;
 mod sched;
 mod throttle;
@@ -28,7 +28,6 @@ pub mod trace;
 pub use counter::{Counter, Gauge};
 pub use histogram::{Histogram, HistogramSnapshot, Timer};
 pub use process::ProcessStats;
-pub use render::render_report;
 pub use report::{
     Metric, MetricSnapshot, MetricSource, MetricValue, PerfReport, SCHEMA_VERSION, Unit,
 };

@@ -73,16 +73,14 @@ fn tag_refusal(ctx: &Ctx<PathBuf>, target: &str, err: TagError) -> Refusal {
     }
 }
 
-/// Print the per-Terminal tag rows: the human view (one `SELECTOR\tTAGS`
-/// line per Terminal) or, under `--json`, the stable document
-/// [`tags_document`] pins.
+/// Print the per-pane tag rows: the human table (a pane's selector and its
+/// tags per row) or, under `--json`, the stable document [`tags_document`]
+/// pins.
 fn print_rows(json: bool, rows: &[(ResourceId, Vec<String>)]) -> ExitCode {
     if json {
         return crate::output::json(&tags_document(rows));
     }
-    for (id, tags) in rows {
-        outln!("{}", render_tags(id, tags));
-    }
+    tags_table(rows).print();
     ExitCode::SUCCESS
 }
 
@@ -105,9 +103,13 @@ fn tags_document(rows: &[(ResourceId, Vec<String>)]) -> serde_json::Value {
     })
 }
 
-/// One tag output line, prefixed by a canonical, reusable Terminal selector.
-fn render_tags(id: &ResourceId, tags: &[String]) -> String {
-    format!("{}\t{}", selector::format_terminal_id(id), tags.join(" "))
+/// The tag table: each pane's canonical, reusable selector and its tags.
+fn tags_table(rows: &[(ResourceId, Vec<String>)]) -> crate::human::Table {
+    let mut table = crate::human::Table::new(&["PANE", "TAGS"]);
+    for (id, tags) in rows {
+        table.row([selector::format_terminal_id(id), tags.join(" ")]);
+    }
+    table
 }
 
 #[cfg(test)]
@@ -117,12 +119,20 @@ mod tests {
 
     #[test]
     fn satellite_tag_output_uses_canonical_selector() {
-        assert_eq!(
-            render_tags(
-                &ResourceId::satellite("region/@build", 7),
-                &["ci".to_owned(), "urgent".to_owned()],
+        let rows = [
+            (
+                ResourceId::satellite("region/@build", 7),
+                vec!["ci".to_owned(), "urgent".to_owned()],
             ),
-            "region/@build/@7\tci urgent"
+            (ResourceId::local(3), Vec::new()),
+        ];
+        assert_eq!(
+            tags_table(&rows).lines(),
+            [
+                "PANE              TAGS",
+                "region/@build/@7  ci urgent",
+                "@3",
+            ]
         );
     }
 
