@@ -8,8 +8,9 @@
 //!   `@opencode/plugin` name the same two modules).
 //! - `ctx.AddSidebarSection`, `ctx.AddStatusItem`, `ctx.AddCommand`,
 //!   `ctx.BindHotState`, `ctx.GetService`.
-//! - `Panes` (`panes.read`: `List`; `panes.focus`: `Focus`) and `Actions`
-//!   (`actions.run`: `List`, `Run`), each only with its capability granted.
+//! - `Panes` (`panes.read`: `List`; `panes.focus`: `Focus`), `Actions`
+//!   (`actions.run`: `List`, `Run`) and `Storage` (`storage`: the plugin's
+//!   own store), each only with its capability granted (`services`).
 //!
 //! `Focus` and `Run` ask the window to act, and only while an entry the
 //! person caused runs: a pointer press or a key on something the plugin
@@ -26,6 +27,8 @@ use rune::Color;
 use rune_psychoscript::{Data, HostCtx, JsError, JsFn, JsResult, LogLevel, ScriptOptions, Val};
 
 use super::load::Action;
+use super::services::{actions_service, panes_service};
+use super::storage::{self, Store};
 use crate::desk::Desk;
 
 /// The contract this window implements (`[ui] contract`).
@@ -80,7 +83,7 @@ pub(crate) struct PaneFact {
 }
 
 impl PaneFact {
-    fn data(&self) -> Data {
+    pub(super) fn data(&self) -> Data {
         let text = |value: &Option<String>| value.clone().map_or(Data::Nil, Data::String);
         let fields = [
             ("id", Data::String(self.id.to_string())),
@@ -120,7 +123,9 @@ pub(crate) enum Request {
 pub(crate) struct Reg {
     pub(crate) plugin: String,
     grants: Vec<String>,
-    actions: Vec<Action>,
+    pub(crate) actions: Vec<Action>,
+    /// The window's store, when `storage` is granted.
+    store: Option<Rc<RefCell<Store>>>,
     pub(crate) sections: RefCell<Vec<Section>>,
     pub(crate) statuses: RefCell<Vec<Status>>,
     pub(crate) commands: RefCell<Vec<Command>>,
@@ -132,7 +137,7 @@ pub(crate) struct Reg {
     /// The window's colours under the names `@rune/ui` props use.
     pub(crate) ink: RefCell<Vec<(&'static str, Color)>>,
     /// True only while an entry the person caused runs.
-    gesture: Cell<bool>,
+    pub(crate) gesture: Cell<bool>,
     requests: RefCell<Vec<Request>>,
     pub(crate) log: RefCell<Vec<(LogLevel, String)>>,
     /// Why the plugin stopped: an entry ran past its time or memory.
@@ -140,16 +145,28 @@ pub(crate) struct Reg {
 }
 
 impl Reg {
-    pub(crate) fn new(plugin: &str, grants: &[String], actions: &[Action]) -> Rc<Self> {
+    /// `plugin`'s host state; `store` is kept only when `storage` is
+    /// granted.
+    pub(crate) fn new(
+        plugin: &str,
+        grants: &[String],
+        actions: &[Action],
+        store: &Rc<RefCell<Store>>,
+    ) -> Rc<Self> {
+        let store = grants
+            .iter()
+            .any(|grant| grant == "storage")
+            .then(|| store.clone());
         Rc::new(Self {
             plugin: plugin.to_owned(),
             grants: grants.to_vec(),
             actions: actions.to_vec(),
+            store,
             ..Self::default()
         })
     }
 
-    fn granted(&self, capability: &str) -> bool {
+    pub(crate) fn granted(&self, capability: &str) -> bool {
         self.grants.iter().any(|grant| grant == capability)
     }
 
@@ -173,7 +190,7 @@ impl Reg {
         self.requests.borrow_mut().clear();
     }
 
-    fn ask(&self, request: Request) -> Result<(), &'static str> {
+    pub(crate) fn ask(&self, request: Request) -> Result<(), &'static str> {
         let mut requests = self.requests.borrow_mut();
         match &request {
             Request::Focus(..) => requests.retain(|r| !matches!(r, Request::Focus(..))),
@@ -420,6 +437,12 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
                 Ok(panes_service(ctx, &r))
             }
             "Actions" if r.granted("actions.run") => Ok(actions_service(ctx, &r)),
+            "Storage" => match &r.store {
+                Some(store) => Ok(storage::service(ctx, &r.plugin, store)),
+                None => {
+                    Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities"))
+                }
+            },
             "Panes" => Err(ctx.error(
                 "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
             )),
@@ -430,82 +453,5 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
         }
     });
     ctx.obj_set_str(obj, "GetService", get);
-    obj
-}
-
-fn panes_service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
-    let obj = ctx.new_object(2);
-    let r = reg.clone();
-    let list = ctx.new_local_fn("List", move |ctx, _| {
-        if !r.granted("panes.read") {
-            return Err(
-                ctx.error("Panes.List is not granted: add \"panes.read\" to [ui] capabilities")
-            );
-        }
-        let items = r.panes.borrow().iter().map(PaneFact::data).collect();
-        Ok(Data::List(items).to_val(ctx))
-    });
-    ctx.obj_set_str(obj, "List", list);
-    let r = reg.clone();
-    let focus = ctx.new_local_fn("Focus", move |ctx, args| {
-        if !r.granted("panes.focus") {
-            return Err(
-                ctx.error("Panes.Focus is not granted: add \"panes.focus\" to [ui] capabilities")
-            );
-        }
-        if !r.gesture.get() {
-            return Err(ctx.error("Panes.Focus runs only from a press"));
-        }
-        let wanted = ctx.as_str(args.get(0)).unwrap_or_default();
-        // Only a pane of the selected session the window lists.
-        let pane = r
-            .panes
-            .borrow()
-            .iter()
-            .find(|p| p.id.to_string() == wanted)
-            .cloned();
-        let Some(pane) = pane else {
-            return Err(ctx.error(&format!("no pane {wanted} in this session")));
-        };
-        r.ask(Request::Focus(pane.id, pane.session))
-            .map_err(|why| ctx.error(why))?;
-        Ok(Val::UNDEFINED)
-    });
-    ctx.obj_set_str(obj, "Focus", focus);
-    obj
-}
-
-fn actions_service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
-    let obj = ctx.new_object(2);
-    let r = reg.clone();
-    let list = ctx.new_local_fn("List", move |ctx, _| {
-        let items = (r.actions.iter())
-            .map(|action| {
-                Data::Map(
-                    [("id", &action.id), ("title", &action.title)]
-                        .into_iter()
-                        .map(|(k, v)| (k.to_owned(), Data::String(v.clone())))
-                        .collect(),
-                )
-            })
-            .collect();
-        Ok(Data::List(items).to_val(ctx))
-    });
-    ctx.obj_set_str(obj, "List", list);
-    let r = reg.clone();
-    let run = ctx.new_local_fn("Run", move |ctx, args| {
-        if !r.gesture.get() {
-            return Err(ctx.error("Actions.Run runs only from a press"));
-        }
-        let wanted = ctx.as_str(args.get(0)).unwrap_or_default();
-        // Only this plugin's own [[actions]]: the id names nothing else.
-        let action = r.actions.iter().find(|action| action.id == wanted).cloned();
-        let Some(action) = action else {
-            return Err(ctx.error(&format!("{} has no action {wanted}", r.plugin)));
-        };
-        r.ask(Request::Run(action)).map_err(|why| ctx.error(why))?;
-        Ok(Val::UNDEFINED)
-    });
-    ctx.obj_set_str(obj, "Run", run);
     obj
 }

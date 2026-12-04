@@ -24,7 +24,7 @@ fn agent_board_example_loads_with_its_ui_table() -> Result<(), Box<dyn std::erro
     let loaded = plugin::load_plugin_manifest(&manifest)?;
     let ui = loaded.ui.as_ref().ok_or("no [ui] table")?;
     assert_eq!(ui.entry, "ui.js");
-    assert_eq!(ui.contract, plugin::UI_CONTRACT);
+    assert_eq!(ui.contract, "0.1");
     assert_eq!(
         ui.capabilities,
         ["panes.read", "panes.focus", "actions.run"]

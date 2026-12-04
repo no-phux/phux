@@ -7,6 +7,7 @@
 //! sections, status items and commands the window draws under its own
 //! chrome. A save reloads the VM in place, keeping its hot state.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
@@ -23,7 +24,9 @@ use crate::ui::Tokens;
 mod files;
 mod host;
 mod load;
+mod services;
 mod sheets;
+mod storage;
 mod trust;
 mod view;
 
@@ -32,6 +35,7 @@ mod tests;
 
 use host::{PaneFact, Reg};
 use load::{Bundle, Found, Loader};
+use storage::Store;
 use trust::{Ask, Trust};
 
 /// The palette ids this feature answers: `plugin-ui/<plugin>/<command>`,
@@ -52,8 +56,13 @@ pub(crate) struct Running {
 }
 
 impl Running {
-    fn start(found: Found, bundle: &Bundle, waker: Option<&Waker>) -> Self {
-        let reg = Reg::new(&found.id, &found.ui.capabilities, &found.actions);
+    fn start(
+        found: Found,
+        bundle: &Bundle,
+        waker: Option<&Waker>,
+        store: &Rc<RefCell<Store>>,
+    ) -> Self {
+        let reg = Reg::new(&found.id, &found.ui.capabilities, &found.actions, store);
         let script = Script::with_options(
             &format!("plugin-ui:{}", found.id),
             sources(&found, bundle),
@@ -109,6 +118,8 @@ pub(crate) struct PluginUi {
     waker: Option<Waker>,
     loader: Option<Loader>,
     trust: Option<Trust>,
+    /// Every plugin's own store, opened the first time one starts.
+    store: Option<Rc<RefCell<Store>>>,
     pub(crate) running: Vec<Running>,
     /// Plugins whose scripts didn't load, and why.
     pub(crate) failed: Vec<(Found, String)>,
@@ -144,11 +155,21 @@ impl PluginUi {
         self.trust.get_or_insert_with(Trust::open)
     }
 
-    /// Answers kept in `trust` instead of Rune's preferences file.
+    fn store(&mut self) -> Rc<RefCell<Store>> {
+        self.store
+            .get_or_insert_with(|| Rc::new(RefCell::new(Store::open())))
+            .clone()
+    }
+
+    /// Answers kept in `trust`, and stores in memory, instead of Rune's
+    /// preferences.
     #[cfg(test)]
     pub(crate) fn with_trust(trust: Trust) -> Self {
         Self {
             trust: Some(trust),
+            store: Some(Rc::new(RefCell::new(Store::with(
+                rune::prefs::Prefs::memory(),
+            )))),
             ..Self::default()
         }
     }
@@ -163,6 +184,9 @@ impl PluginUi {
         self.asking.clear();
         self.log = None;
         self.facts = 0;
+        if let Some(store) = &self.store {
+            store.borrow_mut().flush();
+        }
         drawn
     }
 
@@ -207,7 +231,10 @@ impl PluginUi {
                     old.found = plugin;
                     old
                 }
-                _ => Running::start(plugin, &bundle, self.waker.as_ref()),
+                _ => {
+                    let store = self.store();
+                    Running::start(plugin, &bundle, self.waker.as_ref(), &store)
+                }
             };
             self.running.push(running);
         }
@@ -218,11 +245,12 @@ impl PluginUi {
     /// Start `id` again from its scripts as last read, in a fresh VM.
     pub(crate) fn restart(&mut self, id: &str) {
         let waker = self.waker.clone();
+        let store = self.store();
         let Some(running) = self.running.iter_mut().find(|r| r.found.id == id) else {
             return;
         };
         if let Ok(bundle) = running.found.bundle.clone() {
-            *running = Running::start(running.found.clone(), &bundle, waker.as_ref());
+            *running = Running::start(running.found.clone(), &bundle, waker.as_ref(), &store);
             self.facts = 0;
         }
     }
@@ -236,8 +264,9 @@ impl PluginUi {
         self.trust().allow(&ask);
         if let Ok(bundle) = &found.bundle {
             let bundle = bundle.clone();
+            let store = self.store();
             self.running
-                .push(Running::start(found, &bundle, self.waker.as_ref()));
+                .push(Running::start(found, &bundle, self.waker.as_ref(), &store));
             self.facts = 0;
         }
     }
@@ -345,11 +374,15 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         // A timer asks for nothing: what it asked was refused already.
         running.reg.forget_requests();
     }
+    if let Some(store) = &ui.store {
+        store.borrow_mut().flush_due();
+    }
     changed
 }
 
-/// Run palette command `id`, which a pick is: a gesture.
-fn run_command(desk: &mut Desk, id: &str) -> bool {
+/// Run palette command `id`, which a pick is: a gesture. It runs as a
+/// task, as a press does, so what it changed draws.
+fn run_command(desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
     if let Some(plugin) = id.strip_prefix(LOG) {
         desk.features.plugin_ui.log = Some(plugin.to_owned());
         return true;
@@ -389,7 +422,7 @@ fn run_command(desk: &mut Desk, id: &str) -> bool {
         return true;
     };
     let (reg, plugin) = (running.reg.clone(), running.found.id.clone());
-    let (_, asked) = reg.during(true, || running.script.eval_fn(&run, &[]));
+    let (_, asked) = reg.during(true, || running.script.spawn_fn(&run, &[], Some(tx)));
     host::apply(desk, &plugin, asked);
     true
 }
@@ -472,7 +505,7 @@ impl crate::features::Feature for Hooks {
         palette(desk)
     }
 
-    fn palette_run(&self, desk: &mut Desk, id: &str, _tx: &mut Tx) -> bool {
-        run_command(desk, id)
+    fn palette_run(&self, desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
+        run_command(desk, id, tx)
     }
 }

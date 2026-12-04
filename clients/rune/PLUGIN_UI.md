@@ -77,6 +77,7 @@ the section redraws within a quarter second.
 | `ctx.BindHotState(save, load)` | state carried across a reload |
 | `ctx.GetService("Panes")` | `List()` with `panes.read`, `Focus(id)` with `panes.focus` |
 | `ctx.GetService("Actions")` | `List()` and `Run(id)` with `actions.run` |
+| `ctx.GetService("Storage")` | `Get(key)`, `Set(key, value)`, `Delete(key)`, `Keys()` with `storage` |
 | `task`, `setTimeout`, `console` | timers and the plugin's log |
 
 `Panes.List()` gives the selected session's terminals, each
@@ -88,6 +89,18 @@ together; a plugin section draws at most 240 points high. Colours are
 named, never hex, when they should follow the theme: `text`,
 `text-secondary`, `faint`, `hover`, `press`, `selected`, `separator`,
 `accent`, `needs-you`, `working`, `failed`.
+
+## Storage
+
+With `storage`, a plugin keeps a little data of its own across reloads
+and launches: string keys, JSON values (`Set` with `null` deletes). Rune
+keeps it in its preferences area
+(`sh.phux.rune.plugin-ui.storage/prefs.json` in its config folder), one
+entry per plugin id; a script names keys, never a file, and reaches only
+its own entry. A key is 1 to 128 bytes, a value at most 16 KiB as JSON,
+and a plugin at most 256 keys and 64 KiB in all; past a cap, `Set` throws
+and nothing changes. A change is written within a second and when the
+window closes. Turning a plugin off keeps what it stored.
 
 ## Turning a plugin on
 
@@ -103,6 +116,7 @@ is its own chrome:
 > • See this session's pane titles, folders and agent states
 > • Show a pane when you press something it drew
 > • Run its own actions, which are programs, when you press something it drew
+> • Keep up to 64 KB of its own data in Rune's preferences
 >
 > [Not now] [Turn on]
 
@@ -166,6 +180,11 @@ it might fool. The tier adds no authority:
   (scrubbed environment, an unusable `PHUX_SOCKET`, a 30 s limit) with
   `"source": "rune_plugin"` in `PHUX_ACTION_CONTEXT`. Their trust is the
   manifest's today.
+- **Only its own store.** `Storage` reads and writes the entry kept under
+  the plugin's id, which the window supplies; keys are strings, never paths,
+  and the caps bound what it can fill. The store is plain JSON in Rune's
+  preferences: any program you run, an action included, can read it, so it
+  is no place for a secret.
 - **No spoofing.** Rune draws every section's heading with the plugin's
   name, clips its content, and never puts plugin content in a sheet or a
   prompt.
@@ -176,13 +195,13 @@ script: `require` of `fs`, `child_process`, a file outside the folder and
 an absolute path; `fetch`, `XMLHttpRequest`, `WebSocket`; `process`, `Deno`,
 `Bun`; `eval`, indirect `eval`, `Function`, `import()`; an unknown service,
 an ungranted one, `Focus` at setup, from a timer and from a hover;
-another plugin's action, a second `Run` in one press; a spin and an
-allocation loop.
+another plugin's action, a second `Run` in one press; `Storage` ungranted,
+past each cap, and another plugin's store; a spin and an allocation loop.
 
 Not covered: an assistive technology's invoke on a plugin control counts
 as no gesture (Rune's event carries neither a press point nor a key), so
-it can't focus or run; and the three-stops-and-off rule, panels and a
-plugin store are later steps.
+it can't focus or run; and the three-stops-and-off rule and panels
+are later steps.
 
 ## Phones
 

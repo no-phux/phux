@@ -23,6 +23,7 @@ mod log;
 mod prompt;
 mod reload;
 mod sandbox;
+mod storage;
 mod surfaces;
 mod trust;
 

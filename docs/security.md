@@ -338,8 +338,9 @@ A plugin's `[ui]` scripts (a lab in Phux Rune's desktop app) run inside the
 app in a confined JavaScript engine with no files, network, processes or
 `eval`, and gain no authority: they read only the pane facts the sidebar
 already shows, may ask the window to show a pane or run one of the plugin's
-own `[[actions]]` only when you press something they drew, and never hold
-the server connection or a token. Nothing runs until you allow the exact
+own `[[actions]]` only when you press something they drew, may keep a
+small store of their own in the app's preferences (`storage`, capped and
+apart per plugin), and never hold the server connection or a token. Nothing runs until you allow the exact
 capabilities a plugin asks for; an installed plugin asks again whenever its
 scripts change. The threat model and the tests that hold it are in
 [clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md#security-model).
