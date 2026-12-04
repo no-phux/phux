@@ -222,28 +222,30 @@ fn the_rendered_checklist_marks_off_as_neutral_with_fixes_under_it() {
         {"title": "Remote reach", "status": "waiting", "reason": "binding"},
         {"title": "Restore", "status": "someday", "reason": "new verdict"},
     ]});
-    let text = render_doc(&doc, "What works on mini", false, &|c| format!("run {c}"));
-    // The mark, a space, the 13-wide title column and its two-space gutter.
-    let under = " ".repeat(1 + 1 + 13 + 2);
+    let text = super::render::text(render_doc(&doc, "What works on mini", false, &|c| {
+        format!("run {c}")
+    }));
+    // The mark, its gutter, the 13-wide title column and its gutter.
+    let under = " ".repeat(1 + 2 + 13 + 2);
     assert_eq!(
         text,
         format!(
             "\nWhat works on mini\n\
-             – Agent status   no integration\n\
+             –  Agent status   no integration\n\
              {under}fix: run a install\n\
              {under}fix: run b install\n\
-             ✓ File transfer  works\n\
-             … Remote reach   binding\n\
-             ? Restore        new verdict\n"
+             ✓  File transfer  works\n\
+             …  Remote reach   binding\n\
+             ?  Restore        new verdict\n"
         )
     );
-    let colored = render_doc(&doc, "h", true, &str::to_owned);
+    let colored = super::render::text(render_doc(&doc, "h", true, &str::to_owned));
     assert!(
-        colored.contains("\n– Agent status"),
+        colored.contains("\n–  Agent status"),
         "off is never coloured: {colored}"
     );
     assert!(
-        colored.contains("\x1b[32m✓\x1b[0m File transfer"),
+        colored.contains("\x1b[32m✓\x1b[0m  File transfer"),
         "{colored}"
     );
 }

@@ -1,11 +1,13 @@
-//! The doctor report as text. One renderer draws both the check rows and
-//! the "What works here" checklist: a status mark, an aligned name column,
-//! the detail, then any hints or fixes indented under the detail. Only the
-//! mark is coloured.
+//! The doctor report as text. The check rows and the "What works here"
+//! checklist are rows of one table, so both sections share one name
+//! column: a status mark, the name, the detail, then any hints or fixes
+//! under the detail. Only the mark is coloured.
 
-use std::fmt::{Display, Write as _};
+use std::fmt::Display;
 
 use anstyle::AnsiColor;
+
+use crate::human;
 
 /// A row's status mark and the colour it wears when colour is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +19,7 @@ pub(super) struct Mark {
 impl Mark {
     /// A check that passed, or a capability that works.
     pub(super) const OK: Self = Self::new('✓', Some(AnsiColor::Green));
-    /// A check that could not be verified.
+    /// A check that could not be verified, or found something to fix.
     pub(super) const WARN: Self = Self::new('!', Some(AnsiColor::Yellow));
     /// A check that failed.
     pub(super) const FAIL: Self = Self::new('✗', Some(AnsiColor::Red));
@@ -53,29 +55,37 @@ pub(super) struct Row<'a> {
     pub(super) notes: Vec<String>,
 }
 
-/// `rows` as text, the name column as wide as the longest name.
-pub(super) fn rows(rows: &[Row<'_>], color: bool) -> String {
-    let width = rows
-        .iter()
-        .map(|row| row.name.chars().count())
-        .max()
-        .unwrap_or(0);
-    let mut out = String::new();
+/// `rows` as table rows: mark, name, detail, then one row per note with
+/// the note in the detail column.
+pub(super) fn rows(rows: &[Row<'_>], color: bool) -> Vec<human::Row> {
+    let mut out = Vec::new();
     for row in rows {
-        write_row(&mut out, row, width, color);
+        out.push(human::Row::cells([
+            row.mark.paint(color),
+            row.name.to_owned(),
+            row.detail.to_owned(),
+        ]));
+        for note in &row.notes {
+            out.push(human::Row::cells([
+                String::new(),
+                String::new(),
+                format!("{}: {}", row.label, note.trim_start()),
+            ]));
+        }
     }
     out
 }
 
-fn write_row(out: &mut String, row: &Row<'_>, width: usize, color: bool) {
-    let mark = row.mark.paint(color);
-    let _ = writeln!(out, "{mark} {:<width$}  {}", row.name, row.detail);
-    // Notes start under the detail: the mark, a space, the name column and
-    // its two-space gutter.
-    let indent = width + 4;
-    for note in &row.notes {
-        let _ = writeln!(out, "{:indent$}{}: {}", "", row.label, note.trim_start());
-    }
+/// `rows` alone as text, for a report with one section.
+pub(super) fn text(rows: Vec<human::Row>) -> String {
+    let mut table = human::Table::headless();
+    table.extend(rows);
+    lines_text(table.lines())
+}
+
+/// `lines` joined, each ending in a newline.
+pub(super) fn lines_text(lines: Vec<String>) -> String {
+    lines.into_iter().map(|line| line + "\n").collect()
 }
 
 /// `n` and the noun that agrees with it: `1 session`, `2 sessions`.
@@ -92,7 +102,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::{Mark, Row, count, rows};
+    use super::{Mark, Row, count, rows, text};
 
     fn row<'a>(mark: Mark, name: &'a str, detail: &'a str, notes: &[&str]) -> Row<'a> {
         Row {
@@ -106,19 +116,19 @@ mod tests {
 
     #[test]
     fn rows_align_details_and_indent_notes_under_them() {
-        let text = rows(
+        let rendered = text(rows(
             &[
-                row(Mark::OK, "config", "fine", &[]),
-                row(Mark::WARN, "workload-authority", "missing", &["init it"]),
+                row(Mark::OK, "Config", "fine", &[]),
+                row(Mark::WARN, "Workload authority", "missing", &["init it"]),
             ],
             false,
-        );
-        let under_detail = " ".repeat("! workload-authority  ".len());
+        ));
+        let under_detail = " ".repeat("!  Workload authority  ".len());
         assert_eq!(
-            text,
+            rendered,
             format!(
-                "✓ config              fine\n\
-                 ! workload-authority  missing\n\
+                "✓  Config              fine\n\
+                 !  Workload authority  missing\n\
                  {under_detail}hint: init it\n"
             )
         );
@@ -126,16 +136,16 @@ mod tests {
 
     #[test]
     fn only_the_mark_is_coloured_and_off_is_never_coloured() {
-        let text = rows(
+        let rendered = text(rows(
             &[
                 row(Mark::FAIL, "a", "broken", &["fix it"]),
                 row(Mark::OFF, "b", "not on", &[]),
             ],
             true,
-        );
+        ));
         assert_eq!(
-            text,
-            "\x1b[31m✗\x1b[0m a  broken\n     hint: fix it\n– b  not on\n"
+            rendered,
+            "\x1b[31m✗\x1b[0m  a  broken\n      hint: fix it\n–  b  not on\n"
         );
     }
 

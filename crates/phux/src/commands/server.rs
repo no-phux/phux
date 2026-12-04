@@ -5,7 +5,7 @@ use std::time::Duration;
 use phux_config::socket::default_socket_path;
 
 pub(super) mod ensure;
-mod permissions;
+pub(crate) mod permissions;
 mod run;
 mod spawn;
 mod startup;
