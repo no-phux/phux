@@ -1,0 +1,129 @@
+import { UsageError, type Command } from "../lib/command.ts";
+import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
+import { e2eAssignments, selectE2e } from "./e2e.ts";
+import { claim, DEFAULT_LEASE_SECONDS, release, verify } from "./lease.ts";
+import { healMbxTarget } from "./mbx-target.ts";
+import { prune } from "./prune.ts";
+import { installZig, isRustScope, nativeSmoke, RUST_SCOPES, setupRust } from "./setup.ts";
+import { testReport } from "./test-report.ts";
+
+function oneScope<T extends string>(
+  args: string[],
+  fallback: T,
+  valid: (value: string) => value is T,
+): T {
+  if (args.length > 1) throw new UsageError(`unexpected ${args.slice(1).join(" ")}`);
+  const scope = args[0] ?? fallback;
+  if (!valid(scope)) throw new UsageError(`unknown scope ${scope}`);
+  return scope;
+}
+
+export const commands: Record<string, Command> = {
+  doctor: {
+    summary: "Check one work area's prerequisites; never installs anything.",
+    usage: `[${DOCTOR_SCOPES.join("|")}]`,
+    help: "Works before just is installed. The default scope is native.",
+    run: (args) => doctor(oneScope(args, "native", isDoctorScope)),
+  },
+  "setup-rust": {
+    summary: "Install the pinned Rust with rustup, plus a scope's opt-in components (native CI).",
+    usage: `[${RUST_SCOPES.join("|")}]`,
+    run: (args) => setupRust(oneScope(args, "core", isRustScope)),
+  },
+  "install-zig": {
+    summary: "Install the release-pinned Zig under DIRECTORY; prints only its bin directory.",
+    usage: "DIRECTORY",
+    run(args) {
+      const [directory, ...rest] = args;
+      if (directory === undefined || rest.length > 0) {
+        throw new UsageError("takes one DIRECTORY (prints the compiler directory)");
+      }
+      return installZig(directory);
+    },
+  },
+  "native-smoke": {
+    summary: "Native contributor smoke: doctor, codec and VT tests, CLI and MCP build.",
+    run: () => nativeSmoke(),
+  },
+  "test-report": {
+    summary: "Run the unit pool to the end; report only failures --base does not explain.",
+    usage: "[--base REF] [nextest args...]",
+    help: "Other arguments replace the workspace selection, e.g. -p phux-server.",
+    run(args) {
+      let base = "";
+      let rest = args;
+      if (args[0] === "--base") {
+        const ref = args[1];
+        if (ref === undefined || ref === "") throw new UsageError("--base needs a ref");
+        base = ref;
+        rest = args.slice(2);
+      }
+      return testReport(base, rest);
+    },
+  },
+  "worktree-lease": {
+    summary: "Claim, verify or release this worktree's agent-session lease (exit 3 refuses).",
+    usage: "claim|verify|release [CALLER]",
+    run(args) {
+      const [op, label = "just", ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      const dir = process.cwd();
+      switch (op) {
+        case "claim": {
+          const code = claim(dir, label);
+          if (code !== 0) return code;
+          // mbx GC can delete the cache directory this symlink names. Cargo
+          // then fails with "Not a directory". Recreate that directory only.
+          healMbxTarget(dir);
+          return 0;
+        }
+        case "verify":
+          return verify(dir, label);
+        case "release":
+          return release(dir, label);
+        default:
+          throw new UsageError("choose claim, verify or release");
+      }
+    },
+  },
+  "worktree-prune": {
+    summary: "Prune idle linked worktrees: remove landed clean ones, drop build output elsewhere.",
+    usage: "[--apply] [--outputs-only] [--idle-hours N]",
+    help: [
+      "  --apply         act instead of reporting (dry run by default)",
+      "  --outputs-only  never remove a worktree; only prune build output",
+      "  --idle-hours N  minimum quiet time before a worktree counts as idle (6)",
+      "Environment: PHUX_PRUNE_BASE (default origin/main), PHUX_WORKTREE_LEASE_SECONDS.",
+    ].join("\n"),
+    run(args) {
+      let apply = false;
+      let remove = true;
+      let idle = "6";
+      for (let index = 0; index < args.length; index += 1) {
+        const arg = args[index];
+        if (arg === "--apply") apply = true;
+        else if (arg === "--outputs-only") remove = false;
+        else if (arg === "--idle-hours") {
+          index += 1;
+          idle = args[index] ?? "";
+          if (idle === "") throw new UsageError("--idle-hours needs a value");
+        } else throw new UsageError(`unknown argument: ${arg}`);
+      }
+      if (!/^\d+$/.test(idle)) throw new UsageError("--idle-hours must be a whole number");
+      return prune({
+        apply,
+        remove,
+        idleHours: Number(idle),
+        base: process.env["PHUX_PRUNE_BASE"] || "origin/main",
+        leaseSeconds: Number(process.env["PHUX_WORKTREE_LEASE_SECONDS"] || DEFAULT_LEASE_SECONDS),
+      });
+    },
+  },
+  "e2e-select": {
+    summary: "Print the e2e lane's selection for PHUX_UNIT_TARGETS as bash assignments (eval).",
+    run() {
+      console.log(e2eAssignments(selectE2e(process.env["PHUX_UNIT_TARGETS"] ?? "")));
+      return 0;
+    },
+  },
+};

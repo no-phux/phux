@@ -135,9 +135,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config mold curl xz-utils unzip
 
+      # The contributor toolchain helpers and the design exports under
+      # design/ come from the tools package.
+      - uses: ./.github/actions/setup-bun
+
       - name: Contributor Zig setup
         run: |
-          bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
           # ghostty's build.zig panics when its HEAD carries a tag that is not vX.Y.Z,
           # and the ghostty fork tags archived branches (phux-1wudz). This step lives
           # in the workflow, not the checkout, so a dispatch for an older tag gets it too.
@@ -147,7 +151,7 @@ jobs:
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
 
       - name: Contributor Rust setup
-        run: bash dev/setup-rust.sh core
+        run: bun tools/main.ts setup-rust core
 
       # Also records explicit skipped evidence for a tagless run: preflight
       # must not confuse a historical tag artifact with the run's head SHA.
@@ -184,9 +188,6 @@ jobs:
           shared-key: ffi-android
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      # The design exports under design/ come from the tools package.
-      - uses: ./.github/actions/setup-bun
 
       - name: Build Android UniFFI artifact
         run: bash packaging/build-mobile-ffi-android.sh

@@ -6,8 +6,8 @@
 # The source is libghostty-vt 1.0 plus the required phux extensions; the
 # browser decodes native bootstraps with its GHOSTSNP snapshot decoder.
 #
-# Requires Node, plus the official Zig release binary, which this script
-# installs itself with dev/install-zig.sh (digest-verified against
+# Requires Node and Bun, plus the official Zig release binary, which this
+# script installs itself with `bun tools/main.ts install-zig` (digest-verified against
 # .config/zig-toolchain.json) under PHUX_TOOLCHAIN_DIR and runs by absolute
 # path: no Zig on PATH is ever used. This also avoids host-specific LLVM
 # builds changing the artifact (as observed with nixpkgs' Zig 0.16).
@@ -28,18 +28,17 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
-source "$repo/dev/lib/dev-toolchain.sh"
 revision=ce42b4c3df8d206092d55d7add0a4f15ac29a0a2
 archive_sha256=a3904b78d08bed22364ba16a12d24fbbf2e9ddfcb9adb4d7aba7a1793f4f9894
 mode="${1:-build}"
 [[ $# -le 1 && ( "$mode" = build || "$mode" = --check ) ]] || {
   echo 'usage: bash clients/phux-web/scripts/build-vt-wasm.sh [--check]' >&2; exit 2;
 }
-for tool in node tar; do
+for tool in node bun tar; do
   command -v "$tool" >/dev/null || { echo "$tool missing; see docs/development.md#browser-client" >&2; exit 1; }
 done
 toolchains="${PHUX_TOOLCHAIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/phux/toolchains}"
-zig="$("$BASH" "$repo/dev/install-zig.sh" "$toolchains")/zig"
+zig="$(bun "$repo/tools/main.ts" install-zig "$toolchains")/zig"
 digest() {
   if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1
 }

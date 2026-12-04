@@ -119,17 +119,19 @@ test("a skipped plan passes only as a draft, which never reports the required ci
   expect(aggregate(draft, "pull_request", "true")).toBe(0);
 });
 
-test("native setup's path list covers every script that job runs", () => {
+test("native setup's path list covers every tools command and test that job runs", () => {
   const commands = steps(job(CI, "native")).map(run).join("\n");
-  const scripts = [...commands.matchAll(/(?:dev|scripts)\/[A-Za-z0-9_./-]+\.sh/g)].map(
+  const invoked = [...commands.matchAll(/bun (?:tools\/main\.ts [a-z-]+|test \S+)/g)].map(
     (match) => match[0],
   );
-  expect(scripts).toEqual([
-    "dev/test-dev-setup.sh",
-    "dev/setup-rust.sh",
-    "dev/install-zig.sh",
-    "dev/native-smoke.sh",
+  expect(invoked).toEqual([
+    "bun test ./src/dev/setup.test.ts",
+    "bun tools/main.ts setup-rust",
+    "bun tools/main.ts install-zig",
+    "bun tools/main.ts native-smoke",
   ]);
   const inputs: readonly string[] = NATIVE_SETUP_PATHS;
-  for (const script of scripts) expect(inputs).toContain(script);
+  for (const path of ["tools/main.ts", "tools/src/dev/**", "tools/src/lib/**"]) {
+    expect(inputs).toContain(path);
+  }
 });

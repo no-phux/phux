@@ -100,8 +100,12 @@ jobs:
           TAG: ${{ inputs.id }}
         run: bash packaging/check-release-version.sh "$TAG"
 
+      # The contributor toolchain helpers are tools-package commands. In the
+      # Linux container, setup-bun extracts with the unzip the userspace setup installs.
+      - uses: ./.github/actions/setup-bun
+
       - name: Install Zig
-        run: bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+        run: bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
 
       - name: Install Rust
         run: |

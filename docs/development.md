@@ -19,8 +19,9 @@ mise install     # or: nix develop
 just doctor      # scope: native (default), docs, core, server, integrations, web, desktop, ci
 ```
 
-`bash dev/doctor.sh <scope>` works before `just` is installed; it only
-checks and prints remedies.
+`bun tools/main.ts doctor <scope>` works before `just` is installed; it only
+checks and prints remedies. Bun comes first: `mise install` or `nix develop`
+provides the pinned one.
 
 With direnv, `.envrc` loads Nix; an untracked `.envrc.local` containing
 `export PHUX_ENV=mise` loads Mise instead. Do not activate one environment
@@ -44,8 +45,8 @@ brew install pkgconf
 ```
 
 CI's `native setup` lane uses neither Mise nor
-Nix; reproduce it with `bash dev/setup-rust.sh native`, Zig from
-`dev/install-zig.sh`, and `just native-smoke`.
+Nix; reproduce it with `bun tools/main.ts setup-rust native`, Zig from
+`bun tools/main.ts install-zig DIRECTORY`, and `just native-smoke`.
 
 ## libghostty-vt
 
@@ -117,7 +118,7 @@ Run `just doctor <scope>` for the area first.
 ## Browser client
 
 Client work uses the committed `clients/phux-web/vendor/ghostty-vt.wasm`
-and needs no Zig. It needs the Rust wasm target (`bash dev/setup-rust.sh web`),
+and needs no Zig. It needs the Rust wasm target (`bun tools/main.ts setup-rust web`),
 Node, `wasm-pack`, `binaryen`, and `wasm-bindgen-cli` at the exact version the
 client manifests pin; `just doctor web` checks all of them.
 

@@ -120,10 +120,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Toolchains
         run: |
-          bash dev/setup-rust.sh core
-          bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          bun tools/main.ts setup-rust core
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
           rustup target add aarch64-apple-ios-sim aarch64-apple-ios
           # ghostty's build.zig panics when its HEAD carries a tag that is not vX.Y.Z,
           # and the ghostty fork tags archived branches (phux-1wudz).
@@ -131,7 +132,6 @@ jobs:
           printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
           chmod +x "$RUNNER_TEMP/zig-no-git"
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
-      - uses: ./.github/actions/setup-bun
       # Clippy and build.py share clients/rune/target, including
       # libghostty-vt-sys. Qualify's `cargo build -p phux` uses the root
       # target. cache-on-failure stays off: save-if is fixed when the step

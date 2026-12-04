@@ -29,6 +29,7 @@ apt-get install -y --no-install-recommends \
     jq \
     mold \
     pkg-config \
+    unzip \
     xz-utils
 
 # actions/checkout registers the host-mounted workspace in a temporary HOME.

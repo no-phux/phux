@@ -14,7 +14,7 @@ the `voice-chief` session. **Queued** means phux acknowledged the pane input.
 
 Use an installed phux that supports [acknowledged agent
 prompts](../../docs/agents.md#driving-an-agent-in-a-pane), OpenCode with its
-phux integration, Python 3, `jq`, a Mac and iPhone on the same tailnet,
+phux integration, [Bun](https://bun.sh), `jq`, a Mac and iPhone on the same tailnet,
 and the [Hex iPhone app](https://apps.apple.com/us/app/hex/id6836837368).
 Set up Hex's microphone and speech model on the iPhone first.
 
@@ -28,14 +28,14 @@ mkdir -p "$state/workspace"
 pane=$(phux new --json -s voice-chief -c "$state/workspace" -- "$(command -v opencode)" |
   jq -er '"@" + (.terminal_id | tostring)')
 pane_key=$(phux ls --json | jq -er --arg pane "$pane" '.resources[] | select(.id == $pane) | .key')
-(set -C; python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > "$state/token")
+(set -C; bun -e 'console.log(crypto.getRandomValues(Buffer.alloc(32)).toString("base64url"))' > "$state/token")
 ```
 
 Run the bridge from the host account that owns the local phux server. For a
 launch agent, use absolute paths and pass that server's socket explicitly.
 
 ```sh
-python3 integrations/hex-ios/serve.py \
+bun integrations/hex-ios/serve.ts \
   --phux "$(command -v phux)" --pane-key "$pane_key" \
   --token-file "$state/token"
 ```
@@ -88,5 +88,5 @@ to unlock, unlock and run the Shortcut from the button again.
 ## Check the bridge
 
 ```sh
-python3 -B -m unittest discover -s integrations/hex-ios -v
+cd tools && bun test src/integrations/hex-ios.test.ts
 ```

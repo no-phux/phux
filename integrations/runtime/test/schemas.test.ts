@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import {
   parseAgentEmitResult,
@@ -31,12 +31,21 @@ function inventory(row: unknown) {
 }
 
 test("inventory accepts every canonical Rust producer kind and rejects unknown vocabulary", () => {
-  const model = readFileSync(new URL("../../../../crates/phux-client/src/agent/detect/model.rs", import.meta.url), "utf8");
-  const enumBody = /enum AgentKind \{([\s\S]*?)\n\}/.exec(model)?.[1];
-  assert.ok(enumBody, "producer enum must remain discoverable");
-  const kinds = [...enumBody.matchAll(/^    ([A-Z][A-Za-z]+),$/gm)]
-    .map((match) => match[1]!.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase());
-  assert.deepEqual(kinds, ["codex", "claude", "open_code", "pi", "omp", "grok", "amp", "cursor_agent", "gemini", "goose", "aider", "plugin", "declared", "unknown"]);
+  // The producer's vocabulary: each detection manifest's `[identity] family`,
+  // then AgentKind's fixed values.
+  const crates = new URL("../../../../crates/", import.meta.url);
+  const rules = new URL("phux-agent-rules/rules/", crates);
+  const families = readdirSync(rules).filter((name) => name.endsWith(".toml")).flatMap((name) => {
+    const manifest = readFileSync(new URL(name, rules), "utf8");
+    const family = /^\[identity\]\n(?:[^[]*?\n)?family = "([a-z_]+)"$/m.exec(manifest)?.[1];
+    return family ? [family] : [];
+  });
+  const model = readFileSync(new URL("phux-client/src/agent/detect/model.rs", crates), "utf8");
+  const fixed = [...model.matchAll(/pub const [A-Z]+: Self = Self\(std::borrow::Cow::Borrowed\("([a-z_]+)"\)\);/g)]
+    .map((match) => match[1]!);
+  assert.deepEqual(fixed, ["plugin", "declared", "unknown"], "AgentKind's fixed values must remain discoverable");
+  const kinds = [...families.sort(), ...fixed];
+  assert.deepEqual(kinds, ["aider", "amp", "claude", "codex", "cursor_agent", "gemini", "goose", "grok", "omp", "open_code", "pi", "plugin", "declared", "unknown"]);
   const parsed = parseAgentStateList({ schema_version: 1, agents: kinds.map((kind) => ({
     ...agentPane, agent: { ...agentPane.agent, kind },
   })) });

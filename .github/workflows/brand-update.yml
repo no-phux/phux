@@ -24,6 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: source
         with:
@@ -55,4 +56,4 @@ jobs:
           args=()
           if [ -n "$BRAND_VERSION" ]; then args+=(--version "$BRAND_VERSION"); fi
           if [ "$BRAND_ROLLBACK" = true ]; then args+=(--allow-rollback); fi
-          python3 -B brand/update-brand.py "${args[@]}"
+          bun tools/main.ts brand-update "${args[@]}"
