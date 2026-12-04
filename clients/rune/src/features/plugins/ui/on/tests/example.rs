@@ -152,6 +152,8 @@ fn plugin_ui_example_visual_review_frames() {
             "plugin-ui",
             &format!("example-{mode}"),
         );
+        // A fresh window per frame: one painted twice loses glyphs.
+        let (_dir, mut rt) = example_window(dark);
         click(&mut rt, "agent-count");
         assert!(rt.find("plugin-ui-panel").is_some(), "{mode}");
         crate::test_support::server::paint(
