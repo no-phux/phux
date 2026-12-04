@@ -30,7 +30,9 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 # Phux supplies Inter and the terminal font through AppSpec::fonts. Keep
 # Rune's other defaults, but don't carry its unused embedded font copies.
 # Packaged qualification and the updater's GPU launch check use headless tooling.
-rune = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling"] }
+# `x11` is opt-in since Rune 6dbd757: without it a Linux window opens only on
+# Wayland, and qualification's Xvfb launch fails.
+rune = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
 rune-perf = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
 # The quick terminal's shortcut recorder in Settings.
