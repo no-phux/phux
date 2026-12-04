@@ -16,6 +16,14 @@ name = "grok"
 # symlink at ~/.local/bin/grok -> ~/.grok/bin/grok.
 binaries = ["grok"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "grok"
+label = "Grok"
+title-words = ["grok"]
+priority = 30
+
 # --- Title rules -------------------------------------------------------------
 #
 # While a turn runs, Grok writes an animated braille spinner into the OSC

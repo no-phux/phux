@@ -14,6 +14,14 @@ name = "amp"
 # Native `amp` argv[0] basename (~/.local/bin/amp -> ~/.amp/bin/amp).
 binaries = ["amp"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "amp"
+label = "Amp"
+title-words = ["amp"]
+priority = 20
+
 # --- Title rules -------------------------------------------------------------
 #
 # While a turn runs, Amp writes an animated braille spinner into the OSC title

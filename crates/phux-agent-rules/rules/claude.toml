@@ -24,6 +24,14 @@ name = "claude"
 # which runs under a `node` wrapper; see `agent_detect::identify`.
 binaries = ["claude", "claude-code"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "claude"
+label = "Claude"
+screen-token = "claude"
+priority = 40
+
 # --- Title rules (highest-value, cheapest signal) ---------------------------
 
 # While Claude Code is busy, it writes an ANIMATED prefix glyph into the OSC 0

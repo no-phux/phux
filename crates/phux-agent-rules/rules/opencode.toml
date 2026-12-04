@@ -29,6 +29,11 @@ name = "opencode"
 # architectures, unlike `cli-darwin-arm64`.
 binaries = ["opencode", "opencode2", "@opencode-ai"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "open_code"
+
 # --- Screen rules -----------------------------------------------------------
 
 # While a turn runs, OpenCode paints an interrupt affordance into its footer

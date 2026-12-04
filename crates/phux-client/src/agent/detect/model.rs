@@ -131,38 +131,34 @@ pub struct AgentIdentity {
 }
 
 /// The agent family a report names, as `agent.kind` spells it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentKind {
-    /// `OpenAI` Codex.
-    Codex,
-    /// Claude Code.
-    Claude,
-    /// `OpenCode`.
-    OpenCode,
-    /// Pi.
-    Pi,
-    /// Oh My Pi.
-    Omp,
-    /// Grok.
-    Grok,
-    /// Amp.
-    Amp,
-    /// Cursor Agent.
-    CursorAgent,
-    /// Gemini CLI.
-    Gemini,
-    /// Goose.
-    Goose,
-    /// Aider.
-    Aider,
+///
+/// A detection manifest's `[identity] family` names a first-class agent
+/// (`codex`, `open_code`); the rest are fixed: a `[[plugins]]` declaration,
+/// a record whose kind has no family, and no agent at all.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct AgentKind(std::borrow::Cow<'static, str>);
+
+impl AgentKind {
     /// A `[[plugins]]` agent declaration.
-    Plugin,
+    pub const PLUGIN: Self = Self(std::borrow::Cow::Borrowed("plugin"));
     /// ADR-0040: identity declared via a `phux.agent/v1` record whose kind
-    /// slug is neither a first-party agent nor a configured plugin.
-    Declared,
+    /// slug has no manifest family and is not a configured plugin.
+    pub const DECLARED: Self = Self(std::borrow::Cow::Borrowed("declared"));
     /// No evidence names an agent.
-    Unknown,
+    pub const UNKNOWN: Self = Self(std::borrow::Cow::Borrowed("unknown"));
+
+    /// The family a detection manifest declares for `kind`, if any.
+    #[must_use]
+    pub fn of_kind(kind: &str) -> Option<Self> {
+        phux_agent_rules::identity::family(kind).map(|family| Self(family.into()))
+    }
+
+    /// The `agent.kind` spelling.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// One piece of evidence behind a reported state, as `sources[]` in

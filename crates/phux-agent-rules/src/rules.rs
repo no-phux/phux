@@ -128,6 +128,9 @@ pub struct ManifestSpec {
     /// The rules, in declaration order (the final tiebreak).
     #[serde(default)]
     pub(crate) rules: Vec<RuleSpec>,
+    /// How reports name this kind ([`crate::identity`]).
+    #[serde(default)]
+    pub(crate) identity: Option<crate::identity::IdentitySpec>,
 }
 
 // ---------------------------------------------------------------------------
@@ -420,15 +423,24 @@ fn build() -> RuleSet {
         debug!("agent-detect: disabled by PHUX_AGENT_DETECT=0");
         return set;
     }
-    for (kind, manifest) in BUILTIN_MANIFESTS {
-        load_manifest(&mut set, &format!("builtin:{kind}"), manifest);
+    for (source, text) in manifest_texts() {
+        load_manifest(&mut set, &source, &text);
     }
+    set
+}
 
+/// Every manifest in load order, as `(source, text)`: the built-ins, then
+/// the override directory's `*.toml` (sorted, capped, size-checked).
+pub(crate) fn manifest_texts() -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = BUILTIN_MANIFESTS
+        .iter()
+        .map(|(kind, text)| (format!("builtin:{kind}"), (*text).to_owned()))
+        .collect();
     let Some(dir) = overrides_dir() else {
-        return set;
+        return out;
     };
     let Ok(entries) = std::fs::read_dir(&dir) else {
-        return set;
+        return out;
     };
     // Sorted, so overrides and the cap resolve the same way on every boot.
     let mut paths: Vec<std::path::PathBuf> = entries
@@ -466,13 +478,13 @@ fn build() -> RuleSet {
             }
         }
         match std::fs::read_to_string(&path) {
-            Ok(text) => load_manifest(&mut set, &path.to_string_lossy(), &text),
+            Ok(text) => out.push((path.to_string_lossy().into_owned(), text)),
             Err(err) => {
                 warn!(path = %path.display(), error = %err, "agent-detect: unreadable manifest");
             }
         }
     }
-    set
+    out
 }
 
 /// `$PHUX_AGENT_RULES_DIR`, else `$XDG_CONFIG_HOME/phux/agent-rules`, else

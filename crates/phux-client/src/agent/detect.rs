@@ -50,21 +50,13 @@ fn report_from_record(
         .kind
         .clone()
         .unwrap_or_else(|| record.name.to_lowercase());
-    let kind = match slug.as_str() {
-        "codex" => AgentKind::Codex,
-        "claude" => AgentKind::Claude,
-        "opencode" => AgentKind::OpenCode,
-        "pi" => AgentKind::Pi,
-        "omp" => AgentKind::Omp,
-        "grok" => AgentKind::Grok,
-        "amp" => AgentKind::Amp,
-        "cursor-agent" => AgentKind::CursorAgent,
-        "gemini" => AgentKind::Gemini,
-        "goose" => AgentKind::Goose,
-        "aider" => AgentKind::Aider,
-        other if plugins.iter().any(|plugin| plugin.id == other) => AgentKind::Plugin,
-        _ => AgentKind::Declared,
-    };
+    let kind = AgentKind::of_kind(&slug).unwrap_or_else(|| {
+        if plugins.iter().any(|plugin| plugin.id == slug) {
+            AgentKind::PLUGIN
+        } else {
+            AgentKind::DECLARED
+        }
+    });
     let state = record.state;
 
     let mut sources = vec![AgentSource::new(
@@ -370,7 +362,7 @@ fn infer_identity(
             0.9,
             occupant.foreground.clone(),
         ));
-        return identity("unknown", "Unknown agent", AgentKind::Unknown);
+        return identity("unknown", "Unknown agent", AgentKind::UNKNOWN);
     }
     // A viewer shows other programs' text: `claude` in top's process list,
     // or in a file open in less or vim, names what it shows, not what runs.
@@ -383,24 +375,12 @@ fn infer_identity(
             0.9,
             occupant.foreground.clone(),
         ));
-        return identity("unknown", "Unknown agent", AgentKind::Unknown);
+        return identity("unknown", "Unknown agent", AgentKind::UNKNOWN);
     }
     let text = evidence_text(evidence);
-    if contains_token(&text, "codex") {
-        sources.push(AgentSource::new("identity", "codex marker", 0.8, "Codex"));
-        return identity("codex", "Codex", AgentKind::Codex);
-    }
-    if contains_token(&text, "claude") {
-        sources.push(AgentSource::new("identity", "claude marker", 0.8, "Claude"));
-        return identity("claude", "Claude", AgentKind::Claude);
-    }
-    if let Some(agent) = infer_captured_title_identity(evidence) {
-        sources.push(AgentSource::new(
-            "identity",
-            "agent title marker",
-            0.8,
-            agent.label.clone(),
-        ));
+    if let Some((agent, signal)) = guessed_identity(evidence, &text) {
+        let observed = agent.label.clone();
+        sources.push(AgentSource::new("identity", signal, 0.8, observed));
         return agent;
     }
     for plugin in plugins {
@@ -411,35 +391,45 @@ fn infer_identity(
                 0.65,
                 plugin.label.clone(),
             ));
-            return identity(&plugin.id, &plugin.label, AgentKind::Plugin);
+            return identity(&plugin.id, &plugin.label, AgentKind::PLUGIN);
         }
     }
-    identity("unknown", "Unknown agent", AgentKind::Unknown)
+    identity("unknown", "Unknown agent", AgentKind::UNKNOWN)
 }
 
-/// Recognize the additional captured agent titles as identity evidence only.
-/// Whole words avoid treating "example" as Amp or "grokking" as Grok.
-fn infer_captured_title_identity(evidence: &PaneEvidence) -> Option<AgentIdentity> {
-    let title = evidence.title.as_deref()?.to_lowercase();
-    let words: Vec<_> = title
+/// The manifest identity whose marker this pane shows, highest priority
+/// first, with the `identity` source's signal. A `screen-token` is a
+/// substring of the title and screen; `title-words` are consecutive whole
+/// title words, so "example" is not Amp and "grokking" is not Grok. Identity
+/// evidence only, never state.
+fn guessed_identity(evidence: &PaneEvidence, text: &str) -> Option<(AgentIdentity, String)> {
+    let title = evidence.title.as_deref().unwrap_or_default().to_lowercase();
+    let words: Vec<&str> = title
         .split(|ch: char| !ch.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect();
-    for (slug, label, kind, marker) in [
-        ("grok", "Grok", AgentKind::Grok, &["grok"][..]),
-        ("amp", "Amp", AgentKind::Amp, &["amp"][..]),
-        (
-            "cursor-agent",
-            "Cursor Agent",
-            AgentKind::CursorAgent,
-            &["cursor", "agent"][..],
-        ),
-    ] {
-        if words.windows(marker.len()).any(|window| window == marker) {
-            return Some(identity(slug, label, kind));
-        }
-    }
-    None
+    phux_agent_rules::identity::all().iter().find_map(|known| {
+        let signal = if known
+            .screen_token
+            .as_deref()
+            .is_some_and(|token| contains_token(text, token))
+        {
+            format!(
+                "{} marker",
+                known.screen_token.as_deref().unwrap_or_default()
+            )
+        } else if !known.title_words.is_empty()
+            && words
+                .windows(known.title_words.len())
+                .any(|window| window == known.title_words.as_slice())
+        {
+            "agent title marker".to_owned()
+        } else {
+            return None;
+        };
+        let kind = AgentKind::of_kind(&known.kind).unwrap_or(AgentKind::DECLARED);
+        Some((identity(&known.kind, &known.label, kind), signal))
+    })
 }
 
 /// The one screen-borne state signal that is a *declaration*: the ADR-0035

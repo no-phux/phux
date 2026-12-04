@@ -22,6 +22,14 @@ name = "codex"
 # `codex` is the argv[0] basename of the Homebrew/npm binary.
 binaries = ["codex"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "codex"
+label = "Codex"
+screen-token = "codex"
+priority = 50
+
 # --- Title rules (highest-value, cheapest signal) ---------------------------
 
 # While a turn is running, Codex writes an ANIMATED braille spinner into the

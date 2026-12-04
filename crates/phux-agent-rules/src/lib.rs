@@ -10,6 +10,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 pub mod explain;
+pub mod identity;
 pub mod regions;
 pub mod rules;
 

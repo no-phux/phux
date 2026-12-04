@@ -21,3 +21,4 @@ include!("agent_record_e2e/live_titles.rs");
 include!("agent_record_e2e/program_status.rs");
 include!("agent_record_e2e/delegation.rs");
 include!("agent_record_e2e/pick.rs");
+include!("agent_record_e2e/fake_harness.rs");

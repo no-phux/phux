@@ -23,6 +23,11 @@ name = "aider"
 # the `aider` argument.
 binaries = ["aider"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "aider"
+
 # --- Title -------------------------------------------------------------------
 #
 # Aider writes no OSC title; the captured panes still carried the previous
