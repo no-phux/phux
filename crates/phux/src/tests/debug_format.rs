@@ -1,8 +1,10 @@
-//! No Rust `Debug` formatting in user-facing errors. `{value:?}` quotes a
+//! No Rust `Debug` formatting in user-facing text. `{value:?}` quotes a
 //! string one way (`"x"`) where the parser and phux quote another (`'x'`,
 //! [`crate::output::quoted`]), and on anything else it prints Rust syntax
-//! (`Refused { code: 3 }`) at a person. Every format string inside an error
-//! sink in `src/` is checked; test code is not.
+//! (`Refused { code: 3 }`) at a person. Every format string inside a
+//! user-facing sink is checked: phux's errors and output lines, and the
+//! messages the MCP tools, config findings and server refusals carry. Test
+//! code is not.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +23,20 @@ const SINKS: &[&str] = &[
     "map_err(|",
     "ok_or_else(||",
     "error_block(",
+    "outln!(",
+    "out!(",
+];
+
+/// The sibling crates whose messages reach a person, with the calls that
+/// carry them: MCP tool errors, config findings and errors, and the
+/// refusals the server sends a client.
+const SIBLING_SINKS: &[(&str, &[&str])] = &[
+    ("phux-mcp", &["ToolError::new("]),
+    ("phux-config", &["push_semantic(", "#[error("]),
+    (
+        "phux-server",
+        &["send_error(", "push_error(", "CommandResult::error("],
+    ),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -97,8 +113,8 @@ fn has_debug_placeholder(literals: &str) -> bool {
     false
 }
 
-/// Every `file:line` whose error sink formats a value with `Debug`.
-fn debug_in_error_sinks(root: &Path) -> Vec<String> {
+/// Every `file:line` whose sink formats a value with `Debug`.
+fn debug_in_error_sinks(root: &Path, sinks: &[&str]) -> Vec<String> {
     let mut files = Vec::new();
     rust_files(root, &mut files);
     let mut found = Vec::new();
@@ -109,7 +125,7 @@ fn debug_in_error_sinks(root: &Path) -> Vec<String> {
         let src = text
             .find("#[cfg(test)]\nmod")
             .map_or(text.as_str(), |cut| &text[..cut]);
-        for sink in SINKS {
+        for sink in sinks {
             for (at, _) in src.match_indices(sink) {
                 let (literals, _) = call_literals(src, at + sink.len());
                 if has_debug_placeholder(&literals) {
@@ -140,13 +156,22 @@ fn the_scanner_sees_debug_placeholders_only() {
 
 #[test]
 fn user_facing_errors_never_format_with_debug() {
-    let root =
-        PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("src");
-    let found = debug_in_error_sinks(&root);
+    let manifest = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"));
+    let mut found = debug_in_error_sinks(&manifest.join("src"), SINKS);
+    for (krate, sinks) in SIBLING_SINKS {
+        let root = manifest.join("..").join(krate).join("src");
+        assert!(root.is_dir(), "{} is missing", root.display());
+        found.extend(
+            debug_in_error_sinks(&root, sinks)
+                .into_iter()
+                .map(|hit| format!("{krate}/src/{hit}")),
+        );
+    }
     assert!(
         found.is_empty(),
-        "user-facing errors format with Debug; quote values with \
-         `crate::output::quoted` and give other values a Display:\n{}",
+        "user-facing text formats with Debug; quote values with \
+         `phux_protocol::text::quoted` (`crate::output::quoted` in phux) and \
+         give other values a Display:\n{}",
         found.join("\n")
     );
 }
