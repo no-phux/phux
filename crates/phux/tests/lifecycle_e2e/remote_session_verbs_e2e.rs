@@ -246,5 +246,9 @@ fn session_verbs_create_list_rename_and_kill_over_remote() {
     // The human listing rides the same dial.
     let out = remote.phux(&["ls", "--remote", REMOTE]);
     assert!(out.status.success(), "ls: {}", stderr(&out));
-    assert!(stdout(&out).contains("keep:"), "{}", stdout(&out));
+    assert!(
+        stdout(&out).lines().any(|line| line.starts_with("keep ")),
+        "{}",
+        stdout(&out)
+    );
 }

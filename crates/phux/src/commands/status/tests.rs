@@ -30,6 +30,7 @@ fn fabricated() -> StatusReport {
         client_version: "0.9.0",
         features: vec!["acknowledged_input", "report_agent_state"],
         sessions: vec![session("scratch", 1, 0), session("work", 3, 2)],
+        pane_counts: vec![1, 4],
         satellite_terminals: vec!["build-box/@1".to_owned()],
         unreachable: Vec::new(),
         server_log: PathBuf::from("/state/phux/server.log"),
@@ -39,23 +40,32 @@ fn fabricated() -> StatusReport {
     }
 }
 
-/// The keep-awake line appears only when the server reports the state.
+/// The keep-awake field appears only when the server reports the state.
 #[test]
 fn keep_awake_renders_when_the_server_reports_it() {
     let line = |record: serde_json::Value| {
         let mut report = fabricated();
         report.keep_awake = Some(record);
         let lines = render_human(&report, 0);
-        lines[lines.len() - 2].clone()
+        lines
+            .iter()
+            .find(|line| line.starts_with("Keep awake:"))
+            .cloned()
+            .unwrap_or_default()
     };
+    assert!(
+        !render_human(&fabricated(), 0)
+            .iter()
+            .any(|line| line.starts_with("Keep awake:"))
+    );
     for (state, working, expected) in [
-        ("on", 2, "keep awake: on (2 agents working)"),
-        ("on", 0, "keep awake: on"),
-        ("idle", 0, "keep awake: idle"),
+        ("on", 2, "Keep awake:     on (2 agents working)"),
+        ("on", 0, "Keep awake:     on"),
+        ("idle", 0, "Keep awake:     idle"),
         (
             "unavailable",
             1,
-            "keep awake: unavailable (1 agent working)",
+            "Keep awake:     unavailable (1 agent working)",
         ),
     ] {
         let record = serde_json::json!({ "state": state, "working": working });
@@ -63,10 +73,9 @@ fn keep_awake_renders_when_the_server_reports_it() {
     }
 }
 
-/// The six-line human report, pinned exactly: labeled server / since /
-/// protocol / clients / sessions / logs lines, with the per-session
-/// lines (real client counts) and the satellite split indented under
-/// `sessions:`.
+/// The human report, pinned exactly: labelled fields, then the session
+/// table (tabs, panes, real client counts) with the satellite panes under
+/// it.
 #[test]
 fn human_render_is_pinned() {
     // now = since + 3h24m, so the uptime is deterministic.
@@ -74,18 +83,33 @@ fn human_render_is_pinned() {
     assert_eq!(
         lines,
         vec![
-            "server: running (pid 4242) at /run/phux/phux.sock".to_owned(),
-            "since: 2025-07-31 22:13:20 UTC (up 3h 24m)".to_owned(),
-            "protocol: 1.2.3".to_owned(),
-            "clients: 2 attached".to_owned(),
-            "sessions: 2 (+ 1 satellite terminal)".to_owned(),
-            "  scratch: 1 window".to_owned(),
-            "  work: 3 windows (2 clients attached)".to_owned(),
-            "  build-box/@1: satellite terminal".to_owned(),
-            "remote: local socket only".to_owned(),
-            "logs: server /state/phux/server.log; clients /state/phux/client-<pid>.log".to_owned(),
+            "Server:         running (pid 4242)",
+            "Socket:         /run/phux/phux.sock",
+            "Serving since:  2025-07-31 22:13:20 UTC (3h 24m, across upgrades)",
+            "Protocol:       1.2.3",
+            "Clients:        2 attached",
+            "Sessions:       2 (+ 1 satellite pane)",
+            "Remote:         local socket only",
+            "Server log:     /state/phux/server.log",
+            "Client logs:    /state/phux/client-<pid>.log",
+            "",
+            "SESSION  TABS  PANES  CLIENTS",
+            "scratch     1      1",
+            "work        3      4        2",
+            "build-box/@1  satellite pane",
         ]
     );
+}
+
+/// A session named with a space stays one cell.
+#[test]
+fn a_session_name_with_a_space_is_quoted() {
+    let mut report = fabricated();
+    report.sessions = vec![session("my work", 1, 0)];
+    report.pane_counts = vec![1];
+    report.satellite_terminals.clear();
+    let lines = render_human(&report, 1_754_000_000);
+    assert_eq!(lines[lines.len() - 1], "'my work'     1      1");
 }
 
 /// The JSON success document, pinned: `schema_version` 1, running true,
@@ -127,7 +151,7 @@ fn a_skewed_server_reports_its_version_and_the_clients() {
     report.protocol = (1, 0, 0);
     report.client_protocol = (1, 4, 2);
     let lines = render_human(&report, 1_754_000_000);
-    assert_eq!(lines[2], "protocol: 1.0.0 (this client: 1.4.2)");
+    assert_eq!(lines[3], "Protocol:       1.0.0 (this client: 1.4.2)");
     let doc = status_document(&report);
     assert_eq!(doc["protocol"]["minor"], 0, "the server's, not ours");
     assert_eq!(doc["client_protocol"]["minor"], 4);
@@ -141,7 +165,7 @@ fn a_server_on_another_release_names_both_versions() {
     let mut report = fabricated();
     report.server_version = Some("0.8.1".to_owned());
     let lines = render_human(&report, 1_754_000_000);
-    assert_eq!(lines[3], "version: 0.8.1 (this client: 0.9.0)");
+    assert_eq!(lines[4], "Version:        0.8.1 (this client: 0.9.0)");
     let doc = status_document(&report);
     assert_eq!(doc["server_version"], "0.8.1");
     assert_eq!(doc["client_version"], "0.9.0");
@@ -154,7 +178,7 @@ fn degradation_surfaces_in_both_formats() {
     let lines = render_human(&report, 1_754_000_000);
     assert!(
         lines.contains(
-            &"  partial view: satellite build-box is unreachable: link is down".to_owned()
+            &"Partial view:   satellite build-box is unreachable: link is down".to_owned()
         ),
         "human report must name the unreachable satellite: {lines:?}"
     );
@@ -171,8 +195,8 @@ fn unknown_pid_and_since_render_as_unknown() {
     report.pid = None;
     report.since_unix_secs = None;
     let lines = render_human(&report, 0);
-    assert!(lines[0].starts_with("server: running (pid unknown) at "));
-    assert_eq!(lines[1], "since: unknown");
+    assert_eq!(lines[0], "Server:         running (pid unknown)");
+    assert_eq!(lines[2], "Serving since:  unknown");
     let doc = status_document(&report);
     assert!(doc["pid"].is_null());
     assert!(doc["since_unix_secs"].is_null());
@@ -265,7 +289,8 @@ fn the_remote_line_names_listeners_and_relays() {
     let lines = render_human(&report, 1_754_000_000);
     assert!(
         lines.contains(
-            &"remote: quic 0.0.0.0:8788, relay relay.example:4433 redialing (timed out)".to_owned()
+            &"Remote:         quic 0.0.0.0:8788, relay relay.example:4433 redialing (timed out)"
+                .to_owned()
         ),
         "{lines:#?}"
     );

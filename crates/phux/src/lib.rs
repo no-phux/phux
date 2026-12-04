@@ -36,6 +36,7 @@ mod dispatch;
 mod environment;
 mod exit_codes;
 mod help;
+mod human;
 mod parse_error;
 mod refdocs;
 mod refusals;
