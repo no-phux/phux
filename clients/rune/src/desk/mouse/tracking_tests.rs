@@ -146,6 +146,30 @@ fn wheel_uses_exact_pixels_only_when_requested() {
     }
 }
 
+/// A slow trackpad sends many deltas smaller than a row. Their fractions
+/// add up instead of being dropped, so a tenth of a row ten times is one
+/// row, in either direction, and a fraction left over keeps for the next.
+#[test]
+fn slow_trackpad_fractions_add_up_to_whole_rows() {
+    let (client, mut rt, terminal) = fixture(false);
+    let m = rt.state.metrics();
+    let (x, y) = (m.cell_w, m.cell_h);
+    let tenth = m.cell_h / 10.0;
+    for (dy, button) in [(tenth, MouseButton::Four), (-tenth, MouseButton::Five)] {
+        for _ in 0..9 {
+            rt.update(|d, _| d.wheel(&terminal, x, y, dy, Mods::default()));
+        }
+        assert!(mouse(&client).is_empty(), "nine tenths are not a row yet");
+        rt.update(|d, _| d.wheel(&terminal, x, y, dy * 1.5, Mods::default()));
+        let events = mouse(&client);
+        assert_eq!(events.len(), 1, "the tenth tenth makes a row");
+        assert_eq!(events[0].button, button);
+        // Half a tenth carries over; spend it before turning round.
+        rt.update(|d, _| d.wheel(&terminal, x, y, -dy * 0.5, Mods::default()));
+        assert!(mouse(&client).is_empty());
+    }
+}
+
 #[test]
 fn native_pointer_and_wheel_routing_retain_subcell_positions() {
     let (client, mut rt, terminal) = fixture(true);
