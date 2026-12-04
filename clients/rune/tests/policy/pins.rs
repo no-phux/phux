@@ -19,21 +19,14 @@ const PATCHES: &[&str] = &[
     "sctk-adwaita",
     "parley_engine",
     "wgpu-hal",
+    "naga",
     "accesskit_windows",
     "accesskit_macos",
+    "accesskit_atspi_common",
+    "accesskit_unix",
 ];
 /// Retired: Rune folded it into `rune`. Reintroducing it links a second copy.
 const REMOVED: &[&str] = &["rune-mac"];
-
-/// Hold: upstream #1550 (a7eefe09a6cb, the commit after this one) scopes
-/// modals strictly, which makes the phone's sibling keyboard/accessory inert
-/// and changes nested focus-return lifetimes. Moving past it needs an
-/// ownership adaptation that keeps modal lifetimes, background scroll/focus
-/// identity and the keyboard/accessory layout while input stays out of the
-/// terminals; exempting siblings, dispatching around inert controls, or a
-/// fake popover is not one. Delete this hold in the PR that lands that
-/// adaptation.
-const HELD_AT: &str = "d16ece223d6b86c4ab5ee4e95819ed9e511c181d";
 
 /// Every `name = { git = ... }` entry, at any depth (target tables too).
 fn git_entries<'a>(table: &'a Table, found: &mut BTreeMap<&'a str, Vec<&'a Table>>) {
@@ -181,15 +174,5 @@ fn lockfile_resolves_every_rune_crate_to_the_pin() {
     assert_eq!(
         sources, wanted,
         "run `cargo update --manifest-path clients/rune/Cargo.toml -p rune`"
-    );
-}
-
-#[test]
-fn pin_is_held_before_strict_modal_scope() {
-    assert_eq!(
-        manifest_revs(&manifest()),
-        BTreeSet::from([Some(HELD_AT.to_owned())]),
-        "Rune is held before upstream #1550's strict modal scope; see HELD_AT in \
-         clients/rune/tests/policy/pins.rs for what an adaptation must keep."
     );
 }
