@@ -96,6 +96,21 @@
         assert!(err.contains("matchers in the manifest"), "{err}");
     }
 
+    /// The table is generated from `rules/*.toml`, so each file's stem is its
+    /// kind, and load order cannot matter: no binary names two kinds.
+    #[test]
+    fn builtin_files_name_their_kind_and_share_no_binary() {
+        let mut owners = std::collections::HashMap::new();
+        for (stem, text) in super::BUILTIN_MANIFESTS {
+            let spec: ManifestSpec = toml::from_str(text).expect("builtin parses");
+            assert_eq!(spec.kind, stem, "rules/{stem}.toml declares its own kind");
+            for binary in spec.binaries {
+                let prior = owners.insert(binary.to_lowercase(), stem);
+                assert!(prior.is_none(), "{binary} is claimed by {prior:?} and {stem}");
+            }
+        }
+    }
+
     /// Every built-in compiles well inside the bounds and owns each declared
     /// binary alias; otherwise that agent silently disappears in production.
     #[test]
@@ -131,6 +146,11 @@
                 assert!(!manifest.rules.is_empty());
             }
         }
+        let mut listed: Vec<&str> = super::BUILTIN_MANIFESTS.iter().map(|(k, _)| *k).collect();
+        listed.sort_unstable();
+        let mut want: Vec<&str> = expected.iter().map(|(k, _)| *k).collect();
+        want.sort_unstable();
+        assert_eq!(listed, want, "rules/*.toml is the built-in table");
         let set = global();
         assert!(std::rc::Rc::ptr_eq(&set, &global()), "memoized");
         assert_eq!(set.kind_for_binary("codex"), Some("codex"));

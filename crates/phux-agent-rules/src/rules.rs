@@ -19,21 +19,7 @@ use super::DetectedState;
 use super::explain::{EvaluatedRule, PredicateEvidence};
 use super::regions::{Region, Screen, extract};
 
-/// Built-in manifests, each pinned by captured-screen tests below.
-const BUILTIN_MANIFESTS: [(&str, &str); 12] = [
-    ("fx", include_str!("../rules/fx.toml")),
-    ("claude", include_str!("../rules/claude.toml")),
-    ("codex", include_str!("../rules/codex.toml")),
-    ("opencode", include_str!("../rules/opencode.toml")),
-    ("pi", include_str!("../rules/pi.toml")),
-    ("omp", include_str!("../rules/omp.toml")),
-    ("grok", include_str!("../rules/grok.toml")),
-    ("amp", include_str!("../rules/amp.toml")),
-    ("cursor-agent", include_str!("../rules/cursor-agent.toml")),
-    ("gemini", include_str!("../rules/gemini.toml")),
-    ("goose", include_str!("../rules/goose.toml")),
-    ("aider", include_str!("../rules/aider.toml")),
-];
+include!(concat!(env!("OUT_DIR"), "/builtin_manifests.rs"));
 
 /// `PHUX_AGENT_DETECT=0` turns agent identification off (an empty rule set);
 /// the pane's foreground and ports are still sampled.
