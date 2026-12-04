@@ -293,7 +293,7 @@ fn arguments(request: &DoRequest, schema: Option<&Value>) -> Result<Args, String
     for pair in &request.pairs {
         let (key, value) = pair
             .split_once('=')
-            .ok_or_else(|| format!("argument {pair:?} is not KEY=VALUE"))?;
+            .ok_or_else(|| format!("argument {} is not KEY=VALUE", crate::output::quoted(pair)))?;
         args.insert(key.to_owned(), phux_lua::args::coerce(schema, key, value));
     }
     Ok(args)
@@ -323,7 +323,7 @@ impl Host for CliHost {
         let mut loaded = self.loaded.borrow_mut();
         if loaded.is_none() {
             let path = config_file(self.config.clone())
-                .ok_or_else(|| ApiError::not_found(format!("unknown action {name:?}")))?;
+                .ok_or_else(|| ApiError::not_found(format!("unknown action {}", crate::output::quoted(name))))?;
             let runtime = Runtime::new(
                 Kind::Config,
                 Rc::new(Forward(Rc::clone(&self.server))),
@@ -444,7 +444,8 @@ fn run_config_action(
         .and_then(|a| a.args);
     if schema.is_none() && !runtime.actions().iter().any(|a| a.name == name) {
         return Err(format!(
-            "unknown action {name:?}; `phux lua actions` lists them"
+            "unknown action {}; `phux lua actions` lists them",
+            crate::output::quoted(name)
         ));
     }
     let args = arguments(request, schema.as_ref())?;
