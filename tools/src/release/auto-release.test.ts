@@ -254,9 +254,7 @@ test("both trains use pinned Bun from a main checkout, without blind reruns or d
     expect(withInput(checkout ?? {}, "ref")).toBe("main");
     const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
     expect(setup).toBeGreaterThanOrEqual(0);
-    const train = all.findIndex((step) =>
-      /pr-ready-ci|python3 clients\/rune\/scripts\/release.py/.test(run(step)),
-    );
+    const train = all.findIndex((step) => /pr-ready-ci|"\$RUNE_XTASK" release/.test(run(step)));
     expect(train).toBeGreaterThan(setup);
     expect(workflowText(name)).not.toMatch(/gh run rerun|pr ready .*--undo|actions: write/);
   }
