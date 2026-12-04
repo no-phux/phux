@@ -325,12 +325,9 @@ fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
 }
 
 /// Paint exactly the ordering that determines keyboard, IME and paste
-/// ownership. The phone places its keyboard after these layers.
+/// ownership.
 fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     for surface in desk.surfaces() {
-        if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
-            root = root.children(phone::navigation::frost(desk));
-        }
         root = root.children(surface_view(surface, desk, p, top, cx));
     }
     root

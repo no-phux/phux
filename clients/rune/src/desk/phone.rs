@@ -48,6 +48,9 @@ pub struct Phone {
     pub tree: Option<phux_client_core::layout::LayoutNode>,
     context: Option<(phux_protocol::ids::SessionKey, [u8; 16])>,
     pub stage: [f32; 2],
+    /// Where the spatial shell (stage and toolbar) lies: what the pane
+    /// picker covers, from its own frame over the whole phone.
+    pub shell: [f32; 4],
     pub travel: [f32; 2],
     pub picker: bool,
     pub page: Option<navigation::Page>,
@@ -98,6 +101,7 @@ impl Default for Phone {
             tree: None,
             context: None,
             stage: [0.0; 2],
+            shell: [0.0; 4],
             travel: [0.0; 2],
             picker: false,
             page: None,

@@ -158,6 +158,7 @@ impl Desk {
         }
         if std::mem::take(&mut self.settings_ui.return_from_themes) {
             self.settings_open = true;
+            self.settings_ui.back_from_themes = true;
         }
     }
 

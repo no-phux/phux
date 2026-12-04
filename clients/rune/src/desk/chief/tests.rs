@@ -170,6 +170,9 @@ fn physical(rt: &mut Runtime<Desk>, key: PhysicalKeyCode, pressed: bool, mods: M
         mods,
         pressed,
         repeat: false,
+        // Modifiers and chords type nothing.
+        text: None,
+        consumed_mods: Mods::default(),
     });
     rt.frame(0.0);
 }

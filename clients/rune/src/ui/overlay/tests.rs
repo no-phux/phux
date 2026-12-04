@@ -474,6 +474,13 @@ fn overlays_motion_gate() {
                 cell(toast_open, Desk::dismiss_notice),
             ),
         ],
-        &[],
+        &[motion_gate::AllowRow::new(
+            "ink-overlap",
+            "titlebar",
+            "drawer/open-close",
+            "the Inbox drawer fades as it slides over the titlebar, which shows \
+             through it for the few frames it is under 85% opaque",
+        )
+        .max(2)],
     );
 }

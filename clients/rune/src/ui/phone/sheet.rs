@@ -136,7 +136,14 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         // The room above stays the scrim's, a tap there closing the sheet.
         .child(el().grow(1.0).min_h(s.touch_min))
         .child(p.elevate(panel, Tier::Overlay));
-    holder(&format!("{key}-scrim"), sheet.title, sheet.close, true, p).child(stack)
+    holder(
+        &format!("{key}-scrim"),
+        sheet.title,
+        sheet.close,
+        true,
+        p,
+        stack,
+    )
 }
 
 /// What a phone sheet sits in: the modal that traps focus and closes on
@@ -144,6 +151,10 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
 /// fades in under it. The holder itself neither fades nor moves, so the
 /// sheet it holds rises whole and opaque rather than fading in as one
 /// layer with it. It leaves lowering and fading, the sheet in it.
+///
+/// The modal is the phone's frame ([`super::frame`]), so it owns the dock
+/// the sheet's fields are typed with; `sheet` and the scrim fill the room
+/// above the dock, clipped there, so a sheet rises from the dock's edge.
 ///
 /// Rune plays an entering element's transition only where its parent's
 /// did not play, so whatever stands between the holder and the sheet is
@@ -155,6 +166,7 @@ pub(in crate::ui) fn holder(
     close: fn(&mut Desk),
     dim: bool,
     p: &Tokens,
+    sheet: El,
 ) -> El {
     let scrim = el()
         .key(format!("{key}-dim"))
@@ -163,15 +175,16 @@ pub(in crate::ui) fn holder(
         .transition(Transition::opacity().springs(p.motion.drawer))
         .inert()
         .a11y_hidden();
-    el().key(key)
-        .cover()
+    let room = el()
         .clip_rounded(0.0)
+        .children(dim.then_some(scrim))
+        .child(sheet);
+    super::frame(key, room)
         .label(label.to_owned())
         // It arrives as nothing, leaving the entrance to the sheet; the
         // sheet goes as part of it, so it lowers as the sheet would.
         .transition(motion::holding(motion::sheet(p)))
         .modal(true, close)
-        .children(dim.then_some(scrim))
 }
 
 /// `e`, filling the holder, as a container that enters with no effect of

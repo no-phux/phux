@@ -29,6 +29,21 @@ pub(crate) struct Focus {
     uncovered: Cell<bool>,
     /// Space or Return pressed a control since the last poll.
     pressed: bool,
+    /// What the last poll saw a press do to focus.
+    after: AfterPress,
+}
+
+/// What a press did to focus, as the next poll needs to know it.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum AfterPress {
+    #[default]
+    Nothing,
+    /// Focus stayed on the pressed control. It may take itself away only
+    /// after that poll: an answer chip that disables itself as it sends.
+    Stayed,
+    /// The press took its control away, and focus with it. Rune hands
+    /// focus on to a neighbour a poll later, which nobody chose either.
+    Dropped,
 }
 
 impl Desk {
@@ -76,7 +91,7 @@ impl Desk {
         if modal.is_none() {
             // A press moves focus only by taking its control away: an answer
             // chip that disables itself while it sends, say.
-            let moved = self.focus.pressed && self.focus.held.is_some() && self.focus.held != now;
+            let moved = self.press_moved(now.as_deref());
             let left = self.focus.gone.take() || self.focus.sheet || moved;
             // Focus already nowhere may still be on its way to a neighbour;
             // a blur says it is not.
@@ -96,6 +111,25 @@ impl Desk {
         self.focus.seen.set(false);
         self.focus.gone.set(false);
         true
+    }
+
+    /// Whether a press moved focus off the control that had it, `now` on
+    /// `now`: by taking its control away, or by Rune handing focus on to a
+    /// neighbour after it did.
+    fn press_moved(&mut self, now: Option<&str>) -> bool {
+        let held = self.focus.held.as_deref();
+        let after = self.focus.after;
+        let pressed = self.focus.pressed || after == AfterPress::Stayed;
+        let moved = pressed && held.is_some() && held != now;
+        let handed = after == AfterPress::Dropped && held.is_none() && now.is_some();
+        self.focus.after = if moved && now.is_none() {
+            AfterPress::Dropped
+        } else if self.focus.pressed && held == now {
+            AfterPress::Stayed
+        } else {
+            AfterPress::Nothing
+        };
+        moved || handed
     }
 
     /// Whether focus on `key` stands with no modal open. `left`: what had it

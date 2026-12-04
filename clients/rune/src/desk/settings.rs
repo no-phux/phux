@@ -106,6 +106,11 @@ pub struct SettingsUi {
     pub query: rune::TextEdit,
     /// The existing theme palette returns here on both accept and cancel.
     pub return_from_themes: bool,
+    /// Settings came back from the theme palette, so its theme row takes
+    /// the keyboard back as it opens. Rune carries a replaced modal's own
+    /// return target forward (as `dialog.close(); next.showModal()` does),
+    /// not the row the palette was opened from.
+    pub back_from_themes: bool,
     /// Pair a phone: the code on screen and the devices that can connect.
     pub pairing: pair::Pairing,
     /// How far down a phone's category list is, as it reports.

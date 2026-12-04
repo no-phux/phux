@@ -99,7 +99,12 @@ const THEME: Spec = Spec {
 /// The theme's row: a link to the themes.
 fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     let value = theme_name(desk);
-    spec.link("settings-theme", value, Desk::settings_themes, true, t)
+    let row = spec.link("settings-theme", value, Desk::settings_themes, true, t);
+    // Back from the themes it opened, Settings hands the keyboard back here.
+    if desk.settings_ui.back_from_themes {
+        return row.autofocus();
+    }
+    row
 }
 
 const HOVER_TOOLBAR: Spec = Spec {

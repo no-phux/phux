@@ -26,16 +26,22 @@ pub(super) fn view(desk: &Desk, t: &Tokens, g: &Grid, results: El, top: f32) -> 
     // A swipe down, from its top, lowers it as Cancel does, clipped above
     // the key bar that ends the holder.
     let page = phone::swipeable(desk, page, Away::Palette, t);
+    // The room it fills, above the key bar, is where its menus place. It
+    // enters with no effect of its own, leaving the rise to the page.
+    let room = rune::el()
+        .w_full()
+        .h_full()
+        .transition(rune::Transition::none())
+        .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
+        .child(page);
     // The page covers the terminal whole, so it needs no dim; it rises
     // opaque in a holder that does not fade it.
-    let holder = phone::sheet::holder(
+    phone::sheet::holder(
         "palette-scrim",
         "Command palette",
         Desk::close_palette,
         false,
         t,
-    );
-    holder
-        .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
-        .child(page)
+        room,
+    )
 }

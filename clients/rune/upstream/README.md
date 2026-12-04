@@ -72,7 +72,7 @@ an existing flow. A current pin is not a no-work exemption.
 categories; the agent's step 6 is how a tick judges and reviews the result.
 
 A bump moves every Rune entry in `Cargo.toml` together;
-`tests/policy/pins.rs` fails otherwise and names the current hold.
+`tests/policy/pins.rs` fails otherwise.
 The release policy follows the current patch-release train in
 [Releasing](../../../docs/releasing.md#phux-rune), not the historic alpha sequence.
 Visual review supplements all existing check, packaged/native qualification

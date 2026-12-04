@@ -45,6 +45,9 @@ fn settings_quick_visual_review_frames() {
         mods: ctrl,
         pressed: true,
         repeat: false,
+        // A chord types nothing.
+        text: None,
+        consumed_mods: Mods::default(),
     });
     rt.frame(0.0);
     let recorder = &rt.state.quick_chord.recorder;

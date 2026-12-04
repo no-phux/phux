@@ -225,6 +225,10 @@ pub(super) fn build(roles: &Roles, tiers: &Tiers, motion: &MotionPairs, scale: f
         control: motion.control.enter,
         overlay: motion.pop.enter,
         disclosure: motion.list.enter,
+        // The window root already carries phux's hover and press curves
+        // (`rune_kit::root`), so the kit keeps the runtime's defaults.
+        hover: None,
+        press: None,
     };
     kit.glyph = GLYPHS;
     // Rings already use the theme's border colour.

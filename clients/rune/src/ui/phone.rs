@@ -14,7 +14,7 @@ use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
 use super::tokens::{Paint, Tokens};
-use super::{icons, news, overlay, panes, settings, spatial, status};
+use super::{icons, news, overlay, panes, spatial, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
@@ -24,12 +24,15 @@ mod accessory;
 mod bars;
 mod composer;
 mod find;
+mod frames;
 mod keyboard;
 pub(super) mod motion;
 pub(super) mod navigation;
 pub(super) mod sheet;
 use accessory::accessory;
 use bars::{tab_pills, top_bar};
+use frames::surfaces;
+pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
 use keyboard::keyboard;
 
 /// What the phone styles with: the phone form's tokens for a ground, its
@@ -122,35 +125,51 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // Sessions and Actions are lists, not a terminal: no key bar, and their
     // search keyboard's Return is its Done. Settings keeps the bar only for
     // its search's Done.
-    let bar = if desk.phone_page().is_some() {
-        None
-    } else {
-        (!desk.settings_open || keyboard_visible).then(|| accessory(desk, phone, controls))
-    };
+    let bar = desk.phone_page().is_none() && (!desk.settings_open || keyboard_visible);
     let fill = edge_fill(desk, &p);
-    // Both keyboards sit after every sheet and kit overlay, outside their
-    // measured viewport. The compatible Rune pin (DEVELOP.md) treats post-modal
-    // controls as part of the modal: keys remain live while the scrim still
-    // blocks the terminal and navigation behind it.
+    let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(
         above_leaving(
             el().h(0.0).grow(1.0).w_full().min_h(0.0).child(screen),
             desk,
         ),
+        floating,
         desk,
         &p,
-        top,
-        cx,
     );
+    // The key bar and the drawn keyboard, outside the content's measured
+    // viewport. A modal leaves only its own subtree live, so the top modal
+    // owns the dock its fields are typed with: its frame ends with it,
+    // where the dock stands. The background keeps its own copy, so nothing
+    // behind the modal moves, inert with the terminal it serves. Each copy
+    // is built afresh: what one strip's scroll drives is its own.
+    let dock = || {
+        col()
+            .key("phone-dock")
+            .w_full()
+            .children(bar.then(|| accessory(desk, phone, controls)))
+            .children(
+                desk.native
+                    .is_none()
+                    .then(|| keyboard(phone, keyboard_visible, controls)),
+            )
+    };
+    let owned = frames.pop().map(|front| {
+        // It stands where the background's already is: it arrives whole.
+        front.child(dock().instant_entrances())
+    });
+    // The background's dock keeps the content's height but is not drawn
+    // under the modal's, whose rounded edges would draw twice over it. It
+    // shows again at once as the modal goes, under the dock leaving with it.
+    // A live value, as a commit's own opacity would ease in.
+    let shown = rune::Live::new(if owned.is_some() { 0.0 } else { 1.0 });
+    let behind = dock().live_opacity(&shown);
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)
-        .children(bar)
-        .children(
-            desk.native
-                .is_none()
-                .then(|| keyboard(phone, keyboard_visible, controls)),
-        )
+        .children(frames)
+        .children(owned)
+        .child(behind)
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before
@@ -234,13 +253,14 @@ pub(crate) fn edge_color(desk: &Desk) -> Color {
     edge_fill(desk, &page_look(desk))
 }
 
-/// Sheets, then the kit's overlays (menus, selects, toasts) this run built,
-/// all inside the content box, so the phone's keyboards stay after them
-///. The window root's kit layer is then empty on the phone.
-fn overlays(root: El, desk: &Desk, ink: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
-    let root = root.children(status::banner(desk, ink));
-    let root = super::floating_surfaces(root, desk, ink, top, cx);
-    root.children(super::KIT_LAYER.with_borrow_mut(std::mem::take))
+/// The banner, the surfaces that are not modals (the frost and a pulled
+/// drawer), then the kit's overlays (menus, selects, toasts) this run
+/// built, all inside the content box. The window root's kit layer is then
+/// empty on the phone.
+fn overlays(root: El, floating: Vec<El>, desk: &Desk, ink: &Tokens) -> El {
+    root.children(status::banner(desk, ink))
+        .children(floating)
+        .children(super::KIT_LAYER.with_borrow_mut(std::mem::take))
 }
 
 fn top_inset(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> f32 {
@@ -266,8 +286,8 @@ fn returning(e: El, desk: &Desk) -> El {
     }
 }
 
-/// Modals precede the drawn keyboard so its keys belong to their fields.
-/// While Settings comes or goes, the stage lands where it goes at once
+/// The terminal and what paints over it. While Settings comes or goes,
+/// the stage lands where it goes at once
 /// (the bar's slot holds its top), so only the page moves.
 fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
     let stage = col().key("phone-stage");
@@ -277,21 +297,29 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
     } else {
         stage
     };
-    // Notices and the confirm bar paint over Settings, which covers the
-    // stage, as they do over the terminal.
-    let over = |e: El| e.paint_order(2);
+    // Settings is a modal of its own, in its frame (`frames::settings_frame`),
+    // over the room it leaves here; its notices go with it.
+    if desk.settings_open {
+        return stage
+            .grow(1.0)
+            .w_full()
+            .min_h(0.0)
+            .min_w(0.0)
+            .child(el().key("phone-settings-room").w_full().grow(1.0));
+    }
     stage
         .grow(1.0)
         .w_full()
         .min_h(0.0)
         .min_w(0.0)
-        .child(if desk.settings_open {
-            settings::view(desk, p)
-        } else {
-            returning(panes::view(desk, p, cx), desk)
-        })
-        .children(status::confirm_bar(desk, p).map(over))
-        .children(overlay::toast(desk, p).map(over))
+        .child(returning(panes::view(desk, p, cx), desk))
+        .children(notices(desk, p))
+}
+
+/// The confirm bar and the front notice, over whatever the stage shows.
+fn notices(desk: &Desk, p: &Look) -> impl Iterator<Item = El> {
+    let over = |e: El| e.paint_order(2);
+    (status::confirm_bar(desk, p).map(over).into_iter()).chain(overlay::toast(desk, p).map(over))
 }
 
 /// Opaque phone chrome: one continuous face with a quiet edge, stronger
@@ -330,7 +358,11 @@ pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
 /// (the `UIKit` control is), so nothing is announced twice.
 pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Control) -> El {
     if let Some(native) = &desk.native {
-        native.controls.borrow_mut().push(control);
+        let mut controls = native.controls.borrow_mut();
+        // A modal's dock and the one behind it are built alike: one control.
+        if !controls.iter().any(|noted| noted.key == control.key) {
+            controls.push(control);
+        }
     }
     placeholder
 }

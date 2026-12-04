@@ -81,9 +81,14 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let margin = || el().grow((1.0 - share) / 2.0);
     Some(
         // Escape is the command's: only the button and the chord close.
-        super::scrim(col().key("popup-scrim").items_center(), "Popup", None, t)
-            .child(margin())
-            .child(panel)
-            .child(margin()),
+        super::controls::held(
+            desk,
+            "popup-modal",
+            col().key("popup-scrim").items_center(),
+            [margin(), panel, margin()],
+            "Popup",
+            None,
+            t,
+        ),
     )
 }
