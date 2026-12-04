@@ -117,7 +117,11 @@ fn char_literal(rest: &[u8]) -> Option<usize> {
     // One character of 1 to 4 bytes, then the closing quote.
     (1..=4)
         .find(|len| rest.get(1 + len) == Some(&b'\''))
-        .filter(|len| std::str::from_utf8(rest.get(1..1 + len)?).is_ok_and(|s| s.chars().count() == 1))
+        .filter(|len| {
+            rest.get(1..1 + len)
+                .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                .is_some_and(|text| text.chars().count() == 1)
+        })
         .map(|len| len + 2)
 }
 

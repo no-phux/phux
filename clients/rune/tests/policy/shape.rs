@@ -10,19 +10,24 @@ mod rust;
 use rust::{fields, production, tokens};
 
 /// Fields of `Desk` (src/desk.rs), `cfg`-gated ones included.
-const DESK_FIELDS: usize = 0;
+const DESK_FIELDS: usize = 63;
 
 /// Fields of `Connection` (src/desk/connection.rs), `cfg`-gated ones included.
-const CONNECTION_FIELDS: usize = 0;
+const CONNECTION_FIELDS: usize = 66;
 
 /// Times production code outside the phone modules names one of them in a
 /// path (`phone::Page`, `super::phone`, `use .. phone`).
 ///
 /// One number, not a count per file: moving a call between two shared files
-/// is not a new leak, and a table of some eighty files would make every such
-/// move, rename and split edit the table. A leak has to move the total, and
-/// the total is what this holds.
-const PHONE_REFERENCES: usize = 0;
+/// is not a new leak, and a table of the thirty-odd files that name one would
+/// make every such move, rename and split edit the table. A leak has to move
+/// the total, and the total is what this holds.
+///
+/// A `phone` field or argument (`desk.phone`, `list(phone: bool)`) is not a module
+/// reference: the phone state is a field, held by `DESK_FIELDS`, and words in
+/// comments and tests are not coupling. Counting every `phone` word instead
+/// would read about a thousand mostly harmless sites.
+const PHONE_REFERENCES: usize = 91;
 
 /// `Err` with the remedy when `found` is not `ceiling`: above it the change
 /// is refused, below it the constant has to follow so the gain is kept.
@@ -126,7 +131,10 @@ fn named<'a>(tokens: &[&'a str], at: usize) -> Vec<&'a str> {
     let mut depth = 0_usize;
     let mut entry = false;
     let mut names = Vec::new();
-    for token in tokens.get(at..rust::group_end(tokens, at)).unwrap_or_default() {
+    for token in tokens
+        .get(at..rust::group_end(tokens, at))
+        .unwrap_or_default()
+    {
         match *token {
             "{" => (depth, entry) = (depth + 1, depth == 0),
             "}" => depth = depth.saturating_sub(1),
@@ -153,7 +161,8 @@ fn sibling_imports(source: &str, own: &str, depth: usize, features: &[&str]) -> 
         let reaches_features = match pair {
             ["super", "::"] => {
                 climbed += 1;
-                climbed >= depth && tokens.get(at + 2) != Some(&"super")
+                // Exactly `depth` climbs is `features`; more is above it.
+                climbed == depth && tokens.get(at + 2) != Some(&"super")
             }
             ["features", "::"] => true,
             ["::", _] => false,
@@ -213,13 +222,20 @@ fn a_new_field_is_refused_and_a_removed_one_lowers_the_ceiling() {
     let desk = "pub struct Desk { pub a: u8, #[cfg(unix)] b: Vec<(u8, u8)>, c: u8 }";
     assert_eq!(field_ratchet(desk, "Desk", 3, "DESK_FIELDS"), Ok(()));
     let over = field_ratchet(desk, "Desk", 2, "DESK_FIELDS").expect_err("one field too many");
-    assert!(over.contains("`Desk` fields: 3, over the ceiling of 2"), "{over}");
+    assert!(
+        over.contains("`Desk` fields: 3, over the ceiling of 2"),
+        "{over}"
+    );
     assert!(over.contains("src/features/<name>/"), "{over}");
     let under = field_ratchet(desk, "Desk", 4, "DESK_FIELDS").expect_err("a field was removed");
     assert!(under.contains("lower `DESK_FIELDS`"), "{under}");
     assert!(under.contains("to 3"), "{under}");
     let unread = field_ratchet("struct Desk(u8);", "Desk", 1, "DESK_FIELDS");
-    assert!(unread.expect_err("not braced").contains("fix shape/rust.rs"));
+    assert!(
+        unread
+            .expect_err("not braced")
+            .contains("fix shape/rust.rs")
+    );
 }
 
 #[test]
@@ -251,7 +267,10 @@ fn a_phone_reference_counts_once_per_path() {
         ("use super::phone;", 1),
         ("use crate::desk::{link, phone};", 1),
         ("pub phone: Option<phone::Phone>,", 1),
-        ("fn f() { super::phone_toast::show(crate::ui::phone::ty()); }", 2),
+        (
+            "fn f() { super::phone_toast::show(crate::ui::phone::ty()); }",
+            2,
+        ),
         // The declaration, a field, a method, and anything in a comment,
         // a string or a test.
         ("mod phone;", 0),
@@ -312,18 +331,30 @@ fn each_spelling_of_a_sibling_import_is_found() {
     let found = |source: &str, depth: usize| sibling_imports(source, "changes", depth, &features);
     for (source, depth, wanted) in [
         ("use crate::features::inbox::Row;", 2, vec!["inbox"]),
-        ("let row = crate::features::search::find();", 1, vec!["search"]),
-        ("use crate::features::{changes::View, inbox, search::{a, b}};", 2, vec!["inbox", "search"]),
+        (
+            "let row = crate::features::search::find();",
+            1,
+            vec!["search"],
+        ),
+        (
+            "use crate::features::{changes::View, inbox, search::{a, b}};",
+            2,
+            vec!["inbox", "search"],
+        ),
         ("use crate::features::*;", 2, vec!["*"]),
         ("use super::inbox::Row;", 1, vec!["inbox"]),
         ("use super::super::{inbox, view};", 2, vec!["inbox"]),
-        ("use super::super::super::inbox;", 2, vec!["inbox"]),
         // Its own modules, the shared core, and names that only look alike.
         ("use crate::features::changes::view::View;", 3, vec![]),
         ("use super::inbox;", 2, vec![]),
         ("use super::super::changes::view;", 2, vec![]),
+        ("use super::super::super::inbox;", 2, vec![]),
         ("use crate::{desk::inbox, ui::search};", 1, vec![]),
-        ("// crate::features::inbox\nlet s = \"features::inbox\";", 1, vec![]),
+        (
+            "// crate::features::inbox\nlet s = \"features::inbox\";",
+            1,
+            vec![],
+        ),
     ] {
         assert_eq!(found(source, depth), wanted, "{source}");
     }
@@ -332,8 +363,14 @@ fn each_spelling_of_a_sibling_import_is_found() {
 #[test]
 fn a_file_is_placed_in_its_feature() {
     assert_eq!(feature("src/features/changes/mod.rs"), Some(("changes", 1)));
-    assert_eq!(feature("src/features/changes/view.rs"), Some(("changes", 2)));
-    assert_eq!(feature("src/features/changes/view/tests.rs"), Some(("changes", 3)));
+    assert_eq!(
+        feature("src/features/changes/view.rs"),
+        Some(("changes", 2))
+    );
+    assert_eq!(
+        feature("src/features/changes/view/tests.rs"),
+        Some(("changes", 3))
+    );
     assert_eq!(feature("src/features/inbox.rs"), Some(("inbox", 1)));
     assert_eq!(feature("src/features.rs"), None);
     assert_eq!(feature("src/desk/phone.rs"), None);

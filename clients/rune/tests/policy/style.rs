@@ -40,7 +40,7 @@ const ART: &[&str] = &[
 ];
 
 /// Test fixtures lay out at whatever size the case needs.
-fn is_test(rel: &str) -> bool {
+pub(super) fn is_test(rel: &str) -> bool {
     let (dirs, name) = rel.rsplit_once('/').unwrap_or(("", rel));
     let in_tests = dirs
         .split('/')
@@ -71,7 +71,7 @@ fn literals(text: &str, rel: Option<&str>) -> Vec<(Kind, usize)> {
 }
 
 /// Every `.rs` file under `dir`, relative to `root`, sorted.
-fn sources(root: &Path, dir: &Path, out: &mut Vec<String>) {
+pub(super) fn sources(root: &Path, dir: &Path, out: &mut Vec<String>) {
     let entries =
         std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
     for entry in entries {

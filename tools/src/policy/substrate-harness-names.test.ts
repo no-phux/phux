@@ -164,13 +164,13 @@ test("a harness name in production code is refused, by file and line, with the r
       "let pixels = capital * typing + spin; // pi inside a word is not the harness",
       "#[cfg(test)]",
       "mod tests {",
-      "    fn fixture() -> &'static str { \"claude\" }",
+      '    fn fixture() -> &\'static str { "claude" }',
       "}",
       '#[cfg(any(test, feature = "testing"))]',
-      "pub fn sample() -> &'static str { \"codex\" }",
+      'pub fn sample() -> &\'static str { "codex" }',
     ].join("\n"),
-    "crates/s/src/samples.rs": "pub fn agent() -> &'static str { \"claude\" }",
-    "crates/s/src/samples/more.rs": "pub fn agent() -> &'static str { \"codex\" }",
+    "crates/s/src/samples.rs": 'pub fn agent() -> &\'static str { "claude" }',
+    "crates/s/src/samples/more.rs": 'pub fn agent() -> &\'static str { "codex" }',
   };
   const found = failures(files, names, {});
   expect(found.map((failure) => failure.split(". ")[0])).toEqual([
