@@ -121,6 +121,8 @@ session (or `--session NAME`). It never creates a session on its own.
   installed app posts a notification once (macOS, or on Linux through
   `notify-send`); clicking it goes there, and it is withdrawn when answered
   or seen. The Dock icon counts what's waiting.
+- **On the Mac.** Open With, Finder services, a Dock menu, AppleScript and
+  the privacy prompts: [MAC.md](./MAC.md).
 - **Tabs.** The session's arrangement groups, shared with the terminal UI.
   ⌘T opens a terminal in a new tab, ⌘1–⌘9 switch, clicking the shown tab
   goes back, double-click renames, and a drag reorders them on the server. The strip appears from two tabs up; a
@@ -305,9 +307,7 @@ each line; the window asks first (Return pastes, Esc cancels).
   [Linux qualification](LINUX.md).
 - The update check draws off-screen, so a build that only fails when opening a
   real window can still install.
-- On macOS, while a server update is due, quitting leaves the app as it was
-  and the download is dropped. **Restart & update server** moves both. Linux
-  has already replaced the files by then.
+- More on macOS (more windows, Shortcuts) in [MAC.md](./MAC.md#not-yet).
 
 ## Read-only mirrors
 

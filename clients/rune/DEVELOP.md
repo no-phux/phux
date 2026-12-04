@@ -133,7 +133,7 @@ do about a bad release.
 | `diag` | local logs, the panic hook, and the report Copy diagnostics makes |
 | `desk` | the window's preferences, platform services and composition; `desk/connection` owns a runtime client's workspace, view leases and request namespace |
 | `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing |
-| `features/changes` | checkout presentation, feature-owned state transitions, view and tests; `desk/changes` supplies focus and window effects |
+| `features/changes` | checkout presentation, state transitions, view and tests; `desk/changes` supplies focus and window effects |
 | `features/plugins` | plugin actions, sidebar sections, widgets |
 | `features/opencode` | [OpenCode](./OPENCODE.md) |
 | `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
@@ -142,7 +142,7 @@ do about a bad release.
 | `links` | OSC 8 hyperlinks and written URLs under a cell |
 | `activity` | per-terminal agent state, questions, commands and bells, and what needs you |
 | `inbox` | what is waiting on you, most urgent first |
-| `alerts`, `dock` | system notifications, their clicks, and the Dock count |
+| `alerts`, `dock`, `features/opened` | notifications, their clicks, the Dock count, [macOS](./MAC.md) |
 | `handoff` | the pane in front as an `NSUserActivity` (`sh.phux.pane`) the phone app continues; advertised only from the signed bundle |
 | `theme` | terminal themes: the shared catalog, Ghostty and Omarchy adapters, the desktop appearance |
 | `palette` | palette items and fuzzy ranking |

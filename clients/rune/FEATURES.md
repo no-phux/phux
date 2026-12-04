@@ -12,7 +12,7 @@ the feature, so a feature implements only the seams it uses.
 
 | Seam | Methods | Asked from |
 | --- | --- | --- |
-| Lifecycle | `listen`, `poll` | `Desk::listen`, `Desk::poll` |
+| Lifecycle | `launch`, `listen`, `poll` | `run_desktop` before the loop, `Desk::listen`, `Desk::poll` |
 | Resources it draws | `lists`, `draws` | `addressable`, `Desk::is_document` |
 | Pane view | `pane` | `ui::panes::pane`, before documents and terminals |
 | Overlays | `overlays` | the desktop root, above the window |
@@ -22,7 +22,9 @@ the feature, so a feature implements only the seams it uses.
 | Title bar | `titlebar` | the title bar's trailing group |
 
 Today `opencode` uses lifecycle, resources, pane, overlays and the keyboard
-field; `changes` the sheet; `plugins` the sidebar and title bar.
+field; `changes` the sheet; `plugins` the sidebar and title bar; `opened`
+lifecycle, for what macOS hands the app (folders, services, AppleScript,
+the Dock menu).
 
 ## Left direct
 
