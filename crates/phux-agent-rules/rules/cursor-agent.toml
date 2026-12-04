@@ -18,6 +18,14 @@ name = "cursor-agent"
 # directory (`.cursor/`) and the latter is generic.
 binaries = ["cursor-agent"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "cursor_agent"
+label = "Cursor Agent"
+title-words = ["cursor", "agent"]
+priority = 10
+
 # --- Screen rules ------------------------------------------------------------
 #
 # The captured login splash is not a lifecycle state. Matching it as

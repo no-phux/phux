@@ -25,6 +25,11 @@ name = "gemini"
 # the process group, so the leader is what the probe reads.
 binaries = ["gemini"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "gemini"
+
 # --- Title rules -------------------------------------------------------------
 #
 # With `ui.dynamicWindowTitle` (the default), Gemini CLI writes its own

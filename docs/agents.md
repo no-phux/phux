@@ -45,7 +45,12 @@ phux uses the strongest evidence it has, in order: what the agent declares
 [OSC 7501 reports](./program-protocol.md), hooks, the foreground program,
 and finally the screen matched against built-in rules. A screen that matches
 no rule reads as `idle`, never `blocked`. Add or override screen rules in
-`$PHUX_AGENT_RULES_DIR`, else `~/.config/phux/agent-rules/`.
+`$PHUX_AGENT_RULES_DIR`, else `~/.config/phux/agent-rules/`. A manifest's
+optional `[identity]` table names the kind in `phux agent list --json`
+(`family`, its `agent.kind`; without one the kind reports as `declared`) and
+the markers that guess it on a pane with no record (`label`,
+`screen-token`, `title-words`, `priority`). An override without the table
+keeps the built-in one.
 
 ```sh
 phux agent show @7      # one pane

@@ -22,6 +22,11 @@ name = "goose"
 # Native `goose` argv[0] basename (~/.local/bin/goose).
 binaries = ["goose"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "goose"
+
 # --- Title -------------------------------------------------------------------
 #
 # Goose writes `🪿 <cwd basename>` once and leaves it: the same title was

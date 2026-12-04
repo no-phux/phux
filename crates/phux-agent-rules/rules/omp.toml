@@ -13,6 +13,11 @@ name = "omp"
 # and matches this program-path basename without conflating OMP with Pi.
 binaries = ["omp"]
 
+# How `phux agent list --json` names this kind (`agent.kind`), and how a
+# pane with no record is guessed to run it. See `src/identity.rs`.
+[identity]
+family = "omp"
+
 # VERIFIED (17.1.2 source, 18.6.1 live): OMP states its run state in the OSC
 # title separator, `π <sep> <label>`: `!` while a tool approval or the `ask`
 # tool waits on the user, `>` on the user's turn. It is OMP's own statement,

@@ -1,5 +1,5 @@
 use super::infer_agent_state;
-use super::{AgentKind, PaneEvidence, SessionEvidence};
+use super::{AgentKind, PaneEvidence, PluginAgent, SessionEvidence};
 use crate::agent_meta::{AgentMetaState, AgentRecord};
 
 /// The committed golden the server detector is pinned against, so the
@@ -71,7 +71,7 @@ fn declared_record_outranks_the_title_sentinel_and_the_screen() {
 
     let state = infer_agent_state(&evidence, &[]);
 
-    assert_eq!(state.agent.kind, AgentKind::Claude);
+    assert_eq!(state.agent.kind, AgentKind::of_kind("claude").unwrap());
     assert_eq!(state.agent.label, "Reviewer");
     assert_eq!(state.state, AgentMetaState::Working);
     assert_eq!(
@@ -149,7 +149,7 @@ fn a_record_with_no_manifest_reports_the_record_and_says_why_there_is_no_rule() 
 
     let state = infer_agent_state(&evidence, &[]);
 
-    assert_eq!(state.agent.kind, AgentKind::Declared);
+    assert_eq!(state.agent.kind, AgentKind::DECLARED);
     assert_eq!(state.state, AgentMetaState::Blocked);
     assert_eq!(format!("{:?}", state.attention), "High");
     assert_eq!(state.sources.len(), 1);
@@ -180,7 +180,7 @@ fn captured_agent_titles_are_identity_evidence_not_state_declarations() {
         let evidence = PaneEvidence::for_test("@6", Some(title), &[]);
         assert_eq!(
             infer_agent_state(&evidence, &[]).agent.kind,
-            AgentKind::Unknown
+            AgentKind::UNKNOWN
         );
     }
 }
@@ -189,29 +189,87 @@ fn captured_agent_titles_are_identity_evidence_not_state_declarations() {
 /// record's label, and the live title.
 #[test]
 fn shipped_detector_kinds_have_first_class_cli_identities() {
-    for (slug, expected, json_kind) in [
-        ("codex", AgentKind::Codex, "codex"),
-        ("claude", AgentKind::Claude, "claude"),
-        ("opencode", AgentKind::OpenCode, "open_code"),
-        ("pi", AgentKind::Pi, "pi"),
-        ("omp", AgentKind::Omp, "omp"),
-        ("grok", AgentKind::Grok, "grok"),
-        ("amp", AgentKind::Amp, "amp"),
-        ("cursor-agent", AgentKind::CursorAgent, "cursor_agent"),
-        ("gemini", AgentKind::Gemini, "gemini"),
-        ("goose", AgentKind::Goose, "goose"),
-        ("aider", AgentKind::Aider, "aider"),
+    for (slug, json_kind) in [
+        ("codex", "codex"),
+        ("claude", "claude"),
+        ("opencode", "open_code"),
+        ("pi", "pi"),
+        ("omp", "omp"),
+        ("grok", "grok"),
+        ("amp", "amp"),
+        ("cursor-agent", "cursor_agent"),
+        ("gemini", "gemini"),
+        ("goose", "goose"),
+        ("aider", "aider"),
     ] {
         let mut evidence = PaneEvidence::for_test("@6", Some("live program title"), &[]);
         evidence.record = Some(record("worker", slug, AgentMetaState::Working));
         let report = infer_agent_state(&evidence, &[]);
-        assert_eq!(report.agent.kind, expected, "{slug}");
+        assert_eq!(report.agent.kind.as_str(), json_kind, "{slug}");
         assert_eq!(report.state, AgentMetaState::Working);
         let json = serde_json::to_value(&report).expect("serialize report");
         assert_eq!(json["agent"]["kind"], json_kind, "{slug}");
         assert_eq!(json["agent"]["id"], slug);
         assert_eq!(json["agent"]["label"], "worker");
         assert_eq!(json["title"], "live program title");
+    }
+}
+
+/// The JSON spellings of every reported identity, pinned as data: what
+/// `agent.kind` reads for each record kind, a plugin, and a kind with no
+/// first-class family (fx ships a manifest but reports `declared`).
+#[test]
+fn json_agent_kind_vocabulary_is_pinned() {
+    let plugin = PluginAgent {
+        id: "herdr".to_owned(),
+        label: "Herdr".to_owned(),
+        state: phux_config::plugin::PluginAgentState::Idle,
+        attention: phux_config::plugin::PluginAgentAttention::Normal,
+    };
+    for (slug, json_kind) in [
+        ("codex", "codex"),
+        ("claude", "claude"),
+        ("opencode", "open_code"),
+        ("pi", "pi"),
+        ("omp", "omp"),
+        ("grok", "grok"),
+        ("amp", "amp"),
+        ("cursor-agent", "cursor_agent"),
+        ("gemini", "gemini"),
+        ("goose", "goose"),
+        ("aider", "aider"),
+        ("fx", "declared"),
+        ("herdr", "plugin"),
+        ("something-else", "declared"),
+    ] {
+        let mut evidence = PaneEvidence::for_test("@6", None, &[]);
+        evidence.record = Some(record("worker", slug, AgentMetaState::Working));
+        let report = infer_agent_state(&evidence, std::slice::from_ref(&plugin));
+        let json = serde_json::to_value(&report).expect("serialize report");
+        assert_eq!(json["agent"]["kind"], json_kind, "{slug}");
+    }
+    // Without a record: screen words outrank title words, codex outranks
+    // claude, and the guessed label is the agent's display name.
+    for (title, screen, id, label, kind) in [
+        (None, "claude then codex", "codex", "Codex", "codex"),
+        (None, "only claude here", "claude", "Claude", "claude"),
+        (Some("amp grok"), "", "grok", "Grok", "grok"),
+        (Some("cursor agent amp"), "", "amp", "Amp", "amp"),
+        (
+            Some("Cursor Agent"),
+            "",
+            "cursor-agent",
+            "Cursor Agent",
+            "cursor_agent",
+        ),
+        (Some("grok"), "claude", "claude", "Claude", "claude"),
+    ] {
+        let evidence = PaneEvidence::for_test("@6", title, &[screen]);
+        let json = serde_json::to_value(infer_agent_state(&evidence, &[])).expect("serialize");
+        assert_eq!(json["agent"]["id"], id, "{title:?} {screen}");
+        assert_eq!(json["agent"]["label"], label, "{title:?} {screen}");
+        assert_eq!(json["agent"]["kind"], kind, "{title:?} {screen}");
+        assert_eq!(json["sources"][0]["kind"], "identity");
     }
 }
 
@@ -228,7 +286,7 @@ fn the_ask_sentinel_still_reports_blocked_without_a_record() {
 
     let state = infer_agent_state(&evidence, &[]);
 
-    assert_eq!(state.agent.kind, AgentKind::Codex);
+    assert_eq!(state.agent.kind, AgentKind::of_kind("codex").unwrap());
     assert_eq!(state.state, AgentMetaState::Blocked);
     assert_eq!(state.sources[0].kind, "title_ask");
 }
@@ -311,7 +369,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
         icon: None,
     });
     let state = infer_agent_state(&evidence, &[]);
-    assert_eq!(state.agent.kind, AgentKind::Unknown);
+    assert_eq!(state.agent.kind, AgentKind::UNKNOWN);
     assert_eq!(state.sources[0].observed, "bash");
 
     evidence.occupant = Some(PaneOccupantRecord {
@@ -322,7 +380,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
     });
     assert_eq!(
         infer_agent_state(&evidence, &[]).agent.kind,
-        AgentKind::Codex
+        AgentKind::of_kind("codex").unwrap()
     );
 
     // A viewer's screen is other programs' text: `claude` in top's process
@@ -334,7 +392,7 @@ fn a_shell_foreground_outranks_agent_words_on_the_screen() {
         icon: None,
     });
     let state = infer_agent_state(&evidence, &[]);
-    assert_eq!(state.agent.kind, AgentKind::Unknown);
+    assert_eq!(state.agent.kind, AgentKind::UNKNOWN);
     assert_eq!(state.sources[0].observed, "top");
 }
 

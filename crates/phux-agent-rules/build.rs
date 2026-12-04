@@ -32,7 +32,7 @@ fn main() {
     let mut out = format!(
         "/// Built-in manifests (`rules/*.toml`, file-name order), each pinned by\n\
          /// captured-screen tests.\n\
-         const BUILTIN_MANIFESTS: [(&str, &str); {}] = [\n",
+         pub(crate) const BUILTIN_MANIFESTS: [(&str, &str); {}] = [\n",
         stems.len()
     );
     for stem in &stems {
