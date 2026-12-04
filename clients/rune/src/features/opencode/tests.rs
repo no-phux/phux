@@ -55,7 +55,24 @@ fn list_agent(client: &Client, terminal: &ResourceId, provider: &str) {
 /// A window on a server whose terminal runs an agent of `provider`, the
 /// lab as `lab` says, showing the terminal.
 fn window(provider: &str, lab: bool, dark: bool) -> (Replica, Runtime<Desk>) {
-    let replica = Replica::new(120, 40, 1);
+    window_on(Replica::new(120, 40, 1), provider, lab, dark)
+}
+
+/// A server that answers `AGENT_SESSION_ENDPOINT`.
+#[cfg_attr(
+    not(feature = "opencode-view"),
+    expect(dead_code, reason = "only a timeline asks")
+)]
+fn endpoint_server() -> Replica {
+    use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt2, ServerFeatureExt2Set};
+    let capabilities = ServerCapabilities::new().with_features_ext2(ServerFeatureExt2Set::with(&[
+        ServerFeatureExt2::AgentSessionEndpoint,
+    ]));
+    Replica::with_capabilities(120, 40, 1, capabilities)
+}
+
+/// [`window`] on `replica`.
+fn window_on(replica: Replica, provider: &str, lab: bool, dark: bool) -> (Replica, Runtime<Desk>) {
     list_agent(&replica.client, &replica.terminal, provider);
     let mut desk = replica.window();
     replica.show(&mut desk);
@@ -112,10 +129,21 @@ fn another_providers_session_is_never_drawn() {
 mod on {
     use super::*;
 
+    use std::time::{Duration, Instant};
+
+    use phux_protocol::agent_endpoint::{
+        EndpointAnswer, EndpointAuth, EndpointRefusalCode as Code, EndpointSecret, ProviderEndpoint,
+    };
+    use phux_protocol::wire::frame::{Command, CommandValue, ErrorCode, FrameKind};
+    use phux_wire_fixtures::{command_err, command_value, decode_one};
+
+    use super::super::why::Why;
+
     /// The window with the lab on, the fixture transcript held and the
-    /// agent's pane on screen.
+    /// agent's pane on screen, on a server that has not answered where
+    /// OpenCode is yet.
     fn timeline(dark: bool) -> (Replica, Runtime<Desk>) {
-        let (replica, mut rt) = window("opencode", true, dark);
+        let (replica, mut rt) = window_on(endpoint_server(), "opencode", true, dark);
         rt.update(|d, _| {
             let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
             d.features
@@ -125,6 +153,59 @@ mod on {
         });
         settle(&mut rt);
         (replica, rt)
+    }
+
+    /// The agent's pane on screen with no transcript, on `replica`.
+    fn shown(replica: Replica) -> (Replica, Runtime<Desk>) {
+        let (replica, mut rt) = window_on(replica, "opencode", true, true);
+        rt.update(|d, _| d.show(&agent(), "work"));
+        settle(&mut rt);
+        (replica, rt)
+    }
+
+    /// The `AGENT_SESSION_ENDPOINT` requests the window sent since the
+    /// last look, by request id.
+    fn asked(replica: &Replica) -> Vec<u32> {
+        replica
+            .client
+            .take_outbound()
+            .iter()
+            .filter_map(|bytes| match decode_one(bytes) {
+                FrameKind::Command {
+                    request_id,
+                    command: Command::AgentSessionEndpoint { agent_session_id },
+                } => {
+                    assert_eq!(agent_session_id, agent());
+                    Some(request_id)
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Settle until `done`, the answer having come back on its worker.
+    fn until(rt: &mut Runtime<Desk>, done: impl Fn(&Desk) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !done(&rt.state) {
+            assert!(Instant::now() < deadline, "the answer never arrived");
+            std::thread::sleep(Duration::from_millis(5));
+            settle(rt);
+        }
+    }
+
+    fn texts(rt: &Runtime<Desk>) -> String {
+        rt.elements()
+            .into_iter()
+            .filter_map(|e| e.text)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn stopped(desk: &Desk) -> bool {
+        matches!(
+            desk.features.opencode.live.seen(&agent()),
+            Some(super::super::live::Seen::Stopped(_))
+        )
     }
 
     #[test]
@@ -140,14 +221,8 @@ mod on {
         assert!(desk.is_document(&agent()), "drawn without a terminal view");
         assert!(rt.find(&format!("opencode-{}", agent())).is_some());
         assert_eq!(desk.features.opencode.active.as_deref(), Some(NATIVE));
-        let text: String = rt
-            .elements()
-            .into_iter()
-            .filter_map(|e| e.text)
-            .collect::<Vec<_>>()
-            .join("\n");
         assert!(
-            text.contains("Can another Rune app render an OpenCode session"),
+            texts(&rt).contains("Can another Rune app render an OpenCode session"),
             "the fixture's first prompt is drawn"
         );
     }
@@ -164,14 +239,11 @@ mod on {
     }
 
     #[test]
-    fn without_a_server_the_pane_offers_the_terminal() {
-        let (replica, mut rt) = window("opencode", true, true);
-        rt.update(|d, _| d.show(&agent(), "work"));
-        settle(&mut rt);
-        assert!(
-            rt.find("opencode-open-terminal").is_some(),
-            "the quiet state"
-        );
+    fn an_older_server_is_never_asked_and_the_pane_says_so() {
+        let (replica, mut rt) = shown(Replica::new(120, 40, 1));
+        assert!(asked(&replica).is_empty(), "no bit, no request");
+        let words = Why::Unsupported.sentence(rt.state.machines.label());
+        assert!(texts(&rt).contains(&words), "{}", texts(&rt));
         let (x, y) = rt.find("opencode-open-terminal").expect("the button");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
@@ -179,11 +251,172 @@ mod on {
         assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
     }
 
+    #[test]
+    fn a_shown_pane_asks_once_and_says_it_is_looking() {
+        let (replica, mut rt) = shown(endpoint_server());
+        assert_eq!(asked(&replica).len(), 1);
+        settle(&mut rt);
+        assert!(asked(&replica).is_empty(), "asked once, not every poll");
+        assert!(texts(&rt).contains("Looking for this session's OpenCode server."));
+        assert!(rt.find("opencode-open-terminal").is_some());
+    }
+
+    #[test]
+    fn each_refusal_is_said_in_the_pane_beside_the_terminal() {
+        let codes = [
+            Code::NoEndpoint,
+            Code::ForwardDisabled,
+            Code::NoProcess,
+            Code::NotSharedService,
+            Code::Missing,
+            Code::Untrusted,
+            Code::Malformed,
+            Code::Stale,
+            Code::NotLoopback,
+            Code::Unknown,
+        ];
+        for code in codes {
+            let (replica, mut rt) = shown(endpoint_server());
+            let request = asked(&replica)[0];
+            let answer = EndpointAnswer::refused(code, "detail never shown");
+            let value = CommandValue::AgentEndpoint(Box::new(answer));
+            replica.client.feed(command_value(request, value)).unwrap();
+            until(&mut rt, stopped);
+            let words = Why::Refused(code).sentence(rt.state.machines.label());
+            let text = texts(&rt);
+            assert!(text.contains(&words), "{code:?}: {text}");
+            assert!(!text.contains("detail never shown"), "{code:?}");
+            assert!(rt.find("opencode-open-terminal").is_some(), "{code:?}");
+            settle(&mut rt);
+            assert!(asked(&replica).is_empty(), "{code:?}: no busy loop");
+        }
+    }
+
+    #[test]
+    fn a_denied_request_says_what_access_it_needs() {
+        let (replica, mut rt) = shown(endpoint_server());
+        let request = asked(&replica)[0];
+        let denied = command_err(request, ErrorCode::PermissionDenied, "no input");
+        replica.client.feed(denied).unwrap();
+        until(&mut rt, stopped);
+        let words = Why::Denied.sentence(rt.state.machines.label());
+        assert!(texts(&rt).contains(&words), "{}", texts(&rt));
+        assert!(rt.find("opencode-open-terminal").is_some());
+    }
+
+    #[test]
+    fn every_reason_reads_as_one_or_two_plain_sentences() {
+        let mut whys: Vec<Why> = [
+            Code::NoEndpoint,
+            Code::ForwardDisabled,
+            Code::NoProcess,
+            Code::NotSharedService,
+            Code::Missing,
+            Code::Untrusted,
+            Code::Malformed,
+            Code::Stale,
+            Code::NotLoopback,
+            Code::Unknown,
+        ]
+        .into_iter()
+        .map(Why::Refused)
+        .collect();
+        whys.extend([
+            Why::Denied,
+            Why::Unsupported,
+            Why::NotConnected,
+            Why::Unreadable,
+            Why::Satellite("lab".into()),
+            Why::Forward("port 4096 is in use".into()),
+            Why::Auth,
+            Why::Rejected,
+            Why::UnknownSession,
+        ]);
+        let mut seen = std::collections::HashSet::new();
+        for why in whys {
+            let words = why.sentence("studio");
+            assert!(
+                seen.insert(words.clone()),
+                "{why:?} repeats another: {words}"
+            );
+            assert!(words.ends_with('.'), "{why:?}: {words}");
+            assert!(words.len() <= 160, "{why:?} is long: {words}");
+            let sentences = words.matches(". ").count() + 1;
+            assert!(sentences <= 2, "{why:?}: {words}");
+            for jargon in ["loopback", "endpoint", "refused", "error", "_"] {
+                assert!(!words.contains(jargon), "{why:?} says {jargon}: {words}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_credential_stays_in_memory_unprinted_and_drops_with_the_pane() {
+        let (replica, mut rt) = shown(endpoint_server());
+        let request = asked(&replica)[0];
+        let endpoint = EndpointAnswer::Endpoint(ProviderEndpoint {
+            provider: "opencode".to_owned(),
+            // Nothing listens on the discard port: the connection just fails.
+            url: "http://127.0.0.1:9".to_owned(),
+            port: 9,
+            auth: EndpointAuth::Basic {
+                username: "opencode".to_owned(),
+                password: EndpointSecret::new("hunter2-secret".to_owned()),
+            },
+        });
+        let value = CommandValue::AgentEndpoint(Box::new(endpoint));
+        replica.client.feed(command_value(request, value)).unwrap();
+        until(&mut rt, |d| d.features.opencode.live.holds_credential());
+        let printed = format!("{:?} {:#?}", rt.state.features, rt.state.features);
+        assert!(!printed.contains("hunter2"), "{printed}");
+        assert!(rt.find(&format!("opencode-{}", agent())).is_some());
+
+        let terminal = &replica.terminal;
+        rt.update(|d, _| d.show(terminal, ""));
+        settle(&mut rt);
+        assert!(
+            !rt.state.features.opencode.live.holds_credential(),
+            "the pane closed"
+        );
+    }
+
+    #[test]
+    fn a_new_connection_drops_every_credential_and_transcript() {
+        let (replica, mut rt) = timeline(true);
+        let request = asked(&replica)[0];
+        let endpoint = EndpointAnswer::Endpoint(ProviderEndpoint {
+            provider: "opencode".to_owned(),
+            url: "http://127.0.0.1:9".to_owned(),
+            port: 9,
+            auth: EndpointAuth::None,
+        });
+        let value = CommandValue::AgentEndpoint(Box::new(endpoint));
+        replica.client.feed(command_value(request, value)).unwrap();
+        until(&mut rt, |d| d.features.opencode.live.holds_credential());
+        let other = endpoint_server();
+        rt.update(|d, _| other.attach(d));
+        settle(&mut rt);
+        let oc = &rt.state.features.opencode;
+        assert!(!oc.live.holds_credential());
+        assert!(oc.sessions.is_empty(), "another machine's transcript");
+    }
+    /// The window's frame of `rt`, written to the gallery as `name`.
+    fn snap(rt: &mut Runtime<Desk>, name: &str, what: &str) {
+        let gpu = crate::test_support::gpu();
+        rt.set_srgb_blend(true);
+        let size = (
+            crate::num::sat_u32(SIZE.0 * SCALE),
+            crate::num::sat_u32(SIZE.1 * SCALE),
+        );
+        let pixels = crate::ui::offscreen_as_app(gpu, rt, size);
+        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
+        crate::test_support::snap::frame("gallery", name, rt, size, &pixels, what);
+    }
+
     /// session-view's fixture transcript on the phux palette, in dark,
-    /// light and a catalog theme.
+    /// light and a catalog theme; and a pane whose service has stopped,
+    /// with and without a transcript.
     #[test]
     fn opencode_timeline_visual_review_frames() {
-        let gpu = crate::test_support::gpu();
         for (tag, dark, theme) in [
             ("dark", true, None),
             ("light", false, None),
@@ -194,20 +427,27 @@ mod on {
                 rt.update(|d, _| d.settings.theme = crate::theme::find(theme));
                 settle(&mut rt);
             }
-            rt.set_srgb_blend(true);
-            let size = (
-                crate::num::sat_u32(SIZE.0 * SCALE),
-                crate::num::sat_u32(SIZE.1 * SCALE),
-            );
-            let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, size);
-            assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-            crate::test_support::snap::frame(
-                "gallery",
+            snap(
+                &mut rt,
                 &format!("opencode-timeline-{tag}"),
-                &rt,
-                size,
-                &pixels,
                 "an OpenCode agent session's pane drawing session-view's fixture transcript",
+            );
+        }
+        for (tag, held) in [("stopped", false), ("stopped-held", true)] {
+            let (replica, mut rt) = if held {
+                timeline(true)
+            } else {
+                shown(endpoint_server())
+            };
+            let request = asked(&replica)[0];
+            let answer = EndpointAnswer::refused(Code::Stale, "");
+            let value = CommandValue::AgentEndpoint(Box::new(answer));
+            replica.client.feed(command_value(request, value)).unwrap();
+            until(&mut rt, stopped);
+            snap(
+                &mut rt,
+                &format!("opencode-timeline-{tag}-dark"),
+                "an OpenCode agent session's pane after its background service stopped",
             );
         }
     }

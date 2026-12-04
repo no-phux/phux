@@ -2,7 +2,7 @@
 //! state and each followed session's transcript.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use opencode_kit::model::{Message, Transcript};
 
@@ -60,6 +60,14 @@ impl std::fmt::Debug for OpenCode {
 }
 
 impl OpenCode {
+    /// Drop every transcript and title: they came through another phux
+    /// connection.
+    pub(super) fn forget(&mut self) {
+        self.sessions.clear();
+        self.titles.clear();
+        self.active = None;
+    }
+
     /// `messages` as session `id`'s, merged into what is held.
     pub(super) fn merge(&mut self, id: String, messages: Vec<Message>) {
         if let Some(session) = self.sessions.get_mut(&id) {
@@ -74,12 +82,18 @@ impl OpenCode {
         self.sessions.insert(id, Session::new(transcript));
     }
 
-    /// Fold one event from the server's stream into every held transcript.
-    /// True when one changed.
-    pub(super) fn apply(&mut self, ty: &str, data: &serde_json::Value) -> bool {
+    /// Fold one event from a server's stream into the held transcripts of
+    /// `on`, the sessions that server serves. True when one changed.
+    pub(super) fn apply(
+        &mut self,
+        ty: &str,
+        data: &serde_json::Value,
+        on: &HashSet<String>,
+    ) -> bool {
         let at = self.now_ms;
         let mut changed = false;
-        for session in self.sessions.values_mut() {
+        let held = self.sessions.iter_mut().filter(|(id, _)| on.contains(*id));
+        for (_, session) in held {
             if session.transcript.apply(ty, data, at) {
                 session.version += 1;
                 changed = true;

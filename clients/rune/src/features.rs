@@ -1,8 +1,8 @@
 //! Feature-owned state, presentation, and views.
 
 pub(crate) mod changes;
-pub(crate) mod plugins;
 pub(crate) mod opencode;
+pub(crate) mod plugins;
 
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
