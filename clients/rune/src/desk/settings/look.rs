@@ -3,12 +3,21 @@
 
 use phux_config_core::views::Density;
 
-use crate::desk::Desk;
+use crate::desk::{Desk, NoticeKind};
 use crate::grid;
 
 impl Desk {
-    /// Comfortable or compact, as Settings' Density row steps.
+    /// Comfortable or compact, as Settings' Density row steps. While the
+    /// sidebar's view is compact the window stays so, and the row says
+    /// why instead of changing what doesn't show.
     pub fn next_density(&mut self) {
+        if self.view_sets_compact() {
+            let view = self.views.spec.title_or(&self.views.name);
+            return self.say(
+                NoticeKind::Info,
+                format!("The {view} sidebar view is compact. Pick another view to change it."),
+            );
+        }
         self.settings.density = match self.settings.density {
             Density::Comfortable => Density::Compact,
             Density::Compact => Density::Comfortable,
@@ -19,11 +28,26 @@ impl Desk {
     /// The window's density: compact when Settings or the sidebar's view
     /// asks for it.
     pub fn density(&self) -> Density {
-        if self.settings.density == Density::Compact || self.views.spec.density == Density::Compact
-        {
+        if self.settings.density == Density::Compact || self.view_sets_compact() {
             Density::Compact
         } else {
             Density::Comfortable
+        }
+    }
+
+    /// The sidebar's view (`[sidebar.views] density`) makes the window
+    /// compact, whatever Settings chose.
+    pub fn view_sets_compact(&self) -> bool {
+        self.views.spec.density == Density::Compact
+    }
+
+    /// The Density row's value: the window's density, and when the
+    /// sidebar's view sets it, that it does.
+    pub fn density_label(&self) -> String {
+        match self.density() {
+            Density::Comfortable => "Comfortable".to_owned(),
+            Density::Compact if self.view_sets_compact() => "Compact (sidebar view)".to_owned(),
+            Density::Compact => "Compact".to_owned(),
         }
     }
 
@@ -40,5 +64,34 @@ impl Desk {
             .prefs
             .set("font_features", &self.settings.font_features);
         self.generation += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With the sidebar's view compact, the Density row shows the window's
+    /// density and says why, and pressing it explains rather than changing
+    /// a choice that wouldn't show.
+    #[test]
+    fn a_compact_sidebar_view_keeps_the_density_row_honest() {
+        let mut desk = crate::test_support::settings_window();
+        assert_eq!(desk.density_label(), "Comfortable");
+        desk.next_density();
+        assert_eq!(desk.density_label(), "Compact");
+        desk.next_density();
+
+        desk.views.spec.density = Density::Compact;
+        assert_eq!(desk.density(), Density::Compact);
+        assert_eq!(desk.density_label(), "Compact (sidebar view)");
+        desk.next_density();
+        assert_eq!(desk.settings.density, Density::Comfortable, "unchanged");
+        let notice = desk.notice.clone().expect("the press says why");
+        assert_eq!(notice.kind, NoticeKind::Info);
+        assert!(
+            notice.text.contains("sidebar view is compact"),
+            "{notice:?}"
+        );
     }
 }

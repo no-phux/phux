@@ -167,10 +167,7 @@ const DENSITY: Spec = Spec {
     // Density cycles in place, so it has nowhere to point.
     row: Row::Link {
         key: "settings-density",
-        value: |d| match d.settings.density {
-            phux_config_core::views::Density::Comfortable => "Comfortable".to_owned(),
-            phux_config_core::views::Density::Compact => "Compact".to_owned(),
-        },
+        value: Desk::density_label,
         press: Desk::next_density,
         opens: false,
     },
