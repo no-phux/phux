@@ -1,22 +1,25 @@
 //! The bar a held action waits in, and the question it asks.
 
-use crate::ui::controls::{Ground, Surface};
+use crate::ui::controls::{Cover, Edging, Ground, Surface};
 use phux_protocol::ids::ResourceId;
+use rune::el;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::desk::local_forward::Open;
+use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::layout::OVERLAY;
 
 use super::*;
 
-/// What a held action would do, and the word for doing it. A keyboard is
-/// told its key; `touch` has none to name. `called` names a terminal.
+/// What a held action would do, and the word for doing it. The key that
+/// does it is drawn beside the word as its keycap ([`keys`]), never spelt
+/// into it. `touch` has no keys, so its clipboard question names none.
+/// `called` names a terminal.
 pub(super) fn question(
     pending: &Pending,
     touch: bool,
     called: &dyn Fn(&ResourceId) -> String,
 ) -> (String, &'static str) {
-    let keyed = |bare: &'static str, keyed: &'static str| if touch { bare } else { keyed };
     match pending {
         Pending::Mirror(source, target) => (
             format!(
@@ -33,7 +36,7 @@ pub(super) fn question(
                 format!(
                     "This paste has {lines} line{plural} and would run as typed commands. Paste anyway?"
                 ),
-                keyed("Paste", "Paste (Return)"),
+                "Paste",
             )
         }
         Pending::SendDraft(owner) => (
@@ -41,30 +44,34 @@ pub(super) fn question(
                 "Send this draft to {}? Line breaks may run as separate commands.",
                 called(owner.terminal())
             ),
-            keyed("Send draft", "Send draft (Return)"),
+            "Send draft",
         ),
         Pending::Close(terminal) => (
             format!("Close {}? Anything running in it ends.", called(terminal)),
-            keyed("Close", "Close (Return)"),
+            "Close",
         ),
         Pending::CloseTab(terminals) if terminals.len() == 1 => (
             "Close this tab? Anything running in it ends.".to_owned(),
-            keyed("Close", "Close (Return)"),
+            "Close",
         ),
         Pending::CloseTab(terminals) => (
             format!(
                 "Close this tab and its {} terminals? Anything running in them ends.",
                 terminals.len()
             ),
-            keyed("Close", "Close (Return)"),
+            "Close",
         ),
         Pending::ClipboardRead(terminal, _) => (
             format!(
                 "{} wants to read your clipboard.{}",
                 called(terminal),
-                keyed("", " A allows this pane until reconnect.")
+                if touch {
+                    ""
+                } else {
+                    " A allows this pane until reconnect."
+                }
             ),
-            keyed("Allow once", "Allow once (Return)"),
+            "Allow once",
         ),
         Pending::ClipboardWrite(terminal, text) => (
             format!(
@@ -72,7 +79,7 @@ pub(super) fn question(
                 called(terminal),
                 text.chars().count()
             ),
-            keyed("Allow", "Allow (Return)"),
+            "Allow",
         ),
         // Its pane by address: a title is the program's to write.
         Pending::OpenUrl(asked) => (
@@ -80,32 +87,46 @@ pub(super) fn question(
                 "{} on {} asks to open this link here:",
                 asked.terminal, asked.machine
             ),
-            keyed("Open", "Open (O)"),
+            "Open",
         ),
-        Pending::SshSign(text) => (
-            text.clone(),
-            keyed(
-                "Sign",
-                if cfg!(target_os = "macos") {
-                    "Sign (⌘Return)"
-                } else {
-                    "Sign (Ctrl+Shift+Return)"
-                },
-            ),
-        ),
+        Pending::SshSign(text) => (text.clone(), "Sign"),
         Pending::CloseSession(_, name) => (
             format!("End session {name} and everything running in it?"),
-            keyed("End session", "End session (Return)"),
+            "End session",
         ),
     }
 }
 
-/// A terminal as the person knows it, its name beside its address
-/// (`build (@4)`), or the address alone when nothing names it. A prompt
-/// that ends a terminal or hands it the clipboard says which one.
-fn called(desk: &Desk, id: &ResourceId) -> String {
-    desk.pane_called(id)
-        .map_or_else(|| id.to_string(), |name| format!("{name} ({id})"))
+/// The keys that confirm and decline `pending`, as accelerators the kit
+/// draws as keycap glyphs beside each button's word (`↩`, `⎋`, `⌘↩`):
+/// Return and Escape, except that a link opens with O and Return declines
+/// it, and a signature takes the signing chord.
+pub(super) const fn keys(pending: &Pending) -> (&'static str, &'static str) {
+    match pending {
+        Pending::OpenUrl(_) => ("o", "return"),
+        Pending::SshSign(_) if cfg!(target_os = "macos") => ("cmd+return", "escape"),
+        Pending::SshSign(_) => ("ctrl+shift+return", "escape"),
+        _ => ("return", "escape"),
+    }
+}
+
+/// A terminal as the person knows it: its name as the sidebar shows it
+/// (`cargo test`), its address added only when another pane shares that
+/// name (`build (@4)`), and the address alone when nothing names it. A
+/// prompt that ends a terminal or hands it the clipboard says which one.
+pub(super) fn called(desk: &Desk, id: &ResourceId) -> String {
+    let Some(name) = desk.pane_called(id) else {
+        return id.to_string();
+    };
+    let panes = desk
+        .connection
+        .topology
+        .as_ref()
+        .map(|t| t.panes.as_slice());
+    let twin = panes.unwrap_or_default().iter().any(|pane| {
+        &pane.terminal_id != id && desk.pane_called(&pane.terminal_id).as_deref() == Some(&name)
+    });
+    if twin { format!("{name} ({id})") } else { name }
 }
 
 /// The link a pane asks to open: its site, then all of it, scrolling in its
@@ -178,36 +199,96 @@ pub(super) const fn destructive(pending: &Pending) -> bool {
     )
 }
 
-/// The action waiting on Return or Escape, floating over the terminals so
-/// asking never resizes them.
+/// The action waiting on Return or Escape. On a desktop it is a sheet that
+/// drops from the stage's top edge over a scrim, as a Mac window's sheet
+/// does: the terminals under it step back instead of showing through
+/// beside its words, and asking never resizes them. A phone keeps the
+/// floating bar its thumb reaches.
 pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     // A popup covers this place and asks in its own box.
     if desk.connection.popup.command().is_some() {
         return None;
     }
-    question_bar(desk, p)
+    if desk.phone.is_some() {
+        return question_bar(desk, p);
+    }
+    let t = p;
+    let card = question_card(desk, t)?;
+    let sheet = row().w_full().justify_center().px(t.space.s4).child(
+        card.key("confirm-bar")
+            .w_full()
+            .max_w(SheetWidth::Compact.max())
+            .transition(rune::Transition::opacity()),
+    );
+    Some(
+        t.frosted_scrim(el().key("confirm-scrim").cover())
+            .transition(rune::Transition::opacity())
+            // The scrim takes the press and the wheel: nothing under a
+            // question is touched until it is answered.
+            .on_drag(keep_from_pane)
+            .on_wheel(|_: &mut Desk, _, _| true)
+            .child(sheet),
+    )
 }
 
-/// [`confirm_bar`], wherever its parent puts it: an opaque floating
-/// surface (it is past the blur budget), Cancel outlined and the verb
-/// the view's one primary action, or the danger button when it ends
-/// something.
-pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
-    let t = p;
+/// The question as a sheet's card: the words over their buttons, the
+/// buttons on the trailing edge, the verb last, each with its keycap.
+fn question_card(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let pending = desk.pending.as_ref()?;
+    let (message, asked, cancel, ok) = parts(desk, pending, t);
+    let message = match asked {
+        None => message.w_full(),
+        Some(asked) => col()
+            .w_full()
+            .gap(s.s1)
+            .child(message.w_full())
+            .child(link(asked, t)),
+    };
+    let card = col()
+        .on_drag(keep_from_pane)
+        .padding(s.sheet_pad)
+        .gap(s.s4)
+        .continuous_corners()
+        .child(message)
+        .child(
+            row()
+                .w_full()
+                .gap(s.s2)
+                .items_center()
+                .justify_end()
+                .child(cancel)
+                .child(ok),
+        );
+    Some(
+        Surface::new(Tier::Overlay)
+            .edge(Edging::Outline)
+            .radius(t.radius.lg)
+            .ground(Ground::Fill(t.roles.layer.overlay.paint()))
+            .dress(card, t),
+    )
+}
+
+/// The question's words and its two buttons. Cancel is outlined and the
+/// verb the view's one primary action, or the danger button when it ends
+/// something; declining is a link's primary action. A keyboard sees each
+/// button's key as a keycap beside its word; a phone has none to show.
+fn parts<'a>(
+    desk: &Desk,
+    pending: &'a Pending,
+    t: &Tokens,
+) -> (El, Option<&'a crate::desk::open_url::Asked>, El, El) {
     let touch = desk.phone.is_some();
     let (message, verb) = question(pending, touch, &|id| called(desk, id));
     let asked = match pending {
-        Pending::OpenUrl(asked) => Some(asked),
+        Pending::OpenUrl(asked) => Some(&**asked),
         _ => None,
     };
-    let cancel = match (touch, asked) {
-        (true, _) => "Cancel",
-        (false, None) => "Cancel (Esc)",
-        (false, Some(_)) => "Don't open (Return)",
+    let cancel = if asked.is_some() {
+        "Don't open"
+    } else {
+        "Cancel"
     };
-    // Declining is a link's primary action.
     let (verb_look, cancel_look) = if destructive(pending) {
         (t.danger_button(), ButtonVariant::Outline)
     } else if asked.is_some() {
@@ -215,13 +296,19 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     } else {
         (ButtonVariant::Submit, ButtonVariant::Outline)
     };
-    let cancel = Button::new(cancel)
-        .variant(cancel_look)
+    let (ok_key, cancel_key) = keys(pending);
+    let keyed = |button: Button, key: &'static str| {
+        if touch {
+            button
+        } else {
+            button.shortcut(key).show_shortcut()
+        }
+    };
+    let cancel = keyed(Button::new(cancel).variant(cancel_look), cancel_key)
         .on_press(Desk::cancel_pending)
         .build(&t.kit)
         .key("confirm-cancel");
-    let ok = Button::new(verb)
-        .variant(verb_look)
+    let ok = keyed(Button::new(verb).variant(verb_look), ok_key)
         .on_press_tx(Desk::confirm_pending_tx)
         .build(&t.kit)
         .key("confirm-ok");
@@ -229,6 +316,17 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .font(t.ty.label)
         .color(t.roles.text.text.paint())
         .wrap();
+    (message, asked, touchable(cancel, t), touchable(ok, t))
+}
+
+/// [`confirm_bar`] as a bar, wherever its parent puts it (a popup's box, a
+/// phone's stage): an opaque floating surface (it is past the blur
+/// budget), its words beside its buttons.
+pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
+    let t = p;
+    let s = &t.space;
+    let pending = desk.pending.as_ref()?;
+    let (message, asked, cancel, ok) = parts(desk, pending, t);
     let message = match asked {
         None => message,
         Some(asked) => col()
@@ -248,8 +346,8 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .continuous_corners()
         .transition(rune::Transition::opacity())
         .child(message)
-        .child(touchable(cancel, t))
-        .child(touchable(ok, t));
+        .child(cancel)
+        .child(ok);
     Some(
         Surface::new(Tier::Floating)
             .radius(t.radius.lg)
