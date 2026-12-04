@@ -47,7 +47,7 @@ fn answer(result: CommandResult) -> EndpointAnswer {
     }
 }
 
-fn code(answer: &EndpointAnswer) -> Option<EndpointRefusalCode> {
+const fn code(answer: &EndpointAnswer) -> Option<EndpointRefusalCode> {
     match answer {
         EndpointAnswer::Refused(refusal) => Some(refusal.code),
         EndpointAnswer::Endpoint(_) => None,
@@ -132,8 +132,8 @@ fn an_opencode_session_answers_its_registered_endpoint() {
         assert_eq!(code(&other), Some(EndpointRefusalCode::NoEndpoint));
 
         drop(listener);
-        let stale = answer(endpoint_of(&mut owner, 101, &opencode).await);
-        assert_eq!(code(&stale), Some(EndpointRefusalCode::Stale));
+        let closed = answer(endpoint_of(&mut owner, 101, &opencode).await);
+        assert_eq!(code(&closed), Some(EndpointRefusalCode::Stale));
 
         std::fs::remove_file(&file).unwrap();
         let missing = answer(endpoint_of(&mut owner, 102, &opencode).await);

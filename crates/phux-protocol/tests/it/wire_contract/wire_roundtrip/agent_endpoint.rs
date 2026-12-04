@@ -16,7 +16,7 @@ fn round_trip(frame: &FrameKind) -> FrameKind {
     decoded
 }
 
-fn reply(value: CommandValue) -> FrameKind {
+const fn reply(value: CommandValue) -> FrameKind {
     FrameKind::CommandResult {
         request_id: 5,
         result: CommandResult::OkWith(value),

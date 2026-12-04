@@ -42,12 +42,13 @@ pub fn process_argv(pid: i32) -> Option<Vec<String>> {
     platform::process_argv(pid)
 }
 
-/// The variables of `pid`'s environment named in `names`, in `names`
-/// order, skipping those it does not set; `None` when the environment
-/// cannot be read (gone, another user's, or unsupported here). Only the
-/// named variables are kept: the rest of the environment, which may hold
-/// secrets, never leaves this function. The kernel's copy is the
-/// environment the process started with.
+/// The variables of `pid`'s environment named in `names`, in `names` order.
+///
+/// Unset names are skipped; `None` when the environment cannot be read
+/// (gone, another user's, or unsupported here). Only the named variables
+/// are kept: the rest of the environment, which may hold secrets, never
+/// leaves this function. The kernel's copy is the environment the process
+/// started with.
 #[must_use]
 pub fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
     if pid <= 0 {
