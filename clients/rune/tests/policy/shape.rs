@@ -27,7 +27,7 @@ const CONNECTION_FIELDS: usize = 66;
 /// reference: the phone state is a field, held by `DESK_FIELDS`, and words in
 /// comments and tests are not coupling. Counting every `phone` word instead
 /// would read about a thousand mostly harmless sites.
-const PHONE_REFERENCES: usize = 91;
+const PHONE_REFERENCES: usize = 89;
 
 /// `Err` with the remedy when `found` is not `ceiling`: above it the change
 /// is refused, below it the constant has to follow so the gain is kept.

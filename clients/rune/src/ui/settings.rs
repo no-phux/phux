@@ -331,7 +331,7 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
             Some(0.0),
             Some(0.0),
         )
-        // Its modal is the frame it stands in (`phone::settings_frame`),
+        // Its modal is the frame it stands in (`phone::frames::settings_frame`),
         // which also owns the dock its search is typed with. It arrives as
         // nothing, leaving the entrance to the page.
         .transition(rune::Transition::none())

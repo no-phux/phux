@@ -136,7 +136,14 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         // The room above stays the scrim's, a tap there closing the sheet.
         .child(el().grow(1.0).min_h(s.touch_min))
         .child(p.elevate(panel, Tier::Overlay));
-    holder(&format!("{key}-scrim"), sheet.title, sheet.close, true, p, stack)
+    holder(
+        &format!("{key}-scrim"),
+        sheet.title,
+        sheet.close,
+        true,
+        p,
+        stack,
+    )
 }
 
 /// What a phone sheet sits in: the modal that traps focus and closes on

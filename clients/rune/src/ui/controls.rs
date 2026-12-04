@@ -46,8 +46,8 @@ fn modal(e: El, close: Option<fn(&mut Desk)>) -> El {
 }
 
 /// [`scrim`] holding `content`. On a phone the modal is the frame the
-/// scrim fills ([`crate::ui::phone::frame`], keyed `key`), so it owns the
-/// dock under it; the scrim and `content` fill the room above the dock.
+/// scrim fills (keyed `key`), so it owns the dock under it; the scrim and
+/// `content` fill the room above the dock.
 pub(crate) fn held(
     desk: &Desk,
     key: &str,
@@ -65,12 +65,7 @@ pub(crate) fn held(
         .fill(t.roles.layer.scrim.paint())
         .transition(Transition::opacity())
         .children(content);
-    let frame = super::phone::frame(key, el().child(room))
-        .label(label.to_owned())
-        // It arrives as nothing, leaving the fade to the scrim, and goes
-        // as the scrim does.
-        .transition(super::phone::motion::holding(Transition::opacity()));
-    modal(frame, close)
+    modal(super::phone::scrim_frame(key, room, label), close)
 }
 
 /// A quiet square button around an icon (kit `IconButton`, ghost); `name`

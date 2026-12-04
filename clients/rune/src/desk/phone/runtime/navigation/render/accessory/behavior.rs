@@ -409,7 +409,13 @@ fn native_accessory_cue_stays_inside_presented_width_during_layout_springs() {
             inside(track.rect, cue.rect);
             inside(thumb.rect, cue.rect);
         }
-        assert!(moving, "exercise an actual non-instant width transition");
+        if open {
+            // Settings' modal owns a dock of its own, which arrives whole
+            // where the terminal's stands: nothing in it springs.
+            assert!(!moving, "the modal's dock arrives at its landed width");
+        } else {
+            assert!(moving, "exercise an actual non-instant width transition");
+        }
     }
     no_terminal_input(&client);
 }

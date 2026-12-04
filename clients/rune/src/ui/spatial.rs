@@ -62,12 +62,10 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     )
 }
 
-/// The pane picker's frame ([`super::phone::frame`]): a modal of its own
-/// over the whole phone, so it owns the dock its keys come from. The
-/// picker covers the stage under the top bar's slot, down to the dock;
-/// tabs and a find bar under the stage are as inert as the stage while it
-/// shows, so it covers them too.
-pub(super) fn picker_frame(desk: &Desk, top: f32) -> Option<El> {
+/// The pane picker, while it shows, in `page`'s look: the scrim and the
+/// panel of panes. Its modal is the frame the phone stands it in
+/// (`phone::picker_frame`).
+pub(super) fn picker_panel(desk: &Desk, page: &Look) -> Option<El> {
     if !desk.phone_picker_visible() {
         return None;
     }
@@ -77,18 +75,7 @@ pub(super) fn picker_frame(desk: &Desk, top: f32) -> Option<El> {
     let tree = phone.tree.as_ref().unwrap_or(&fallback);
     let all = spatial::rects(tree);
     all.iter().find(|(id, _)| id == &shown.resource)?;
-    let page = super::phone::page_look(desk);
-    let stage = super::phone::top_bar_slot();
-    let room = el()
-        .pin(Some(0.0), Some(top + stage), Some(0.0), Some(0.0))
-        .transition(rune::Transition::none())
-        .child(picker(desk, &all, &shown.resource, &page));
-    Some(
-        super::phone::frame("phone-picker-modal", el().child(room))
-            .modal(true, Desk::close_phone_picker)
-            .on_key(|d: &mut Desk, event, _| d.phone_picker_key(event))
-            .on_paste(|_: &mut Desk, _, _| {}),
-    )
+    Some(picker(desk, &all, &shown.resource, page))
 }
 
 /// Move and Panes, only when there is somewhere to go. A lone terminal
@@ -479,7 +466,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
                 .child(el().w_full().padding(s.s2).child(controls))
         }));
     let panel = p.elevate(panel, Tier::Floating);
-    // Its modal is the frame it stands in ([`picker_frame`]).
+    // Its modal is the frame it stands in (`phone::picker_frame`).
     el().key("phone-picker-scrim")
         .cover()
         .fill(p.roles.layer.scrim.paint())

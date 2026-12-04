@@ -483,15 +483,9 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.
     if desk.phone.is_some() {
-        let sheet = super::phone::sheet::place(row());
-        return super::phone::sheet::holder(
-            "inbox-scrim",
-            "Inbox",
-            Desk::close_inbox,
-            true,
-            t,
-            place(sheet),
-        );
+        let sheet = place(super::phone::sheet::place(row()));
+        let close = Desk::close_inbox;
+        return super::phone::sheet::holder("inbox-scrim", "Inbox", close, true, t, sheet);
     }
     super::scrim(el().key("inbox-scrim"), "Inbox", Some(Desk::close_inbox), t)
         .clip_rounded(0.0)
