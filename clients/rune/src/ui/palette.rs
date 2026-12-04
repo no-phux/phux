@@ -414,7 +414,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .key("palette-scrim")
         .cover()
         .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
-        .transition(rune::Transition::opacity())
+        .transition(super::motion::fade(t))
         .modal(true, |d: &mut Desk| d.close_palette());
     let (verb, _) = verb_and_glyph(mode);
     let panel = col()

@@ -68,6 +68,14 @@ pub(in crate::ui) fn face(mark: Mark, t: &Tokens) -> Face {
     }
 }
 
+/// What a screen reader names a row, a tab or an item: its title, then
+/// the word for its state when it tells one (`review, needs you`), so the
+/// state is heard where the badge is seen, never left to a description.
+pub(in crate::ui) fn spoken(title: &str, mark: Mark, t: &Tokens) -> String {
+    let word = tells(mark).then(|| face(mark, t).word).flatten();
+    word.map_or_else(|| title.to_owned(), |word| format!("{title}, {word}"))
+}
+
 /// A mark's colour: its tone's, never a decoration.
 pub(in crate::ui) fn mark_color(mark: Mark, ink: &Tokens) -> Color {
     face(mark, ink).ink

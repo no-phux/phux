@@ -473,7 +473,7 @@ pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             .w_full()
             .px(s.s3)
             .items_center()
-            .transition(rune::Transition::opacity())
+            .transition(super::motion::fade(t))
             .child(Surface::new(Tier::Raised).dress(surface, t)),
     )
 }

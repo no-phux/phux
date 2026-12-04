@@ -385,7 +385,7 @@ fn block(m: &Metrics, cell: &BlockCell<Color>) -> El {
 
 fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
     perf::ROWS_BUILT.incr();
-    let mut out = el().w_full().h(m.cell_h);
+    let mut out = el().w_full().h(m.cell_h).a11y_hidden();
     for run in &row.backgrounds {
         out = out.child(rect(m, run.start, run.end.saturating_sub(run.start)).fill(run.color));
     }
@@ -469,7 +469,13 @@ fn build(
         )
         .fill(list.background)
         // A row that moves lands at once: output never slides or fades.
-        .instant_changes();
+        .instant_changes()
+        // A screen reader reads the screen as one read-only text area; the
+        // glyph runs under it are drawing, not words (`row_el`).
+        .role("terminal")
+        .label("Terminal")
+        .read_only(true)
+        .a11y_value(frame.text());
     let (under, over) = images::layers(frame, metrics);
     if let Some(under) = under {
         grid = grid.child(under);

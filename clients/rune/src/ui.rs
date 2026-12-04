@@ -29,6 +29,7 @@ mod icons;
 mod inbox;
 mod item;
 mod machines;
+pub(crate) mod motion;
 mod news;
 mod onboarding;
 mod overlay;
@@ -344,11 +345,7 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
         Surface::Galaxy => {
             // A child of the view: the view is modal, so anything beside it is inert.
             let right = cx.chrome_insets().trailing;
-            Some(galaxy::view(desk, p, cx).child(playground::esc_chip(
-                p,
-                Desk::close_galaxy,
-                right,
-            )))
+            Some(galaxy::view(desk, p).child(playground::esc_chip(p, Desk::close_galaxy, right)))
         }
         // A phone's Settings is already painted in its stage, not a scrim.
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),

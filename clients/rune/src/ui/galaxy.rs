@@ -12,7 +12,7 @@ mod sky;
 mod tests;
 
 use crate::ui::Paint;
-use rune::{Color, Cx, El, LineCap, Shape, TextStyle, canvas, col, el, row, text};
+use rune::{Color, El, LineCap, Shape, TextStyle, canvas, col, el, row, text};
 
 use self::sky::{Grown, Sky, State};
 use super::playground as hud;
@@ -35,8 +35,8 @@ const EYEBROW: TextStyle = TextStyle::new(10.0, 650.0).mono().tracking(2.0);
 const STATS: TextStyle = TextStyle::new(11.0, 500.0).mono().tracking(1.0);
 const BUTTON: TextStyle = TextStyle::new(11.0, 650.0).mono().tracking(1.5);
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &Cx<Desk>) -> El {
-    desk.galaxy.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
+    desk.galaxy.still.set(p.motion.reduced);
     let planets = desk.fleet_machines();
     let plan = Desk::galaxy_plan(&planets);
     let camera = desk.galaxy.camera;

@@ -183,7 +183,11 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     // Marks lead the name inline, so the label starts where the rows'
     // program icons do instead of behind an empty column.
     let heading = heading.children(leading);
-    let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
+    // The heading's label names it; its text would be read twice.
+    let name_line = text(session.name.to_owned())
+        .font(font)
+        .color(ink.paint())
+        .a11y_hidden();
     let heading = heading.child(if session.branch {
         name_line.truncate_middle()
     } else {
@@ -196,14 +200,15 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
             .color(t.roles.text.faint.paint())
             .a11y_hidden()
     }));
-    match key {
+    let heading = match key {
         Some(key) => {
             heading
                 .pressable(t)
                 .focusable(true)
                 .focus_selected(session.current)
                 .cursor(rune::Cursor::Grab)
-                .label(format!("Open session {label}"))
+                .role("treeitem")
+                .label(session_name(session))
                 .help("Drag to reorder session")
                 .on_press_tx(move |d: &mut Desk, tx| {
                     d.show_session(&name);
@@ -228,6 +233,20 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                 .on_double_press(move |d: &mut Desk| d.rename_session(key, &label))
         }
         None => heading.label(session.name.to_owned()),
+    };
+    match &session.fold {
+        Some((_, folded)) => heading.expanded(!folded),
+        None => heading,
+    }
+}
+
+/// What a screen reader names a session's heading: the session, and how
+/// many of its terminals need you.
+fn session_name(session: &Header<'_>) -> String {
+    match session.counts.needs_you {
+        0 => format!("Session {}", session.name),
+        1 => format!("Session {}, 1 needs you", session.name),
+        n => format!("Session {}, {n} need you", session.name),
     }
 }
 

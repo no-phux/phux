@@ -184,6 +184,30 @@ fn redraw(rows: u16, cols: u16, index: u64) -> String {
     })
 }
 
+/// The node of `tree` whose role is `role`, depth first.
+fn with_role<'a>(tree: &'a serde_json::Value, role: &str) -> Option<&'a serde_json::Value> {
+    if tree["role"] == role {
+        return Some(tree);
+    }
+    let children = tree["children"].as_array()?;
+    children.iter().find_map(|child| with_role(child, role))
+}
+
+#[test]
+fn a_screen_reader_reads_the_screen_as_one_read_only_text_area() {
+    let (mut replica, mut runtime) = fixture(40, 5, 1);
+    replica.feed("\x1b[2J\x1b[Hhello\r\n  world");
+    draw(&mut runtime);
+    let tree = runtime.accessibility_json();
+    let terminal = with_role(&tree, "terminal").expect("a terminal node");
+    assert_eq!(terminal["name"], "Terminal");
+    assert_eq!(terminal["value"], "hello\n  world");
+    let states = terminal["states"].as_array().expect("states");
+    assert!(states.iter().any(|s| s == "read-only"), "{states:?}");
+    // The glyph runs are drawing: the words are the text area's, once.
+    assert_eq!(tree.to_string().matches("hello").count(), 1, "{tree}");
+}
+
 fn terminal_phases() {
     const FRAMES: u64 = 128;
     let (mut replica, mut runtime) = fixture(80, 24, 1);

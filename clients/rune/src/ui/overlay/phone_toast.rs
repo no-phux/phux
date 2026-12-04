@@ -1,7 +1,7 @@
 //! Phone notices stay inside the terminal stage, never behind the composer.
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
-use rune::{Edge, El, ScrollSpec, Transition, col, el, row, text};
+use rune::{Edge, El, ScrollSpec, col, el, row, text};
 use rune_kit::ToastRegion;
 use rune_kit::toast_stack::ToastEntry;
 
@@ -129,10 +129,7 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .continuous_corners()
         .fill(ground)
         .border(s.hairline, edge.paint())
-        .transition(Transition::asymmetric(
-            Transition::move_edge(Edge::Top).springs(t.motion.pop),
-            Transition::opacity(),
-        ))
+        .transition(crate::ui::motion::rise(Edge::Top, t.motion.pop, t))
         .child(contents);
     t.elevate(card, Tier::Floating)
 }

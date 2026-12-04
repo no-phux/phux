@@ -78,6 +78,11 @@ pub(crate) use layout::{SHEET, SheetWidth};
 pub(crate) const MONO: Family = Family::Named("Paper Mono");
 
 /// The design springs as Rune pairs, the curves and loops, and the enter scale.
+///
+/// Every animated transition in the window takes its springs from here (a
+/// code-policy test, `tests/policy/motion.rs`, holds the views to it), so
+/// Reduce Motion is one switch: [`Self::for_motion`] lands every pair at
+/// once, travel, scale and fade alike.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct MotionPairs {
     pub(crate) press: SpringPair,
@@ -94,6 +99,10 @@ pub(crate) struct MotionPairs {
     pub(crate) shimmer: f32,
     pub(crate) indeterminate: f32,
     pub(crate) enter_scale: f32,
+    /// Whether these are Reduce Motion's pairs: every spring lands at once,
+    /// and views that run their own clocks (the galaxy, the onboarding fox)
+    /// hold still.
+    pub(crate) reduced: bool,
 }
 
 const fn spring(s: tok::Spring) -> Spring {
@@ -122,6 +131,31 @@ impl MotionPairs {
             shimmer: m.r#loop.shimmer.period,
             indeterminate: m.r#loop.indeterminate.period,
             enter_scale: m.enter_scale,
+            reduced: false,
+        }
+    }
+
+    /// The house pairs, or under Reduce Motion the same pairs landing at
+    /// once: [`SpringPair::NONE`] enters and leaves in the frame it starts,
+    /// where Rune's own reduction would still fade an opacity over a
+    /// fraction of a second.
+    pub(crate) const fn for_motion(reduce: bool) -> Self {
+        let house = Self::house();
+        if !reduce {
+            return house;
+        }
+        let still = SpringPair::NONE;
+        Self {
+            press: still,
+            control: still,
+            select: still,
+            list: still,
+            pop: still,
+            drawer: still,
+            page: still,
+            settle: still,
+            reduced: true,
+            ..house
         }
     }
 }
@@ -155,6 +189,10 @@ fn icon_at(scale: f32) -> tok::Icon {
 /// turns. Equal inputs share one `Tokens`, and the inputs alone set its
 /// [`Tokens::version`], so a knob added here reaches every memo keyed on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent system settings, each its own knob"
+)]
 pub(crate) struct Inputs {
     pub(crate) form: Form,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
@@ -168,6 +206,9 @@ pub(crate) struct Inputs {
     pub(crate) type_scale: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
+    /// The system's Reduce Motion: every spring lands at once
+    /// ([`MotionPairs::for_motion`]).
+    pub(crate) reduce_motion: bool,
     /// How tightly lists draw (`[sidebar.views] density`).
     pub(crate) density: Density,
 }
@@ -185,10 +226,11 @@ impl Hash for Inputs {
             type_scale,
             increased_contrast,
             reduce_transparency,
+            reduce_motion,
             density,
         } = *self;
         (form, theme, dark, forced, density).hash(h);
-        (increased_contrast, reduce_transparency).hash(h);
+        (increased_contrast, reduce_transparency, reduce_motion).hash(h);
         [glass, type_scale].map(f32::to_bits).hash(h);
     }
 }
@@ -205,6 +247,7 @@ impl Inputs {
             type_scale: 1.0,
             increased_contrast: false,
             reduce_transparency: false,
+            reduce_motion: false,
             density: Density::Comfortable,
         }
     }
@@ -324,7 +367,7 @@ impl Tokens {
             Form::Desktop => (ty, ty),
             Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
         };
-        let motion = MotionPairs::house();
+        let motion = MotionPairs::for_motion(inputs.reduce_motion);
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
         let tiers = if forced {
@@ -390,6 +433,7 @@ impl Tokens {
             increased_contrast: cx.system_increased_contrast(),
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
+            reduce_motion: cx.is_reduced_motion(),
             type_scale: desk.type_scale(),
             density: desk.views.spec.density,
             ..Inputs::system(dark)

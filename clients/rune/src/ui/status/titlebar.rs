@@ -48,6 +48,12 @@ fn lost(t: &Tokens) -> El {
         )
 }
 
+/// `e`, out of the accessibility tree when it says nothing: a reader
+/// would stop on an empty label.
+fn spoken_if_any(e: El, words: &str) -> El {
+    if words.is_empty() { e.a11y_hidden() } else { e }
+}
+
 /// What is on screen, unless tabs say that already.
 fn place(desk: &Desk, t: &Tokens) -> El {
     let session = desk.selected_session_name().unwrap_or_default();
@@ -74,12 +80,13 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         .shrink()
         .grow(TITLEBAR.place_share)
         .items_center()
-        .child(
-            text(session)
+        .child(spoken_if_any(
+            text(session.clone())
                 .font(t.ty.label.medium())
                 .color(t.roles.text.text.paint())
                 .truncate(),
-        )
+            &session,
+        ))
         .children(terminal)
 }
 

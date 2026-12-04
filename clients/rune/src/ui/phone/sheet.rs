@@ -172,7 +172,7 @@ pub(in crate::ui) fn holder(
         .key(format!("{key}-dim"))
         .cover()
         .fill(p.roles.layer.scrim.paint())
-        .transition(Transition::opacity().springs(p.motion.drawer))
+        .transition(crate::ui::motion::fade_on(p.motion.drawer, p))
         .inert()
         .a11y_hidden();
     let room = el()

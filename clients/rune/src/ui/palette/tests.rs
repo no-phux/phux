@@ -39,6 +39,49 @@ fn rows_are_options_in_one_list_and_the_picked_row_is_selected() {
     }
 }
 
+/// The palette's accessibility tree pins each result's role, name, state
+/// and action: a terminal's row says its state's word after its title.
+#[test]
+fn a_screen_reader_hears_each_result_named_with_its_state_and_the_pick_selected() {
+    let mut rt = crate::ui::sidebar::tests::listed(true);
+    rt.on_key = Some(Desk::key);
+    rt.update(|d, _| d.toggle_palette());
+    rt.frame(2.0);
+    let tree = rt.accessibility_json();
+    let list = crate::ui::keyed(&tree, "palette-results").expect("the results");
+    assert_eq!(
+        (&list["role"], &list["name"]),
+        (&"list-box".into(), &"Results".into())
+    );
+    let rows: Vec<&serde_json::Value> = (0..)
+        .map_while(|index| crate::ui::keyed(&tree, &crate::ui::element_keys::palette_row(index)))
+        .collect();
+    assert!(rows.len() > 1, "{tree}");
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["role"], "list-box-option", "{row}");
+        let selected = if index == 0 { "selected" } else { "unselected" };
+        assert!(
+            row["states"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == selected),
+            "{row}"
+        );
+        assert!(
+            row["actions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "click"),
+            "{row}"
+        );
+    }
+    let named = |name: &str| rows.iter().any(|row| row["name"] == name);
+    assert!(named("pane 2, needs you"), "{tree}");
+    assert!(named("pane 1, working"), "{tree}");
+}
+
 #[test]
 fn the_arrows_move_the_picked_row() {
     let mut rt = palette(true, false);
