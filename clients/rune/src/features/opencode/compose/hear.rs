@@ -1,0 +1,280 @@
+//! What a connection's news means for the writing state: prompts taken or
+//! refused, requests raised and settled, Stop answered.
+
+use opencode_kit::client::Incoming;
+use opencode_kit::model::Pending;
+use opencode_kit::wire_error::{WireError, WireKind};
+use rune::TextEdit;
+use serde_json::Value;
+
+use super::{Compose, Outgoing};
+
+impl Compose {
+    /// Drop what came through another phux connection.
+    pub(in crate::features::opencode) fn forget(&mut self) {
+        *self = Self {
+            drafts: std::mem::take(&mut self.drafts),
+            ..Self::default()
+        };
+    }
+
+    /// Whether `session` is `top` or a subagent somewhere under it.
+    pub(super) fn under(&self, session: &str, top: &str) -> bool {
+        let mut at = Some(session);
+        for _ in 0..32 {
+            match at {
+                Some(x) if x == top => return true,
+                Some(x) => at = self.parents.get(x).and_then(Option::as_deref),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    /// Whether a Stop went to `session` and OpenCode hasn't said how it went.
+    pub(in crate::features::opencode) fn stopping(&self, session: &str) -> bool {
+        self.stopping.contains(session)
+    }
+
+    /// What `session`'s run waits on the person for: a permission or an
+    /// answer, its subagents' included.
+    pub(in crate::features::opencode) fn waiting(
+        &self,
+        session: &str,
+    ) -> Option<session_view::working::Waiting> {
+        let p = self
+            .pending
+            .iter()
+            .find(|p| self.under(p.session(), session))?;
+        Some(match p {
+            Pending::Permission { .. } => session_view::working::Waiting::Approval,
+            Pending::Form { .. } => session_view::working::Waiting::Answer,
+        })
+    }
+
+    /// Note a request OpenCode raised, unless its answer already went.
+    fn add(&mut self, p: Pending) -> bool {
+        if self.pending.iter().any(|q| q.id() == p.id()) {
+            return false;
+        }
+        self.pending.push(p);
+        true
+    }
+
+    /// A request OpenCode settled, here or anywhere else.
+    fn settle(&mut self, id: &str) -> bool {
+        let before = self.pending.len();
+        self.pending.retain(|p| p.id() != id);
+        self.replying.remove(id);
+        self.dock.forget(id);
+        before != self.pending.len()
+    }
+
+    /// Fold what a connection heard into the writing state. True when
+    /// anything drawn may have changed.
+    pub(in crate::features::opencode) fn hear(
+        &mut self,
+        heard: &Incoming,
+        busy: impl Fn(&str) -> bool,
+    ) -> bool {
+        match heard {
+            Incoming::Info(info) => {
+                self.parents.insert(info.id.clone(), info.parent.clone());
+                false
+            }
+            Incoming::Pending {
+                session,
+                permissions,
+                forms,
+                ..
+            } => self.reread(session, permissions, forms),
+            Incoming::Event { ty, data } => self.event(ty, data),
+            Incoming::PromptAccepted { session, id } => self.accepted(session, id, busy(session)),
+            Incoming::SendFailed { session, id, error } => self.send_failed(session, id, error),
+            Incoming::RequestReplied(_) => true,
+            Incoming::InterruptAcknowledged { session, .. } => self.stopping.remove(session),
+            Incoming::Failed(error) if error.method != "GET" => self.write_failed(error),
+            _ => false,
+        }
+    }
+
+    /// A fresh read of `session`'s open requests: what it lists replaces
+    /// what was held for it. A read that failed changes nothing.
+    fn reread(
+        &mut self,
+        session: &str,
+        permissions: &Result<Vec<Pending>, WireError>,
+        forms: &Result<Vec<Pending>, WireError>,
+    ) -> bool {
+        let mut changed = false;
+        for (read, form) in [(permissions, false), (forms, true)] {
+            let Ok(listed) = read else { continue };
+            let gone: Vec<String> = self
+                .pending
+                .iter()
+                .filter(|p| p.session() == session && matches!(p, Pending::Form { .. }) == form)
+                .filter(|p| !listed.iter().any(|l| l.id() == p.id()))
+                .map(|p| p.id().to_owned())
+                .collect();
+            for id in gone {
+                changed |= self.settle(&id);
+            }
+            for p in listed {
+                changed |= self.add(p.clone());
+            }
+        }
+        changed
+    }
+
+    fn event(&mut self, ty: &str, data: &Value) -> bool {
+        match ty {
+            "permission.asked" => {
+                opencode_kit::model::parse_permission(data).is_some_and(|p| self.add(p))
+            }
+            "form.created" => opencode_kit::model::parse_form(data).is_some_and(|p| self.add(p)),
+            "permission.replied" => data["requestID"].as_str().is_some_and(|id| self.settle(id)),
+            "form.replied" | "form.cancelled" => {
+                let id = data["id"].as_str().or_else(|| data["form"]["id"].as_str());
+                id.is_some_and(|id| self.settle(id))
+            }
+            "session.inbox.enqueued" => self.inbox(data, true),
+            "session.inbox.delivered" | "session.inbox.cancelled" => self.inbox(data, false),
+            "session.execution.succeeded"
+            | "session.execution.failed"
+            | "session.execution.interrupted" => data["sessionID"]
+                .as_str()
+                .is_some_and(|id| self.stopping.remove(id)),
+            _ => false,
+        }
+    }
+
+    /// The session's inbox took (`queued`) or let go of one of its prompts.
+    fn inbox(&mut self, data: &Value, queued: bool) -> bool {
+        let Some(session) = data["sessionID"].as_str() else {
+            return false;
+        };
+        let item = data["inboxID"].as_str().or_else(|| data["id"].as_str());
+        let ours = match self.outgoing.get(session) {
+            Some(Outgoing::Sending { id, .. } | Outgoing::Queued { id }) => Some(id.clone()),
+            _ => None,
+        };
+        let Some(id) = ours.filter(|id| item.is_none_or(|item| item == id)) else {
+            return false;
+        };
+        if queued {
+            self.outgoing
+                .insert(session.to_owned(), Outgoing::Queued { id });
+        } else {
+            self.outgoing.remove(session);
+        }
+        true
+    }
+
+    fn accepted(&mut self, session: &str, id: &str, busy: bool) -> bool {
+        match self.outgoing.get(session) {
+            Some(Outgoing::Sending {
+                id: sent,
+                busy: was,
+                ..
+            }) if sent == id => {
+                if *was || busy {
+                    let id = id.to_owned();
+                    self.outgoing
+                        .insert(session.to_owned(), Outgoing::Queued { id });
+                } else {
+                    self.outgoing.remove(session);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn send_failed(&mut self, session: &str, id: &str, error: &WireError) -> bool {
+        let sent = match self.outgoing.get(session) {
+            Some(Outgoing::Sending { id: sent, text, .. }) if sent == id => Some(text.clone()),
+            Some(Outgoing::Queued { id: sent }) if sent == id => None,
+            _ => return false,
+        };
+        // Its words go back into the field, unless something new is there.
+        let draft = self.drafts.entry(session.to_owned()).or_default();
+        if let Some(text) = sent.filter(|_| draft.text.trim().is_empty()) {
+            let focused = draft.focused;
+            *draft = TextEdit::new(&text);
+            draft.focused = focused;
+        }
+        let why = failed_prompt(error);
+        self.outgoing
+            .insert(session.to_owned(), Outgoing::Failed { why });
+        true
+    }
+
+    /// A dock answer or a Stop that OpenCode didn't take: its request
+    /// takes answers again (or is gone, when OpenCode no longer has it),
+    /// and the pane says why.
+    fn write_failed(&mut self, error: &WireError) -> bool {
+        let session = self
+            .stopping
+            .iter()
+            .find(|s| error.path.contains(&format!("/{s}/interrupt")))
+            .cloned();
+        if let Some(session) = session {
+            self.stopping.remove(&session);
+            let why = format!("OpenCode didn't stop the run: {}.", reason(error));
+            self.note.insert(session, why);
+            return true;
+        }
+        let Some(id) = self
+            .replying
+            .iter()
+            .find(|id| error.path.contains(id.as_str()))
+            .cloned()
+        else {
+            return false;
+        };
+        self.replying.remove(&id);
+        let session = self
+            .pending
+            .iter()
+            .find(|p| p.id() == id)
+            .map(|p| p.session().to_owned());
+        if error.status() == Some(404) {
+            self.settle(&id);
+        }
+        if let Some(session) = session {
+            let why = format!("OpenCode didn't take that answer: {}.", reason(error));
+            self.note.insert(session, why);
+        }
+        true
+    }
+}
+
+/// What went wrong with a call, in a few plain words.
+fn reason(error: &WireError) -> String {
+    match &error.kind {
+        WireKind::Unreachable(_) => "it isn't answering".to_owned(),
+        WireKind::TimedOut | WireKind::Dropped(_) => "the connection dropped".to_owned(),
+        WireKind::Status {
+            status: 401 | 403, ..
+        } => "it turned the password away".to_owned(),
+        WireKind::Status { status: 404, .. } => "it no longer has that request".to_owned(),
+        WireKind::Status {
+            message: Some(m), ..
+        } if !m.trim().is_empty() && m.len() <= 120 => m.trim().trim_end_matches('.').to_owned(),
+        _ => "it couldn't take it".to_owned(),
+    }
+}
+
+/// Why a prompt didn't go, and what became of it.
+fn failed_prompt(error: &WireError) -> String {
+    match error.kind {
+        // The request may have arrived: never send it again unasked.
+        WireKind::TimedOut | WireKind::Dropped(_) => "OpenCode didn't confirm the prompt; it may \
+             have arrived. Check the timeline before sending it again."
+            .to_owned(),
+        _ => format!(
+            "Not sent: {}. Your prompt is back in the field.",
+            reason(error)
+        ),
+    }
+}

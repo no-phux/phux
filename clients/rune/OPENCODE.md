@@ -6,7 +6,9 @@ session as OpenCode's own timeline, using `session-view` from
 window's palette. Release builds leave the feature off. With
 `[labs] opencode-timeline = true`, an `AgentSession` whose provider is
 `opencode` and that names its native session is listed beside its terminal,
-and its pane shows the timeline read-only. With the lab off, or in a build
+and its pane shows the timeline. When the phux server hands that pane the
+session's endpoint, it also has OpenCode's composer and its permission and
+question docks; otherwise it is read-only. With the lab off, or in a build
 without the feature, nothing changes.
 
 The rest of this page is how the feature is built, tried and kept in step
@@ -25,7 +27,7 @@ terminal from it. With the lab off, or without the feature, every call in
 
 ```sh
 cargo run --features opencode-view -- --socket /tmp/phux-test/s
-just rune-snap /tmp/rune-frames opencode_timeline   # gallery/opencode-timeline-*.png
+just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-{timeline,compose}-*.png
 ```
 
 ## Reaching OpenCode
@@ -41,7 +43,8 @@ another machine forwards the port through its own phux connection, as a
 `localhost` link does, and connects to the local end. That forward is
 listed in the palette and stops with the connection. Panes whose answers
 name the same server share one connection. The window reads messages,
-session info and the event stream, and never writes. It never reads
+session info, open requests and the event stream, and writes only from
+the pane in front ([Writing](#writing)). It never reads
 OpenCode's `service.json` itself. A prompt sent from elsewhere (phux's ACP
 host, another client) reaches the stream only as an inbox delivery, so the
 window reads that session's messages again when one is delivered.
@@ -73,8 +76,55 @@ service as the same user (`opencode service start`), launch
 `phux launch opencode --acp --session work`, and open the agent session
 with the lab on.
 
-Not yet: the composer, permission and question docks, the phone, and
-fetching media.
+## Writing
+
+The pane in front (the one with the keyboard) draws session-view's own
+composer under the timeline, and writes on the connection it reads from
+(`src/features/opencode/compose.rs`). Return sends the prompt through
+OpenCode's API with a message id of its own. The line under the field says
+**Sending…** until OpenCode takes it, **Queued** while it waits behind the
+running turn, and why when OpenCode turns it away; the words then come
+back into the field. A send whose answer never came says it may have
+arrived and is never sent again by itself. Stop, or session-view's stop
+shortcut while a turn runs, interrupts the run (`resume=true`, as
+OpenCode's desktop app does). A write that fails never stops the pane,
+and a 404 on one means the request was already settled elsewhere.
+
+While the composer has focus, or a dock stands in its place, the window
+is in `Modal::FeatureField`: like the find field, it owns typing, paste
+and IME, and the window's clipboard and screenshot commands don't run
+over it. The pane has no terminal view, so nothing typed reaches one.
+
+A request OpenCode raises (a permission, or its question tool's form)
+replaces the composer with session-view's dock, a subagent's on its
+parent's pane, and the dock takes the keyboard. Its answer goes back
+through OpenCode, and the dock closes when OpenCode says the request was
+settled, here or anywhere else. Allow is a press or ⌘↩ (Ctrl+Return off
+macOS), never a plain Return, Space or a held key, as phux's held actions
+are decided; ⌘⌫ or **Deny** rejects. This holds for every permission,
+which covers the destructive and credential-bearing ones.
+
+**The Inbox.** A session phux's ACP host runs asks its permissions over
+ACP too, and the host waits on that answer; it doesn't withdraw its
+question when the request is answered another way. So while that host has
+a question open, the dock's place shows phux's own question, the Inbox's
+card with the same draft and buttons, and the answer goes over ACP, which
+settles both. While its turn runs, OpenCode's copy of a permission stays
+out of the dock. Each request is decided in one place, by one route.
+OpenCode's question forms are never phux questions (OpenCode cancels them
+for an ACP client that can't show forms), so they are answered only in the
+dock. Sessions phux's ACP host doesn't run have no Inbox entry and use the
+dock alone.
+
+**Who may write.** The phux server hands out the endpoint only to a caller
+with input on the session's terminal and on the server
+([security](../../docs/security.md#agent-provider-endpoints)), the access
+that already types into the agent. A window without it, or a pane still
+looking or stopped, draws no composer and no dock and writes nothing; its
+caption says read-only.
+
+Not yet: attachments, agent and model pickers, the phone, and fetching
+media.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

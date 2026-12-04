@@ -1,0 +1,204 @@
+//! Writing to an OpenCode session from its pane: session-view's composer
+//! (send, Stop) and its permission and question docks, answered through
+//! OpenCode's own API on the connection the pane follows.
+//!
+//! Only a pane that holds its session's endpoint writes (`Live::writer`):
+//! the phux server hands one out only to a caller with input on the
+//! session's terminal and on the server, which may type into the agent
+//! already. A view-only window never gets one, so it never draws a
+//! composer or a dock.
+//!
+//! A permission is approved only by a press or by ⌘↩ (Ctrl+Return off
+//! macOS), never by a plain Return, Space or a held key, as phux's own
+//! held actions are decided (`desk::inbox`). Deny takes any of them.
+//!
+//! A session phux's ACP host runs asks its permissions over ACP while its
+//! turn is live, and the host waits on that answer. Those show as phux's
+//! own question (the Inbox's, drawn in the dock's place), so the decision
+//! goes over ACP and both sides close it; OpenCode's copy of the request
+//! stays out of the dock (`acp_holds`). A question OpenCode asks (its
+//! question tool's form) only ever shows here: phux's ACP host takes none.
+
+use std::collections::{HashMap, HashSet};
+
+use opencode_kit::client::Write;
+use opencode_kit::model::Pending;
+use phux_protocol::ids::ResourceId;
+use rune::{El, Key, KeyEvent, TextEdit, Tx};
+use session_view::dock::{self, DockHost, permission};
+
+use crate::desk::Desk;
+
+mod hear;
+mod host;
+
+/// How a session's last prompt stands until it lands in the timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Outgoing {
+    /// Handed to OpenCode, not yet taken: its words come back to the field
+    /// if OpenCode turns it away.
+    Sending {
+        id: String,
+        text: String,
+        busy: bool,
+    },
+    /// Taken, and waiting for the turn that is running to end.
+    Queued { id: String },
+    /// Not taken, and why, in the pane's words.
+    Failed { why: String },
+}
+
+/// The window's writing state for OpenCode sessions, by OpenCode's id.
+#[derive(Default)]
+pub(super) struct Compose {
+    /// Each session's unsent prompt.
+    drafts: HashMap<String, TextEdit>,
+    /// What the composer edits while no session is in front.
+    spare: TextEdit,
+    /// Each session's last prompt, until it lands.
+    pub(super) outgoing: HashMap<String, Outgoing>,
+    /// Open permissions and questions, as the servers told of them.
+    pub(super) pending: Vec<Pending>,
+    /// Each session OpenCode named, and its parent: a subagent's request
+    /// shows on its root's pane.
+    pub(super) parents: HashMap<String, Option<String>>,
+    /// session-view's dock: the question's place and the permission queue.
+    pub(super) dock: dock::Dock,
+    /// Requests whose answer is on its way; their buttons are off.
+    replying: HashSet<String>,
+    /// Sessions a Stop went to, until OpenCode says how it went.
+    stopping: HashSet<String>,
+    /// The dock face last drawn, so a new one takes the keyboard.
+    shown: Option<String>,
+    /// Why an answer or a Stop didn't go, by session.
+    pub(super) note: HashMap<String, String>,
+}
+
+impl std::fmt::Debug for Compose {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Compose")
+            // Prompts and drafts are the person's words: never in a log.
+            .field("outgoing", &self.outgoing.len())
+            .field("pending", &self.pending.len())
+            .field("replying", &self.replying)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The pane in front, its session and its write lane, while it holds an
+/// endpoint.
+fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
+    let oc = &desk.features.opencode;
+    let id = oc.front.as_ref()?;
+    let session = oc.active.clone()?;
+    Some((session, oc.live.writer(id)?))
+}
+
+/// Whether pane `id` may write: it is the one in front, and the phux
+/// server handed it its session's endpoint.
+pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
+    let oc = &desk.features.opencode;
+    oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
+}
+
+/// phux's ACP host for agent session `id`, when it runs it: its parent
+/// terminal and whether a question of its is open there.
+fn acp(desk: &Desk, id: &ResourceId) -> Option<(ResourceId, bool, bool)> {
+    let topology = desk.connection.topology.as_ref()?;
+    let agent = topology.agent_sessions.iter().find(|a| &a.id == id)?;
+    let terminal = agent.parent.clone()?;
+    let (session, view) = desk.inbox.questions.views.get(&terminal)?;
+    (session == id && view.connected).then(|| {
+        let asking = !view.questions.is_empty();
+        let turn = view.turn_id.is_some();
+        (terminal, asking, turn)
+    })
+}
+
+/// Whether phux's ACP host holds this pane's permissions: one of its
+/// questions is open, or its turn is live and will ask over ACP. OpenCode's
+/// copy of the request then stays out of the dock, so nothing is answered
+/// twice or by two different routes.
+pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
+    acp(desk, id).is_some_and(|(_, asking, turn)| asking || turn)
+}
+
+/// phux's own question for this pane's session, drawn where the dock
+/// goes: the same draft, buttons and receipts as its Inbox row.
+pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {
+    let (terminal, asking, _) = acp(desk, id)?;
+    if !asking {
+        return None;
+    }
+    let ask = desk.inbox.questions.ask(&terminal)?;
+    Some(crate::ui::questions::panel(desk, &terminal, &ask, t))
+}
+
+/// Each poll: keep the permission queue in step with what is open, and
+/// when the dock's face changes, morph to it and give it the keyboard.
+pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
+    let oc = &desk.features.opencode;
+    let writes = oc.front.as_ref().is_some_and(|front| writable(desk, front));
+    let mut changed = permission::sync(desk);
+    // Only the pane that writes draws a dock, and only it takes the keyboard.
+    let shown = writes.then(|| dock::shown(desk)).flatten();
+    if shown == desk.features.opencode.compose.shown {
+        return changed;
+    }
+    changed = true;
+    desk.features.opencode.compose.shown.clone_from(&shown);
+    dock::morph(desk, tx);
+    match shown {
+        Some(_) if dock::question::id(desk).is_some() => {
+            dock::question::reveal_focus(desk, tx);
+        }
+        Some(_) => tx.focus(permission::PERMISSION_FOCUS, true),
+        None => {}
+    }
+    changed
+}
+
+/// The keys a dock takes while its pane has the keyboard: the question's
+/// own keys, and ⌘↩ / ⌘⌫ to allow once or deny a permission.
+pub(super) fn key(desk: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if dock::question::id(desk).is_some() {
+        return dock::question::key(desk, ev, tx);
+    }
+    let Some(asked) = permission::asked(desk) else {
+        return false;
+    };
+    let decision = match ev.key {
+        Key::Enter => "once",
+        Key::Backspace => "reject",
+        _ => return false,
+    };
+    if !decision_chord(ev, tx) {
+        return false;
+    }
+    if !desk.dock_busy(asked.id()) {
+        permission::decide(desk, asked.id(), decision, tx);
+    }
+    true
+}
+
+/// ⌘ on a Mac, Ctrl elsewhere, without a repeat: the chord that decides.
+fn decision_chord(ev: &KeyEvent, tx: &Tx) -> bool {
+    let m = ev.mods;
+    let held = if cfg!(target_os = "macos") {
+        m.cmd
+    } else {
+        m.ctrl
+    };
+    held && !m.alt && !tx.key_repeat()
+}
+
+/// The buttons that approve a permission.
+const APPROVE: [&str; 2] = ["perm-once", "perm-always"];
+
+/// Plain Return or Space on Allow is swallowed before the button sees it,
+/// and every key that repeats is: an approval is a press or the chord.
+fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let on_approve = tx.focused().is_some_and(|key| APPROVE.contains(&key));
+    let activates = matches!(ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == " ");
+    on_approve && activates && (tx.key_repeat() || !decision_chord(ev, tx))
+}

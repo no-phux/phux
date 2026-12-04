@@ -14,15 +14,16 @@
 //! when the connection drops. A pane that leaves the screen drops its
 //! state, a connection no pane uses drops, and a different phux client (a
 //! new machine, a new connection) drops everything. Nothing is persisted,
-//! and the client never reads OpenCode's `service.json` itself. It only
-//! reads: messages, session info and the event stream.
+//! and the client never reads OpenCode's `service.json` itself. It reads
+//! messages, session info, open requests and the event stream; a pane that
+//! holds the endpoint also writes on it (`compose`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
-use opencode_kit::client::Incoming;
+use opencode_kit::client::{Incoming, Write};
 use phux_client_runtime::Client;
 use phux_client_runtime::control::EndpointError;
 use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointAuth, EndpointSecret};
@@ -360,6 +361,34 @@ impl Live {
                 Seen::Open(self.conns.get(url).map_or(Stream::Connecting, |c| c.stream))
             }
         })
+    }
+
+    /// Where pane `id` writes to its session: the connection it follows
+    /// the session on. Only a pane whose endpoint the phux server handed
+    /// out has one, so a window without input on the session never writes.
+    pub(super) fn writer(&self, id: &ResourceId) -> Option<&Sender<Write>> {
+        match &self.panes.get(id)?.reach {
+            Reach::Open { url } => Some(&self.conns.get(url)?.write),
+            _ => None,
+        }
+    }
+
+    /// Open pane `id` on a connection to `url` whose lanes the test holds:
+    /// what the window writes, and what OpenCode says.
+    #[cfg(test)]
+    pub(super) fn plug(
+        &mut self,
+        id: &ResourceId,
+        url: &str,
+    ) -> (std::sync::mpsc::Receiver<Write>, Sender<Incoming>) {
+        let pane = self.panes.get_mut(id).expect("a shown pane");
+        pane.reach = Reach::Open {
+            url: url.to_owned(),
+        };
+        let sessions = HashSet::from([pane.native.clone()]);
+        let (conn, writes, said) = conn::plugged(sessions);
+        self.conns.insert(url.to_owned(), conn);
+        (writes, said)
     }
 
     /// Whether any connection, and so any credential, is held.

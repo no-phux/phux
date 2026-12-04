@@ -26,12 +26,17 @@ const NATIVE: &str = "ses_embed_demo";
 /// Tell `client` the server now also lists an agent session of `provider`
 /// bound to the terminal, through the real topology refresh.
 fn list_agent(client: &Client, terminal: &ResourceId, provider: &str) {
+    list_agent_on(client, terminal, provider, NATIVE);
+}
+
+/// [`list_agent`], the agent naming OpenCode session `native`.
+fn list_agent_on(client: &Client, terminal: &ResourceId, provider: &str, native: &str) {
     use phux_client_runtime::control::ControlPlane;
     use phux_protocol::wire::frame::CommandValue;
     use phux_wire_fixtures::command_value;
 
     let window = WindowId::new(1);
-    let facet = AgentFacet::new(provider, "working").with_native_id(Some(NATIVE.to_owned()));
+    let facet = AgentFacet::new(provider, "working").with_native_id(Some(native.to_owned()));
     let snapshot = SessionSnapshot::new(SessionId::new(1), window, terminal.clone())
         .with_sessions(vec![SessionInfo::new(SessionId::new(1), "work")])
         .with_windows(vec![WindowInfo::new(window, SessionId::new(1), "shell")])
@@ -138,6 +143,9 @@ mod on {
     use phux_wire_fixtures::{command_err, command_value, decode_one};
 
     use super::super::why::Why;
+
+    mod e2e;
+    mod writes;
 
     /// The window with the lab on, the fixture transcript held and the
     /// agent's pane on screen, on a server that has not answered where

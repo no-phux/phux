@@ -1,5 +1,6 @@
 //! The window's side of the timeline: which panes draw one, following their
-//! sessions each poll, and the pane itself.
+//! sessions each poll, and the pane itself: the timeline, and under it the
+//! composer or a dock when the pane in front may write (`compose`).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -11,10 +12,11 @@ use phux_client_runtime::control::EndpointError;
 use phux_config_core::labs::OPENCODE_TIMELINE;
 use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointRefusalCode, loopback_http};
 use phux_protocol::ids::ResourceId;
-use rune::{Cx, El, Tx, Waker, col, el, row, text};
+use rune::{Cx, El, KeyEvent, Tx, Waker, col, el, row, text};
 use rune_kit::ButtonVariant;
 use session_view::TimelineHost;
 
+use super::compose;
 use super::live::{Seen, Stream, Target, credential};
 use super::state::OpenCode;
 use super::theme;
@@ -98,8 +100,17 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
         return changed;
     }
     let active = panes.first().map(|(_, native)| native.clone());
-    changed |= oc.active != active;
+    // The keyboard's pane, when it draws a timeline: the one that writes.
+    let front = panes.first().map(|(id, _)| id.clone()).filter(|id| {
+        desk.connection
+            .shown
+            .as_ref()
+            .is_some_and(|s| &s.resource == id)
+    });
+    let oc = &mut desk.features.opencode;
+    changed |= oc.active != active || oc.front != front;
     oc.active = active;
+    oc.front = front;
     oc.clock = clock;
     oc.now_ms = wall_ms();
     ask(desk, client.as_ref(), now);
@@ -111,6 +122,7 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     if let Some(wait) = oc.live.next(now) {
         tx.wake_after(wait.max(LEAST_WAKE));
     }
+    changed |= compose::sync(desk, tx);
     changed | session_view::poll(desk, clock, tx)
 }
 
@@ -196,24 +208,28 @@ fn target(desk: &mut Desk, result: Result<EndpointAnswer, EndpointError>) -> Res
 }
 
 fn fold(oc: &mut OpenCode, heard: Incoming, on: &HashSet<String>) -> bool {
-    match heard {
-        Incoming::Messages { session, messages } => {
-            oc.merge(session, messages);
-            true
+    let sessions = &oc.sessions;
+    let busy = |id: &str| sessions.get(id).is_some_and(|s| s.transcript.busy());
+    let wrote = oc.compose.hear(&heard, busy);
+    wrote
+        | match heard {
+            Incoming::Messages { session, messages } => {
+                oc.merge(session, messages);
+                true
+            }
+            Incoming::Info(info) => {
+                let renamed = oc.titles.get(&info.id) != Some(&info.title);
+                oc.titles.insert(info.id, info.title);
+                renamed
+            }
+            Incoming::Event { ty, data } => oc.apply(&ty, &data, on),
+            Incoming::Opened
+            | Incoming::Reconnected
+            | Incoming::StreamDown(_)
+            | Incoming::Unanswered(_)
+            | Incoming::Failed(_) => true,
+            _ => false,
         }
-        Incoming::Info(info) => {
-            let renamed = oc.titles.get(&info.id) != Some(&info.title);
-            oc.titles.insert(info.id, info.title);
-            renamed
-        }
-        Incoming::Event { ty, data } => oc.apply(&ty, &data, on),
-        Incoming::Opened
-        | Incoming::Reconnected
-        | Incoming::StreamDown(_)
-        | Incoming::Unanswered(_)
-        | Incoming::Failed(_) => true,
-        _ => false,
-    }
 }
 
 /// What the pane of `id` draws, when it draws a timeline: the transcript
@@ -242,7 +258,7 @@ fn palette(desk: &Desk, t: &Tokens) -> &'static session_view::palette::Pal {
 
 /// The words over the timeline: its title, what it is, and the stream or
 /// why it isn't live.
-fn caption(desk: &Desk, native: &str, seen: Seen<'_>) -> String {
+fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
     let state = match seen {
         Seen::Open(Stream::Connecting) => Some("connecting".to_owned()),
         Seen::Open(Stream::Live) => Some("live".to_owned()),
@@ -256,7 +272,11 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>) -> String {
         .session_title(native)
         .filter(|title| !title.trim().is_empty())
         .map_or_else(String::new, |title| format!("{title} · "));
-    words.push_str("OpenCode timeline · read-only");
+    words.push_str(if writes {
+        "OpenCode timeline"
+    } else {
+        "OpenCode timeline · read-only"
+    });
     if let Some(state) = state {
         words.push_str(" · ");
         words.push_str(&state);
@@ -267,7 +287,14 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>) -> String {
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
     let focused = id.clone();
-    let body = session_view::read_only(desk, p, native, desk.transcript(native));
+    let writes = compose::writable(desk, id);
+    let body = if writes {
+        session_view::diagram::prepare(desk);
+        session_view::timeline_area(desk, p, native, desk.transcript(native), Vec::new(), None)
+    } else {
+        session_view::read_only(desk, p, native, desk.transcript(native))
+    };
+    let dock = writes.then(|| write_dock(desk, id, p, t));
     let open = matches!(seen, Seen::Stopped(_))
         .then(|| open_terminal(desk, id, Size::SMALL, t))
         .flatten();
@@ -279,7 +306,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .pt(t.space.s2)
         .pb(t.space.s1)
         .child(
-            text(caption(desk, native, seen))
+            text(caption(desk, native, seen, writes))
                 .font(t.ty.caption)
                 .color(t.roles.text.dim.paint())
                 .wrap()
@@ -297,6 +324,55 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
         .child(head)
         .child(el().w_full().grow(1.0).min_h(0.0).child(body))
+        .children(dock)
+}
+
+/// What sits under the timeline of a pane that writes: phux's own question
+/// while its ACP host waits on one for this session, else session-view's
+/// composer, whose face turns into OpenCode's dock while a request waits.
+fn write_dock(desk: &Desk, id: &ResourceId, p: &session_view::palette::Pal, t: &Tokens) -> El {
+    // The Inbox, open over the pane, draws the same question's controls.
+    let acp = (!desk.inbox.open)
+        .then(|| compose::acp_panel(desk, id, t))
+        .flatten();
+    let Some(panel) = acp else {
+        return session_view::composer::dock(desk, p);
+    };
+    col()
+        .key("dock")
+        .w_full()
+        .items_center()
+        .px(t.space.s3)
+        .pb(t.space.s3)
+        .child(
+            col()
+                .key("opencode-acp-question")
+                .w_full()
+                .max_w(session_view::style::dock_w())
+                .gap(t.space.s2)
+                .padding(t.space.s3)
+                .radius(t.radius.md)
+                .fill(t.roles.layer.raised.paint())
+                .child(panel),
+        )
+}
+
+/// Whether the OpenCode pane in front has the keyboard: its composer is
+/// being typed in, or a dock stands in its place. Nothing it takes reaches
+/// a terminal, and only commands that address no terminal run over it.
+pub(crate) fn owns_keys(desk: &Desk) -> bool {
+    use session_view::composer::ComposerHost as _;
+    let Some(front) = desk.features.opencode.front.as_ref() else {
+        return false;
+    };
+    compose::writable(desk, front)
+        && (desk.composer_edit().focused || session_view::dock::shown(desk).is_some())
+}
+
+/// A key while the OpenCode pane in front has the keyboard
+/// ([`owns_keys`]): its dock's, or nothing.
+pub(crate) fn key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
+    owns_keys(desk) && compose::key(desk, event, tx)
 }
 
 /// The button that shows the session's terminal instead, when it has one.

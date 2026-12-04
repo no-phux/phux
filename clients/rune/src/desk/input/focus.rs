@@ -86,8 +86,10 @@ impl Desk {
         if modal.is_none() && self.focus.sheet && !self.focus.uncovered.get() {
             return false;
         }
-        // Tab leaves the find field for its buttons, which stay.
-        let sheet = modal.is_some_and(|modal| modal != Modal::FindField);
+        // Tab leaves the find field for its buttons, which stay; a feature's
+        // field sits inside its pane the same way.
+        let sheet =
+            modal.is_some_and(|modal| !matches!(modal, Modal::FindField | Modal::FeatureField));
         if modal.is_none() {
             // A press moves focus only by taking its control away: an answer
             // chip that disables itself while it sends, say.

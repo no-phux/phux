@@ -2,6 +2,7 @@
 //! pointer modal and the app's keyboard/IME/paste gate must agree.
 
 use crate::desk::Desk;
+use crate::features::opencode;
 use crate::keys::Shortcut;
 
 /// What has the keyboard instead of the terminal, in the order they claim it.
@@ -21,6 +22,9 @@ pub enum Modal {
     Chief,
     Onboarding,
     FindField,
+    /// A feature's own field inside its pane (the OpenCode composer and its
+    /// docks): it owns typing and paste, as the find field does.
+    FeatureField,
     Confirm,
     /// Full exact-recipe review: owns pointer, typing and paste.
     RawRelaunch,
@@ -38,7 +42,7 @@ impl Modal {
         match self {
             // Rune owns editing the field. Extended clipboard chords now
             // reach the app too; they must never address the terminal behind it.
-            Self::FindField => !matches!(
+            Self::FindField | Self::FeatureField => !matches!(
                 action,
                 Shortcut::Copy | Shortcut::Paste | Shortcut::SelectAll | Shortcut::Screenshot
             ),
@@ -67,7 +71,10 @@ impl Modal {
     /// press without its release. Find and confirmation live inside a pane,
     /// and a popup is one.
     pub(in crate::desk) const fn takes_pointer(self) -> bool {
-        !matches!(self, Self::FindField | Self::Confirm | Self::Popup)
+        !matches!(
+            self,
+            Self::FindField | Self::FeatureField | Self::Confirm | Self::Popup
+        )
     }
 }
 
@@ -87,5 +94,31 @@ impl Desk {
             _ => return false,
         }
         true
+    }
+}
+
+impl Desk {
+    /// What has the keyboard instead of the terminal, if anything: the one
+    /// rule for keys, the input method and the IME's anchor in the grid.
+    pub fn modal(&self) -> Option<Modal> {
+        self.foreground().or_else(|| {
+            [
+                // A question outranks the field: the bar says what its keys do.
+                (self.pending.is_some(), Modal::Confirm),
+                (
+                    self.phone.as_ref().is_some_and(|phone| phone.picker),
+                    Modal::PhonePicker,
+                ),
+                // The migration's agent pane beside it takes typing.
+                (
+                    self.onboarding.open && !self.onboarding.migrating(),
+                    Modal::Onboarding,
+                ),
+                (self.connection.find_query.focused, Modal::FindField),
+                (opencode::owns_keys(self), Modal::FeatureField),
+            ]
+            .into_iter()
+            .find_map(|(open, modal)| open.then_some(modal))
+        })
     }
 }
