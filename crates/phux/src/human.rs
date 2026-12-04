@@ -104,7 +104,9 @@ impl Table {
         self.rows.is_empty()
     }
 
-    /// The rendered lines, trailing blanks trimmed.
+    /// The rendered lines, trailing blanks trimmed. The header row is
+    /// printed only over at least one cell, so a table with no rows renders
+    /// nothing and one of free lines alone renders just those lines.
     pub(crate) fn lines(&self) -> Vec<String> {
         let count = self
             .rows
@@ -119,7 +121,7 @@ impl Table {
         let shown: Vec<bool> = (0..count).map(|col| self.column_has_content(col)).collect();
         let widths: Vec<usize> = (0..count).map(|col| self.width(col)).collect();
         let mut out = Vec::with_capacity(self.rows.len() + 1);
-        if !self.headers.is_empty() {
+        if !self.headers.is_empty() && shown.contains(&true) {
             out.push(self.render_cells(&self.headers, &widths, &shown));
         }
         for row in &self.rows {
@@ -290,6 +292,16 @@ mod tests {
                 "  y   done",
             ]
         );
+    }
+
+    /// An empty `tag ls` prints nothing, and `ls --all` with every host
+    /// unreachable prints only those hosts' lines: no blank header row.
+    #[test]
+    fn a_header_with_no_cells_under_it_is_not_printed() {
+        assert!(Table::new(&["PANE", "TAGS"]).lines().is_empty());
+        let mut table = Table::new(&["SESSION", "STATUS"]);
+        table.line("mini  unreachable: timed out");
+        assert_eq!(table.lines(), ["mini  unreachable: timed out"]);
     }
 
     #[test]
