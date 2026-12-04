@@ -1,0 +1,21 @@
+{
+  "name": "@phux/opencode-rune-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "phux plugin for the OpenCode (Rune) desktop app: the fleet, what waits on you, and jumping to a session.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/no-phux/phux.git",
+    "directory": "integrations/opencode-rune"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "check": "node --check plugin/model.js && node --check plugin/view.js && node --check plugin/app.js && node --check plugin/init.js && node --check scripts/typecheck.mjs && sh -n scripts/install.sh",
+    "test": "node --test test/*.test.js",
+    "typecheck": "node scripts/typecheck.mjs",
+    "gates": "npm run check && npm test"
+  }
+}

@@ -1,0 +1,1 @@
+{"schema_version":1,"error":{"code":"ask_stale","message":"the pane has moved on: it is now asking 'Deploy to staging?' (id 'deploy-7'), not the question you named (id 'nope')"},"remedy":"nothing was typed — answering a question the agent already passed would put your answer into whatever is on screen now. Re-read the live ask and answer that one","exit_code":2}

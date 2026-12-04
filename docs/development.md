@@ -107,7 +107,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | docs | `just docs-check` |
 | pure Rust | `just core-check` |
 | server, TUI, CLI, FFI | `just crate-check phux-server` |
-| agent integrations | `just integration-check pi` (or runtime, opencode-v2, omp, claude, grok, muse) |
+| agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse) |
 | browser client | `just web-check` |
 | Phux Rune desktop | `just rune-check` |
 | everything | `just check` |
