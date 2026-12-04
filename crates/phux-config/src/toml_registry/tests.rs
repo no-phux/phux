@@ -192,7 +192,7 @@ fn upsert_appends_then_rewrites_in_place_clearing_omitted_fields() {
 fn shared_validators_keep_each_registry_s_wording() {
     assert_eq!(
         super::reject_duplicate_names(["a", "b", "a"], "satellite"),
-        Err("duplicate satellite name \"a\"".to_owned())
+        Err("duplicate satellite name 'a'".to_owned())
     );
     assert_eq!(super::reject_duplicate_names(["a", "b"], "remote"), Ok(()));
     assert_eq!(super::plain_machine_name("  mini "), Some("mini"));

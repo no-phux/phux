@@ -141,9 +141,12 @@ fn parse_duration(s: &str) -> Result<Duration, WidgetError> {
     let s = s.trim();
     let split = s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
     let (digits, unit) = s.split_at(split);
-    let value: u64 = digits
-        .parse()
-        .map_err(|_| invalid(format!("invalid `interval` duration: {s:?}")))?;
+    let value: u64 = digits.parse().map_err(|_| {
+        invalid(format!(
+            "invalid `interval` duration: {}",
+            phux_protocol::text::quoted(s)
+        ))
+    })?;
     if value == 0 {
         return Err(invalid("`interval` must be > 0".to_owned()));
     }
@@ -152,7 +155,12 @@ fn parse_duration(s: &str) -> Result<Duration, WidgetError> {
         "" | "s" => Duration::from_secs(value),
         "m" => Duration::from_secs(value.saturating_mul(60)),
         "h" => Duration::from_secs(value.saturating_mul(3600)),
-        _ => return Err(invalid(format!("invalid `interval` unit in {s:?}"))),
+        _ => {
+            return Err(invalid(format!(
+                "invalid `interval` unit in {}",
+                phux_protocol::text::quoted(s)
+            )));
+        }
     };
     Ok(duration)
 }

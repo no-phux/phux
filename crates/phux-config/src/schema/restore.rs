@@ -112,7 +112,12 @@ fn programs<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<RestoreProgra
     let entries = Vec::<RestoreProgram>::deserialize(de)?;
     for (index, entry) in entries.iter().enumerate() {
         let app = &entry.app;
-        let refuse = |why: &str| Err(D::Error::custom(format!("restore.program {app:?}: {why}")));
+        let refuse = |why: &str| {
+            Err(D::Error::custom(format!(
+                "restore.program {}: {why}",
+                phux_protocol::text::quoted(app)
+            )))
+        };
         // The OSC 7501 `app` grammar; anything else could never match.
         if !(1..=32).contains(&app.len())
             || !app
@@ -140,7 +145,7 @@ fn programs<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<RestoreProgra
             })
         {
             return refuse(&format!(
-                "`command` needs {RESUME_TOKEN_PLACEHOLDER:?} as a whole argument, and nowhere else"
+                "`command` needs `{RESUME_TOKEN_PLACEHOLDER}` as a whole argument, and nowhere else"
             ));
         }
     }
@@ -155,7 +160,8 @@ fn trust<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<RestoreTrust>, D
         let command = &entry.command;
         let refuse = |why: &str| {
             Err(D::Error::custom(format!(
-                "restore.trust {command:?}: {why}"
+                "restore.trust {}: {why}",
+                phux_protocol::text::quoted(command)
             )))
         };
         if command.is_empty()
