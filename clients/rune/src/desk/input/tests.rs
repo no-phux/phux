@@ -14,6 +14,15 @@ fn the_find_field_leaves_commands_running() {
 }
 
 #[test]
+fn a_feature_field_keeps_the_terminal_out_of_its_clipboard() {
+    for action in [Shortcut::Paste, Shortcut::Copy, Shortcut::SelectAll] {
+        assert!(!Modal::FeatureField.allows(action), "{action:?}");
+    }
+    assert!(Modal::FeatureField.allows(Shortcut::Palette));
+    assert!(!Modal::FeatureField.takes_pointer());
+}
+
+#[test]
 fn sheets_stop_what_they_hide() {
     assert!(!Modal::Inbox.allows(Shortcut::CloseTerminal));
     assert!(Modal::Settings.allows(Shortcut::ZoomIn));

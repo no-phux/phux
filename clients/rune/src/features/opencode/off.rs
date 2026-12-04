@@ -2,7 +2,7 @@
 //! call answers as the window did before the feature existed.
 
 use phux_protocol::ids::ResourceId;
-use rune::{Cx, El, Tx, Waker};
+use rune::{Cx, El, KeyEvent, Tx, Waker};
 
 use crate::desk::Desk;
 use crate::ui::tokens::Tokens;
@@ -25,3 +25,11 @@ pub(crate) const fn pane(_desk: &Desk, _id: &ResourceId, _t: &Tokens) -> Option<
 }
 
 pub(crate) const fn overlays(_desk: &Desk, _t: &Tokens, _cx: &mut Cx<Desk>) {}
+
+pub(crate) const fn owns_keys(_desk: &Desk) -> bool {
+    false
+}
+
+pub(crate) const fn key(_desk: &mut Desk, _event: &KeyEvent, _tx: &mut Tx) -> bool {
+    false
+}

@@ -1,5 +1,6 @@
 //! What the window keeps for OpenCode timelines: session-view's own view
-//! state and each followed session's transcript.
+//! state, each followed session's transcript, and what the pane in front
+//! writes (`compose`).
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -35,8 +36,13 @@ pub(crate) struct OpenCode {
     /// The app clock and the wall clock as the last poll saw them.
     pub(super) clock: f64,
     pub(super) now_ms: i64,
-    /// The session the pane in front shows: the one session-view animates.
+    /// The session the pane in front shows: the one session-view animates,
+    /// and the one its composer and docks write to.
     pub(super) active: Option<String>,
+    /// The pane in front: the keyboard's, when it draws a timeline.
+    pub(super) front: Option<phux_protocol::ids::ResourceId>,
+    /// Drafts, prompts on their way, and open requests.
+    pub(super) compose: super::compose::Compose,
     /// Every session a pane has shown, by OpenCode's id.
     pub(super) sessions: HashMap<String, Session>,
     /// Their titles, as the server last told them.
@@ -55,6 +61,7 @@ impl std::fmt::Debug for OpenCode {
             .field("active", &self.active)
             .field("sessions", &self.sessions.len())
             .field("live", &self.live)
+            .field("compose", &self.compose)
             .finish_non_exhaustive()
     }
 }
@@ -66,6 +73,8 @@ impl OpenCode {
         self.sessions.clear();
         self.titles.clear();
         self.active = None;
+        self.front = None;
+        self.compose.forget();
     }
 
     /// `messages` as session `id`'s, merged into what is held.

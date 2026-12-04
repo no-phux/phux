@@ -1,6 +1,6 @@
 //! `Desk` as session-view's host. The timeline's state lives in
-//! `Desk::features.opencode`; these are its accessors and the few callbacks
-//! a read-only timeline uses.
+//! `Desk::features.opencode`; these are its accessors and the callbacks
+//! the timeline uses. The composer and the docks are `compose`'s.
 
 use opencode_kit::model::Transcript;
 use rune::Tx;
@@ -12,7 +12,7 @@ use crate::desk::Desk;
 
 /// The schemes a link in a timeline opens with: the web and mail, never a
 /// file or an app's own scheme.
-fn openable(url: &str) -> bool {
+pub(super) fn openable(url: &str) -> bool {
     ["https://", "http://", "mailto:"].iter().any(|scheme| {
         url.get(..scheme.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(scheme))
@@ -47,6 +47,22 @@ impl TimelineHost for Desk {
 
     fn session_title(&self, session: &str) -> Option<String> {
         self.features.opencode.titles.get(session).cloned()
+    }
+
+    fn is_session_stopped(&self, session: &str) -> bool {
+        self.features.opencode.compose.stopping(session)
+    }
+
+    fn session_waiting(&self, session: &str) -> Option<session_view::working::Waiting> {
+        self.features.opencode.compose.waiting(session)
+    }
+
+    fn focus_composer(&mut self, tx: &mut Tx) {
+        if self.features.opencode.front.is_some() {
+            use session_view::composer::ComposerHost as _;
+            self.composer_edit_mut().focused = true;
+            tx.focus("prompt", false);
+        }
     }
 
     fn for_each_tracked_session(&self, mut f: impl FnMut(&str)) {

@@ -62,29 +62,6 @@ impl Desk {
                 .is_none_or(|modal| modal.allows(Shortcut::Paste))
     }
 
-    /// What has the keyboard instead of the terminal, if anything: the one
-    /// rule for keys, the input method and the IME's anchor in the grid.
-    pub fn modal(&self) -> Option<Modal> {
-        self.foreground().or_else(|| {
-            [
-                // A question outranks the field: the bar says what its keys do.
-                (self.pending.is_some(), Modal::Confirm),
-                (
-                    self.phone.as_ref().is_some_and(|phone| phone.picker),
-                    Modal::PhonePicker,
-                ),
-                // The migration's agent pane beside it takes typing.
-                (
-                    self.onboarding.open && !self.onboarding.migrating(),
-                    Modal::Onboarding,
-                ),
-                (self.connection.find_query.focused, Modal::FindField),
-            ]
-            .into_iter()
-            .find_map(|(open, modal)| open.then_some(modal))
-        })
-    }
-
     /// Every key nothing else took. True consumes it.
     pub fn key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
         // Opening takes the release, so the window builds the composer now.
@@ -198,6 +175,7 @@ impl Desk {
             }
             Modal::Inbox => return self.inbox_key(event, tx),
             Modal::Onboarding => return self.onboarding_key(event),
+            Modal::FeatureField => return crate::features::opencode::key(self, event, tx),
             _ => return false,
         }
         true

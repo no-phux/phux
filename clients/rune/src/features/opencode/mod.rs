@@ -10,10 +10,11 @@
 //!
 //! Each shown pane asks its phux server where the session's OpenCode
 //! server is and connects to it, through a forward when the server is
-//! another machine (`live`); a pane that can't says why (`why`).
+//! another machine (`live`); a pane that can't says why (`why`). The pane
+//! in front, when it holds that endpoint, also writes: session-view's
+//! composer and its permission and question docks (`compose`).
 //!
-//! Not yet here: the composer, permission and question docks, the phone
-//! and fetching media.
+//! Not yet here: the phone, attachments and fetching media.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
 
@@ -30,6 +31,8 @@ pub(crate) fn native_id(agent: &AgentSessionDescriptor) -> Option<&str> {
 }
 
 #[cfg(feature = "opencode-view")]
+mod compose;
+#[cfg(feature = "opencode-view")]
 mod host;
 #[cfg(feature = "opencode-view")]
 mod live;
@@ -45,12 +48,12 @@ mod why;
 #[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
-pub(crate) use view::{listen, overlays, pane, poll, shows};
+pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 
 #[cfg(not(feature = "opencode-view"))]
 mod off;
 #[cfg(not(feature = "opencode-view"))]
-pub(crate) use off::{OpenCode, listen, overlays, pane, poll, shows};
+pub(crate) use off::{OpenCode, key, listen, overlays, owns_keys, pane, poll, shows};
 
 #[cfg(test)]
 mod tests;

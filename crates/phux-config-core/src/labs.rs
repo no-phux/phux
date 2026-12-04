@@ -80,8 +80,9 @@ pub const LABS: &[Lab] = &[
         id: OPENCODE_TIMELINE,
         title: "OpenCode timeline",
         detail: "In a Rune desktop build with the opencode-view feature, an OpenCode \
-                 agent session opens as OpenCode's own read-only timeline beside its \
-                 terminal. Unset is off; other builds and clients ignore it.",
+                 agent session opens as OpenCode's own timeline beside its terminal, \
+                 with its composer when you may type into the session. Unset is off; \
+                 other builds and clients ignore it.",
         scope: LabScope::Client,
         default: Some(false),
     },

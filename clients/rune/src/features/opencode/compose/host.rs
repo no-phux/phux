@@ -1,0 +1,319 @@
+//! `Desk` as session-view's composer and dock host: drafts, sending, Stop,
+//! and each answer, all on the pane's write lane (`lane`).
+
+use opencode_kit::client::Write;
+use opencode_kit::model::Pending;
+use opencode_kit::prompt::Prompt;
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
+use session_view::TimelineHost;
+use session_view::composer::ComposerHost;
+use session_view::dock::{self, DockHost};
+use session_view::palette::Pal;
+
+use super::{Outgoing, acp_holds, guard_approval, lane};
+use crate::desk::Desk;
+
+impl ComposerHost for Desk {
+    fn composer_edit(&self) -> &TextEdit {
+        let compose = &self.features.opencode.compose;
+        self.features
+            .opencode
+            .active
+            .as_ref()
+            .and_then(|session| compose.drafts.get(session))
+            .unwrap_or(&compose.spare)
+    }
+
+    fn composer_edit_mut(&mut self) -> &mut TextEdit {
+        let oc = &mut self.features.opencode;
+        match oc.active.clone() {
+            Some(session) => oc.compose.drafts.entry(session).or_default(),
+            None => &mut oc.compose.spare,
+        }
+    }
+
+    fn composer_send(&mut self, _tx: &mut Tx) {
+        let text = self.composer_edit().text.trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        let Some((session, lane)) = lane(self) else {
+            return;
+        };
+        let busy = self.is_session_live(&session);
+        let id = opencode_kit::client::message_id();
+        let sent = text.clone();
+        let prompt = Prompt {
+            id: Some(id.clone()),
+            text,
+            ..Prompt::default()
+        };
+        let went = lane
+            .send(Write::Send {
+                session: session.clone(),
+                prompt,
+            })
+            .is_ok();
+        let compose = &mut self.features.opencode.compose;
+        compose.note.remove(&session);
+        if !went {
+            let why = "Not sent: the connection to OpenCode closed. Your prompt is still in \
+                       the field."
+                .to_owned();
+            compose.outgoing.insert(session, Outgoing::Failed { why });
+            return;
+        }
+        compose.outgoing.insert(
+            session,
+            Outgoing::Sending {
+                id,
+                text: sent,
+                busy,
+            },
+        );
+        let edit = self.composer_edit_mut();
+        let focused = edit.focused;
+        *edit = TextEdit::default();
+        edit.focused = focused;
+    }
+
+    fn composer_stop(&mut self, tx: &mut Tx) {
+        let Some((session, lane)) = lane(self) else {
+            return;
+        };
+        if lane.send(Write::Interrupt(session.clone())).is_ok() {
+            let compose = &mut self.features.opencode.compose;
+            compose.note.remove(&session);
+            compose.stopping.insert(session);
+            tx.instant();
+        }
+    }
+
+    fn composer_placeholder(&self) -> String {
+        if self.composer_busy() {
+            "Send a follow-up".to_owned()
+        } else {
+            "Ask OpenCode".to_owned()
+        }
+    }
+
+    fn composer_toolbar_items(&self, _p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        // Attachments, agents and models stay in OpenCode itself for now.
+        vec![spacer().key("room")]
+    }
+
+    fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
+        let session = self.features.opencode.active.as_ref()?;
+        let compose = &self.features.opencode.compose;
+        let (words, color) = match (compose.outgoing.get(session), compose.note.get(session)) {
+            (_, Some(note)) => (note.clone(), p.danger),
+            (Some(Outgoing::Sending { .. }), None) => ("Sending…".to_owned(), p.muted),
+            (Some(Outgoing::Queued { .. }), None) => (
+                "Queued: it goes in when the current turn ends.".to_owned(),
+                p.muted,
+            ),
+            (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
+            (None, None) => return None,
+        };
+        Some(
+            row()
+                .key("opencode-compose-state")
+                .w_full()
+                // session-view's own dock inset and gap, so the words sit
+                // in the composer's grid.
+                .px(session_view::style::DOCK_SIDE)
+                .pb(session_view::style::NESTED_GAP)
+                .child(
+                    text(words)
+                        .key("opencode-compose-words")
+                        .font(session_view::style::UI)
+                        .color(color)
+                        .wrap(),
+                ),
+        )
+    }
+
+    fn composer_on_change(&mut self, _tx: &mut Tx) {
+        // A new draft replaces what the failed one said.
+        let Some(session) = self.features.opencode.active.clone() else {
+            return;
+        };
+        let compose = &mut self.features.opencode.compose;
+        if matches!(
+            compose.outgoing.get(&session),
+            Some(Outgoing::Failed { .. })
+        ) {
+            compose.outgoing.remove(&session);
+        }
+        compose.note.remove(&session);
+    }
+
+    fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.composer_busy() && session_view::composer::is_stop_shortcut_tx(ev, tx) {
+            if !tx.key_repeat() {
+                self.composer_stop(tx);
+            }
+            return true;
+        }
+        if ev.key == Key::Escape {
+            self.composer_edit_mut().focused = false;
+            tx.blur();
+            return true;
+        }
+        false
+    }
+
+    fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {
+        let face = dock::face(self, p)?;
+        // One parent, so the approval guard sees every key the dock's
+        // buttons would before they do.
+        Some(vec![
+            col()
+                .key("opencode-dock")
+                .w_full()
+                .on_key_preview(guard_approval)
+                .children(face),
+        ])
+    }
+
+    fn composer_face_bare(&self) -> bool {
+        dock::bare(self)
+    }
+
+    fn composer_face_transition(&self) -> rune::Transition {
+        dock::face_transition(self.knobs())
+    }
+}
+
+impl DockHost for Desk {
+    fn dock(&self) -> &dock::Dock {
+        &self.features.opencode.compose.dock
+    }
+
+    fn dock_mut(&mut self) -> &mut dock::Dock {
+        &mut self.features.opencode.compose.dock
+    }
+
+    fn dock_pending(&self, id: &str) -> Vec<Pending> {
+        let oc = &self.features.opencode;
+        let acp = oc
+            .front
+            .as_ref()
+            .is_some_and(|front| acp_holds(self, front));
+        oc.compose
+            .pending
+            .iter()
+            .filter(|p| oc.compose.under(p.session(), id))
+            .filter(|p| !(acp && matches!(p, Pending::Permission { .. })))
+            .cloned()
+            .collect()
+    }
+
+    fn dock_parent(&self, id: &str) -> Option<String> {
+        self.features
+            .opencode
+            .compose
+            .parents
+            .get(id)
+            .cloned()
+            .flatten()
+    }
+
+    fn dock_session_label(&self, id: &str) -> Option<String> {
+        self.session_title(id).filter(|t| !t.trim().is_empty())
+    }
+
+    fn dock_reply_permission(&mut self, id: &str, decision: &str) {
+        let Some(session) = self.request_session(id) else {
+            return;
+        };
+        let Some((_, lane)) = lane(self) else { return };
+        let write = Write::Permission {
+            session,
+            request: id.to_owned(),
+            decision: decision.to_owned(),
+        };
+        if lane.send(write).is_ok() {
+            self.features
+                .opencode
+                .compose
+                .replying
+                .insert(id.to_owned());
+        }
+    }
+
+    fn dock_submit_form(&mut self, id: &str) {
+        let compose = &self.features.opencode.compose;
+        let Some(Pending::Form {
+            session,
+            directory,
+            fields,
+            ..
+        }) = compose.pending.iter().find(|p| p.id() == id).cloned()
+        else {
+            return;
+        };
+        let Some(answer) = compose.dock.answer(id, &fields) else {
+            return;
+        };
+        let write = Write::Form {
+            session,
+            form: id.to_owned(),
+            answer,
+            directory,
+        };
+        self.send_answer(id, write);
+    }
+
+    fn dock_dismiss_form(&mut self, id: &str) {
+        let Some(Pending::Form {
+            session, directory, ..
+        }) = self
+            .features
+            .opencode
+            .compose
+            .pending
+            .iter()
+            .find(|p| p.id() == id)
+            .cloned()
+        else {
+            return;
+        };
+        let write = Write::CancelForm {
+            session,
+            form: id.to_owned(),
+            directory,
+        };
+        self.send_answer(id, write);
+    }
+
+    fn dock_waiting(&self, id: &str) -> bool {
+        let compose = &self.features.opencode.compose;
+        compose.pending.iter().any(|p| p.id() == id)
+    }
+
+    fn dock_busy(&self, id: &str) -> bool {
+        self.features.opencode.compose.replying.contains(id)
+    }
+}
+
+impl Desk {
+    /// The session that raised request `id`.
+    fn request_session(&self, id: &str) -> Option<String> {
+        let compose = &self.features.opencode.compose;
+        let p = compose.pending.iter().find(|p| p.id() == id)?;
+        Some(p.session().to_owned())
+    }
+
+    /// Send a question's answer, its buttons off until OpenCode settles it.
+    fn send_answer(&mut self, id: &str, write: Write) {
+        let Some((_, lane)) = lane(self) else { return };
+        if lane.send(write).is_ok() {
+            self.features
+                .opencode
+                .compose
+                .replying
+                .insert(id.to_owned());
+        }
+    }
+}

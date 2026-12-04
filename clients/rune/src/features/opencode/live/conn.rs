@@ -1,5 +1,7 @@
 //! One connection to an OpenCode server: opencode-kit's workers, the
-//! sessions followed on it, and what its news means for the panes.
+//! sessions followed on it, and what its news means for the panes. Writes
+//! (a prompt, Stop, a dock's answer) go on its write lane only from a pane
+//! that holds the endpoint (`compose`).
 
 use std::collections::HashSet;
 use std::sync::mpsc::{Receiver, Sender};
@@ -17,12 +19,15 @@ pub(super) struct Conn {
     /// The credential it was opened with, to tell a changed one.
     pub(super) secret: Option<EndpointSecret>,
     pub(super) req: Sender<Request>,
-    /// Held so the workers keep running; nothing is ever sent on it.
-    _write: Sender<Write>,
+    /// The write lane: prompts, Stop and dock answers.
+    pub(super) write: Sender<Write>,
     pub(super) inbox: Receiver<Incoming>,
     pub(super) stream: Stream,
     /// The sessions whose messages and info were asked for.
     pub(super) sessions: HashSet<String>,
+    /// Sessions looked up because one asked something: a subagent's ask
+    /// shows on its parent's pane once its parent is known.
+    looked: HashSet<String>,
     /// When to ask the phux server again while the stream is down: the
     /// service may have moved or stopped.
     pub(super) recheck: Option<Instant>,
@@ -43,6 +48,16 @@ impl Conn {
     pub(super) fn ask(&self, id: &str) {
         let _ = self.req.send(Request::Session(id.to_owned()));
         let _ = self.req.send(Request::Info(id.to_owned()));
+        self.ask_pending(id);
+    }
+
+    /// The session's open permissions and questions, read again.
+    pub(super) fn ask_pending(&self, id: &str) {
+        let _ = self.req.send(Request::Pending {
+            session: id.to_owned(),
+            directory: None,
+            epoch: 0,
+        });
     }
 }
 
@@ -58,6 +73,31 @@ impl Conn {
             None => self.sessions.iter().for_each(|id| self.ask(id)),
         }
     }
+}
+
+impl Conn {
+    /// Ask who the session behind a request is when it is none this
+    /// connection follows, once: its info names its parent.
+    fn look_up(&mut self, data: &serde_json::Value) {
+        let asked = data["form"]["sessionID"]
+            .as_str()
+            .or_else(|| data["sessionID"].as_str());
+        let Some(id) = asked else { return };
+        if self.sessions.contains(id) || !self.looked.insert(id.to_owned()) {
+            return;
+        }
+        let _ = self.req.send(Request::Lookup(id.to_owned()));
+    }
+}
+
+/// Whether `ty` ends a session's run.
+fn run_ended(ty: &str) -> bool {
+    matches!(
+        ty,
+        "session.execution.succeeded"
+            | "session.execution.failed"
+            | "session.execution.interrupted"
+    )
 }
 
 /// Which panes a connection's news stops.
@@ -95,9 +135,23 @@ impl Conn {
                 self.delivered(data);
                 None
             }
+            Incoming::Event { ty, data } if ty == "permission.asked" || ty == "form.created" => {
+                self.look_up(data);
+                None
+            }
+            Incoming::Event { ty, data } if run_ended(ty) => {
+                // A tool stopped while it waited on a permission drops the
+                // request without `permission.replied`: read them again.
+                if let Some(id) = data["sessionID"].as_str() {
+                    self.ask_pending(id);
+                }
+                None
+            }
             Incoming::Failed(error) => match error.status()? {
                 401 | 403 => Some((Stop::Conn(url.to_owned()), Why::Rejected)),
-                404 => self
+                // Only a read says the session is gone: a write's 404 is an
+                // answer to a request already settled (`compose`).
+                404 if error.method == "GET" => self
                     .sessions
                     .iter()
                     .find(|id| error.path.contains(id.as_str()))
@@ -122,11 +176,33 @@ pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> 
     Conn {
         secret: target.secret,
         req,
-        _write: write,
+        write,
         inbox,
         stream: Stream::Connecting,
         sessions,
+        looked: HashSet::new(),
         recheck: None,
         rechecks: 0,
     }
+}
+
+/// A connection with no workers: the test reads its writes and speaks for
+/// OpenCode.
+#[cfg(test)]
+pub(super) fn plugged(sessions: HashSet<String>) -> (Conn, Receiver<Write>, Sender<Incoming>) {
+    let (req, _) = std::sync::mpsc::channel();
+    let (write, writes) = std::sync::mpsc::channel();
+    let (said, inbox) = std::sync::mpsc::channel();
+    let conn = Conn {
+        secret: None,
+        req,
+        write,
+        inbox,
+        stream: Stream::Live,
+        sessions,
+        looked: HashSet::new(),
+        recheck: None,
+        rechecks: 0,
+    };
+    (conn, writes, said)
 }
