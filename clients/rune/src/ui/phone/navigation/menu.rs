@@ -81,7 +81,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
         el().key("phone-menu-scrim")
             .cover()
             .fill(p.roles.layer.scrim.paint())
-            .transition(rune::Transition::opacity())
+            .transition(crate::ui::motion::fade(p))
             .modal(true, Desk::close_phone_menu)
             .on_press(Desk::close_phone_menu)
             .label("Menu")

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use phux_protocol::ids::ResourceId;
-use rune::{Color, Cx, El, Phase, PointerButton, Transition, col, el, row};
+use rune::{Color, Cx, El, Phase, PointerButton, col, el, row};
 
 use super::status::placeholder;
 use super::tokens::Tier;
@@ -244,10 +244,7 @@ fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     if desk.phone.is_none() {
         return card;
     }
-    card.transition(Transition::asymmetric(
-        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
-        Transition::opacity(),
-    ))
+    card.transition(super::motion::grow(t))
 }
 
 /// A pane: what a feature draws (`features::pane`), a document mirror, or

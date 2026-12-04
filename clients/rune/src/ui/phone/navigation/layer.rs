@@ -43,9 +43,7 @@ fn motion_of(page: Page, p: &Look) -> rune::Transition {
     if page != Page::Sessions {
         return motion::sheet(p);
     }
-    rune::Transition::offset(-p.space.s16, 0.0)
-        .combined(rune::Transition::opacity())
-        .springs(list_springs(p))
+    motion::drift(list_springs(p), p)
 }
 
 /// An open page's modal frame: its key, and how it leaves, taking its
@@ -128,7 +126,7 @@ pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     // list opacities).
     Some(
         frost
-            .transition(rune::Transition::opacity().springs(frost_springs(p)))
+            .transition(crate::ui::motion::fade_on(frost_springs(p), p))
             .paint_order(OVER_LEAVING)
             .inert()
             .a11y_hidden(),
@@ -138,13 +136,13 @@ pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
 /// Sessions' list leaves on a control's quick exit, well inside the
 /// drawer's, so it is gone before the frost under it clears.
 fn list_springs(p: &Look) -> rune::SpringPair {
-    rune::SpringPair::new(p.motion.drawer.enter, p.motion.control.exit)
+    crate::ui::motion::pair(p.motion.drawer.enter, p.motion.control.exit)
 }
 
 /// The frost clears on the drawer's longer entrance spring, so the terminal
 /// never shows crisp through a list still on screen.
 fn frost_springs(p: &Look) -> rune::SpringPair {
-    rune::SpringPair::new(p.motion.drawer.enter, p.motion.drawer.enter)
+    crate::ui::motion::pair(p.motion.drawer.enter, p.motion.drawer.enter)
 }
 
 fn glass(panel: El, p: &Look) -> El {

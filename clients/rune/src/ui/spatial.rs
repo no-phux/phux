@@ -213,18 +213,7 @@ fn pager(phone: &Phone, key: &str, content: El, p: &Look) -> El {
         swipe.arrival
     };
     let Some(way) = way else { return page };
-    let toward = |x: f32| rune::Effect {
-        offset_fraction: rune::Vec2::new(x, 0.0),
-        ..rune::Effect::IDENTITY
-    };
-    page.transition(
-        rune::Transition {
-            insertion: toward(-way),
-            removal: toward(way),
-            ..rune::Transition::offset(0.0, 0.0)
-        }
-        .springs(p.motion.page),
-    )
+    page.transition(super::motion::page(way, p))
 }
 
 /// Under the sliding page, in the strip it uncovers: quietly, where a

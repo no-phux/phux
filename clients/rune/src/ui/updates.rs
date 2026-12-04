@@ -7,7 +7,7 @@ mod phux;
 use super::tokens::layout::UPDATES as GEOMETRY;
 use crate::ui::controls::{Ground, Surface};
 use crate::ui::tokens::Voice;
-use rune::{El, TextStyle, Transition, col, row, text};
+use rune::{El, TextStyle, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
@@ -113,7 +113,7 @@ pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
         .w(GEOMETRY.card_w)
         .padding(s.card_inset)
         .gap(s.s2)
-        .transition(Transition::opacity())
+        .transition(super::motion::fade(t))
         .child(
             row()
                 .w_full()

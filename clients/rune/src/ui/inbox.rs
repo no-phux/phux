@@ -6,7 +6,7 @@ use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
-use rune::{Edge, El, TextStyle, Transition, col, el, row, text};
+use rune::{Edge, El, TextStyle, col, el, row, text};
 use rune_kit::{ButtonVariant, Spinner};
 
 use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
@@ -424,10 +424,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
         .transition(if desk.phone.is_some() {
             super::phone::motion::sheet(t)
         } else {
-            Transition::asymmetric(
-                Transition::move_edge(Edge::Trailing).springs(t.motion.drawer),
-                Transition::opacity(),
-            )
+            super::motion::rise(Edge::Trailing, t.motion.drawer, t)
         })
         .child(title(desk, items.len(), t))
         .children((!phone).then(|| rule("inbox-header-rule".to_owned(), s.s4)))

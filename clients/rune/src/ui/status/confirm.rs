@@ -246,7 +246,7 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .gap(s.s2)
         .items_center()
         .continuous_corners()
-        .transition(rune::Transition::opacity())
+        .transition(crate::ui::motion::fade(t))
         .child(message)
         .child(touchable(cancel, t))
         .child(touchable(ok, t));

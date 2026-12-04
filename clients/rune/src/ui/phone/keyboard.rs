@@ -7,7 +7,7 @@
 //! keyboard's, ten letters to a row.
 
 use crate::ui::tokens::Voice;
-use rune::{Color, Edge, El, Key, Transition, col, el, row, text};
+use rune::{Color, Edge, El, Key, col, el, row, text};
 
 use super::{Look, glyph, surface, touchable};
 use crate::desk::Desk;
@@ -135,7 +135,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         .radius(p.radius.xl);
     // The system keyboard it stands in for slides in and out.
     surface(board, p)
-        .transition(Transition::move_edge(Edge::Bottom).springs(p.motion.drawer))
+        .transition(crate::ui::motion::slide(Edge::Bottom, p.motion.drawer, p))
         .child(line(rows[0], 0.0))
         .child(line(rows[1], if phone.symbols { 0.0 } else { s.s4 }))
         .child(third)

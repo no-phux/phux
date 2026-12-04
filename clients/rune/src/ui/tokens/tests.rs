@@ -108,6 +108,7 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         type_scale,
         increased_contrast,
         reduce_transparency,
+        reduce_motion,
         density,
     } = base;
     let contrast = forced::Forced::from(crate::test_support::visual::forced_colors(true));
@@ -173,6 +174,13 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
             "reduce_transparency",
             Inputs {
                 reduce_transparency: !reduce_transparency,
+                ..base
+            },
+        ),
+        (
+            "reduce_motion",
+            Inputs {
+                reduce_motion: !reduce_motion,
                 ..base
             },
         ),
