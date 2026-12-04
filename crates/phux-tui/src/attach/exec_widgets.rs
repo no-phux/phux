@@ -1,16 +1,9 @@
 //! Per-client interval runners behind `exec` status widgets: one bounded,
 //! `kill_on_drop` child per [`ExecFeed`] run, killed at its timeout; a
-//! failed run keeps the last output.
-
-use std::time::Duration;
+//! failed run keeps the last output. Cadence, deadline, output bound and
+//! failure handling are `phux_plugin::widgets`, which Phux Rune shares.
 
 use crate::render::chrome::status_bar::widgets::ExecFeed;
-use phux_plugin::{CommandSpec, PluginActionOutcome, run_command_spec};
-
-/// Hard ceiling on one run's wall clock. A run is otherwise bounded by
-/// its own interval (so runs never pile up), but a widget on a long
-/// interval (say `5m`) should not hold a wedged child for five minutes.
-const MAX_RUN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Owner of the spawned runner tasks. Aborting on drop ties the runners'
 /// lifetime to the attach loop that spawned them — a detach/switch tears
@@ -39,55 +32,20 @@ pub(super) fn spawn_exec_feed_runners(feeds: Vec<ExecFeed>) -> ExecFeedRunners {
     }
 }
 
-/// Drive one feed forever: run immediately (so the bar populates without
-/// waiting a full interval), then on every tick. `Delay` tick behavior —
-/// a slow run pushes the next one out rather than bursting to catch up.
+/// Drive one feed forever with the cadence every client shares
+/// ([`phux_plugin::widgets::drive`]): run at once, then on every tick.
 async fn run_feed(feed: ExecFeed) {
-    let mut tick = tokio::time::interval(feed.interval());
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    loop {
-        tick.tick().await;
-        run_once(&feed).await;
-    }
+    let command = feed.command().clone();
+    phux_plugin::widgets::drive(command, move |line| feed.apply_output(&line)).await;
 }
 
-/// Execute the feed's command once, bounded, and fold stdout into the
-/// cache. Failures (spawn error, timeout) keep the previous output and
+/// Execute the feed's command once, bounded, and fold its first line into
+/// the cache. Failures (spawn error, timeout) keep the previous output and
 /// log — a broken widget script must never take down the attach loop.
-pub(super) async fn run_once(feed: &ExecFeed) {
-    let spec = CommandSpec {
-        argv: feed.argv().to_vec(),
-        cwd: None,
-        env: Vec::new(),
-        timeout: Some(feed.interval().min(MAX_RUN_TIMEOUT)),
-    };
-    match run_command_spec(spec).await {
-        Ok(output) if output.outcome == PluginActionOutcome::Completed => {
-            // Non-zero exits still render their stdout — statusline
-            // scripts conventionally print what they can and exit non-zero
-            // on partial data. The trace is there for debugging.
-            if output.exit_code != Some(0) {
-                tracing::debug!(
-                    argv = ?feed.argv(),
-                    exit_code = ?output.exit_code,
-                    "exec widget command exited non-zero",
-                );
-            }
-            feed.apply_output(&output.stdout);
-        }
-        Ok(_) => {
-            tracing::warn!(
-                argv = ?feed.argv(),
-                "exec widget command timed out; keeping last output",
-            );
-        }
-        Err(err) => {
-            tracing::warn!(
-                argv = ?feed.argv(),
-                error = %err,
-                "exec widget command failed to run; keeping last output",
-            );
-        }
+#[cfg(test)]
+async fn run_once(feed: &ExecFeed) {
+    if let Some(line) = phux_plugin::widgets::run_once(feed.command()).await {
+        feed.apply_output(&line);
     }
 }
 
@@ -96,6 +54,7 @@ mod tests {
     use super::*;
     use crate::render::chrome::status_bar::widgets::{StatusWidget, WidgetContext, WidgetRegistry};
     use phux_config::WidgetSpec;
+    use std::time::Duration;
     use std::time::UNIX_EPOCH;
 
     fn exec_widget(cmd: &str) -> Box<dyn StatusWidget> {

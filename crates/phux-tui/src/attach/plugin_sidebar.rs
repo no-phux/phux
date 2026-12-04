@@ -13,34 +13,14 @@ use phux_protocol::ids::ResourceId;
 
 use crate::attach::pane_state::PaneSlot;
 use crate::layout::ArrangementDoc;
-use crate::render::chrome::sidebar_sections::{
-    MAX_PLUGIN_SECTIONS, PluginSection, PluginSectionRow, PluginSectionSpec,
-};
+use crate::render::chrome::sidebar_sections::{PluginSection, PluginSectionRow, PluginSectionSpec};
 
 /// Flatten enabled manifests into section specs, in manifest then
-/// declaration order, keeping at most [`MAX_PLUGIN_SECTIONS`].
+/// declaration order, keeping at most
+/// [`phux_plugin::sidebar::MAX_SECTIONS`].
 #[must_use]
 pub fn specs_from_manifests(manifests: &[PluginManifest]) -> Vec<PluginSectionSpec> {
-    let mut specs = Vec::new();
-    for manifest in manifests {
-        for section in &manifest.sidebar {
-            if specs.len() == MAX_PLUGIN_SECTIONS {
-                tracing::warn!(
-                    plugin = %manifest.id,
-                    section = %section.id,
-                    max = MAX_PLUGIN_SECTIONS,
-                    "plugin sidebar section past the strip's limit; skipping",
-                );
-                continue;
-            }
-            specs.push(PluginSectionSpec {
-                title: section.title.clone(),
-                format: section.format.clone(),
-                rows: section.rows,
-            });
-        }
-    }
-    specs
+    phux_plugin::sidebar::specs_from_manifests(manifests)
 }
 
 /// The per-pane state the tokens read.
@@ -54,26 +34,22 @@ struct PaneFacts<'a> {
 
 impl PaneFacts<'_> {
     /// One token's value for this pane; `None` when the pane lacks it (an
-    /// unknown token cannot reach here: manifests are validated at load).
+    /// unknown token cannot reach here: manifests are validated at load). A
+    /// blank value counts as missing ([`phux_plugin::sidebar::render_row`]).
     fn token(&self, token: &str) -> Option<String> {
-        let non_empty = |s: &str| {
-            let s = s.trim();
-            (!s.is_empty()).then(|| s.to_owned())
-        };
         match token {
-            "window" => non_empty(self.window),
+            "window" => Some(self.window.to_owned()),
             "index" => Some(self.index.to_string()),
-            "title" => self.slot.and_then(|slot| non_empty(&slot.last_title)),
+            "title" => self.slot.map(|slot| slot.last_title.clone()),
             "cwd" => self
                 .slot
                 .and_then(|slot| slot.cwd.as_deref())
-                .and_then(non_empty)
-                .map(|cwd| collapse_home(&cwd, self.home)),
+                .map(|cwd| collapse_home(cwd.trim(), self.home)),
             "exit" => self
                 .slot
                 .and_then(|slot| slot.last_exit)
                 .map(|code| code.to_string()),
-            "agent" => self.agent.and_then(|record| non_empty(&record.name)),
+            "agent" => self.agent.map(|record| record.name.clone()),
             "state" => self.agent.map(|record| record.state.as_str().to_owned()),
             _ => None,
         }
@@ -81,20 +57,7 @@ impl PaneFacts<'_> {
 
     /// `format` with every token replaced, or `None` when any is missing.
     fn render(&self, format: &str) -> Option<String> {
-        let mut out = String::with_capacity(format.len());
-        let mut rest = format;
-        while let Some(open) = rest.find('{') {
-            let after = &rest[open + 1..];
-            let Some(close) = after.find('}') else {
-                break;
-            };
-            out.push_str(&rest[..open]);
-            out.push_str(&self.token(&after[..close])?);
-            rest = &after[close + 1..];
-        }
-        out.push_str(rest);
-        let text = out.trim();
-        (!text.is_empty()).then(|| text.to_owned())
+        phux_plugin::sidebar::render_row(format, |token| self.token(token))
     }
 }
 
@@ -294,7 +257,10 @@ mod tests {
         std::fs::write(&path, body).expect("write");
         let manifest = phux_config::plugin::load_plugin_manifest(&path).expect("load");
         let specs = specs_from_manifests(std::slice::from_ref(&manifest));
-        assert_eq!(specs.len(), MAX_PLUGIN_SECTIONS);
+        assert_eq!(
+            specs.len(),
+            crate::render::chrome::sidebar_sections::MAX_PLUGIN_SECTIONS
+        );
         assert_eq!(specs[0].title, "Section 0");
         assert_eq!(
             specs[0].rows,

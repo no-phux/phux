@@ -4,7 +4,9 @@ mod action_context;
 mod launch;
 mod links;
 pub mod run_log;
+pub mod sidebar;
 pub mod startup_log;
+pub mod widgets;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

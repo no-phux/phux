@@ -2,26 +2,12 @@
 //! Sessions, so a section filling never moves Sessions.
 //!
 //! Laid only while both core zones keep `MIN_CORE_ROWS`; the last declared
-//! yields first.
+//! yields first. Which sections, how rows resolve and how a band fills are
+//! shared with every client (`phux_plugin::sidebar`).
 
-/// Most plugin sections one strip lays out; further declarations are
-/// dropped with a warning when the settings are built.
-pub const MAX_PLUGIN_SECTIONS: usize = 4;
-
-/// Body rows Agents and Sessions keep between them before any plugin
-/// section is laid (a header and three rows each).
-pub(super) const MIN_CORE_ROWS: usize = 8;
-
-/// One declared section, as the painter keeps it between projections.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginSectionSpec {
-    /// Header text.
-    pub(crate) title: String,
-    /// Row template with `{token}` placeholders (validated at manifest load).
-    pub(crate) format: String,
-    /// Rows reserved under the header.
-    pub(crate) rows: u8,
-}
+pub use phux_plugin::sidebar::{
+    MAX_SECTIONS as MAX_PLUGIN_SECTIONS, MIN_CORE_ROWS, SectionSpec as PluginSectionSpec,
+};
 
 /// One projected row: its rendered text and the pane a click focuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,17 +61,10 @@ impl PluginShape {
     /// Sessions keep `MIN_CORE_ROWS`.
     #[must_use]
     pub(crate) fn fitting(&self, body: usize) -> usize {
-        let room = body.saturating_sub(MIN_CORE_ROWS);
-        let mut used = 0;
-        let mut fit = 0;
-        for (rows, _) in self.sections() {
-            used += 1 + usize::from(rows);
-            if used > room {
-                break;
-            }
-            fit += 1;
-        }
-        fit
+        phux_plugin::sidebar::fitting(
+            self.sections().map(|(rows, _)| rows),
+            body.saturating_sub(MIN_CORE_ROWS),
+        )
     }
 
     /// Rows the first `n` sections occupy (headers included).

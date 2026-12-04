@@ -46,7 +46,7 @@ pub(crate) const AGENTS_NONE_LABEL: &str = "none running";
 /// Sessions header, including the current session.
 pub(crate) const SPACES_HEADER: &str = "Sessions";
 /// Quiet placeholder under an empty plugin section.
-pub(crate) const PLUGIN_EMPTY: &str = "none";
+pub(crate) const PLUGIN_EMPTY: &str = phux_plugin::sidebar::EMPTY_WORD;
 /// The collapse chevron painted in the strip's bottom corner.
 /// Clicking it runs `toggle-sidebar`.
 pub(crate) const COLLAPSE_GLYPH: &str = "‹";
