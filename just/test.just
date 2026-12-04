@@ -77,7 +77,7 @@ test: worktree-claim && (worktree-verify "test")
 [group('test')]
 [doc('Run every unit test to the end and report only unexplained failures.')]
 test-report *ARGS: worktree-claim && (worktree-verify "test-report")
-    PHUX_TEST_FEATURES='{{TEST_FEATURES}}' bash dev/test-report.sh {{ARGS}}
+    PHUX_TEST_FEATURES='{{TEST_FEATURES}}' bun tools/main.ts test-report {{ARGS}}
 
 
 # `phux-server/measure` builds the e2e lane's `perf` target, which a
@@ -109,8 +109,8 @@ test-archive: worktree-claim
         targets+=(--test "$bin")
       done
       if [[ "${PHUX_E2E:-true}" == "true" ]]; then
-        source dev/lib/e2e-selection.sh
-        e2e_select
+        selection="$(bun tools/main.ts e2e-select)"
+        eval "$selection"
         targets+=("${e2e_targets[@]}")
       fi
     fi
@@ -135,8 +135,8 @@ test-archive: worktree-claim
 e2e: worktree-claim && (worktree-verify "e2e")
     #!/usr/bin/env bash
     set -euo pipefail
-    source dev/lib/e2e-selection.sh
-    e2e_select
+    selection="$(bun tools/main.ts e2e-select)"
+    eval "$selection"
     if [[ -n "${PHUX_TEST_ARCHIVE:-}" ]]; then
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
       # One CI shard (see `test`).

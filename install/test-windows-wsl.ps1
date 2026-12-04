@@ -63,7 +63,7 @@ try {
     $request = @{ jsonrpc = '2.0'; id = $id; method = 'initialize'; params = @{
         protocolVersion = '2025-03-26'; capabilities = @{}; clientInfo = @{ name = 'wsl-ci'; version = '1' }
     } } | ConvertTo-Json -Depth 5 -Compress
-    & python (Join-Path $PSScriptRoot 'test-windows-mcp.py') $Distribution
+    & bun (Join-Path $PSScriptRoot 'test-windows-mcp.ts') $Distribution
     Assert-True ($LASTEXITCODE -eq 0) 'Native Windows MCP client qualification failed'
     # Diagnose the exact native stdin bytes using the SAME installed launcher
     # implementation, before asking the real MCP server to parse them.

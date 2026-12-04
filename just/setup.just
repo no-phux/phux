@@ -1,11 +1,13 @@
 # Contributor setup: doctor, native smoke, toolchain pins.
-# Native CI uses the rustup/zig helpers; humans use mise or nix.
+# Native CI uses the rustup/zig helpers (bun tools/main.ts setup-rust,
+# install-zig); humans use mise or nix.
 
 
-# Check prerequisites for only this work area; also works without just via bash.
+# Check prerequisites for only this work area; also works without just:
+# bun tools/main.ts doctor SCOPE.
 [group('setup')]
 doctor SCOPE="native":
-    bash dev/doctor.sh "{{SCOPE}}"
+    bun tools/main.ts doctor "{{SCOPE}}"
 
 
 # Activate the tracked Git hooks. The relative path makes every worktree run
@@ -20,7 +22,7 @@ hooks-install:
 # Native contributor smoke: real compiler/linker/VT build and codec tests, no Nix.
 [group('setup')]
 native-smoke: worktree-claim
-    bash dev/native-smoke.sh
+    bun tools/main.ts native-smoke
 
 
 # Scaffold a commented starter config into a worktree-local XDG dir

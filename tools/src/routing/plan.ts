@@ -86,26 +86,24 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * Files the `native setup` job actually executes or reads.
  *
  * Derived from `.github/workflows/ci.yml`'s `native` job. That job is a clean
- * machine: apt, `setup-rust.sh` (rustup), and `install-zig.sh`, then
- * `native-smoke.sh`. It does not use Nix. The Nix Rust lanes do not cover
- * these inputs.
+ * machine: apt, Bun (setup-bun), the tools package's setup tests, `setup-rust`
+ * (rustup) and `install-zig`, then `native-smoke`. It does not use Nix. The
+ * Nix Rust lanes do not cover these inputs.
  *
- * `native-smoke.sh` compiles with that rustup toolchain, so the lock, the
- * root manifest, `.cargo`, and crate build scripts, C sources, headers, and
- * linker scripts are inputs. A crate `Cargo.toml` is not: `Cargo.lock` is
- * what moves dependencies. `cargo test` on that machine runs
- * `dev/test-env-runner.sh` through `.cargo/config.toml`. Merge groups and
- * main always run the job.
+ * `native-smoke` compiles with that rustup toolchain, so the lock, the root
+ * manifest, `.cargo`, and crate build scripts, C sources, headers, and linker
+ * scripts are inputs. A crate `Cargo.toml` is not: `Cargo.lock` is what moves
+ * dependencies. `cargo test` on that machine runs `dev/test-env-runner.sh`
+ * through `.cargo/config.toml`. Merge groups and main always run the job.
  *
- * `dev/lib/apple-toolchain-env.sh` is copied into the setup fixture and
- * never sourced. The copy fails if the file is gone, so it stays on the list.
- * `dev/lib/mbx-target.sh` is copied because `doctor.sh` sources it; a
- * missing sibling fails `doctor.sh core`.
+ * The setup tests run `build-vt-wasm.sh` against a fixture compiler, so the
+ * script and the mirror manifests it reads are inputs.
  * `clients/phux-web/vendor/ghostty-vt.wasm` is not: the fixture creates its
- * own empty stand-in. `just/setup.just` is not: the job calls bash, not just.
+ * own empty stand-in. `just/setup.just` is not: the job calls bun, not just.
  */
 export const NATIVE_SETUP_PATHS = [
   ".github/workflows/ci.yml",
+  ".github/actions/setup-bun/**",
   "Cargo.toml",
   "Cargo.lock",
   ".cargo/**",
@@ -118,21 +116,17 @@ export const NATIVE_SETUP_PATHS = [
   "crates/**/*.h",
   "crates/**/*.ld",
   "crates/**/*.lds",
-  "dev/test-dev-setup.sh",
-  "dev/setup-rust.sh",
-  "dev/install-zig.sh",
-  "dev/native-smoke.sh",
+  "tools/main.ts",
+  "tools/bunfig.toml",
+  "tools/src/test-quiet.ts",
+  "tools/src/lib/**",
+  "tools/src/dev/**",
   "dev/test-env-runner.sh",
-  "dev/doctor.sh",
   "clients/phux-web/scripts/build-vt-wasm.sh",
   "dev/zig-mirrors/build.zig",
   "dev/zig-mirrors/build.zig.zon",
   "clients/phux-web/scripts/prepare-vt-wasm.mjs",
   "clients/phux-web/scripts/smoke-vt-wasm.mjs",
-  "dev/lib/dev-toolchain.sh",
-  "dev/lib/output.sh",
-  "dev/lib/apple-toolchain-env.sh",
-  "dev/lib/mbx-target.sh",
 ] as const;
 
 /**

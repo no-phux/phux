@@ -67,7 +67,8 @@ const ROUTES: Record<string, Surface[]> = {
   // these distribution scripts do not change the Unix Rust build.
   "scripts/install-windows.ps1": [],
   "install/{test-install-windows,test-windows-wsl}.ps1": [],
-  "install/test-windows-{mcp,terminal}.py": [],
+  "install/test-windows-mcp.ts": [],
+  "install/test-windows-terminal.py": [],
   // Standalone install tests own these entrypoints. The installers and their
   // other inputs still request every lane.
   "install/{test,smoke}.sh": [],
@@ -77,6 +78,9 @@ const ROUTES: Record<string, Surface[]> = {
   ".beads/**": [],
   "tools/{main.ts,package.json}": ["web"],
   "tools/src/lib/**": ["web"],
+  // The native, Rune and web-engine lanes provision through these commands.
+  "tools/main.ts": [...ZIG, "rune"],
+  "tools/src/lib/{command,output,process,repo,value}.ts": [...ZIG, "rune"],
   "tools/src/web/**": ["web"],
   "tools/src/integrations/**": ["integrations"],
   // Every integration package's gates script runs the npm audit gate.
@@ -110,18 +114,17 @@ const ROUTES: Record<string, Surface[]> = {
   ".cargo/**": [...SHARED, "rune"],
   "Cargo.lock": SHARED,
   "flake.{nix,lock}": ["phux", "web"],
-  // The native lane; the Rune lane provisions with setup-rust.sh too.
+  // The native lane; the Rune lane provisions with setup-rust and
+  // install-zig too, and the web engine build installs Zig the same way.
   "just/setup.just": ["native"],
-  "dev/{doctor,test-dev-setup,native-smoke}.sh": ["native"],
-  "dev/setup-rust.sh": ["native", "rune"],
+  "tools/src/dev/{doctor,mbx-target,setup.test}.ts": ["native"],
+  "tools/src/dev/{setup,shell,toolchain}.ts": [...ZIG, "rune"],
   // How the native and web-engine lanes get libghostty's Zig; the Nix
   // lanes use flake.nix's compiler.
   ".config/zig-toolchain.json": [...SHARED, ...ZIG, "rune"],
-  "dev/install-zig.sh": [...ZIG, "rune"],
-  "dev/lib/dev-toolchain.sh": [...ZIG, "rune"],
   // The lint lane runs build-features-check against the real graph.
   "just/{gates,test,build}.just": ["phux"],
-  "dev/lib/e2e-selection.sh": ["phux"],
+  "tools/src/dev/e2e.ts": ["phux"],
   // Compile-free recipes and scripts that guards or release workflows run.
   // The root justfile is imports and `default`.
   justfile: [],
@@ -130,15 +133,10 @@ const ROUTES: Record<string, Surface[]> = {
   // Brand release plumbing is verified by guards. Changed application artwork
   // still routes through its destination's packaging/build checks.
   "brand.{config,lock}.json": [],
-  "brand/**": [],
   // Release checks the guards and release workflows run.
   "packaging/{check-release-version,test-release-cpu-baselines}.sh": [],
   "packaging/skills/**": [],
   "packaging/build-mobile-ffi-android.sh": [],
-  // The worktree lease and the mbx target heal are guards. They do not
-  // change what any product lane compiles.
-  "dev/worktree-lease.sh": [],
-  "dev/lib/{worktree-owner,worktree-owner_test,mbx-target,mbx-target_test}.sh": [],
 };
 
 /**

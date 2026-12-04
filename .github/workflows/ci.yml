@@ -378,12 +378,14 @@ jobs:
       - run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config mold curl xz-utils
-      - run: bash dev/test-dev-setup.sh
+      - uses: ./.github/actions/setup-bun
+      - run: bun test ./src/dev/setup.test.ts
+        working-directory: tools
       - run: |
-          bash dev/setup-rust.sh native
-          bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          bun tools/main.ts setup-rust native
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
       # `just native-smoke`, without installing just.
-      - run: bash dev/native-smoke.sh
+      - run: bun tools/main.ts native-smoke
 
   # Fast-path PRs skip packaging and the second Linux host.
   rune:
