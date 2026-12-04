@@ -291,6 +291,45 @@ fn attaching_a_missing_session_names_phux_new() {
     );
 }
 
+/// `phux help exit-codes`: no such target is 1, for every verb that
+/// resolves one, with or without `--json`.
+#[test]
+#[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
+fn every_missing_target_exits_one() {
+    let iso = Isolation::new();
+    let server = start_server(&iso);
+
+    // `ls SESSION` has no `--json` (the listing is complete without it).
+    let (code, _stdout, stderr) = run_captured(&mut server.cmd_in(&iso, &["ls", "nosuch"]));
+    assert_eq!(code, 1, "phux ls nosuch must exit 1; stderr:\n{stderr}");
+    for args in [
+        &["lock", "nosuch:0"][..],
+        &["unlock", "nosuch:0"],
+        &["rename", "nosuch", "other"],
+        &["kill", "--yes", "nosuch"],
+        &["kill", "--yes", "@999"],
+        &["rm", "--yes", "nosuch"],
+        &["tag", "add", "nosuch", "ci"],
+        &["snapshot", "nosuch"],
+        &["send-keys", "nosuch", "x"],
+        &["resize", "nosuch", "80x24"],
+        &["mv", "@999", "nosuch"],
+        &["organize", "nosuch"],
+        &["restore", "nosuch"],
+    ] {
+        let (code, _stdout, stderr) = run_captured(&mut server.cmd_in(&iso, args));
+        assert_eq!(code, 1, "phux {args:?} must exit 1; stderr:\n{stderr}");
+        // Ahead of the operands: `send-keys` KEYS is variadic.
+        let mut json = args.to_vec();
+        json.insert(if args[0] == "tag" { 2 } else { 1 }, "--json");
+        let (code, _stdout, stderr) = run_captured(&mut server.cmd_in(&iso, &json));
+        assert_eq!(code, 1, "phux {json:?} must exit 1; stderr:\n{stderr}");
+        let doc: serde_json::Value = serde_json::from_str(stderr.trim())
+            .unwrap_or_else(|err| panic!("phux {json:?}: one JSON line ({err}):\n{stderr}"));
+        assert_eq!(doc["exit_code"], 1, "phux {json:?}: {doc}");
+    }
+}
+
 #[test]
 #[ignore = "spawns real phux processes; starves in the full parallel pool. Run via `just e2e`."]
 fn last_pane_death_surfaces_its_exit_status() {
