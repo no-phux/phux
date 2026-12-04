@@ -11,7 +11,7 @@ use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Where a heading sits in the sidebar's outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Level {
+pub(crate) enum Level {
     /// Another machine: a section of its own, not a row of the session
     /// above it.
     Host,
@@ -70,7 +70,7 @@ impl Level {
 
     /// The heading's line, keyed `key`: its height, its room above and
     /// its insets, a hover group for its revealed parts.
-    pub(super) fn shell(self, key: impl Into<String>, t: &Tokens) -> El {
+    pub(crate) fn shell(self, key: impl Into<String>, t: &Tokens) -> El {
         let s = &t.space;
         let line = row().key(key).w_full();
         // A machine's line stands a row tall; the others take the
@@ -89,7 +89,7 @@ impl Level {
     }
 
     /// The heading's title, truncating into the room left.
-    pub(super) fn title(self, words: impl Into<String>, t: &Tokens) -> El {
+    pub(crate) fn title(self, words: impl Into<String>, t: &Tokens) -> El {
         text(words.into())
             .font(self.font(t))
             .color(self.ink(t).paint())

@@ -50,7 +50,8 @@ mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;
 pub(crate) use sidebar::{
-    Drawn as SidebarDrawn, drawn as sidebar_drawn, session_fold as sidebar_session_fold,
+    Drawn as SidebarDrawn, Heading as SidebarHeading, drawn as sidebar_drawn, return_from_sidebar,
+    session_fold as sidebar_session_fold,
 };
 mod spatial;
 mod state_marks;

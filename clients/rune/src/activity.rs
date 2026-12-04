@@ -44,6 +44,9 @@ pub(crate) struct Activity {
         reason = "None: nothing finished; Some(None): finished without a code"
     )]
     pub finished: Option<Option<i32>>,
+    /// The exit code of the last shell command that reported one (OSC 133),
+    /// seen or not.
+    pub last_exit: Option<i32>,
     /// Rang its bell off screen; cleared once seen.
     pub bell: bool,
     /// Something under it runs outside the foreground: a backgrounded job,
@@ -160,8 +163,9 @@ const fn agent_fact(state: AgentState) -> phux_design::Agent {
 }
 
 /// What a row shows of a terminal: an event that leaves this alone changes
-/// nothing on screen, so it asks for no frame.
-type Face = (Mark, Option<Agent>, Option<Ask>);
+/// nothing on screen, so it asks for no frame. The last exit code is what a
+/// plugin's sidebar section reads as `{exit}`.
+type Face = (Mark, Option<Agent>, Option<Ask>, Option<i32>);
 
 /// The terminal an event is about, when it is one this folds.
 const fn subject(event: &Event) -> Option<&ResourceId> {
@@ -216,6 +220,7 @@ impl Activity {
 
     fn command_ended(&mut self, exit_code: Option<i32>, on_screen: bool) {
         self.unproven = false;
+        self.last_exit = exit_code;
         let long = self
             .command_since
             .take()
@@ -342,7 +347,12 @@ impl Activity {
     }
 
     fn face(&self) -> Face {
-        (self.mark(), self.agent.clone(), self.ask.clone())
+        (
+            self.mark(),
+            self.agent.clone(),
+            self.ask.clone(),
+            self.last_exit,
+        )
     }
 }
 
@@ -372,11 +382,11 @@ impl Activities {
 
     /// Note what moved since `before`: a mark's change dates it for ⌘J.
     fn settled(&mut self, id: &ResourceId, before: Option<Face>) -> bool {
-        let before = before.unwrap_or((Mark::None, None, None));
+        let before = before.unwrap_or((Mark::None, None, None, None));
         let after = self.terminals.get_mut(id);
         let face = after
             .as_ref()
-            .map_or((Mark::None, None, None), |a| a.face());
+            .map_or((Mark::None, None, None, None), |a| a.face());
         if face == before {
             return false;
         }
@@ -472,6 +482,16 @@ impl Activities {
 
     pub fn agent_name(&self, id: &ResourceId) -> Option<&str> {
         self.agent(id).map(|a| a.name.as_str())
+    }
+
+    /// The declared agent's state, as its record spells it (`working`).
+    pub fn agent_state(&self, id: &ResourceId) -> Option<&'static str> {
+        self.agent(id).map(|a| a.state.as_str())
+    }
+
+    /// The exit code of the terminal's last shell command, when it reported one.
+    pub fn last_exit(&self, id: &ResourceId) -> Option<i32> {
+        self.terminals.get(id)?.last_exit
     }
 
     /// The declared agent's kind slug, as in `claude`.

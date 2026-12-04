@@ -1,5 +1,8 @@
 use super::*;
+use std::sync::mpsc::channel;
+
 use crate::desk::Shown;
+use crate::palette::Target;
 use crate::test_support::terminal::Replica;
 
 fn desk_with_client() -> Desk {
@@ -44,7 +47,7 @@ fn refreshing_the_catalog_preserves_a_nondefault_keyboard_pick_by_id() {
     let selected = item("selected", "Test catalog bravo");
     desk.palette_open = true;
     desk.palette_query.text = "Test catalog".into();
-    desk.plugin_actions.catalog = vec![first.clone(), selected.clone()];
+    desk.plugins.actions.catalog = vec![first.clone(), selected.clone()];
     desk.palette_picked = 1;
     assert_eq!(
         desk.palette_hits()[1].item.target,
@@ -78,14 +81,14 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     )
     .unwrap();
     let mut desk = desk_with_client();
-    desk.plugin_actions.config = config;
-    desk.plugin_actions.log = path.join("plugin-runs.ndjson");
+    desk.plugins.actions.config = config;
+    desk.plugins.actions.log = path.join("plugin-runs.ndjson");
     desk.toggle_palette();
-    let delivery = desk.plugin_actions.loading.take().unwrap();
+    let delivery = desk.plugins.actions.loading.take().unwrap();
     let catalog = delivery.recv_timeout(Duration::from_secs(5)).unwrap();
     let (send, recv) = channel();
     send.send(catalog).unwrap();
-    desk.plugin_actions.loading = Some(recv);
+    desk.plugins.actions.loading = Some(recv);
     assert!(desk.pump_plugin_actions());
     desk.palette_query.text = "Plugin Context Evidence".into();
     let hits = desk.palette_hits();
@@ -93,7 +96,7 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     let drawn = hits[0].item.target.clone();
     desk.palette_run_target(drawn, &mut rune::Tx::default());
     assert!(!desk.palette_open);
-    let delivery = desk.plugin_actions.running.take().unwrap();
+    let delivery = desk.plugins.actions.running.take().unwrap();
     desk.machines.current = Some("remote-b".into());
     desk.connection.shown = Some(Shown {
         resource: ResourceId::local(2),

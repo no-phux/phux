@@ -103,7 +103,38 @@ All run with the plugin directory as working directory and get
   and `PHUX_TERMINAL_ID`.
 - **Startup sidecars**: see [below](#startup-sidecars).
 
-A plugin's `exec` widget runs in the client with no plugin variables.
+A plugin's `exec` widget runs in the client with no plugin variables, from
+the client's working directory.
+
+## What each client draws
+
+| Declaration | Terminal UI | Phux Rune |
+| --- | --- | --- |
+| `[[actions]]` | palette, keys | palette |
+| `[[links]]` | no (the URL picker copies) | ⌘-click |
+| `[[sidebar]]` | between Agents and Sessions | between the session list and its footer |
+| `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
+| `[[panes]]` | palette, keys | no |
+
+Rune runs plugins on Linux and macOS. Its phone form draws actions only,
+and the iOS app runs no plugin commands.
+
+A `[[sidebar]]` section means the same in both: a heading over `rows`
+reserved rows, one row per pane of the attached session whose `format`
+resolves every token (`none` when no pane does, `+N more` past its rows),
+in tab then split order; a click shows that pane. Rows drop control
+characters and stop at 256 characters. At most four sections are laid, and
+only while the client's own list keeps eight rows; the last declared yields
+first.
+
+An `exec` widget runs on its `interval` (at least a second), stops at the
+interval or ten seconds, whichever is sooner, and shows the first line of
+stdout, read to at most 4 KiB; the rest is drained and stderr discarded. A
+non-zero exit still shows what it printed; a command that fails to start or
+times out keeps the last good line. The terminal UI draws its SGR colours;
+Rune draws the words in its own ink, escapes stripped, and leaves the other
+widget kinds (a clock, the tab list, the prefix) to its own chrome. Rune
+reads sections and widgets again when `config.toml` changes.
 
 phux owns the `PHUX_` prefix. A plugin names its own settings another way
 (`CONTINUUM_DIR`, `AGENT_TOOLS_STATE_DIR`): `phux` reports a `PHUX_*`

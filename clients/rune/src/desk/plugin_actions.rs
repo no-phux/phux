@@ -1,63 +1,25 @@
-//! Desktop palette actions. The window captures context; workers only run
-//! local, configured programs and never hold a connection or a view.
+//! Desktop palette actions and the window's plugin surfaces: the `Desk`
+//! side of `features::plugins`. The window captures context; workers only
+//! run local, configured programs and never hold a connection or a view.
 
-use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use phux_client_core::layout::wire::unique_entry_for_target;
 use phux_client_runtime::control::{ControlPlane, Status};
-use phux_plugin::{ActionContext, ActionSource, ActionTarget, ConfiguredAction, ConfiguredLink};
+use phux_plugin::{ActionContext, ActionSource, ActionTarget, ConfiguredAction};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 
-use crate::palette::{Item, Target};
+use crate::features::plugins::{Catalog, receive, worker};
 
 use super::{Desk, NoticeKind};
 
-type Catalog = Result<(Vec<ConfiguredAction>, Vec<ConfiguredLink>), String>;
-type Finished = Result<(), String>;
-
-pub(super) struct Actions {
-    config: PathBuf,
-    log: PathBuf,
-    catalog: Vec<ConfiguredAction>,
-    /// The `[[links]]` handlers a ⌘-click consults first.
-    pub(super) links: Vec<ConfiguredLink>,
-    loading: Option<Receiver<Catalog>>,
-    running: Option<Receiver<Finished>>,
-}
-
-impl Default for Actions {
-    fn default() -> Self {
-        Self {
-            config: phux_config_core::loader::config_path(),
-            log: phux_plugin::run_log::default_path(),
-            catalog: Vec::new(),
-            links: Vec::new(),
-            loading: None,
-            running: None,
-        }
-    }
-}
-
-impl Actions {
-    pub(super) fn items(&self) -> impl Iterator<Item = Item> + '_ {
-        self.catalog.iter().map(|action| Item {
-            title: action.title.clone(),
-            detail: action.plugin.clone(),
-            kind: "action",
-            target: Target::Extension(action.clone()),
-        })
-    }
-}
-
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
-        if self.plugin_actions.loading.is_some() || self.native.is_some() {
+        if self.plugins.actions.loading.is_some() || self.native.is_some() {
             return;
         }
-        let path = self.plugin_actions.config.clone();
+        let path = self.plugins.actions.config.clone();
         match worker(self.waker.clone(), move || {
             let actions = phux_plugin::configured_actions(&path);
             let links = phux_plugin::configured_links(&path);
@@ -65,13 +27,13 @@ impl Desk {
                 .and_then(|a| Ok((a, links?)))
                 .map_err(|error| error.to_string())
         }) {
-            Ok(receiver) => self.plugin_actions.loading = Some(receiver),
+            Ok(receiver) => self.plugins.actions.loading = Some(receiver),
             Err(why) => self.say(NoticeKind::Error, why),
         }
     }
 
     pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction) {
-        if self.plugin_actions.running.is_some() {
+        if self.plugins.actions.running.is_some() {
             return self.say(NoticeKind::Info, "A plugin action is already running.");
         }
         let request = phux_plugin::PluginActionRequest {
@@ -81,8 +43,8 @@ impl Desk {
             timeout: Some(Duration::from_secs(30)),
             context: self.capture_plugin_context(),
         };
-        let path = self.plugin_actions.config.clone();
-        let log = self.plugin_actions.log.clone();
+        let path = self.plugins.actions.config.clone();
+        let log = self.plugins.actions.log.clone();
         match worker(self.waker.clone(), move || {
             let result = phux_plugin::run_configured_action_blocking(&path, &request, log);
             let output = result.map_err(|error| error.to_string())?;
@@ -99,14 +61,31 @@ impl Desk {
                 }
             }
         }) {
-            Ok(receiver) => self.plugin_actions.running = Some(receiver),
+            Ok(receiver) => self.plugins.actions.running = Some(receiver),
             Err(why) => self.say(NoticeKind::Error, why),
         }
     }
 
+    /// Actions finished and catalogs loaded; sections and widgets read again
+    /// when config.toml changes, and what the widgets printed. True when
+    /// anything on screen changed. A hidden window, the phone and the
+    /// embedded iOS host run no plugin surfaces.
+    pub(super) fn pump_plugins(&mut self, tx: &rune::Tx) -> bool {
+        let actions = self.pump_plugin_actions();
+        let wanted =
+            !cfg!(test) && self.native.is_none() && self.phone.is_none() && tx.window_visible();
+        if wanted
+            && self.plugins.surfaces.due(self.clock)
+            && let Err(why) = self.plugins.surfaces.load(self.waker.clone())
+        {
+            self.say(NoticeKind::Error, why);
+        }
+        actions | self.plugins.surfaces.pump(self.waker.as_ref())
+    }
+
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
-        let loaded = receive(&mut self.plugin_actions.loading);
-        let finished = receive(&mut self.plugin_actions.running);
+        let loaded = receive(&mut self.plugins.actions.loading);
+        let finished = receive(&mut self.plugins.actions.running);
         let changed = loaded.is_some() || finished.is_some();
         if let Some(result) = loaded {
             self.install_action_catalog(result);
@@ -128,7 +107,7 @@ impl Desk {
                     .map(|hit| hit.item.target.clone())
             })
             .flatten();
-        (self.plugin_actions.catalog, self.plugin_actions.links) = match result {
+        (self.plugins.actions.catalog, self.plugins.actions.links) = match result {
             Ok(catalog) => catalog,
             // Every ⌘ press reloads; only the palette reports a bad config.
             Err(why) => {
@@ -261,31 +240,4 @@ fn hex_id(bytes: &[u8; 16]) -> String {
         let _ = write!(hex, "{byte:02x}");
     }
     hex
-}
-
-fn worker<T: Send + 'static>(
-    waker: Option<rune::Waker>,
-    job: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<Receiver<Result<T, String>>, String> {
-    let (send, receive) = channel();
-    std::thread::Builder::new()
-        .name("phux-rune-action".into())
-        .spawn(move || {
-            let _ = send.send(job());
-            if let Some(wake) = waker {
-                wake();
-            }
-        })
-        .map_err(|error| format!("Couldn't start the plugin action worker: {error}"))?;
-    Ok(receive)
-}
-
-fn receive<T>(slot: &mut Option<Receiver<Result<T, String>>>) -> Option<Result<T, String>> {
-    let result = match slot.as_ref()?.try_recv() {
-        Ok(value) => value,
-        Err(TryRecvError::Empty) => return None,
-        Err(TryRecvError::Disconnected) => Err("The plugin action worker stopped.".into()),
-    };
-    *slot = None;
-    Some(result)
 }

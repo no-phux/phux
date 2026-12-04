@@ -231,7 +231,7 @@ impl Desk {
                     }
                 }
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
-                items.extend(self.plugin_actions.items());
+                items.extend(self.plugins.actions.items());
                 items.extend(super::keep_awake::items(
                     self.connection.keep_awake.as_ref(),
                 ));

@@ -134,6 +134,7 @@ do about a bad release.
 | `desk` | the window's preferences, platform services and composition; `desk/connection` owns a runtime client's workspace, view leases and request namespace |
 | `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing |
 | `features/changes` | checkout presentation, feature-owned state transitions, view and tests; `desk/changes` supplies focus and window effects |
+| `features/plugins` | plugin actions, sidebar sections, widgets |
 | `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
 | `galaxy`, `desk/galaxy`, `ui/galaxy` | the fleet as a galaxy: geometry, Desk state and view; `playground` holds the harness colours and `ui/playground` the chrome over it |
 | `test_support` | isolated window preferences and configurable embedded clients, shared by feature tests and renderer budgets |

@@ -39,7 +39,7 @@ mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
 mod heading;
-use heading::Level as Heading;
+pub(crate) use heading::Level as Heading;
 mod hosts;
 mod outline;
 
@@ -251,7 +251,7 @@ pub(in crate::ui) fn session_marks(
 }
 
 /// Pointer selection finishes a peek; arrow navigation keeps the rail open.
-fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
+pub(crate) fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
     if !tx.by_keys() {
         desk.sidebar_peek = false;
         tx.blur();
@@ -361,6 +361,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 })
                 .child(list),
         ))
+        .children(crate::features::plugins::sidebar(desk, t))
         .child(
             row()
                 .key("sidebar-footer")

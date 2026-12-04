@@ -151,7 +151,7 @@ pub struct Desk {
     /// What the palette lists.
     pub palette_mode: crate::palette::Mode,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    plugin_actions: plugin_actions::Actions,
+    pub(crate) plugins: crate::features::plugins::Plugins,
     /// The theme a live preview stands in for, restored unless one is chosen.
     #[expect(
         clippy::option_option,
@@ -336,7 +336,7 @@ impl Desk {
             palette_keyed: false,
             palette_mode: crate::palette::Mode::All,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            plugin_actions: plugin_actions::Actions::default(),
+            plugins: crate::features::plugins::Plugins::default(),
             theme_before: None,
             worn: Cell::new(None),
             sidebar_open,
@@ -436,7 +436,7 @@ impl Desk {
             | self.phone_return(tx)
             | self.settle_switcher();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let updated = updated | self.pump_plugin_actions();
+        let updated = updated | self.pump_plugins(tx);
         let Some(client) = self.connection.client.clone() else {
             return updated | self.tend_link(tx);
         };
