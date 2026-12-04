@@ -275,4 +275,13 @@ if [ -s "$argv_log" ]; then
   fail 'no-target wrapper touched phux state'
 fi
 
+# The agent reads the wrapper's stdin (the pane's TTY), never /dev/null, under
+# every sh: dash points a background job at /dev/null before `<&0` runs.
+for shell in sh dash bash; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  got=$(printf 'typed\n' | env -u PHUX_TERMINAL_ID \
+    PHUX_AGENT_PHUX_BIN="$stub_phux" "$shell" "$wrapper" -- cat 2>/dev/null)
+  [ "$got" = typed ] || fail "$shell: agent did not read the wrapper's stdin (got '$got')"
+done
+
 printf 'agent wrap smoke ok\n'
