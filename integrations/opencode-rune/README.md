@@ -14,7 +14,7 @@ phux from the desktop app.
   session and folder, most urgent first.
 - **Waiting on you**, at the top of the panel: each open question with its
   suggestions as buttons, and each [held action](../../docs/security.md#held-actions)
-  with Approve and Deny. The tab title and a titlebar pill carry the count,
+  with Approve (then Confirm approve) and Deny. The tab title and a titlebar pill carry the count,
   and a system notification says when something new starts waiting.
 - **Jump**: press an agent row, a question's Open, or run `/phux-jump [NAME]`
   to open that phux session in a terminal tab (`phux attach NAME`). Closing
@@ -101,9 +101,14 @@ suggestions say to answer in the pane.
   position, not its text. The only agent-supplied argument is a question id,
   passed as `--id=ID` to a process without a shell. Pane addresses, approval
   ids and session names are checked against a fixed shape first.
-- **A press is your decision.** Approve releases a held action exactly as
-  `phux approve --yes` does. Credential requests cannot be approved from the
-  panel, because phux requires interactive review for them; they can be
+- **Approving takes two presses.** The first press of Approve only arms it:
+  the card says who asks, the action and its target, and offers
+  **Confirm approve** and **Cancel**. The confirm releases the held action
+  exactly as `phux approve --yes` does. The armed state belongs to that
+  approval's id, so a reordered list cannot move it onto another approval,
+  and it lapses after 10 seconds or when the approval changes or leaves the
+  list. Deny takes one press. Credential requests cannot be approved from
+  the panel, because phux requires interactive review for them; they can be
   denied.
 - **Notifications show the first line of a question** in the system's
   notification center. Turn them off in Settings › Plugins.

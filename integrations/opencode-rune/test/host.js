@@ -70,6 +70,7 @@ function create(phux) {
         timers: [],
         routed: { id: "ses_1", directory: "/home/me/src/app" },
         terminalsAvailable: true,
+        now: 1_000_000,
         phux,
     };
     let pending = [];
@@ -153,7 +154,7 @@ function create(phux) {
         },
         Console: { Log: () => {}, Warn: () => {}, Error: (...args) => host.toasts.push(["console", ...args]) },
         Notifications: { Notify: (spec) => host.notifications.push(spec) },
-        System: { Now: () => 1_000_000, RandomId: () => "3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b" },
+        System: { Now: () => host.now, RandomId: () => "3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b" },
         Toast: {
             Info: (title, detail) => host.toasts.push(["info", title, detail]),
             Success: (title, detail) => host.toasts.push(["success", title, detail]),

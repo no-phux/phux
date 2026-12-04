@@ -115,17 +115,38 @@ function questionCard(ui, question, state, on) {
 function approvalCard(ui, approval, state, on) {
     const busy = state.busy[approval.key] === true;
     const what = approval.subjects ? `${approval.action} on ${approval.subjects}` : approval.action;
+    // Keyed to the id, so a reordered list cannot move the confirm onto another approval.
+    const armed = state.armed != null && state.armed.id === approval.id;
     /** @type {UiNode[]} */
     const actions = [];
-    if (!approval.credential) {
+    if (armed) {
+        actions.push(
+            ui.button({
+                key: `${approval.key}\nconfirm`,
+                text: "Confirm approve",
+                size: "small",
+                variant: "primary",
+                disabled: busy,
+                onPress: () => on.decide(approval, true),
+            }),
+            ui.button({
+                key: `${approval.key}\ncancel`,
+                text: "Cancel",
+                size: "small",
+                variant: "neutral",
+                disabled: busy,
+                onPress: () => on.cancel(),
+            })
+        );
+    } else if (!approval.credential) {
         actions.push(
             ui.button({
                 key: `${approval.key}\napprove`,
                 text: "Approve",
                 size: "small",
-                variant: "primary",
+                variant: "neutral",
                 disabled: busy,
-                onPress: () => on.decide(approval, true),
+                onPress: () => on.arm(approval),
             })
         );
     }
@@ -147,6 +168,11 @@ function approvalCard(ui, approval, state, on) {
             ui.text(`expires in ${approval.secondsLeft}s`, QUIET),
         ]),
         ui.text(what || "An action waits for your decision.", BODY, { key: "text" }),
+        armed
+            ? ui.text(`Approve? ${model.approvalText(approval)}. phux runs it once, as the requester.`, NOTE, {
+                  key: "confirm",
+              })
+            : null,
         approval.credential
             ? ui.text(`A credential request: review it in a terminal with \`phux approve ${approval.id}\`.`, NOTE, {
                   key: "note",

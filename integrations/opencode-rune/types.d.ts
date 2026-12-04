@@ -76,11 +76,16 @@ interface PhuxApi {
 interface PhuxPanelState {
     busy: Record<string, boolean>;
     sent: Record<string, boolean>;
+    /** The approval whose Approve was pressed once: its id, what it releases, and until when. */
+    armed: { id: string; what: string; until: number } | null;
 }
 
 interface PhuxPanelActions {
     answer: (question: PhuxQuestion, index: number) => void;
     decide: (approval: PhuxApproval, approve: boolean) => void;
+    /** The first press of Approve: shows what it releases and asks to confirm. */
+    arm: (approval: PhuxApproval) => void;
+    cancel: () => void;
     jump: (session: string) => void;
     create: (name: string) => void;
     refresh: () => void;

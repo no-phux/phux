@@ -128,9 +128,12 @@ function readAgents(stdout) {
         panes += 1;
         if (isSession(row.session) && sessions.indexOf(row.session) < 0) sessions.push(row.session);
         const agent = row.agent && typeof row.agent === "object" ? row.agent : {};
-        const kind = clean(agent.kind, 32) || "unknown";
+        const detected = clean(agent.kind, 32) || "unknown";
         const state = STATES.indexOf(row.state) >= 0 ? row.state : "unknown";
-        if (kind === "unknown" && state !== "blocked") continue;
+        if (detected === "unknown" && state !== "blocked") continue;
+        // Shown as phux's own `agent list` shows it: the agent's id (`opencode`), not the
+        // detector's kind enum (`open_code`). phux emits no other display name for it.
+        const kind = clean(agent.id, 32) || detected;
         const resource = row.agent_session && row.agent_session.resource;
         const asking = typeof row.title === "string" && ASK_TITLE.test(row.title);
         agents.push({
@@ -327,6 +330,18 @@ function readApprovals(stdout, now) {
 }
 
 /**
+ * What approving `approval` releases, in one line: who asks, the action, and its target. The
+ * confirm step shows it, and an armed Approve holds only while it stays the same.
+ * @param {PhuxApproval} approval
+ * @returns {string}
+ */
+function approvalText(approval) {
+    const action = approval.action || "an action";
+    const target = approval.subjects ? ` on ${approval.subjects}` : "";
+    return `${approval.requester} asks to run ${action}${target}`;
+}
+
+/**
  * @param {PhuxSettings} settings
  * @param {string[]} verb
  * @param {string[]} rest
@@ -518,6 +533,7 @@ function settings(executable, socket) {
 
 module.exports = {
     answerArgs,
+    approvalText,
     approvalsArgs,
     attachArgs,
     clean,

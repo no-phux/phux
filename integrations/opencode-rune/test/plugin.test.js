@@ -117,13 +117,72 @@ test("an answer whose delivery is unknown is never sent twice", async () => {
     assert.equal(commands(host).filter((c) => c.startsWith("agent answer")).length, sent);
 });
 
-test("held actions: approve and deny by id, and no approve for a credential request", async () => {
+const ID_A = "0123456789abcdef0123456789abcdef";
+const ID_B = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const ID_C = "cccccccccccccccccccccccccccccccc";
+const held = (id, client, subject) => ({
+    id,
+    requester: { client },
+    method: "SIGNAL_TERMINAL",
+    signal: "kill",
+    subjects: [subject],
+    credential: null,
+    expires_at_ms: 2_000_000,
+});
+/** The fixture fleet, with `phux approvals` listing `list`. */
+const withApprovals = (list) => (args) =>
+    args[0] === "approvals" ? ok(JSON.stringify({ schema_version: 1, approvals: list })) : fleet(ok("{}"))(args);
+const approves = (host) => commands(host).filter((c) => c.startsWith("approve "));
+const labels = (host) => buttons(host.panel()).map((b) => b.props.text);
+
+test("held actions: deny takes one press, and no approve for a credential request", async () => {
     const host = await create(fleet(ok("{}"))).start();
-    const labels = buttons(host.panel()).map((b) => b.props.text);
-    assert.equal(labels.filter((l) => l === "Approve").length, 1);
-    assert.equal(labels.filter((l) => l === "Deny").length, 2);
+    assert.equal(labels(host).filter((l) => l === "Approve").length, 1);
+    assert.equal(labels(host).filter((l) => l === "Deny").length, 2);
+    await press(host, "Deny");
+    assert.ok(commands(host).includes(`deny --json ${ID_A}`));
+});
+
+test("held actions: one press of Approve only arms it; the confirm approves that id", async () => {
+    const host = await create(fleet(ok("{}"))).start();
     await press(host, "Approve");
-    assert.ok(commands(host).includes("approve --yes --json 0123456789abcdef0123456789abcdef"));
+    assert.deepEqual(approves(host), [], "one press never runs approve");
+    assert.ok(labels(host).includes("Confirm approve") && labels(host).includes("Cancel"));
+    assert.ok(texts(host.panel()).some((t) => t.includes("client 4 asks to run SIGNAL_TERMINAL kill on terminal:3")));
+    await press(host, "Cancel");
+    assert.ok(!labels(host).includes("Confirm approve"));
+    assert.deepEqual(approves(host), []);
+    await press(host, "Approve");
+    await press(host, "Confirm approve");
+    assert.deepEqual(approves(host), [`approve --yes --json ${ID_A}`]);
+});
+
+test("held actions: an armed Approve stays on its id when the list reorders, and lapses", async () => {
+    const host = await create(withApprovals([held(ID_A, 4, "terminal:3"), held(ID_B, 5, "terminal:9")])).start();
+    const first = buttons(host.panel()).find((b) => b.props.text === "Approve");
+    assert.match(first.props.key, new RegExp(ID_A));
+    first.props.onPress();
+    await host.settle();
+    // Reordered between the presses: the confirm is still on A's card, and approves A.
+    host.phux = withApprovals([held(ID_B, 5, "terminal:9"), held(ID_A, 4, "terminal:3")]);
+    await press(host, "Refresh");
+    const confirm = buttons(host.panel()).filter((b) => b.props.text === "Confirm approve");
+    assert.equal(confirm.length, 1);
+    assert.match(confirm[0].props.key, new RegExp(ID_A));
+    await press(host, "Confirm approve");
+    assert.deepEqual(approves(host), [`approve --yes --json ${ID_A}`]);
+
+    // A gone and C in its place: nothing stays armed, so nothing can be confirmed.
+    await press(host, "Approve");
+    host.phux = withApprovals([held(ID_C, 4, "terminal:3")]);
+    await press(host, "Refresh");
+    assert.ok(!labels(host).includes("Confirm approve"));
+
+    // Out of time: the arm lapses on its own.
+    await press(host, "Approve");
+    host.now += 11_000;
+    assert.ok(!labels(host).includes("Confirm approve"));
+    assert.deepEqual(approves(host), [`approve --yes --json ${ID_A}`]);
 });
 
 test("agent text is drawn as plain text only", async () => {

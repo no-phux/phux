@@ -8,6 +8,8 @@ const model = require("./model");
 const views = require("./view");
 
 const TIMEOUT = 20;
+// Seconds an armed Approve waits for its confirming press.
+const ARM_SECONDS = 10;
 
 module.exports = plugin.defineWindow((ctx) => {
     const Contracts = ctx.GetService("Contracts");
@@ -29,7 +31,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const loading = model.snapshot("loading", "");
     /** @type {PhuxPanelState} */
-    const state = { busy: {}, sent: {} };
+    const state = { busy: {}, sent: {}, armed: null };
     /** @type {Record<string, { pty: PtySession, session: string }>} Terminal tabs by terminal id. */
     const tabs = {};
 
@@ -114,10 +116,55 @@ module.exports = plugin.defineWindow((ctx) => {
     }
 
     /**
+     * Approving a held action takes two presses, as Phux Rune asks for Cmd+Return: the first
+     * arms it, keyed to its id and to what it releases; the second, within ARM_SECONDS,
+     * confirms. Deny takes one.
+     * @param {PhuxApproval} approval
+     */
+    function arm(approval) {
+        if (approval.credential) return;
+        const armed = { id: approval.id, what: model.approvalText(approval), until: System.Now() + ARM_SECONDS * 1000 };
+        state.armed = armed;
+        task.delay(ARM_SECONDS, () => {
+            if (state.armed !== armed) return;
+            state.armed = null;
+            changed.Fire();
+        });
+        changed.Fire();
+    }
+
+    function disarm() {
+        if (!state.armed) return;
+        state.armed = null;
+        changed.Fire();
+    }
+
+    /**
+     * Whether `approval` is the armed one: the same id, releasing the same thing, in time.
+     * @param {PhuxApproval} approval
+     * @returns {boolean}
+     */
+    function armedFor(approval) {
+        const armed = state.armed;
+        return (
+            armed != null &&
+            armed.id === approval.id &&
+            armed.what === model.approvalText(approval) &&
+            System.Now() < armed.until
+        );
+    }
+
+    /**
      * @param {PhuxApproval} approval
      * @param {boolean} approve
      */
     async function decide(approval, approve) {
+        if (approve && !armedFor(approval)) {
+            // Only a confirming press approves; anything else starts over.
+            disarm();
+            return;
+        }
+        if (state.armed && state.armed.id === approval.id) state.armed = null;
         const args = model.decisionArgs(current(), approval, approve);
         if (!args) {
             Toast.Error("phux", "This action needs review in a terminal: run `phux approvals`.");
@@ -212,6 +259,8 @@ module.exports = plugin.defineWindow((ctx) => {
         decide: (approval, approve) => {
             task.spawn(decide, approval, approve);
         },
+        arm,
+        cancel: disarm,
         jump,
         create: (text) => {
             task.spawn(create, text);
@@ -234,7 +283,10 @@ module.exports = plugin.defineWindow((ctx) => {
             for (const key of Object.keys(state.sent)) {
                 if (!snap.questions.some((question) => question.key === key)) delete state.sent[key];
             }
-            return view.Memo("fleet", `${live.Generation()}:${changed.Version()}`, () =>
+            // An armed Approve lapses when its approval is gone, changed, or out of time.
+            if (state.armed && !snap.approvals.some(armedFor)) state.armed = null;
+            const armed = state.armed ? state.armed.id : "";
+            return view.Memo("fleet", `${live.Generation()}:${changed.Version()}:${armed}`, () =>
                 views.fleet(ui, snap, state, actions)
             );
         },

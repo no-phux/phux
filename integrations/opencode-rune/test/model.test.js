@@ -16,9 +16,13 @@ test("agent list: agents only, most urgent first, with every session", () => {
         [
             ["@2", "deployer", "codex", "blocked", "high"],
             ["@1", "reviewer", "claude", "working", "normal"],
-            ["@3", "builder", "open_code", "idle", "none"],
+            ["@3", "builder", "opencode", "idle", "none"],
         ]
     );
+    // The id phux's human `agent list` prints, not the `open_code` kind enum.
+    assert.equal(model.readAgents(JSON.stringify({ schema_version: 1, agents: [
+        { terminal: "@1", session: "s", agent: { kind: "open_code" }, state: "idle" },
+    ] })).agents[0].kind, "open_code", "without an id the kind is shown as phux gives it");
     assert.deepEqual(fleet.sessions, ["api", "demo", "web"]);
     assert.equal(fleet.panes, 3);
 });
