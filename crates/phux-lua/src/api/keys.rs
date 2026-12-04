@@ -1,0 +1,312 @@
+//! `rex.bind`, `rex.unbind`, `rex.mode`, `rex.bindings`, `rex.modes`.
+
+use std::rc::Rc;
+
+use mlua::{Function, Lua, Table, Value as LuaValue};
+
+use super::at_load;
+use crate::host::Level;
+use crate::keys::KeySpec;
+use crate::runtime::{Binding, Diagnostic, Kind, Mode, State, Target, caller};
+
+pub(super) fn install(lua: &Lua, rex: &Table, state: &Rc<State>) -> mlua::Result<()> {
+    let st = Rc::clone(state);
+    rex.set(
+        "bind",
+        lua.create_function(
+            move |lua, (key, target, args): (String, LuaValue, LuaValue)| {
+                bind(lua, &st, &key, target, &args)
+            },
+        )?,
+    )?;
+    let st = Rc::clone(state);
+    rex.set(
+        "unbind",
+        lua.create_function(move |lua, (key, target): (LuaValue, LuaValue)| {
+            unbind(lua, &st, &key, &target)
+        })?,
+    )?;
+    let st = Rc::clone(state);
+    rex.set(
+        "mode",
+        lua.create_function(move |lua, (name, options): (LuaValue, Option<Table>)| {
+            mode(lua, &st, &name, options.as_ref())
+        })?,
+    )?;
+    let st = Rc::clone(state);
+    rex.set(
+        "bindings",
+        lua.create_function(move |lua, filter: Option<Table>| bindings(lua, &st, filter.as_ref()))?,
+    )?;
+    let st = Rc::clone(state);
+    rex.set(
+        "modes",
+        lua.create_function(move |lua, ()| modes(lua, &st))?,
+    )?;
+    Ok(())
+}
+
+fn error(state: &State, source: Option<String>, message: String) {
+    state.host.log(Level::Error, &message);
+    state.diagnostics.borrow_mut().push(Diagnostic {
+        level: Level::Error,
+        source,
+        message,
+    });
+}
+
+fn bind(
+    lua: &Lua,
+    state: &State,
+    key: &str,
+    target: LuaValue,
+    args: &LuaValue,
+) -> mlua::Result<()> {
+    if state.kind == Kind::Script {
+        return Ok(());
+    }
+    let is_fn = matches!(target, LuaValue::Function(_));
+    if !at_load(state) && !is_fn {
+        return Err(mlua::Error::runtime(
+            "rex.bind: a binding to an action is read when the file loads and cannot be added while it runs",
+        ));
+    }
+    let source = caller(lua);
+    let spec = match KeySpec::parse(key) {
+        Ok(spec) => spec,
+        Err(e) => {
+            error(state, source, e.to_string());
+            return Ok(());
+        }
+    };
+    let target = match target {
+        LuaValue::String(name) => Target::Action {
+            name: name.to_string_lossy(),
+            args: match args {
+                LuaValue::Nil => None,
+                other => Some(crate::json::to_json(other).map_err(mlua::Error::external)?),
+            },
+        },
+        LuaValue::Function(f) => {
+            if spec.mode.is_some() {
+                return Err(mlua::Error::runtime(format!(
+                    "rex.bind: {key:?} binds a function, but a binding in a mode can only bind an action by name, so define one with rex.action and bind that"
+                )));
+            }
+            Target::Function(lua.create_registry_value(f)?)
+        }
+        other => {
+            return Err(mlua::Error::runtime(format!(
+                "rex.bind: expected an action name or a function, got {}",
+                other.type_name()
+            )));
+        }
+    };
+    let id = state.next_id();
+    state.bindings.borrow_mut().push(Binding {
+        key: spec,
+        target,
+        source,
+        id,
+    });
+    Ok(())
+}
+
+fn same_target(lua: &Lua, binding: &Binding, target: &LuaValue) -> bool {
+    match (target, &binding.target) {
+        (LuaValue::Nil, _) => true,
+        (LuaValue::String(name), Target::Action { name: bound, .. }) => {
+            name.to_string_lossy() == *bound
+        }
+        (LuaValue::Function(f), Target::Function(key)) => lua
+            .registry_value::<Function>(key)
+            .is_ok_and(|bound| bound.to_pointer() == f.to_pointer()),
+        _ => false,
+    }
+}
+
+fn unbind(lua: &Lua, state: &State, key: &LuaValue, target: &LuaValue) -> mlua::Result<i64> {
+    if state.kind == Kind::Script {
+        return Ok(0);
+    }
+    match key {
+        LuaValue::String(key) => unbind_key(lua, state, &key.to_string_lossy(), target),
+        LuaValue::Table(t) => {
+            if !at_load(state) {
+                return Err(mlua::Error::runtime(
+                    "rex.unbind: a mode or a binding from rex.bindings is removed while the file loads and cannot be removed while it runs",
+                ));
+            }
+            if let Some(mode) = t
+                .get::<Option<String>>("mode")?
+                .filter(|_| t.get::<LuaValue>("_id").is_ok_and(|v| v.is_nil()))
+            {
+                return Ok(remove_mode(state, &mode));
+            }
+            let id: Option<u64> = t.get("_id")?;
+            let mut bindings = state.bindings.borrow_mut();
+            let before = bindings.len();
+            bindings.retain(|b| Some(b.id) != id);
+            if bindings.len() == before {
+                return Err(mlua::Error::runtime(
+                    "rex.unbind: this binding from rex.bindings was already removed",
+                ));
+            }
+            Ok(1)
+        }
+        other => Err(mlua::Error::runtime(format!(
+            "rex.unbind: expected a key, a binding or {{ mode = name }}, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn unbind_key(lua: &Lua, state: &State, key: &str, target: &LuaValue) -> mlua::Result<i64> {
+    if !at_load(state) && !matches!(target, LuaValue::Function(_)) {
+        return Err(mlua::Error::runtime(
+            "rex.unbind: a binding to an action is removed while the file loads and cannot be removed while it runs",
+        ));
+    }
+    let spec = match KeySpec::parse(key) {
+        Ok(spec) => spec,
+        Err(e) => {
+            error(state, caller(lua), e.to_string());
+            return Ok(0);
+        }
+    };
+    let mut bindings = state.bindings.borrow_mut();
+    let before = bindings.len();
+    bindings.retain(|b| !(b.key == spec && same_target(lua, b, target)));
+    let removed = before - bindings.len();
+    drop(bindings);
+    if !matches!(target, LuaValue::Function(_)) {
+        state.unbound.borrow_mut().push(spec);
+    }
+    Ok(i64::try_from(removed).unwrap_or(i64::MAX))
+}
+
+fn remove_mode(state: &State, mode: &str) -> i64 {
+    state.modes.borrow_mut().retain(|m| m.name != mode);
+    state
+        .unbound
+        .borrow_mut()
+        .retain(|k| k.mode.as_deref() != Some(mode));
+    let mut bindings = state.bindings.borrow_mut();
+    let before = bindings.len();
+    bindings.retain(|b| b.key.mode.as_deref() != Some(mode));
+    i64::try_from(before - bindings.len()).unwrap_or(i64::MAX)
+}
+
+fn mode(lua: &Lua, state: &State, name: &LuaValue, options: Option<&Table>) -> mlua::Result<()> {
+    if state.kind == Kind::Script {
+        return Ok(());
+    }
+    if !at_load(state) {
+        return Err(mlua::Error::runtime(
+            "rex.mode: a mode is declared when the file loads and cannot be declared while it runs",
+        ));
+    }
+    let LuaValue::String(name) = name else {
+        return Err(mlua::Error::runtime(format!(
+            "rex.mode: expected a string, got {}",
+            name.type_name()
+        )));
+    };
+    let name = name.to_string_lossy();
+    let exclusive = match options {
+        Some(options) => match options.get::<LuaValue>("exclusive")? {
+            LuaValue::Nil => false,
+            LuaValue::Boolean(b) => b,
+            other => {
+                return Err(mlua::Error::runtime(format!(
+                    "rex.mode: option \"exclusive\" must be a boolean, got {}",
+                    other.type_name()
+                )));
+            }
+        },
+        None => false,
+    };
+    let source = caller(lua);
+    let mut modes = state.modes.borrow_mut();
+    if let Some(existing) = modes.iter_mut().find(|m| m.name == name) {
+        existing.exclusive = exclusive;
+        existing.source = source;
+    } else {
+        modes.push(Mode {
+            name,
+            exclusive,
+            source,
+        });
+    }
+    Ok(())
+}
+
+fn later_error(state: &State, what: &str) -> mlua::Result<()> {
+    if at_load(state) {
+        return Ok(());
+    }
+    Err(mlua::Error::runtime(format!(
+        "rex.{what}: {what} are listed while the file loads and cannot be listed while it runs"
+    )))
+}
+
+fn bindings(lua: &Lua, state: &State, filter: Option<&Table>) -> mlua::Result<Table> {
+    later_error(state, "bindings")?;
+    let out = lua.create_table()?;
+    let get = |field: &str| -> mlua::Result<Option<String>> {
+        filter.map_or(Ok(None), |f| f.get::<Option<String>>(field))
+    };
+    let (key, mode, action) = (get("key")?, get("mode")?, get("action")?);
+    let key = key.and_then(|k| KeySpec::parse(&k).ok().map(|k| k.key()));
+    for binding in state.bindings.borrow().iter() {
+        let (name, args, func) = match &binding.target {
+            Target::Action { name, args } => (Some(name.clone()), args.clone(), None),
+            Target::Function(f) => (None, None, Some(lua.registry_value::<Function>(f)?)),
+        };
+        let keep = key.as_ref().is_none_or(|k| *k == binding.key.key())
+            && mode
+                .as_ref()
+                .is_none_or(|m| Some(m) == binding.key.mode.as_ref())
+            && action.as_ref().is_none_or(|a| Some(a) == name.as_ref());
+        if !keep {
+            continue;
+        }
+        let row = lua.create_table()?;
+        row.set("key", binding.key.key())?;
+        row.set("mode", binding.key.mode.as_deref())?;
+        row.set("action", name)?;
+        row.set("fn", func)?;
+        if let Some(args) = args {
+            row.set("args", crate::json::to_lua(lua, &args)?)?;
+        }
+        row.set("source", binding.source.as_deref())?;
+        row.set("_id", binding.id)?;
+        out.raw_push(row)?;
+    }
+    Ok(out)
+}
+
+fn modes(lua: &Lua, state: &State) -> mlua::Result<Table> {
+    later_error(state, "modes")?;
+    let out = lua.create_table()?;
+    let mut seen: Vec<Mode> = state.modes.borrow().clone();
+    for binding in state.bindings.borrow().iter() {
+        if let Some(mode) = &binding.key.mode
+            && !seen.iter().any(|m| &m.name == mode)
+        {
+            seen.push(Mode {
+                name: mode.clone(),
+                exclusive: false,
+                source: binding.source.clone(),
+            });
+        }
+    }
+    for mode in seen {
+        let row = lua.create_table()?;
+        row.set("name", mode.name)?;
+        row.set("exclusive", mode.exclusive)?;
+        row.set("source", mode.source)?;
+        out.raw_push(row)?;
+    }
+    Ok(out)
+}

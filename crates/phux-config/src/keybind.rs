@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! chord     := (modifier "-")* key
-//! modifier  := "C" | "M" | "A" | "S"      // Ctrl, Meta, Alt (== Meta), Shift
+//! modifier  := "C" | "M" | "A" | "S" | "D" // Ctrl, Meta, Alt (== Meta), Shift, Super (Cmd)
 //! key       := <single ASCII char> | <named key>
 //! sequence  := chord (whitespace chord)*
 //! ```
@@ -173,6 +173,7 @@ fn parse_chord_at(s: &str, base_pos: usize) -> Result<KeyChord, KeybindError> {
         modifiers |= match head {
             'C' => ModSet::CTRL,
             'S' => ModSet::SHIFT,
+            'D' => ModSet::SUPER,
             _ => ModSet::ALT, // 'M' | 'A'
         };
         cursor += 2;
@@ -189,12 +190,12 @@ fn parse_chord_at(s: &str, base_pos: usize) -> Result<KeyChord, KeybindError> {
     Ok(KeyChord { modifiers, key })
 }
 
-/// Split `<C|M|S|A>-<more>` into the modifier letter and the rest.
+/// Split `<C|M|S|A|D>-<more>` into the modifier letter and the rest.
 fn split_modifier(s: &str) -> Option<(char, &str)> {
     let rest = s.get(2..).filter(|rest| !rest.is_empty())?;
     let mut chars = s.chars();
     let first = chars.next()?;
-    (matches!(first, 'C' | 'M' | 'S' | 'A') && chars.next()? == '-').then_some((first, rest))
+    (matches!(first, 'C' | 'M' | 'S' | 'A' | 'D') && chars.next()? == '-').then_some((first, rest))
 }
 
 /// The key portion of a chord, and whether it implies Shift.

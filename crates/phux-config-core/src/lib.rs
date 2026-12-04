@@ -21,6 +21,7 @@ pub mod labs;
 pub mod layer;
 pub mod limits;
 pub mod loader;
+pub mod lua;
 pub mod pane_icon;
 pub mod remote;
 pub mod rune;
@@ -39,6 +40,7 @@ pub use layer::{
     loaded_config_files, loaded_config_sources,
 };
 pub use loader::ClientConfig;
+pub use lua::LuaCfg;
 pub use pane_icon::IconConfigEntry;
 pub use remote::RemoteConfigEntry;
 pub use rune::RuneCfg;

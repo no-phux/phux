@@ -16,6 +16,7 @@ pub mod render;
 pub mod report;
 // The config-derived TUI state, built once per attach and
 // swapped whole on reload.
+pub(crate) mod lua;
 pub mod settings;
 
 /// The shared benchmark corpora, so test gates assert against the grids the

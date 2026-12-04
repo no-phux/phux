@@ -219,6 +219,13 @@ const SECTIONS: &[Section] = &[
                   it brokers ssh-agent requests from its panes.",
     },
     Section {
+        key: "lua",
+        header: "[lua]",
+        summary: "The Rex-compatible Lua file whose actions and keys the \
+                  terminal client loads, and which `phux lua` checks and \
+                  runs; see docs/lua.md.",
+    },
+    Section {
         key: "rune",
         header: "[rune]",
         summary: "Settings the Rune desktop app reads at launch; a key set \

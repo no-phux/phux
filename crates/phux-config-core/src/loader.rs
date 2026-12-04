@@ -65,6 +65,8 @@ pub struct ClientConfig {
     pub labs: crate::LabsCfg,
     /// `[sidebar]`'s views: how a session list is organized.
     pub sidebar: crate::views::SidebarViews,
+    /// `[lua]`: the Rex-compatible Lua file this client loads.
+    pub lua: crate::LuaCfg,
 }
 
 impl ClientConfig {

@@ -770,6 +770,20 @@
       },
       "type": "object"
     },
+    "LuaCfg": {
+      "additionalProperties": false,
+      "description": "`[lua]`: the Lua file that binds keys and defines actions, as Rex's\n`init.lua` does.",
+      "properties": {
+        "init": {
+          "description": "The file to load, such as `~/.config/rex/init.lua`. Absent, clients\nload `init.lua` beside `config.toml` when it exists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "MirrorConfigEntry": {
       "additionalProperties": false,
       "description": "One display or window the server keeps a `phux agent surface mirror`\nrunning for, in its own session named by [`Self::session_name`].",
@@ -2632,6 +2646,15 @@
         "metadata-value-bytes": 262144
       },
       "description": "`[limits]`: server-enforced ceilings that are not per-pane defaults."
+    },
+    "lua": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/LuaCfg"
+        }
+      ],
+      "default": {},
+      "description": "`[lua]`: the Rex-compatible Lua configuration clients load."
     },
     "mirrors": {
       "default": [],

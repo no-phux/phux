@@ -42,6 +42,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[organize]` | Who judges where panes belong for `phux organize`: `TypeSafe`'s Jev with a key, else repository matching. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
+| `[lua]` | The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md. |
 | `[rune]` | Settings the Rune desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 

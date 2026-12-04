@@ -14,6 +14,7 @@
 - [Program Status Protocol (OSC 7501)](./program-protocol.md): report status from any program.
 - [Plugin API: build extensions for the phux terminal multiplexer](./plugins.md):
   a `phux-plugin.toml` manifest whose commands run as separate processes.
+- [Lua](./lua.md): run Rex `init.lua` configuration, plugins, and scripts.
 - [Resource kinds](./resource-kinds.md): publish your own with `phux agent doc serve`.
 - [Agent integrations](./agents.md#agent-setup).
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program) and [Embed phux](./embedding.md).

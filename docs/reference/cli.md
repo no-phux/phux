@@ -95,6 +95,7 @@ Maintain:
   config        Inspect, scaffold, and reload the config file
   migrate       Have your coding agent bring your terminal keys into phux
   plugin        Manage plugin manifests in the config
+  lua           Run Rex Lua configuration, plugins, and scripts
   update        Update phux, keeping sessions alive
   upgrade       Hot-swap the running server to the installed binary
   channel       Show or switch the release channel
@@ -4352,6 +4353,131 @@ Flags:
 Global flags:
       --socket <PATH>             Server socket to dial (default:
                                   `$PHUX_SOCKET`)
+```
+
+## `phux lua`
+
+```text
+Run Rex Lua configuration, plugins, and scripts
+
+phux runs the Lua that Rex (<https://www.superlogical.com/rex>) runs: an
+`init.lua` that binds keys and defines actions, the plugins it loads, and
+scripts. The file is `--config`, else `[lua] init` in config.toml, else
+`~/.config/phux/init.lua`. Attached clients load it themselves; these
+subcommands check it and run its actions and scripts from a shell.
+
+Usage: phux lua <SUBCOMMAND>
+
+Commands:
+  actions  List the actions the Lua configuration defines
+  check    Load the Lua configuration and report what it found
+  do       Perform an action from the Lua configuration, or run a Lua script
+  keymap   List the keys the Lua configuration binds, and how phux binds them
+  help     Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux lua actions`
+
+```text
+List the actions the Lua configuration defines
+
+Usage: phux lua actions [--config <FILE>] [--json]
+
+Flags:
+      --config <FILE>  The file to load instead of the configured one.
+      --json           Emit a stable JSON document instead of human text.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux lua check`
+
+```text
+Load the Lua configuration and report what it found
+
+Runs the file top to bottom, as a client does when it loads it, and lists its
+actions, bindings, and every warning and error with the line that caused it.
+Exits 1 when the file has errors.
+
+Usage: phux lua check [--config <FILE>] [--json]
+
+Flags:
+      --config <FILE>  The file to load instead of the configured one.
+      --json           Emit a stable JSON document instead of human text.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux lua do`
+
+```text
+Perform an action from the Lua configuration, or run a Lua script
+
+A name without a slash that doesn't end in `.lua` is an action the configuration
+defines with `rex.action`. Anything else is a script path, `-` reads the script
+from stdin, and `-e` gives it inline. A script calls the same API as the
+configuration; its return value prints the way an action's result does.
+
+Arguments are KEY=VALUE pairs typed against the action's arguments, or a JSON
+object with `--args`. A script reads them from `rex.args`. A script that
+registers `rex.on` handlers or timers keeps running until it calls
+`rex.stop(CODE)`, `--for` passes, or the last session it hears ends.
+
+Examples:
+phux lua do `dev_layout` file=app.log
+phux lua do ./layout.lua branch=main
+phux lua do -e 'return rex.call("session.list")' --json
+phux lua do ~/.config/rex/init.lua --action `dev_layout` file=app.log
+
+Usage: phux lua do [FLAGS] [ACTION|SCRIPT] [KEY=VALUE]…
+
+Arguments:
+  [ACTION|SCRIPT]  The action, or the script's path (`-` for stdin).
+  [KEY=VALUE]…     KEY=VALUE arguments.
+
+Flags:
+  -e, --eval <CODE>        Run this Lua code as a script.
+      --args <JSON>        Pass the arguments as a JSON object (`@FILE`, or `-`
+                           for stdin).
+  -a, --action <NAME>      Run the script, then the action it defines with this
+                           name.
+  -s, --session <SESSION>  The session the action or script applies to.
+  -b, --block <PANE>       The pane the action or script applies to.
+      --all                Hear events from every session, including later ones.
+      --for <SECONDS>      Stop hearing events after this many seconds.
+      --fail-fast          Exit at the first `rex.on` handler that fails.
+      --config <FILE>      The configuration file whose actions to use.
+      --json               Print the result as JSON.
+  -h, --help               Print help
+
+Global flags:
+      --socket <PATH>      Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux lua keymap`
+
+```text
+List the keys the Lua configuration binds, and how phux binds them
+
+Usage: phux lua keymap [--config <FILE>] [--json]
+
+Flags:
+      --config <FILE>  The file to load instead of the configured one.
+      --json           Emit a stable JSON document instead of human text.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux mail`

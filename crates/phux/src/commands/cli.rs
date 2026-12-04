@@ -274,6 +274,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Maintain", display_order = 55)]
     Plugin(PluginArgs),
 
+    #[usage(help_heading = "Maintain", display_order = 56)]
+    Lua(LuaArgs),
+
     #[usage(help_heading = "Maintain", display_order = 59)]
     Theme(ThemeArgs),
 

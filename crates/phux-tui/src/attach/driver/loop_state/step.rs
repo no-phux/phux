@@ -25,6 +25,10 @@ impl super::SessionLoop {
         self.settle_iteration(out, sidebar, needs_resync)?;
         self.send_open_url_answers(conn).await?;
         self.raise_agent_question(out, sidebar);
+        if self.raise_lua_question() {
+            self.paint_overlay(out, sidebar);
+        }
+        self.retry_lua_focus();
         let stepped = self.select_next_event(conn, out, sidebar).await;
         // Whatever woke the loop may have completed a held switch's view.
         self.release_paint_hold_if_ready(out, self.sidebar());
@@ -192,6 +196,7 @@ impl super::SessionLoop {
         let origin_fade = sleep_until_or_pending(self.next_input_origin_wake());
         // A coalesced agent notification, or a kitty image heal, comes due.
         let housekeeping = sleep_until_or_pending(self.housekeeping_deadline());
+        self.start_lua();
 
         tokio::select! {
             biased;
@@ -310,6 +315,7 @@ impl super::SessionLoop {
             OffLoop::Job(done) => self.on_job_done(conn, out, sidebar, done).await,
             OffLoop::PeerReads(done) => self.on_peer_reads_done(conn, out, sidebar, done).await,
             OffLoop::Agent(due) => self.on_agent_due(conn, out, sidebar, due).await,
+            OffLoop::Lua => self.on_lua(conn, out, sidebar).await,
         }
     }
 
@@ -422,10 +428,12 @@ enum OffLoop {
     PeerReads(crate::attach::peer_arrangements::PeerReadDone),
     /// The forwarded ssh-agent's question or answer.
     Agent(crate::attach::agent_forward::Due),
+    /// The Lua thread queued a line, a question, or a client op.
+    Lua,
 }
 
-/// The next finished job, peer arrangement read, or agent work, in that
-/// order.
+/// The next finished job, peer arrangement read, agent work, or Lua
+/// request, in that order.
 async fn next_off_loop(
     jobs: &crate::attach::jobs::Jobs,
     peers: Option<&mut crate::attach::peer_arrangements::PeerReader>,
@@ -436,6 +444,7 @@ async fn next_off_loop(
         done = jobs.next() => OffLoop::Job(done),
         done = crate::attach::peer_arrangements::next_done(peers) => OffLoop::PeerReads(done),
         due = crate::attach::agent_forward::next_due(agent) => OffLoop::Agent(due),
+        () = crate::lua::woken() => OffLoop::Lua,
     }
 }
 

@@ -62,7 +62,7 @@ impl super::super::SessionLoop {
         mut events: Vec<phux_protocol::input::InputEvent>,
     ) -> Result<Step, AttachError> {
         // Common (a partial CSI, an idle flush); nothing below can change.
-        if events.is_empty() {
+        if events.is_empty() && self.lua.ops.is_empty() {
             self.input_events = events;
             return Ok(Step::Continue);
         }

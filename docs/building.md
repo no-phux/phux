@@ -23,6 +23,7 @@ There is no published SDK or client library yet.
 - [Program Status Protocol (OSC 7501)](./program-protocol.md): one escape
   sequence, no library, no socket.
 - [Plugin API](./plugins.md): a directory with a `phux-plugin.toml`.
+- [Lua](./lua.md): run Rex `init.lua` configuration, plugins, and scripts.
 - [Resource kinds](./resource-kinds.md): `phux agent doc serve` turns JSON
   lines on a pipe into a typed document every client draws.
 - [Agent integrations](./agents.md#agent-setup).

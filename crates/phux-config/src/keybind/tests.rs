@@ -42,6 +42,9 @@ fn punctuation_parses_to_physical_keys() {
         ("C-/", ModSet::CTRL, K::Slash),
         ("F24", none, K::F24),
         ("7", none, K::Digit7),
+        ("D-f", ModSet::SUPER, K::F),
+        ("C-D-l", ModSet::CTRL | ModSet::SUPER, K::L),
+        ("D", ModSet::SHIFT, K::D),
     ] {
         assert_eq!(ck(spec), KeyChord { modifiers, key }, "{spec}");
     }
