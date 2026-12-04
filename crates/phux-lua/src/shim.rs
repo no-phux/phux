@@ -17,7 +17,7 @@ const SCRIPT: &str = include_str!("rex.sh");
 /// The line in [`SCRIPT`] that [`script`] sets to this phux (shell, not a
 /// format string).
 #[allow(clippy::literal_string_with_formatting_args)]
-const PHUX_LINE: &str = "PHUX=${PHUX:-phux}";
+const BINARY_LINE: &str = "PHUX=${PHUX:-phux}";
 
 /// The directory holding phux's `rex`, written on first use. `None` when
 /// it can't be written; plugins then find whatever `rex` is installed.
@@ -60,7 +60,7 @@ fn write(dir: &Path, phux: &Path) -> std::io::Result<()> {
 /// The script, set to run `phux`.
 fn script(phux: &Path) -> String {
     let quoted = phux.to_string_lossy().replace('\'', r"'\''");
-    SCRIPT.replacen(PHUX_LINE, &format!("PHUX='{quoted}'"), 1)
+    SCRIPT.replacen(BINARY_LINE, &format!("PHUX='{quoted}'"), 1)
 }
 
 #[cfg(test)]
