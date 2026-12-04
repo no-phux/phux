@@ -169,6 +169,10 @@ fn a_desktop_confirmation_is_a_sheet_over_the_stage() {
         "{sheet:?} in {stage:?}"
     );
     assert!(sheet[2] < stage[2], "a sheet, not a strip: {sheet:?}");
+    // It hangs from the stage's top edge as tall as its words and buttons,
+    // never stretched down over the panes.
+    assert!((sheet[1] - stage[1]).abs() < 1.0, "{sheet:?} in {stage:?}");
+    assert!(sheet[3] < stage[3] / 3.0, "hugs its content: {sheet:?}");
 }
 
 #[test]

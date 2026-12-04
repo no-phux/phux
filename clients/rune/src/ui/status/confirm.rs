@@ -214,12 +214,17 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let t = p;
     let card = question_card(desk, t)?;
-    let sheet = row().w_full().justify_center().px(t.space.s4).child(
-        card.key("confirm-bar")
-            .w_full()
-            .max_w(SheetWidth::Compact.max())
-            .transition(rune::Transition::opacity()),
-    );
+    let sheet = row()
+        .w_full()
+        .items_start()
+        .justify_center()
+        .px(t.space.s4)
+        .child(
+            card.key("confirm-bar")
+                .w_full()
+                .max_w(SheetWidth::Compact.max())
+                .transition(rune::Transition::opacity()),
+        );
     Some(
         t.frosted_scrim(el().key("confirm-scrim").cover())
             .transition(rune::Transition::opacity())
