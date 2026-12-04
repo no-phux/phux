@@ -127,6 +127,23 @@ fn the_tour_is_offered_once() {
     );
 }
 
+/// The copied table leaves `system-accent` out at its default, so an older
+/// phux, whose `[rune]` refuses keys it doesn't know, still loads it.
+#[test]
+fn copied_settings_name_the_system_accent_only_when_on() {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings.system_accent = false;
+    let off = desk.config_table().to_toml();
+    assert!(!off.contains("system-accent"), "{off}");
+    let older = off.replace("[rune]\n", "");
+    let older: toml::Value = toml::from_str(&older).unwrap();
+    assert!(older.get("theme").is_some(), "the rest is still copied");
+
+    desk.settings.system_accent = true;
+    let on = desk.config_table().to_toml();
+    assert!(on.contains("system-accent = true"), "{on}");
+}
+
 #[test]
 fn glass_is_saved_like_the_theme() {
     let mut desk = crate::test_support::settings_window();

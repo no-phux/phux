@@ -219,28 +219,32 @@ impl Desk {
 
     /// What is chosen now, as a `[rune]` block for `config.toml`.
     pub fn copy_config(&mut self, tx: &mut Tx) {
-        let settings = &self.settings;
-        tx.copy(
-            RuneCfg {
-                theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
-                font_size: Some(settings.font_size),
-                interface_size: Some(settings.interface_size),
-                font_family: Some(settings.font_family.clone()),
-                glass: Some(settings.glass),
-                sidebar_width: settings.sidebar_width,
-                notifications: Some(settings.notifications),
-                option_as_meta: Some(settings.option_as_meta),
-                copy_on_select: Some(settings.copy_on_select),
-                wheel_arrows: Some(settings.wheel_arrows),
-                confirm_close: Some(settings.confirm_close),
-                tab_bar: Some(settings.tab_bar),
-                title_bar: Some(settings.title_bar),
-                system_accent: Some(settings.system_accent),
-                ..RuneCfg::default()
-            }
-            .to_toml(),
-        );
+        tx.copy(self.config_table().to_toml());
         self.say(NoticeKind::Info, "Copied settings as a [rune] table.");
+    }
+
+    /// The `[rune]` table `copy_config` writes. A key newer builds added
+    /// is written only when it isn't its default, so the table still
+    /// loads in an older phux, whose `[rune]` refuses keys it doesn't know.
+    pub(super) fn config_table(&self) -> RuneCfg {
+        let settings = &self.settings;
+        RuneCfg {
+            theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
+            font_size: Some(settings.font_size),
+            interface_size: Some(settings.interface_size),
+            font_family: Some(settings.font_family.clone()),
+            glass: Some(settings.glass),
+            sidebar_width: settings.sidebar_width,
+            notifications: Some(settings.notifications),
+            option_as_meta: Some(settings.option_as_meta),
+            copy_on_select: Some(settings.copy_on_select),
+            wheel_arrows: Some(settings.wheel_arrows),
+            confirm_close: Some(settings.confirm_close),
+            tab_bar: Some(settings.tab_bar),
+            title_bar: Some(settings.title_bar),
+            system_accent: settings.system_accent.then_some(true),
+            ..RuneCfg::default()
+        }
     }
 
     /// Set the interface size; `None` is 100%. Like `zoom`, a file's
