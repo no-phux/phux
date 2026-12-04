@@ -51,6 +51,7 @@ test.each<[string[], Surface[]]>([
   [["plugins/continuum/scripts/autosave.sh"], ["phux"]],
   [["examples/agents/03-send-keys-and-wait.sh"], ["phux"]],
   [["examples/plugins/theme-pack/phux-plugin.toml"], ["phux"]],
+  [["examples/plugins/agent-board/ui.js"], ["phux", "rune"]],
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
   [["clients/phux-web/src/lib.rs"], ["web"]],
   [["tools/src/web/browser.ts"], ["web"]],

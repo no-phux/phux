@@ -18,6 +18,7 @@ use crate::desk::Desk;
 use crate::test_support::drive::settle;
 use crate::test_support::{GALLERY, SCALE};
 
+mod example;
 mod prompt;
 mod reload;
 mod sandbox;

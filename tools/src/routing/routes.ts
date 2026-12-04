@@ -47,6 +47,8 @@ const ROUTES: Record<string, Surface[]> = {
   // First-party plugins and runnable CLI examples are native test inputs.
   "plugins/**": ["phux"],
   "examples/**": ["phux"],
+  // Rune's plugin UI tests load the agent board example as shipped.
+  "examples/plugins/agent-board/**": ["rune"],
   // Workflow infrastructure is compile-free (guards only), except ci.yml and
   // shared actions: route each action to the lanes that actually consume it.
   ".github/workflows/*.{yml,yaml}": [],

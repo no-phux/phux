@@ -48,7 +48,11 @@ fn a_save_reloads_in_place_keeping_hot_state_and_live_handlers() {
 }
 
 /// Poll until `done`, or panic after ten seconds.
-fn poll_until(rt: &mut Runtime<Desk>, what: &str, done: impl Fn(&Runtime<Desk>) -> bool) {
+pub(super) fn poll_until(
+    rt: &mut Runtime<Desk>,
+    what: &str,
+    done: impl Fn(&Runtime<Desk>) -> bool,
+) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut clock = 10.0;
     while !done(rt) {

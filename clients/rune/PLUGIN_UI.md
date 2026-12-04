@@ -15,10 +15,13 @@ feature (`cargo build --features plugin-ui`) runs it while
 
 ## A first plugin
 
+[`examples/plugins/agent-board`](../../examples/plugins/agent-board/README.md)
+is the worked example: this session's agents in the sidebar, a count in
+the title bar, a palette command, hot state and an action. Its
 `phux-plugin.toml`:
 
 ```toml
-id = "com.example.board"
+id = "com.phux.demo.agent-board"
 name = "Agent board"
 version = "0.1.0"
 min_phux_version = "0.0.2"
@@ -26,10 +29,15 @@ min_phux_version = "0.0.2"
 [ui]
 entry = "ui.js"
 contract = "0.1"
-capabilities = ["panes.read", "panes.focus"]
+capabilities = ["panes.read", "panes.focus", "actions.run"]
+
+[[actions]]
+id = "inspect"
+title = "Print the agent board's action context"
+command = ["sh", "scripts/inspect.sh"]
 ```
 
-`ui.js`:
+The heart of `ui.js`:
 
 ```js
 const plugin = require("@phux/plugin");
@@ -37,23 +45,23 @@ const ui = require("@phux/ui");
 
 module.exports = plugin.define((ctx) => {
   const Panes = ctx.GetService("Panes");
+  const agents = () => Panes.List().filter((pane) => pane.agent);
   ctx.AddSidebarSection({
     id: "agents",
     title: "Agents",
     render() {
-      const busy = Panes.List().filter((p) => p.state && p.state !== "idle");
-      return ui.col({ w: "full", gap: 2 }, busy.map((p) =>
-        ui.row({ key: `agent-${p.index}`, w: "full", h: 24, px: 8, hover: "hover",
-                 onPress() { Panes.Focus(p.id); } },
-               [ui.text(`${p.title || p.window} · ${p.state}`, { size: 12, color: "text" })])));
+      return ui.col({ w: "full", gap: 2 }, agents().map((pane) =>
+        ui.row({ key: `agent-${pane.index}`, w: "full", h: 24, px: 8, hover: "hover",
+                 onPress() { Panes.Focus(pane.id); } },
+               [ui.text(`${pane.agent} · ${pane.state}`, { size: 12, color: "text" })])));
     },
   });
 });
 ```
 
-`phux plugin link ./board`, turn on `[labs] plugin-ui`, and Rune asks
-whether to turn it on. Save `ui.js` and the section redraws within a
-quarter second.
+`phux plugin link examples/plugins/agent-board`, turn on
+`[labs] plugin-ui`, and Rune asks whether to turn it on. Save `ui.js` and
+the section redraws within a quarter second.
 
 ## What a script can use
 

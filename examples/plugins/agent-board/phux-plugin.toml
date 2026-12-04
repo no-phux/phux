@@ -1,0 +1,18 @@
+id = "com.phux.demo.agent-board"
+name = "Agent board"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+description = "This session's agents in Phux Rune's sidebar, with a count in the title bar."
+platforms = ["linux", "macos"]
+
+[ui]
+entry = "ui.js"
+contract = "0.1"
+capabilities = ["panes.read", "panes.focus", "actions.run"]
+
+[[actions]]
+id = "inspect"
+title = "Print the agent board's action context"
+description = "Prints what a press on the board passes an action; read it with phux plugin log."
+contexts = ["pane"]
+command = ["sh", "scripts/inspect.sh"]
