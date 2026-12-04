@@ -150,7 +150,7 @@ impl RelaySession {
             let error = if unknown_outcome {
                 SpawnError::Unknown(phux_protocol::wire::UnreadableResult::from_wire(Vec::new()))
             } else {
-                SpawnError::SpawnFailed(format!("satellite refused the spawn: {code:?}: {message}"))
+                SpawnError::SpawnFailed(format!("satellite refused the spawn: {message}"))
             };
             self.resolve_pending_spawn(request_id, SpawnResult::Err(error));
             return;
@@ -158,10 +158,7 @@ impl RelaySession {
         if let Some(pending) = self.pending_listings.remove(&request_id) {
             let refusal = listing_refusal(
                 &pending.path,
-                format!(
-                    "{verdict} the listing on {}: {code:?}: {message}",
-                    self.host
-                ),
+                format!("{verdict} the listing on {}: {message}", self.host),
             );
             let _ = pending.reply.send(Err(refusal));
             return;
@@ -169,10 +166,7 @@ impl RelaySession {
         if let Some(pending) = self.pending_paths.remove(&request_id) {
             let _ = pending.reply.send(Err(path_refusal(
                 &pending.root,
-                format!(
-                    "{verdict} the path query on {}: {code:?}: {message}",
-                    self.host
-                ),
+                format!("{verdict} the path query on {}: {message}", self.host),
             )));
             return;
         }

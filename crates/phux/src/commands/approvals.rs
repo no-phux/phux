@@ -228,22 +228,26 @@ fn approval_line(approval: &Approval, now_ms: u64) -> String {
         approval.subjects.join(",")
     );
     if let Some(credential) = &approval.credential {
+        use crate::output::quoted;
         use std::fmt::Write;
         let provider = &credential.provider;
         let _ = write!(
             line,
-            "\n  1Password credential request\n  Purpose (untrusted requester text): {:?}\n  Provider label (not identity): {:?}\n  Bound provider: client {} ({})\n  Announced name (not identity): {:?}",
-            credential.request.purpose,
-            credential.request.provider,
+            "\n  1Password credential request\n  Purpose (untrusted requester text): {}\n  Provider label (not identity): {}\n  Bound provider: client {} ({})\n  Announced name (not identity): {}",
+            quoted(&credential.request.purpose),
+            quoted(&credential.request.provider),
             provider.client,
             provider
                 .credential_id
                 .as_deref()
                 .unwrap_or("local connection; no workload credential"),
-            provider.client_name
+            provider
+                .client_name
+                .as_deref()
+                .map_or_else(|| "none".to_owned(), quoted)
         );
         for reference in &credential.request.references {
-            let _ = write!(line, "\n  Reference: {reference:?}");
+            let _ = write!(line, "\n  Reference: {}", quoted(reference));
         }
         line.push_str(
             "\n  The provider desktop must unlock 1Password locally; no secret values are shown.",
@@ -317,7 +321,8 @@ mod tests {
         let line = approval_line(&Approval::parse(record).unwrap(), 1000);
         for detail in [
             "1Password",
-            "Purpose (untrusted requester text): \"Run tests\"",
+            "Purpose (untrusted requester text): 'Run tests'",
+            "Announced name (not identity): 'a label'",
             "op://vault/item/field",
             "client 3 (sha256:requester)",
             "Bound provider: client 8 (sha256:bound)",

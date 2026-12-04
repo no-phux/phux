@@ -142,7 +142,10 @@ pub(super) fn share_name(args: &Value) -> Result<&str, ToolError> {
     if phux_config::valid_share_name(name) {
         Ok(name)
     } else {
-        Err(ToolError::new(format!("{name:?} is not a share name")))
+        Err(ToolError::new(format!(
+            "{} is not a share name",
+            phux_protocol::text::quoted(name)
+        )))
     }
 }
 

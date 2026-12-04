@@ -91,8 +91,8 @@ impl CliAdapter {
         let output = self.run(args, timeout).await?;
         serde_json::from_str(&output.stdout).map_err(|err| {
             ToolError::new(format!(
-                "phux returned malformed JSON: {err}; stdout={:?}",
-                output.stdout
+                "phux returned malformed JSON: {err}; stdout={}",
+                phux_protocol::text::quoted(&output.stdout)
             ))
         })
     }
@@ -116,8 +116,8 @@ impl CliAdapter {
                 .err()
                 .unwrap_or_else(|| {
                     ToolError::new(format!(
-                        "phux returned malformed JSON: {err}; stdout={:?}",
-                        output.stdout
+                        "phux returned malformed JSON: {err}; stdout={}",
+                        phux_protocol::text::quoted(&output.stdout)
                     ))
                 })
         })

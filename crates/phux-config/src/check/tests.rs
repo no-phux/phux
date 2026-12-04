@@ -238,7 +238,7 @@ fn each_mistake_is_located_classified_and_explained() {
             "[theme]\nname = \"no-such-theme-xmi8j\"\n",
             "theme.name",
             Fault::UnknownName,
-            &["no theme named \"no-such-theme-xmi8j\""],
+            &["no theme named 'no-such-theme-xmi8j'"],
         ),
         (
             "[theme]\nname = \"nord\"\nfile = \"/nonexistent/colors.toml\"\n",

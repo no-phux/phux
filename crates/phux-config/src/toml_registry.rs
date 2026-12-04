@@ -116,7 +116,7 @@ pub fn set_or_remove<V: Into<Value>>(table: &mut Table, key: &str, value: Option
 /// to exactly one machine. `role` names the registry in the error.
 ///
 /// # Errors
-/// `duplicate {role} name "..."` for the first repeated name.
+/// `duplicate {role} name '...'` for the first repeated name.
 pub fn reject_duplicate_names<'a>(
     names: impl IntoIterator<Item = &'a str>,
     role: &str,
@@ -124,7 +124,10 @@ pub fn reject_duplicate_names<'a>(
     let mut seen = std::collections::BTreeSet::new();
     for name in names {
         if !seen.insert(name) {
-            return Err(format!("duplicate {role} name {name:?}"));
+            return Err(format!(
+                "duplicate {role} name {}",
+                phux_protocol::text::quoted(name)
+            ));
         }
     }
     Ok(())

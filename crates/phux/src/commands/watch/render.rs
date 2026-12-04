@@ -153,10 +153,10 @@ pub(crate) fn print_watch_event(ev: &WatchEvent, json: bool) {
 /// The compact human suffix for one event line.
 pub(super) fn human_detail(event: &AgentEvent) -> String {
     match event {
-        AgentEvent::TitleChanged { title } => format!(" {title:?}"),
+        AgentEvent::TitleChanged { title } => format!(" {}", crate::output::quoted(title)),
         AgentEvent::CommandFinished { exit_code } => exit_suffix(*exit_code),
         AgentEvent::ResourceClosed { exit_status } => exit_suffix(*exit_status),
-        AgentEvent::Asked { question, .. } => format!(" {question:?}"),
+        AgentEvent::Asked { question, .. } => format!(" {}", crate::output::quoted(question)),
         AgentEvent::CwdChanged { cwd } => format!(" {cwd}"),
         AgentEvent::TerminalControl {
             action,

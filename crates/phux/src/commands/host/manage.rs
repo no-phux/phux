@@ -14,6 +14,7 @@ use super::add::{registry_failure, reject_entry};
 use super::hub::{HubReload, add_hub_reload, reload_local_hub};
 use super::list::{HostRow, auth_display, row_json, share_colors};
 use super::{HostRole, inbound};
+use crate::output::quoted;
 
 /// Decide which registry `host rm NAME` removes from. A name in both with no
 /// `--role` is refused (exit 2): `rm` is destructive, so never guess.
@@ -289,7 +290,10 @@ pub(super) fn run_rename(
         Ok(true) => {
             return json_err::emit(
                 json,
-                &reject_entry(format!("{new_name:?} is already registered in this role")),
+                &reject_entry(format!(
+                    "{} is already registered in this role",
+                    quoted(&new_name)
+                )),
                 2,
             );
         }
@@ -309,7 +313,12 @@ pub(super) fn run_rename(
         add_hub_reload(&mut doc, reload.as_ref());
         return crate::output::json(&doc);
     }
-    outln!("Renamed {} {name:?} to {new_name:?}.", row.role.as_str());
+    outln!(
+        "Renamed {} {} to {}.",
+        row.role.as_str(),
+        quoted(name),
+        quoted(&new_name)
+    );
     if let Some(reload) = &reload {
         outln!("  {}", reload.describe());
     }
@@ -362,7 +371,7 @@ pub(super) fn run_enabled(name: &str, enabled: bool, json: bool) -> ExitCode {
         add_hub_reload(&mut doc, Some(&reload));
         return crate::output::json(&doc);
     }
-    outln!("Satellite {name:?} {state} in config.");
+    outln!("Satellite {} {state} in config.", quoted(name));
     outln!("  {}", reload.describe());
     ExitCode::SUCCESS
 }
@@ -382,7 +391,7 @@ fn pause_remote(mut row: HostRow, paused: bool, json: bool) -> ExitCode {
         }));
     }
     let state = if paused { "paused" } else { "resumed" };
-    outln!("Remote {:?} {state} in config.", row.name);
+    outln!("Remote {} {state} in config.", quoted(&row.name));
     ExitCode::SUCCESS
 }
 
@@ -462,7 +471,7 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
         }
         return crate::output::json(&doc);
     }
-    outln!("Removed {} {name:?}.", resolved.as_str());
+    outln!("Removed {} {}.", resolved.as_str(), quoted(name));
     if let Some(reload) = &reload {
         outln!("  {}", reload.describe());
     }

@@ -49,7 +49,10 @@ fn check_format(format: &str) -> Result<(), WidgetError> {
     if jiff::fmt::strtime::format(format, &sample).is_err() {
         return Err(invalid(
             KIND,
-            format!("invalid strftime format: {format:?}"),
+            format!(
+                "invalid strftime format: {}",
+                phux_protocol::text::quoted(format)
+            ),
         ));
     }
     Ok(())

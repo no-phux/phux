@@ -43,7 +43,11 @@ use crate::transport::quic::AUTH_FAILED_CODE;
 /// Why an `[[uplink]]` entry cannot be supervised; refused before anything
 /// binds.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("uplink {name:?} to {hub:?}: {reason}")]
+#[error(
+    "uplink {} to {}: {reason}",
+    phux_protocol::text::quoted(name),
+    phux_protocol::text::quoted(hub)
+)]
 pub struct UplinkError {
     /// The entry's satellite name.
     pub name: String,

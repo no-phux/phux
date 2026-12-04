@@ -194,16 +194,7 @@ pub fn cell_width(ch: char) -> Option<usize> {
     unicode_width::UnicodeWidthChar::width(ch)
 }
 
-/// The explicit bidi formatting characters: the embedding/override set
-/// (`U+202A`-`U+202E`), the isolates (`U+2066`-`U+2069`), and the
-/// standalone marks (`U+061C`, `U+200E`, `U+200F`).
-#[must_use]
-pub const fn is_bidi_control(ch: char) -> bool {
-    matches!(
-        ch,
-        '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
-}
+pub use phux_protocol::text::is_bidi_control;
 
 /// The columns one composed [`Cell`] advances the terminal; the claimed
 /// second cell of a double-width character reports `0`.

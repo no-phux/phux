@@ -171,7 +171,7 @@ impl<'de> Deserialize<'de> for UplinkConfigEntry {
 ///
 /// Wording naming the endpoint, for an empty host or a missing or zero port.
 pub fn split_host_port(hub: &str) -> Result<(String, u16), String> {
-    let malformed = || format!("{hub:?} is not HOST:PORT");
+    let malformed = || format!("{} is not HOST:PORT", phux_protocol::text::quoted(hub));
     let (host, port) = match hub.strip_prefix('[') {
         Some(rest) => rest.split_once("]:").ok_or_else(malformed)?,
         None => hub.rsplit_once(':').ok_or_else(malformed)?,

@@ -102,10 +102,10 @@ pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
         );
     } else {
         outln!(
-            "clicked [{}] {} {:?} ({path})",
+            "clicked [{}] {} {} ({path})",
             node.id,
             node.role,
-            node.name
+            crate::output::quoted(&node.name)
         );
     }
     args.wait_until

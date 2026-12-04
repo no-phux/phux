@@ -114,7 +114,11 @@ async fn handle_stream_failure(
     crate::runtime::send_error(
         &plumbing.out_tx,
         code,
-        &format!("{terminal_id:?} stream {stream_id:?}: {message}"),
+        &format!(
+            "{} stream {}: {message}",
+            crate::runtime::keyed_ops::selector_form(&terminal_id),
+            stream_id.get()
+        ),
     )
     .await;
     teardown_terminal_stream(plumbing, &terminal_id, stream_id).await;

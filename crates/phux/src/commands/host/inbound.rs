@@ -25,6 +25,7 @@ use super::super::satellite as satellite_registry;
 use super::super::toml_registry;
 use super::add::registry_failure;
 use super::hub::{HubReload, add_hub_reload, reload_local_hub};
+use crate::output::quoted;
 
 /// The `config.toml` key the uplink registry owns.
 const UPLINK_KEY: &str = "uplink";
@@ -236,21 +237,21 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
     }
     match minted.link {
         UplinkLink::MailOnly => outln!(
-            "Mail-only satellite {:?}: ticket {} (single use) expires {expires}. It reaches \
+            "Mail-only satellite {}: ticket {} (single use) expires {expires}. It reaches \
              this hub's mail and claims, and this hub reaches none of its terminals.",
-            minted.name,
+            quoted(&minted.name),
             minted.ticket.id
         ),
         UplinkLink::ShareOnly => outln!(
-            "Share-only machine {:?}: ticket {} (single use) expires {expires}. It reaches \
+            "Share-only machine {}: ticket {} (single use) expires {expires}. It reaches \
              this hub's share channel only, and this hub reaches none of its terminals.",
-            minted.name,
+            quoted(&minted.name),
             minted.ticket.id
         ),
         UplinkLink::Full => {
             outln!(
-                "Satellite {:?} registered as inbound:// (link = \"full\"); ticket {} (single use) expires {expires}.",
-                minted.name,
+                "Satellite {} registered as inbound:// (link = \"full\"); ticket {} (single use) expires {expires}.",
+                quoted(&minted.name),
                 minted.ticket.id
             );
             outln!("  {}", minted.reload.describe());
@@ -258,8 +259,8 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
     }
     if !minted.enabled {
         outln!(
-            "  {:?} is disabled here; run `phux host enable {}` before it joins.",
-            minted.name,
+            "  {} is disabled here; run `phux host enable {}` before it joins.",
+            quoted(&minted.name),
             minted.name
         );
     }
@@ -470,9 +471,9 @@ fn report_joined(joined: &Joined, reload: &HubReload, json: bool) -> ExitCode {
         return crate::output::json(&doc);
     }
     outln!(
-        "Joined the hub at {} as satellite {:?} (credential {}).",
+        "Joined the hub at {} as satellite {} (credential {}).",
         entry.hub,
-        entry.name,
+        quoted(&entry.name),
         joined.credential
     );
     outln!("  identity: {}", entry.client_cert.display());

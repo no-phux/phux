@@ -27,7 +27,7 @@ pub(super) fn undecodable(err: &DecodeError, framed: &[u8], negotiated: bool) ->
         attached_reason: Some("undecodable frame"),
         detach_reason: DetachReason::ProtocolError,
         code: ErrorCode::MalformedMessage,
-        message: format!("could not decode client frame: {err:?}"),
+        message: format!("could not decode client frame: {err}"),
     })
 }
 

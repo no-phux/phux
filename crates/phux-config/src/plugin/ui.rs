@@ -44,7 +44,8 @@ pub(super) fn normalize_ui(
     let contract = contract.trim().to_owned();
     let Some((major, _)) = parse_ui_contract(&contract) else {
         return Err(invalid(format!(
-            "plugin [ui] contract {contract:?} must be MAJOR.MINOR, such as \"{UI_CONTRACT}\""
+            "plugin [ui] contract {} must be MAJOR.MINOR, such as {UI_CONTRACT}",
+            phux_protocol::text::quoted(&contract)
         )));
     };
     let ours = parse_ui_contract(UI_CONTRACT).map_or(0, |(major, _)| major);
@@ -90,12 +91,14 @@ fn check_entry(entry: &str, plugin_root: &Path) -> Result<(), PluginManifestErro
         && entry.split('/').all(|part| !part.is_empty());
     if !plain {
         return Err(invalid(format!(
-            "plugin [ui] entry {entry:?} must be a relative path under the plugin root"
+            "plugin [ui] entry {} must be a relative path under the plugin root",
+            phux_protocol::text::quoted(entry)
         )));
     }
     if path.extension().and_then(|ext| ext.to_str()) != Some("js") {
         return Err(invalid(format!(
-            "plugin [ui] entry {entry:?} must be a .js file"
+            "plugin [ui] entry {} must be a .js file",
+            phux_protocol::text::quoted(entry)
         )));
     }
     let mut at = plugin_root.to_path_buf();
@@ -117,7 +120,8 @@ fn check_entry(entry: &str, plugin_root: &Path) -> Result<(), PluginManifestErro
                 Err(_) => "does not exist",
             };
             return Err(invalid(format!(
-                "plugin [ui] entry {entry:?}: {} {why}",
+                "plugin [ui] entry {}: {} {why}",
+                phux_protocol::text::quoted(entry),
                 at.display()
             )));
         }

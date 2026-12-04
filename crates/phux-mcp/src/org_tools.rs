@@ -249,8 +249,8 @@ async fn relaunch(args: &Value) -> Result<Value, ToolError> {
         Target::Resource(record) => record,
         Target::Session(record) => {
             return Err(ToolError::new(format!(
-                "relaunch: {target} is session {:?}; relaunch takes a pane",
-                record.name
+                "relaunch: {target} is session {}; relaunch takes a pane",
+                phux_protocol::text::quoted(&record.name)
             )));
         }
     };

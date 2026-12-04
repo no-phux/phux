@@ -20,7 +20,10 @@ pub(crate) async fn signal(args: &Value) -> Result<Value, ToolError> {
     let target = bounded_string(args, "target", true)?.unwrap_or_default();
     let signal = enum_string(args, "signal", &signal_names(), None)?;
     let Some(wire) = signal_named(&signal) else {
-        return Err(ToolError::new(format!("unknown signal {signal:?}")));
+        return Err(ToolError::new(format!(
+            "unknown signal {}",
+            phux_protocol::text::quoted(&signal)
+        )));
     };
     // `confirm` was checked by the shared table (ADR-0128) before dispatch.
     let _ = optional_bool(args, "confirm")?;

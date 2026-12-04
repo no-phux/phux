@@ -17,12 +17,14 @@ pub(super) fn enforce_min_phux_version(
     let min = parse_version(min_phux_version).ok_or_else(|| {
         PluginManifestError::Invalid(format!(
             "plugin {plugin_id} declares malformed min_phux_version \
-             {min_phux_version:?} (expected a dotted numeric version like \"0.1.0\")"
+             {} (expected a dotted numeric version like 0.1.0)",
+            phux_protocol::text::quoted(min_phux_version)
         ))
     })?;
     let have = parse_version(current).ok_or_else(|| {
         PluginManifestError::Invalid(format!(
-            "current phux version {current:?} is not a dotted numeric version"
+            "current phux version {} is not a dotted numeric version",
+            phux_protocol::text::quoted(current)
         ))
     })?;
     if min > have {

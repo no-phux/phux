@@ -281,8 +281,9 @@ fn local_win_note(reference: &str, kind: &str) -> Option<String> {
             .subdir
             .map_or_else(String::new, |subdir| format!(" (subdirectory {subdir})"));
         format!(
-            "{reference:?} was chosen as a local {kind} because that path exists; \
+            "{} was chosen as a local {kind} because that path exists; \
              GitHub shorthand {}{subdir} was not used",
+            crate::output::quoted(reference),
             shorthand.url
         )
     })
@@ -300,10 +301,11 @@ fn not_a_tarball(reference: &str) -> String {
 
 fn path_shaped_miss(reference: &str) -> String {
     format!(
-        "{reference:?} is neither an existing local path nor a git URL. \
+        "{} is neither an existing local path nor a git URL. \
          It was chosen as a local path, not GitHub shorthand, because a leading \
          ./, ../, ~, or /, a trailing slash, a backslash, or a . or .. segment \
-         is never shorthand, and that path does not exist"
+         is never shorthand, and that path does not exist",
+        crate::output::quoted(reference)
     )
 }
 

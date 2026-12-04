@@ -104,21 +104,11 @@ pub(crate) fn json(value: &impl serde::Serialize) -> ExitCode {
     }
 }
 
-/// `value` as a quoted value for human text: `'value'`, the single quotes
-/// the argument parser also uses. Commands to run take backticks instead.
-/// Control and bidi characters are escaped, so a value cannot rewrite the
-/// line around it.
+/// `value` as a quoted value for human text: `'value'`, with control and
+/// bidi characters escaped. The one quoting style every crate shares; see
+/// [`phux_protocol::text::quoted`].
 pub(crate) fn quoted(value: impl fmt::Display) -> String {
-    let mut out = String::from("'");
-    for ch in value.to_string().chars() {
-        if ch.is_control() || phux_tui::render::is_bidi_control(ch) {
-            out.extend(ch.escape_default());
-        } else {
-            out.push(ch);
-        }
-    }
-    out.push('\'');
-    out
+    phux_protocol::text::quoted(value)
 }
 
 /// Semantic human labels, never inferred from rendered messages.

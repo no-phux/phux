@@ -455,7 +455,7 @@ impl ServerTarget {
         match self {
             Self::Local(path) => super::print_attach_error(err, path, session),
             Self::Remote(remote) => {
-                let verb = format!("attach to session {session:?}");
+                let verb = format!("attach to session {}", crate::output::quoted(session));
                 let _ = json_err::emit(false, &remote.failure(err, &verb), 1);
             }
         }

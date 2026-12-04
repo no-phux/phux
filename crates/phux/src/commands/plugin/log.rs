@@ -171,7 +171,10 @@ fn run_startup_log(id: &str, limit: Option<u32>, json: bool) -> ExitCode {
             outln!("No startup logs.");
             return ExitCode::SUCCESS;
         }
-        return super::fail(json, &format!("no startup log matches {id:?}"));
+        return super::fail(
+            json,
+            &format!("no startup log matches {}", crate::output::quoted(id)),
+        );
     }
     let lines = limit.map_or(200, |n| usize::try_from(n).unwrap_or(usize::MAX));
     let mut rendered = Vec::new();

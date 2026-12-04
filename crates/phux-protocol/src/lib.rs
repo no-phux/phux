@@ -42,6 +42,7 @@ pub mod policy;
 pub mod scope;
 pub mod share;
 pub mod snapshot_framing;
+pub mod text;
 
 pub use caps::{
     ACKNOWLEDGED_INPUT, BootstrapCapabilities, BootstrapCodec, BootstrapLimits, BootstrapProfile,

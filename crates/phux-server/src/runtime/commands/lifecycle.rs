@@ -1,5 +1,6 @@
 //! Detach, shutdown, upgrade, and session creation.
 
+use phux_protocol::text::quoted;
 use phux_protocol::wire::frame::{CommandResult, CommandValue, DetachReason, ErrorCode, FrameKind};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
@@ -153,7 +154,7 @@ pub(crate) fn create_named_session(
     root_token: &CancellationToken,
 ) -> Result<phux_protocol::ids::ResourceId, String> {
     if state.with(|s| s.sessions().by_name(name).is_some()) {
-        return Err(format!("session {name:?} already exists"));
+        return Err(format!("session {} already exists", quoted(name)));
     }
 
     match crate::runtime::apps::terminal::launch::seed_named_session(
@@ -173,7 +174,7 @@ pub(crate) fn create_named_session(
                 error = %err,
                 "session-create: failed to seed pane for new session",
             );
-            Err(format!("failed to create session {name:?}: {err}"))
+            Err(format!("failed to create session {}: {err}", quoted(name)))
         }
     }
 }
@@ -189,11 +190,11 @@ pub(crate) fn create_empty_session(
 ) -> Result<(), String> {
     state.with_mut(|s| {
         if s.sessions().by_name(name).is_some() {
-            return Err(format!("session {name:?} already exists"));
+            return Err(format!("session {} already exists", quoted(name)));
         }
         s.create_empty_session(name, phux_core::SessionLifetime::Persistent, actor)
             .map(|_| ())
-            .map_err(|refusal| format!("failed to create session {name:?}: {refusal}"))
+            .map_err(|refusal| format!("failed to create session {}: {refusal}", quoted(name)))
     })
 }
 

@@ -178,9 +178,16 @@ async fn tree_wait(args: &Value) -> Result<Value, ToolError> {
         (None, FollowEnd::Closed) => {
             Ok(json!({ "schema_version": SCHEMA_VERSION, "outcome": "closed" }))
         }
-        (None, end) => Err(ToolError::new(format!(
-            "the tree ended ({end:?}) before a document matched"
-        ))),
+        (None, end) => {
+            let why = match end {
+                FollowEnd::Stopped => "it was stopped",
+                FollowEnd::Closed => "it closed",
+                FollowEnd::Disconnected => "the connection went away",
+            };
+            Err(ToolError::new(format!(
+                "the tree ended ({why}) before a document matched"
+            )))
+        }
     }
 }
 

@@ -4,6 +4,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use phux_protocol::text::quoted;
+
 use super::{Fault, Finding, array_entry_source, push_semantic, suggest};
 use crate::keybind::{KeybindError, Resolver, parse_chord, parse_chord_sequence};
 use crate::widget::{BUILTIN_WIDGET_SPECS, WidgetError};
@@ -46,8 +48,8 @@ fn share_findings(
                 format!("share.entries[{index}].name"),
                 Fault::BadValue,
                 format!(
-                    "{:?} is not a share name: 1 to 64 bytes of a-z, 0-9, and '-'",
-                    entry.name
+                    "{} is not a share name: 1 to 64 bytes of a-z, 0-9, and '-'",
+                    quoted(&entry.name)
                 ),
             );
         } else if let Some(first) = seen.insert(entry.name.as_str(), index) {
@@ -56,7 +58,10 @@ fn share_findings(
                 provenance,
                 format!("share.entries[{index}].name"),
                 Fault::BadValue,
-                format!("{:?} repeats share.entries[{first}].name", entry.name),
+                format!(
+                    "{} repeats share.entries[{first}].name",
+                    quoted(&entry.name)
+                ),
             );
         }
         if !entry.path.is_empty()
@@ -79,7 +84,7 @@ fn share_findings(
                 provenance,
                 format!("share.entries[{index}].exclude[{exclude_index}]"),
                 Fault::BadValue,
-                format!("{name:?} is not a satellite name"),
+                format!("{} is not a satellite name", quoted(name)),
             );
         }
     }

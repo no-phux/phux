@@ -16,6 +16,7 @@ use phux_agent_rules::explain::{
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::output::quoted;
 
 /// Schema version of the offline explanation document.
 const SCHEMA_VERSION: u8 = 1;
@@ -260,8 +261,10 @@ fn emit_prose(
     );
     outln!("kind     {} ({})", explanation.kind, explanation.name);
     match title_origin {
-        TitleOrigin::Flag => outln!("title    {:?}  (from --title)", capture.title),
-        TitleOrigin::Capture => outln!("title    {:?}  (from the capture)", capture.title),
+        TitleOrigin::Flag => outln!("title    {}  (from --title)", quoted(&capture.title)),
+        TitleOrigin::Capture => {
+            outln!("title    {}  (from the capture)", quoted(&capture.title));
+        }
         TitleOrigin::None => {
             outln!("title    <none — every `title` rule sees an empty region>");
             if source.format == "text" {
@@ -352,7 +355,7 @@ fn print_evidence(node: &PredicateEvidence, indent: usize) {
     let pad = " ".repeat(indent);
     let mark = if node.matched { "+" } else { "-" };
     match &node.pattern {
-        Some(pattern) => outln!("{pad}{mark} {} {pattern:?}", node.op),
+        Some(pattern) => outln!("{pad}{mark} {} {}", node.op, quoted(pattern)),
         None => outln!("{pad}{mark} {}", node.op),
     }
     for child in &node.children {

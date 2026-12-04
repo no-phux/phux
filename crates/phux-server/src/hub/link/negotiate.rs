@@ -69,9 +69,7 @@ pub(super) async fn negotiate_link<C: LinkConn + LinkReader + LinkWriter>(
                 server_id: <[u8; 16]>::try_from(server_id.as_slice()).ok(),
             })
         }
-        FrameKind::Error { code, message, .. } => {
-            Err(format!("satellite rejected HELLO: {code:?}: {message}"))
-        }
+        FrameKind::Error { message, .. } => Err(format!("satellite rejected HELLO: {message}")),
         other => Err(format!("expected HELLO_OK from satellite, got {other:?}")),
     }
 }

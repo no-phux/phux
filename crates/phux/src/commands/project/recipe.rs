@@ -17,6 +17,7 @@ use crate::commands::archive::model::{
     ARCHIVE_SCHEMA_VERSION, WorkspaceArchive, WorkspaceLayoutNode, WorkspacePane, WorkspaceSession,
     WorkspaceSplitDir, WorkspaceWindow,
 };
+use crate::output::quoted;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LaunchPreference {
@@ -210,8 +211,8 @@ pub(crate) fn compile(
 
 fn window_label(window: &RecipeWindow, index: usize) -> String {
     match (&window.id, &window.name) {
-        (Some(id), _) => format!("window {id:?}"),
-        (None, Some(name)) => format!("window {name:?}"),
+        (Some(id), _) => format!("window {}", quoted(id)),
+        (None, Some(name)) => format!("window {}", quoted(name)),
         (None, None) => format!("window {}", index + 1),
     }
 }
@@ -291,7 +292,7 @@ fn compile_panes(
     for (index, pane) in panes.iter().enumerate() {
         let pane_label = pane.id.as_ref().map_or_else(
             || format!("{label} pane {}", index + 1),
-            |id| format!("{label} pane {id:?}"),
+            |id| format!("{label} pane {}", quoted(id)),
         );
         check_env(&pane.env, &pane_label)?;
         place_pane(&mut layout, &ids, pane, index, &pane_label)?;

@@ -21,6 +21,7 @@ use crate::commands::confirm;
 use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::server_target::ServerSpec;
+use crate::output::quoted;
 
 /// Schema of every result document these verbs print under `--json`.
 const SCHEMA_VERSION: u8 = 1;
@@ -97,7 +98,7 @@ pub(crate) fn run_rm(target: &str, yes: bool, json: bool, socket: Option<PathBuf
             Target::Session(record) => (
                 org::delete_session(conn, record.key).await,
                 key_text(&inventory, *record.key.as_bytes()),
-                format!("deleted session {:?}", record.name),
+                format!("deleted session {}", quoted(&record.name)),
             ),
             Target::Resource(record) => (
                 org::remove_resource(conn, record.key).await,
@@ -151,8 +152,12 @@ pub(crate) fn run_set_project(
             return Ok(crate::output::json(&document));
         }
         match project {
-            Some(project) => outln!("linked session {:?} to project {project:?}", record.name),
-            None => outln!("unlinked session {:?} from its project", record.name),
+            Some(project) => outln!(
+                "linked session {} to project {}",
+                quoted(&record.name),
+                quoted(project)
+            ),
+            None => outln!("unlinked session {} from its project", quoted(&record.name)),
         }
         Ok(ExitCode::SUCCESS)
     })
@@ -372,7 +377,7 @@ pub(crate) fn run_move_into_session(
         };
         let key = key_text(&inventory, *record.key.as_bytes());
         let result = org::move_resource(conn, record.key, to).await;
-        let line = format!("moved {key} into session {dest:?}");
+        let line = format!("moved {key} into session {}", quoted(dest));
         finish(json, "mv", source, &key, result, &line)
     })
 }
@@ -418,7 +423,7 @@ pub(crate) fn run_rename_resource(
                 target,
                 &key,
                 result,
-                &format!("renamed {key} to {new_name:?}"),
+                &format!("renamed {key} to {}", quoted(new_name)),
             )
         })
     })

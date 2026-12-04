@@ -434,7 +434,7 @@ pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
     match pane {
         Some(id) => {
             let session = session_name(socket, id)
-                .map(|name| format!(" in session \"{name}\""))
+                .map(|name| format!(" in session {}", crate::output::quoted(name)))
                 .unwrap_or_default();
             outln!("phux: this agent runs inside phux pane @{id}{session}. {guide}");
         }

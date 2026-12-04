@@ -142,7 +142,10 @@ fn stop(state: &SharedState, target: &str) -> CommandResult {
         Err(refused) => refused,
         Ok(false) => CommandResult::error(
             ErrorCode::NotFound,
-            format!("no mirror of {target:?} was started"),
+            format!(
+                "no mirror of {} was started",
+                phux_protocol::text::quoted(target)
+            ),
         ),
         Ok(true) => {
             state.request_standing_reload();

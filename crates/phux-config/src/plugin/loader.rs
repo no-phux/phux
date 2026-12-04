@@ -290,8 +290,8 @@ fn normalize_theme(
     let name = raw.name.trim().to_owned();
     if !crate::theme::is_valid_name(&name) {
         return Err(PluginManifestError::Invalid(format!(
-            "plugin theme name {:?} must match [a-z0-9_][a-z0-9._+-]*",
-            raw.name
+            "plugin theme name {} must match [a-z0-9_][a-z0-9._+-]*",
+            phux_protocol::text::quoted(&raw.name)
         )));
     }
     if raw.path.is_absolute()
