@@ -172,8 +172,8 @@ async fn run_diagnostic(
     }
     serde_json::from_str(&output.stdout).map_err(|err| {
         ToolError::new(format!(
-            "phux {verb} --json returned malformed JSON: {err}; stdout={:?}",
-            output.stdout
+            "phux {verb} --json returned malformed JSON: {err}; stdout={}",
+            phux_protocol::text::quoted(&output.stdout)
         ))
     })
 }

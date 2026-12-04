@@ -76,7 +76,7 @@ mod tests {
                 "phux_agent_wait",
                 json!({ "until": ["unknown"] }),
                 Some(
-                    "`until` must contain only: idle, working, blocked, done (got \"unknown\"; \
+                    "`until` must contain only: idle, working, blocked, done (got 'unknown'; \
                      'unknown' is a departure, not a waitable state)",
                 ),
             ),

@@ -104,7 +104,8 @@ fn snapshot_format_arg(args: &Value) -> Result<Option<&str>, ToolError> {
         None => Ok(None),
         Some(value @ ("html" | "vt")) => Ok(Some(value)),
         Some(other) => Err(ToolError::new(format!(
-            "unknown `format`: {other:?} (expected \"html\" or \"vt\")"
+            "unknown `format`: {} (expected 'html' or 'vt')",
+            phux_protocol::text::quoted(other)
         ))),
     }
 }

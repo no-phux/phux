@@ -149,7 +149,8 @@ fn parse_closed_line(stdout: &str) -> Result<Value, ToolError> {
             Ok(json!({ "schema_version": 1, "resource": resource, "closed": true }))
         }
         _ => Err(ToolError::new(format!(
-            "phux agent session close returned malformed output: {line:?}"
+            "phux agent session close returned malformed output: {}",
+            phux_protocol::text::quoted(line)
         ))),
     }
 }

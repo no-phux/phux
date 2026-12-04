@@ -152,7 +152,8 @@ fn intent(name: &str, args: &Value) -> Result<DocumentInput, ToolError> {
             let parsed = DocumentKey::parse(key).ok_or_else(|| {
                 let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
                 ToolError::new(format!(
-                    "unknown key {key:?}: name one of {}",
+                    "unknown key {}: name one of {}",
+                    phux_protocol::text::quoted(key),
                     keys.join(", ")
                 ))
             })?;

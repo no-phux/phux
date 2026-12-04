@@ -107,7 +107,8 @@ async fn phux_detach(args: &Value) -> Result<Value, ToolError> {
             session.as_deref().unwrap_or_default()
         ))),
         Ok((DetachOutcome::Malformed(count), _)) => Err(ToolError::new(format!(
-            "phux detach returned a malformed count: {count:?}"
+            "phux detach returned a malformed count: {}",
+            phux_protocol::text::quoted(&count)
         ))),
         Ok((DetachOutcome::Refused(message), _)) => {
             Err(ToolError::new(format!("detach refused: {message}")))

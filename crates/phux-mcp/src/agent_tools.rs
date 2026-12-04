@@ -145,9 +145,10 @@ fn validated_until(args: &Value) -> Result<Vec<String>, ToolError> {
         .find(|state| !WAITABLE_STATES.contains(&state.as_str()))
     {
         return Err(ToolError::new(format!(
-            "`until` must contain only: {} (got {state:?}; 'unknown' is a departure, \
+            "`until` must contain only: {} (got {}; 'unknown' is a departure, \
              not a waitable state)",
             WAITABLE_STATES.join(", "),
+            phux_protocol::text::quoted(state),
         )));
     }
     Ok(until)
@@ -172,8 +173,8 @@ async fn run_until_transition(
         .await?;
     serde_json::from_str(&output.stdout).map_err(|err| {
         ToolError::new(format!(
-            "{context} returned malformed JSON: {err}; stdout={:?}",
-            output.stdout
+            "{context} returned malformed JSON: {err}; stdout={}",
+            phux_protocol::text::quoted(&output.stdout)
         ))
     })
 }

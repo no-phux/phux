@@ -325,7 +325,8 @@ pub(crate) async fn rename(args: &Value) -> Result<Value, ToolError> {
         Err(err) => {
             drop(conn);
             Err(ToolError::new(format!(
-                "rename refused for session {session:?}: {}",
+                "rename refused for session {}: {}",
+                phux_protocol::text::quoted(&session),
                 err.reason()
             )))
         }
