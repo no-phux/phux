@@ -132,7 +132,7 @@ async fn catalog(conn: &mut Connection, name: Option<&str>) -> ExitCode {
     let Some(description) = describe(&document, name) else {
         return fail(
             ErrorCode::Unsupported,
-            format!("server does not describe {name:?}"),
+            format!("server does not describe {}", crate::output::quoted(name)),
             1,
         );
     };

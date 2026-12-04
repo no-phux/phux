@@ -137,7 +137,7 @@ fn show(name: Option<&str>, json: bool) -> Result<ExitCode, String> {
         });
         return Ok(crate::output::json(&doc));
     }
-    outln!("{label} ({:?}, {})", colors.mode, dir.display());
+    outln!("{label} ({}, {})", colors.mode, dir.display());
     outln!(
         "foreground on background: {contrast:.2}:1{}",
         if contrast < 4.5 {
@@ -295,7 +295,7 @@ fn install(source: &str, json: bool) -> Result<ExitCode, String> {
         return Ok(crate::output::json(&doc));
     }
     outln!(
-        "installed {name} ({:?}) -> `phux theme set {name}`",
+        "installed {name} ({}) -> `phux theme set {name}`",
         colors.mode
     );
     Ok(ExitCode::SUCCESS)

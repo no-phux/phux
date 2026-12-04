@@ -85,9 +85,9 @@ fn review(server: &common::ServerGuard, id: &str, answer: &[u8]) -> String {
     for detail in [
         id,
         "op://dev/test/token",
-        "Provider label (not identity): \"fixture\"",
+        "Provider label (not identity): 'fixture'",
         "Bound provider: client ",
-        "Purpose (untrusted requester text): \"inert credential e2e consumer\"",
+        "Purpose (untrusted requester text): 'inert credential e2e consumer'",
         "unlock 1Password locally",
     ] {
         assert!(

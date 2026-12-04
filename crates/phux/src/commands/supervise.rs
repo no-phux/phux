@@ -129,7 +129,7 @@ pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>)
         if phux_client::signal::is_dangerous(wire_signal) && !yes {
             ctx.rt
                 .block_on(refuse_kind_before_asking(ctx.socket(), &selector))?;
-            let action = format!("signal {target} ({signal:?})");
+            let action = format!("signal {target} ({})", signal.name());
             if let Err(code) = crate::commands::confirm::confirmed_for(json, yes, &action) {
                 // Declining has already been reported.
                 return Ok(code);
@@ -157,11 +157,11 @@ pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>)
                 return Ok(crate::output::json(&serde_json::json!({
                     "schema_version": SUPERVISE_SCHEMA_VERSION,
                     "target": target,
-                    "signal": format!("{signal:?}").to_lowercase(),
+                    "signal": signal.name(),
                     "delivered": true,
                 })));
             }
-            outln!("phux: signalled {target} ({signal:?})");
+            outln!("phux: signalled {target} ({})", signal.name());
             Ok(ExitCode::SUCCESS)
         })
     })

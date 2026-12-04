@@ -48,10 +48,12 @@ beside each rule. Pull requests are reviewed against the rest.
   table is `phux help exit-codes`.
 - Advice follows the error on its own line, as `hint:`.
 - Values are quoted one way, `'value'`, through `output::quoted`, which
-  escapes control and bidi characters.
-- Never show Rust `Debug` text (`{:?}`) or a raw parser message. Say
-  what was expected ("expected a whole number"). Test:
-  `crates/phux/src/tests/debug_format.rs`.
+  escapes control and bidi characters. The server, the MCP tools and
+  config findings use the same helper, `phux_protocol::text::quoted`.
+- Never show Rust `Debug` text (`{:?}`) or a raw parser message, in an
+  error or in a success line. Say what was expected ("expected a whole
+  number"). Test: `crates/phux/src/tests/debug_format.rs`, which also
+  scans MCP tool errors, config findings and server refusals.
 - Name the real problem first. A missing session comes before "this
   needs a terminal".
 - Typo suggestions run best match first and leave out aliases and

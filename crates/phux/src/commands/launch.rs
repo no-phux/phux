@@ -13,6 +13,7 @@ use crate::commands::spawn::{
     dispatch_spawn, dispatch_spawn_placed, owner_pane, report_spawn_error,
 };
 use crate::commands::{SpawnSplit, json_err};
+use crate::output::quoted;
 
 mod native;
 
@@ -318,18 +319,19 @@ const GET_INTEGRATIONS: &str = "Launch templates for Claude Code, Codex, OpenCod
 
 fn launch_error_text(err: &LaunchError) -> String {
     match err {
-        LaunchError::NotFound { name, available } if available.is_empty() => {
-            format!("no launchable integration named {name:?}: no agent integrations are enabled")
-        }
-        LaunchError::NotFound { name, available } => {
-            format!(
-                "no launchable integration named {name:?}; available: {}",
-                available.join(", ")
-            )
-        }
-        LaunchError::NoLaunchCommand { name } => {
-            format!("no enabled plugin has a terminal launch template for {name:?}")
-        }
+        LaunchError::NotFound { name, available } if available.is_empty() => format!(
+            "no launchable integration named {}: no agent integrations are enabled",
+            quoted(name)
+        ),
+        LaunchError::NotFound { name, available } => format!(
+            "no launchable integration named {}; available: {}",
+            quoted(name),
+            available.join(", ")
+        ),
+        LaunchError::NoLaunchCommand { name } => format!(
+            "no enabled plugin has a terminal launch template for {}",
+            quoted(name)
+        ),
         other => format!("launch failed: {other}"),
     }
 }

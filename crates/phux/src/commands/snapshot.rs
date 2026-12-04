@@ -338,7 +338,7 @@ fn footer(screen: &ScreenState) -> String {
         screen.pane, screen.cols, screen.rows
     );
     if let Some(title) = screen.title.as_deref() {
-        let _ = write!(out, " title={title:?}");
+        let _ = write!(out, " title={}", crate::output::quoted(title));
     }
     if screen.truncated {
         let reason = screen.truncated_reason.as_deref().unwrap_or("unknown");

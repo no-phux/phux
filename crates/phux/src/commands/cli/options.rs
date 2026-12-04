@@ -29,6 +29,19 @@ pub(crate) enum SignalArg {
     Kill,
 }
 
+impl SignalArg {
+    /// The name a user types, and the `--json` `signal` field.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Interrupt => "interrupt",
+            Self::Freeze => "freeze",
+            Self::Resume => "resume",
+            Self::Terminate => "terminate",
+            Self::Kill => "kill",
+        }
+    }
+}
+
 /// Parsed `--split`. `horizontal` stacks the new pane below; `vertical`
 /// places it to the right. Creation verbs and existing-pane edits share
 /// this meaning. `h` / `v` are accepted shorthands.

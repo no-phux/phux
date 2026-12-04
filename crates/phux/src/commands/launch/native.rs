@@ -83,8 +83,9 @@ fn launch_error(error: phux_client::native_agent::ClientError) -> String {
     use phux_client::native_agent::ClientError;
     match error {
         ClientError::Transport(error) => error.to_string(),
-        ClientError::Invalid(message) | ClientError::Protocol(message) => message,
-        ClientError::Refused { code, message } => format!("{code:?}: {message}"),
+        ClientError::Invalid(message)
+        | ClientError::Protocol(message)
+        | ClientError::Refused { message, .. } => message,
         error => error.to_string(),
     }
 }
