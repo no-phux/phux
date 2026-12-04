@@ -50,11 +50,17 @@ function addWorktree(name: string, branch: string): string {
   return dir;
 }
 
-/** Age every file under `dir` three hours, without following links. */
+/** Age every file under `dir` three hours, without following links. A
+ * file git removes mid-walk (a lock) is skipped, not an error. */
 function age(dir: string): void {
   const then = Date.now() / 1000 - 10800;
   const walk = (path: string): void => {
-    utimesSync(path, then, then);
+    try {
+      utimesSync(path, then, then);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
     if (!statSync(path, { throwIfNoEntry: false })?.isDirectory()) return;
     for (const entry of readdirSync(path)) walk(join(path, entry));
   };
@@ -101,6 +107,12 @@ beforeAll(() => {
   g(["-C", join(work, "origin.git"), "symbolic-ref", "HEAD", "refs/heads/main"]);
   g(["clone", "-q", join(work, "origin.git"), join(work, "repo")]);
   repo = join(work, "repo");
+  // No background gc or maintenance: it writes and removes files while
+  // the fixture ages them.
+  for (const dir of [repo, join(work, "origin.git")]) {
+    g(["-C", dir, "config", "maintenance.auto", "false"]);
+    g(["-C", dir, "config", "gc.auto", "0"]);
+  }
   g(["-C", repo, "symbolic-ref", "HEAD", "refs/heads/main"]);
   commitFile(repo, ".gitignore", "target/\nnode_modules/\n", "fixture");
   g(["-C", repo, "push", "-q", "-u", "origin", "main"]);
