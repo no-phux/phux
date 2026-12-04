@@ -168,6 +168,7 @@ function create(phux) {
             Available: () => host.terminalsAvailable,
             Attach: () => null,
             Create: (spec) => {
+                if (host.terminalRefusal) throw new Error(host.terminalRefusal);
                 const pty = {
                     Id: `pty_${host.terminals.length + 1}`,
                     Title: () => spec.title,
@@ -175,7 +176,7 @@ function create(phux) {
                     Close: () => {
                         pty.closed = true;
                     },
-                    Exited: signal(),
+                    // As the app builds it: the contract's `Exited` and `TitleChanged` are absent.
                     closed: false,
                     spec,
                 };

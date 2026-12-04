@@ -68,6 +68,14 @@ pane after installing.
 | fx | the built-in `fx acp` profile ([ACP sessions](./acp.md)), or register [MCP](#mcp) |
 | Anything else | [MCP](#mcp), or [report state yourself](#agents-without-an-integration) |
 
+The OpenCode (Rune) desktop app takes a
+[plugin](../integrations/opencode-rune/README.md) that works the other way:
+it puts the phux fleet in a panel of that app, where you answer questions,
+decide held actions, and open phux sessions. The app has no plugin registry
+or in-app install: from a phux checkout,
+`sh integrations/opencode-rune/scripts/install.sh` copies it into the app's
+data folder (`plugins/phux`), and the app asks before it first runs it.
+
 ### Launch from any terminal
 
 A shim makes a plain `claude`, `codex`, `opencode` or `pi` command start

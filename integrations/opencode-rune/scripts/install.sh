@@ -25,6 +25,8 @@ place() {
         echo "removed $target"
         return
     fi
+    # A fresh copy, so no file of an older version stays behind.
+    rm -rf "$target"
     mkdir -p "$target"
     for file in plugin.toml app.js init.js model.js view.js; do
         cp "$here/plugin/$file" "$target/$file"

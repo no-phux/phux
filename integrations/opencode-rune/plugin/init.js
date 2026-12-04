@@ -156,16 +156,23 @@ module.exports = plugin.defineWindow((ctx) => {
                 return;
             }
         }
-        const pty = Terminal.Create({
-            directory: routed.directory,
-            title: `phux ${name}`,
-            command: settings.executable,
-            args,
-        });
+        /** @type {PtySession} */
+        let pty;
+        try {
+            pty = Terminal.Create({
+                directory: routed.directory,
+                title: `phux ${name}`,
+                command: settings.executable,
+                args,
+            });
+        } catch (err) {
+            // `Available` can say yes where `Create` still refuses (a window on recorded data).
+            Toast.Error("Could not open a terminal", model.clean(String(err), 200));
+            return;
+        }
+        // No `pty.Exited` here: the contract lists it, but the app's PtySession has no signals
+        // (checked in the built app, contract 1.15). `Running()` is what the tab check reads.
         tabs[pty.Id] = { pty, session: name };
-        pty.Exited.Connect(() => {
-            changed.Fire();
-        });
         Layout.OpenPanel("session", { sessionId: routed.id, instance: pty.Id });
     }
 

@@ -162,6 +162,20 @@ test("jump opens the session in a terminal tab once", async () => {
     assert.equal(host.toasts.pop()[0], "error");
 });
 
+test("jump says so when the window refuses a terminal, and leaves no tab behind", async () => {
+    const host = await create(fleet(ok("{}"))).start();
+    host.terminalsAvailable = false;
+    host.window.added.commands.jump.run("api");
+    assert.equal(host.toasts.pop()[0], "error");
+    host.terminalsAvailable = true;
+    // Seen in the app: on recorded data `Available` says yes and `Create` throws.
+    host.terminalRefusal = "This window can't start terminals";
+    host.window.added.commands.jump.run("api");
+    assert.deepEqual(host.toasts.pop(), ["error", "Could not open a terminal", "Error: This window can't start terminals"]);
+    assert.equal(host.terminals.length, 0);
+    assert.equal(host.opened.filter((entry) => entry[0] === "session").length, 0);
+});
+
 test("new session: named after the folder, started in it, then opened", async () => {
     const host = await create(fleet(ok("{}"))).start();
     host.window.added.commands.new.run("");

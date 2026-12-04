@@ -27,7 +27,9 @@ other than your own, and the notification switch.
 
 ## Install
 
-The app has no plugin registry. A plugin is a folder in its data directory:
+The app loads third-party plugins from a folder in its data directory; it
+has no registry and no in-app install. The builds its README offers for
+download (the `dev` channel) read that folder, so:
 
 ```sh
 git clone https://github.com/no-phux/phux
@@ -40,12 +42,13 @@ This copies `plugin/` to `<data>/plugins/phux`, where `<data>` is
 builds keep `rune-opencode.stable` and `rune-opencode.beta`; the script
 installs into each that exists, or into `RUNE_DATA_DIR` when you set it).
 Restart the app and answer **Enable plugin "phux"?**. The app remembers the
-files' SHA-256, so it asks again after every update. `install.sh --remove`
-takes the plugin out.
+files' SHA-256, so it asks again after every update. Running the script
+again replaces the copy; `install.sh --remove` takes the plugin out.
 
 `phux` must be on the PATH of your login shell, or set its path in
-Settings › Plugins. With no phux server running the panel says so; it never
-starts one.
+Settings › Plugins. With no phux server running the panel says so and does
+not start one. **New session** runs `phux new`, which starts a server when
+none runs.
 
 To try it without installing, or while changing it:
 
@@ -112,6 +115,14 @@ suggestions say to answer in the pane.
   this plugin unchanged; a 2.0 app will not load it.
 - Jump and New session need a conversation open in a window that can start
   terminals, and the terminal runs where the app's OpenCode server runs.
+  `Terminal.Available()` in contract 1.15 only says the window is not
+  read-only, so a window without a live server learns it from the toast
+  "Could not open a terminal".
+- The contract lists `Exited` and `TitleChanged` on a terminal, but the app
+  does not provide them yet; this plugin does not use them.
+- `phux attach NAME` dials a host registered under that name with
+  `phux host add` before a local session of the same name, as it does in a
+  shell. Set the socket in Settings › Plugins to force the local server.
 - Structured (ACP) questions and held actions are covered by tests against
   recorded documents, not yet against a live agent.
 - macOS and Linux only, as phux is.
