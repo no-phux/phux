@@ -22,7 +22,7 @@ import { lowerCamel } from "./emit/model.ts";
 import { committed, tokenExports } from "./exports.ts";
 import { fitParams, paramsSha256 } from "./fit.ts";
 import { validate } from "./schema.ts";
-import { loadSources } from "./sources.ts";
+import { loadSources, validateDensity } from "./sources.ts";
 import { plural, toneOf } from "./status.ts";
 import { resolveTokens, rolesDiff } from "./tokens.ts";
 import { EDGES, vectors as goldenVectors } from "./vectors.ts";
@@ -479,5 +479,22 @@ describe("status", () => {
     expect(
       doc.status.filter((m: any) => m.rank > 0).every((m: any) => /^[ -~]$/.test(m.ascii)),
     ).toBe(true);
+  });
+});
+
+describe("density", () => {
+  test("compact is never roomier than comfortable", () => {
+    const { comfortable, compact } = doc.variants.density;
+    for (const k of ["row_h", "row_py", "gap"])
+      expect(compact.list[k]).toBeLessThanOrEqual(comfortable.list[k]);
+    expect(compact.pane_header_h).toBeLessThanOrEqual(comfortable.pane_header_h);
+  });
+  test("a density off the grid or missing a key is refused", () => {
+    const at = (row_h: number) => ({ list: { row_h, row_py: 0, gap: 0 }, pane_header_h: 24 });
+    expect(() => validateDensity({ comfortable: at(31), compact: at(28) })).toThrow("even");
+    expect(() => validateDensity({ comfortable: at(32) })).toThrow("exactly");
+    expect(
+      validateDensity({ source: "x", comfortable: at(32), compact: at(28) }),
+    ).not.toHaveProperty("source");
   });
 });

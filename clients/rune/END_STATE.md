@@ -29,6 +29,15 @@ that reads like a log line.
 - Splits sit on the window ground. A wider neutral edge marks the focused
   pane, even when forced colours give both edges the same ink. Every pane
   stays fully legible.
+- Each pane of a split, and a zoomed pane, has a title row: its glyph and
+  name, then split, zoom and close, muted on the trailing edge. The focused
+  pane's row takes the current wash. With "Show toolbar on hover" the row
+  floats over the pane under the pointer instead of taking a line. A lone
+  pane has none; the title bar names it.
+- A question that holds an action (close, paste, clipboard) is a sheet
+  dropped from the top of the panes over a frosted scrim, never a strip
+  over live text. It names a terminal as the sidebar does, and each button
+  shows its key as a keycap beside its word.
 
 ## Sidebar
 

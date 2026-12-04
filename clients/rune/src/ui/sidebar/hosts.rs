@@ -34,7 +34,7 @@ pub(super) fn host_header(
         .label(label.to_owned())
         .on_press(press)
         .help(Level::Host.fold_help(!open))
-        .child(el().w(s.s6).center().child(dot))
+        .child(el().w(s.s5 + s.s1).center().child(dot))
         .child(Level::Host.title(label, t))
         .children(count.map(|count| text(count).font(t.ty.caption.figures()).color(dim)))
         .child(attention_count(needs_you, &t.ty, t))
@@ -52,22 +52,18 @@ pub(super) fn glance_row(
     t: &Tokens,
 ) -> El {
     let terminals = phux_design::plural("count.terminals", glance.terminals).unwrap_or_default();
-    // The dot's cell stands as tall as a mark, so it sits on the title's line.
-    let mark = el()
-        .w(t.icon.grid)
-        .h(t.space.pointer_min)
-        .center()
-        .child(host_color::dot(
-            label,
-            dot_size(t),
-            t.roles.layer.sidebar.paint(),
-        ));
+    // The dot stands in a tile's cell, so the name starts on the column
+    // this machine's rows and its heading share, at the rows' rhythm.
+    let mark = super::super::tile::cell(t).center().child(host_color::dot(
+        label,
+        dot_size(t),
+        t.roles.layer.sidebar.paint(),
+    ));
     let row = ListRow::new(
         format!("glance-{label}-{}", glance.name),
         glance.name.clone(),
         Rhythm::List,
     )
-    .indent(t.space.s5)
     .leading(mark)
     .trailing(
         text(terminals.clone())

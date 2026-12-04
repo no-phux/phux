@@ -136,6 +136,10 @@ fn wire(t: &Tokens, cx: &mut Cx<Desk>) {
     cx.focus_ring(ring.width, ring.offset, t.roles.border.focus.paint());
     cx.help_look(tooltip(t));
     cx.titlebar_height(t.space.titlebar_h);
+    // Every press target points: a row, tab, heading or icon with a press
+    // handler that sets no cursor of its own shows the pointer hand, and a
+    // disabled one the arrow. A terminal keeps its I-beam (`panes.rs`).
+    cx.press_cursor(rune::Cursor::Pointer);
     // `cx.web_focus()` (every pressable a Tab stop) stays off: it
     // moves a modal's first focus and focuses controls on press, which
     // changes Settings search and the context menu's keyboard walk

@@ -407,7 +407,9 @@ impl Desk {
     /// measured at the window's and carried into the zoom unchanged.
     pub fn metrics(&self) -> Metrics {
         let k = self.ui_zoom();
-        Metrics::new(self.settings.font_size, self.scale.get() / k).zoomed(k)
+        Metrics::new(self.settings.font_size, self.scale.get() / k)
+            .zoomed(k)
+            .features(self.settings.font_features)
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.

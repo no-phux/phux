@@ -2,6 +2,7 @@
 //! changing it reaches the runtime.
 
 use phux_config_core::rune::{TabBar, TitleBar};
+use phux_config_core::views::Density;
 use phux_config_core::{ClientConfig, RuneCfg};
 use rune::Tx;
 use rune::prefs::Prefs;
@@ -46,78 +47,14 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 }
 
 mod bars;
+mod category;
 mod labs;
 mod levels;
+mod look;
 pub(super) mod pair;
 mod sidebar;
 
-/// Settings destinations, separate from preferences and connection state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Category {
-    Appearance,
-    Terminal,
-    Notifications,
-    RemoteHosts,
-    Developer,
-    /// Feature flags still in the works: listed for everyone.
-    Labs,
-    About,
-}
-
-impl Category {
-    pub const ALL: [Self; 7] = [
-        Self::Appearance,
-        Self::Terminal,
-        Self::Notifications,
-        Self::RemoteHosts,
-        Self::Labs,
-        Self::Developer,
-        Self::About,
-    ];
-
-    pub const fn name(self) -> &'static str {
-        match self {
-            Self::Appearance => "Appearance",
-            Self::Terminal => "Terminal",
-            Self::Notifications => "Notifications",
-            Self::RemoteHosts => "Remote hosts",
-            Self::Developer => "Developer",
-            Self::Labs => "Labs",
-            Self::About => "About & updates",
-        }
-    }
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Appearance => "settings-appearance",
-            Self::Terminal => "settings-terminal",
-            Self::Notifications => "settings-notifications",
-            Self::RemoteHosts => "settings-hosts",
-            Self::Developer => "settings-developer",
-            Self::Labs => "settings-labs",
-            Self::About => "settings-about",
-        }
-    }
-
-    /// The phone's scroller for this category's level: each level keeps
-    /// its own place, apart from the list's.
-    pub const fn scroller(self) -> &'static str {
-        match self {
-            Self::Appearance => "settings-content-appearance",
-            Self::Terminal => "settings-content-terminal",
-            Self::Notifications => "settings-content-notifications",
-            Self::RemoteHosts => "settings-content-hosts",
-            Self::Developer => "settings-content-developer",
-            Self::Labs => "settings-content-labs",
-            Self::About => "settings-content-about",
-        }
-    }
-
-    /// The destinations Settings lists: every one, Labs included.
-    pub fn shown() -> impl Iterator<Item = Self> {
-        Self::ALL.into_iter()
-    }
-}
+pub(crate) use category::Category;
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -176,6 +113,11 @@ pub struct Settings {
     pub tab_bar: TabBar,
     /// The chrome's accent follows the one picked in System Settings.
     pub system_accent: bool,
+    /// How tightly the chrome draws: lists' rows and panes' title rows.
+    /// A sidebar view set compact (`[sidebar.views] density`) stays so.
+    pub density: Density,
+    /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
+    pub font_features: &'static str,
 }
 
 impl Settings {
@@ -200,6 +142,10 @@ impl Settings {
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
             system_accent: prefs.get("system_accent").unwrap_or(false),
+            density: prefs.get("density").unwrap_or_default(),
+            font_features: grid::font_features(
+                &prefs.get::<String>("font_features").unwrap_or_default(),
+            ),
         }
     }
 
@@ -227,6 +173,8 @@ impl Settings {
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),
+            density: self.density,
+            font_features: self.font_features,
         }
     }
 }

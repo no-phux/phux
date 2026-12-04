@@ -128,7 +128,7 @@ pub(crate) struct Inputs {
     /// The system's Reduce Motion: every spring lands at once
     /// ([`MotionPairs::for_motion`]).
     pub(crate) reduce_motion: bool,
-    /// How tightly lists draw (`[sidebar.views] density`).
+    /// How tightly the chrome draws (`Desk::density`).
     pub(crate) density: Density,
     /// The system's accent colour, when Settings follows it.
     pub(crate) accent: Option<Rgb8>,
@@ -380,8 +380,8 @@ impl Tokens {
     }
 
     /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the glass setting, the sidebar view's
-    /// density, and the system accent when Settings follows it.
+    /// appearance and contrast, the glass setting, the density, and the
+    /// system accent when Settings follows it.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
@@ -392,7 +392,7 @@ impl Tokens {
             reduce_transparency: desk.reduce_transparency(),
             reduce_motion: cx.is_reduced_motion(),
             type_scale: desk.type_scale(),
-            density: desk.views.spec.density,
+            density: desk.density(),
             accent: desk.settings.system_accent.then(|| srgb8(cx.accent())),
             ..Inputs::system(dark)
         })

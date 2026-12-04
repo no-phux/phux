@@ -290,6 +290,16 @@ fn window_phase() {
     });
     assert_eq!((stream.patched, stream.rows), (FRAMES, FRAMES), "window");
     assert!(!runtime.animating, "output doesn't keep the window drawing");
+    // A live resize: the window's corner dragged a point a frame, in and
+    // back. The chrome lays out again every frame; the grid keeps its rows
+    // until the server answers with the new size, so the drag itself never
+    // rebuilds or reshapes a terminal. `tick_us` is the jank record.
+    let resize = phase("window_resize", FRAMES, |index| {
+        let step = f32::from(u8::try_from(index % 32).expect("under 32"));
+        runtime.set_viewport((SIZE.0 - step, SIZE.1 - step / 2.0), SCALE);
+        runtime.frame(1.0 / 60.0);
+    });
+    assert_eq!((resize.rows, resize.shaped), (0, 0), "window_resize");
 }
 
 /// A Kitty transmit-and-place of a 128x128 image whose colour `index` picks,

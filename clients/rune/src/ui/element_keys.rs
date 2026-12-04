@@ -29,6 +29,11 @@ pub(crate) fn pane_card(id: &ResourceId) -> String {
     format!("pane-{id}")
 }
 
+/// A split pane's title row, over its card's content.
+pub(crate) fn pane_header(id: &ResourceId) -> String {
+    format!("pane-header-{id}")
+}
+
 /// Local session `id`'s header in the sidebar, or the row it merges into.
 pub(crate) fn session_header(id: u32) -> String {
     format!("session-{id}")

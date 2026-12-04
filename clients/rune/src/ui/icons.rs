@@ -199,6 +199,16 @@ icon!(
     "M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM2.5 8h11"
 );
 icon!(
+    ZOOM,
+    "phux-zoom",
+    "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"
+);
+icon!(
+    UNZOOM,
+    "phux-unzoom",
+    "M6 2.5V6H2.5M10 2.5V6h3.5M13.5 10H10v3.5M2.5 10H6v3.5"
+);
+icon!(
     TEXT_SIZE,
     "phux-text-size",
     "M1.5 13l3.5-9 3.5 9M2.7 10h4.6M9 13l2.5-6 2.5 6M9.8 11h3.4"

@@ -58,7 +58,8 @@ pub(crate) fn held(
     t: &Tokens,
 ) -> El {
     if desk.phone.is_none() {
-        return scrim(base, label, close, t).children(content);
+        // A desktop sheet's scrim is frosted (`Tokens::frosted_scrim`).
+        return scrim(t.frosted_scrim(base), label, close, t).children(content);
     }
     let room = base
         .cover()

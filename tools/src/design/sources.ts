@@ -24,6 +24,7 @@ export interface Sources {
   identity: any;
   reader: any;
   forcedColors: any;
+  density: any;
   catalog: any;
   schema: any;
 }
@@ -57,6 +58,7 @@ export async function loadSources(root: string): Promise<Sources> {
     identity: await json(resolve(src, "identity.json")),
     reader: await json(resolve(src, "variants/reader.json")),
     forcedColors: await json(resolve(src, "variants/forced_colors.json")),
+    density: await json(resolve(src, "variants/density.json")),
     catalog: await json(resolve(src, "themes.json")),
     schema: await json(resolve(src, "phux.tokens.schema.json")),
   };
@@ -152,6 +154,29 @@ export function validateCatalog(catalog: any): CatalogTheme[] {
     if (!ids.has(to as string) && !["phux", "phux-light"].includes(to as string))
       throw Error(`themes.json: alias ${from} -> unknown ${String(to)}`);
   return catalog.themes;
+}
+
+/** The density variants: the same closed shape at each density, every size on the 4 pt grid. */
+export function validateDensity(d: any): Record<string, unknown> {
+  const DENSITIES = ["comfortable", "compact"];
+  const SHAPE = { list: ["row_h", "row_py", "gap"], pane_header_h: null } as const;
+  const keys = Object.keys(d).filter((k) => k !== "source");
+  if (keys.sort().join() !== [...DENSITIES].sort().join())
+    throw Error(`density.json: densities must be exactly ${DENSITIES.join(", ")}`);
+  const size = (path: string, v: unknown) => {
+    if (typeof v !== "number" || v < 0 || v % 2 !== 0)
+      throw Error(`density.json ${path}: expected an even, non-negative size`);
+  };
+  for (const name of DENSITIES) {
+    const at = d[name];
+    if (Object.keys(at).sort().join() !== Object.keys(SHAPE).sort().join())
+      throw Error(`density.json ${name}: keys must be exactly ${Object.keys(SHAPE).join(", ")}`);
+    if (Object.keys(at.list).sort().join() !== [...SHAPE.list].sort().join())
+      throw Error(`density.json ${name}.list: keys must be exactly ${SHAPE.list.join(", ")}`);
+    for (const k of SHAPE.list) size(`${name}.list.${k}`, at.list[k]);
+    size(`${name}.pane_header_h`, at.pane_header_h);
+  }
+  return Object.fromEntries(DENSITIES.map((k) => [k, d[k]]));
 }
 
 // --- house roles ----------------------------------------------------------------------

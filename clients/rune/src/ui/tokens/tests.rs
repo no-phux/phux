@@ -106,9 +106,9 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         forced,
         glass,
         type_scale,
-        increased_contrast,
-        reduce_transparency,
-        reduce_motion,
+        increased_contrast: _,
+        reduce_transparency: _,
+        reduce_motion: _,
         density,
         accent,
     } = base;
@@ -164,6 +164,22 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
                 ..base
             },
         ),
+    ]
+    .into_iter()
+    .chain(accessibility_turned(base))
+    .chain(chrome_turned(base, other, accent))
+    .collect()
+}
+
+/// The accessibility inputs turned on their own, from `base`.
+fn accessibility_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
+    let Inputs {
+        increased_contrast,
+        reduce_transparency,
+        reduce_motion,
+        ..
+    } = base;
+    vec![
         (
             "increased_contrast",
             Inputs {
@@ -185,6 +201,16 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
                 ..base
             },
         ),
+    ]
+}
+
+/// The chrome's density and accent turned on their own, from `base`.
+fn chrome_turned(
+    base: Inputs,
+    other: Density,
+    accent: Option<Rgb8>,
+) -> Vec<(&'static str, Inputs)> {
+    vec![
         (
             "density",
             Inputs {
