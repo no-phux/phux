@@ -31,6 +31,8 @@ inputs:
 runs:
   using: composite
   steps:
+    # Bun first: Toolchains runs through tools/main.ts.
+    - uses: ./.github/actions/setup-bun
     - name: Linux build and qualification dependencies
       if: runner.os == 'Linux'
       shell: bash
@@ -53,7 +55,6 @@ runs:
         test -n "$icd"
         echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
         echo 'WGPU_BACKEND=vulkan' >> "$GITHUB_ENV"
-    - uses: ./.github/actions/setup-bun
     - name: Toolchains
       shell: bash
       run: |
