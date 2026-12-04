@@ -240,7 +240,12 @@ fn install(source: &str, json: bool) -> Result<ExitCode, String> {
     } else {
         theme::name_from_url(source)
     }
-    .ok_or_else(|| format!("{source:?} does not give a usable theme name"))?;
+    .ok_or_else(|| {
+        format!(
+            "{source} does not give a usable theme name",
+            source = crate::output::quoted(source)
+        )
+    })?;
 
     let staging = themes_dir.join(format!(".staging-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&staging);
@@ -307,7 +312,10 @@ fn ghostty_theme(file: &Path, staging: &Path) -> Result<(), String> {
 
 fn clone_theme(url: &str, staging: &Path) -> Result<(), String> {
     if url.starts_with('-') {
-        return Err(format!("{url:?} is not a git URL"));
+        return Err(format!(
+            "{url} is not a git URL",
+            url = crate::output::quoted(url)
+        ));
     }
     let output = std::process::Command::new("git")
         .args(["clone", "--depth", "1", "--"])

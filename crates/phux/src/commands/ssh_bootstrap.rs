@@ -77,8 +77,8 @@ pub(crate) fn run(args: SshAttach<'_>) -> ExitCode {
     }
     if args.destination.is_empty() || args.destination.starts_with('-') {
         error!(
-            "--ssh needs an ssh destination such as me@host, got {:?}",
-            args.destination
+            "--ssh needs an ssh destination such as me@host, got {}",
+            crate::output::quoted(&args.destination)
         );
         return ExitCode::from(2);
     }
@@ -403,7 +403,8 @@ fn check_protocol(theirs: Option<&str>, destination: &str) -> Result<(), String>
     let mut parts = theirs.split('.').map(str::parse::<u16>);
     let (Some(Ok(major)), Some(Ok(minor))) = (parts.next(), parts.next()) else {
         return Err(format!(
-            "{destination} reported an unreadable protocol version {theirs:?}"
+            "{destination} reported an unreadable protocol version {}",
+            crate::output::quoted(theirs)
         ));
     };
     let patch = parts.next().and_then(Result::ok).unwrap_or(0);

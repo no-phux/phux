@@ -102,8 +102,9 @@ pub(crate) fn run_import(archive_path: &Path, socket: Option<PathBuf>) -> ExitCo
     let summary = imported.summary();
     for failed in &summary.failed {
         error!(
-            "archive import: session {:?} failed: {}",
-            failed.name, failed.reason
+            "archive import: session {} failed: {}",
+            crate::output::quoted(&failed.name),
+            failed.reason
         );
     }
     let any_failed = !summary.failed.is_empty();

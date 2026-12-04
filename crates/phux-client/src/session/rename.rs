@@ -12,7 +12,7 @@ pub enum RenameError {
     #[error("no such session")]
     NoSuchSession,
     /// `new_name` is already held by another session.
-    #[error("{new_name:?} already exists")]
+    #[error("'{new_name}' already exists")]
     AlreadyExists {
         /// The name that collided.
         new_name: String,
@@ -54,7 +54,7 @@ impl RenameError {
     pub fn reason(&self) -> String {
         match self {
             Self::NoSuchSession => "no such session".to_owned(),
-            Self::AlreadyExists { new_name } => format!("{new_name:?} already exists"),
+            Self::AlreadyExists { new_name } => format!("'{new_name}' already exists"),
             Self::InvalidName(_)
             | Self::SessionGone
             | Self::NotApplied

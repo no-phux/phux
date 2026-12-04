@@ -96,14 +96,15 @@ pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
             // any point after the request is the expected shape, not a fault.
             Ok((ShutdownOutcome::Ok, degradation)) => warn_interleaved_degradation(&degradation),
             Err(AttachError::Disconnected) => {}
-            Ok((ShutdownOutcome::Refused { code, message }, degradation)) => {
+            Ok((ShutdownOutcome::Refused { message, .. }, degradation)) => {
                 warn_interleaved_degradation(&degradation);
-                error!("server refused to stop ({code:?}): {message}");
+                error!("server refused to stop: {message}");
                 return ExitCode::from(2);
             }
             Ok((ShutdownOutcome::Unexpected(other), degradation)) => {
                 warn_interleaved_degradation(&degradation);
-                error!("unexpected reply to SHUTDOWN: {other:?}");
+                tracing::debug!(?other, "unexpected SHUTDOWN reply");
+                error!("the server sent an unexpected reply to SHUTDOWN");
                 return ExitCode::from(2);
             }
             Err(err) => {

@@ -152,7 +152,7 @@ async fn create_split(
     let new = spawn_split(server, &request.caller.cwd, &split, ratio).await?;
     if split.direction.before() {
         reverse_split(server, anchor, new.clone()).await.map_err(|error| {
-            format!("pane {new:?} was created, but left/up placement failed: {error}; inspect phux ls before retrying")
+            format!("pane {new} was created, but left/up placement failed: {error}; inspect phux ls before retrying", new = crate::output::quoted(&new))
         })?;
     }
     Ok(json!({}))

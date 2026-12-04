@@ -34,6 +34,24 @@ pub(super) struct Tools {
 }
 
 impl Tools {
+    /// The tools found, by name, for the dry-run trace.
+    fn names(self) -> String {
+        let found: Vec<&str> = [
+            (self.hyprctl, "hyprctl"),
+            (self.wlrctl, "wlrctl"),
+            (self.ydotool, "ydotool"),
+            (self.wtype, "wtype"),
+        ]
+        .into_iter()
+        .filter_map(|(on, name)| on.then_some(name))
+        .collect();
+        if found.is_empty() {
+            "none".to_owned()
+        } else {
+            found.join(", ")
+        }
+    }
+
     fn detect() -> Self {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let has = |name: &str| std::env::split_paths(&path).any(|dir| dir.join(name).is_file());
@@ -67,7 +85,12 @@ pub(super) fn injector(
     let tools = Tools::detect();
     let native = native_protocols(&env);
     if dry_run {
-        eprintln!("dry-run: input tools on PATH: {tools:?}; native pointer, keyboard: {native:?}");
+        eprintln!(
+            "dry-run: input tools on PATH: {}; native pointer: {}, native keyboard: {}",
+            tools.names(),
+            yes_no(native.0),
+            yes_no(native.1)
+        );
     }
     let injector = Injector {
         native,
@@ -81,7 +104,7 @@ pub(super) fn injector(
         if let DocumentInput::Navigate { url } = input {
             tracing::debug!(%url, "a desktop has no address; navigate ignored");
             if dry_run {
-                eprintln!("dry-run: navigate {url:?} ignored: a desktop has no address");
+                eprintln!("dry-run: navigate '{url}' ignored: a desktop has no address");
             }
             return Ok(());
         }
@@ -167,9 +190,11 @@ impl Injector {
         };
         if *dry_run && let Some(place) = &place {
             eprintln!(
-                "dry-run: {input:?} on a {}x{} frame of {target:?} at {}",
+                "dry-run: {} on a {}x{} frame of {} at {}",
+                input_name(input),
                 image.0,
                 image.1,
+                target_label(target),
                 super::surface_grim::geometry(place.frame)
             );
         }
@@ -212,7 +237,7 @@ impl Injector {
         }
         if *dry_run {
             for op in &ops {
-                eprintln!("dry-run: would send natively: {op:?}");
+                eprintln!("dry-run: would send natively: {}", op_label(op));
             }
         } else if !ops.is_empty() {
             #[cfg(target_os = "linux")]
@@ -282,7 +307,7 @@ pub(super) fn monitors_rect(monitors: &str, name: Option<&str>) -> Result<Rect, 
             .iter()
             .find(|m| m["name"].as_str() == Some(name))
             .map(rect)
-            .ok_or_else(|| format!("no output is named {name:?}"));
+            .ok_or_else(|| format!("no output is named '{name}'"));
     }
     monitors
         .iter()
@@ -515,6 +540,10 @@ fn shown(argv: &[String]) -> String {
     };
     argv.iter().map(word).collect::<Vec<_>>().join(" ")
 }
+
+#[path = "surface_grim_input_dry_run.rs"]
+mod dry_run;
+use dry_run::{input_name, op_label, target_label, yes_no};
 
 #[cfg(test)]
 #[path = "surface_grim_input_tests.rs"]

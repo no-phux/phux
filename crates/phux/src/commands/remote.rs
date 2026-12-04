@@ -177,8 +177,8 @@ impl Endpoint {
             return super::enroll::uri_destination(rest).map(Self::Ssh);
         }
         Err(format!(
-            "remote endpoint {:?} must start with quic://, wss://, ws://, or ssh://",
-            redact_uri(trimmed)
+            "remote endpoint {} must start with quic://, wss://, ws://, or ssh://",
+            crate::output::quoted(redact_uri(trimmed))
         ))
     }
 

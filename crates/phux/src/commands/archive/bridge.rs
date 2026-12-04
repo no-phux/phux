@@ -125,8 +125,8 @@ pub(super) fn resolve_resume_owner(provider: &str) -> Result<ResumeOwner, String
         .is_some_and(phux_config::integration::IntegrationSessionIdentity::supports_native_restore);
     if !resumable {
         return Err(format!(
-            "integration {:?} declares no provider-native resume",
-            resolved.integration_id
+            "integration {} declares no provider-native resume",
+            crate::output::quoted(&resolved.integration_id)
         ));
     }
     Ok(ResumeOwner {

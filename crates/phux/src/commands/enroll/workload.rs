@@ -92,7 +92,10 @@ pub(crate) fn enroll_client_certificate(
     // The name becomes a file name: refuse one the registry would refuse
     // before anything is written here or changed on the far host.
     if super::super::remote::validate_name(workload.name).as_deref() != Ok(workload.name) {
-        return Err(format!("{:?} is not a valid remote name", workload.name));
+        return Err(format!(
+            "{} is not a valid remote name",
+            crate::output::quoted(workload.name)
+        ));
     }
     // Before the far host is touched: a machine that cannot make the key
     // asked for changes nothing there.
@@ -217,7 +220,7 @@ pub(crate) fn enroll_with_ticket(
         },
         pins.route.map(str::to_owned),
     )
-    .map_err(|refusal| format!("{refusal:?}"))?;
+    .map_err(|refusal| refusal.to_string())?;
     let phux_client::attach::Dial::Quic(dial) = plan.dial else {
         return Err("enrollment needs a quic:// endpoint".to_owned());
     };

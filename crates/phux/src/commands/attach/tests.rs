@@ -97,7 +97,7 @@ fn a_missing_session_names_the_create_and_list_verbs() {
     assert_eq!(
         missing_session_lines("work"),
         vec![
-            "no session named \"work\" on this server".to_owned(),
+            "no session named 'work' on this server".to_owned(),
             "create it with `phux new work`, or run `phux ls` to list sessions".to_owned(),
         ]
     );

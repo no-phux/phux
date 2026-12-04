@@ -404,7 +404,14 @@ pub(super) fn run_follow(
         }
         Ok(json_err::Refusal::new(
             json_err::codes::WORKLOAD,
-            format!("the tree ended ({end:?}) before a document matched"),
+            format!(
+                "the tree {} before a document matched",
+                if end == FollowEnd::Closed {
+                    "closed"
+                } else {
+                    "disconnected"
+                }
+            ),
             "the producer closed or the connection dropped",
             EXIT_FAILURE,
         )

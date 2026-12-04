@@ -156,7 +156,7 @@ async fn import_dormant_panes(
         .map_err(|err| format!("could not read the session records: {err}"))?
         .session_named(&create.name)
         .map(|record| record.key)
-        .ok_or_else(|| format!("session {:?} is gone", create.name))?;
+        .ok_or_else(|| format!("session {} is gone", crate::output::quoted(&create.name)))?;
     let mut warnings = Vec::new();
     let mut made = Vec::new();
     let result = match create_dormant_records(conn, session, create, &mut made, &mut warnings).await

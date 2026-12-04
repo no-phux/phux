@@ -43,7 +43,8 @@ pub(crate) fn relay_hop(
         .map(|pin| {
             phux_config::known_authorities::canonical_authority(&pin).ok_or_else(|| {
                 format!(
-                    "--ca-fingerprint {pin:?} is not a CA pin: expected sha256: and 64 hex digits"
+                    "--ca-fingerprint {pin} is not a CA pin: expected sha256: and 64 hex digits",
+                    pin = crate::output::quoted(&pin)
                 )
             })
         })

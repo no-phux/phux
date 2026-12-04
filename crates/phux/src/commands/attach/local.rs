@@ -174,7 +174,10 @@ pub(super) fn session_is_missing(
 /// is lookup-only, so the remedy is the verb that creates one.
 pub(super) fn missing_session_lines(name: &str) -> Vec<String> {
     vec![
-        format!("no session named {name:?} on this server"),
+        format!(
+            "no session named {} on this server",
+            crate::output::quoted(name)
+        ),
         format!(
             "create it with `phux new {}`, or run `phux ls` to list sessions",
             crate::commands::ssh_bootstrap::shell_quote(name)

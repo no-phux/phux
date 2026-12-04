@@ -311,7 +311,10 @@ fn subdir_root(staging: &Path, subdir: &str) -> Result<PathBuf, String> {
     let mut root = staging.to_path_buf();
     for segment in subdir.split('/') {
         if segment.is_empty() || segment == "." || segment == ".." {
-            return Err(format!("subdirectory {subdir:?} is not inside the clone"));
+            return Err(format!(
+                "subdirectory {subdir} is not inside the clone",
+                subdir = crate::output::quoted(subdir)
+            ));
         }
         root.push(segment);
         let meta = std::fs::symlink_metadata(&root).map_err(|err| {

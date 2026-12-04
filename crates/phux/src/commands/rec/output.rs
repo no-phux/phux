@@ -59,8 +59,8 @@ pub(super) fn write_cast_file(
             EventCode::Resize => {
                 let (cols, rows) = parse_resize(&event.data).ok_or_else(|| {
                     RecordError::Cast(format!(
-                        "resize event data {:?} is not COLSxROWS",
-                        event.data
+                        "resize event data {} is not COLSxROWS",
+                        crate::output::quoted(&event.data)
                     ))
                 })?;
                 writer.resize(at, cols, rows)?;
@@ -68,7 +68,10 @@ pub(super) fn write_cast_file(
             EventCode::Marker => writer.marker(at, &event.data)?,
             EventCode::Exit => {
                 let status = event.data.trim().parse::<i32>().map_err(|_| {
-                    RecordError::Cast(format!("unsupported exit event data {:?}", event.data))
+                    RecordError::Cast(format!(
+                        "unsupported exit event data {}",
+                        crate::output::quoted(&event.data)
+                    ))
                 })?;
                 writer.exit(at, status)?;
             }

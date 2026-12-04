@@ -87,8 +87,8 @@ fn validate(text: &str, path: &Path) -> Result<(), String> {
     let report = phux_config::check::check(text, path).map_err(|e| e.to_string())?;
     if !report.is_ok() {
         return Err(format!(
-            "merged config is invalid; original config preserved: {:?}",
-            report.findings
+            "merged config is invalid; original config preserved: {}",
+            crate::commands::config::finding_summary(&report.findings)
         ));
     }
     // Also require the real typed loader to accept the settled layer stack.

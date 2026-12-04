@@ -19,7 +19,12 @@ pub(crate) fn run(args: crate::commands::DetachArgs, socket: Option<PathBuf>) ->
     ctx::run(args.remote.with_socket(socket), "detach", json, |ctx| {
         let action = session.as_deref().map_or_else(
             || "detach every attached client".to_owned(),
-            |name| format!("detach every client from session {name:?}"),
+            |name| {
+                format!(
+                    "detach every client from session {}",
+                    crate::output::quoted(name)
+                )
+            },
         );
         if let Err(code) = confirm::confirmed_for(json, yes, &action) {
             // Declining has already been reported.
@@ -55,7 +60,10 @@ async fn detach(ctx: &Ctx, session: Option<String>) -> Result<ExitCode, Refusal>
         })));
     }
     match session.as_deref() {
-        Some(name) => outln!("phux: detached {n} client(s) from session {name:?}"),
+        Some(name) => outln!(
+            "phux: detached {n} client(s) from session {}",
+            crate::output::quoted(name)
+        ),
         None => outln!("phux: detached {n} client(s)"),
     }
     Ok(ExitCode::SUCCESS)
@@ -73,7 +81,10 @@ fn detached_count(session: Option<&str>, outcome: DetachOutcome) -> Result<u64, 
         ),
         DetachOutcome::Malformed(count) => fail(
             "unexpected_reply",
-            format!("malformed detach reply (expected a count): {count:?}"),
+            format!(
+                "malformed detach reply (expected a count): {}",
+                crate::output::quoted(&count)
+            ),
             EXIT_USAGE,
         ),
         DetachOutcome::Refused(message) => fail(

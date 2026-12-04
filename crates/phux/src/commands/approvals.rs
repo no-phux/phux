@@ -68,7 +68,10 @@ fn run_decision(
         let approval = ApprovalId::parse(id).ok_or_else(|| {
             Refusal::new(
                 codes::USAGE_ERROR,
-                format!("{verb}: {id:?} is not an approval id (32 lowercase hex digits)"),
+                format!(
+                    "{verb}: {id} is not an approval id (32 lowercase hex digits)",
+                    id = crate::output::quoted(id)
+                ),
                 "`phux approvals` lists the pending ids",
                 EXIT_USAGE,
             )

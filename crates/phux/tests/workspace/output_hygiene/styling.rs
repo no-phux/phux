@@ -160,7 +160,7 @@ fn json_legacy_errors_remain_unstyled_when_color_is_forced() {
             (
                 vec!["pair", json_flag, "--expires", "nonsense"],
                 2,
-                "phux: error: pair: invalid --expires duration: \"nonsense\"\n",
+                "phux: error: pair: invalid --expires duration: 'nonsense'\n",
             ),
             (
                 vec!["config", "show", "--layers", json_flag],

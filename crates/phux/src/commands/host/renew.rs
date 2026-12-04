@@ -111,7 +111,10 @@ impl RenewPlan {
         find_host(name, Some(HostRole::Remote), "renew")?;
         let entry = remote::find(name).ok_or_else(|| {
             (
-                registry_failure(format!("{name:?} vanished from the registry")),
+                registry_failure(format!(
+                    "{name} vanished from the registry",
+                    name = crate::output::quoted(name)
+                )),
                 1,
             )
         })?;
@@ -227,7 +230,10 @@ pub(super) fn run_upgrade(name: Option<&str>, json: bool) -> ExitCode {
         if picked.is_empty() {
             let err = CliError::new(
                 codes::REGISTRY,
-                format!("no remote host named {name:?}"),
+                format!(
+                    "no remote host named {name}",
+                    name = crate::output::quoted(name)
+                ),
                 "`phux host ls --role remote` lists remotes",
             );
             return json_err::emit(json, &err, 1);

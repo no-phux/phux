@@ -77,8 +77,12 @@ fn parse_unix(head: &str, path: &str) -> Result<Spec, String> {
 }
 
 fn port(text: &str) -> Result<u16, String> {
-    text.parse::<u16>()
-        .map_err(|_| format!("{text:?} is not a port; {USAGE}"))
+    text.parse::<u16>().map_err(|_| {
+        format!(
+            "{text} is not a port; {USAGE}",
+            text = crate::output::quoted(text)
+        )
+    })
 }
 
 /// `spec`'s `:`-separated parts, an IPv6 address in brackets as one.

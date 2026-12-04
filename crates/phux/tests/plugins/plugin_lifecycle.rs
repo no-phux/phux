@@ -188,7 +188,7 @@ enabled = true
 
     assert_ne!(code, 0, "duplicate plugin ids should be refused");
     assert!(stdout.is_empty());
-    assert!(stderr.contains(r#"duplicate plugin id "example.duplicate""#));
+    assert!(stderr.contains("duplicate plugin id 'example.duplicate'"));
 }
 
 #[test]

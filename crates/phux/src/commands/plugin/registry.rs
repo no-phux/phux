@@ -32,7 +32,10 @@ pub(super) fn load_registry_from_path(config_path: &Path) -> Result<Vec<Registry
         let manifest = plugin::load_plugin_manifest(&manifest_path)
             .map_err(|err| format!("could not load {}: {err}", manifest_path.display()))?;
         if !seen_ids.insert(manifest.id.clone()) {
-            return Err(format!("duplicate plugin id {:?}", manifest.id));
+            return Err(format!(
+                "duplicate plugin id {}",
+                crate::output::quoted(&manifest.id)
+            ));
         }
         entries.push(RegistryEntry {
             key: PLUGINS,
@@ -61,13 +64,19 @@ pub(super) fn find_entry(
     let mut entry = load_registry_from_path(config_path)?
         .into_iter()
         .find(|entry| entry.manifest.id == id)
-        .ok_or_else(|| format!("plugin {id:?} is not registered"))?;
+        .ok_or_else(|| {
+            format!(
+                "plugin {id} is not registered",
+                id = crate::output::quoted(id)
+            )
+        })?;
     (entry.key, entry.index) =
         own_index(doc, config_path, &entry.manifest_path).ok_or_else(|| {
             format!(
-                "plugin {id:?} comes from a config layer (`extends`), not {}; \
+                "plugin {id} comes from a config layer (`extends`), not {}; \
              to drop it, assign `plugins = [...]` there listing the plugins to keep",
-                config_path.display()
+                config_path.display(),
+                id = crate::output::quoted(id)
             )
         })?;
     Ok(entry)

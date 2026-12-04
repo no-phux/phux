@@ -286,7 +286,7 @@ pub(crate) fn probe_within(
         },
         None,
     )
-    .map_err(|refusal| format!("{refusal:?}"))?;
+    .map_err(|refusal| refusal.to_string())?;
     rt.block_on(async {
         match tokio::time::timeout(deadline, Connection::connect_dial(&plan.dial)).await {
             Ok(Ok(_connection)) => {

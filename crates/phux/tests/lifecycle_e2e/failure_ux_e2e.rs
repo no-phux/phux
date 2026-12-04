@@ -280,7 +280,7 @@ fn attaching_a_missing_session_names_phux_new() {
         "attaching a missing session must fail; output:\n{}",
         client.painted(),
     );
-    client.await_painted(&["no session named \"nosuch\""], CLIENT_DEADLINE);
+    client.await_painted(&["no session named 'nosuch'"], CLIENT_DEADLINE);
     client.await_painted(&["phux new nosuch"], CLIENT_DEADLINE);
 
     let (code, stdout, stderr) = run_captured(&mut server.cmd_in(&iso, &["ls", "--json"]));

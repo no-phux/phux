@@ -55,7 +55,11 @@ pub(crate) async fn rename_session(
             "renamed_from": session,
         })));
     }
-    outln!("renamed {session:?} to {new_name:?}");
+    outln!(
+        "renamed {} to {}",
+        crate::output::quoted(session),
+        crate::output::quoted(new_name)
+    );
     Ok(ExitCode::SUCCESS)
 }
 
@@ -67,7 +71,11 @@ fn rename_refusal(target: &ServerTarget, session: &str, err: RenameError) -> Ref
     }
     Refusal::new(
         "server_error",
-        format!("rename refused for session {session:?}: {}", err.reason()),
+        format!(
+            "rename refused for session {}: {}",
+            crate::output::quoted(session),
+            err.reason()
+        ),
         "run `phux ls` to see session names; a NEW_NAME already in use is refused",
         EXIT_USAGE,
     )

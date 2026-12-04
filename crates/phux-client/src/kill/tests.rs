@@ -289,7 +289,7 @@ async fn a_refused_session_kill_reports_the_refusal() {
     );
     let (result, _, _) = run_selected_through(org_spec(fixture), "work").await;
     assert!(
-        matches!(result, Err(KillError::Refused { ref label, .. }) if label == "session \"work\""),
+        matches!(result, Err(KillError::Refused { ref label, .. }) if label == "session 'work'"),
         "{result:?}"
     );
 }
