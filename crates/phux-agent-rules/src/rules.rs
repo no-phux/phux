@@ -131,6 +131,9 @@ pub struct ManifestSpec {
     /// How reports name this kind ([`crate::identity`]).
     #[serde(default)]
     pub(crate) identity: Option<crate::identity::IdentitySpec>,
+    /// Environment a pane must not inherit ([`crate::env`]).
+    #[serde(default)]
+    pub(crate) scrub_env: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
