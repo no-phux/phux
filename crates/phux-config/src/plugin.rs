@@ -4,6 +4,7 @@ pub mod actions;
 mod lint;
 mod loader;
 mod profile;
+mod ui;
 mod validate;
 mod version;
 
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 pub use lint::{DeadPluginEvent, dead_event, dead_events};
 pub use loader::load_plugin_manifest;
 use serde::{Deserialize, Serialize};
+pub use ui::{parse_ui_contract, ui_contract_is_newer};
 pub use version::CURRENT_PHUX_VERSION;
 
 /// The editor schema's root for `phux-plugin.toml`: a manifest as written.
@@ -73,6 +75,34 @@ pub struct PluginManifest {
     /// Long-running sidecars the server supervises (`[[startup]]`).
     #[serde(default)]
     pub startup: Vec<PluginManifestStartup>,
+    /// In-app UI scripts a desktop client may run (`[ui]`).
+    #[serde(default)]
+    pub ui: Option<PluginManifestUi>,
+}
+
+/// The `[ui]` contract version this phux implements (`MAJOR.MINOR`). A
+/// manifest's major must match; a newer minor loads, and anything it adds
+/// is absent.
+pub const UI_CONTRACT: &str = "0.1";
+
+/// Every capability a `[ui]` table may request, in the order a prompt
+/// lists them. Each one grants one service; nothing else reaches the
+/// scripts.
+pub const UI_CAPABILITIES: &[&str] = &["panes.read", "panes.focus", "actions.run"];
+
+/// `[ui]`: scripts phux Rune's desktop app runs in a confined JavaScript
+/// engine, with no file, network or process access, and only the
+/// capabilities listed here once the person allows them.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginManifestUi {
+    /// The entry module, a `.js` file under the plugin root (relative,
+    /// `/`-separated, never climbing out).
+    pub entry: String,
+    /// The contract the scripts were written against (`MAJOR.MINOR`).
+    pub contract: String,
+    /// Requested capabilities, each one of [`UI_CAPABILITIES`], without
+    /// repeats, in [`UI_CAPABILITIES`] order.
+    pub capabilities: Vec<String>,
 }
 
 /// Most `[[startup]]` entries one manifest may declare.

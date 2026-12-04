@@ -197,6 +197,30 @@ inject code. A link that starts with `-` matches no handler.
 
 The terminal UI's URL picker still only copies.
 
+## In-app UI
+
+A `[ui]` table declares scripts Phux Rune's desktop app runs inside its
+window, in a confined JavaScript engine: no files, network, processes or
+`eval`, only the capabilities the table lists and you allow.
+
+```toml
+[ui]
+entry = "ui.js"                  # a .js file under the plugin folder
+contract = "0.1"                 # the major must match; a newer minor loads
+capabilities = ["panes.read", "panes.focus", "actions.run"]
+```
+
+| Capability | What the scripts get |
+| --- | --- |
+| `panes.read` | the facts a `[[sidebar]]` format reads: each pane's title, folder, tab, agent and its state |
+| `panes.focus` | show a pane, only when you press something the plugin drew |
+| `actions.run` | run one of this plugin's own `[[actions]]`, only when you press |
+
+`phux plugin validate` checks that the entry is a regular `.js` file inside
+the folder, the contract parses and its major is this phux's, and every
+capability is known. The terminal UI, the phone and the iOS app ignore
+`[ui]`.
+
 ## Startup sidecars
 
 A `[[startup]]` entry is a long-running process the server supervises for

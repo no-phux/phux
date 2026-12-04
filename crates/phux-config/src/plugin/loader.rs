@@ -51,6 +51,23 @@ pub(super) struct RawPluginManifest {
     themes: Vec<RawPluginManifestTheme>,
     #[serde(default)]
     startup: Vec<RawPluginManifestStartup>,
+    /// In-app UI for phux Rune's desktop app: scripts in a confined engine
+    /// with only the capabilities listed.
+    #[serde(default)]
+    ui: Option<RawPluginManifestUi>,
+}
+
+/// `[ui]` as written.
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RawPluginManifestUi {
+    /// The entry module: a `.js` file under the plugin root.
+    entry: String,
+    /// The contract version the scripts target (`MAJOR.MINOR`, such as `"0.1"`).
+    contract: String,
+    /// What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.
+    #[serde(default)]
+    capabilities: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -233,18 +250,11 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         themes.iter().map(|theme| theme.name.as_str()),
         "plugin theme",
     )?;
-    let startup = normalize_unique_section(
-        raw.startup,
-        normalize_startup,
-        id_of_startup,
-        "plugin startup",
-    )?;
-    if startup.len() > MAX_STARTUP_ENTRIES {
-        return Err(PluginManifestError::Invalid(format!(
-            "plugin {id} declares {} [[startup]] entries; at most {MAX_STARTUP_ENTRIES} are allowed",
-            startup.len()
-        )));
-    }
+    let startup = normalize_startup_section(raw.startup, &id)?;
+    let ui = raw
+        .ui
+        .map(|ui| super::ui::normalize_ui(&ui.entry, &ui.contract, &ui.capabilities, &plugin_root))
+        .transpose()?;
 
     Ok(PluginManifest {
         id,
@@ -266,6 +276,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         sidebar,
         themes,
         startup,
+        ui,
     })
 }
 
@@ -350,6 +361,22 @@ const fn id_of_sidebar(section: &PluginManifestSidebar) -> &str {
 
 const fn id_of_startup(entry: &PluginManifestStartup) -> &str {
     entry.id.as_str()
+}
+
+/// Every `[[startup]]` entry, at most [`MAX_STARTUP_ENTRIES`] of them.
+fn normalize_startup_section(
+    raw: Vec<RawPluginManifestStartup>,
+    id: &str,
+) -> Result<Vec<PluginManifestStartup>, PluginManifestError> {
+    let startup =
+        normalize_unique_section(raw, normalize_startup, id_of_startup, "plugin startup")?;
+    if startup.len() > MAX_STARTUP_ENTRIES {
+        return Err(PluginManifestError::Invalid(format!(
+            "plugin {id} declares {} [[startup]] entries; at most {MAX_STARTUP_ENTRIES} are allowed",
+            startup.len()
+        )));
+    }
+    Ok(startup)
 }
 
 fn normalize_startup(
