@@ -174,6 +174,8 @@ pub struct Settings {
     pub title_bar: TitleBar,
     /// Where the terminal tabs go.
     pub tab_bar: TabBar,
+    /// The chrome's accent follows the one picked in System Settings.
+    pub system_accent: bool,
 }
 
 impl Settings {
@@ -197,6 +199,7 @@ impl Settings {
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
             title_bar: bars::saved(prefs),
             tab_bar: TabBar::Auto,
+            system_accent: prefs.get("system_accent").unwrap_or(false),
         }
     }
 
@@ -223,6 +226,7 @@ impl Settings {
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
+            system_accent: file.system_accent.unwrap_or(self.system_accent),
         }
     }
 }
@@ -283,6 +287,7 @@ impl Desk {
                 confirm_close: Some(settings.confirm_close),
                 tab_bar: Some(settings.tab_bar),
                 title_bar: Some(settings.title_bar),
+                system_accent: Some(settings.system_accent),
                 ..RuneCfg::default()
             }
             .to_toml(),
@@ -494,6 +499,16 @@ impl Desk {
         let _ = self
             .prefs
             .set("confirm_close", &self.settings.confirm_close);
+    }
+
+    pub fn toggle_system_accent(&mut self) {
+        if self.file_managed(self.file.system_accent.is_some()) {
+            return;
+        }
+        self.settings.system_accent = !self.settings.system_accent;
+        let _ = self
+            .prefs
+            .set("system_accent", &self.settings.system_accent);
     }
 
     /// Selection finished: hand it to the clipboard when asked to.

@@ -1613,6 +1613,14 @@
             "null"
           ]
         },
+        "system-accent": {
+          "default": null,
+          "description": "macOS: buttons, switches and focus rings take the accent colour\npicked in System Settings instead of the theme's. Off when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "tab-bar": {
           "anyOf": [
             {
@@ -2796,6 +2804,7 @@
         "recent-first": null,
         "sidebar-width": null,
         "ssh-agent": null,
+        "system-accent": null,
         "tab-bar": null,
         "theme": null,
         "title-bar": null,

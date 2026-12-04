@@ -170,6 +170,8 @@ pub(crate) struct Inputs {
     pub(crate) reduce_transparency: bool,
     /// How tightly lists draw (`[sidebar.views] density`).
     pub(crate) density: Density,
+    /// The system's accent colour, when Settings follows it.
+    pub(crate) accent: Option<Rgb8>,
 }
 
 impl Hash for Inputs {
@@ -186,8 +188,9 @@ impl Hash for Inputs {
             increased_contrast,
             reduce_transparency,
             density,
+            accent,
         } = *self;
-        (form, theme, dark, forced, density).hash(h);
+        (form, theme, dark, forced, density, accent).hash(h);
         (increased_contrast, reduce_transparency).hash(h);
         [glass, type_scale].map(f32::to_bits).hash(h);
     }
@@ -206,6 +209,7 @@ impl Inputs {
             increased_contrast: false,
             reduce_transparency: false,
             density: Density::Comfortable,
+            accent: None,
         }
     }
 
@@ -285,12 +289,46 @@ pub(crate) fn theme_input(t: &Theme) -> phux_design::Theme {
 /// Under increased contrast, the same solved for its higher floors.
 fn roles_for(inputs: &Inputs) -> Roles {
     let mut roles = solved(inputs);
+    if let Some(accent) = inputs.accent {
+        follow_accent(&mut roles, accent);
+    }
     // A grey accent quieter than dim text would invert every emphasis it
     // inks: a palette match, an accent icon or link would be the dimmest
     // thing on screen (Omarchy's Vantablack). Emphasis takes body text
     // there, as the TUI's focus does; weight still marks a match.
     roles.accent.accent_text = roles.emphasis();
     inputs.forced.map_or(roles, |f| f.roles(&roles))
+}
+
+/// The system's accent in place of the look's: fills, their ink and the
+/// focus ring, as macOS draws its own controls. Text keeps the look's
+/// emphasis, which `roles_for` sets after.
+fn follow_accent(roles: &mut Roles, accent: Rgb8) {
+    let lut = phux_design::Params::house().srgb_lut;
+    let fill = accent.opaque();
+    roles.accent.accent = fill;
+    roles.accent.hi = fill;
+    roles.accent.lo = fill;
+    roles.accent.on_accent = phux_design::solve::on_fill(accent, lut).opaque();
+    roles.border.focus = fill;
+}
+
+/// A Rune colour (linear light) as the sRGB bytes the solver reads.
+pub(crate) fn srgb8(c: Color) -> Rgb8 {
+    let channel = |v: f32| {
+        let v = v.clamp(0.0, 1.0);
+        let s = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        num::sat_u8((s * 255.0).round())
+    };
+    Rgb8 {
+        r: channel(c.r),
+        g: channel(c.g),
+        b: channel(c.b),
+    }
 }
 
 fn solved(inputs: &Inputs) -> Roles {
@@ -380,8 +418,8 @@ impl Tokens {
     }
 
     /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the glass setting and the sidebar view's
-    /// density.
+    /// appearance and contrast, the glass setting, the sidebar view's
+    /// density, and the system accent when Settings follows it.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
@@ -392,6 +430,7 @@ impl Tokens {
             reduce_transparency: desk.reduce_transparency(),
             type_scale: desk.type_scale(),
             density: desk.views.spec.density,
+            accent: desk.settings.system_accent.then(|| srgb8(cx.accent())),
             ..Inputs::system(dark)
         })
     }

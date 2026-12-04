@@ -107,6 +107,20 @@ fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     row
 }
 
+const SYSTEM_ACCENT: Spec = Spec {
+    category: Category::Appearance,
+    title: "Use the system accent colour",
+    detail: || "Buttons, switches and focus rings take the accent colour picked in System Settings.",
+    aliases: "accent color colour highlight tint macos",
+    shown: |d| cfg!(target_os = "macos") && desktop_only(d),
+    managed: |d| d.file.system_accent.is_some(),
+    row: Row::Switch {
+        key: "set-system-accent",
+        on: |d| d.settings.system_accent,
+        press: Desk::toggle_system_accent,
+    },
+};
+
 const HOVER_TOOLBAR: Spec = Spec {
     category: Category::Appearance,
     title: "Show toolbar on hover",
@@ -394,8 +408,9 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 18] = [
+static SPECS: [&Spec; 19] = [
     &THEME,
+    &SYSTEM_ACCENT,
     &HOVER_TOOLBAR,
     &INTERFACE_SIZE,
     &TEXT_SIZE,
