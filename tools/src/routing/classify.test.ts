@@ -114,7 +114,7 @@ test.each<[string[], Surface[]]>([
   [[".beads/config.yaml"], []],
   [["tools/src/docs/check.ts"], []],
   [["brand.config.json", "brand.lock.json"], []],
-  [["brand/brand.py", "brand/update-brand.py", "brand/test_brand_update.py"], []],
+  [["brand.config.json", "brand.lock.json"], []],
   [[".github/workflows/ffi-xcframework.yml"], []],
   [[".github/actions/setup-rust-lane/action.yml"], ["phux"]],
   [[".github/actions/setup-web-cache/action.yml"], ["web"]],
