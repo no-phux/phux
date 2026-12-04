@@ -80,10 +80,39 @@ module.exports = plugin.define((ctx) => {
       const list = agents();
       const waiting = list.filter((pane) => pane.state === "blocked").length;
       const words = `${list.length} ${list.length === 1 ? "agent" : "agents"}`;
-      return ui.row({ key: "count", gap: 6, align: "center" }, [
-        ui.text(words, { size: 12, color: "text-secondary" }),
-        ...(waiting ? [ui.text(`${waiting} ${waiting === 1 ? "needs" : "need"} you`, { size: 12, color: "needs-you" })] : []),
+      // A press on the count opens the panel. The window keys the item's
+      // root, so the pressable row sits inside it.
+      const open = () => ctx.OpenPanel();
+      return ui.row({ align: "center" }, [
+        ui.row({ key: "agent-count", h: 22, px: 6, gap: 6, radius: 6, align: "center", hover: "hover", onPress: open }, [
+          ui.text(words, { size: 12, color: "text-secondary" }),
+          ...(waiting ? [ui.text(`${waiting} ${waiting === 1 ? "needs" : "need"} you`, { size: 12, color: "needs-you" })] : []),
+        ]),
       ]);
+    },
+  });
+
+  // A panel: every agent with its folder. It opens only from a gesture,
+  // here a press on the title bar count, and Escape closes it.
+  ctx.AddPanel({
+    id: "details",
+    title: "Agents in this session",
+    render() {
+      const list = agents();
+      if (!list.length) return ui.text("No agents in this session", { size: 12, color: "text-secondary" });
+      return ui.col(
+        { w: "full", gap: 8 },
+        list.map((pane) => {
+          const state = states.of(pane);
+          return ui.col({ key: `detail-${pane.index}`, w: "full", gap: 2 }, [
+            ui.row({ w: "full", gap: 8, align: "center" }, [
+              ui.text(states.label(pane), { size: 13, color: "text", grow: 1, truncate: true }),
+              ui.text(state.word, { size: 12, color: state.ink }),
+            ]),
+            ui.text(pane.cwd || "no folder", { size: 11, color: "text-secondary", mono: true, truncate: true }),
+          ]);
+        }),
+      );
     },
   });
 

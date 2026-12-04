@@ -24,6 +24,7 @@ use crate::ui::Tokens;
 mod files;
 mod host;
 mod load;
+mod panel;
 mod services;
 mod sheets;
 mod storage;
@@ -477,19 +478,26 @@ impl crate::features::Feature for Hooks {
     }
 
     fn sheet_open(&self, desk: &Desk) -> bool {
-        wanted(desk) && (!desk.features.plugin_ui.asking.is_empty() || sheets::log_open(desk))
+        wanted(desk)
+            && (!desk.features.plugin_ui.asking.is_empty()
+                || sheets::log_open(desk)
+                || panel::shown(desk).is_some())
     }
 
-    /// The prompt first, then a log.
+    /// The prompt first, then a log, then a panel.
     fn sheet(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        view::prompt(desk, t).or_else(|| sheets::log(desk, t))
+        (view::prompt(desk, t))
+            .or_else(|| sheets::log(desk, t))
+            .or_else(|| panel::sheet(desk, t))
     }
 
     fn sheet_key(&self, desk: &mut Desk, event: &KeyEvent, _action: Option<Shortcut>, tx: &mut Tx) {
-        if desk.features.plugin_ui.asking.is_empty() {
+        if !desk.features.plugin_ui.asking.is_empty() {
+            view::prompt_key(desk, event, tx);
+        } else if sheets::log_open(desk) {
             sheets::log_key(desk, event);
         } else {
-            view::prompt_key(desk, event, tx);
+            panel::key(desk, event);
         }
     }
 

@@ -82,7 +82,7 @@ pub struct PluginManifest {
 
 /// The `[ui]` contract version this phux implements (`MAJOR.MINOR`). A
 /// manifest's major must match; a newer minor loads, and anything it adds
-/// is absent. 0.2 added `storage`.
+/// is absent. 0.2 added `storage` and panels.
 pub const UI_CONTRACT: &str = "0.2";
 
 /// Every capability a `[ui]` table may request, in the order a prompt

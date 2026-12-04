@@ -224,7 +224,7 @@ The contract is `MAJOR.MINOR`. A minor adds to the surface and removes
 nothing, so scripts written for an older minor run unchanged; a manifest
 asking for a newer minor than the app's loads, and what that minor added
 is absent (`phux plugin validate` says so). A new major is refused. 0.2
-added `storage`; an older phux refuses a manifest that asks for
+added `storage` and panels; an older phux refuses a manifest that asks for
 `storage`, as it doesn't know the capability.
 
 `phux plugin validate` checks that the entry is a regular `.js` file inside

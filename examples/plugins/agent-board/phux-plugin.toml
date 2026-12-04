@@ -7,7 +7,7 @@ platforms = ["linux", "macos"]
 
 [ui]
 entry = "ui.js"
-contract = "0.1"
+contract = "0.2"
 capabilities = ["panes.read", "panes.focus", "actions.run"]
 
 [[actions]]

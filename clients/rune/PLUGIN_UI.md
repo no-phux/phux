@@ -1,9 +1,9 @@
 # Plugin UI in Phux Rune
 
 A plugin can draw inside Phux Rune's window: sidebar sections, title bar
-items and palette commands, written in JavaScript the way an OpenCode
-plugin is (`define(ctx => ctx.Add…)` with `@rune/ui` elements). Each
-plugin runs in its own confined engine
+items, palette commands and a panel of its own, written in JavaScript the
+way an OpenCode plugin is (`define(ctx => ctx.Add…)` with `@rune/ui`
+elements). Each plugin runs in its own confined engine
 ([rune-psychoscript](https://github.com/anomalyco/rune)) inside the app,
 and a save reloads it in place.
 
@@ -17,8 +17,8 @@ feature (`cargo build --features plugin-ui`) runs it while
 
 [`examples/plugins/agent-board`](../../examples/plugins/agent-board/README.md)
 is the worked example: this session's agents in the sidebar, a count in
-the title bar, a palette command, hot state and an action. Its
-`phux-plugin.toml`:
+the title bar that opens a panel, a palette command, hot state and an
+action. Its `phux-plugin.toml`:
 
 ```toml
 id = "com.phux.demo.agent-board"
@@ -28,7 +28,7 @@ min_phux_version = "0.0.2"
 
 [ui]
 entry = "ui.js"
-contract = "0.1"
+contract = "0.2"
 capabilities = ["panes.read", "panes.focus", "actions.run"]
 
 [[actions]]
@@ -74,6 +74,8 @@ the section redraws within a quarter second.
 | `ctx.AddSidebarSection({ id, title, render })` | a section under a heading Rune draws with the plugin's name; at most 4 per plugin |
 | `ctx.AddStatusItem({ id, render })` | an item in the title bar, clipped to 22 points high; at most 2 |
 | `ctx.AddCommand({ id, title, run })` | a palette row; picking it is a press |
+| `ctx.AddPanel({ id, title, render })` | a panel in a sheet Rune draws, the plugin's name beside its title; at most 1 |
+| `ctx.OpenPanel()`, `ctx.ClosePanel()` | open it, only from a press; close it, from anywhere |
 | `ctx.BindHotState(save, load)` | state carried across a reload |
 | `ctx.GetService("Panes")` | `List()` with `panes.read`, `Focus(id)` with `panes.focus` |
 | `ctx.GetService("Actions")` | `List()` and `Run(id)` with `actions.run` |
@@ -136,13 +138,25 @@ asking; a new capability still asks. **Not now** holds until Rune quits.
 **Turn Off … in the Window** in the palette stops the plugin and forgets
 its answer.
 
+## Panels
+
+A panel is a sheet over the window: Rune draws its frame, the panel's
+title with "from" and the plugin's name beside it, its close and its foot,
+and the plugin draws the body, clipped to 480 points. `ctx.OpenPanel()`
+works only inside a gesture (a press or key on something the plugin drew,
+or its palette command) and takes effect when that entry returns, so a
+panel never takes the keyboard on its own. Escape, the close, a press on
+the scrim and `ctx.ClosePanel()` close it; so does the plugin stopping.
+One panel shows at a time, and Rune's prompt and a log come before it.
+
 ## Its log
 
 **Show {name}'s Log** in the palette opens a sheet with what the plugin
-wrote with `console.log`, `console.warn` and `console.error`, the warnings
-the window adds (an unknown element prop, a refused service), and, when it
-stopped, the whole reason first. It keeps the newest 64 lines, each cut at
-1000 characters, for this run only: nothing is written to disk. Only the
+wrote with `console.log`, `console.warn` and `console.error`, the engine's
+warnings and errors (an unknown element prop, an error an entry threw),
+and, when it stopped, the whole reason first. It keeps the newest 64
+lines, each cut at 1000 characters, for this run only: nothing is written
+to disk. Only the
 person opens it; a script has no way to.
 
 ## Limits
@@ -186,8 +200,9 @@ it might fool. The tier adds no authority:
   preferences: any program you run, an action included, can read it, so it
   is no place for a secret.
 - **No spoofing.** Rune draws every section's heading with the plugin's
-  name, clips its content, and never puts plugin content in a sheet or a
-  prompt.
+  name, clips its content, and never puts plugin content in the prompt. Its
+  log sheet shows the plugin's lines as plain mono text under a title Rune
+  writes, and a panel's sheet names the plugin beside its title.
 - **Runaway code is contained** by the limits above.
 
 `src/features/plugins/ui/on/tests/` proves each claim against a probe
@@ -195,13 +210,13 @@ script: `require` of `fs`, `child_process`, a file outside the folder and
 an absolute path; `fetch`, `XMLHttpRequest`, `WebSocket`; `process`, `Deno`,
 `Bun`; `eval`, indirect `eval`, `Function`, `import()`; an unknown service,
 an ungranted one, `Focus` at setup, from a timer and from a hover;
-another plugin's action, a second `Run` in one press; `Storage` ungranted,
-past each cap, and another plugin's store; a spin and an allocation loop.
+another plugin's action, a second `Run` in one press; `OpenPanel` at
+setup, from a timer and from a hover, and a second panel; `Storage`
+ungranted, past each cap, and another plugin's store; a spin and an allocation loop.
 
 Not covered: an assistive technology's invoke on a plugin control counts
 as no gesture (Rune's event carries neither a press point nor a key), so
-it can't focus or run; and the three-stops-and-off rule and panels
-are later steps.
+it can't focus or run; and the three-stops-and-off rule is a later step.
 
 ## Phones
 

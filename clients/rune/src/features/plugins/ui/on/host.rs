@@ -7,16 +7,17 @@
 //! - `require("@phux/ui")`: Rune's `@rune/ui` elements (`@opencode/ui` and
 //!   `@opencode/plugin` name the same two modules).
 //! - `ctx.AddSidebarSection`, `ctx.AddStatusItem`, `ctx.AddCommand`,
-//!   `ctx.BindHotState`, `ctx.GetService`.
+//!   `ctx.AddPanel`, `ctx.OpenPanel`, `ctx.ClosePanel`, `ctx.BindHotState`,
+//!   `ctx.GetService`.
 //! - `Panes` (`panes.read`: `List`; `panes.focus`: `Focus`), `Actions`
 //!   (`actions.run`: `List`, `Run`) and `Storage` (`storage`: the plugin's
 //!   own store), each only with its capability granted (`services`).
 //!
-//! `Focus` and `Run` ask the window to act, and only while an entry the
-//! person caused runs: a pointer press or a key on something the plugin
-//! drew, or one of its palette commands. A timer, a render, a hover and
-//! setup are refused. The window applies the ask after the entry returns,
-//! the last `Focus` winning and one `Run` at most.
+//! `Focus`, `Run` and `OpenPanel` ask the window to act, and only while an
+//! entry the person caused runs: a pointer press or a key on something the
+//! plugin drew, or one of its palette commands. A timer, a render, a hover
+//! and setup are refused. The window applies the ask after the entry
+//! returns, the last `Focus` winning and one `Run` at most.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -44,6 +45,8 @@ pub(crate) const MAX_SECTIONS: usize = 4;
 pub(crate) const MAX_STATUS: usize = 2;
 /// Most palette commands one plugin adds.
 pub(crate) const MAX_COMMANDS: usize = 16;
+/// Most panels one plugin adds.
+pub(crate) const MAX_PANELS: usize = 1;
 /// Most log lines kept per plugin.
 pub(crate) const MAX_LOG: usize = 64;
 /// Longest log line kept, in characters; the rest is cut.
@@ -57,6 +60,12 @@ pub(crate) struct Section {
 
 pub(crate) struct Status {
     pub(crate) id: String,
+    pub(crate) render: JsFn,
+}
+
+pub(crate) struct Panel {
+    pub(crate) id: String,
+    pub(crate) title: String,
     pub(crate) render: JsFn,
 }
 
@@ -116,6 +125,7 @@ impl PaneFact {
 pub(crate) enum Request {
     Focus(ResourceId, String),
     Run(Action),
+    OpenPanel,
 }
 
 /// The host state one plugin's bindings share.
@@ -129,6 +139,10 @@ pub(crate) struct Reg {
     pub(crate) sections: RefCell<Vec<Section>>,
     pub(crate) statuses: RefCell<Vec<Status>>,
     pub(crate) commands: RefCell<Vec<Command>>,
+    pub(crate) panel: RefCell<Option<Panel>>,
+    /// Whether its panel shows: set by a gesture's `OpenPanel` once the
+    /// entry returns, cleared by `ClosePanel`, Escape or the close.
+    pub(crate) panel_open: Cell<bool>,
     hot: RefCell<Option<(JsFn, JsFn)>>,
     /// The facts `Panes.List()` reads: copied in each poll, never borrowed.
     pub(crate) panes: RefCell<Vec<PaneFact>>,
@@ -197,7 +211,7 @@ impl Reg {
             Request::Run(_) if requests.iter().any(|r| matches!(r, Request::Run(_))) => {
                 return Err("one action runs per press");
             }
-            Request::Run(_) => {}
+            Request::Run(_) | Request::OpenPanel => {}
         }
         requests.push(request);
         Ok(())
@@ -243,6 +257,7 @@ pub(crate) fn apply(desk: &mut Desk, plugin: &str, asked: Vec<Request>) {
     for request in asked {
         match request {
             Request::Focus(id, session) => desk.show(&id, &session),
+            Request::OpenPanel => super::panel::open(desk, plugin),
             Request::Run(action) => desk.run_plugin_action_as(
                 phux_plugin::ConfiguredAction {
                     plugin: plugin.to_owned(),
@@ -346,6 +361,7 @@ fn start(ctx: &mut HostCtx<'_>, module: Val, reg: &Rc<Reg>) -> JsResult<()> {
     reg.sections.borrow_mut().clear();
     reg.statuses.borrow_mut().clear();
     reg.commands.borrow_mut().clear();
+    *reg.panel.borrow_mut() = None;
     *reg.hot.borrow_mut() = None;
     let setup = ctx
         .obj_get_str(module, "__setup")
@@ -361,7 +377,7 @@ fn start(ctx: &mut HostCtx<'_>, module: Val, reg: &Rc<Reg>) -> JsResult<()> {
 }
 
 /// `{ id, title?, <fn> }` from a contribution's spec.
-fn spec(
+pub(super) fn spec(
     ctx: &mut HostCtx<'_>,
     spec: Val,
     call: &str,
@@ -418,6 +434,7 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
         Ok(Val::UNDEFINED)
     });
     ctx.obj_set_str(obj, "AddCommand", add);
+    super::panel::bind(ctx, obj, reg);
 
     let r = reg.clone();
     let bind = ctx.new_local_fn("BindHotState", move |ctx, args| {

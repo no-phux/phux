@@ -59,6 +59,13 @@ fn the_agent_board_example_runs_end_to_end() {
         log(&rt)
     );
 
+    // A press on the count opens its panel, which Escape closes.
+    click(&mut rt, "agent-count");
+    assert!(rt.find("plugin-ui-panel").is_some(), "{}", log(&rt));
+    assert!(crate::ui::shows(&rt, "Agents in this session"));
+    key(&mut rt, Key::Escape, Mods::default());
+    assert!(rt.find("plugin-ui-panel").is_none());
+
     // A press on an agent shows its pane.
     let (agents, rows): (Vec<ResourceId>, Vec<String>) =
         (ui(&rt).running[0].reg.panes.borrow().iter())
@@ -109,4 +116,51 @@ fn the_agent_board_example_runs_end_to_end() {
     }
     let ran = std::fs::read_to_string(&actions_log).expect("action log");
     assert!(ran.contains("action_id=inspect"), "{ran}");
+}
+
+/// The example turned on in a window, read without the loader thread.
+fn example_window(dark: bool) -> (tempfile::TempDir, Runtime<Desk>) {
+    let (dir, config) = example_config();
+    let mut rt = plugins_window(dark, GALLERY);
+    rt.on_key = Some(Desk::key);
+    let found = load::scan(&config);
+    rt.update(|d, _| {
+        d.labs.flags.insert(PLUGIN_UI.to_owned(), true);
+        let mut ui = PluginUi::with_trust(trust(None));
+        ui.install(found);
+        ui.allow();
+        d.features.plugin_ui = ui;
+    });
+    settle(&mut rt);
+    poll(&mut rt, 0.0);
+    (dir, rt)
+}
+
+/// The agent board's section and title bar count, then its panel, light
+/// and dark: `plugin-ui/example-*.png` and `plugin-ui/example-panel-*.png`.
+#[test]
+fn plugin_ui_example_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
+    for (dark, mode) in [(true, "dark"), (false, "light")] {
+        let (_dir, mut rt) = example_window(dark);
+        assert!(crate::ui::shows(&rt, "2 agents"), "{mode}: {}", log(&rt));
+        crate::test_support::server::paint(
+            gpu,
+            &mut rt,
+            GALLERY,
+            SCALE,
+            "plugin-ui",
+            &format!("example-{mode}"),
+        );
+        click(&mut rt, "agent-count");
+        assert!(rt.find("plugin-ui-panel").is_some(), "{mode}");
+        crate::test_support::server::paint(
+            gpu,
+            &mut rt,
+            GALLERY,
+            SCALE,
+            "plugin-ui",
+            &format!("example-panel-{mode}"),
+        );
+    }
 }
