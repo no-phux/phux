@@ -195,14 +195,14 @@ impl<'a> Row<'a> {
             text(place.clone())
                 .font(t.ty.caption)
                 .color(quiet)
-                .truncate_middle()
+                .truncate_head()
                 .min_w(0.0)
                 .a11y_hidden()
         })
     }
 
-    /// Attention's word, ending in `…` if it must, or the place, eliding in
-    /// its middle.
+    /// Attention's word, ending in `…` if it must, or the place, its
+    /// start elided.
     fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
         (self.attention(t).map(El::truncate)).or_else(|| self.place(quiet, t))
     }
@@ -210,8 +210,8 @@ impl<'a> Row<'a> {
     /// What follows the name on a single's one line. What needs you keeps
     /// its word whole and the name gives way; else where it is, in the
     /// title's size and dim ink, takes only the room the name leaves. A
-    /// path elides in its middle, keeping its root and its leaf, with the
-    /// same `…` the name takes ([`Row::place`]).
+    /// path elides from its start, keeping its leaf (`…space/phux`), with
+    /// the same `…` the name takes ([`Row::place`]).
     fn inline(&self, t: &Tokens) -> Option<El> {
         if let Some(word) = self.attention(t) {
             return Some(word);
@@ -221,7 +221,7 @@ impl<'a> Row<'a> {
             text(place)
                 .font(Rhythm::List.metrics(t).title)
                 .color(t.roles.text.dim.paint())
-                .truncate_middle()
+                .truncate_head()
                 .w(0.0)
                 .grow(1.0)
                 .min_w(0.0)
