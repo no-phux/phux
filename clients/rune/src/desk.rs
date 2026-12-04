@@ -228,10 +228,18 @@ pub struct Desk {
     pub generation: u64,
     /// Which control has the keyboard instead of the terminal.
     focus: input::focus::Focus,
-    /// `settings.font_family` is not behind Rune's mono slot yet.
-    font_due: bool,
-    /// `rune::text::font_epoch` when the panes were last fitted.
-    font_epoch: u64,
+    /// Putting the chosen family behind Rune's mono slot and refitting.
+    font: settings::FontFit,
+    /// Window-scoped feature state, one field for every feature
+    /// (`src/features/`).
+    #[cfg_attr(
+        not(feature = "opencode-view"),
+        expect(
+            dead_code,
+            reason = "no feature keeps window state without opencode-view"
+        )
+    )]
+    pub(crate) features: crate::features::Features,
     /// The window's device pixels per point, as the last view build saw it.
     pub scale: Cell<f32>,
     /// The system appearance as the last view build saw it; `None` before.
@@ -372,8 +380,8 @@ impl Desk {
             clock: 0.0,
             generation: 0,
             focus: input::focus::Focus::default(),
-            font_due,
-            font_epoch: rune::text::font_epoch(),
+            font: settings::FontFit::new(font_due),
+            features: crate::features::Features::default(),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
             window_title: String::new(),
@@ -480,6 +488,8 @@ impl Desk {
         changed |= self.tick_inbox(tx);
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
+        // After `open_wanted`, so a pane just shown is followed this poll.
+        changed |= crate::features::opencode::poll(self, clock, tx);
         self.settle_pointer();
         changed |= self.autoscroll(tx);
         changed |= self.phone_touch_tick(tx);

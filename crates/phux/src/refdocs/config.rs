@@ -266,6 +266,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          off otherwise. `true` / `false` force it on every transport",
     ),
     (
+        "labs.opencode-timeline",
+        "unset — off. `true` draws an OpenCode agent session as its own \
+         timeline in a Rune desktop build with the `opencode-view` feature",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \

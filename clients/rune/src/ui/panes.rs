@@ -250,20 +250,29 @@ fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     ))
 }
 
+/// A pane: an OpenCode timeline (`features::opencode`), a document mirror,
+/// or a terminal.
 pub(super) fn pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
+    if let Some(content) = crate::features::opencode::pane(desk, id, ink) {
+        return viewless_pane(desk, id, several, content, ink);
+    }
     if desk.is_document(id) {
-        let t = ink;
-        let content = super::documents::view(desk, id, t);
-        let card = if desk.phone.is_some() {
-            phone_document_card(content, t)
-        } else {
-            let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
-            let lit = Lit::of(desk, several, focused);
-            card(content, t.roles.layer.ground.paint(), lit, t)
-        };
-        return keyed(desk, id, card, t);
+        let content = super::documents::view(desk, id, ink);
+        return viewless_pane(desk, id, several, content, ink);
     }
     terminal_pane(desk, id, several, ink)
+}
+
+/// The card around a pane drawn without a terminal view.
+fn viewless_pane(desk: &Desk, id: &ResourceId, several: bool, content: El, t: &Tokens) -> El {
+    let card = if desk.phone.is_some() {
+        phone_document_card(content, t)
+    } else {
+        let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
+        let lit = Lit::of(desk, several, focused);
+        card(content, t.roles.layer.ground.paint(), lit, t)
+    };
+    keyed(desk, id, card, t)
 }
 
 /// The bare window's drag band shares the pane's actual ground, including

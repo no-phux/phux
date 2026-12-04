@@ -1,0 +1,90 @@
+//! What the window keeps for OpenCode timelines: session-view's own view
+//! state and each followed session's transcript.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+
+use opencode_kit::model::{Message, Transcript};
+
+/// One OpenCode session a pane shows, by OpenCode's own id.
+#[derive(Debug)]
+pub(super) struct Session {
+    pub(super) transcript: Transcript,
+    /// Moves whenever `transcript` may have changed, so the timeline keeps
+    /// its projection while it holds (`TimelineHost::transcript_version`).
+    pub(super) version: u64,
+}
+
+impl Session {
+    pub(super) const fn new(transcript: Transcript) -> Self {
+        Self {
+            transcript,
+            version: 1,
+        }
+    }
+}
+
+/// The window's OpenCode timelines.
+#[derive(Default)]
+pub(crate) struct OpenCode {
+    /// session-view's per-window state: disclosures, copy marks, diagrams,
+    /// media, line reveal, the jump ends and display math.
+    pub(super) view: session_view::ViewState,
+    /// The timeline's tuning values, at their defaults.
+    pub(super) knobs: rune_knobs::Knobs,
+    /// The app clock and the wall clock as the last poll saw them.
+    pub(super) clock: f64,
+    pub(super) now_ms: i64,
+    /// The session the pane in front shows: the one session-view animates.
+    pub(super) active: Option<String>,
+    /// Every session a pane has shown, by OpenCode's id.
+    pub(super) sessions: HashMap<String, Session>,
+    /// Their titles, as the server last told them.
+    pub(super) titles: HashMap<String, String>,
+    /// The live connection, when there is one (`live`).
+    pub(super) live: super::live::Live,
+    /// The window tokens' version the `phux` theme was last registered for.
+    pub(super) theme: Cell<Option<u64>>,
+    /// The window's waker, for the live connection.
+    pub(super) waker: Option<rune::Waker>,
+}
+
+impl std::fmt::Debug for OpenCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenCode")
+            .field("active", &self.active)
+            .field("sessions", &self.sessions.len())
+            .field("live", &self.live)
+            .finish_non_exhaustive()
+    }
+}
+
+impl OpenCode {
+    /// `messages` as session `id`'s, merged into what is held.
+    pub(super) fn merge(&mut self, id: String, messages: Vec<Message>) {
+        if let Some(session) = self.sessions.get_mut(&id) {
+            session.transcript.merge(messages);
+            session.version += 1;
+            return;
+        }
+        let transcript = Transcript {
+            session: id.clone(),
+            messages,
+        };
+        self.sessions.insert(id, Session::new(transcript));
+    }
+
+    /// Fold one event from the server's stream into every held transcript.
+    /// True when one changed.
+    pub(super) fn apply(&mut self, ty: &str, data: &serde_json::Value) -> bool {
+        let at = self.now_ms;
+        let mut changed = false;
+        for session in self.sessions.values_mut() {
+            if session.transcript.apply(ty, data, at) {
+                session.version += 1;
+                changed = true;
+            }
+        }
+        changed
+    }
+}

@@ -171,6 +171,7 @@ mod tests {
                 mirror: "Read-only mirror",
                 parent: None,
                 program: None,
+                agent: None,
             };
             let p = resource.presentation(&desk);
             assert_eq!(p.name, "Preview");

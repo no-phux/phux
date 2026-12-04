@@ -1,6 +1,7 @@
 //! Every resource a person can put on screen, listed once for the sidebar,
 //! the palette, cycling and the window title: terminals, then documents
-//! (trees, surfaces and typed documents), each in the server's order.
+//! (trees, surfaces and typed documents) and the agent sessions a feature
+//! draws, each in the server's order.
 
 use std::collections::HashMap;
 
@@ -28,9 +29,22 @@ pub struct Addressable {
     /// The pane a terminal was started from (`phux.parent/v1`), not split membership.
     pub parent: Option<ResourceId>,
     pub(crate) program: Option<Program>,
+    /// An agent session's provider and its own id for the session, as the
+    /// server declares them; `None` for every other kind.
+    pub(crate) agent: Option<Agent>,
 }
 
-/// The topology's terminals and documents that `wanted` keeps. An agent
+/// What an `AgentSession` resource declares about itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Agent {
+    /// The provider slug (`opencode`).
+    pub(crate) provider: Option<String>,
+    /// The provider's own session id.
+    pub(crate) native_id: Option<String>,
+}
+
+/// The topology's terminals and documents that `wanted` keeps, and its
+/// OpenCode agent sessions that name their native session. Any other agent
 /// session has no screen of its own, and a kind this build does not know
 /// cannot be drawn. Linear in the topology: the window lists it on every
 /// sidebar build, so a scan of the panes per resource would grow with the
@@ -43,10 +57,17 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
     let sessions: HashMap<_, _> = (topology.sessions.iter().rev())
         .map(|session| (session.id, session.name.as_str()))
         .collect();
+    let agents: HashMap<_, _> = (topology.agent_sessions.iter().rev())
+        .filter(|agent| crate::features::opencode::native_id(agent).is_some())
+        .map(|agent| (&agent.id, agent))
+        .collect();
     let mut out: Vec<_> = topology
         .resources
         .iter()
-        .filter(|r| (r.kind.is_terminal() || r.kind.is_document()) && wanted(&r.id))
+        .filter(|r| {
+            (r.kind.is_terminal() || r.kind.is_document() || agents.contains_key(&r.id))
+                && wanted(&r.id)
+        })
         .map(|r| {
             let session = r.id.host().map_or_else(
                 || {
@@ -71,6 +92,10 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
                 mirror: "Read-only mirror",
                 parent: panes.get(&r.id).and_then(|pane| pane.parent.clone()),
                 program: panes.get(&r.id).map(|pane| Program::of(pane)),
+                agent: agents.get(&r.id).map(|agent| Agent {
+                    provider: agent.provider.clone(),
+                    native_id: agent.native_id.clone(),
+                }),
             }
         })
         .collect();
@@ -82,6 +107,7 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
 const fn kind_name(kind: ResourceKind) -> &'static str {
     match kind {
         ResourceKind::AccessibilityTree => "Accessibility tree",
+        ResourceKind::AgentSession => "OpenCode session",
         ResourceKind::PixelSurface => "Surface",
         ResourceKind::Terminal => "Terminal",
         _ => "Document",
@@ -120,6 +146,11 @@ impl Desk {
                 || (self.quick.is_none() && crate::desk::quick::hidden(&r.session))
             {
                 return false;
+            }
+            if r.agent.is_some() {
+                // Listed only while this window draws it (`features::opencode`).
+                r.mirror = "OpenCode timeline";
+                return crate::features::opencode::shows(self, &r.id) && !r.session.is_empty();
             }
             if !r.kind.is_terminal() {
                 let Some(document) = self.connection.resources.entries.get(&r.id) else {

@@ -20,6 +20,25 @@ pub(super) fn interface_size(size: Option<u16>) -> u16 {
 
 /// A saved, configured or zoomed text size, held to the grid's range;
 /// the default unset.
+/// The chosen font family's way onto the panes: due behind Rune's mono
+/// slot, then fitted once Rune measures in it.
+#[derive(Debug)]
+pub(super) struct FontFit {
+    /// `settings.font_family` is not behind Rune's mono slot yet.
+    due: bool,
+    /// `rune::text::font_epoch` when the panes were last fitted.
+    epoch: u64,
+}
+
+impl FontFit {
+    pub(super) fn new(due: bool) -> Self {
+        Self {
+            due,
+            epoch: rune::text::font_epoch(),
+        }
+    }
+}
+
 pub(super) fn font_size(size: Option<f32>) -> f32 {
     size.map_or(grid::DEFAULT_FONT_SIZE, |s| {
         s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
@@ -314,13 +333,13 @@ impl Desk {
         let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
         grid::FONT_CHOICES[next].clone_into(&mut self.settings.font_family);
         let _ = self.prefs.set("font_family", &self.settings.font_family);
-        self.font_due = true;
+        self.font.due = true;
     }
 
     /// Put a chosen family behind the mono slot, then refit the panes once
     /// Rune measures in it (the frame after).
     pub(super) fn follow_font(&mut self, tx: &mut Tx) {
-        if std::mem::take(&mut self.font_due) {
+        if std::mem::take(&mut self.font.due) {
             tx.set_font_families(
                 grid::FAMILIES.0,
                 grid::mono_family(&self.settings.font_family),
@@ -328,7 +347,7 @@ impl Desk {
             tx.wake_after(std::time::Duration::ZERO);
         }
         let epoch = rune::text::font_epoch();
-        if std::mem::replace(&mut self.font_epoch, epoch) != epoch {
+        if std::mem::replace(&mut self.font.epoch, epoch) != epoch {
             self.fit();
         }
     }
