@@ -28,17 +28,53 @@ cargo run --features opencode-view -- --socket /tmp/phux-test/s
 just rune-snap /tmp/rune-frames opencode_timeline   # gallery/opencode-timeline-*.png
 ```
 
-A transcript needs an OpenCode server. phux's server doesn't hand one out
-yet, so `src/features/opencode/live.rs` is the seam. For local development only,
-set both `PHUX_RUNE_DEV_OPENCODE_URL` (`http://127.0.0.1:4096`) and
-`PHUX_RUNE_DEV_OPENCODE_PASSWORD`, then turn the lab on in Settings ›
-Labs. The window then reads the shown session's messages and info and
-follows the event stream, and never writes. Without the override, the pane
-says it can't reach OpenCode and offers the session's terminal. The client
-never reads OpenCode's `service.json`.
+## Reaching OpenCode
 
-Not yet: the composer, permission and question docks, the phone, remote
-forwards, and fetching media.
+A transcript comes from the OpenCode server behind the session, which the
+phux server names (`src/features/opencode/live.rs`). When a timeline pane
+is on screen and the server advertises `AGENT_SESSION_ENDPOINT`, the
+window asks it once for that session
+([Agent provider endpoints](../../docs/protocol-files.md#agent-provider-endpoints)).
+The answer is a loopback URL on the server's machine and its HTTP Basic
+password. A window on this machine connects to the URL. A window on
+another machine forwards the port through its own phux connection, as a
+`localhost` link does, and connects to the local end. That forward is
+listed in the palette and stops with the connection. Panes whose answers
+name the same server share one connection. The window reads messages,
+session info and the event stream, and never writes. It never reads
+OpenCode's `service.json` itself. A prompt sent from elsewhere (phux's ACP
+host, another client) reaches the stream only as an inbox delivery, so the
+window reads that session's messages again when one is delivered.
+
+The password stays in memory in phux's redacting `EndpointSecret`, never
+in logs, diagnostics, snapshots or settings. A pane that leaves the screen
+drops its state, a connection no shown pane uses drops, and a new phux
+connection or machine drops every connection, credential and transcript.
+opencode-kit keeps the Basic header in its workers until they notice the
+connection dropped, and doesn't zero it.
+
+When there is no endpoint, the pane says why in one or two plain
+sentences (`why.rs`) and offers **Open the terminal**. If a transcript is
+already held, the timeline stays and the reason replaces the stream state
+above it. A service that isn't running yet (`missing`, `stale`), a pane
+with no program (`no_process`), a file being fixed (`malformed`,
+`untrusted`, `not_loopback`), a lost connection, a forward that failed, a
+password OpenCode turned away, and a session the service doesn't have are
+asked again after 2, 4, 8 ... up to 60 seconds. The window wakes only for
+the next ask, and only for panes on screen. The rest (`no_endpoint`,
+`forward_disabled`, `not_shared_service`, permission denied, an older
+server, an answer it can't read, a satellite's session, an unknown sign-in
+scheme) wait until the pane is shown again or the connection changes. An
+event stream that stays down asks the server again, in case the service
+moved or stopped.
+
+To try it, run a dev server on a temp socket and an OpenCode background
+service as the same user (`opencode service start`), launch
+`phux launch opencode --acp --session work`, and open the agent session
+with the lab on.
+
+Not yet: the composer, permission and question docks, the phone, and
+fetching media.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

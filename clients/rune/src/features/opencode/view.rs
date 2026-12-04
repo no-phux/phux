@@ -1,18 +1,24 @@
 //! The window's side of the timeline: which panes draw one, following their
 //! sessions each poll, and the pane itself.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use opencode_kit::client::Incoming;
+use phux_client_runtime::Client;
+use phux_client_runtime::control::EndpointError;
 use phux_config_core::labs::OPENCODE_TIMELINE;
+use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointRefusalCode, loopback_http};
 use phux_protocol::ids::ResourceId;
-use rune::{Cx, El, Tx, Waker, col, el, text};
+use rune::{Cx, El, Tx, Waker, col, el, row, text};
 use rune_kit::ButtonVariant;
 use session_view::TimelineHost;
 
-use super::live::Stream;
+use super::live::{Seen, Stream, Target, credential};
 use super::state::OpenCode;
 use super::theme;
+use super::why::Why;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Size, button, empty_state};
@@ -48,8 +54,9 @@ fn wall_ms() -> i64 {
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// The OpenCode sessions on screen, the keyboard's first.
-fn on_screen(desk: &Desk) -> Vec<String> {
+/// The timeline panes on screen and their OpenCode sessions, the
+/// keyboard's first.
+fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
     let shown = desk.shown_resource();
     let leaves = desk
         .connection
@@ -57,43 +64,138 @@ fn on_screen(desk: &Desk) -> Vec<String> {
         .as_ref()
         .map(phux_client_core::layout::leaves)
         .unwrap_or_default();
-    let mut ids: Vec<String> = Vec::new();
-    for native in shown
-        .into_iter()
-        .chain(leaves.iter())
-        .filter_map(|id| drawn(desk, id))
-    {
-        if !ids.iter().any(|seen| seen == native) {
-            ids.push(native.to_owned());
+    let mut panes: Vec<(ResourceId, String)> = Vec::new();
+    for id in shown.into_iter().chain(leaves.iter()) {
+        let Some(native) = drawn(desk, id) else {
+            continue;
+        };
+        if !panes.iter().any(|(seen, _)| seen == id) {
+            panes.push((id.clone(), native.to_owned()));
         }
     }
-    ids
+    panes
 }
 
-/// Follow the sessions on screen and fold in what the server sent. True
-/// when anything drawn may have changed.
+/// The shortest wait the window is woken after for a retry, so a backoff
+/// that is about due doesn't spin.
+const LEAST_WAKE: Duration = Duration::from_millis(100);
+
+/// Follow the sessions on screen and fold in what their servers sent:
+/// ask the phux server where each one's OpenCode server is, connect to
+/// the answers, and wake for the next retry. True when anything drawn may
+/// have changed.
 pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
-    let ids = on_screen(desk);
+    let panes = on_screen(desk);
+    let now = Instant::now();
+    let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
-    if ids.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
-        return false;
+    let mut changed = oc.live.keep(client.as_ref());
+    if changed {
+        oc.forget();
     }
-    let active = ids.first().cloned();
-    let mut changed = oc.active != active;
+    changed |= oc.live.show(&panes, now);
+    if panes.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
+        return changed;
+    }
+    let active = panes.first().map(|(_, native)| native.clone());
+    changed |= oc.active != active;
     oc.active = active;
     oc.clock = clock;
     oc.now_ms = wall_ms();
-    for id in &ids {
-        let waker = oc.waker.clone();
-        oc.live.follow(id, waker.as_ref());
+    ask(desk, client.as_ref(), now);
+    changed |= settle(desk, now);
+    let oc = &mut desk.features.opencode;
+    for (heard, on) in oc.live.drain(now) {
+        changed |= fold(oc, heard, &on);
     }
-    for heard in oc.live.drain() {
-        changed |= fold(oc, heard);
+    if let Some(wait) = oc.live.next(now) {
+        tx.wake_after(wait.max(LEAST_WAKE));
     }
     changed | session_view::poll(desk, clock, tx)
 }
 
-fn fold(oc: &mut OpenCode, heard: Incoming) -> bool {
+/// Send each ask that is due to the phux server; each answer comes back
+/// on a worker and wakes the window. Nothing is sent to a server that
+/// doesn't advertise the request.
+fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) {
+    let oc = &mut desk.features.opencode;
+    for (id, number) in oc.live.due(now) {
+        let Some(client) = client else {
+            oc.live.stop(&id, Why::NotConnected, now);
+            continue;
+        };
+        let answer = oc.live.answerer(id.clone(), number);
+        let call = client.with_control(|control| control.agent_session_endpoint(id.clone()));
+        let call = match call {
+            Ok(call) => call,
+            Err(error) => {
+                answer(Err(error));
+                continue;
+            }
+        };
+        let waker = oc.waker.clone();
+        let asked = std::thread::Builder::new()
+            .name("opencode-endpoint".to_owned())
+            .spawn(move || {
+                answer(pollster::block_on(call));
+                if let Some(waker) = waker {
+                    waker();
+                }
+            });
+        if asked.is_err() {
+            // No thread to wait on: ask again after the backoff.
+            oc.live.stop(&id, Why::NotConnected, now);
+        }
+    }
+}
+
+/// Connect to each answer that came in, or stop its pane with why not.
+/// True when one came in.
+fn settle(desk: &mut Desk, now: Instant) -> bool {
+    let answers = desk.features.opencode.live.answers();
+    let heard = !answers.is_empty();
+    for answer in answers {
+        let target = target(desk, answer.result);
+        let oc = &mut desk.features.opencode;
+        match target {
+            Ok(target) => {
+                let waker = oc.waker.clone();
+                oc.live.connect(&answer.id, target, waker.as_ref());
+            }
+            Err(why) => oc.live.stop(&answer.id, why, now),
+        }
+    }
+    heard
+}
+
+/// Where this window reaches the endpoint in `result`: its loopback URL
+/// when the server is this machine, else a forward of its port here.
+fn target(desk: &mut Desk, result: Result<EndpointAnswer, EndpointError>) -> Result<Target, Why> {
+    let endpoint = match result.map_err(|error| Why::from_error(&error))? {
+        EndpointAnswer::Endpoint(endpoint) => endpoint,
+        EndpointAnswer::Refused(refusal) => return Err(Why::Refused(refusal.code)),
+    };
+    // The server checked; a window that connects to it checks again.
+    let Some((url, port)) = loopback_http(&endpoint.url).filter(|(_, p)| *p == endpoint.port)
+    else {
+        return Err(Why::Refused(EndpointRefusalCode::NotLoopback));
+    };
+    let secret = credential(endpoint.auth)?;
+    let remote = desk.machines.current.is_some();
+    let url = if remote {
+        let here = desk.forward_loopback(port).map_err(Why::Forward)?;
+        format!("http://{here}")
+    } else {
+        url
+    };
+    Ok(Target {
+        url,
+        secret,
+        remote,
+    })
+}
+
+fn fold(oc: &mut OpenCode, heard: Incoming, on: &HashSet<String>) -> bool {
     match heard {
         Incoming::Messages { session, messages } => {
             oc.merge(session, messages);
@@ -104,23 +206,30 @@ fn fold(oc: &mut OpenCode, heard: Incoming) -> bool {
             oc.titles.insert(info.id, info.title);
             renamed
         }
-        Incoming::Event { ty, data } => oc.apply(&ty, &data),
+        Incoming::Event { ty, data } => oc.apply(&ty, &data, on),
         Incoming::Opened
         | Incoming::Reconnected
         | Incoming::StreamDown(_)
-        | Incoming::Unanswered(_) => true,
+        | Incoming::Unanswered(_)
+        | Incoming::Failed(_) => true,
         _ => false,
     }
 }
 
-/// What the pane of `id` draws, when it draws a timeline.
+/// What the pane of `id` draws, when it draws a timeline: the transcript
+/// once there is one, else what the connection is waiting on. A timeline
+/// that stops being live keeps its transcript and says why above it.
 pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     let native = drawn(desk, id)?;
     let oc = &desk.features.opencode;
-    if !oc.sessions.contains_key(native) && !oc.live.connected() {
-        return Some(quiet(desk, id, t));
-    }
-    Some(timeline(desk, id, native, t))
+    let seen = oc.live.seen(id).unwrap_or(Seen::Looking);
+    let held = oc.sessions.contains_key(native);
+    Some(match seen {
+        Seen::Open(_) => timeline(desk, id, native, seen, t),
+        Seen::Looking | Seen::Stopped(_) if held => timeline(desk, id, native, seen, t),
+        Seen::Looking => quiet(desk, id, "Looking for this session's OpenCode server.", t),
+        Seen::Stopped(why) => quiet(desk, id, &why.sentence(desk.machines.label()), t),
+    })
 }
 
 /// The palette the timeline paints with: the window's tokens as the `phux`
@@ -131,31 +240,53 @@ fn palette(desk: &Desk, t: &Tokens) -> &'static session_view::palette::Pal {
     session_view::palette::pal(t.dark())
 }
 
-/// The words over the timeline: its title, what it is, and the stream.
-fn caption(desk: &Desk, native: &str) -> String {
-    let oc = &desk.features.opencode;
-    let stream = oc.live.connected().then_some(match oc.live.stream {
-        Stream::Connecting => "connecting",
-        Stream::Live => "live",
-        Stream::Down => "reconnecting",
-    });
+/// The words over the timeline: its title, what it is, and the stream or
+/// why it isn't live.
+fn caption(desk: &Desk, native: &str, seen: Seen<'_>) -> String {
+    let state = match seen {
+        Seen::Open(Stream::Connecting) => Some("connecting".to_owned()),
+        Seen::Open(Stream::Live) => Some("live".to_owned()),
+        Seen::Open(Stream::Down) => Some("reconnecting".to_owned()),
+        Seen::Looking => None,
+        Seen::Stopped(why) => Some(why.sentence(desk.machines.label())),
+    };
     // The window's title bar already names the resource; OpenCode's own
     // title, once fetched, is the one thing worth adding.
     let mut words = desk
         .session_title(native)
+        .filter(|title| !title.trim().is_empty())
         .map_or_else(String::new, |title| format!("{title} · "));
     words.push_str("OpenCode timeline · read-only");
-    if let Some(stream) = stream {
+    if let Some(state) = state {
         words.push_str(" · ");
-        words.push_str(stream);
+        words.push_str(&state);
     }
     words
 }
 
-fn timeline(desk: &Desk, id: &ResourceId, native: &str, t: &Tokens) -> El {
+fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
     let focused = id.clone();
     let body = session_view::read_only(desk, p, native, desk.transcript(native));
+    let open = matches!(seen, Seen::Stopped(_))
+        .then(|| open_terminal(desk, id, Size::SMALL, t))
+        .flatten();
+    let head = row()
+        .w_full()
+        .items_center()
+        .gap(t.space.s2)
+        .px(crate::ui::PAD)
+        .pt(t.space.s2)
+        .pb(t.space.s1)
+        .child(
+            text(caption(desk, native, seen))
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint())
+                .wrap()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .children(open);
     col()
         .key(format!("opencode-{id}"))
         .w_full()
@@ -164,35 +295,33 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, t: &Tokens) -> El {
         .min_h(0.0)
         .fill(t.roles.layer.ground.paint())
         .on_press(move |d: &mut Desk| d.focus_pane(&focused))
-        .child(
-            text(caption(desk, native))
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .px(crate::ui::PAD)
-                .pt(t.space.s2)
-                .pb(t.space.s1),
-        )
+        .child(head)
         .child(el().w_full().grow(1.0).min_h(0.0).child(body))
 }
 
-/// No way to reach OpenCode yet: say so, and offer the session's terminal.
-fn quiet(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
-    let parent = desk
+/// The button that shows the session's terminal instead, when it has one.
+fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option<El> {
+    let terminal = desk
         .connection
         .topology
         .as_ref()
         .and_then(|topology| topology.agent_sessions.iter().find(|a| &a.id == id))
-        .and_then(|agent| agent.parent.clone());
-    let open = parent.map(|terminal| {
+        .and_then(|agent| agent.parent.clone())?;
+    Some(
         button(
             "opencode-open-terminal",
             "Open the terminal",
             ButtonVariant::Outline,
-            Size::LARGE,
+            size,
             t,
         )
-        .on_press(move |d: &mut Desk| d.show(&terminal, ""))
-    });
+        .on_press(move |d: &mut Desk| d.show(&terminal, "")),
+    )
+}
+
+/// No transcript to draw: say what the connection waits on, and offer the
+/// session's terminal.
+fn quiet(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
     col()
         .key(format!("opencode-{id}"))
         .w_full()
@@ -203,15 +332,11 @@ fn quiet(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
         .child(empty_state(
             None,
             "OpenCode session",
-            Some(
-                "This window can't reach its OpenCode server yet. The session's terminal \
-                 shows the same conversation."
-                    .to_owned(),
-            ),
+            Some(words.to_owned()),
             &t.ty,
             t,
         ))
-        .children(open)
+        .children(open_terminal(desk, id, Size::LARGE, t))
 }
 
 /// The timeline's image viewer, diagram lightbox and code dialog, above

@@ -8,8 +8,12 @@
 //! calls below answer as if the feature did not exist, so the window
 //! behaves exactly as it does without it.
 //!
-//! Not yet here: the composer, permission and question docks, the phone,
-//! remote forwards and fetching media.
+//! Each shown pane asks its phux server where the session's OpenCode
+//! server is and connects to it, through a forward when the server is
+//! another machine (`live`); a pane that can't says why (`why`).
+//!
+//! Not yet here: the composer, permission and question docks, the phone
+//! and fetching media.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
 
@@ -35,6 +39,8 @@ mod state;
 mod theme;
 #[cfg(feature = "opencode-view")]
 mod view;
+#[cfg(feature = "opencode-view")]
+mod why;
 
 #[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;

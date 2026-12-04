@@ -179,9 +179,12 @@ server directly; a remote client reaches the port through a TCP forward
 
 Where to look comes from the provider's [agent manifest](./agents.md#agent-states)
 `[endpoint]` table, not from code. The server reads the session's pane
-program (the foreground process group leader): its arguments, to refuse a
-private server, and its `HOME` and named directory variables, to find the
-file where that program would. OpenCode's background service writes
+program: the foreground process group leader, or, when the leader isn't one
+of the manifest's `binaries`, the first process in that same group that is.
+That is the provider phux's ACP host runs as its child (`opencode acp`);
+nothing outside the pane's foreground group is read. It reads the program's
+arguments, to refuse a private server, and its `HOME` and named directory
+variables, to find the file where that program would. OpenCode's background service writes
 `$XDG_STATE_HOME/opencode/service.json` (else
 `~/.local/state/opencode/service.json`) with `url`, `password`, and `pid`,
 and takes HTTP Basic `opencode:<password>`. Sessions an `opencode acp`

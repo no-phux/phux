@@ -69,6 +69,20 @@ impl Desk {
         }
     }
 
+    /// Forward loopback `port` from this window's server, and say where it
+    /// listens here: the same number when it is free, else another. A
+    /// forward already running for it is reused, and it stops with the
+    /// connection. The error says why in words.
+    #[cfg_attr(
+        not(feature = "opencode-view"),
+        expect(dead_code, reason = "only an OpenCode timeline forwards on its own")
+    )]
+    pub(crate) fn forward_loopback(&mut self, port: u16) -> Result<SocketAddr, String> {
+        self.local_forwards()?
+            .ensure(port, phux_client_runtime::local_forward::Port::Prefer)
+            .map_err(|error| error.to_string())
+    }
+
     /// The connection's forwards, started on first use.
     fn local_forwards(&mut self) -> Result<&LocalForwards, String> {
         if self.connection.forwards.running.is_none() {

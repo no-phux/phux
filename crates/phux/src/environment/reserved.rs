@@ -233,8 +233,6 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_PRUNE_BASE",
             "PHUX_RELEASE_ARTIFACT",
             "PHUX_REV",
-            "PHUX_RUNE_DEV_OPENCODE_PASSWORD",
-            "PHUX_RUNE_DEV_OPENCODE_URL",
             "PHUX_RUNE_FEATURES",
             "PHUX_RUNE_QUALIFY",
             "PHUX_SCRUB_CANARY",

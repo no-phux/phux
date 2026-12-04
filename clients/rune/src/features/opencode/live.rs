@@ -1,60 +1,55 @@
-//! Where a timeline's transcript comes from: the seam the phux server will
-//! fill.
+//! Where a timeline's transcript comes from: the OpenCode server behind each
+//! agent session on screen, as the phux server names it.
 //!
-//! phux cannot yet ask its server how to reach the OpenCode server behind
-//! an agent session; a separate change adds that request. Until then the
-//! only way in is a local development override, both variables set:
-//! [`URL_VAR`] names the server and [`PASSWORD_VAR`] its password. Without
-//! them a pane offers its terminal instead. The client never reads
-//! OpenCode's own `service.json`, and it only reads: messages, session info
-//! and the event stream, never a write.
+//! A pane that is shown asks its server once (`AGENT_SESSION_ENDPOINT`,
+//! `docs/protocol-files.md#agent-provider-endpoints`). The answer is a
+//! loopback URL on the server's machine and its credential: this window
+//! connects to it directly, or through a forward of its port when the
+//! server is another machine. A refusal is a [`Why`] the pane shows, asked
+//! again with backoff while it may still change. One connection serves
+//! every pane whose answer is the same server.
+//!
+//! The credential lives only here, in [`EndpointSecret`] (redacted under
+//! `Debug`, zeroed on drop), and in the connection's workers, which end
+//! when the connection drops. A pane that leaves the screen drops its
+//! state, a connection no pane uses drops, and a different phux client (a
+//! new machine, a new connection) drops everything. Nothing is persisted,
+//! and the client never reads OpenCode's `service.json` itself. It only
+//! reads: messages, session info and the event stream.
 
-use std::collections::HashSet;
-use std::sync::mpsc::{Receiver, Sender};
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
-use opencode_kit::client::{self, Incoming, Request, Server, Write};
+use opencode_kit::client::Incoming;
+use phux_client_runtime::Client;
+use phux_client_runtime::control::EndpointError;
+use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointAuth, EndpointSecret};
+use phux_protocol::ids::ResourceId;
 use rune::Waker;
 
-/// The development override's server URL (`http://127.0.0.1:4096`).
-pub(crate) const URL_VAR: &str = "PHUX_RUNE_DEV_OPENCODE_URL";
-/// The development override's server password.
-pub(crate) const PASSWORD_VAR: &str = "PHUX_RUNE_DEV_OPENCODE_PASSWORD";
+use self::conn::{Conn, Stop, open};
+use super::why::Why;
 
-/// An OpenCode server and its password.
-#[derive(Clone, PartialEq, Eq)]
-pub(super) struct Endpoint {
-    url: String,
-    password: String,
-}
+mod conn;
+#[cfg(test)]
+mod tests;
 
-impl std::fmt::Debug for Endpoint {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Never the password.
-        f.debug_struct("Endpoint")
-            .field("url", &self.url)
-            .finish_non_exhaustive()
-    }
-}
+/// The user name OpenCode's Basic auth takes; `Server::with_password`
+/// sends no other.
+const USERNAME: &str = "opencode";
 
-impl Endpoint {
-    /// The development override, when both variables are set and the URL is
-    /// an http(s) one. Tests never read the real environment.
-    fn dev_override() -> Option<Self> {
-        if cfg!(test) {
-            return None;
-        }
-        Self::from_vars(
-            std::env::var(URL_VAR).ok(),
-            std::env::var(PASSWORD_VAR).ok(),
-        )
-    }
+/// The first wait before asking again, doubled each time up to [`MOST`].
+const FIRST: Duration = Duration::from_secs(2);
+/// The longest wait between two asks.
+const MOST: Duration = Duration::from_secs(60);
 
-    fn from_vars(url: Option<String>, password: Option<String>) -> Option<Self> {
-        let url = url?.trim().to_owned();
-        let password = password?.trim().to_owned();
-        let web = url.starts_with("http://") || url.starts_with("https://");
-        (web && !password.is_empty()).then_some(Self { url, password })
-    }
+/// The wait before the `tries`th ask again: 2 s, 4 s, 8 s ... 60 s.
+fn backoff(tries: u32) -> Duration {
+    FIRST
+        .saturating_mul(1 << tries.saturating_sub(1).min(5))
+        .min(MOST)
 }
 
 /// How the event stream is doing, for the pane's header.
@@ -66,138 +61,345 @@ pub(super) enum Stream {
     Down,
 }
 
-struct Conn {
-    req: Sender<Request>,
-    /// Held so the worker keeps running; nothing is ever sent on it.
-    _write: Sender<Write>,
-    inbox: Receiver<Incoming>,
+/// What a pane draws for its session's connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Seen<'a> {
+    /// Asking the phux server, the first time.
+    Looking,
+    /// Connected; the stream as it is.
+    Open(Stream),
+    /// Not live, and why.
+    Stopped(&'a Why),
 }
 
-/// The live connection, once a pane wants one and an endpoint is known.
-#[derive(Default)]
+/// Where one shown pane's session stands.
+#[derive(Debug)]
+enum Reach {
+    /// Ask the phux server at `at`; `why` stopped the last try, if any.
+    Due { at: Instant, why: Option<Why> },
+    /// Asked; the answer comes on [`Live::answers`].
+    Asking { why: Option<Why> },
+    /// Refused, and asking again won't change that until the pane is
+    /// shown again.
+    Stopped { why: Why },
+    /// Following the session on the connection to `url`.
+    Open { url: String },
+}
+
+#[derive(Debug)]
+struct Pane {
+    /// OpenCode's own id for the session.
+    native: String,
+    reach: Reach,
+    /// Asks in a row that did not connect, for the backoff.
+    tries: u32,
+}
+
+/// One answer from the phux server, for the pane `id` asked as `ask`.
+pub(super) struct Answer {
+    pub(super) id: ResourceId,
+    ask: u64,
+    pub(super) result: Result<EndpointAnswer, EndpointError>,
+}
+
+/// An answer settled into what to connect to: a URL that reaches the
+/// OpenCode server from here, and its credential.
+pub(super) struct Target {
+    pub(super) url: String,
+    pub(super) secret: Option<EndpointSecret>,
+    /// The server's files are another machine's.
+    pub(super) remote: bool,
+}
+
+impl std::fmt::Debug for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Target")
+            .field("url", &self.url)
+            .field("secret", &self.secret)
+            .field("remote", &self.remote)
+            .finish()
+    }
+}
+
+/// The credential `auth` asks this window to send, or why it can't.
+pub(super) fn credential(auth: EndpointAuth) -> Result<Option<EndpointSecret>, Why> {
+    match auth {
+        EndpointAuth::None => Ok(None),
+        EndpointAuth::Basic { username, password } if username == USERNAME => Ok(Some(password)),
+        EndpointAuth::Basic { .. } | EndpointAuth::Unknown => Err(Why::Auth),
+    }
+}
+
+/// Every shown pane's connection to its OpenCode server.
 pub(crate) struct Live {
-    /// The endpoint, once looked for: `Some(None)` when there is none.
-    #[allow(clippy::option_option)]
-    endpoint: Option<Option<Endpoint>>,
-    conn: Option<Conn>,
-    pub(super) stream: Stream,
-    /// The sessions whose messages and info were asked for.
-    asked: HashSet<String>,
+    /// The phux client the answers came through; another one starts over.
+    client: Option<Weak<Client>>,
+    panes: HashMap<ResourceId, Pane>,
+    /// Open connections, by the URL they reach from here.
+    conns: HashMap<String, Conn>,
+    answers: (Sender<Answer>, Receiver<Answer>),
+    /// Each ask's number, so an answer for a pane since hidden, or for an
+    /// earlier client, is dropped.
+    asks: HashMap<ResourceId, u64>,
+    next_ask: u64,
+}
+
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            client: None,
+            panes: HashMap::new(),
+            conns: HashMap::new(),
+            answers: channel(),
+            asks: HashMap::new(),
+            next_ask: 0,
+        }
+    }
 }
 
 impl std::fmt::Debug for Live {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Live")
-            .field("endpoint", &self.endpoint)
-            .field("connected", &self.conn.is_some())
-            .field("stream", &self.stream)
+            .field("panes", &self.panes)
+            .field("conns", &self.conns)
             .finish_non_exhaustive()
     }
 }
 
 impl Live {
-    /// Whether a connection is open.
-    pub(super) const fn connected(&self) -> bool {
-        self.conn.is_some()
-    }
-
-    /// Whether there is an endpoint to follow sessions on, looking once.
-    pub(super) fn available(&mut self) -> bool {
-        self.endpoint
-            .get_or_insert_with(Endpoint::dev_override)
-            .is_some()
-    }
-
-    /// Follow session `id`: connect on first use, then read its messages and
-    /// info once. False when there is no endpoint.
-    pub(super) fn follow(&mut self, id: &str, waker: Option<&Waker>) -> bool {
-        if !self.available() {
+    /// Start over when the window's phux client is not the one the held
+    /// state came through: every credential and connection drops. True
+    /// when anything was dropped.
+    pub(super) fn keep(&mut self, client: Option<&Arc<Client>>) -> bool {
+        let same = match (&self.client, client) {
+            (Some(held), Some(client)) => std::ptr::eq(held.as_ptr(), Arc::as_ptr(client)),
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
             return false;
         }
-        if self.conn.is_none() {
-            let (Some(Some(endpoint)), Some(waker)) = (&self.endpoint, waker) else {
-                return false;
-            };
-            let server = Server::anonymous(&endpoint.url).with_password(&endpoint.password);
-            let (req, write, inbox) = client::connect(server, waker.clone());
-            self.conn = Some(Conn {
-                req,
-                _write: write,
-                inbox,
-            });
-        }
-        if self.asked.insert(id.to_owned()) {
-            self.ask(id);
-        }
-        true
-    }
-
-    fn ask(&self, id: &str) {
-        if let Some(conn) = &self.conn {
-            let _ = conn.req.send(Request::Session(id.to_owned()));
-            let _ = conn.req.send(Request::Info(id.to_owned()));
-        }
-    }
-
-    /// What arrived since the last drain. A stream that came back asks for
-    /// every followed session again: anything may have changed in the gap.
-    pub(super) fn drain(&mut self) -> Vec<Incoming> {
-        let Some(conn) = &self.conn else {
-            return Vec::new();
+        let held = !self.panes.is_empty() || !self.conns.is_empty();
+        *self = Self {
+            client: client.map(Arc::downgrade),
+            answers: std::mem::replace(&mut self.answers, channel()),
+            next_ask: self.next_ask,
+            ..Self::default()
         };
-        let heard: Vec<Incoming> = conn.inbox.try_iter().collect();
-        for m in &heard {
-            match m {
-                Incoming::Opened => self.stream = Stream::Live,
-                Incoming::Reconnected => {
-                    self.stream = Stream::Live;
-                    self.asked.iter().for_each(|id| self.ask(id));
-                }
-                Incoming::StreamDown(_) | Incoming::Unanswered(_) => self.stream = Stream::Down,
-                _ => {}
+        held
+    }
+
+    /// The panes on screen are `shown` (each resource and its OpenCode
+    /// session): a new one is asked for now, and one no longer shown drops,
+    /// with any connection no pane uses.
+    pub(super) fn show(&mut self, shown: &[(ResourceId, String)], now: Instant) -> bool {
+        let before = self.panes.len();
+        self.panes
+            .retain(|id, _| shown.iter().any(|(on, _)| on == id));
+        let mut changed = self.panes.len() != before;
+        for (id, native) in shown {
+            if self.panes.contains_key(id) {
+                continue;
             }
+            let reach =
+                id.host()
+                    .map_or(Reach::Due { at: now, why: None }, |host| Reach::Stopped {
+                        why: Why::Satellite(host.to_string()),
+                    });
+            let pane = Pane {
+                native: native.clone(),
+                reach,
+                tries: 0,
+            };
+            self.panes.insert(id.clone(), pane);
+            changed = true;
+        }
+        self.asks.retain(|id, _| self.panes.contains_key(id));
+        self.prune();
+        changed
+    }
+
+    /// Drop each connection no pane follows a session on.
+    fn prune(&mut self) {
+        let used: HashSet<&str> = self
+            .panes
+            .values()
+            .filter_map(|pane| match &pane.reach {
+                Reach::Open { url } => Some(url.as_str()),
+                _ => None,
+            })
+            .collect();
+        self.conns.retain(|url, _| used.contains(url.as_str()));
+    }
+
+    /// The panes due an ask at `now`, each marked asked under a fresh
+    /// number; a connection whose stream has been down a while asks again
+    /// for each of its panes.
+    pub(super) fn due(&mut self, now: Instant) -> Vec<(ResourceId, u64)> {
+        let rechecked: Vec<String> = self
+            .conns
+            .iter_mut()
+            .filter(|(_, conn)| conn.recheck.is_some_and(|at| at <= now))
+            .map(|(url, conn)| {
+                conn.recheck = None;
+                conn.rechecks += 1;
+                url.clone()
+            })
+            .collect();
+        let mut asks = Vec::new();
+        for (id, pane) in &mut self.panes {
+            let why = match &mut pane.reach {
+                Reach::Due { at, why } if *at <= now => why.take(),
+                Reach::Open { url } if rechecked.contains(url) => None,
+                _ => continue,
+            };
+            pane.reach = Reach::Asking { why };
+            self.next_ask += 1;
+            self.asks.insert(id.clone(), self.next_ask);
+            asks.push((id.clone(), self.next_ask));
+        }
+        asks
+    }
+
+    /// A sender for one ask's answer.
+    pub(super) fn answerer(
+        &self,
+        id: ResourceId,
+        ask: u64,
+    ) -> impl FnOnce(Result<EndpointAnswer, EndpointError>) + Send + 'static {
+        let sender = self.answers.0.clone();
+        move |result| {
+            let _ = sender.send(Answer { id, ask, result });
+        }
+    }
+
+    /// The answers that came in for panes still waiting on them.
+    pub(super) fn answers(&self) -> Vec<Answer> {
+        self.answers
+            .1
+            .try_iter()
+            .filter(|answer| self.asks.get(&answer.id) == Some(&answer.ask))
+            .collect()
+    }
+
+    /// Pane `id` can't connect, for `why`: asked again after a backoff
+    /// when that may help.
+    pub(super) fn stop(&mut self, id: &ResourceId, why: Why, now: Instant) {
+        let Some(pane) = self.panes.get_mut(id) else {
+            return;
+        };
+        pane.reach = if why.retries() {
+            pane.tries += 1;
+            Reach::Due {
+                at: now + backoff(pane.tries),
+                why: Some(why),
+            }
+        } else {
+            Reach::Stopped { why }
+        };
+        self.prune();
+    }
+
+    /// Follow pane `id`'s session on `target`: one connection per URL, kept
+    /// while its credential stays the same and replaced (asking each of its
+    /// sessions again) when it changes.
+    pub(super) fn connect(&mut self, id: &ResourceId, target: Target, waker: Option<&Waker>) {
+        let Some(pane) = self.panes.get_mut(id) else {
+            return;
+        };
+        // A window that never set up (a test) is polled without waking.
+        let waker = waker.cloned().unwrap_or_else(|| Arc::new(|| {}));
+        let native = pane.native.clone();
+        let url = target.url.clone();
+        pane.tries = 0;
+        pane.reach = Reach::Open { url: url.clone() };
+        let kept = self
+            .conns
+            .get(&url)
+            .is_some_and(|conn| conn.secret == target.secret);
+        if !kept {
+            let sessions = self
+                .conns
+                .remove(&url)
+                .map(|old| old.sessions)
+                .unwrap_or_default();
+            let conn = open(target, sessions, &waker);
+            conn.sessions.iter().for_each(|session| conn.ask(session));
+            self.conns.insert(url.clone(), conn);
+        }
+        if let Some(conn) = self.conns.get_mut(&url)
+            && conn.sessions.insert(native.clone())
+        {
+            conn.ask(&native);
+        }
+        self.prune();
+    }
+
+    /// When the next ask is due, for the window's next wake.
+    pub(super) fn next(&self, now: Instant) -> Option<Duration> {
+        let panes = self.panes.values().filter_map(|pane| match &pane.reach {
+            Reach::Due { at, .. } => Some(*at),
+            _ => None,
+        });
+        let conns = self.conns.values().filter_map(|conn| conn.recheck);
+        panes
+            .chain(conns)
+            .min()
+            .map(|at| at.saturating_duration_since(now))
+    }
+
+    /// What pane `id` draws for its connection, when it is shown.
+    pub(super) fn seen(&self, id: &ResourceId) -> Option<Seen<'_>> {
+        let pane = self.panes.get(id)?;
+        Some(match &pane.reach {
+            Reach::Due { why: Some(why), .. }
+            | Reach::Asking { why: Some(why) }
+            | Reach::Stopped { why } => Seen::Stopped(why),
+            Reach::Due { why: None, .. } | Reach::Asking { why: None } => Seen::Looking,
+            Reach::Open { url } => {
+                Seen::Open(self.conns.get(url).map_or(Stream::Connecting, |c| c.stream))
+            }
+        })
+    }
+
+    /// Whether any connection, and so any credential, is held.
+    #[cfg(test)]
+    pub(super) fn holds_credential(&self) -> bool {
+        !self.conns.is_empty()
+    }
+
+    /// What arrived since the last drain, each with the sessions its
+    /// connection follows. A refused password, or a session OpenCode
+    /// doesn't have, stops its panes.
+    pub(super) fn drain(&mut self, now: Instant) -> Vec<(Incoming, HashSet<String>)> {
+        let mut heard = Vec::new();
+        let mut stops: Vec<(Stop, Why)> = Vec::new();
+        for (url, conn) in &mut self.conns {
+            while let Ok(m) = conn.inbox.try_recv() {
+                stops.extend(conn.hear(url, &m, now));
+                heard.push((m, conn.sessions.clone()));
+            }
+        }
+        for (stop, why) in stops {
+            self.stop_where(&stop, &why, now);
         }
         heard
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_override_needs_a_web_url_and_a_password() {
-        let some = |s: &str| Some(s.to_owned());
-        let endpoint = Endpoint::from_vars(some(" http://127.0.0.1:4096 "), some("pw"));
-        assert_eq!(
-            endpoint,
-            Some(Endpoint {
-                url: "http://127.0.0.1:4096".into(),
-                password: "pw".into()
+    /// Stop each open pane `stop` names.
+    fn stop_where(&mut self, stop: &Stop, why: &Why, now: Instant) {
+        let ids: Vec<ResourceId> = self
+            .panes
+            .iter()
+            .filter(|(_, pane)| match (&pane.reach, stop) {
+                (Reach::Open { url }, Stop::Conn(on)) => url == on,
+                (Reach::Open { .. }, Stop::Session(session)) => *session == pane.native,
+                _ => false,
             })
-        );
-        assert!(
-            !format!("{endpoint:?}").contains("pw"),
-            "never the password"
-        );
-        for (url, password) in [
-            (None, some("pw")),
-            (some("http://127.0.0.1:4096"), None),
-            (some("http://127.0.0.1:4096"), some("  ")),
-            (some("file:///tmp/sock"), some("pw")),
-        ] {
-            assert_eq!(Endpoint::from_vars(url, password), None);
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ids {
+            self.stop(&id, why.clone(), now);
         }
-    }
-
-    #[test]
-    fn without_an_endpoint_nothing_connects() {
-        let mut live = Live {
-            endpoint: Some(None),
-            ..Live::default()
-        };
-        assert!(!live.follow("ses_1", None));
-        assert!(live.conn.is_none());
-        assert!(live.drain().is_empty());
     }
 }
