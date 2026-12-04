@@ -14,7 +14,7 @@ the version you have.
 - [Install](./install.md): install, update, and remove phux and the desktop app.
 - [Getting started](./getting-started.md): the first ten minutes.
 - [Concepts](./concepts.md): server, sessions, panes, targets, and what survives a restart.
-- [phux vs tmux, Herdr, and cmux](./compare.md): which one fits the job.
+- [phux vs tmux, Herdr, cmux, and OpenCode (Rune)](./compare.md): which one fits the job.
 
 ## Customize
 
