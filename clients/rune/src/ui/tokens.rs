@@ -14,7 +14,7 @@ use std::rc::Rc;
 use phux_config_core::views::Density;
 use phux_design::tokens as tok;
 use phux_design::{Mode, Rgb8, Rgba8, Roles};
-use rune::{Color, Cx, El, Family, Spring, SpringPair};
+use rune::{Color, Cx, El, Family};
 
 use crate::desk::Desk;
 use crate::theme::Theme;
