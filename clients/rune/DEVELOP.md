@@ -175,6 +175,13 @@ for window effects. Pure presentation and the Rune view remain separate
 responsibilities inside that module. Shared chrome belongs in `ui`; test
 fixtures belong in `test_support`, not a benchmark or another feature.
 
+### Shape
+
+`tests/policy/shape.rs` holds three ratchets that only tighten. `Desk` and
+`Connection` gain no field: new state goes in its module under
+`src/features/`. A feature imports no sibling feature. Shared code names the
+phone modules no more often than today. Lower a ceiling when you go under it.
+
 ## Design tokens
 
 The chrome draws only from `ui::tokens::Tokens`, built per appearance from
@@ -205,8 +212,9 @@ theme id: Omarchy swaps palettes under one id.
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
 `cargo test` also holds the code policy (`tests/policy/`): the lint table
-against the root's, the Rune pins, and the raw-style-literal ratchet, which
-names each literal by file and line with the token to use instead.
+against the root's, the Rune pins, the raw-style-literal ratchet, which
+names each literal by file and line with the token to use instead, and the
+[shape](#shape) ratchets.
 
 `just rune-snap DIR` paints every review frame, the design fixture
 included, blended in sRGB as the app is: each test named
