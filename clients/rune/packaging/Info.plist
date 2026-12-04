@@ -4,6 +4,33 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Folder</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>File</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleDisplayName</key>
 	<string>Phux Rune</string>
 	<key>CFBundleExecutable</key>
@@ -39,10 +66,56 @@
 	<string>public.app-category.developer-tools</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>A program running in a phux terminal wants to control another app with AppleScript. phux does not send these commands itself.</string>
+	<key>NSAppleScriptEnabled</key>
+	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>A program running in a phux terminal wants to record your Mac's audio. phux does not record audio itself.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>A program running in a phux terminal wants to use Bluetooth. phux does not use Bluetooth itself.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>A program running in a phux terminal wants to read and change your calendars. phux does not read them itself.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>A program running in a phux terminal wants to use your calendars. phux does not read them itself.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>A program running in a phux terminal wants to add events to your calendars. phux does not add events itself.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>A program running in a phux terminal wants to use your camera. phux does not use the camera itself.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>A program running in a phux terminal wants to read your contacts. phux does not read them itself.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>A program running in a phux terminal wants to use files in your Desktop folder.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>A program running in a phux terminal wants to use files in your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>A program running in a phux terminal wants to use files in your Downloads folder.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>phux uses your local network to reach your other machines, and programs running in its terminals can use it too.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>A program running in a phux terminal wants to know your location. phux does not use your location itself.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>A program running in a phux terminal wants to know your location. phux does not use your location itself.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A program running in a phux terminal wants to use your microphone. phux does not record audio itself.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>A program running in a phux terminal wants to use files on a network volume.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>A program running in a phux terminal wants to use your photo library. phux does not read your photos itself.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>A program running in a phux terminal wants to read and change your reminders. phux does not read them itself.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>A program running in a phux terminal wants to use your reminders. phux does not read them itself.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>A program running in a phux terminal wants to use files on a removable volume.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>A program running in a phux terminal wants to use speech recognition. phux does not listen itself.</string>
 	<key>NSSupportsAutomaticGraphicsSwitching</key>
 	<true/>
+	<key>NSSystemAdministrationUsageDescription</key>
+	<string>A program running in a phux terminal wants to make a change that needs an administrator. phux does not make these changes itself.</string>
 	<key>NSServices</key>
 	<array>
 		<dict>
@@ -60,10 +133,27 @@
 				<string>public.folder</string>
 			</array>
 		</dict>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New phux Session at Folder</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newSessionAtFolder</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.folder</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>sh.phux.pane</string>
 	</array>
+	<key>OSAScriptingDefinition</key>
+	<string>phux.sdef</string>
 </dict>
 </plist>

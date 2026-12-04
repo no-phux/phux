@@ -45,6 +45,9 @@ pub struct RuneCfg {
     pub bold_is_bright: Option<bool>,
     /// List the session used last first, instead of in the arranged order.
     pub recent_first: Option<bool>,
+    /// macOS: buttons, switches and focus rings take the accent colour
+    /// picked in System Settings instead of the theme's. Off when unset.
+    pub system_accent: Option<bool>,
     /// Where the terminal tabs go: `"auto"` in the title bar while the
     /// sidebar is folded (the sidebar lists them while it shows), `"top"`
     /// always in the title bar, `"bottom"` under the panes, or `"hidden"`.

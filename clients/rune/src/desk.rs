@@ -232,16 +232,6 @@ pub struct Desk {
     font: settings::FontFit,
     /// Window-scoped feature state, one field for every feature
     /// (`src/features/`).
-    #[cfg_attr(
-        not(any(
-            feature = "opencode-view",
-            all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))
-        )),
-        expect(
-            dead_code,
-            reason = "no feature keeps window state without opencode-view or plugin-ui"
-        )
-    )]
     pub(crate) features: crate::features::Features,
     /// The window's device pixels per point, as the last view build saw it.
     pub scale: Cell<f32>,
