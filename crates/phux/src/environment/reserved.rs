@@ -198,7 +198,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
     EnvGroup {
         title: "Repository tooling",
         about: "The build, the test runners, the release workflows and the development \
-                scripts of the phux repository. The binary reads none of them at run time.",
+                scripts of the phux repository. Normal product builds do not use these as \
+                runtime settings; optional qualification builds may read explicit test switches.",
         names: &[
             "PHUX_AUTO_RELEASE",
             "PHUX_BASE_SHA",
@@ -240,6 +241,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_RELEASE_ARTIFACT",
             "PHUX_REV",
             "PHUX_RUNE_FEATURES",
+            "PHUX_RUNE_QUALIFICATION",
             "PHUX_RUNE_QUALIFY",
             "PHUX_SCRUB_CANARY",
             "PHUX_SOAK_ROUNDS",
