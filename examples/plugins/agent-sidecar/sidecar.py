@@ -4,12 +4,14 @@ import json
 import sys
 from protocol import Dialogue, Stopped
 from state import preferences
+from presentation import clean, write_snapshot
 
 
 def capture(dialogue):
     facts = dialogue.request("panes.read", {"effect": "read_panes"}, "panes")
     if len(facts["panes"]) > 256:
         raise ValueError("too many pane facts")
+    write_snapshot(dialogue.invocation, dialogue.context, facts)
     return facts
 
 
@@ -17,8 +19,8 @@ def pane_items(facts, filter_text):
     items = []
     size = 0
     for pane in facts["panes"][:64]:
-        label = pane["title"][:128]
-        detail = " · ".join(str(pane.get(key) or "")[:64] for key in ("agent", "state", "cwd"))
+        label = clean(pane["title"])
+        detail = " · ".join(clean(pane.get(key), 64) for key in ("agent", "state", "cwd"))
         if filter_text.casefold() not in (label + detail).casefold():
             continue
         item = {"id": "pane-" + str(len(items)), "label": label, "detail": detail, "pane": pane["pane"]}

@@ -18,19 +18,22 @@ is listed in [plugins](./plugins.md#what-each-client-draws).
 
 Opt-in [`stdio-v1` actions](./plugins.md#portable-action-dialogue) use private stdio
 and a captured caller. The shared interface covers searchable pick/input,
-captured-session facts, client-local focus/resize, declared invocation-owned
-panes/overlays, original-target paste and notifications. A supporting adapter
+captured-session facts/screen text, captured-host path search, client-local focus/
+resize, declared invocation-owned panes, original-target paste and notifications.
+Private invocation couriers carry bounded sanitized panel data without sharing
+another caller's session; only that invocation's pane receives its courier path. A supporting adapter
 advertises its actual capabilities in hello; a missing capability must be explicit,
 never a dead row or a fallback to a different client's focus. Manifest `shortcut`
 is a portable modifier chord; TUI `keys` is still a prefix-table sequence. Explicit
 plugin-qualified user bindings override defaults.
 
-**Source status:** shared wire/session/catalog and manifest declarations are
-committed; real TUI/Rune dialogue qualification still depends on their adapters.
-The current CLI refuses client-only stdio actions headlessly, even if supplied a
-`--target-json`; that input is data, not a live client credential. Interactive CLI
-support, where implemented, owns its own picker/input rather than borrowing a
-desktop. This is not a claim of parity for browser, phone, iOS or MCP presentation.
+**Availability:** qualify the exact CLI/TUI/Rune adapters, not merely a manifest
+or shared crate. Headless effects require explicit unsupported/refused results;
+`--target-json` is data, not a live client credential. Interactive CLI support,
+where implemented, owns its own picker/input rather than borrowing a desktop.
+Remote primaries unable to execute the installed local pane package must refuse
+presentation, not assume shared filesystem paths. This is not a claim of browser,
+phone, iOS or MCP presentation parity.
 Rune's confined `[ui]` scripts remain a separate presentation tier, not a second
 package/state/action authority. External processes remain trusted user programs.
 

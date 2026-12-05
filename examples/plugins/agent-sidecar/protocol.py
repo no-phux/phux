@@ -39,6 +39,13 @@ def send(frame):
     print(encoded, flush=True)
 
 
+def environment_path(hello, field, variable):
+    path = Path(os.environ[variable])
+    if not path.is_absolute() or path != Path(hello[field]):
+        raise ValueError(variable + " must agree with the hello's absolute path")
+    return path
+
+
 class Dialogue:
     def __init__(self):
         hello = receive()
@@ -46,9 +53,10 @@ class Dialogue:
             raise ValueError("expected stdio-v1 hello")
         self.capabilities = hello["capabilities"]
         self.context = hello["context"]
-        self.state = Path(os.environ["PHUX_PLUGIN_STATE"])
-        if not self.state.is_absolute() or self.state != Path(hello["state_path"]):
-            raise ValueError("state environment and hello must agree on an absolute path")
+        self.state = environment_path(hello, "state_path", "PHUX_PLUGIN_STATE")
+        self.invocation = environment_path(hello, "invocation_path", "PHUX_PLUGIN_INVOCATION")
+        if not self.invocation.is_dir() or self.invocation == self.state:
+            raise ValueError("invocation courier must be a live, separate directory")
         self.next_id = 1
 
     def request(self, capability, effect, kind):
@@ -60,7 +68,7 @@ class Dialogue:
         self.next_id += 1
         send({"type": "request", "id": request_id, "effect": effect})
         reply = receive()
-        if reply.get("type") != "reply" or reply.get("id") != request_id:
+        if reply.get("type") != "reply" or type(reply.get("id")) is not int or reply.get("id") != request_id:
             raise ValueError("uncorrelated host reply")
         result = reply["result"]
         status = result["status"]

@@ -15,7 +15,20 @@
   {"t": 18.0, "type": "type", "text": "Close context", "every": 0.01},
   {"t": 18.5, "type": "key", "name": "Enter"},
   {"t": 20.0, "type": "key", "name": "F8"},
-  {"t": 21.0, "type": "type", "text": "picked 'file.txt", "every": 0.01},
+  {"t": 21.0, "type": "type", "text": "picked", "every": 0.01},
   {"t": 21.5, "type": "key", "name": "Enter"},
-  {"t": 24.0, "type": "mark", "name": "portable-complete"}
+  {"t": 22.5, "type": "type", "text": "Refine query", "every": 0.01},
+  {"t": 23.0, "type": "key", "name": "Enter"},
+  {"t": 24.0, "type": "key", "name": "Enter"},
+  {"t": 25.0, "type": "type", "text": "picked 'file.txt", "every": 0.01},
+  {"t": 25.5, "type": "key", "name": "Enter"},
+  {"t": 27.0, "type": "key", "name": "F9"},
+  {"t": 28.0, "type": "key", "name": "Enter"},
+  {"t": 30.0, "type": "key", "name": "F10"},
+  {"t": 31.0, "type": "key", "name": "Enter"},
+  {"t": 32.0, "type": "type", "text": "seed-cwd", "every": 0.01},
+  {"t": 32.5, "type": "key", "name": "Enter"},
+  {"t": 35.0, "type": "key", "name": "F11"},
+  {"t": 36.0, "type": "key", "name": "Escape"},
+  {"t": 39.0, "type": "mark", "name": "portable-complete"}
 ]

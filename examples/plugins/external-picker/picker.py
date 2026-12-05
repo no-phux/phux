@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Captured-session picker. Never infer remote files from a local cwd."""
-import json
-import os
+"""Captured-host paths and captured-screen links, never local filesystem guesses."""
+import posixpath
 import re
 import shlex
 import sys
@@ -11,73 +10,101 @@ from state import preferences
 MAX_ITEMS = 128
 
 
-def session_links(facts):
+def path_size(path):
+    if not isinstance(path, str) or not path or "\0" in path:
+        raise ValueError("invalid path")
+    size = len(path.encode())
+    if size > 1024:
+        raise ValueError("path exceeds wire limit")
+    return size
+
+
+def validate_paths(value):
+    paths = value["paths"]
+    if not isinstance(paths, list) or len(paths) > MAX_ITEMS:
+        raise ValueError("invalid bounded paths result")
+    total = 0
+    for path in paths:
+        total += path_size(path)
+    if total > 8192 or len(set(paths)) != len(paths):
+        raise ValueError("paths exceed total limit or contain duplicates")
+    if type(value["truncated"]) is not bool:
+        raise ValueError("missing path truncation evidence")
+    return paths
+
+
+def captured_links(value):
+    text = value["text"]
+    if not isinstance(text, str) or len(text.encode()) > 8192:
+        raise ValueError("invalid bounded screen text")
+    if type(value["truncated"]) is not bool:
+        raise ValueError("missing screen truncation evidence")
     links = []
-    for pane in facts.get("panes", [])[:256]:
-        for url in re.findall(r"https?://[^\s<>\"']+", pane.get("title", "")):
-            if url not in links:
-                links.append(url)
-    return links[:MAX_ITEMS]
+    for match in re.finditer(r"https?://[^\s<>\"'\x00-\x20\x7f]+", text):
+        # A clipped final URL is not a complete link. Never paste a guessed suffix.
+        if value["truncated"] and match.end() == len(text):
+            continue
+        if match.group() not in links:
+            links.append(match.group())
+    return links[:MAX_ITEMS], value["truncated"] or len(links) > MAX_ITEMS
 
 
-def local_directory(context, facts):
-    target = context.get("target", {})
-    if not context.get("observed") or target.get("transport") != "uds":
-        raise Stopped("refused", "filesystem picker needs an observed local UDS target; paths.read adapter pending")
-    if target.get("satellite"):
-        raise Stopped("refused", "remote filesystem must use captured-host paths.read, never local cwd")
-    captured = facts.get("captured") or {}
-    cwd = captured.get("cwd")
-    if not cwd or not os.path.isabs(cwd):
-        raise Stopped("refused", "captured pane has no absolute working directory")
-    return cwd
-
-
-def directory_entries(mode, cwd):
-    entries = []
-    with os.scandir(cwd) as scan:
-        for index, entry in enumerate(scan):
-            if index == 1024 or len(entries) == MAX_ITEMS:
-                break
-            matches = entry.is_file(follow_symlinks=False)
-            if mode == "project":
-                matches = entry.is_dir(follow_symlinks=False)
-            if matches:
-                entries.append(entry.path)
-    return sorted(entries)
-
-
-def picker_rows(choices):
-    rows = []
-    size = 0
-    for text in choices:
-        row = {"id": str(len(rows)), "label": text, "detail": ""}
-        size += len(json.dumps(row).encode())
-        if size > 48000:
-            break
-        rows.append(row)
-    return rows
-
-
-def run(dialogue, mode):
-    facts = dialogue.request("panes.read", {"effect": "read_panes"}, "panes")
+def read_choices(dialogue, mode, query):
     if mode == "link":
-        choices = session_links(facts)
-    else:
-        choices = directory_entries(mode, local_directory(dialogue.context, facts))
-    rows = picker_rows(choices)
-    if not rows:
-        dialogue.complete("No matching items in captured session")
-        return
-    preferences(dialogue.state, counter="opened")
-    result = dialogue.request("client.pick", {"effect": "pick", "title": "Pick " + mode,
-                                             "items": rows}, "pick")
+        value = dialogue.request("panes.read", {"effect": "read_screen"}, "screen")
+        return captured_links(value)
+    value = dialogue.request("paths.read", {"effect": "list_paths", "query": query}, "paths")
+    paths = validate_paths(value)
+    if mode == "project":
+        # Wire paths have no repository/type metadata. Offer containing directories
+        # of host search hits, without stat(), cwd inference, or claiming Git roots.
+        paths = list(dict.fromkeys(posixpath.dirname(path) or "." for path in paths))
+    return paths, value["truncated"]
+
+
+def query_input(dialogue, mode, initial):
+    value = dialogue.request("client.input", {"effect": "input", "title": "Search " + mode + " paths",
+                                             "initial": initial}, "input")
+    query = value["text"]
+    if not isinstance(query, str) or len(query.encode()) > 1024 or "\0" in query:
+        raise ValueError("path query must be at most 1024 UTF-8 bytes without NUL")
+    preferences(dialogue.state, filter_text=query)
+    return query
+
+
+def display_label(text):
+    return "".join(char if char.isprintable() else "�" for char in text)
+
+
+def select(dialogue, mode, choices, truncated):
+    rows = [{"id": str(i), "label": display_label(text), "detail": "Captured-scope result"}
+            for i, text in enumerate(choices)]
+    command = "Refresh captured screen" if mode == "link" else "Refine query"
+    detail = "Results truncated; this is not a complete listing" if truncated else "Bounded captured-scope results"
+    rows.append({"id": "refine", "label": command, "detail": detail})
+    title = "Pick " + mode + (" — truncated results" if truncated else " — search results")
+    result = dialogue.request("client.pick", {"effect": "pick", "title": title, "items": rows}, "pick")
     selected = result["id"]
     if selected not in {row["id"] for row in rows}:
         raise ValueError("invalid picker selection")
-    dialogue.request("panes.paste", {"effect": "paste", "text": shlex.quote(choices[int(selected)])}, "pasted")
-    preferences(dialogue.state, counter="pasted")
-    dialogue.complete("Selection pasted")
+    return selected
+
+
+def run(dialogue, mode):
+    settings = preferences(dialogue.state, counter="invoked")
+    query = settings["filter"]
+    for _ in range(8):
+        if mode != "link":
+            query = query_input(dialogue, mode, query)
+        choices, truncated = read_choices(dialogue, mode, query)
+        selected = select(dialogue, mode, choices, truncated)
+        if selected == "refine":
+            continue  # Explicit user intent, not a retry after failure/unknown delivery.
+        dialogue.request("panes.paste", {"effect": "paste", "text": shlex.quote(choices[int(selected)])}, "pasted")
+        preferences(dialogue.state, counter="pasted")
+        dialogue.complete("Selection pasted")
+        return
+    dialogue.complete("Search iteration limit reached; invoke again to continue")
 
 
 def main():

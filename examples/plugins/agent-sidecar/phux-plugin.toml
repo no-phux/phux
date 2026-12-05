@@ -16,7 +16,7 @@ shortcut = "ctrl+alt+a"
 
 [[panes]]
 id = "context"
-title = "Session context preferences"
+title = "Captured session agents"
 placement = "overlay"
 command = ["python3", "display.py"]
 

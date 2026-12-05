@@ -1,14 +1,13 @@
 # Session agent sidecar
 
-An independently installable Python **3.11+**, Linux/macOS package. No third-party
-Python modules, build step, JS engine, or plugin-specific phux Rust branch.
-Requires a client implementing the manifest's `stdio-v1` capabilities. Client
-integration is qualified separately; installing the manifest is not proof that
-an installed client can run it.
+An independently installable Python **3.11+**, Linux/macOS package. No dependencies,
+build step, JS engine, SDK framework or plugin-specific phux Rust branch. Requires
+a client implementing the declared `stdio-v1` effects and invocation courier.
+Installing a manifest does not prove an installed client can present it.
 
 ## Use
 
-Copy this directory anywhere, review its commands, then:
+Copy this directory anywhere, review the commands, then:
 
 ```sh
 phux plugin validate /absolute/path/agent-sidecar
@@ -16,8 +15,8 @@ phux plugin install /absolute/path/agent-sidecar
 phux config reload
 ```
 
-In a supporting desktop client, choose **Session agent context** from the palette
-or use the manifest default **Ctrl+Alt+A**. To override it explicitly:
+Choose **Session agent context** in a supporting desktop palette or use the default
+**Ctrl+Alt+A**. To override it explicitly:
 
 ```toml
 [keybindings.global]
@@ -25,40 +24,54 @@ or use the manifest default **Ctrl+Alt+A**. To override it explicitly:
 ```
 
 The action reads at most 256 pane facts from the originally captured session,
-opens its declared `context` overlay, and offers a searchable list of up to 64
-panes. Select one to focus it **in this client only**. **Refresh captured session**
-reads the same session again; **Set persistent agent filter** uses client input;
-**Close context** or Escape ends the interaction. A stale, refused or unknown
-reply is not retried. A user-cancelled picker explicitly closes only its owned
-handle; on connection loss or protocol failure the host must retire that handle.
-The action never discovers a socket, launches phux, or borrows another client.
+publishes a bounded sanitized snapshot, opens its declared `context` overlay, and
+offers a searchable list of up to 64 panes. Selecting a pane focuses it **only in
+this client**. **Refresh captured session** re-reads the same captured session and
+atomically replaces the panel snapshot. **Set persistent agent filter** uses client
+input. **Close context** or Escape ends the interaction and closes only the owned
+handle. A stale/refused/protocol/unknown result stops without retry; host retirement
+must then clean owned UI. The action never opens a socket or launches phux.
 
-The overlay displays plugin-wide preferences/counters, not session facts. This is
-deliberate: `open_pane` names a fixed manifest command and has no per-invocation
-payload. A shared “latest snapshot” file would show another simultaneous action's
-session. Scoped facts therefore stay in the invoking client's picker, never in a
-shared file. A richer session-specific pane needs a host-supplied, invocation-bound
-presentation context; this package does not invent one.
+## Invocation-bound contextual panel
 
-## Persistent state and supervision
+Hello includes **`invocation_path`**, matching **`PHUX_PLUGIN_INVOCATION`**, separate
+from persistent state. The host creates a unique private ephemeral directory for
+each simultaneous invocation and pins it through session and owned-pane retirement.
+Only this invocation's admitted declared pane receives the same courier path.
+The pane template is for action-owned launch; opening it alone without a courier
+refuses with an explicit instruction to invoke **Session agent context**.
+Remote primaries unable to execute the installed local package must refuse pane
+presentation explicitly; there is no guessed shared filesystem or remote socket.
 
-Action and pane state live under their assigned **`PHUX_PLUGIN_STATE`**, never in
-the package. `preferences.json` retains the filter and acknowledged open/refresh/
-focus counts across package replacement. Updates use a lock plus atomic rename and
-fsync. Unknown preference versions fail without rewriting the data. These files
-are preferences, not admission evidence; the client revalidates every effect.
+`presentation.py` writes `context.json` atomically inside that exact existing
+directory: a sanitized session/host/captured-pane header and at most 64 bounded
+agent/pane rows. Files stay below **32768 bytes**, smaller than the wire contract's
+65536-byte presentation recommendation; omitted rows are explicitly labeled. No
+private admission token is serialized, and data/path conveys no authority.
 
-`[[startup]] worker` demonstrates supervised lifecycle: it records start counts,
-a timestamped heartbeat, and graceful stop in its **own assigned startup state**.
-Legacy startup subdirectories can differ from action/pane state; the code never
-infers their parent or silently merges the two. The worker deliberately does no
-agent RPC. It is useful for observing supervision, not a claim of an agent backend.
+`display.py` renders **those invocation-specific facts**, not a plugin-wide latest
+snapshot. It refreshes when the action publishes a new read. It exits cleanly when
+its courier disappears and never recreates the directory. Preferences/counters
+appear separately as plugin-wide state. Simultaneous same-plugin actions cannot
+show each other's context file. The snapshot is observed data, not live authority;
+every mutation still requires fresh host admission on the captured session.
 
-**All these commands run as your user, not in a sandbox.** The supervised worker
-inherits owner-level `PHUX_SOCKET` and could use it if changed. This example does
-not open it. That inherited trust is not the scoped stdio action contract. Ordinary
-manifest panes may also inherit terminal/socket authority; `display.py` uses only
-its assigned preference files. Never treat example Python as a confinement layer.
+## Durable state and supervised worker trust
+
+Action/pane **`PHUX_PLUGIN_STATE`** is outside replaceable code. `preferences.json`
+retains filter and acknowledged open/refresh/focus/close counts across package
+replacement. Writes use a lock, atomic rename and fsync; unknown preference versions
+refuse without rewriting. Do not put persistent settings in the ephemeral courier.
+
+`[[startup]] worker` records start counts, a timestamped heartbeat and graceful stop
+in its **own assigned startup state directory**. Legacy startup subdirectories can
+differ from action/pane state; the code does not infer parents or merge them. The
+worker demonstrates supervision, not an agent RPC backend.
+
+**All commands run as your user, not in a sandbox.** The worker inherits owner-level
+`PHUX_SOCKET` and could use it if changed; this example does not. That trust is not
+the scoped stdio action contract. Ordinary declared panes may also inherit terminal/
+socket authority; this viewer uses only its assigned courier and preferences.
 
 ```sh
 phux plugin log --startup worker
@@ -68,12 +81,11 @@ phux config reload
 phux plugin disable com.phux.example.agent-sidecar
 ```
 
-Disable must retire contributions, invocations and supervised processes; it must
-not erase preferences. Config intent, a heartbeat file, and a live process are
-separate observations. A retained `running` heartbeat alone does not prove health.
-Exact lock restore and structured health commands depend on the installed CLI;
-see [the live interface/status notes](../../../docs/plugins.md#portable-action-dialogue).
-Do not substitute update/latest for exact restore.
+Disable retires contributions, invocations and supervised processes, not preferences.
+A retained heartbeat file alone is not health. Config intent, installed files,
+observed activation and process liveness remain separate facts. Exact lock restore
+and health availability are described in [plugins](../../../docs/plugins.md#portable-action-dialogue);
+never substitute update/latest for restore.
 
 ## Qualification
 
@@ -83,12 +95,16 @@ python3 examples/plugins/qualify.py --mode basic --phux /abs/dev/phux --output /
 python3 examples/plugins/qualify.py --mode all --phux /abs/dev/phux --rune /abs/dev/phux-rune --output /tmp/ext-full-new
 ```
 
-Run from the source checkout. The first command tests copied packages with a
-simulated host, including cancellation, malformed/oversized frames, negative
-results, preference retention, and owned-handle close. **It is not native/client
-acceptance.** Basic mode actually validates, installs, lists, disables and enables
-both copied packages through the supplied CLI. Full qualification starts only
-private servers, drives two real TUI clients and Rune's realtime rendered tooling,
-checks typed effect receipts and input destinations, and exercises package/state
-lifecycle. Missing adapters fail, never skip or turn into fake-host passes.
-Rune screenshots/element trees are rendered evidence, not native OS window evidence.
+Default tests copy packages outside source and simulate host replies. They cover
+negative/typed framing, durable concurrent preferences, two simultaneous same-plugin
+couriers, actual viewer text/context, independent refresh/retirement, sanitization
+and file bounds. **They are not frontend/native acceptance.**
+
+The explicit-binary driver uses only private profiles/servers. It exercises
+captured-host paths and original-pane screen reads after local focus changes,
+query/refine, owned contextual panel text read through real terminal snapshots,
+original-target paste receipts, watcher focus isolation and multiline input
+refusal/cancellation. Stale generation, child failure and lifecycle checks remain
+strict. Missing adapters fail, not skip. Rune `--realtime --script --tree --snap`
+provides rendered evidence, **not native OS window or accessibility-bridge proof**.
+Parent integration runs that driver against the actual adapter binaries.
