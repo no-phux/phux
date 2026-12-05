@@ -67,6 +67,8 @@ pub(crate) mod presence;
 pub(crate) mod questions;
 pub(crate) mod quick;
 mod quick_look;
+#[cfg(feature = "native-qualification")]
+mod qualification;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;

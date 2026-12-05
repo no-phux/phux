@@ -61,18 +61,21 @@ def execute_stage(mode, phux, rune, output):
         elif mode == "rune":
             clients.rune(private, rune)
             clients.runtime_faults(private)
+        elif mode == "native":
+            import external_platform_native
+            external_platform_native.run(private, rune)
 
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("protocol", "basic", "lifecycle", "tui", "rune", "all"), default="protocol")
+    parser.add_argument("--mode", choices=("protocol", "basic", "lifecycle", "tui", "rune", "native", "all"), default="protocol")
     parser.add_argument("--phux", help="explicit development phux executable (never inferred from PATH)")
-    parser.add_argument("--rune", help="explicit development Rune executable; uses rendered headless tooling")
+    parser.add_argument("--rune", help="explicit dev Rune executable; native mode needs feature native-qualification")
     parser.add_argument("--output", type=Path, help="new artifact directory outside the source checkout")
     args = parser.parse_args()
     if args.mode != "protocol" and (not args.phux or not args.output):
         parser.error("non-protocol qualification requires --phux and --output")
-    if args.mode in ("all", "rune") and not args.rune:
+    if args.mode in ("all", "rune", "native") and not args.rune:
         parser.error("--rune is required; an unavailable client is not a passing gate")
     return args
 
@@ -112,6 +115,9 @@ def run_modes(args, phux, rune, output, report):
         try:
             execute_stage(mode, phux, rune, stage)
             report["passed"].append(mode)
+            if mode == "native":
+                report["native_window_qualified"] = True
+                report["note"] = "Native Rune event loop/window pixels qualified; OS input/clipboard/AX transport untested."
         except Exception as error:
             failures.append({"stage": mode, "error": str(error)})
     if failures:
