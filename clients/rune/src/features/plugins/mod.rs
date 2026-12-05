@@ -24,6 +24,8 @@ pub(crate) mod dialogue;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod discovery;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod legacy;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod presentation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod prompt;

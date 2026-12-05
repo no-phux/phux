@@ -12,8 +12,6 @@ use crate::palette::{Item, Target};
 
 /// The catalog a load answers with: actions and link handlers.
 pub(crate) type Catalog = Result<super::catalog::Loaded, String>;
-/// How an action run ended.
-pub(crate) type Finished = Result<(), String>;
 
 pub(crate) struct Actions {
     pub(crate) config: PathBuf,
@@ -22,7 +20,8 @@ pub(crate) struct Actions {
     /// The `[[links]]` handlers a ⌘-click consults first.
     pub(crate) links: Vec<ConfiguredLink>,
     pub(crate) loading: Option<Receiver<Catalog>>,
-    pub(crate) running: Option<Receiver<Finished>>,
+    pub(crate) running: Option<super::legacy::Job>,
+    pub(crate) retired: Vec<super::legacy::Job>,
     pub(crate) snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
     pub(crate) checked: f64,
     pub(crate) rejected: Option<phux_plugin::catalog::CatalogSnapshot>,
@@ -38,6 +37,7 @@ impl Default for Actions {
             links: Vec::new(),
             loading: None,
             running: None,
+            retired: Vec::new(),
             snapshot: None,
             checked: -10.0,
             rejected: None,

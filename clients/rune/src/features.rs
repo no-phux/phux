@@ -128,8 +128,10 @@ pub(crate) trait Feature {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) type CallerFence = Box<dyn Fn(&Desk) -> bool>;
 #[cfg(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos")))]
-pub(crate) type PresentationFence = Box<dyn Fn(&Desk) -> bool>;
+pub(crate) type PresentationFence = CallerFence;
 
 pub(crate) fn before_poll(desk: &mut Desk) -> bool {
     ALL.iter().fold(false, |changed, feature| {

@@ -21,6 +21,7 @@ use crate::features::plugins::{
 use super::{Desk, NoticeKind};
 
 mod effects;
+mod legacy;
 mod native;
 mod ownership;
 mod pane_command;
@@ -28,7 +29,6 @@ mod presentation;
 mod reads;
 mod retirement;
 mod session;
-#[cfg(feature = "plugin-ui")]
 mod ui_scope;
 
 impl Desk {
@@ -92,27 +92,7 @@ impl Desk {
         if protocol == phux_config::plugin::ActionProtocol::StdioV1 {
             return self.start_plugin_dialogue(request);
         }
-        let path = self.plugins.actions.config.clone();
-        let log = self.plugins.actions.log.clone();
-        match worker(self.waker.clone(), move || {
-            let result = phux_plugin::run_configured_action_blocking(&path, &request, log);
-            let output = result.map_err(|error| error.to_string())?;
-            match (output.outcome, output.exit_code) {
-                (phux_plugin::PluginActionOutcome::Completed, Some(0)) => Ok(()),
-                (phux_plugin::PluginActionOutcome::Completed, Some(code)) => Err(format!(
-                    "Plugin action exited with status {code}. See phux plugin log."
-                )),
-                (phux_plugin::PluginActionOutcome::Completed, None) => {
-                    Err("Plugin action terminated by a signal. See phux plugin log.".into())
-                }
-                (phux_plugin::PluginActionOutcome::TimedOut, _) => {
-                    Err("Plugin action timed out. See phux plugin log.".into())
-                }
-            }
-        }) {
-            Ok(receiver) => self.plugins.actions.running = Some(receiver),
-            Err(why) => self.say(NoticeKind::Error, why),
-        }
+        self.start_plugin_legacy(request);
     }
 
     /// Actions finished and catalogs loaded; sections and widgets read again
@@ -131,31 +111,31 @@ impl Desk {
         let actions = self.pump_plugin_actions();
         let dialogue = self.pump_plugin_dialogue();
         let retired = self.pump_plugin_retirements();
-        if self.plugins.dialogue.is_some() {
-            tx.wake_after(Duration::from_millis(16));
-        } else if self.plugins.retiring.iter().any(|r| !r.completed) {
-            tx.wake_after(Duration::from_millis(100));
-        } else if !self.plugins.retiring.is_empty() {
-            tx.wake_after(Duration::from_secs(1));
-        }
+        self.wake_plugin_owners(tx);
         let exits = self.plugins.surfaces.exits_moved(self.activities.exits());
         actions | dialogue | retired | exits | self.plugins.surfaces.pump()
     }
 
+    /// Continue observing actual owners after their foreground action retires.
+    fn wake_plugin_owners(&self, tx: &mut rune::Tx) {
+        if self.plugins.dialogue.is_some() || self.plugins.actions.running.is_some() {
+            tx.wake_after(Duration::from_millis(16));
+        } else if self.plugins.retiring.iter().any(|r| !r.completed)
+            || !self.plugins.actions.retired.is_empty()
+        {
+            tx.wake_after(Duration::from_millis(100));
+        } else if !self.plugins.retiring.is_empty() {
+            tx.wake_after(Duration::from_secs(1));
+        }
+    }
+
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
         let loaded = receive(&mut self.plugins.actions.loading);
-        let finished = receive(&mut self.plugins.actions.running);
-        let changed = loaded.is_some() || finished.is_some();
+        let changed = loaded.is_some();
         if let Some(result) = loaded {
             self.install_action_catalog(result);
         }
-        if let Some(result) = finished {
-            match result {
-                Ok(()) => self.say(NoticeKind::Info, "Plugin action completed."),
-                Err(why) => self.say(NoticeKind::Error, why),
-            }
-        }
-        changed
+        self.pump_plugin_legacy() | changed
     }
 
     fn install_action_catalog(&mut self, result: Catalog) {
@@ -170,6 +150,7 @@ impl Desk {
             return;
         };
         self.retire_plugin_dialogue("Plugin catalog replaced.");
+        self.retire_plugin_legacy();
         self.plugins.actions.catalog = contributions::actions(&loaded.snapshot);
         self.plugins.actions.links = contributions::links(&loaded.snapshot);
         self.plugins.surfaces.install(
