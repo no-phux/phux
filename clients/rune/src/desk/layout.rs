@@ -32,7 +32,7 @@ impl Desk {
             self.reconcile_client_geometry(None, None);
             return None;
         };
-        if let Some((owner, mut doc)) = self.geometry_document(client, key) {
+        if let Some((owner, mut doc, observation)) = self.geometry_document(client, key) {
             // Edits land on what this window shows: its tabs, not the
             // stored defaults, which the write keeps.
             for tab in &self.connection.slot_choice {
@@ -40,7 +40,7 @@ impl Desk {
             }
             let shown = self.shown_resource();
             super::tabs::focus_group(&mut doc, shown);
-            self.reconcile_client_geometry(owner, Some((key, &doc)));
+            self.reconcile_client_geometry(owner, Some((key, &doc, &observation)));
             return Some((key, doc));
         }
         self.reconcile_client_geometry(None, None);

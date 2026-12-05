@@ -1,15 +1,45 @@
 //! Native divider commits are private to a Desk, not optimistic server writes.
 
-use super::fixture::{fixture, install, outbound, poll, settle_springs, stored};
+use super::fixture::{fixture, outbound, poll, settle_springs, stored};
 use super::*;
 use crate::test_support::drive::TICK;
 use phux_client_core::layout::ArrangementDoc;
 use phux_client_runtime::Client;
 use phux_protocol::wire::frame::{Command, FrameKind};
 
+mod continuity;
 mod geometry;
 mod ownership;
 mod pointer;
+
+/// Ordinary shared edits preserve entry identities, like native writers do.
+/// The general spatial fixture mints fresh entries for each installation;
+/// that is a real topology replacement to the runtime's per-fold clock.
+fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
+    use phux_client_core::layout::wire::to_protocol;
+    use phux_protocol::{
+        ids::Revision,
+        wire::frame::{ArrangementOwner, ArrangementValue, CommandValue},
+    };
+    let org = client.organization();
+    let session = org.sessions()[0].key;
+    let key = org.sessions()[0].arrangement.unwrap();
+    let binding = org
+        .arrangement_document(&session)
+        .map(|(_, _, _, binding)| binding)
+        .unwrap_or_default();
+    let document = to_protocol(doc, org.handles(), &binding).unwrap();
+    let request = client
+        .with_control(|control| control.fetch_arrangement(key))
+        .unwrap();
+    let value = ArrangementValue::new(
+        key,
+        ArrangementOwner::Session(session),
+        Revision::new(revision),
+        document,
+    );
+    crate::wire_fixture::answer(client, request, CommandValue::Arrangement(Box::new(value)));
+}
 
 fn root_ratio(tree: &LayoutNode) -> f32 {
     let LayoutNode::Split { ratio, .. } = tree else {

@@ -2,7 +2,9 @@
 
 use std::sync::{Arc, Weak};
 
-use phux_client_core::layout::{ArrangementDoc, ClientGeometry, LayoutNode};
+use phux_client_core::layout::{
+    ArrangementDoc, ClientGeometry, LayoutNode, TopologySnapshot, TopologyToken,
+};
 use phux_client_runtime::{
     Client,
     control::{ControlPlane, Status},
@@ -16,6 +18,7 @@ use crate::desk::Desk;
 pub(super) struct Geometry {
     owner: Option<Owner>,
     ratios: ClientGeometry,
+    observation: TopologySnapshot,
 }
 
 /// Numeric handles alone cannot distinguish a replacement runtime or server.
@@ -48,6 +51,33 @@ impl Geometry {
         self.owner.is_some()
     }
 
+    pub(super) fn group_token(&self, group: [u8; 16]) -> Option<TopologyToken> {
+        self.observation.group_token(group)
+    }
+
+    pub(super) fn observe(&mut self, doc: &ArrangementDoc, observation: &TopologySnapshot) {
+        self.ratios.reconcile_observed(doc, observation);
+        self.observation = observation.clone();
+    }
+
+    fn candidate(&self, group: [u8; 16]) -> Result<(Owner, TopologyToken), String> {
+        let owner = self
+            .owner
+            .clone()
+            .ok_or_else(|| "The geometry owner is no longer attached".to_owned())?;
+        let token = self
+            .group_token(group)
+            .ok_or_else(|| "The geometry group has no continuity evidence".to_owned())?;
+        Ok((owner, token))
+    }
+
+    fn accepts_candidate(&self, owner: &Owner, group: [u8; 16], token: TopologyToken) -> bool {
+        self.owner
+            .as_ref()
+            .is_some_and(|current| current.same_as(owner))
+            && self.group_token(group) == Some(token)
+    }
+
     pub(super) fn project(&mut self, doc: &ArrangementDoc) -> ArrangementDoc {
         self.ratios.reconcile(doc);
         self.ratios.project(doc).into_owned()
@@ -61,12 +91,14 @@ impl Geometry {
         };
         if !same {
             self.ratios.clear();
+            self.observation = TopologySnapshot::default();
             self.owner = owner;
         }
         if let Some(doc) = doc {
             self.ratios.reconcile(doc);
         } else {
             self.ratios.clear();
+            self.observation = TopologySnapshot::default();
         }
         !same
     }
@@ -81,18 +113,20 @@ impl Desk {
     pub(super) fn reconcile_client_geometry(
         &mut self,
         owner: Option<Owner>,
-        canonical: Option<(SessionKey, &ArrangementDoc)>,
+        canonical: Option<(SessionKey, &ArrangementDoc, &TopologySnapshot)>,
     ) {
         let reset = self
             .connection
             .divider
             .geometry
-            .reconcile(owner, canonical.map(|(_, doc)| doc));
+            .reconcile(owner, canonical.map(|(_, doc, _)| doc));
         if reset {
             self.connection.divider.forget();
         }
-        if let Some((session, doc)) = canonical {
-            self.connection.divider.reconcile(session, doc);
+        if let Some((session, doc, observation)) = canonical {
+            self.connection
+                .divider
+                .reconcile_observed(session, doc, observation);
         }
     }
 
@@ -102,11 +136,13 @@ impl Desk {
         &self,
         client: &Client,
         session: SessionKey,
-    ) -> Option<(Option<Owner>, ArrangementDoc)> {
+    ) -> Option<(Option<Owner>, ArrangementDoc, TopologySnapshot)> {
         client.with_control(|control| {
-            let (arrangement, _, doc, _) = control.organization().arrangement_document(&session)?;
+            let (arrangement, _, doc, _, observation) = control
+                .organization()
+                .arrangement_document_observed(&session)?;
             let owner = self.geometry_owner(client, control, session, arrangement);
-            Some((owner, doc))
+            Some((owner, doc, observation))
         })
     }
 
@@ -128,13 +164,7 @@ impl Desk {
     ) -> Result<bool, String> {
         // The candidate belongs to the incumbent projection, not an owner
         // the first read below might newly adopt after a reconnect.
-        let owner = self
-            .connection
-            .divider
-            .geometry
-            .owner
-            .clone()
-            .ok_or_else(|| "The geometry owner is no longer attached".to_owned())?;
+        let (owner, token) = self.connection.divider.geometry.candidate(group)?;
         let (session, _) = self
             .effective_arrangement(client)
             .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
@@ -146,11 +176,9 @@ impl Desk {
             .connection
             .divider
             .geometry
-            .owner
-            .as_ref()
-            .is_some_and(|current| current.same_as(&owner))
+            .accepts_candidate(&owner, group, token)
         {
-            return Err("The geometry owner changed".to_owned());
+            return Err("The geometry owner or group continuity changed".to_owned());
         }
         let changed = self
             .connection
