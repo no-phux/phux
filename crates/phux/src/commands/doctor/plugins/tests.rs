@@ -2,6 +2,8 @@ use super::super::Status;
 use super::*;
 use phux_plugin::health::{PackageFact, PackageObservation, PackageState};
 
+mod package;
+
 fn source(root: &Path, body: &str) -> CatalogSnapshot {
     let path = root.join("phux-plugin.toml");
     std::fs::write(&path, format!("id = 'doctor.health'\nname = 'Doctor health'\nversion = '0.1.0'\nmin_phux_version = '0.0.1'\n{body}")).unwrap();
