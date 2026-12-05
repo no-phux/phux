@@ -45,16 +45,23 @@ pub struct ActionSession {
     replies: mpsc::Sender<EffectReply>,
     cancel: watch::Sender<bool>,
     completion: oneshot::Receiver<SessionOutput>,
-    invocation: std::sync::Arc<tempfile::TempDir>,
+    invocation: crate::InvocationLease,
 }
 
 impl ActionSession {
     /// Private ephemeral presentation courier, not persistent state or authority.
     /// Inject this SAME path as `PHUX_PLUGIN_INVOCATION` into only this invocation's
-    /// admitted declared pane. Keep the session until its owned presentations retire.
+    /// admitted declared pane. Retain a lease until its native readers retire.
     #[must_use]
     pub fn invocation_path(&self) -> &Path {
         self.invocation.path()
+    }
+
+    /// Pin this SAME courier independently of endpoint/child completion or Drop.
+    /// Preserve it before native creation can become uncertain; see `InvocationStore`.
+    #[must_use]
+    pub fn invocation_lease(&self) -> crate::InvocationLease {
+        self.invocation.clone()
     }
 
     /// Await one effect. A closed stream means no more effects can arrive.
@@ -144,7 +151,7 @@ struct Worker {
     completion: oneshot::Sender<SessionOutput>,
 }
 
-fn channels(invocation: std::sync::Arc<tempfile::TempDir>) -> (ActionSession, Worker) {
+fn channels(invocation: crate::InvocationLease) -> (ActionSession, Worker) {
     let (request_tx, requests) = mpsc::channel(1);
     let (replies, reply_rx) = mpsc::channel(1);
     let (cancel, cancel_rx) = watch::channel(false);
