@@ -57,14 +57,35 @@ impl<R: AsyncBufRead + Unpin> FrameReader<R> {
     }
 }
 
+struct FrameBuffer(Vec<u8>);
+
+impl std::io::Write for FrameBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > MAX_FRAME_BYTES.saturating_sub(self.0.len()) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "host reply exceeds frame limit",
+            ));
+        }
+        self.0.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn encode_bounded(message: &impl serde::Serialize) -> Result<Vec<u8>, String> {
+    let mut buffer = FrameBuffer(Vec::new());
+    serde_json::to_writer(&mut buffer, message).map_err(|error| error.to_string())?;
+    Ok(buffer.0)
+}
+
 pub(super) async fn write_message(
     writer: &mut (impl AsyncWrite + Unpin),
     message: &crate::wire::HostMessage,
 ) -> Result<(), String> {
-    let mut frame = serde_json::to_vec(message).map_err(|error| error.to_string())?;
-    if frame.len() > MAX_FRAME_BYTES {
-        return Err("host reply exceeds frame limit".into());
-    }
+    let mut frame = encode_bounded(message)?;
     frame.push(b'\n');
     writer
         .write_all(&frame)
@@ -74,6 +95,8 @@ pub(super) async fn write_message(
 }
 
 pub(super) fn validate_reply(request: &EffectRequest, reply: &EffectReply) -> Result<(), String> {
+    // Check adapter-owned strings before logging or creating a second wire copy.
+    let _ = encode_bounded(reply)?;
     if reply.id != request.id {
         return Err("adapter reply correlation ID mismatch".into());
     }

@@ -78,6 +78,36 @@ printf 'reply leaked' >&2
 }
 
 #[tokio::test]
+async fn oversized_adapter_replies_fail_before_logging_or_child_delivery() {
+    let (_directory, config) = fixture(
+        "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"input\",\"title\":\"Input\"}}'; read reply; printf 'oversized reply leaked' >&2",
+    );
+    let mut session =
+        start_action_session(&config, &request(), &[Capability::ClientInput]).expect("start");
+    session.next_request().await.expect("input request");
+    session
+        .reply(EffectReply {
+            id: 1,
+            result: EffectResult::Success {
+                value: EffectValue::Input {
+                    text: "x".repeat(100_000),
+                },
+            },
+        })
+        .await
+        .expect("queued owned reply");
+    let output = session.finish().await.expect("bounded failure");
+    assert_eq!(output.outcome, SessionOutcome::Failed);
+    assert!(
+        output
+            .diagnostics
+            .contains("host reply exceeds frame limit")
+    );
+    assert!(!output.diagnostics.contains("oversized reply leaked"));
+    assert!(output.diagnostics.len() < 10_000);
+}
+
+#[tokio::test]
 async fn retired_sessions_never_deliver_queued_effects_or_accept_late_replies() {
     let (_directory, config) = fixture(
         "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"notify\",\"message\":\"queued\"}}' '{\"type\":\"complete\"}'; sleep 30",
