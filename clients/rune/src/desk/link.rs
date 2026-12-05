@@ -102,6 +102,8 @@ pub struct Link {
     handoff_until: Option<Instant>,
     /// When typing last probed the link, on the app clock.
     nudged: Option<f64>,
+    /// Until when (app clock) a new connection's picture lands as it is.
+    pub(super) settling_until: f64,
 }
 
 impl Default for Link {
@@ -116,6 +118,7 @@ impl Default for Link {
             tries: 0,
             retry_at: None,
             down_since: None,
+            settling_until: 0.0,
             warned: false,
             last_ensure: None,
             updater_started: false,

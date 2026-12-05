@@ -4,19 +4,30 @@
 //! a question, a toast whose time is up) in one frame unless the poll
 //! asks for motion, so `poll` asks here. The keyboard moving to another
 //! pane (a close elsewhere, `phux focus`) arrives too: its rim moves.
-//! Terminal output is not an arrival: the grid lands its cells at once
-//! whatever the commit says.
+//! What only prints is no arrival: output, a title, a bell, a clock
+//! ticking in the inbox all land at once, so typing and a busy program
+//! never set the window's springs going.
 
 use rune::Tx;
 
 use super::Desk;
 
+/// How long a new connection's picture keeps coming in: its terminals,
+/// then their arrangement, then the organization's rows.
+const SETTLING: f64 = 1.0;
+
 impl Desk {
     /// Animate this poll's commit when something arrived from outside the
-    /// window, unless a divider is being dragged: the drag's own moves
-    /// follow the pointer exactly, and a spring there would lag it.
-    pub(crate) fn animate_arrivals(&self, arrived: bool, tx: &mut Tx) {
-        if arrived && !self.connection.divider.dragging() {
+    /// window. Not while a new connection's first picture settles
+    /// (`connected` says one began this poll): that lands as it is. Not
+    /// while a divider is dragged: the drag's own moves follow the pointer
+    /// exactly, and a spring there would lag it.
+    pub(crate) fn animate_arrivals(&mut self, arrived: bool, connected: bool, tx: &mut Tx) {
+        if connected {
+            self.link.settling_until = self.clock + SETTLING;
+        }
+        let settling = self.clock < self.link.settling_until;
+        if arrived && !settling && !self.connection.divider.dragging() {
             tx.animated();
         }
     }
@@ -25,6 +36,32 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use crate::desk::Desk;
+    use crate::desk::events::changes_resources;
+    use phux_client_runtime::control::Event;
+    use phux_protocol::ids::ResourceId;
+
+    /// What only prints sets no spring going; a new shape does.
+    #[test]
+    fn only_a_new_shape_is_an_arrival() {
+        let terminal_id = ResourceId::local(1);
+        let printing = [
+            Event::OutputStarted {
+                terminal_id: terminal_id.clone(),
+            },
+            Event::OutputSettled {
+                terminal_id: terminal_id.clone(),
+            },
+            Event::TitleChanged {
+                terminal_id: terminal_id.clone(),
+                title: "vim".into(),
+            },
+            Event::Bell { terminal_id },
+        ];
+        for event in &printing {
+            assert!(!changes_resources(event), "{event:?}");
+        }
+        assert!(changes_resources(&Event::TopologyChanged));
+    }
     use crate::test_support::drive::TICK;
     use rune::{El, Runtime, col};
 
@@ -57,7 +94,7 @@ mod tests {
     fn grow(rt: &mut Runtime<Desk>, arrived: bool) -> f32 {
         rt.update(move |d, tx| {
             d.sidebar_open = true;
-            d.animate_arrivals(arrived, tx);
+            d.animate_arrivals(arrived, false, tx);
         });
         rt.frame(TICK);
         rt.frame(TICK * 4.0);
@@ -76,6 +113,28 @@ mod tests {
     fn a_poll_with_nothing_arrived_lands_at_once() {
         let mut rt = window();
         assert!((grow(&mut rt, false) - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_new_connections_first_picture_lands_as_it_is() {
+        let mut rt = window();
+        rt.update(|d, tx| {
+            d.clock = 5.0;
+            d.animate_arrivals(false, true, tx);
+        });
+        rt.frame(TICK);
+        rt.update(|d, _| d.clock = 5.5);
+        assert!(
+            (grow(&mut rt, true) - 10.0).abs() < 1e-3,
+            "its arrangement too"
+        );
+        rt.update(|d, _| {
+            d.clock = 6.5;
+            d.sidebar_open = false;
+        });
+        rt.frame(1.0);
+        let mid = grow(&mut rt, true);
+        assert!(mid > 1.05 && mid < 9.95, "then news moves, was {mid} rows");
     }
 
     #[test]

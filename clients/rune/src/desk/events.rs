@@ -65,9 +65,9 @@ impl Desk {
         client: &Client,
         mut observation: Observation,
         tx: &mut Tx,
-    ) -> (bool, bool) {
+    ) -> (bool, bool, bool) {
         if !self.connection.owns_client(client) {
-            return (false, false);
+            return (false, false, false);
         }
         // Qualify this observation's handles without sampling a newer HELLO
         // for an old batch. The epoch and identity are read under one lock.
@@ -76,7 +76,7 @@ impl Desk {
                 .then(|| control.server().map(|server| server.id.clone()))
         });
         let Some(scope) = scope else {
-            return (false, false);
+            return (false, false, false);
         };
         let mut changed = false;
         if observation.topology.is_some()
@@ -95,10 +95,11 @@ impl Desk {
         changed |= self.reconcile_receipts(client, tx);
         // Output alone can't move anything: no layout pass per keystroke.
         let rearrange = changed || observation.events.iter().any(moves_layout);
+        let reshaped = observation.events.iter().any(changes_resources);
         for event in observation.events {
             changed |= self.apply(client, event, tx);
         }
-        (changed, rearrange)
+        (changed, rearrange, reshaped)
     }
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {

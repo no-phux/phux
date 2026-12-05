@@ -67,7 +67,7 @@ fn between(x: f32, a: f32, b: f32) -> bool {
 fn relayout(rt: &mut Runtime<Desk>, layout: LayoutNode) {
     rt.update(move |d, tx| {
         d.connection.layout = Some(layout);
-        d.animate_arrivals(true, tx);
+        d.animate_arrivals(true, false, tx);
     });
     rt.frame(TICK);
     rt.frame(TICK * 3.0);
@@ -77,7 +77,7 @@ fn relayout(rt: &mut Runtime<Desk>, layout: LayoutNode) {
 fn relayout_at_once(rt: &mut Runtime<Desk>, layout: LayoutNode) {
     rt.update(move |d, tx| {
         d.connection.layout = Some(layout);
-        d.animate_arrivals(true, tx);
+        d.animate_arrivals(true, false, tx);
     });
     rt.frame(TICK);
 }
@@ -208,7 +208,7 @@ fn focus_moving_recolours_the_rims_on_the_stage_spring() {
         };
         rt.update(move |d, tx| {
             d.connection.shown = Some(second);
-            d.animate_arrivals(true, tx);
+            d.animate_arrivals(true, false, tx);
         });
         rt.frame(TICK);
         rt.frame(TICK * 2.0);

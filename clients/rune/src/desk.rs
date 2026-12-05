@@ -442,12 +442,12 @@ impl Desk {
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
-            self.animate_arrivals(arrived, tx);
+            self.animate_arrivals(arrived, false, tx);
             return updated | self.tend_link(tx);
         };
         let epoch = self.connection.view_epoch;
         let keyboard = self.shown_resource().cloned();
-        let (news, moved) = self.observe(&client, client.take_activity(), tx);
+        let (news, moved, reshaped) = self.observe(&client, client.take_activity(), tx);
         let mut changed = updated | news | self.take_globals(&client);
         let held = self.connection.reveal.is_some();
         if self.follow_reveal() {
@@ -473,7 +473,7 @@ impl Desk {
             changed |= laid_out;
             arrived |= laid_out;
         }
-        arrived |= moved || self.shown_resource() != keyboard.as_ref();
+        arrived |= reshaped || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);
@@ -486,11 +486,10 @@ impl Desk {
         changed |= self.pump_agent(&client);
         changed |= self.take_paths(&client) | self.take_screens();
         changed |= self.take_changes(&client);
-        let alerts = self.sync_alerts() | self.tick_inbox(tx);
-        changed |= alerts;
+        let alerts = self.sync_alerts();
+        changed |= alerts | self.tick_inbox(tx);
         arrived |= alerts;
-        let first_picture = self.connection.view_epoch != epoch;
-        self.animate_arrivals(arrived && !first_picture, tx);
+        self.animate_arrivals(arrived, self.connection.view_epoch != epoch, tx);
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.
