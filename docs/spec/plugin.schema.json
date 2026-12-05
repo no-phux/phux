@@ -2,6 +2,76 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
+    "ActionProtocol": {
+      "description": "Opt-in action transport. Omission preserves legacy captured output.",
+      "oneOf": [
+        {
+          "const": "legacy",
+          "description": "Ordinary command with captured output.",
+          "type": "string"
+        },
+        {
+          "const": "stdio-v1",
+          "description": "Bounded newline-delimited JSON dialogue.",
+          "type": "string"
+        }
+      ]
+    },
+    "Capability": {
+      "description": "Typed capabilities; unknown names fail manifest validation.",
+      "oneOf": [
+        {
+          "const": "client.pick",
+          "description": "Searchable selection on the invoking client.",
+          "type": "string"
+        },
+        {
+          "const": "client.input",
+          "description": "Text input on the invoking client.",
+          "type": "string"
+        },
+        {
+          "const": "panes.read",
+          "description": "Captured-session pane facts.",
+          "type": "string"
+        },
+        {
+          "const": "paths.read",
+          "description": "Authorized path search on the captured pane's host and cwd.",
+          "type": "string"
+        },
+        {
+          "const": "panes.focus",
+          "description": "Client-local focus.",
+          "type": "string"
+        },
+        {
+          "const": "panes.resize",
+          "description": "Client-local arrangement resize.",
+          "type": "string"
+        },
+        {
+          "const": "panes.open",
+          "description": "Open a manifest-declared pane.",
+          "type": "string"
+        },
+        {
+          "const": "panes.close",
+          "description": "Close invocation-owned presentation.",
+          "type": "string"
+        },
+        {
+          "const": "panes.paste",
+          "description": "Paste through ordinary untrusted-input admission.",
+          "type": "string"
+        },
+        {
+          "const": "client.notify",
+          "description": "Client-local notice.",
+          "type": "string"
+        }
+      ]
+    },
     "PluginAgentAttention": {
       "description": "Normalized attention priority for agent-aware consumers.",
       "oneOf": [
@@ -135,6 +205,20 @@
     "RawPluginManifestAction": {
       "additionalProperties": false,
       "properties": {
+        "capabilities": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/Capability"
+          },
+          "type": "array"
+        },
+        "capabilities-append": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/Capability"
+          },
+          "type": "array"
+        },
         "command": {
           "items": {
             "type": "string"
@@ -195,6 +279,21 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "protocol": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ActionProtocol"
+            }
+          ],
+          "default": "legacy"
+        },
+        "shortcut": {
+          "default": null,
+          "type": [
+            "string",
             "null"
           ]
         },

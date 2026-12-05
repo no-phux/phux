@@ -5732,6 +5732,7 @@ Commands:
   list      List configured plugin manifests [aliases: ls]
   log       Show recent plugin action and hook runs, oldest first
   new       Write a minimal plugin directory
+  restore   Restore exact locked package content and config pointers
   unlink    Remove a configured plugin by id [aliases: rm, remove]
   update    Re-fetch, rebuild, and revalidate installed plugins
   validate  Validate one manifest, or every configured manifest when omitted
@@ -5909,6 +5910,30 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
 ```
 
+## `phux plugin restore`
+
+```text
+Restore exact locked package content and config pointers
+
+Uses a retained immutable snapshot offline, or refetches and rebuilds only when
+source and built content match the locked digests. Never substitutes latest. A
+v1 lock adopts the retained legacy install; without it exact content is
+unavailable and restore refuses.
+
+Usage: phux plugin restore [--yes] [--json] [NAME]
+
+Arguments:
+  [NAME]  Plugin id. Omit to restore every locked plugin.
+
+Flags:
+      --yes            Approve remote build steps if reconstruction needs them.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+```
+
 ## `phux plugin unlink`
 
 ```text
@@ -5933,9 +5958,11 @@ Global flags:
 Re-fetch, rebuild, and revalidate installed plugins
 
 Re-fetches each source recorded in `plugins.lock` (all of them, or just NAME),
-reruns its `[[build]]` steps, revalidates the manifest, and swaps the managed
-copy. A branch update must descend from the recorded commit and a commit pinned
-with `--rev` stays, unless `--latest`. `config.toml` is untouched.
+reruns its `[[build]]` steps, revalidates the manifest, and publishes a new
+immutable revision. A branch update must descend from the recorded commit and a
+commit pinned with `--rev` stays, unless `--latest`. Config and lock point at
+the exact new revision; previous trees are retained, including unknown
+package-local user data.
 
 Usage: phux plugin update [FLAGS] [NAME]
 
