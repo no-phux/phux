@@ -120,21 +120,7 @@ struct RawPluginManifestAgent {
     contexts: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct RawPluginManifestAction {
-    id: String,
-    title: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    contexts: Vec<String>,
-    #[serde(default)]
-    platforms: Option<Vec<PluginPlatform>>,
-    command: Vec<String>,
-    #[serde(default)]
-    keys: Option<String>,
-}
+include!("loader_action.rs");
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -465,27 +451,6 @@ fn normalize_agent(
         state: raw.state,
         attention: raw.attention,
         contexts,
-    })
-}
-
-fn normalize_action(
-    raw: RawPluginManifestAction,
-) -> Result<PluginManifestAction, PluginManifestError> {
-    let contexts = raw
-        .contexts
-        .iter()
-        .map(|context| non_empty(context, "plugin action context"))
-        .collect::<Result<Vec<_>, _>>()?;
-    let command = normalize_command(&raw.command)?;
-
-    Ok(PluginManifestAction {
-        id: normalize_id(&raw.id, false, "plugin action id")?,
-        title: non_empty(&raw.title, "plugin action title")?,
-        description: raw.description.as_deref().and_then(trim_optional),
-        contexts,
-        platforms: raw.platforms,
-        command,
-        keys: raw.keys.as_deref().and_then(trim_optional),
     })
 }
 
