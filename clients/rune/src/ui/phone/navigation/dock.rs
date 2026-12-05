@@ -3,7 +3,7 @@
 //! host and an opaque raised capsule elsewhere; at large text sizes a
 //! wrapping card that scrolls with the list.
 
-use rune::{Color, El, text};
+use rune::{Color, El, row, text};
 
 use super::{Desk, Look, control};
 use crate::mobile::Control;
@@ -83,22 +83,29 @@ fn capsule(
         p.roles.text.faint.paint()
     };
     let capsule = control(dock.key, &dock.label, p, action)
-        .w_full()
+        .px(p.space.s4)
+        .center()
         .radius(p.radius.full);
+    let label = content(dock, words, p);
     let capsule = if !large_text && phone::native_glass(desk, p) {
         let control = Control {
             title: Some(dock.title.to_owned()),
             enabled: dock.enabled,
             ..Control::glass(dock.key, &dock.label, dock.symbol, p.dark(), ink)
         };
-        phone::hosted(desk, capsule, control)
+        // Measure the label without painting it or covering the native hit box.
+        phone::hosted(
+            desk,
+            capsule.child(label.opacity(Color::TRANSPARENT.a)),
+            control,
+        )
     } else {
-        let radius = if large_text {
-            p.radius.lg
+        let capsule = if large_text {
+            capsule.w_full().radius(p.radius.lg)
         } else {
-            p.radius.full
+            capsule
         };
-        let face = phone::surface(labelled(capsule, dock, words, p).radius(radius), p);
+        let face = phone::surface(capsule.child(label), p);
         if dock.primary && dock.enabled {
             face.fill(Tokens::stack(p.roles.wash.current, p.roles.layer.raised))
         } else {
@@ -113,15 +120,13 @@ fn capsule(
 }
 
 /// Rune's own glyph and title on the capsule, wrapping at large text.
-fn labelled(capsule: El, dock: &Dock, ink: Color, p: &Look) -> El {
-    capsule
+fn content(dock: &Dock, ink: Color, p: &Look) -> El {
+    row()
+        .min_w(0.0)
+        .shrink()
         .gap(p.space.s2)
         .center()
-        .child(
-            rune::icon(dock.icon, p.icon.size.lg)
-                .color(ink)
-                .a11y_hidden(),
-        )
+        .child(rune::icon(dock.icon, p.icon.grid).color(ink).a11y_hidden())
         .child(
             text(dock.title)
                 .key(format!("{}-label", dock.key))

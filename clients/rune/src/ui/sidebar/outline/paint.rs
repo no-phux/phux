@@ -47,18 +47,18 @@ impl Painter<'_, '_> {
                 // machine picker; only other machines get a heading.
                 let here = group.host.is_some_and(|h| self.model.hosts[h].here);
                 if !here {
-                    out.push(self.slot(self.host_heading(group), None, None));
+                    out.push(self.slot(self.host_heading(group), None, None, false));
                 }
                 self.nodes(&group.children, out);
                 if !group.folded && group.children.is_empty() {
                     out.extend(
                         self.host_note(group)
-                            .map(|note| self.slot(note, None, None)),
+                            .map(|note| self.slot(note, None, None, false)),
                     );
                 }
             }
             Level::Project | Level::State | Level::Kind => {
-                out.push(self.slot(self.heading(group), None, None));
+                out.push(self.slot(self.heading(group), None, None, false));
                 self.nodes(&group.children, out);
             }
         }
@@ -173,6 +173,7 @@ impl Painter<'_, '_> {
                             .focusable(false),
                         None,
                         None,
+                        false,
                     ),
                 ]
             }
@@ -189,7 +190,7 @@ impl Painter<'_, '_> {
                 let header = memo(header.element_key(), (&header, t.version), || {
                     session_header(&header, t)
                 });
-                let mut out = vec![self.slot(header, None, None)];
+                let mut out = vec![self.slot(header, None, None, false)];
                 // A satellite session keeps its `host · session` header over
                 // even one row: the row alone would not say whose it is.
                 if let Some(merged) = group.and_then(|g| g.merged) {
@@ -221,7 +222,7 @@ impl Painter<'_, '_> {
                 let header = memo(header.element_key(), (&header, t.version), || {
                     session_header(&header, t)
                 });
-                let mut out = vec![self.slot(header, key.map(Grab::Session), key)];
+                let mut out = vec![self.slot(header, key.map(Grab::Session), key, false)];
                 // A split tab keeps its session's header over its row: the
                 // row has no room for the session's name, close and fold.
                 match (group, merged) {
@@ -252,23 +253,39 @@ impl Painter<'_, '_> {
         let grab = (row.id.local_id())
             .zip(owner)
             .map(|(id, key)| Grab::Resource(id, key));
-        self.slot(row::draw(&row, merged, t), grab, owner)
+        let carried = desk.carried(row.id);
+        self.slot(row::draw(&row, merged, t), grab, owner, carried)
     }
 
     /// `e` as one row of the list's growth stack: it folds open and shut
     /// on its own, and lifts or steps aside while something is dragged.
     /// `grab` is what dragging it holds, `owner` the session it is of.
-    fn slot(&self, e: El, grab: Option<Grab>, owner: Option<SessionKey>) -> El {
+    /// `carried`: the server's news is carrying it past its neighbours,
+    /// so it passes over them on the sidebar's ground.
+    fn slot(&self, e: El, grab: Option<Grab>, owner: Option<SessionKey>, carried: bool) -> El {
         let t = self.t;
         let key = e.key_ref().map(|key| format!("{key}-slot"));
         let slot = el()
             .key(key.unwrap_or_default())
             .w_full()
+            .pb(t.list.gap)
             .radius(t.radius.sm)
             .fold_glide(motion::fold(t))
-            .child(e);
+            // What changes along a row in place (a state's word for its
+            // place, a folded session's dot) moves and fades in rather
+            // than snapping while the row's height holds still.
+            .animate_layout()
+            .child(if carried {
+                motion::carried(e, t.roles.layer.sidebar.paint())
+            } else {
+                e
+            });
+        let slot = motion::list_row(slot, t);
+        let slot = if carried { slot.raise() } else { slot };
+        let ground = t.roles.layer.sidebar.paint();
         match (self.lift.as_ref()).map_or(Stance::Rest, |lift| lift.stance(grab, owner)) {
-            Stance::Lifted(dy) => motion::lifted(slot, dy, t.roles.layer.sidebar.paint(), t),
+            Stance::Lifted(dy) => motion::lifted(slot, dy, ground, t),
+            Stance::Landing => motion::landing(slot, ground, t),
             Stance::Aside(dy) => motion::aside(slot, dy, t),
             Stance::Rest => motion::aside(slot, 0.0, t),
         }

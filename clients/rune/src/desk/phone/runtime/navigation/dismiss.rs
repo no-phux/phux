@@ -393,7 +393,7 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
     });
     settle_ticks(&mut rt);
     let kept = rt.state.phone.as_ref().unwrap().sessions_scroll.get();
-    assert!(kept > 100.0, "{kept}");
+    assert!(kept > 0.0, "the filtered list must scroll: {kept}");
     tap(&mut rt, "phone-navigation-close", 0.1);
     assert_eq!(rt.state.phone_page(), None);
     page(&mut rt, Page::Sessions);

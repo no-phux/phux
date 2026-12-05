@@ -87,6 +87,7 @@ impl Tokens {
         let system = SYSTEM.get();
         Self::resolve(&Inputs {
             form: Form::Phone,
+            square_corners: desk.settings.square_phone_corners,
             theme: theme.filter(|t| t.dark == dark).copied(),
             increased_contrast: system.increased_contrast,
             forced: system.forced,

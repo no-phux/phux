@@ -1,0 +1,236 @@
+//! Panes as the server rearranges them and a person works them: a split
+//! arriving, a pane closing, zoom, the keyboard moving between panes, a
+//! divider dragged and stepped, a trackpad scrolling history, the caret
+//! blinking.
+
+use phux_client_core::layout::{LayoutNode, SplitDir};
+use phux_protocol::ids::ResourceId;
+use rune::motion_gate::{AllowRow, Job, Recording};
+use rune::{GesturePhase, Key, KeyEvent, Mods, WheelEvent};
+
+use super::{Stage, cell, tabs_of};
+use crate::keys::Shortcut;
+
+pub(super) fn cells() -> Vec<(String, Job)> {
+    vec![
+        cell("panes/split-arrives", split_arrives),
+        cell("panes/close-arrives", close_arrives),
+        cell("panes/zoom", zoom),
+        cell("panes/zoom-chord", zoom_chord),
+        cell("panes/focus-moves", focus_moves),
+        cell("panes/divider-drag", divider_drag),
+        cell("panes/divider-keys", divider_keys),
+        cell("panes/trackpad-history", trackpad_history),
+        cell("panes/caret-blinks", caret_blinks),
+    ]
+}
+
+pub(super) fn allow() -> Vec<AllowRow> {
+    const GLIDE: &str = "panes/trackpad-history";
+    vec![
+        AllowRow::new(
+            "fade-snap",
+            "divider-[]/#1/#0",
+            "panes/divider-drag|panes/divider-keys",
+            "the grip's strong ink shows the moment the pointer is on it, as \
+             every hover in the window does (Rune lands a hover at once and \
+             fades it out); here the press that takes hold is the hover",
+        )
+        .max(2),
+        AllowRow::new(
+            "jerk",
+            "pane-host-@1/#0/#0",
+            GLIDE,
+            "the grid's frame re-anchors a whole row each time the viewport \
+             crosses one; every row in it moves 3.5 pt a frame with the \
+             fingers, the viewport's last row carried on as the fringe \
+             (glide_tests pins both), and the frame's edges are clipped",
+        )
+        .max(40),
+        AllowRow::new(
+            "pop-out",
+            "grid-@1/r",
+            GLIDE,
+            "a row scrolled past the viewport's edge goes with its last 1-2 pt \
+             showing: the fingers' next 3.5 pt would have taken it out of \
+             the clip anyway",
+        )
+        .max(30),
+        AllowRow::new(
+            "",
+            "/caret",
+            GLIDE,
+            "the cursor is the live screen's: the replica's history frame \
+             has none, so it goes with the first point scrolled back and \
+             comes back with the live tail",
+        )
+        .max(2),
+    ]
+}
+
+fn one() -> LayoutNode {
+    LayoutNode::Leaf(ResourceId::local(1))
+}
+
+fn two(ratio: f32) -> LayoutNode {
+    LayoutNode::Split {
+        dir: SplitDir::Horizontal,
+        ratio,
+        left: Box::new(one()),
+        right: Box::new(LayoutNode::Leaf(ResourceId::local(2))),
+    }
+}
+
+fn split_arrives() -> Recording {
+    let mut s = Stage::with(true, |d| d.connection.layout = Some(one()));
+    s.arrive(|d| d.connection.layout = Some(two(0.5)), 1.2);
+    s.done()
+}
+
+fn close_arrives() -> Recording {
+    let mut s = Stage::new(true);
+    s.arrive(|d| d.connection.layout = Some(one()), 1.2);
+    s.done()
+}
+
+fn zoom() -> Recording {
+    let mut s = Stage::new(true);
+    // What `refresh_layout` makes of the zoom: the one pane, its row kept.
+    s.arrive(
+        |d| {
+            d.connection.zoomed = Some(ResourceId::local(1));
+            d.connection.layout = Some(one());
+        },
+        1.0,
+    )
+    .arrive(
+        |d| {
+            d.connection.zoomed = None;
+            d.connection.layout = Some(two(0.5));
+        },
+        1.0,
+    );
+    s.done()
+}
+
+/// The scene's two terminals side by side, stored as the session's one tab.
+fn side_by_side() -> Stage {
+    Stage::arranged(&tabs_of(&[two(0.5)], 0))
+}
+
+/// Zoom as a person asks for it, by its chord, in and back out.
+fn zoom_chord() -> Recording {
+    let mut s = side_by_side();
+    s.press(Shortcut::ZoomPane, 1.0)
+        .press(Shortcut::ZoomPane, 1.0);
+    s.done()
+}
+
+fn focus_moves() -> Recording {
+    let mut s = side_by_side();
+    s.press(Shortcut::FocusRight, 0.8)
+        .press(Shortcut::FocusLeft, 0.8);
+    s.done()
+}
+
+/// The divider under the pointer: pressed, dragged left and right a frame
+/// at a time (the panes follow it exactly), released.
+fn divider_drag() -> Recording {
+    let mut s = side_by_side();
+    let (x, y) = s.run.rt.find("divider-[]").expect("the divider");
+    s.run.act("press the divider", |rt| rt.pointer_down(x, y));
+    // A hand eases out and back: 160 pt left, then on to 80 pt right of
+    // where it took hold, over a second and a quarter.
+    let mut at = x;
+    for frame in 1..=150_u16 {
+        let t = f32::from(frame) / 150.0;
+        at = x - 160.0 * (std::f32::consts::PI * t).sin() + 80.0 * t * t;
+        s.run.act("drag", |rt| rt.pointer_move(at, y));
+    }
+    s.run.act("release", |rt| rt.pointer_up(at, y));
+    s.run.play(1.0);
+    s.done()
+}
+
+/// The divider focused by a click, then stepped by the arrows.
+fn divider_keys() -> Recording {
+    let mut s = side_by_side();
+    let (x, y) = s.run.rt.find("divider-[]").expect("the divider");
+    s.run.act("click the divider", |rt| {
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+    });
+    s.run.play(0.5);
+    for key in [Key::Right, Key::Right, Key::Left] {
+        s.run.act(&format!("{key:?}"), |rt| {
+            rt.key(KeyEvent {
+                key,
+                mods: Mods::default(),
+            });
+        });
+        s.run.play(0.8);
+    }
+    s.done()
+}
+
+/// Two hundred lines of history.
+fn history() -> String {
+    (1..=200).fold(String::new(), |mut s, n| {
+        let _ = std::fmt::Write::write_fmt(&mut s, format_args!("line {n}\r\n"));
+        s
+    })
+}
+
+/// A trackpad's fingers scroll back into history a few points a frame,
+/// lift, then scroll back down to the live tail.
+fn trackpad_history() -> Recording {
+    let mut s = Stage::printed(false, &history(), |_| {});
+    let key = crate::ui::element_keys::pane_card(&ResourceId::local(1));
+    let (x, y) = s.run.rt.find(&key).expect("the pane");
+    for way in [1.0_f32, -1.0] {
+        s.run.act("fingers down", |rt| {
+            rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Began));
+        });
+        for _ in 0..60 {
+            s.run.act("scroll", |rt| {
+                rt.wheel_event(trackpad(x, y, way * 3.5, GesturePhase::Moved));
+            });
+        }
+        s.run.act("fingers up", |rt| {
+            rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Ended));
+        });
+        s.run.play(0.6);
+    }
+    s.done()
+}
+
+fn trackpad(x: f32, y: f32, dy: f32, phase: GesturePhase) -> WheelEvent {
+    WheelEvent::new(0.0, dy).at(x, y).phase(phase).precise(true)
+}
+
+/// A program asks for a blinking cursor: it fades out and in a few times,
+/// as the window's poll keeps its phase, and nothing around it moves.
+fn caret_blinks() -> Recording {
+    let mut s = Stage::printed(false, "\x1b[1 q", |d| {
+        d.focused = true;
+        d.connection.status = phux_client_runtime::control::Status::Attached;
+    });
+    blinking(&mut s, 360);
+    // The window goes behind another: the cursor holds still, lit.
+    s.run
+        .act("window behind", |rt| rt.update(|d, _| d.focused = false));
+    blinking(&mut s, 120);
+    s.done()
+}
+
+/// `frames` frames at 120 Hz, each with the window's poll keeping the blink.
+fn blinking(s: &mut Stage, frames: u32) {
+    for _ in 0..frames {
+        s.run.rt.update(|d, tx| {
+            if let Some(client) = d.connection.client.clone() {
+                d.blink(&client, tx);
+            }
+        });
+        s.run.step();
+    }
+}

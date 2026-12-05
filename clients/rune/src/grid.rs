@@ -7,8 +7,8 @@
 //! of output rebuilds one row wherever the others scrolled to. Text runs are
 //! set in the mono slot (the system monospace face unless Settings names a
 //! family) with tracking that lands every glyph on a device-pixel cell, which
-//! keeps long runs aligned with the backgrounds and the cursor beneath them;
-//! `glyphs` keeps the rest on the grid.
+//! keeps long runs aligned with the backgrounds beneath them; `glyphs` keeps
+//! the rest on the grid. The cursor is drawn over the grid (`caret`).
 
 use crate::num;
 use std::collections::HashMap;
@@ -16,8 +16,7 @@ use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 use phux_client_runtime::draw::{
-    BackgroundRun, BlockCell, CursorPaint, Decoration, DecorationKind, DrawList, TextRun, Theme,
-    Underline,
+    BackgroundRun, BlockCell, Decoration, DecorationKind, DrawList, TextRun, Theme, Underline,
 };
 use phux_client_runtime::publication::{GridFrame, Rgb};
 use rune::text::advance;
@@ -26,10 +25,8 @@ use rune::{Color, El, Family, TextStyle, el, memo, text};
 use crate::perf;
 use crate::theme::Selection;
 
-use caret::cursor_shape;
 pub(crate) use caret::{blink_phase, caret};
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
-pub(crate) use fringe::fringe;
 
 mod caret;
 mod features;
@@ -243,7 +240,6 @@ struct Row<'a> {
     texts: Vec<&'a TextRun<Color>>,
     blocks: Vec<&'a BlockCell<Color>>,
     decorations: Vec<&'a Decoration<Color>>,
-    cursor: Option<&'a CursorPaint<Color>>,
 }
 
 impl Row<'_> {
@@ -277,10 +273,6 @@ impl Row<'_> {
             (line.start, line.end, format!("{:?}", line.kind), line.faint).hash(&mut state);
             hash_color(line.color, &mut state);
         }
-        if let Some(cursor) = self.cursor {
-            (cursor.col, cursor.width, cursor.style as u8, cursor.solid).hash(&mut state);
-            hash_color(cursor.color, &mut state);
-        }
         state.finish()
     }
 }
@@ -306,11 +298,6 @@ fn split(list: &DrawList<Color>) -> Vec<Row<'_>> {
         if let Some(r) = rows.get_mut(usize::from(line.row)) {
             r.decorations.push(line);
         }
-    }
-    if let Some(cursor) = &list.cursor
-        && let Some(r) = rows.get_mut(usize::from(cursor.row))
-    {
-        r.cursor = Some(cursor);
     }
     rows
 }
@@ -372,10 +359,6 @@ fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
     for run in &row.backgrounds {
         out = out.child(rect(m, run.start, run.end.saturating_sub(run.start)).fill(run.color));
     }
-    // Paint order from the draw-list contract: a solid cursor under text.
-    if let Some(cursor) = row.cursor.filter(|c| c.solid) {
-        out = out.child(cursor_shape(m, cursor));
-    }
     let mut marks = glyphs::Marks::new(m);
     for run in &row.texts {
         marks.run(&list.text[run.text.clone()], run);
@@ -387,24 +370,24 @@ fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
     for line in &row.decorations {
         out = out.child(decoration(m, line));
     }
-    if let Some(cursor) = row.cursor.filter(|c| !c.solid) {
-        out = out.child(cursor_shape(m, cursor));
-    }
     out
 }
 
-/// The whole grid, sized to its cells, over the frame's default background.
+/// The whole grid, sized to its cells, over the frame's default background;
+/// with the row under a scrolled-back viewport after its last when
+/// `fringe` (a trackpad holds part of a row more than the viewport).
 pub(crate) fn paint(
     frame: &GridFrame,
     focused: bool,
     blink_on: bool,
     metrics: &Metrics,
-    selection: Selection,
-    bold: Bold,
+    (selection, bold): (Selection, Bold),
+    fringe: bool,
 ) -> El {
     let preparing = Instant::now();
-    // The caret fades on its own: the grid sees the phase only for text
-    // that blinks, so a blinking cursor never rebuilds it.
+    // The cursor is the caret's, never the grid's (`caret`): focus moving
+    // or the cursor blinking rebuilds no row. The grid sees the phase only
+    // for text that blinks.
     let blink_on = blink_phase(frame, blink_on);
     // A generation restarts with its presentation, and an allocation can
     // come back: together with the replica's sequence they name one frame.
@@ -412,7 +395,7 @@ pub(crate) fn paint(
         std::ptr::from_ref(frame) as usize,
         (frame.generation, frame.stream_id, frame.bootstrap_id),
         frame.last_seq,
-        (focused, blink_on),
+        (blink_on, fringe),
         (metrics.font_size.to_bits(), metrics.cell_w.to_bits()),
         selection.key(),
         bold,
@@ -420,7 +403,7 @@ pub(crate) fn paint(
     let mut built = false;
     let grid = memo(format!("grid-{}", frame.terminal_id), version, || {
         built = true;
-        build(frame, focused, blink_on, metrics, selection, bold)
+        build(frame, blink_on, metrics, (selection, bold), fringe)
     });
     if built {
         if focused {
@@ -436,22 +419,39 @@ pub(crate) fn paint(
 
 fn build(
     frame: &GridFrame,
-    focused: bool,
     blink_on: bool,
     metrics: &Metrics,
-    selection: Selection,
-    bold: Bold,
+    (selection, bold): (Selection, Bold),
+    fringe: bool,
 ) -> El {
     let visibility = phux_client_runtime::draw::Visibility {
-        focused,
-        cursor_visible: !caret::fades(frame),
+        focused: true,
+        cursor_visible: false,
         blink_visible: blink_on,
     };
-    let list = DrawList::build(frame, &theme(selection, bold), visibility);
+    let theme = theme(selection, bold);
+    let list = DrawList::build(frame, &theme, visibility);
+    // Rows are named by what they show, so a scrolled row keeps its subtree;
+    // equal rows are told apart by their order.
+    let mut seen: HashMap<u64, u16> = HashMap::new();
+    let rows: Vec<El> = split(&list)
+        .iter()
+        .map(|row| {
+            let version = row.version(&list, metrics);
+            let twin = seen.entry(version).or_default();
+            let id = format!("r{version:x}-{twin}");
+            *twin += 1;
+            memo(id, version, || row_el(&list, row, metrics))
+        })
+        .collect();
+    let below = fringe
+        .then(|| fringe::row(frame, &theme, visibility, metrics, &mut seen))
+        .flatten();
+    let height = list.rows + u16::from(below.is_some());
     let mut grid = rune::col()
         .size(
             f32::from(list.cols) * metrics.cell_w,
-            f32::from(list.rows) * metrics.cell_h,
+            f32::from(height) * metrics.cell_h,
         )
         .fill(list.background)
         // A row that moves lands at once: output never slides or fades.
@@ -466,16 +466,7 @@ fn build(
     if let Some(under) = under {
         grid = grid.child(under);
     }
-    // Rows are named by what they show, so a scrolled row keeps its subtree;
-    // equal rows are told apart by their order.
-    let mut seen: HashMap<u64, u16> = HashMap::new();
-    for row in &split(&list) {
-        let version = row.version(&list, metrics);
-        let twin = seen.entry(version).or_default();
-        let id = format!("r{version:x}-{twin}");
-        *twin += 1;
-        grid = grid.child(memo(id, version, || row_el(&list, row, metrics)));
-    }
+    grid = grid.children(rows).children(below);
     if let Some(over) = over {
         grid = grid.child(over);
     }
@@ -504,6 +495,9 @@ pub(crate) fn ime_layer(
         .absolute(x, y)
         .size(metrics.cell_w, metrics.cell_h)
         .motion(rune::Spring::NONE)
+        // It steps, comes and goes with the cursor and the keyboard, as
+        // typing does; it is never drawn.
+        .motion_intent(rune::MotionIntent::TYPING)
         .ime_cursor()
         .ime_option_as_alt(option_as_meta);
     let Some(composed) = preedit.filter(|t| !t.is_empty()) else {

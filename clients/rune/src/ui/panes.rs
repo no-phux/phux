@@ -63,7 +63,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
     })
-    .child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
+    .child(root(desk, &tree, several, floor, ink))
     .children(overlay::stage_find(desk, t))
     .children(perf::hud(t))
 }
@@ -115,6 +115,35 @@ pub(super) fn pane_floor(desk: &Desk, tree: &LayoutNode) -> [f32; 2] {
     [leaf[0] * fit(0), leaf[1] * fit(1)]
 }
 
+/// The whole tree, in the root's container even when it is one pane: a
+/// split arriving, the last one closing and zoom then keep the pane that
+/// stays where it was in the tree, so it moves to its new rect on the
+/// stage's spring as the same element, and only the pane that comes or
+/// goes enters or leaves.
+fn root(desk: &Desk, tree: &LayoutNode, several: bool, floor: [f32; 2], ink: &Tokens) -> El {
+    match tree {
+        LayoutNode::Leaf(id) => {
+            container(&Vec::new(), true, ink).child(pane(desk, id, several, ink).grow(1.0))
+        }
+        LayoutNode::Split { .. } => node(desk, tree, &mut Vec::new(), several, floor, ink),
+    }
+}
+
+/// The row (or column) a split at `path` lays its sides out in.
+fn container(path: &SplitPath, horizontal: bool, ink: &Tokens) -> El {
+    let container = if horizontal { row() } else { col() };
+    let measured = path.clone();
+    container
+        .key(format!("split-{path:?}"))
+        .transition(super::motion::split(ink))
+        .on_layout(move |d: &mut Desk, rect| d.split_laid_out(measured.clone(), [rect[2], rect[3]]))
+        .grow(1.0)
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+}
+
 fn node(
     desk: &Desk,
     tree: &LayoutNode,
@@ -141,30 +170,17 @@ fn node(
     let second = node(desk, right, path, several, floor, ink);
     path.pop();
     // Each side keeps its share unless that would squeeze a pane in it under
-    // the floor; then the other side gives up the difference.
+    // the floor; then the other side gives up the difference. A side is
+    // the pane or split itself, with no holder of its own: a pane stays a
+    // child of the split it was in as its neighbour comes or goes.
     let share = |el: El, grow: f32, side: &LayoutNode| {
         let [w, h] = least(side, floor);
-        let el = el.transition(super::motion::split(ink));
         el.grow(grow.max(0.01)).min_w(w).min_h(h)
     };
-    let container = if horizontal { row() } else { col() };
-    let measured = here.clone();
-    container
-        .key(format!("split-{here:?}"))
-        .transition(super::motion::split(ink))
-        .on_layout(move |d: &mut Desk, rect| d.split_laid_out(measured.clone(), [rect[2], rect[3]]))
-        .grow(1.0)
-        .w_full()
-        .h_full()
-        .min_w(0.0)
-        .min_h(0.0)
-        .child(share(el().w_full().h_full().child(first), ratio, left))
+    container(&here, horizontal, ink)
+        .child(share(first, ratio, left))
         .child(divider(here, horizontal, ratio, ink).transition(super::motion::fade(ink)))
-        .child(share(
-            el().w_full().h_full().child(second),
-            1.0 - ratio,
-            right,
-        ))
+        .child(share(second, 1.0 - ratio, right))
 }
 /// A pane: what a feature draws (`features::pane`), a document mirror, or
 /// a terminal.
@@ -204,13 +220,16 @@ fn headed(
     content: El,
     t: &Tokens,
 ) -> El {
-    if !header::shows(desk, several) {
-        return content;
-    }
-    let bar = header::view(desk, id, focused, t);
     // The body gives the row its height: it shrinks rather than overflow.
     let body = content.min_h(0.0).shrink();
+    // One column whether the row shows or not: a split, a close or zoom
+    // that brings or takes the row leaves the body mounted where it was,
+    // so the terminal moves instead of crossfading with a copy of itself.
     let column = col().w_full().h_full().min_h(0.0).hover_group();
+    if !header::shows(desk, several) {
+        return column.child(body);
+    }
+    let bar = header::view(desk, id, focused, t).transition(super::motion::title_row(t));
     if header::floats(desk) {
         // After the body, so it draws over the body's top.
         column.child(body).child(bar)
@@ -351,19 +370,15 @@ fn terminal_layer(
     // A trackpad part of a row into history: the grid drawn that far up,
     // the row below the viewport under it, following the fingers exactly.
     let rise = desk.glide_points(id);
-    let below = (rise > 0.0)
-        .then(|| grid::fringe(frame, &metrics, selection, bold))
-        .flatten();
     let scrolled = el()
         .child(grid::paint(
             frame,
             keyboard,
             desk.blink_on,
             &metrics,
-            selection,
-            bold,
+            (selection, bold),
+            rise > 0.0,
         ))
-        .children(below)
         .children(overlay::link_underline(desk, id, &metrics, ink))
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
@@ -374,7 +389,13 @@ fn terminal_layer(
         (selection, bold),
         desk.blink.glow(t),
     );
-    let mut layer = el().child(scrolled.children(caret));
+    // The viewport's size: the fringe row runs past it, clipped.
+    let mut layer = el()
+        .size(
+            f32::from(frame.cols) * metrics.cell_w,
+            f32::from(frame.rows) * metrics.cell_h,
+        )
+        .child(scrolled.children(caret));
     if rise > 0.0 {
         layer = layer.clip_rounded(0.0);
     }

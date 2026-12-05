@@ -17,6 +17,33 @@ mod quick;
 mod size_controls;
 mod themes;
 
+#[test]
+fn square_corners_apply_live_in_phone_appearance() {
+    let mut rt = runtime((320.0, 568.0), true);
+    rt.update(|d, tx| {
+        d.settings_category(Category::Appearance);
+        tx.instant();
+    });
+    rt.frame(1.0);
+    let key = "set-square-phone-corners";
+    let rounded = super::super::phone::page_look(&rt.state);
+    assert!(rounded.radius.lg > 0.0);
+    assert!(rt.accessibility_action(key, Action::Click, None));
+    rt.frame(2.0);
+    let square = super::super::phone::page_look(&rt.state);
+    assert_eq!(square.radius.lg, 0.0);
+    assert_eq!(square.radius.full, 0.0);
+    assert_eq!(square.kit.radius.md, 0.0);
+    assert_ne!(rounded.version, square.version);
+    assert!(rect(&rt, key)[3] >= 44.0);
+    assert!(rt.accessibility_action(key, Action::Click, None));
+    rt.frame(3.0);
+    assert_eq!(
+        super::super::phone::page_look(&rt.state).version,
+        rounded.version
+    );
+}
+
 fn surface(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     if desk.phone.is_none() {
         let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
@@ -127,9 +154,10 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     assert!(super::primary(&t).size > t.ty.body.size);
     for category in Category::ALL {
         let [x, _, width, height] = rect(&rt, category.key());
-        assert!(height >= 56.0, "{}", category.name());
+        assert!(height >= 44.0, "{}", category.name());
         assert!(x >= 0.0 && x + width <= 320.0);
     }
+    assert_eq!(rect(&rt, Category::About.key())[3], 44.0);
     for item in rt.elements().into_iter().filter(|el| el.text.is_some()) {
         assert!(
             item.rect[0] >= 0.0 && item.rect[0] + item.rect[2] <= 320.5,

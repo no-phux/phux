@@ -15,9 +15,8 @@ wt="$home/phux"
 changes="$home/worktrees"
 scratch="$home/scratch"
 # Scratch a finished run left behind is deleted once nothing in it has
-# changed for this long; entries matching keep_scratch never are.
+# changed for this long.
 scratch_keep_hours="${RUNE_UPSTREAM_SCRATCH_KEEP_HOURS:-24}"
-keep_scratch="${RUNE_UPSTREAM_SCRATCH_KEEP:-phone-*}"
 run_tag=rune-upstream-run
 hold_tag=hold
 
@@ -75,16 +74,13 @@ refresh_worktrees() {
 
 # A run's scratch (builds, packaged apps, captures) once ran to 100 GB a
 # tick and filled the disk. Delete each top-level entry nothing has touched
-# for scratch_keep_hours and no process holds open; keep_scratch (the phone
-# delivery sites a launchd job serves) is never touched.
+# for scratch_keep_hours and no process holds open.
 prune_scratch() {
     local dir name minutes=$((scratch_keep_hours * 60))
     [[ -d "$scratch" ]] || return 0
     for dir in "$scratch"/*; do
         [[ -e "$dir" ]] || continue
         name="${dir##*/}"
-        # shellcheck disable=SC2053 # keep_scratch is a glob on purpose
-        [[ "$name" == $keep_scratch ]] && continue
         [[ -z "$(find "$dir" -mmin "-$minutes" -print -quit 2>/dev/null)" ]] || continue
         # lsof exits nonzero on unrelated stat warnings even when it lists
         # holders, so its output, not its status, says "in use".
@@ -92,6 +88,9 @@ prune_scratch() {
             log "scratch $name is stale but in use; keeping it"
             continue
         fi
+        # Runs seal evidence read-only or immutable; it is still theirs to drop.
+        chflags -R nouchg "$dir" 2>/dev/null || true
+        chmod -R u+w "$dir" 2>/dev/null || true
         if rm -rf "$dir"; then
             log "removed stale scratch $name"
         else

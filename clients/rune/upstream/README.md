@@ -32,10 +32,9 @@ The home defaults to `rune-upstream` beside the primary checkout:
 | `worktrees/` | One linked worktree per change (`rune-upstream-abc1234`, `rune-release-VERSION`), removed once its PR merges |
 | `opencode.jsonc` | Makes `rune-upstream` the default agent for OpenCode under the home only |
 | `STEERING.md` | Standing orders, read first on every run |
-| `PHONE.json` | Optional private phone-delivery configuration; never committed. An installation order in steering enables the delivery phase |
 | `JOURNAL.md` | The agent's memory between runs, and the first place a `BLOCKED:` line shows up |
 | `rune.git` | A mirror of upstream for reading ranges |
-| `scratch/` | Snapshots and logs a run makes. Each tick deletes entries untouched for `RUNE_UPSTREAM_SCRATCH_KEEP_HOURS` (24) that no process holds open, except `RUNE_UPSTREAM_SCRATCH_KEEP` (`phone-*`) |
+| `scratch/` | Snapshots and logs a run makes. Each tick deletes entries untouched for `RUNE_UPSTREAM_SCRATCH_KEEP_HOURS` (24) that no process holds open, read-only or not |
 | `tick.log` | What each tick did |
 
 Rerun `install.sh` after `tick.sh` changes; it keeps the worktree, journal and

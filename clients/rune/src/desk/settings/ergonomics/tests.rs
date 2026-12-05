@@ -8,17 +8,20 @@ fn ergonomics_preferences_are_saved_and_survive_the_config_overlay() {
     assert!(desk.settings.accessory_navigation);
     assert!(desk.settings.session_actions);
     assert!(desk.settings.session_indicators);
+    assert!(!desk.settings.square_phone_corners);
     desk.toggle_pin_arrows();
     desk.toggle_accessory_symbols();
     desk.toggle_accessory_navigation();
     desk.toggle_session_actions();
     desk.toggle_session_indicators();
+    desk.toggle_square_phone_corners();
     let saved = Settings::load(&desk.prefs).over(&phux_config_core::RuneCfg::default());
     assert!(!saved.pin_arrows);
     assert!(!saved.accessory_symbols);
     assert!(!saved.accessory_navigation);
     assert!(!saved.session_actions);
     assert!(!saved.session_indicators);
+    assert!(saved.square_phone_corners);
 }
 
 #[test]

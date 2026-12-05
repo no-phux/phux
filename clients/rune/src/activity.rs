@@ -166,6 +166,17 @@ const fn agent_fact(state: AgentState) -> phux_design::Agent {
 /// nothing on screen, so it asks for no frame.
 type Face = (Mark, Option<Agent>, Option<Ask>);
 
+/// Whether going from `before` to `after` is news a row moves for: an
+/// agent's state, name or question, or a mark asking for a person.
+fn news(before: &Face, after: &Face) -> bool {
+    let agent = |m: Mark| matches!(m, Mark::Blocked | Mark::Done | Mark::Working | Mark::Idle);
+    let marks = before.0 != after.0
+        && [before.0, after.0]
+            .iter()
+            .any(|&m| agent(m) || m.needs_you());
+    marks || before.1 != after.1 || before.2 != after.2
+}
+
 /// The terminal an event is about, when it is one this folds.
 const fn subject(event: &Event) -> Option<&ResourceId> {
     match event {
@@ -354,6 +365,10 @@ impl Activity {
 pub struct Activities {
     terminals: HashMap<ResourceId, Activity>,
     revision: u64,
+    /// Bumped when an agent's state, name or question changes, or a mark
+    /// comes or goes that asks for a person: news. Not a shell command
+    /// starting or finishing, which every typed line does.
+    news: u64,
     /// Bumped when a terminal's last exit code changes. No row shows it,
     /// so it moves no [`Self::revision`]; a plugin's `{exit}` reads it.
     exits: u64,
@@ -401,6 +416,7 @@ impl Activities {
             entry.changed_at = Some(Instant::now());
         }
         self.revision += 1;
+        self.news += u64::from(news(&before, &face));
         true
     }
 
@@ -462,6 +478,12 @@ impl Activities {
     /// Moves whenever a mark, name or question does.
     pub const fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// Moves when an agent or a mark that asks for a person changes what a
+    /// row shows, not when a shell runs a command (see [`Self::news`]).
+    pub const fn news(&self) -> u64 {
+        self.news
     }
 
     pub fn mark(&self, id: &ResourceId) -> Mark {

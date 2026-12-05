@@ -1,0 +1,189 @@
+//! What floats over the window: toasts, the confirm card, menus, the
+//! title bar, the palette's results as they filter, Settings' sections and
+//! the Inbox closing up behind an answer.
+
+use phux_config_core::rune::TitleBar;
+use rune::motion_gate::{AllowRow, Job, Recording, Run};
+use rune::{Key, KeyEvent, Mods, Runtime};
+
+use super::{Stage, cell};
+use crate::desk::{Desk, NoticeKind};
+use crate::keys::Shortcut;
+use crate::test_support::server::agent;
+
+pub(super) fn cells() -> Vec<(String, Job)> {
+    vec![
+        cell("toast/appears", toast_appears),
+        cell("toast/stacks", toast_stacks),
+        cell("toast/expires", toast_expires),
+        cell("toast/dismissed", toast_dismissed),
+        cell("confirm/open-cancel", confirm),
+        cell("menu/open-close", menu),
+        cell("titlebar/hover", titlebar_hover),
+        cell("palette/query", palette_query),
+        cell("palette/arrows", palette_arrows),
+        cell("settings/sections", settings_sections),
+        cell("inbox/answered", inbox_answered),
+    ]
+}
+
+pub(super) fn allow() -> Vec<AllowRow> {
+    Vec::new()
+}
+
+/// A bare key, as a person presses it.
+fn key(rt: &mut Runtime<Desk>, key: Key) {
+    rt.key(KeyEvent {
+        key,
+        mods: Mods::default(),
+    });
+}
+
+impl Stage {
+    /// A person presses `k` alone, then `secs` play.
+    fn tap_key(&mut self, k: Key, secs: f64) -> &mut Self {
+        let what = format!("{k:?}");
+        self.run.act(&what, move |rt| key(rt, k));
+        self.run.play(secs);
+        self
+    }
+
+    /// A person types `words` a letter at a time, `gap` seconds apart,
+    /// then `secs` play.
+    fn type_words(&mut self, words: &str, gap: f64, secs: f64) -> &mut Self {
+        for c in words.chars() {
+            self.tap_key(Key::Text(c.to_string()), gap);
+        }
+        self.run.play(secs);
+        self
+    }
+
+    /// A person clicks the element keyed `target`, then `secs` play.
+    fn click(&mut self, target: &str, secs: f64) -> &mut Self {
+        self.run
+            .act(&format!("click {target}"), |rt| Run::tap(rt, target));
+        self.run.play(secs);
+        self
+    }
+}
+
+fn say(text: &'static str) -> impl FnOnce(&mut Desk) {
+    move |d| d.say(NoticeKind::Info, text)
+}
+
+fn toast_appears() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(say("Copied 3 lines"), 1.2);
+    s.done()
+}
+
+fn toast_stacks() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(say("Copied 3 lines"), 0.6)
+        .arrive(say("Saved the layout as phux"), 1.2);
+    s.done()
+}
+
+/// An info toast goes on its own once its time is up, nothing pressed.
+fn toast_expires() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(say("Copied 3 lines"), 7.0);
+    s.done()
+}
+
+/// Its close button takes it.
+fn toast_dismissed() -> Recording {
+    let mut s = Stage::new(false);
+    s.arrive(say("Copied 3 lines"), 1.0)
+        .click("toast-close", 1.0);
+    s.done()
+}
+
+/// Closing a terminal asks first; Escape keeps it.
+fn confirm() -> Recording {
+    let mut s = Stage::with(false, |d| d.settings.confirm_close = true);
+    s.press(Shortcut::CloseTerminal, 1.0)
+        .tap_key(Key::Escape, 1.0);
+    s.done()
+}
+
+/// A secondary click in the terminal opens its menu; Escape shuts it.
+fn menu() -> Recording {
+    let mut s = Stage::new(false);
+    s.run.act("secondary click", |rt| {
+        let (x, y) = (640.0, 420.0);
+        rt.pointer_move(x, y);
+        rt.secondary_down(x, y);
+        rt.secondary_up(x, y);
+    });
+    s.run.play(1.0);
+    s.tap_key(Key::Escape, 1.0);
+    s.done()
+}
+
+/// With the toolbar on hover, the pointer at the top edge brings the band
+/// down; leaving takes it back up.
+fn titlebar_hover() -> Recording {
+    let mut s = Stage::with(false, |d| d.settings.title_bar = TitleBar::Hover);
+    s.run
+        .act("pointer to the top", |rt| rt.pointer_move(640.0, 2.0));
+    s.run.play(1.0);
+    s.run
+        .act("pointer away", |rt| rt.pointer_move(640.0, 420.0));
+    s.run.play(1.0);
+    s.done()
+}
+
+/// A query typed into the palette filters its rows as the panel's height
+/// eases to them; clearing it brings them back; Escape closes it.
+fn palette_query() -> Recording {
+    let mut s = Stage::new(false);
+    s.press(Shortcut::Palette, 0.6)
+        .type_words("cargo", 0.08, 0.8)
+        .tap_key(Key::Backspace, 0.08)
+        .tap_key(Key::Backspace, 0.08)
+        .tap_key(Key::Backspace, 0.08)
+        .tap_key(Key::Backspace, 0.08)
+        .tap_key(Key::Backspace, 0.8)
+        .tap_key(Key::Escape, 1.0);
+    s.done()
+}
+
+/// The arrows move the selection pill down the rows and back.
+fn palette_arrows() -> Recording {
+    let mut s = Stage::new(false);
+    s.press(Shortcut::Palette, 0.6)
+        .tap_key(Key::Down, 0.3)
+        .tap_key(Key::Down, 0.3)
+        .tap_key(Key::Down, 0.5)
+        .tap_key(Key::Up, 0.6)
+        .tap_key(Key::Escape, 1.0);
+    s.done()
+}
+
+/// Settings' navigation, clicked: each section replaces the last.
+fn settings_sections() -> Recording {
+    let mut s = Stage::new(false);
+    s.press(Shortcut::Settings, 0.6)
+        .click("settings-terminal", 0.8)
+        .click("settings-appearance", 0.8);
+    s.done()
+}
+
+/// The agent in terminal `id` reports `state`.
+fn reports(id: u32, kind: &'static str, state: &'static str) -> impl FnOnce(&mut Desk) {
+    move |d| {
+        d.activities.apply(&agent(id, kind, state), &[]);
+    }
+}
+
+/// Two agents wait in the open Inbox; one is answered elsewhere and its
+/// item goes, the one below closing the gap. The sidebar is folded: its
+/// rows' words change with the same news, and they are its cells' to judge.
+fn inbox_answered() -> Recording {
+    let mut s = Stage::with(false, |d| d.set_sidebar_open(false));
+    s.arrive(reports(6, "opencode", "blocked"), 0.6)
+        .press(Shortcut::Inbox, 1.0)
+        .arrive(reports(3, "codex", "working"), 1.2);
+    s.done()
+}

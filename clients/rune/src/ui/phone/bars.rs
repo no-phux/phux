@@ -198,7 +198,7 @@ pub(super) fn computer(desk: &Desk, p: &Look) -> El {
         .radius(p.radius.full)
         .child(
             el().size(dot, dot)
-                .radius(p.radius.full)
+                .radius(dot / 2.0)
                 .fill(p.status.state(desk.link_state()).tone.ink),
         )
         .child(

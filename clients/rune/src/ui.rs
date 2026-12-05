@@ -257,7 +257,7 @@ fn drawer_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
 }
 
 /// What the panes and their chrome move on. A focus, a split, a closed
-/// pane or a tab is a selection, quick and still; only while the sidebar
+/// pane or a tab moves on the stage's spring (`motion::stage`); only while the sidebar
 /// docks or leaves, or the tabs' own row opens or closes, do they ride the
 /// drawer spring, so a fold moves the drawer, the gutters and the panes as
 /// one and a pane's far edge never runs past the window or short of it.
@@ -272,7 +272,7 @@ fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
             t.motion.drawer.exit
         }
     } else {
-        t.motion.select.enter
+        motion::stage(t)
     }
 }
 
@@ -287,6 +287,10 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
             0.0
         })
         .clip_rounded(0.0)
+        // The sidebar keeps its open width as the drawer moves and rides
+        // its trailing edge, so it slides out whole and back in, never
+        // squeezed or cut off mid-row; host and body share the spring.
+        .justify_end()
         .token_motion(drawer_spring(desk, t))
         .on_key(|d: &mut Desk, event, tx| {
             if event.key != rune::Key::Escape {

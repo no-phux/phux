@@ -158,7 +158,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let idle_focus = || {
         desk.native.is_some().then(|| {
             super::questions::retirement_target(
-                el().absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden(),
+                el().absolute(0.0, 0.0)
+                    .size(p.space.hairline, p.space.hairline)
+                    .a11y_hidden(),
                 crate::desk::native_input::IDLE_FIELD_FOCUS,
             )
         })
@@ -357,7 +359,7 @@ pub(super) fn surface(e: El, p: &Tokens) -> El {
 /// A touch control's hover (an iPad pointer) and press washes, and the
 /// pointer.
 pub(super) fn touchable(e: El, p: &Tokens) -> El {
-    super::Pressable::pressable(e, p)
+    super::Pressable::pressable(e.continuous_corners(), p)
 }
 
 /// Whether the floating controls are the system's Liquid Glass: on the
@@ -439,8 +441,8 @@ fn floating_round(
     if !native_glass(desk, p) {
         let dot = (p.space.touch_min - p.space.s4, p.space.s2);
         return surface(round_target(key, name, p), p)
-            .child(glyph(icon, p.icon.size.lg, ink))
-            .children(badge.map(|tone| news::dot(p, dot, p.space.s2, tone)));
+            .child(glyph(icon, p.icon.grid, ink))
+            .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
     }
     let control = Control {
         badge,
@@ -469,18 +471,18 @@ pub(in crate::ui) fn close_button(desk: &Desk, key: &str, name: &str, p: &Tokens
     floating_round(desk, key, name, &icons::CLOSE, "xmark", None, p)
 }
 
-/// A level's way back, leading its header where there is a level to go
-/// back to: the round ‹ beside the close, made the same way.
-pub(in crate::ui) fn back_button(desk: &Desk, key: &str, name: &str, p: &Tokens) -> El {
-    floating_round(
-        desk,
-        key,
-        name,
-        &icons::CHEVRON_LEFT,
-        "chevron.left",
-        None,
-        p,
-    )
+/// Inline actions have the same hit box as floating buttons, with a quiet
+/// glyph that doesn't give every row its own raised surface.
+pub(in crate::ui) fn inline_button(
+    desk: &Desk,
+    key: &str,
+    name: &str,
+    icon: &'static rune::Icon,
+    p: &Tokens,
+) -> El {
+    let target = round_target(key, name, p)
+        .child(glyph(icon, p.icon.grid, p.roles.text.dim.paint()).a11y_hidden());
+    hosted(desk, target, Control::painted(key, name, true))
 }
 
 /// The 44-point round target, also used on shared control faces.

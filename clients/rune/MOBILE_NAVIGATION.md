@@ -12,8 +12,9 @@ also offers **Choose pane** for split tabs, plus Close Terminal, Close Tab and
 Close Session with their existing confirmations.
 Each Sessions heading has its own + for a pane in that session's folder; its
 ⋯ still offers rename, fold and close. New session stays in the bottom dock.
-These floating buttons use native UIKit Liquid Glass on iPhone, with opaque
-fallbacks for accessibility contrast and transparency preferences.
+Floating chrome uses native UIKit Liquid Glass on iPhone, with opaque fallbacks
+for accessibility contrast and transparency preferences. Session headings keep
+their add and overflow actions inline as simple glyphs.
 
 The iPhone opens on the canvas. Tap the terminal to type, or use **Show keyboard**
 or **Show composer** in Terminal actions. Dismissing the keyboard hides the
@@ -34,6 +35,9 @@ Settings → Terminal saves **Pin the arrow pad**, **Shell symbols in the key ba
 and **Navigation keys in the key bar**. Settings → Appearance saves **Always show
 session actions** and **Session position and pane counts** across phone and
 desktop. Attention and current-pane marks never disappear with those options.
+On the phone, Appearance → **Square corners** switches Phux’s controls,
+cards, and sheets from continuous curves to square corners. Tap targets and
+system sheets keep their usual geometry.
 On macOS, **Liquid Glass** in Appearance controls the existing native material;
 explicit configuration and accessibility preferences still take priority.
 
@@ -53,6 +57,10 @@ sizes, Back to terminal scrolls after the actions rather than taking room from
 them; the header's Close stays reachable. At ordinary sizes Back to terminal
 keeps the dedicated footer described below. Icons, action handlers and keyboard
 ownership are unchanged.
+
+At ordinary sizes the Sessions and Terminal actions footers fit their labels.
+Settings uses the same inset column as Sessions, with compact rows and the
+current category named in its header. Rows can grow to wrap larger text.
 
 | Piece | Where |
 | --- | --- |

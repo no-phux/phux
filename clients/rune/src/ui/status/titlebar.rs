@@ -115,31 +115,32 @@ pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Op
         // The strip is where the pointer reveals the band: it takes the
         // band's height at once, and the band drops into it from the top
         // edge, fading up, and goes back up the same way.
-        el().key("toolbar-reveal")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h(if shown {
-                t.space.titlebar_h.max(chrome.height)
-            } else {
-                t.space.icon_gap
-            })
-            .frame_motion(rune::Anim::INSTANT)
-            .on_hover_change(|d: &mut Desk, over, _| d.pointer.toolbar = over)
-            .children(shown.then(|| {
-                el().key("toolbar-band")
-                    .w_full()
-                    .transition(crate::ui::motion::slide_fade(Edge::Top, t.motion.pop, t))
-                    .child(band(
-                        desk,
-                        p,
-                        chrome,
-                        if desk.flush() {
-                            t.roles.layer.ground.paint()
-                        } else {
-                            t.roles.layer.sidebar.paint()
-                        },
-                    ))
-            }))
+        motion::steps(
+            el().key("toolbar-reveal")
+                .absolute(0.0, 0.0)
+                .w_full()
+                .h(if shown {
+                    t.space.titlebar_h.max(chrome.height)
+                } else {
+                    t.space.icon_gap
+                }),
+        )
+        .on_hover_change(|d: &mut Desk, over, _| d.pointer.toolbar = over)
+        .children(shown.then(|| {
+            el().key("toolbar-band")
+                .w_full()
+                .transition(crate::ui::motion::slide_fade(Edge::Top, t.motion.pop, t))
+                .child(band(
+                    desk,
+                    p,
+                    chrome,
+                    if desk.flush() {
+                        t.roles.layer.ground.paint()
+                    } else {
+                        t.roles.layer.sidebar.paint()
+                    },
+                ))
+        }))
     })
 }
 

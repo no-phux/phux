@@ -108,7 +108,11 @@ fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
     let s = &p.space;
     let heading = text(title)
         .key("phone-navigation-heading")
-        .font(p.phone.title.semibold())
+        .font(if p.large_text() {
+            p.phone.title.semibold()
+        } else {
+            p.phone.lead.semibold()
+        })
         .color(p.roles.text.text.paint())
         .role("heading")
         .wrap()
@@ -172,7 +176,7 @@ const fn column_max() -> f32 {
 
 /// A row nested in a padded panel: the panel's radius less its inset.
 fn nested(p: &Look) -> f32 {
-    (p.radius.xl - p.space.s1).max(p.radius.xs)
+    p.nested(p.radius.xl, p.space.s1)
 }
 
 /// A floating panel of rows, such as the long-press menu: rows inset by
@@ -221,6 +225,7 @@ fn control(
         .min_w(p.space.touch_min)
         .px(p.space.s3)
         .radius(p.radius.md)
+        .continuous_corners()
         .items_center()
         .label(label.to_owned())
         .focusable(true)
@@ -321,7 +326,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
                 .scroll_margin(s.s2)
                 .child(list.px(margin).py(s.s2)),
         )
-        .child(el().w_full().px(margin).pt(s.s2).child(footer))
+        .child(row().w_full().px(margin).pt(s.s1).center().child(footer))
 }
 
 /// The session search: the magnifier in the rows' leading column, the
@@ -382,7 +387,7 @@ fn search(phone: &Phone, p: &Look) -> El {
                 .center()
                 .preserve_focus_on_press(true)
                 .child(
-                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
+                    rune::icon(&icons::CLOSE, p.icon.grid)
                         .color(dim)
                         .a11y_hidden(),
                 )

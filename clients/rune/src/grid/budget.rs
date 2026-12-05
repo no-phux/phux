@@ -51,8 +51,8 @@ fn panes(state: &Panes, _: &mut Cx<Panes>) -> El {
             true,
             true,
             &state.metrics,
-            selection,
-            Bold::default(),
+            (selection, Bold::default()),
+            false,
         ));
     }
     out
@@ -247,8 +247,9 @@ fn wide_phases() {
         replica.feed(&redraw(60, 200, index));
         draw(&mut runtime);
     });
-    // The pattern repeats a frame back 27 rows away, and those rows are kept.
-    assert_eq!(redrawn.rows, 1824, "wide_redraw");
+    // The pattern repeats a frame back 27 rows away, and those rows are
+    // kept; the cursor, drawn over the grid, never makes a row new.
+    assert_eq!(redrawn.rows, 1761, "wide_redraw");
     replica.feed(&scroll_line(60, 9999));
     draw(&mut runtime);
     let scroll = phase("wide_scroll", FRAMES, |index| {

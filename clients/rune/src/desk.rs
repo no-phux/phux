@@ -30,6 +30,8 @@ mod clipboard_write;
 mod compat;
 pub(crate) mod connection;
 mod copy_mode;
+mod defaults;
+use defaults::{apply_file_keys, launch_with_defaults};
 mod events;
 mod find;
 mod fleet;
@@ -251,23 +253,6 @@ pub struct Desk {
     pub native: Option<crate::mobile::Platform>,
 }
 
-/// `defaults.attach-session` opens this computer's server unless a flag or
-/// link named a session.
-fn launch_with_defaults(resolved: &Resolved, remote: bool, attach: Option<String>) -> Resolved {
-    let mut launch = resolved.clone();
-    if !remote && launch.session.is_none() {
-        launch.session = attach.filter(|s| !s.trim().is_empty());
-    }
-    launch
-}
-
-/// Bind `[rune.keys]` and the session order; what was wrong with the keys.
-fn apply_file_keys(file: &phux_config_core::RuneCfg) -> Option<String> {
-    let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
-    phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
-    (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
-}
-
 impl std::fmt::Debug for Desk {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Desk")
@@ -436,7 +421,8 @@ impl Desk {
             | self.pump_onboarding(tx)
             | self.follow_accessibility()
             | self.phone_return(tx)
-            | self.settle_switcher();
+            | self.settle_switcher()
+            | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
         let updated = updated | crate::features::before_poll(self);
@@ -448,8 +434,8 @@ impl Desk {
         };
         let epoch = self.connection.view_epoch;
         let keyboard = self.shown_resource().cloned();
-        let (news, moved, reshaped) = self.observe(&client, client.take_activity(), tx);
-        let mut changed = updated | news | self.take_globals(&client);
+        let observed = self.observe(&client, client.take_activity(), tx);
+        let mut changed = updated | observed.changed | self.take_globals(&client);
         let held = self.connection.reveal.is_some();
         if self.follow_reveal() {
             tx.wake_after(Duration::from_millis(250));
@@ -462,7 +448,7 @@ impl Desk {
         } else {
             changed |= dictating;
         }
-        let rearrange = updated || moved;
+        let rearrange = updated || observed.rearrange;
         changed |= self.drop_dead_views(&client) | self.tend_popup(&client, tx);
         let opened = self.settle_home(&client) | self.open_wanted(&client);
         changed |= opened;
@@ -474,7 +460,7 @@ impl Desk {
             changed |= laid_out;
             arrived |= laid_out;
         }
-        arrived |= reshaped || self.shown_resource() != keyboard.as_ref();
+        arrived |= observed.reshaped || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);

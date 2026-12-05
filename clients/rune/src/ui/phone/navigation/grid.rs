@@ -4,7 +4,7 @@
 //! trailing column for chevrons, checks and the search field's clear.
 //!
 //! At 393 points and the default text size: cards 16–377, section titles,
-//! the leading column and every mark's leading edge at 32, text from 64,
+//! the leading column and every mark's leading edge at 32, text from 60,
 //! the trailing column 345–361.
 use rune::{Color, El, el, row};
 
@@ -33,7 +33,7 @@ pub(super) fn glyph(p: &Look) -> f32 {
 /// The leading column's width: the grid's up to its cap, then as wide as
 /// the mark it holds and a step, so text never runs into a grown mark.
 pub(super) fn lead_w(p: &Look) -> f32 {
-    let capped = (p.space.s5 + p.space.s1) * p.type_scale.min(GRID_CAP);
+    let capped = p.space.s5 * p.type_scale.min(GRID_CAP);
     capped.max(glyph(p) + p.space.s1)
 }
 
@@ -53,7 +53,7 @@ pub(super) fn trail_mark(p: &Look) -> f32 {
     if p.type_scale > GRID_CAP {
         trail_w(p)
     } else {
-        p.icon.size.md
+        p.icon.size.sm
     }
 }
 
@@ -65,7 +65,7 @@ pub(super) fn clear_inset(p: &Look) -> f32 {
 
 /// The space between blocks: Connections, each section, Quiet.
 pub(super) fn block_gap(p: &Look) -> f32 {
-    p.space.s6
+    p.space.s4
 }
 
 /// Resting lists sit close to the drawer's tone. Light glass groups can

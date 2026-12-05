@@ -299,16 +299,13 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let header = Heading::Session.shell(session.element_key(), t);
     // Folded over what you are looking at, the session is where you are:
     // the sidebar's one selection slides here.
-    let header = if session.current && folded {
-        header.child(super::rows::selection_pill(
+    let header = header
+        .child(super::rows::selection_slot(
+            session.current && folded,
             element_keys::SIDEBAR_SELECTION,
             t.radius.sm,
             t,
         ))
-    } else {
-        header
-    };
-    let header = header
         .child(session_heading(session, false, t).grow(1.0))
         .children(folded.then(|| attention_dot(session.counts, t)).flatten())
         .child(session_tools(session, t))
@@ -333,7 +330,10 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
     } else {
         under_pointer(controls)
     };
+    // Keyed: a folded session's attention dot comes and goes before it,
+    // and it must stay put rather than remount through the dot.
     row()
+        .key("session-tools")
         .items_center()
         .children(session.indicators.then(|| {
             text(session.pane_count.to_string())

@@ -17,6 +17,8 @@ pub(crate) struct Drawn {
     pub(crate) sessions: HashSet<(SessionKey, u32)>,
     /// Rows drawn, by their lead resource, which names and keys each.
     pub(crate) rows: HashSet<ResourceId>,
+    /// The same rows, top to bottom.
+    pub(crate) order: Vec<ResourceId>,
 }
 
 impl Drawn {
@@ -94,6 +96,9 @@ fn split(model: &Model<'_>, leaf: usize) -> bool {
 
 fn row(model: &Model<'_>, desk: &Desk, leaf: usize, out: &mut Drawn) {
     if let Unit::Local(item) = &model.units[leaf] {
-        out.rows.insert(item.lead(&desk.activities).id.clone());
+        let id = item.lead(&desk.activities).id.clone();
+        if out.rows.insert(id.clone()) {
+            out.order.push(id);
+        }
     }
 }

@@ -66,7 +66,7 @@ from evidence, state the assumption in the PR, and keep going.
   200 lines. `../rune.git` mirrors upstream; refresh it with
   `git -C ../rune.git fetch -q --prune`.
 - **Phone delivery** is `clients/rune/ios/phone.sh`'s watcher, not yours
-  (step 9). Leave `PHONE.json`, signing, the OTA host and the device alone.
+  (step 9). Leave its configuration, signing, the page's host and the device alone.
 - **The installed `phux` and its server are production, and you run inside
   them.** Never build against their socket, never replace the binary, never
   `phux upgrade`. Every shell command you run inherits the production

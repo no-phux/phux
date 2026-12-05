@@ -168,6 +168,17 @@ enum NativeControlsContractTests {
                     "Changed native control geometry was ignored")
         try require(button.alpha == 0.5 && !button.isEnabled, "Changed native control state was ignored")
         try require(button.configuration?.baseForegroundColor != oldInk, "Changed native control look was ignored")
+        changed[0]["square"] = true
+        controls.update(changed)
+        try require(button.configuration?.cornerStyle == .fixed &&
+                    button.configuration?.background.cornerRadius == 0,
+                    "Square corners did not reach the UIKit button")
+        try require(button.frame == CGRect(x: 30, y: 90, width: 140, height: 52),
+                    "Square corners changed the native hit target")
+        changed[0]["square"] = false
+        controls.update(changed)
+        try require(button.configuration?.cornerStyle == .capsule,
+                    "Rounded mode did not restore the UIKit capsule")
         controls.removeAll()
     }
 }
