@@ -116,12 +116,29 @@ class Private:
                 self.save_state()
 
     def save_state(self):
+        # Only known private fixture data, never arbitrary config, tokens or code.
         root = Path(self.env["XDG_STATE_HOME"])
-        for name in ("worker.json", "preferences.json", "qualification.json"):
-            for source in root.rglob(name):
-                destination = self.output / "state" / source.relative_to(root)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, destination)
+        for name in ("worker.json", "preferences.json", "qualification.json", "negative.json"):
+            for index, source in enumerate(root.rglob(name)):
+                if index == 8:
+                    break
+                self.save_evidence(source, self.output / "state" / source.relative_to(root), 262144)
+        for name in ("seed.input", "peer.input"):
+            self.save_evidence(self.root / name, self.output / name, 65536)
+
+    @staticmethod
+    def save_evidence(source, destination, limit):
+        if source.is_symlink():
+            return
+        try:
+            with source.open("rb") as stream:
+                data = stream.read(limit + 1)
+        except FileNotFoundError:
+            return
+        if len(data) > limit:
+            return  # Never truncate into apparently complete JSON/input evidence.
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(data)
 
 
 def accepting(path):

@@ -8,9 +8,10 @@ MAX_FRAME = 65536
 
 
 class Stopped(Exception):
-    def __init__(self, status, reason):
+    def __init__(self, status, reason, result=None):
         super().__init__(status + ": " + reason)
         self.status = status
+        self.result = result if result is not None else {"status": status, "reason": reason}
 
 
 def unique_object(pairs):
@@ -73,7 +74,7 @@ class Dialogue:
         result = reply["result"]
         status = result["status"]
         if status != "success":
-            raise Stopped(status, result.get("reason", "no reason supplied"))
+            raise Stopped(status, result.get("reason", "no reason supplied"), result=result)
         value = result["value"]
         if value.get("kind") != kind:
             raise ValueError("unexpected effect result kind")
