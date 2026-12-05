@@ -13,15 +13,12 @@ pub const BUNDLED_POINTER: &str = ".phux-bundled-current";
 /// not permission to silently fall back to older mutable code.
 pub fn bundled_snapshot(root: &Path) -> Result<Option<PathBuf>, DistroError> {
     let pointer = root.join(BUNDLED_POINTER);
-    let text = match std::fs::read_to_string(&pointer) {
-        Ok(text) => text,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(DistroError::Unreadable {
-                path: pointer,
-                source,
-            });
-        }
+    let Some(text) = read_selector(&pointer).map_err(|source| DistroError::Unreadable {
+        path: pointer.clone(),
+        source,
+    })?
+    else {
+        return Ok(None);
     };
     let relative = Path::new(text.trim());
     if !valid_address(relative) {
@@ -44,6 +41,33 @@ pub fn bundled_snapshot(root: &Path) -> Result<Option<PathBuf>, DistroError> {
         });
     }
     Ok(Some(snapshot))
+}
+
+fn read_selector(path: &Path) -> std::io::Result<Option<String>> {
+    use std::io::Read as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => return Err(err),
+    };
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::other(
+            "bundled selector is not a regular file",
+        ));
+    }
+    let mut text = String::new();
+    file.take(4097).read_to_string(&mut text)?;
+    if text.len() > 4096 {
+        return Err(std::io::Error::other("bundled selector exceeds 4096 bytes"));
+    }
+    Ok(Some(text))
 }
 
 fn valid_address(path: &Path) -> bool {
