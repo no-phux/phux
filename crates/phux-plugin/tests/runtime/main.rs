@@ -6,6 +6,8 @@ mod action_runtime;
 mod catalog_runtime;
 #[cfg(unix)]
 mod continuation_runtime;
+#[cfg(unix)]
+mod exit_runtime;
 mod launch_runtime;
 #[cfg(unix)]
 mod session_bounds;
