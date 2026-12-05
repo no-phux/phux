@@ -76,14 +76,22 @@ pub(super) fn publish(
     plugins: &Path,
     doc: ConfigDocument,
     lock: &PluginLockFile,
+    config_before: String,
+    lock_before: PluginLockFile,
 ) -> Result<(), String> {
+    if !same_lock(&read_lockfile(plugins)?, &lock_before) {
+        return Err(
+            "plugins.lock changed during package preparation; retry without overwriting it"
+                .to_owned(),
+        );
+    }
     let config = phux_config::loader::config_path();
     let journal = Journal {
         version: 1,
-        config_before: read_optional(&config)?,
+        config_before,
         config_after: doc.to_string(),
         config,
-        lock_before: read_lockfile(plugins)?,
+        lock_before,
         lock_after: lock.clone(),
     };
     atomic_write(
@@ -92,6 +100,7 @@ pub(super) fn publish(
     )?;
     // A failed commit leaves the journal, preserving intent for the next writer.
     doc.commit()?;
+    validate_recovery_lock(plugins, &journal, &plugins.join(JOURNAL))?;
     write_lockfile(plugins, lock)?;
     remove_journal(plugins)
 }
@@ -107,6 +116,7 @@ fn recover(plugins: &Path) -> Result<(), String> {
         return Err("unsupported plugin publication journal version".to_owned());
     }
     validate_recovery_lock(plugins, &journal, &path)?;
+    super::install::verify_lock_revisions(plugins, &journal.lock_before, &journal.lock_after)?;
     recover_config(&journal, &path)?;
     write_lockfile(plugins, &journal.lock_after)?;
     remove_journal(plugins)
@@ -162,7 +172,7 @@ fn remove_journal(plugins: &Path) -> Result<(), String> {
     sync_directory(plugins)
 }
 
-pub(super) fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
+pub(in crate::commands) fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
     let parent = path.parent().ok_or("publication path has no parent")?;
     let temporary = parent.join(format!(".publish-{}-{}", std::process::id(), temp_nonce()));
     let result = write_and_rename(path, &temporary, text);
@@ -185,6 +195,10 @@ fn write_and_rename(path: &Path, temporary: &Path, text: &str) -> Result<(), Str
     std::fs::rename(temporary, path).map_err(|err| err.to_string())?;
     sync_directory(path.parent().ok_or("publication has no parent")?)
 }
+
+#[cfg(test)]
+#[path = "publication_tests.rs"]
+mod tests;
 
 fn sync_directory(path: &Path) -> Result<(), String> {
     std::fs::File::open(path)

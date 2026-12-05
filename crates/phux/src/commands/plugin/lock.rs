@@ -167,7 +167,21 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
             lock.version
         ));
     }
+    validate_entries(&lock)?;
     Ok(lock)
+}
+
+fn validate_entries(lock: &PluginLockFile) -> Result<(), String> {
+    if lock.version == 0 {
+        return Err("plugins.lock has unsupported version 0".to_owned());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in &lock.plugins {
+        if !ids.insert(&entry.id) {
+            return Err(format!("duplicate plugin id {} in plugins.lock", entry.id));
+        }
+    }
+    Ok(())
 }
 
 /// Write the lockfile (entries sorted by id for stable diffs).

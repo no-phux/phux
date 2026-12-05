@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 
 use phux_config::distro::resolve_distro_in;
 
+#[path = "bundled_store.rs"]
+mod store;
+
 /// Marks a directory phux wrote; its contents name the writing version.
 const MARKER: &str = ".phux-bundled";
 
@@ -40,6 +43,7 @@ fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<(), String>
     if !ours && resolve_distro_in("crew", dirs).is_ok() {
         return Ok(());
     }
+    let _writer = store::begin(root)?;
     let stamp = format!(
         "Written by phux {version}, which rewrites this directory when its version changes.\n\
          Delete this file to keep your own edits.\n"
@@ -48,87 +52,65 @@ fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<(), String>
     units.dedup();
     for unit in units {
         let dir = root.join(unit);
-        let marker = dir.join(MARKER);
-        if !prepare_unit(root, unit, &stamp)? {
-            continue;
+        if should_refresh(&dir, &stamp)? {
+            materialize_unit(root, unit, &dir, &stamp)?;
         }
-        for (path, text) in FILES.iter().filter(|(path, _)| self::unit(path) == unit) {
-            write(&root.join(path), text)?;
-        }
-        write(&marker, &stamp)?;
     }
     Ok(())
 }
 
-/// Refresh managed plugins only when no unrecognized files could be user data.
-fn prepare_unit(root: &Path, name: &str, stamp: &str) -> Result<bool, String> {
-    let dir = root.join(name);
+fn should_refresh(dir: &Path, stamp: &str) -> Result<bool, String> {
     match std::fs::read_to_string(dir.join(MARKER)) {
-        Ok(old) if old == stamp => Ok(false),
-        Ok(_) => {
-            if name.starts_with("plugins/") {
-                refuse_unknown_plugin_files(root, &dir, &dir)?;
-            }
-            remove_dir(&dir)?;
-            Ok(true)
-        }
-        Err(_) if dir.exists() => Ok(false), // the user's own copy
-        Err(_) => Ok(true),
+        Ok(old) => Ok(old != stamp),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(!dir.exists()),
+        Err(err) => Err(format!(
+            "could not read bundled marker at {}: {err}",
+            dir.display()
+        )),
     }
 }
 
-/// A previous bundled plugin can contain user data, including unknown state.
-/// Do not remove it unless every entry is part of the current bundle.
-fn refuse_unknown_plugin_files(root: &Path, plugin_dir: &Path, dir: &Path) -> Result<(), String> {
-    let entries =
-        std::fs::read_dir(dir).map_err(|err| format!("could not read {}: {err}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|err| format!("could not read {}: {err}", dir.display()))?;
-        let path = entry.path();
-        inspect_plugin_entry(root, plugin_dir, dir, &entry, &path)?;
+fn materialize_unit(root: &Path, name: &str, dir: &Path, stamp: &str) -> Result<(), String> {
+    // Known state goes outside replaceable code. Unknown files stay in the
+    // complete retained tree; nothing from the previous version is deleted.
+    store::migrate_legacy(dir)?;
+    let staging = root.join(format!(
+        ".bundle-stage-{}-{}",
+        std::process::id(),
+        store::nonce()
+    ));
+    let result = write_unit(&staging, name, stamp);
+    if let Err(err) = result {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(err);
     }
-    Ok(())
+    store::publish(root, dir, &staging, stamp)
 }
 
-fn inspect_plugin_entry(
-    root: &Path,
-    plugin_dir: &Path,
-    dir: &Path,
-    entry: &std::fs::DirEntry,
-    path: &Path,
-) -> Result<(), String> {
-    let kind = entry
-        .file_type()
-        .map_err(|err| format!("could not inspect {}: {err}", path.display()))?;
-    if kind.is_dir() && is_bundled_path(root, path, true)? {
-        return refuse_unknown_plugin_files(root, plugin_dir, path);
+fn write_unit(staging: &Path, name: &str, stamp: &str) -> Result<(), String> {
+    for (path, text) in FILES.iter().filter(|(path, _)| unit(path) == name) {
+        let relative = Path::new(path)
+            .strip_prefix(name)
+            .map_err(|err| err.to_string())?;
+        write(&staging.join(relative), text)?;
     }
-    if kind.is_file() && is_bundled_path(root, path, false)? {
-        return Ok(());
-    }
-    if kind.is_file() && is_unit_marker(plugin_dir, dir, entry) {
-        return Ok(());
-    }
-    Err(format!(
-        "refusing to refresh bundled plugin: unrecognized data at {}; preserve or move it before retrying",
-        path.display()
-    ))
+    write(&staging.join(MARKER), stamp)
 }
 
-fn is_unit_marker(plugin_dir: &Path, dir: &Path, entry: &std::fs::DirEntry) -> bool {
-    dir == plugin_dir && entry.file_name() == MARKER
-}
-
-fn is_bundled_path(root: &Path, path: &Path, directory: bool) -> Result<bool, String> {
-    let relative = path.strip_prefix(root).map_err(|err| err.to_string())?;
-    Ok(FILES.iter().any(|(file, _)| {
-        let file = Path::new(file);
-        if directory {
-            file.starts_with(relative)
+fn sync_tree(dir: &Path) -> Result<(), String> {
+    for entry in std::fs::read_dir(dir).map_err(|err| err.to_string())? {
+        let path = entry.map_err(|err| err.to_string())?.path();
+        if path.is_dir() {
+            sync_tree(&path)?;
         } else {
-            file == relative
+            std::fs::File::open(&path)
+                .and_then(|file| file.sync_all())
+                .map_err(|err| err.to_string())?;
         }
-    }))
+    }
+    std::fs::File::open(dir)
+        .and_then(|file| file.sync_all())
+        .map_err(|err| err.to_string())
 }
 
 /// `distros/crew/lead.md` -> `distros/crew`.
@@ -138,11 +120,6 @@ fn unit(path: &str) -> &str {
         .nth(1)
         .map_or(path.len(), |(at, _)| at);
     &path[..end]
-}
-
-fn remove_dir(dir: &Path) -> Result<(), String> {
-    std::fs::remove_dir_all(dir)
-        .map_err(|err| format!("could not refresh {}: {err}", dir.display()))
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
@@ -242,18 +219,28 @@ mod tests {
     }
 
     #[test]
-    fn refresh_refuses_unknown_plugin_state_without_deleting_it() {
+    fn refresh_retains_unknown_plugin_data_without_deleting_it() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("phux");
         ensure_in(&root, &[], "1.0.0").unwrap();
-        let state = root.join("plugins/continuum/state/archive.json");
+        let state = root.join("plugins/continuum/unknown-user-files/archive.json");
         std::fs::create_dir_all(state.parent().unwrap()).unwrap();
         std::fs::write(&state, "user data").unwrap();
 
-        let err = ensure_in(&root, &[], "1.0.1").unwrap_err();
-        assert!(err.contains("plugins/continuum/state"), "{err}");
-        assert_eq!(std::fs::read_to_string(&state).unwrap(), "user data");
+        ensure_in(&root, &[], "1.0.1").unwrap();
+        let retained = std::fs::read_dir(root.join("bundled-retained"))
+            .unwrap()
+            .map(|entry| {
+                entry
+                    .unwrap()
+                    .path()
+                    .join("unknown-user-files/archive.json")
+            })
+            .find(|path| path.is_file())
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(retained).unwrap(), "user data");
         assert!(root.join("plugins/continuum/phux-plugin.toml").is_file());
+        assert!(!state.exists(), "data is in retained tree, not new code");
     }
 
     #[test]

@@ -142,6 +142,95 @@ fn v1_restore_adopts_legacy_snapshot_retains_unknown_and_upgrades_lock() {
 }
 
 #[test]
+fn tar_restore_is_exact_offline_and_rebuilds_only_matching_archive() {
+    use std::process::Command;
+    let home = TestHome::new();
+    let source = home.scratch.join("fixture");
+    let tarball = home.scratch.join("package.tar");
+    let id = "example.tar-restore";
+    write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+    assert!(
+        Command::new("tar")
+            .arg("-cf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&source)
+            .arg(".")
+            .status()
+            .unwrap()
+            .success()
+    );
+    install(&home, tarball.to_str().unwrap());
+    let original = home.installed_dir(id);
+    std::fs::rename(&tarball, home.scratch.join("offline.tar")).unwrap();
+    restore(&home, id);
+    std::fs::rename(&original, home.scratch.join("retained")).unwrap();
+    let (code, _, err) = home.run(&["plugin", "restore", id]);
+    assert_ne!(code, 0);
+    assert!(err.contains("no longer exists"), "{err}");
+    std::fs::rename(home.scratch.join("offline.tar"), &tarball).unwrap();
+    restore(&home, id);
+    assert_eq!(home.installed_dir(id), original);
+}
+
+#[test]
+fn plugin_ids_with_case_or_punctuation_do_not_share_revisions() {
+    let home = TestHome::new();
+    for (index, id) in ["example:a", "example-a", "Example-a"].iter().enumerate() {
+        let source = home.scratch.join(format!("source-{index}"));
+        write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+        install(&home, source.to_str().unwrap());
+    }
+    let paths: std::collections::BTreeSet<_> = ["example:a", "example-a", "Example-a"]
+        .iter()
+        .map(|id| home.installed_dir(id))
+        .collect();
+    assert_eq!(paths.len(), 3);
+    for path in paths {
+        assert!(path.join("payload.txt").is_file());
+    }
+}
+
+#[test]
+fn interrupted_real_update_pointer_cutover_recovers_on_next_writer() {
+    let home = TestHome::new();
+    let source = home.scratch.join("source");
+    let id = "example.recovery";
+    write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+    install(&home, source.to_str().unwrap());
+    let config_before = std::fs::read_to_string(home.config_toml()).unwrap();
+    let lock_before = serde_json::to_value(
+        toml::from_str::<toml::Value>(&std::fs::read_to_string(home.lockfile()).unwrap()).unwrap(),
+    )
+    .unwrap();
+    write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
+    assert_eq!(home.run(&["plugin", "update", id]).0, 0);
+    let config_after = std::fs::read_to_string(home.config_toml()).unwrap();
+    let lock_after_text = std::fs::read_to_string(home.lockfile()).unwrap();
+    let lock_after =
+        serde_json::to_value(toml::from_str::<toml::Value>(&lock_after_text).unwrap()).unwrap();
+    std::fs::write(home.config_toml(), &config_before).unwrap();
+    let old_lock = toml::to_string(&lock_before).unwrap();
+    std::fs::write(home.lockfile(), old_lock).unwrap();
+    let journal = serde_json::json!({"version":1,"config":home.config_toml(),"config_before":config_before,"config_after":config_after,"lock_before":lock_before,"lock_after":lock_after});
+    std::fs::write(
+        home.plugins_dir().join(".publication.json"),
+        journal.to_string(),
+    )
+    .unwrap();
+    restore(&home, id);
+    assert_eq!(
+        std::fs::read_to_string(home.config_toml()).unwrap(),
+        config_after
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.lockfile()).unwrap(),
+        lock_after_text
+    );
+    assert!(!home.plugins_dir().join(".publication.json").exists());
+}
+
+#[test]
 fn future_locks_are_never_rewritten() {
     let home = TestHome::new();
     std::fs::create_dir_all(home.plugins_dir()).unwrap();
@@ -153,6 +242,87 @@ fn future_locks_are_never_rewritten() {
         assert!(err.contains("newer than this phux reads"), "{err}");
         assert_eq!(std::fs::read_to_string(home.lockfile()).unwrap(), text);
     }
+}
+
+#[test]
+fn update_of_unlinked_package_does_not_reenable_it() {
+    let home = TestHome::new();
+    let source = home.scratch.join("source");
+    let id = "example.unlinked";
+    write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+    install(&home, source.to_str().unwrap());
+    assert_eq!(home.run(&["plugin", "unlink", id]).0, 0);
+    write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
+    let (code, _, err) = home.run(&["plugin", "update", id]);
+    assert_eq!(code, 0, "{err}");
+    let (_, output, _) = home.run(&["plugin", "list", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert!(doc["plugins"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn inherited_pointer_cutover_preserves_siblings_and_disabled_intent() {
+    let home = TestHome::new();
+    let source = home.scratch.join("source");
+    let sibling = home.scratch.join("sibling");
+    let id = "example.inherited";
+    write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+    write_fixture_plugin(&sibling, "example.sibling", "0.1.0", "0.0.1", "");
+    install(&home, source.to_str().unwrap());
+    let layer = home.scratch.join("layer.toml");
+    std::fs::write(
+        &layer,
+        format!(
+            "[[plugins]]\nmanifest = '{}'\nenabled = false\n[[plugins]]\nmanifest = '{}'\n",
+            home.installed_dir(id).join("phux-plugin.toml").display(),
+            sibling.join("phux-plugin.toml").display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        home.config_toml(),
+        format!("extends = ['{}']\n", layer.display()),
+    )
+    .unwrap();
+    write_fixture_plugin(&source, id, "0.2.0", "0.0.1", "");
+    let (code, _, err) = home.run(&["plugin", "update", id]);
+    assert_eq!(code, 0, "{err}");
+    let (code, output, err) = home.run(&["plugin", "list", "--json"]);
+    assert_eq!(code, 0, "{err}");
+    let doc: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(doc["plugins"].as_array().unwrap().len(), 2);
+    assert_eq!(doc["plugins"][0]["version"], "0.2.0");
+    assert_eq!(doc["plugins"][0]["enabled"], false);
+    assert_eq!(doc["plugins"][1]["id"], "example.sibling");
+}
+
+#[test]
+fn failing_update_build_leaves_all_previous_pointers_and_user_data() {
+    let home = TestHome::new();
+    let source = home.scratch.join("source");
+    let id = "example.failed-update";
+    write_fixture_plugin(&source, id, "0.1.0", "0.0.1", "");
+    install(&home, source.to_str().unwrap());
+    let previous = home.installed_dir(id);
+    std::fs::write(previous.join("unknown"), "keep").unwrap();
+    let lock = std::fs::read(home.lockfile()).unwrap();
+    let config = std::fs::read(home.config_toml()).unwrap();
+    write_fixture_plugin(
+        &source,
+        id,
+        "0.2.0",
+        "0.0.1",
+        "[[build]]\ncommand = [\"sh\", \"-c\", \"exit 9\"]",
+    );
+    let (code, _, err) = home.run(&["plugin", "update", id]);
+    assert_ne!(code, 0);
+    assert!(err.contains("exit code 9"), "{err}");
+    assert_eq!(std::fs::read(home.lockfile()).unwrap(), lock);
+    assert_eq!(std::fs::read(home.config_toml()).unwrap(), config);
+    assert_eq!(
+        std::fs::read_to_string(previous.join("unknown")).unwrap(),
+        "keep"
+    );
 }
 
 #[test]
