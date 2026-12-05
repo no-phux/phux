@@ -113,10 +113,7 @@ impl Desk {
             (_, Some(tree)) => tree,
             (_, None) => LayoutNode::Leaf(shown),
         };
-        let tree = match &self.connection.dragging {
-            Some((path, ratio)) => with_ratio(&tree, path, *ratio).unwrap_or(tree),
-            None => tree,
-        };
+        let tree = self.divider_shown(client, tree);
         let changed = self.connection.layout.as_ref() != Some(&tree);
         // Everything on screen counts as seen, not only the keyboard's pane.
         if self.focused {
@@ -316,42 +313,6 @@ impl Desk {
             // The divider's own width is not either side's.
             .map_or(0.0, |size| (if horizontal { size[0] } else { size[1] }) - phux_design::tokens::SPACE.card_gap)
     }
-
-    /// A divider drag that ended without a drop (Escape, focus lost, a
-    /// system touch cancel): the preview goes back and nothing is written.
-    pub fn cancel_divider(&mut self) {
-        if self.connection.dragging.take().is_some()
-            && let Some(client) = self.connection.client.clone()
-        {
-            self.refresh_layout(&client);
-        }
-    }
-
-    /// A divider drag: preview the ratio locally, and write it on release.
-    pub fn drag_divider(&mut self, path: SplitPath, ratio: f32, done: bool) {
-        let ratio = ratio.clamp(MIN_RATIO, 1.0 - MIN_RATIO);
-        let Some(client) = self.connection.client.clone() else {
-            return;
-        };
-        if !done {
-            self.connection.dragging = Some((path, ratio));
-            self.refresh_layout(&client);
-            return;
-        }
-        self.connection.dragging = None;
-        if let Some((session, mut doc)) = self.arrangement(&client)
-            && let Some(group) = doc.active_group_mut()
-            && let Some(tree) = group
-                .tree
-                .as_ref()
-                .and_then(|t| with_ratio(t, &path, ratio))
-        {
-            group.tree = Some(tree);
-            self.write_arrangement(&client, session, &doc, "Divider not saved");
-        }
-        self.refresh_layout(&client);
-        self.fit();
-    }
 }
 
 /// `tree` without leaves whose terminal the server no longer lists (the
@@ -460,5 +421,6 @@ mod tests {
     }
 }
 
+pub(crate) mod divider;
 #[cfg(test)]
 mod source_admission;

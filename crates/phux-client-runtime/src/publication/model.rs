@@ -158,6 +158,41 @@ impl GridFrame {
             .unwrap_or(false)
     }
 
+    /// The row just below a scrolled-back viewport ([`GridBuffer::fringe`])
+    /// as a one-row frame of its own, against the same colors and without
+    /// a cursor or images, for a consumer that scrolls by less than a row
+    /// to paint under the last. `None` when the projection carried none:
+    /// the viewport follows the live tail.
+    #[must_use]
+    pub fn fringe(&self) -> Option<Self> {
+        let buffer = &self.buffer;
+        if buffer.fringe.is_empty() || buffer.fringe.len() != usize::from(self.cols) {
+            return None;
+        }
+        Some(Self {
+            terminal_id: self.terminal_id.clone(),
+            generation: self.generation,
+            stream_id: self.stream_id,
+            bootstrap_id: self.bootstrap_id,
+            last_seq: self.last_seq,
+            cols: self.cols,
+            rows: 1,
+            cursor: Cursor::default(),
+            scrollbar: self.scrollbar,
+            colors: self.colors.clone(),
+            images: Vec::new(),
+            damage: GridDamage::Full,
+            buffer: GridBuffer {
+                cells: buffer.fringe.clone(),
+                utf8: buffer.utf8.clone(),
+                metadata: buffer.fringe_metadata.clone(),
+                row_dirty: vec![true],
+                row_wrapped: vec![false],
+                ..GridBuffer::default()
+            },
+        })
+    }
+
     /// The cell at `(row, col)`, if inside the viewport.
     #[must_use]
     pub fn cell(&self, row: u16, col: u16) -> Option<&Cell> {

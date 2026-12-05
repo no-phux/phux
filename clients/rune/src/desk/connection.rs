@@ -107,20 +107,19 @@ pub struct Connection {
     /// Retained views of panes besides the focused one.
     pub others: HashMap<ResourceId, Option<ViewId>>,
     pub zoomed: Option<ResourceId>,
-    /// Divider drag preview, committed only on release.
-    pub(super) dragging: Option<(SplitPath, f32)>,
+    /// A divider's ratio ahead of the server: dragged, or written.
+    pub(super) divider: super::layout::divider::Divider,
     /// Spawns waiting for their original session's arrangement.
     pub(super) unplaced_splits: Vec<splits::Unplaced>,
     pub(super) layout_ops: HashSet<OperationId>,
     /// Requested spawns and their captured destination/placement.
     pub(super) pending_splits: HashMap<u32, (Option<SessionKey>, Placement)>,
-    pub(super) wheel_pane: Option<ResourceId>,
     pub(super) mouse_capture: Option<(ResourceId, mouse::Press)>,
     pub(super) mouse_position: Option<mouse::ReportedPosition>,
     pub(super) split_sizes: HashMap<SplitPath, [f32; 2]>,
     pub(super) fetched: HashSet<ArrangementKey>,
     pub(super) gesture: u64,
-    pub(super) wheel_rows: f32,
+    pub(super) wheel: mouse::Wheel,
     pub(super) sessions_seq: u32,
     /// The exact fenced frame awaiting Rune's drawn receipt.
     pub painted: RefCell<Option<Painted>>,
@@ -186,17 +185,16 @@ impl Default for Connection {
             layout: None,
             others: HashMap::new(),
             zoomed: None,
-            dragging: None,
+            divider: super::layout::divider::Divider::default(),
             unplaced_splits: Vec::new(),
             layout_ops: HashSet::new(),
             pending_splits: HashMap::new(),
-            wheel_pane: None,
             mouse_capture: None,
             mouse_position: None,
             split_sizes: HashMap::new(),
             fetched: HashSet::new(),
             gesture: 0,
-            wheel_rows: 0.0,
+            wheel: mouse::Wheel::default(),
             sessions_seq: 0,
             painted: RefCell::new(None),
             focus_told: None,

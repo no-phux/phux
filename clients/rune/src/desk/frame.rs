@@ -15,6 +15,33 @@ use super::{Desk, Painted};
 /// How long the title bar shows the terminal's size after it changes.
 const SIZE_GLANCE: f64 = 1.2;
 
+/// A blinking cursor's phase and the opacity it draws at.
+#[derive(Debug)]
+pub(crate) struct Blink {
+    /// When typing last restarted the blink (app clock seconds).
+    since: f64,
+    /// The cursor's opacity, published to its element without a rebuild:
+    /// it fades between phases (`grid::caret`).
+    glow: rune::Live<f32>,
+}
+
+impl Default for Blink {
+    fn default() -> Self {
+        Self {
+            since: 0.0,
+            glow: rune::Live::new(1.0),
+        }
+    }
+}
+
+impl Blink {
+    /// The cursor's opacity, fading on `t`'s fade curve, or flipping under
+    /// Reduce Motion.
+    pub(crate) fn glow(&self, t: &crate::ui::Tokens) -> rune::live::Binding<f32> {
+        crate::ui::motion::caret(&self.glow, t)
+    }
+}
+
 impl Desk {
     /// Ghostty's cursor blink: 600 ms phases while the window has focus and
     /// the program asked for a blinking cursor, restarting on typing. Wakes
@@ -30,7 +57,7 @@ impl Desk {
                 .and_then(|(_, view)| client.acquire_view(view?))
                 .is_some_and(|f| f.cursor.blinking && f.cursor.visible);
         let on = if blinking {
-            let elapsed = (self.clock - self.blink_since).max(0.0);
+            let elapsed = (self.clock - self.blink.since).max(0.0);
             let into = elapsed % (2.0 * PHASE);
             let next = if into < PHASE {
                 PHASE - into
@@ -44,6 +71,7 @@ impl Desk {
         };
         let changed = on != self.blink_on;
         self.blink_on = on;
+        self.blink.glow.set(if on { 1.0 } else { 0.0 });
         if changed {
             self.generation += 1;
         }
@@ -92,9 +120,11 @@ impl Desk {
     }
 
     /// Typing shows the cursor and restarts its blink.
-    pub(crate) const fn restart_blink(&mut self) {
-        self.blink_since = self.clock;
+    pub(crate) fn restart_blink(&mut self) {
+        self.blink.since = self.clock;
         self.blink_on = true;
+        // Solid at once, not faded back in: the cursor follows the typing.
+        self.blink.glow.snap(1.0);
     }
 
     /// A pane's grid area in points, from its last layout.
@@ -134,7 +164,7 @@ impl Desk {
     pub(super) fn fit(&mut self) {
         // A divider on the move resizes only what is drawn; the programs get
         // one resize on release, not a redraw per frame of the drag.
-        if self.connection.dragging.is_some() {
+        if self.connection.divider.dragging() {
             return;
         }
         let Some(client) = self.connection.client.clone() else {
@@ -239,6 +269,9 @@ impl Desk {
         self.connection.painted.replace(painted);
     }
 }
+
+#[cfg(test)]
+mod blink_tests;
 
 #[cfg(test)]
 mod tests {

@@ -215,10 +215,9 @@ pub struct Desk {
     onboarding_dir: Option<PathBuf>,
     /// What every terminal is doing, for the sidebar's marks.
     pub activities: crate::activity::Activities,
-    /// The blink phase a blinking cursor shows now, and when typing last
-    /// restarted it (app clock seconds).
+    /// The blink phase a blinking cursor shows now, and its fade.
     pub blink_on: bool,
-    blink_since: f64,
+    pub(crate) blink: frame::Blink,
     /// The shown terminal's grid size as last seen, until when (app clock)
     /// the title bar shows it after a window resize, and whether it did.
     size_seen: Option<(u16, u16)>,
@@ -367,7 +366,7 @@ impl Desk {
             onboarding_dir: onboarding::default_state_dir(),
             activities: crate::activity::Activities::default(),
             blink_on: true,
-            blink_since: 0.0,
+            blink: frame::Blink::default(),
             size_seen: None,
             size_until: 0.0,
             size_was_shown: false,
@@ -447,6 +446,7 @@ impl Desk {
             return updated | self.tend_link(tx);
         };
         let epoch = self.connection.view_epoch;
+        let keyboard = self.shown_resource().cloned();
         let (news, moved) = self.observe(&client, client.take_activity(), tx);
         let mut changed = updated | news | self.take_globals(&client);
         let held = self.connection.reveal.is_some();
@@ -473,7 +473,7 @@ impl Desk {
             changed |= laid_out;
             arrived |= laid_out;
         }
-        arrived |= moved;
+        arrived |= moved || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);

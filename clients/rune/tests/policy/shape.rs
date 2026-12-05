@@ -15,7 +15,7 @@ use rust::{fields, production, tokens};
 const DESK_FIELDS: usize = 63;
 
 /// Fields of `Connection` (src/desk/connection.rs), `cfg`-gated ones included.
-const CONNECTION_FIELDS: usize = 66;
+const CONNECTION_FIELDS: usize = 65;
 
 /// Times production code outside the phone modules names one of them in a
 /// path (`phone::Page`, `super::phone`, `use .. phone`).

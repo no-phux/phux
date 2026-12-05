@@ -2,7 +2,8 @@
 //! does. Rune lands a commit no input in the window caused (a poll: a
 //! split, a closed pane, a tab another client opened, a new sidebar row,
 //! a question, a toast whose time is up) in one frame unless the poll
-//! asks for motion, so `poll` asks here. Terminal output is not an
+//! asks for motion, so `poll` asks here. The keyboard moving to another
+//! pane (a close elsewhere, `phux focus`) arrives too: its rim moves. Terminal output is not an
 //! arrival: the grid lands its cells at once whatever the commit says.
 
 use rune::Tx;
@@ -13,8 +14,8 @@ impl Desk {
     /// Animate this poll's commit when something arrived from outside the
     /// window, unless a divider is being dragged: the drag's own moves
     /// follow the pointer exactly, and a spring there would lag it.
-    pub(super) fn animate_arrivals(&self, arrived: bool, tx: &mut Tx) {
-        if arrived && self.connection.dragging.is_none() {
+    pub(crate) fn animate_arrivals(&self, arrived: bool, tx: &mut Tx) {
+        if arrived && !self.connection.divider.dragging() {
             tx.animated();
         }
     }
@@ -79,7 +80,7 @@ mod tests {
     #[test]
     fn a_dragged_divider_is_never_lagged_by_a_spring() {
         let mut rt = window();
-        rt.update(|d, _| d.connection.dragging = Some((Vec::new(), 0.5)));
+        rt.update(|d, _| d.connection.divider.held = Some((Vec::new(), 0.5)));
         rt.frame(TICK);
         assert!((grow(&mut rt, true) - 10.0).abs() < 1e-3);
     }

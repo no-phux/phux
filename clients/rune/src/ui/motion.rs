@@ -60,6 +60,38 @@ pub(crate) fn grow(t: &Tokens) -> Transition {
     )
 }
 
+/// Grows in from the enter scale and shrinks back to it as it fades, on
+/// the list springs: a desktop pane card a split brings or a close takes.
+/// Its neighbours move into the room it leaves at once (`pop_layout`).
+pub(crate) fn pane(t: &Tokens) -> Transition {
+    gate(
+        t,
+        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
+    )
+}
+
+/// A split's container and the sides in it: no entrance of their own, so
+/// a pane growing in (`pane`) or flying in shows at its own opacity. One
+/// a close or zoom takes fades on the list's exit, as every removal does,
+/// with the pane still in it.
+pub(crate) fn split(t: &Tokens) -> Transition {
+    gate(t, Transition::identity().springs(t.motion.list))
+}
+
+/// A blinking cursor's opacity, fading between its phases on the fade
+/// curve; under Reduce Motion it flips, as the Mac's cursor blinks on.
+pub(crate) fn caret(glow: &rune::Live<f32>, t: &Tokens) -> rune::live::Binding<f32> {
+    if t.motion.reduced {
+        return glow.into();
+    }
+    let curve = t.motion.fade;
+    let [x1, y1, x2, y2] = [0, 1, 2, 3].map(|i| curve.cubic_bezier.get(i).copied().unwrap_or(0.0));
+    glow.smooth_with(rune::Curve::tween(
+        curve.duration,
+        rune::Easing::cubic(x1, y1, x2, y2),
+    ))
+}
+
 /// A page that slides a whole width: in from `-way`, out toward `way`
 /// (`-1` is the leading edge), on the page springs.
 pub(crate) fn page(way: f32, t: &Tokens) -> Transition {
@@ -105,6 +137,8 @@ mod tests {
             ("slide", slide(Edge::Bottom, m.drawer, t)),
             ("rise", rise(Edge::Top, m.pop, t)),
             ("grow", grow(t)),
+            ("pane", pane(t)),
+            ("split", split(t)),
             ("page", page(1.0, t)),
             ("enter", t.enter()),
             ("sheet", crate::ui::phone::motion::sheet(t)),
