@@ -29,6 +29,10 @@ schemars = "1.2.3"
 # The WHATWG parser browsers use, for links a pane asks a client to open.
 url = "2"
 
+[target.'cfg(unix)'.dependencies]
+# Nonblocking/no-follow descriptor reads, matching the config-core source idiom.
+nix = { version = "0.31", default-features = false, features = ["fs"] }
+
 [dev-dependencies]
 insta.workspace = true
 tempfile.workspace = true
