@@ -1,8 +1,8 @@
 //! Topology continuity observed at canonical cache folds, not frontend polls.
 
 use super::{
-    ArrangementKey, ArrangementOwner, ArrangementValue, EntryBinding, HandleDoc, HashSet,
-    OrganizationReplica, Revision, SessionKey, TopologySnapshot,
+    ArrangementKey, ArrangementValue, EntryBinding, HandleDoc, HashSet, OrganizationReplica,
+    Revision, SessionKey, TopologySnapshot,
 };
 
 impl OrganizationReplica {
@@ -11,7 +11,8 @@ impl OrganizationReplica {
     /// Call inside the same `Client::with_control`
     /// closure used to capture connection/route ownership; tokens grant no
     /// authority and do not replace those fences. The legacy accessor remains
-    /// canonical and unchanged. No evidence enters the stored/written document.
+    /// canonical and unchanged. Missing evidence returns an empty fail-closed
+    /// snapshot, not missing canonical data. No evidence enters shared writes.
     #[must_use]
     pub fn arrangement_document_observed(
         &self,
@@ -24,7 +25,11 @@ impl OrganizationReplica {
         TopologySnapshot,
     )> {
         let (key, revision, doc, binding) = self.arrangement_document(session)?;
-        let observation = self.topology_snapshots.get(&key)?.clone();
+        let observation = self
+            .topology_snapshots
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         Some((key, revision, doc, binding, observation))
     }
 
@@ -50,30 +55,28 @@ impl OrganizationReplica {
     }
 
     pub(super) fn set_session_arrangement(&mut self, owner: SessionKey, key: ArrangementKey) {
-        if let Some(session) = self
+        let previous = self
             .sessions
             .iter_mut()
             .find(|session| session.key == owner)
-        {
-            session.arrangement = Some(key);
-        }
-        self.retire_unreferenced_arrangements();
+            .and_then(|session| session.arrangement.replace(key));
+        self.retire_superseded_arrangement(previous);
     }
 
-    pub(super) fn retire_unreferenced_arrangements(&mut self) {
-        let known = self
-            .arrangements
+    // Only an explicitly superseded known reference may be retired here.
+    // Absent owners can still be buffered in an incomplete seed, and public
+    // arrangement fetches do not require the owner to be inventoried at all.
+    pub(super) fn retire_superseded_arrangement(&mut self, previous: Option<ArrangementKey>) {
+        let Some(key) = previous else {
+            return;
+        };
+        if !self
+            .sessions
             .iter()
-            .filter(|(key, value)| match value.owner {
-                ArrangementOwner::Session(_) => self
-                    .sessions
-                    .iter()
-                    .any(|s| s.arrangement.as_ref() == Some(*key)),
-                _ => true,
-            })
-            .map(|(key, _)| *key)
-            .collect();
-        self.retain_arrangements(&known);
+            .any(|session| session.arrangement == Some(key))
+        {
+            self.remove_arrangement(&key);
+        }
     }
 }
 
