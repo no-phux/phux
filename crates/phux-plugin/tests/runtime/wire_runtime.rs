@@ -19,6 +19,10 @@ fn every_typed_effect_round_trips_and_rejects_ambient_authority_fields() {
             initial: String::new(),
         },
         Effect::ReadPanes,
+        Effect::ReadScreen,
+        Effect::ListPaths {
+            query: "src".into(),
+        },
         Effect::FocusPane { pane: "@7".into() },
         Effect::ResizePane {
             direction: ResizeDirection::Left,
