@@ -1,0 +1,109 @@
+"""Unit contracts only; these tests do not claim native qualification."""
+import json
+from pathlib import Path
+import struct
+import tempfile
+import types
+import tomllib
+import unittest
+from unittest.mock import patch
+import zlib
+
+import external_platform_native as driver
+from external_platform_native_support import Native, decode_row, png_pixels, predictor
+from external_platform_support import clean_environment
+
+HERE = Path(__file__).resolve().parent
+
+
+def chunk(kind, data):
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+
+
+class NativeContracts(unittest.TestCase):
+    def test_rgba_evidence_checks_actual_decoded_pixels(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "sample.png"
+            header = chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 2, 8, 6, 0, 0, 0))
+            row = b"".join(bytes((i, 255 - i, i // 2, 255)) for i in range(256))
+            raw = b"\0" + row + b"\0" + row
+            png = b"\x89PNG\r\n\x1a\n" + header + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+            path.write_bytes(png)
+            self.assertEqual(png_pixels(path), (256, 2))
+            constant = b"\x89PNG\r\n\x1a\n" + header + chunk(b"IDAT", zlib.compress(b"\0" * len(raw)))
+            path.write_bytes(constant + chunk(b"IEND", b""))
+            with self.assertRaisesRegex(AssertionError, "variation"):
+                png_pixels(path)
+
+    def test_png_filter_predictors(self):
+        self.assertEqual([predictor(f, 10, 20, 5) for f in range(5)], [0, 10, 20, 15, 20])
+        self.assertEqual(decode_row(1, b"abcd\0\0\0\0", b"\0" * 8), bytearray(b"abcdabcd"))
+        with self.assertRaises(AssertionError):
+            predictor(9, 1, 2, 3)
+
+    def test_driver_launch_is_native_inactive_explicit_and_owned(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            output = root / "evidence"
+            output.mkdir()
+            private = types.SimpleNamespace(root=root, output=output, env=clean_environment(root), route=root / "s", phux=root / "dev-phux")
+            executable = root / "dev-rune"
+            executable.write_bytes(b"unit fixture; not executed")
+            child = types.SimpleNamespace(pid=1234, poll=lambda: 0)
+            with patch("external_platform_native_support.subprocess.Popen", return_value=child) as popen:
+                native = Native(private, executable, "owned", [{"t": 1, "type": "mark", "name": "end"}],
+                                [("drawn", 1)], 2)
+                native.close()
+            argv = popen.call_args.args[0]
+            self.assertIn("--window-script", argv)
+            self.assertNotIn("--script", argv)
+            self.assertNotIn("--snap", argv)
+            self.assertNotIn("--tree", argv)
+            env = popen.call_args.kwargs["env"]
+            self.assertEqual(env["RUNE_OPEN_INACTIVE"], "1")
+            self.assertEqual(env["PHUX_RUNE_QUALIFICATION"], str(output / "owned-plan.json"))
+            self.assertEqual(json.loads((output / "owned-process.json").read_text())["pid"], 1234)
+
+    def test_native_script_uses_user_keys_clicks_and_not_unsupported_orchestration(self):
+        events = json.loads((HERE / "external_platform_native.json").read_text())
+        forbidden = {"resize", "window", "shortcut", "menu", "close_request", "quit_request"}
+        self.assertFalse(any(e.get("type") in forbidden for e in events))
+        self.assertEqual(events[0], {"t": 1.0, "focus": True})
+        self.assertTrue(any(e.get("name") == "6" and e.get("cmd") and e.get("alt") for e in events))
+        self.assertTrue(any(e.get("key") == "extension-health-plugin-0" for e in events))
+        self.assertTrue(any(e.get("paste") == "NATIVE_INTERNAL_PASTE" for e in events))
+
+    def test_native_user_bindings_use_the_declared_rune_table(self):
+        rune = tomllib.loads(driver.native_bindings())["rune"]
+        self.assertFalse(rune["copy-on-select"])
+        self.assertEqual(json.loads(rune["keys"]["cmd+alt+6"].removeprefix("plugin:")),
+                         ["com.phux.example.agent-sidecar", "probe"])
+        self.assertEqual(len(rune["keys"]), 6)
+
+    def test_independent_sink_evidence_requires_exactly_once_on_only_captured_target(self):
+        with tempfile.TemporaryDirectory() as root:
+            first, second = Path(root) / "first", Path(root) / "second"
+            first.write_bytes(b"MARK")
+            second.write_bytes(b"")
+            logs = {"@1": first, "@2": second}
+            driver.assert_once(logs, b"MARK", "@1")
+            first.write_bytes(b"MARKMARK")
+            with self.assertRaises(AssertionError):
+                driver.assert_once(logs, b"MARK", "@1")
+            first.write_bytes(b"MARK")
+            second.write_bytes(b"MARK")
+            with self.assertRaises(AssertionError):
+                driver.assert_once(logs, b"MARK", "@1")
+
+    def test_failed_assertions_are_recorded_never_accepted(self):
+        report = {"passed": [], "failures": []}
+        def fail():
+            raise AssertionError("private ratio leaked")
+        driver.record_check(report, "geometry", fail)
+        self.assertEqual(report["passed"], [])
+        self.assertEqual(report["failures"], [{"phase": "geometry", "error": "private ratio leaked"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
