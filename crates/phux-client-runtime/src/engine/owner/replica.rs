@@ -110,6 +110,12 @@ impl Owner {
             {
                 return Ok(());
             }
+            // A hidden cursor is not where the program types: it draws its
+            // own (Ink agents park the real one below their box), and a guess
+            // there lingers until its deadline.
+            if !terminal.is_cursor_visible().unwrap_or(true) {
+                return Ok(());
+            }
             let cursor = (
                 terminal.cursor_x().unwrap_or(0),
                 terminal.cursor_y().unwrap_or(0),
