@@ -1,6 +1,7 @@
 //! Actual Rune input/render paths with a real external stdio child. Embedded
 //! protocol clients are explicit: these do not claim private-server parity.
 mod fixture;
+mod legacy;
 use crate::desk::Desk;
 use fixture::{Package, id, invoke, until, window};
 use phux_plugin::wire::{Effect, PickItem};
