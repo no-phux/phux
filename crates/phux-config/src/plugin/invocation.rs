@@ -29,6 +29,9 @@ pub enum Capability {
     #[serde(rename = "panes.read")]
     /// Captured-session pane facts.
     PanesRead,
+    #[serde(rename = "paths.read")]
+    /// Authorized path search on the captured pane's host and cwd.
+    PathsRead,
     #[serde(rename = "panes.focus")]
     /// Client-local focus.
     PanesFocus,
