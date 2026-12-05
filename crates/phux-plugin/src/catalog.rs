@@ -201,7 +201,10 @@ impl CatalogSnapshot {
         action: &str,
     ) -> Option<(&Path, &plugin::PluginManifestAction)> {
         self.entries.iter().find_map(|entry| {
-            if entry.id.plugin != plugin || entry.id.local != action {
+            if entry.id.plugin != plugin
+                || entry.id.local != action
+                || entry.id.kind != ContributionKind::Action
+            {
                 return None;
             }
             if let Contribution::Action(action) = &entry.contribution {

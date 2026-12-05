@@ -65,7 +65,8 @@ pub struct RunRecord {
     pub name: String,
     /// Executed argv; empty when the run failed before a command resolved.
     pub command: Vec<String>,
-    /// Completed or timed out; `None` when the process never ran.
+    /// Completed or timed out; `None` when no captured completion output exists
+    /// (including prelaunch errors, cancellation and bounded-output failures).
     pub outcome: Option<PluginActionOutcome>,
     /// Process exit code, when the OS provided one.
     pub exit_code: Option<i32>,
