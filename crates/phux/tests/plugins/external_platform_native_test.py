@@ -96,6 +96,15 @@ class NativeContracts(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 driver.assert_once(logs, b"MARK", "@1")
 
+    def test_unknown_paste_result_stays_unknown_without_fabricated_success(self):
+        result = {"status": "unknown_delivery", "message": "sent once without receipt"}
+        paste = {"effect": {"effect": "paste"}, "value": None, "result": result}
+        receipt = {"paste_result": result, "effects": [paste]}
+        self.assertEqual(driver.check_paste_result(receipt), result)
+        paste["value"] = {"kind": "pasted"}
+        with self.assertRaisesRegex(AssertionError, "invented"):
+            driver.check_paste_result(receipt)
+
     def test_failed_assertions_are_recorded_never_accepted(self):
         report = {"passed": [], "failures": []}
         def fail():
