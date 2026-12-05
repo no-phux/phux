@@ -162,7 +162,13 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
         }
         Err(err) => return Err(format!("could not read {}: {err}", path.display())),
     };
-    let mut lock: PluginLockFile = toml::from_str(&input)
+    parse_lockfile(plugins_dir, &input)
+}
+
+/// Parse the exact bytes observed under a read fence, without a second read.
+pub(super) fn parse_lockfile(plugins_dir: &Path, input: &str) -> Result<PluginLockFile, String> {
+    let path = lockfile_path(plugins_dir);
+    let mut lock: PluginLockFile = toml::from_str(input)
         .map_err(|err| format!("could not parse {}: {err}", path.display()))?;
     if lock.version > LOCKFILE_VERSION {
         return Err(format!(
