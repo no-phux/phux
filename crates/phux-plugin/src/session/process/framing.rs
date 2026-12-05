@@ -103,13 +103,16 @@ pub(super) fn validate_reply(request: &EffectRequest, reply: &EffectReply) -> Re
     let EffectResult::Success { value } = &reply.result else {
         return Ok(());
     };
+    value.validate_bounds()?;
     let valid = match (&request.effect, value) {
         (Effect::Pick { items, .. }, EffectValue::Pick { id }) => {
             items.iter().any(|item| item.id == *id)
         }
         (Effect::ReadPanes, EffectValue::Panes { panes, .. }) => panes.len() <= MAX_ITEMS,
         (Effect::OpenPane { .. }, EffectValue::Opened { handle }) => !handle.is_empty(),
-        (Effect::Input { .. }, EffectValue::Input { .. })
+        (Effect::ListPaths { .. }, EffectValue::Paths { .. })
+        | (Effect::ReadScreen, EffectValue::Screen { .. })
+        | (Effect::Input { .. }, EffectValue::Input { .. })
         | (Effect::FocusPane { .. }, EffectValue::Focused)
         | (Effect::ResizePane { .. }, EffectValue::Resized)
         | (Effect::ClosePane { .. }, EffectValue::Closed)
