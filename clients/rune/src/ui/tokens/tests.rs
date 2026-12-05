@@ -109,6 +109,7 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         increased_contrast: _,
         reduce_transparency: _,
         reduce_motion: _,
+        active: _,
         density,
         accent,
     } = base;
@@ -177,6 +178,7 @@ fn accessibility_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         increased_contrast,
         reduce_transparency,
         reduce_motion,
+        active,
         ..
     } = base;
     vec![
@@ -198,6 +200,13 @@ fn accessibility_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
             "reduce_motion",
             Inputs {
                 reduce_motion: !reduce_motion,
+                ..base
+            },
+        ),
+        (
+            "active",
+            Inputs {
+                active: !active,
                 ..base
             },
         ),

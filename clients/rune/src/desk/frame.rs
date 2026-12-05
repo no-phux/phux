@@ -45,7 +45,9 @@ impl Blink {
 impl Desk {
     /// Ghostty's cursor blink: 600 ms phases while the window has focus and
     /// the program asked for a blinking cursor, restarting on typing. Wakes
-    /// only for the next flip, so an idle window draws two frames a second.
+    /// only for the next flip. The caret fades through its live opacity
+    /// with no rebuild; true only when the flip changes a grid on screen
+    /// (text that blinks, `grid::blink_phase`).
     /// A connection that is down holds the cursor steady: a blink would make
     /// a screen that has stopped look alive, and redraw it for nothing.
     pub(super) fn blink(&mut self, client: &Client, tx: &mut Tx) -> bool {
@@ -69,13 +71,26 @@ impl Desk {
         } else {
             true
         };
-        let changed = on != self.blink_on;
+        let flipped = on != self.blink_on;
+        let was = self.blink_on;
         self.blink_on = on;
         self.blink.glow.set(if on { 1.0 } else { 0.0 });
-        if changed {
+        let redraw = flipped && self.grids_blink(client, was, on);
+        if redraw {
             self.generation += 1;
         }
-        changed
+        redraw
+    }
+
+    /// Whether a grid on screen draws differently in phase `on` than `was`.
+    fn grids_blink(&self, client: &Client, was: bool, on: bool) -> bool {
+        let shown = self.connection.shown.as_ref().and_then(|s| s.view);
+        let others = self.connection.others.values().copied();
+        std::iter::once(shown)
+            .chain(others)
+            .flatten()
+            .filter_map(|view| client.acquire_view(view))
+            .any(|f| crate::grid::blink_phase(&f, was) != crate::grid::blink_phase(&f, on))
     }
 
     /// The terminal's size shows in the title bar only while the window is
@@ -312,8 +327,10 @@ mod tests {
 
     #[test]
     fn the_cursor_blinks_only_while_the_connection_is_up() {
-        // DECSCUSR 1: a blinking block.
-        let (client, mut rt) = crate::test_support::input_fixture_showing("\x1b[1 q");
+        // DECSCUSR 1: a blinking block, over text that blinks (SGR 5), so
+        // each flip redraws the grid.
+        let (client, mut rt) =
+            crate::test_support::input_fixture_showing("\x1b[1 q\x1b[5mblink\x1b[0m");
         rt.frame(0.0);
         let mut blink_at = |clock: f64, status: Status| {
             rt.update(|desk, tx| {

@@ -160,6 +160,10 @@ impl Desk {
         let popup = self.retire_stale_popup(client);
         let quick = self.cancel_quick_move("the server incarnation could not be verified");
         let sidebar = self.cancel_sidebar_moves();
+        // A divider ratio or session order written ahead goes with them;
+        // neither is a placement to report.
+        self.connection.divider.forget();
+        self.connection.reorder.forget_written();
         let pending = !self.connection.pending_spawns.is_empty()
             || !self.connection.pending_splits.is_empty()
             || !self.connection.layout_ops.is_empty()

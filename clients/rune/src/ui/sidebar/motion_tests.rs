@@ -225,6 +225,33 @@ fn a_status_mark_crossfades_and_work_breathes() {
     );
 }
 
+/// Behind another window, work holds still: a pulse would keep a window
+/// nobody is looking at drawing every frame. In front again, it breathes.
+#[test]
+fn work_breathes_only_while_the_window_has_focus() {
+    use phux_design::State;
+    let mut rt = listed(true);
+    rt.update(|d, _| d.focused = false);
+    settle(&mut rt);
+    let working = icon_of(State::Working);
+    now(&mut rt, 4, "working");
+    run_frames(&mut rt, 30);
+    for _ in 0..120 {
+        rt.frame(TICK);
+        let opacity = mark(&rt, 4, working).expect("the mark").opacity;
+        assert!((opacity - 1.0).abs() < 1e-3, "still: {opacity}");
+    }
+    rt.update(|d, _| d.focused = true);
+    run_frames(&mut rt, 2);
+    let low = (0..120)
+        .map(|_| {
+            rt.frame(TICK);
+            mark(&rt, 4, working).expect("the mark").opacity
+        })
+        .fold(1.0_f32, f32::min);
+    assert!(low < 0.9, "it breathes again: {low}");
+}
+
 #[test]
 fn needing_you_arrives_with_a_pop_then_holds_still() {
     use phux_design::State;

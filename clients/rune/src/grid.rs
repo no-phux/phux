@@ -26,8 +26,8 @@ use rune::{Color, El, Family, TextStyle, el, memo, text};
 use crate::perf;
 use crate::theme::Selection;
 
-pub(crate) use caret::caret;
 use caret::cursor_shape;
+pub(crate) use caret::{blink_phase, caret};
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
 pub(crate) use fringe::fringe;
 
@@ -403,6 +403,9 @@ pub(crate) fn paint(
     bold: Bold,
 ) -> El {
     let preparing = Instant::now();
+    // The caret fades on its own: the grid sees the phase only for text
+    // that blinks, so a blinking cursor never rebuilds it.
+    let blink_on = blink_phase(frame, blink_on);
     // A generation restarts with its presentation, and an allocation can
     // come back: together with the replica's sequence they name one frame.
     let version = (

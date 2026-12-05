@@ -3,8 +3,10 @@
 //! blink is drawn over the grid instead of in it, with the glyph a solid
 //! block shows under it, at the opacity `Desk::blink` publishes: the blink
 //! needs no rebuild, and the fade runs on the tokens' fade curve (a hard
-//! blink under Reduce Motion, `ui::motion::caret`).
+//! blink under Reduce Motion, `ui::motion::caret`). Only text that blinks
+//! (SGR 5) is the grid's to blink, so only it rebuilds the grid.
 
+use phux_client_core::grid::CELL_BLINK;
 use phux_client_runtime::draw::{
     CursorPaint, Face, TextRun, Visibility, cell_colors, cursor, default_colors,
 };
@@ -39,6 +41,13 @@ pub(super) fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
             .border(1.0 / m.scale, cursor.color),
     };
     shape.key("cursor")
+}
+
+/// The blink phase `frame`'s grid draws in: `blink_on`'s when a cell
+/// blinks, else always on, so the phase changes nothing the grid shows
+/// (the cursor that blinks is the caret's, never the grid's).
+pub(crate) fn blink_phase(frame: &GridFrame, blink_on: bool) -> bool {
+    blink_on || !frame.buffer.cells.iter().any(|c| c.flags & CELL_BLINK != 0)
 }
 
 /// Whether `frame`'s cursor blinks: the grid leaves it to [`caret`].

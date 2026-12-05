@@ -194,7 +194,9 @@ fn recolor_curve(t: &Tokens) -> rune::Curve {
 /// A status mark keyed by its state, so a new state crossfades over the
 /// old on the recolour curve. Work under way breathes on the pulse loop;
 /// a state that needs you arrives with a small pop and then holds still.
-/// Under Reduce Motion it changes at once and holds still.
+/// Under Reduce Motion it changes at once and holds still; behind another
+/// window work holds still too, so a busy agent doesn't keep a window
+/// nobody is looking at drawing every frame.
 pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
     if t.motion.reduced {
         return e.transition(Transition::none());
@@ -207,7 +209,7 @@ pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
             )
             .springs(t.motion.pop),
         ),
-        State::Working => recolored(e, t).looping(pulse(t)),
+        State::Working if t.motion.breathe => recolored(e, t).looping(pulse(t)),
         _ => recolored(e, t),
     }
 }

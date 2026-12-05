@@ -365,9 +365,8 @@ impl Desk {
         };
         let before = self.history_offset(terminal);
         let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(-steps)));
-        if let Some((before, after)) = before.zip(self.history_offset(terminal)) {
-            self.glide_stopped(steps.unsigned_abs(), before.abs_diff(after));
-        }
+        let moved = before.zip(self.history_offset(terminal));
+        self.glide_landed(steps.unsigned_abs(), moved);
         self.generation += 1;
     }
 

@@ -128,6 +128,9 @@ pub(crate) struct Inputs {
     /// The system's Reduce Motion: every spring lands at once
     /// ([`MotionPairs::for_motion`]).
     pub(crate) reduce_motion: bool,
+    /// The window has focus. Behind another window, loops that only say
+    /// work is under way hold still ([`MotionPairs::breathe`]).
+    pub(crate) active: bool,
     /// How tightly the chrome draws (`Desk::density`).
     pub(crate) density: Density,
     /// The system's accent colour, when Settings follows it.
@@ -148,11 +151,18 @@ impl Hash for Inputs {
             increased_contrast,
             reduce_transparency,
             reduce_motion,
+            active,
             density,
             accent,
         } = *self;
         (form, theme, dark, forced, density, accent).hash(h);
-        (increased_contrast, reduce_transparency, reduce_motion).hash(h);
+        (
+            increased_contrast,
+            reduce_transparency,
+            reduce_motion,
+            active,
+        )
+            .hash(h);
         [glass, type_scale].map(f32::to_bits).hash(h);
     }
 }
@@ -170,6 +180,7 @@ impl Inputs {
             increased_contrast: false,
             reduce_transparency: false,
             reduce_motion: false,
+            active: true,
             density: Density::Comfortable,
             accent: None,
         }
@@ -324,7 +335,10 @@ impl Tokens {
             Form::Desktop => (ty, ty),
             Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
         };
-        let motion = MotionPairs::for_motion(inputs.reduce_motion);
+        let motion = MotionPairs {
+            breathe: inputs.active && !inputs.reduce_motion,
+            ..MotionPairs::for_motion(inputs.reduce_motion)
+        };
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
         let tiers = if forced {
@@ -391,6 +405,7 @@ impl Tokens {
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
             reduce_motion: cx.is_reduced_motion(),
+            active: desk.focused,
             type_scale: desk.type_scale(),
             density: desk.density(),
             accent: desk.settings.system_accent.then(|| srgb8(cx.accent())),

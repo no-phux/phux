@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use phux_client_core::layout::leaves;
 use phux_client_runtime::Client;
@@ -20,6 +21,10 @@ use crate::creature::{self, Stats};
 mod lift;
 mod moves;
 pub(crate) use lift::{Lift, Stance};
+
+/// How long an order this window wrote shows without the server echoing
+/// it. A write refused or lost never echoes; the server's order comes back.
+const ECHO_PATIENCE: Duration = Duration::from_secs(3);
 
 /// What a drag picked up, or is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -45,6 +50,9 @@ pub struct Reorder {
     rects: HashMap<Grab, [f32; 4]>,
     /// The server's session order, as last heard.
     order: Vec<SessionKey>,
+    /// An order this window wrote, shown over the server's until it echoes
+    /// it or [`ECHO_PATIENCE`] passes.
+    written: Option<(Vec<SessionKey>, Instant)>,
     /// The client the order key is watched on.
     watching: Weak<Client>,
     moves: HashMap<OperationId, moves::Move>,
@@ -65,9 +73,47 @@ impl Reorder {
         self.sidebar = Some(rect);
     }
 
-    /// The server's session order, as last heard.
+    /// The session order shown: one this window wrote, while it waits for
+    /// the echo, else the server's as last heard.
     pub fn order(&self) -> &[SessionKey] {
-        &self.order
+        self.written
+            .as_ref()
+            .filter(|(_, at)| at.elapsed() < ECHO_PATIENCE)
+            .map_or(&self.order, |(order, _)| order)
+    }
+
+    /// An order written here waits for the server's echo.
+    pub(crate) const fn ahead(&self) -> bool {
+        self.written.is_some()
+    }
+
+    /// Forget an order written to a server this window may no longer have.
+    pub(crate) fn forget_written(&mut self) {
+        self.written = None;
+    }
+
+    /// The server's order as heard: it settles an order written here once
+    /// it is that order.
+    fn heard(&mut self, order: Vec<SessionKey>) {
+        if self.written.as_ref().is_some_and(|(w, _)| *w == order) {
+            self.written = None;
+        }
+        self.order = order;
+    }
+
+    /// An order written here that waited too long goes. True when it did.
+    fn give_up(&mut self) -> bool {
+        self.written
+            .take_if(|(_, at)| at.elapsed() >= ECHO_PATIENCE)
+            .is_some()
+    }
+
+    /// Age the written order by `by`, as if it had been waiting that long.
+    #[cfg(test)]
+    pub(crate) fn age(&mut self, by: Duration) {
+        if let Some((_, at)) = self.written.as_mut() {
+            *at = at.checked_sub(by).unwrap_or(*at);
+        }
     }
 
     /// The item a drop would land on, when it is not the one held.
@@ -105,7 +151,7 @@ impl Desk {
         let mut sessions: Vec<_> = all.filter(listed).collect();
         session_order::list(
             &mut sessions,
-            &self.connection.reorder.order,
+            self.connection.reorder.order(),
             |s| s.key,
             |s| s.touched,
         );
@@ -307,7 +353,8 @@ impl Desk {
 
     /// Move a session to where `to` is, writing the whole order back. The
     /// sidebar takes the new order at once, so the dropped session lands
-    /// where it was let go rather than going back until the server echoes.
+    /// where it was let go rather than going back until the server echoes;
+    /// a write that never echoes gives way to the server's order.
     fn move_session(&mut self, from: SessionKey, to: SessionKey) {
         let Some(client) = self.connection.client.clone() else {
             return;
@@ -322,7 +369,7 @@ impl Desk {
         };
         let (key, value) = (SESSION_ORDER_KEY.to_owned(), session_order::encode(&keys));
         client.with_control(|control| control.set_metadata(Scope::Global, key, value));
-        self.connection.reorder.order = keys;
+        self.connection.reorder.written = Some((keys, Instant::now()));
     }
 
     /// The one drain of this window's watched Global keys: the session
@@ -341,13 +388,14 @@ impl Desk {
                     control.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned())
                 });
                 self.connection.reorder.watching = Arc::downgrade(client);
-                !std::mem::take(&mut self.connection.reorder.order).is_empty()
+                let written = self.connection.reorder.written.take().is_some();
+                !std::mem::take(&mut self.connection.reorder.order).is_empty() || written
             };
         for value in
             client.with_control(phux_client_runtime::control::ControlPlane::take_global_metadata)
         {
             if value.key == SESSION_ORDER_KEY {
-                self.connection.reorder.order = session_order::decode(value.value.as_deref());
+                (self.connection.reorder).heard(session_order::decode(value.value.as_deref()));
                 changed = true;
             } else if value.key == phux_config::KeepAwake::STATUS_KEY {
                 self.connection.keep_awake =
@@ -358,6 +406,7 @@ impl Desk {
                 changed = true;
             }
         }
+        changed |= self.connection.reorder.give_up();
         changed |= self.place_sidebar_moves(client);
         changed
     }
