@@ -8,6 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
 
+#[path = "common/runner.rs"]
+mod runner;
+
 struct Server {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<Result<(), phux_server::ServerError>>>,
@@ -24,7 +27,7 @@ impl Drop for Server {
 }
 
 fn command(root: &Path, args: &[&str]) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_phux"));
+    let mut command = Command::new(runner::phux_bin());
     command.current_dir(root).args(args);
     command
 }

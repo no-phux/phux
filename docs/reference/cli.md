@@ -5962,17 +5962,19 @@ Global flags:
 ```text
 Print/create private persistent state for a manifest
 
-Usage: phux plugin state-path [--json] <MANIFEST>
+Usage: phux plugin state-path [--default-for-script] [--json] <MANIFEST>
 
 Arguments:
   <MANIFEST>  Manifest file or package directory.
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --default-for-script  Use legacy package/state only for an unmanaged
+                            direct-script root.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux plugin unlink`
