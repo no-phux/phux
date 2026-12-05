@@ -12,12 +12,10 @@ use phux_plugin::wire::{
 
 impl Desk {
     pub(super) fn plugin_list_paths(&self, d: &mut Dialogue, request: u64, query: &str) -> bool {
-        if !relative_query(query) {
+        if !bounded_query(query) {
             return d.reply(
                 request,
-                refused(
-                    "Path query must be a bounded relative search without NUL or parent traversal.",
-                ),
+                refused("Path query must be a bounded UTF-8 needle without NUL."),
             );
         }
         let Some(origin) = d.scope.cwd.clone().filter(|s| !s.is_empty()) else {
@@ -123,11 +121,10 @@ impl Desk {
     }
 }
 
-fn relative_query(query: &str) -> bool {
-    query.len() <= MAX_PATH_QUERY_BYTES
-        && !query.contains('\0')
-        && !query.starts_with(['/', '\\'])
-        && !query.split(['/', '\\']).any(|part| part == "..")
+fn bounded_query(query: &str) -> bool {
+    // The ordinary host API takes cwd/root separately. This is a literal
+    // search needle, not filesystem navigation or an alternate root.
+    query.len() <= MAX_PATH_QUERY_BYTES && !query.contains('\0')
 }
 
 fn path_result(answer: &PathAnswer) -> EffectResult {

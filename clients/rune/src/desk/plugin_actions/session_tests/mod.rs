@@ -1,6 +1,8 @@
 //! Actual Rune input/render paths with a real external stdio child. Embedded
 //! protocol clients are explicit: these do not claim private-server parity.
+mod creation;
 mod fixture;
+mod reads;
 mod legacy;
 use crate::desk::Desk;
 use fixture::{Package, id, invoke, until, window};
