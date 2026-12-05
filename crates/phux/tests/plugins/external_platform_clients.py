@@ -182,9 +182,10 @@ def tui_probe(private, client, resources):
     client.send(b"\x1b[17~")  # F6, explicit plugin-qualified user binding
     client.wait("Qualification input")
     client.send(b"\x1b")
-    until(private.receipt, lambda value: "cancelled" in value.get("error", ""), "input cancellation")
+    retired = until(private.receipt, lambda value: "cancelled" in value.get("error", ""), "input cancellation")
     before = {name: (private.root / name).read_bytes().hex() for name in ("seed.input", "peer.input")}
     client.send(b"\x1b[17~")
+    until(private.receipt, lambda row: row.get("pid") not in (None, retired["pid"]), "fresh probe capture")
     client.wait("Qualification input")
     client.send(PASTE.encode() + b"\r")
     client.wait("Qualification focus")
