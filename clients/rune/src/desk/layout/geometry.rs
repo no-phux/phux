@@ -126,9 +126,8 @@ impl Desk {
         group: [u8; 16],
         resized_tree: &LayoutNode,
     ) -> Result<bool, String> {
-        let (session, _) = self
-            .effective_arrangement(client)
-            .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
+        // The candidate belongs to the incumbent projection, not an owner
+        // the first read below might newly adopt after a reconnect.
         let owner = self
             .connection
             .divider
@@ -136,6 +135,9 @@ impl Desk {
             .owner
             .clone()
             .ok_or_else(|| "The geometry owner is no longer attached".to_owned())?;
+        let (session, _) = self
+            .effective_arrangement(client)
+            .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
         let (_, canonical) = self
             .arrangement(client)
             .filter(|(key, _)| *key == session)
