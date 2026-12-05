@@ -26,6 +26,15 @@ pub(in crate::attach) fn plugin_action(
         panes,
     }: ActionCall<'_, '_>,
 ) {
+    if resolved
+        .args
+        .get(crate::attach::plugin_catalog::DIAGNOSTICS)
+        .and_then(toml::Value::as_bool)
+        == Some(true)
+    {
+        crate::attach::plugin_catalog::show_diagnostics(ctx);
+        return;
+    }
     let Some((plugin, action_id)) = plugin_action_target(&resolved.args) else {
         tracing::warn!(
             args = ?resolved.args,
@@ -51,7 +60,13 @@ pub(in crate::attach) fn plugin_action(
         crate::lua::scope(origin, session, focused)
     };
     if plugin == crate::lua::PLUGIN {
-        crate::lua::route(plugin, action_id, &resolved.args, lua_scope());
+        crate::lua::route_owned(
+            Some(ctx.lua_owner),
+            plugin,
+            action_id,
+            &resolved.args,
+            lua_scope(),
+        );
         return;
     }
     let mut context = plugin_actions::capture_context(ctx, focused);
@@ -68,7 +83,11 @@ pub(in crate::attach) fn plugin_action(
     };
     if declaration.protocol == phux_config::plugin::ActionProtocol::StdioV1 {
         ctx.plugin_sessions.queued = Some(crate::attach::plugin_session::Launch {
+            contribution: phux_plugin::catalog::ContributionId::action(plugin, action_id),
             generation: ctx.plugin_catalog.generation,
+            cwd: focused
+                .and_then(|id| panes.get(id))
+                .and_then(|slot| slot.cwd.clone()),
             anchor: focused.cloned(),
             anchor_group: crate::attach::plugin_session::capture_group(ctx.workspace, focused),
             replica: focused
@@ -136,6 +155,22 @@ pub(in crate::attach) fn plugin_pane(
         effects.bell = true;
         return;
     };
+    if ctx
+        .control_dial
+        .is_some_and(|dial| !matches!(dial, crate::attach::Dial::Uds(_)))
+    {
+        ctx.overlays
+            .push(Box::new(crate::render::overlay::ToastOverlay::new(
+                "Plugin pane unavailable",
+                vec![
+                    "This remote primary has no executable mapping for the local plugin package."
+                        .into(),
+                ],
+                ctx.theme,
+            )));
+        effects.bell = true;
+        return;
+    }
     let state = phux_plugin::paths::default_plugin_state_dir(&entry.plugin_id);
     if let Err(error) = phux_plugin::paths::create_state_dir(&state) {
         tracing::warn!(%error, "plugin pane state unavailable");

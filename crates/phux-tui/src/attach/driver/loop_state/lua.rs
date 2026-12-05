@@ -18,6 +18,7 @@ use crate::render::overlay::{PromptOverlay, SelectItem, SelectList};
 /// What the Lua thread asked of this client and is waiting on.
 #[derive(Default)]
 pub(in crate::attach::driver::loop_state) struct LuaState {
+    pub(in crate::attach::driver::loop_state) owner: crate::lua::Owner,
     /// Client ops, run with the next batch.
     pub(in crate::attach::driver::loop_state) ops: Vec<LuaOp>,
     /// Questions waiting until no other question is on screen.
@@ -30,10 +31,27 @@ pub(in crate::attach::driver::loop_state) struct LuaState {
 
 /// How long a focus waits for a pane to reach this client's layout.
 const FOCUS_WAIT: Duration = Duration::from_secs(2);
+mod admission;
+mod requests;
+
+impl LuaState {
+    fn clear_requests(&mut self) {
+        for op in self.ops.drain(..) {
+            let _ = op.reply.send(Err(ApiError::new(
+                "stale",
+                "Lua attach/catalog owner retired",
+            )));
+        }
+        self.held.clear();
+        self.focus = None;
+        self.asking_until = None;
+    }
+}
 
 /// A pane to focus once this client's layout has it.
 pub(in crate::attach::driver::loop_state) struct PendingFocus {
     block: String,
+    scope: phux_lua::Scope,
     reply: Sender<Result<Value, ApiError>>,
     pub(in crate::attach::driver::loop_state) until: Instant,
 }
@@ -41,6 +59,7 @@ pub(in crate::attach::driver::loop_state) struct PendingFocus {
 /// A Lua question waiting for the screen, and when its Lua stops waiting.
 pub(in crate::attach::driver::loop_state) struct HeldQuestion {
     prompt: Prompt,
+    scope: phux_lua::Scope,
     reply: Sender<Answer>,
     until: Instant,
 }
@@ -54,6 +73,7 @@ const fn prompt_timeout(prompt: &Prompt) -> f64 {
 /// A client op as the actions that carry it out, and where its result goes.
 pub(in crate::attach::driver::loop_state) struct LuaOp {
     pub(in crate::attach::driver::loop_state) actions: Vec<ResolvedAction>,
+    scope: phux_lua::Scope,
     pub(in crate::attach::driver::loop_state) reply: Sender<Result<Value, ApiError>>,
 }
 
@@ -139,13 +159,21 @@ fn popup(float: &Float, rex_bin: Option<&std::path::Path>) -> ResolvedAction {
 impl super::SessionLoop {
     /// Start the Lua thread once a Lua file is known. It reaches the server
     /// over the attach's own socket; over SSH or QUIC it runs without one.
-    pub(in crate::attach::driver::loop_state) fn start_lua(&self) {
-        if let Some(dial) = self.control_dial.as_deref() {
-            crate::lua::start(match dial {
-                crate::attach::Dial::Uds(path) => Some(path.as_path()),
-                _ => None,
-            });
+    pub(in crate::attach::driver::loop_state) fn start_lua(&mut self, conn: &Connection) -> bool {
+        let socket = match self.control_dial.as_deref() {
+            Some(crate::attach::Dial::Uds(path)) => Some(path.as_path()),
+            _ => None,
+        };
+        if self.lua.owner.ensure(
+            self.settings.lua_path.as_deref(),
+            socket,
+            conn.server_id(),
+            self.settings.catalog.generation,
+        ) {
+            self.lua.clear_requests();
+            return self.overlays.dismiss_expired();
         }
+        false
     }
 
     /// Take what the Lua thread queued: show lines, ask questions, and run
@@ -158,61 +186,9 @@ impl super::SessionLoop {
     ) -> Result<Step, AttachError> {
         let mut notices = Vec::new();
         let mut asked = false;
-        for request in crate::lua::drain() {
-            match request {
-                Request::Loaded(loaded) => {
-                    let errors = loaded
-                        .diagnostics
-                        .iter()
-                        .filter(|d| d.level == Level::Error)
-                        .map(ToString::to_string);
-                    notices.extend(
-                        loaded
-                            .error
-                            .clone()
-                            .into_iter()
-                            .chain(errors)
-                            .map(lua_notice),
-                    );
-                }
-                Request::Log(Level::Error | Level::Warn, line) => notices.push(lua_notice(line)),
-                Request::Log(_, line) => tracing::info!("lua: {line}"),
-                Request::Done {
-                    name,
-                    result: Err(error),
-                } => notices.push(lua_notice(format!("{name}: {error}"))),
-                Request::Done { .. } => {}
-                Request::Client { op, reply, .. } => match self.lua_actions(&op) {
-                    Ok(actions) => self.lua.ops.push(LuaOp { actions, reply }),
-                    // A pane the server just made reaches this client's layout a
-                    // moment later: wait for it.
-                    Err(error) if error.code == "not_found" => match op {
-                        ClientOp::FocusBlock(block) => {
-                            self.lua.focus = Some(PendingFocus {
-                                block,
-                                reply,
-                                until: Instant::now() + FOCUS_WAIT,
-                            });
-                        }
-                        _ => {
-                            let _ = reply.send(Err(error));
-                        }
-                    },
-                    Err(error) => {
-                        let _ = reply.send(Err(error));
-                    }
-                },
-                Request::Prompt { prompt, reply, .. } => {
-                    let wait = Duration::try_from_secs_f64(prompt_timeout(&prompt))
-                        .unwrap_or(Duration::from_secs(3600));
-                    self.lua.held.push_back(HeldQuestion {
-                        prompt,
-                        reply,
-                        until: Instant::now() + wait,
-                    });
-                    asked |= self.raise_lua_question();
-                }
-            }
+        self.start_lua(conn);
+        for request in self.lua.owner.drain() {
+            asked |= self.accept_lua_request(request, &mut notices);
         }
         let bar_changed = self.show_notices(notices);
         if asked {
@@ -354,13 +330,18 @@ impl super::SessionLoop {
         let Some(pending) = self.lua.focus.take() else {
             return;
         };
+        if let Err(error) = self.validate_lua_scope(&pending.scope) {
+            let _ = pending.reply.send(Err(error));
+            return;
+        }
         match self.focus_block(&pending.block) {
             Ok(actions) => {
                 self.lua.ops.push(LuaOp {
                     actions,
+                    scope: pending.scope,
                     reply: pending.reply,
                 });
-                crate::lua::wake();
+                self.lua.owner.wake();
             }
             Err(_) if Instant::now() < pending.until => self.lua.focus = Some(pending),
             Err(error) => {
@@ -377,6 +358,10 @@ impl super::SessionLoop {
         }
         let now = Instant::now();
         while let Some(held) = self.lua.held.pop_front() {
+            if self.validate_lua_scope(&held.scope).is_err() {
+                let _ = held.reply.send(Answer::none("stale"));
+                continue;
+            }
             if held.until > now {
                 self.lua.asking_until = Some(held.until);
                 self.ask_lua(&held.prompt, held.reply, held.until);
@@ -420,8 +405,9 @@ impl super::SessionLoop {
                 Box::new(SelectList::new(text.title.clone(), rows, theme))
             }
         };
-        self.overlays
-            .push(Box::new(crate::lua::Asking::new(inner, question, until)));
+        self.overlays.push(Box::new(
+            crate::lua::Asking::new(inner, question, until).with_owner(self.lua.owner.token()),
+        ));
     }
 }
 
@@ -442,6 +428,30 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
 ) -> Result<bool, AttachError> {
     let mut layout_changed = false;
     for op in ops {
+        let session = ctx
+            .peers
+            .sessions
+            .iter()
+            .find(|session| Some(session.id) == ctx.peers.focused_session);
+        let admitted = admission::validate(
+            &op.scope,
+            ctx.lua_owner,
+            ctx.plugin_catalog.generation,
+            session,
+            |pane| ctx.session_members.contains(pane) || panes.contains_key(pane),
+        );
+        if let Err(error) = admitted {
+            let _ = op.reply.send(Err(error));
+            continue;
+        }
+        if *ctx.detach_pending || ctx.switch_request.is_some() || ctx.host_switch_request.is_some()
+        {
+            let _ = op.reply.send(Err(ApiError::new(
+                "stale",
+                "Lua caller is leaving this attach",
+            )));
+            continue;
+        }
         let ran = super::dispatch_resolved_actions(
             out,
             conn,

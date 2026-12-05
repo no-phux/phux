@@ -12,6 +12,7 @@ pub(super) enum OffLoop {
 
 pub(super) async fn next_off_loop(
     jobs: &crate::attach::jobs::Jobs,
+    lua: &crate::lua::Owner,
     peers: Option<&mut crate::attach::peer_arrangements::PeerReader>,
     agent: Option<&crate::attach::agent_forward::AgentLink>,
     plugin_at: Option<tokio::time::Instant>,
@@ -23,7 +24,7 @@ pub(super) async fn next_off_loop(
         done = jobs.next() => OffLoop::Job(done),
         done = crate::attach::peer_arrangements::next_done(peers) => OffLoop::PeerReads(done),
         due = crate::attach::agent_forward::next_due(agent) => OffLoop::Agent(due),
-        () = crate::lua::woken() => OffLoop::Lua,
+        () = lua.woken() => OffLoop::Lua,
         Some(hosts) = hosts.recv() => OffLoop::Hosts(hosts),
     }
 }

@@ -25,6 +25,13 @@ impl super::SessionLoop {
     ) -> Result<Step, AttachError> {
         let sidebar = self.sidebar();
         self.settle_iteration(out, sidebar, needs_resync)?;
+        if self.start_lua(conn) {
+            if self.overlays.is_active() {
+                self.paint_overlay(out, sidebar);
+            } else {
+                self.repaint_view(out, sidebar, RepaintLevel::Full);
+            }
+        }
         self.send_open_url_answers(conn).await?;
         self.raise_agent_question(out, sidebar);
         if self.raise_lua_question() {
@@ -199,8 +206,6 @@ impl super::SessionLoop {
         let plugin_at = self.plugin_deadline();
         // A coalesced agent notification, or a kitty image heal, comes due.
         let housekeeping = sleep_until_or_pending(self.housekeeping_deadline());
-        self.start_lua();
-
         tokio::select! {
             biased;
 
@@ -214,7 +219,7 @@ impl super::SessionLoop {
             n = self.stdin.read(&mut self.stdin_buf) => self.on_stdin_timed(conn, out, sidebar, n).await,
 
             // An anchored invocation deadline cannot be starved by output.
-            done = next_off_loop(&self.jobs, self.peer_reader.as_mut(), self.agent_link.as_deref(), plugin_at, &mut self.hosts_rx) => {
+            done = next_off_loop(&self.jobs, &self.lua.owner, self.peer_reader.as_mut(), self.agent_link.as_deref(), plugin_at, &mut self.hosts_rx) => {
                 self.on_off_loop(conn, out, sidebar, done).await
             }
 

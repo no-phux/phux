@@ -3,19 +3,24 @@
 use super::connection::Connection;
 use super::pane_state::AttachKernel;
 use phux_client_core::input_replay::ReplayDisposition;
-use phux_plugin::session::ActionSession;
 use phux_plugin::wire::{Capability, EffectReply, EffectResult};
 use phux_plugin::{ActionContext, PluginActionRequest};
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{Command, LiveTarget, TerminateMode};
+use phux_protocol::wire::frame::LiveTarget;
 use std::collections::BTreeMap;
 
 pub(super) mod dialog;
+mod owner;
+pub(in crate::attach) mod paths;
+pub(in crate::attach) mod retirement;
+pub(in crate::attach) use owner::OwnedSession;
+use retirement::retire_all as retire_panes;
 
 pub(in crate::attach) const CAPABILITIES: &[Capability] = &[
     Capability::ClientPick,
     Capability::ClientInput,
     Capability::PanesRead,
+    Capability::PathsRead,
     Capability::PanesFocus,
     Capability::PanesResize,
     Capability::PanesOpen,
@@ -25,7 +30,6 @@ pub(in crate::attach) const CAPABILITIES: &[Capability] = &[
 ];
 
 pub(in crate::attach) struct Sessions {
-    pub config_path: std::path::PathBuf,
     pub queued: Option<Launch>,
     pub profiles: std::collections::VecDeque<super::plugin_profiles::Open>,
     pub poll_at: Option<tokio::time::Instant>,
@@ -33,8 +37,10 @@ pub(in crate::attach) struct Sessions {
 }
 
 pub(in crate::attach) struct Launch {
+    pub contribution: phux_plugin::catalog::ContributionId,
     pub request: PluginActionRequest,
     pub generation: u64,
+    pub cwd: Option<String>,
     pub anchor: Option<ResourceId>,
     pub anchor_group: Option<[u8; 16]>,
     pub replica: Option<phux_client_core::session::ReplicaKey>,
@@ -42,12 +48,13 @@ pub(in crate::attach) struct Launch {
 }
 
 pub(in crate::attach) struct Invocation {
-    pub session: ActionSession,
-    pub plugin: String,
+    pub session: OwnedSession,
+    pub contribution: phux_plugin::catalog::ContributionId,
     pub completion_seen: bool,
     pub pending_binds: std::collections::HashMap<u32, ResourceId>,
     pub context: ActionContext,
     pub generation: u64,
+    pub cwd: Option<String>,
     pub server: Vec<u8>,
     pub anchor: Option<ResourceId>,
     pub anchor_group: Option<[u8; 16]>,
@@ -62,17 +69,18 @@ pub(in crate::attach) struct Invocation {
 pub(in crate::attach) enum Pending {
     Dialog { id: u64, answer: dialog::Answer },
     Paste { id: u64, operation: String },
+    Paths(paths::PathWait),
 }
 
 pub(in crate::attach) struct OwnedPane {
     pub target: LiveTarget,
+    pub resource: Option<phux_protocol::ids::ResourceKey>,
     pub group: Option<[u8; 16]>,
 }
 
 impl Default for Sessions {
     fn default() -> Self {
         Self {
-            config_path: phux_config::loader::config_path(),
             queued: None,
             active: None,
             profiles: std::collections::VecDeque::new(),
@@ -159,7 +167,7 @@ impl Invocation {
                 .await
                 .is_err()
         {
-            tracing::warn!(plugin = %self.plugin, "plugin child cleanup deadline exceeded");
+            tracing::warn!(plugin = %self.contribution.plugin, "plugin child cleanup deadline exceeded");
         }
     }
 }
@@ -177,26 +185,12 @@ impl Drop for Invocation {
         let Some(conn) = self.control.take() else {
             return;
         };
-        tokio::spawn(retire_panes(conn, self.server.clone(), owned));
-    }
-}
-
-async fn retire_panes(mut conn: Connection, server: Vec<u8>, owned: BTreeMap<String, OwnedPane>) {
-    if conn.server_id() != Some(server.as_slice()) {
-        return;
-    }
-    let retired = tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        for pane in owned.into_values() {
-            let command = Command::ResourceTerminate {
-                operation: phux_client::org::mint_operation(), target: pane.target, mode: TerminateMode::Force,
-            };
-            if let Err(error) = phux_client::org::request(&mut conn, 1, command).await {
-                tracing::warn!(%error, "plugin pane retirement unconfirmed; never retry by resource handle");
-            }
-        }
-    }).await;
-    if retired.is_err() {
-        tracing::warn!("plugin pane retirement deadline; reconcile owned executions");
+        let server = self.server.clone();
+        let owner = self.session.take();
+        tokio::spawn(async move {
+            retire_panes(conn, server, owned).await;
+            drop(owner);
+        });
     }
 }
 

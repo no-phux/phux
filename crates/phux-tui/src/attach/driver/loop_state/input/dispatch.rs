@@ -17,6 +17,7 @@ impl super::super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         events: &mut Vec<phux_protocol::input::InputEvent>,
     ) -> Result<bool, AttachError> {
+        let lua_changed = self.start_lua(conn);
         let lua_ops = std::mem::take(&mut self.lua.ops);
         let sidebar_targets = self.input_sidebar_targets(events);
         let arrangement_unloaded = self.arrangement_unloaded();
@@ -70,6 +71,7 @@ impl super::super::SessionLoop {
             drag: &mut self.drag,
             mouse_optout: &mut self.mouse_optout,
             attention_navigation: &mut self.attention_navigation,
+            lua_owner: &self.lua.owner,
             plugin_sessions: &mut self.plugin_sessions,
             plugin_catalog: &self.settings.catalog,
             plugin_actions: &self.settings.plugin_actions,
@@ -88,16 +90,17 @@ impl super::super::SessionLoop {
             vcs: &mut self.vcs,
             input_replay: self.input_replay.as_deref(),
         };
-        let mut layout_changed = dispatch_input_events(
-            out,
-            conn,
-            events,
-            &mut self.mirror.focused_resource,
-            &mut self.mirror.predict,
-            &mut self.mirror.panes,
-            &mut ctx,
-        )
-        .await?;
+        let mut layout_changed = lua_changed
+            | dispatch_input_events(
+                out,
+                conn,
+                events,
+                &mut self.mirror.focused_resource,
+                &mut self.mirror.predict,
+                &mut self.mirror.panes,
+                &mut ctx,
+            )
+            .await?;
         // What the Lua thread asked this client to do runs after the keys.
         layout_changed |= super::super::lua::run_ops(
             lua_ops,

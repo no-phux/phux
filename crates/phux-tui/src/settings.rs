@@ -73,6 +73,8 @@ pub struct TuiSettings {
     pub(crate) plugin_actions: Vec<PluginActionEntry>,
     /// Shared effective generation; invalid replacements retain this snapshot.
     pub(crate) catalog: phux_plugin::catalog::CatalogSnapshot,
+    /// Compatibility script accepted with this exact settings generation.
+    pub(crate) lua_path: Option<std::path::PathBuf>,
     /// The hostable pane entries committing `plugin-pane`.
     pub(crate) plugin_panes: Vec<PluginPaneEntry>,
     /// Enabled plugins' `[[sidebar]]` sections.
@@ -133,8 +135,9 @@ impl TuiSettings {
     /// load yields the shipped defaults and the load error on the bar.
     #[must_use]
     pub(crate) fn load_tolerant() -> Self {
-        match phux_config::loader::load() {
-            Ok(cfg) => Self::tolerant_from(&cfg),
+        let path = phux_config::loader::config_path();
+        match phux_config::loader::load_from(&path) {
+            Ok(cfg) => Self::tolerant_at(&cfg, Some(&path)),
             Err(err) => Self::without_config(&err),
         }
     }
@@ -182,6 +185,7 @@ impl TuiSettings {
         let generation = self.catalog.generation.saturating_add(1);
         self.catalog = new.catalog;
         self.catalog.generation = generation;
+        self.lua_path = new.lua_path;
         self.plugin_actions = new.plugin_actions;
         self.plugin_panes = new.plugin_panes;
         self.plugin_sidebar = new.plugin_sidebar;
@@ -216,8 +220,12 @@ impl TuiSettings {
     /// config error already does.
     #[must_use]
     pub(crate) fn tolerant_from(cfg: &Config) -> Self {
-        let catalog =
-            crate::attach::plugin_catalog::snapshot(cfg, &phux_config::loader::config_path());
+        Self::tolerant_at(cfg, None)
+    }
+
+    fn tolerant_at(cfg: &Config, path: Option<&Path>) -> Self {
+        let source = path.map_or_else(phux_config::loader::config_path, Path::to_path_buf);
+        let catalog = crate::attach::plugin_catalog::snapshot(cfg, &source);
         let manifests = crate::attach::plugin_catalog::manifests(&catalog);
         let mut status_bar = match compose_status_bar(cfg, &manifests) {
             Ok(painter) => painter,
@@ -226,12 +234,19 @@ impl TuiSettings {
                 Some(StatusBarPainter::error_line(config_error_line(&err)))
             }
         };
-        let lua = crate::lua::snapshot(cfg);
+        let lua = crate::lua::snapshot_at(cfg, &source);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
         plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
+        let keybindings =
+            match merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, path) {
+                Ok(bindings) => bindings,
+                Err(error) => {
+                    status_bar = Some(StatusBarPainter::error_line(config_error_line(&error)));
+                    cfg.keybindings.clone()
+                }
+            };
         let (resolver, diagnostics) = build_resolver_from(&keybindings);
         if !diagnostics.is_empty()
             && !status_bar
@@ -243,7 +258,6 @@ impl TuiSettings {
             )));
         }
         let theme = Theme::from_cfg(&viewed_theme(cfg), &manifests);
-        crate::lua::adopt(cfg);
         Self::assemble(
             cfg,
             keybindings,
@@ -254,6 +268,7 @@ impl TuiSettings {
             catalog,
         )
         .with_theme(theme)
+        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone()))
     }
 
     /// Build strictly: any widget or binding failure fails the build.
@@ -273,12 +288,13 @@ impl TuiSettings {
         // Widget composition is the one post-parse validation step that can
         // still reject the config.
         let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
-        let lua = crate::lua::snapshot(cfg);
+        let lua = crate::lua::snapshot_at(cfg, path);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
         plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog);
+        let keybindings =
+            merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, Some(path))?;
         // Strict on purpose: reload is all-or-nothing. The refusal names the
         // binding, so the toast says which line of the file to fix.
         let (resolver, diagnostics) = Resolver::new_lenient(&keybindings);
@@ -288,7 +304,6 @@ impl TuiSettings {
         // A `[theme] name` that resolves to nothing is a config error too.
         let theme =
             Theme::resolve(&viewed_theme(cfg), &manifests).map_err(|err| err.to_string())?;
-        crate::lua::adopt(cfg);
         Ok(Self::assemble(
             cfg,
             keybindings,
@@ -298,7 +313,13 @@ impl TuiSettings {
             (plugin_panes, plugin_sidebar),
             catalog,
         )
-        .with_theme(theme))
+        .with_theme(theme)
+        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone())))
+    }
+
+    fn with_lua_path(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.lua_path = path;
+        self
     }
 
     /// Adopt `theme`, including the status bar's theme-derived colours: the
@@ -342,6 +363,7 @@ impl TuiSettings {
             plugin_panes,
             plugin_sidebar,
             catalog,
+            lua_path: None,
             sessions: cfg.sessions.clone(),
             sidebar: SidebarSettings {
                 enabled: cfg.sidebar.enabled,
@@ -387,17 +409,19 @@ fn merged_keybindings(
     plugin_actions: &[PluginActionEntry],
     lua: Option<&phux_lua::worker::Loaded>,
     catalog: &phux_plugin::catalog::CatalogSnapshot,
-) -> KeybindingsCfg {
+    path: Option<&Path>,
+) -> Result<KeybindingsCfg, String> {
     let mut kb = cfg.keybindings.clone();
     actions::merge_plugin_bindings(&mut kb, plugin_actions);
-    crate::attach::plugin_catalog::merge_shortcuts(&mut kb, catalog);
     if let Some(lua) = lua {
         crate::lua::merge_bindings(&mut kb, lua);
     }
+    let unbound = crate::attach::plugin_catalog::global_unbindings(path, lua)?;
+    crate::attach::plugin_catalog::merge_shortcuts(&mut kb, catalog, &unbound);
     for problem in crate::render::overlay::copy_mode::set_copy_mode_keys(&kb.modes) {
         tracing::warn!("{problem}");
     }
-    kb
+    Ok(kb)
 }
 
 /// Compose the status-bar painter from a config plus enabled plugins'

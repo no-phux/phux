@@ -82,7 +82,9 @@ impl super::super::SessionLoop {
         self.resync_watches(conn, &mut outcome).await?;
         self.fold_chrome_and_notices(&mut outcome, repaint);
         self.open_directory_picker(out, sidebar, outcome.directory_listing.take());
-        let reply = outcome.path_results.take();
+        let reply = self
+            .plugin_sessions
+            .route_path_reply(outcome.path_results.take());
         if path_picker::accept_reply(self.pending_path.as_ref(), &mut self.overlays, reply) {
             self.paint_overlay(out, sidebar);
         }

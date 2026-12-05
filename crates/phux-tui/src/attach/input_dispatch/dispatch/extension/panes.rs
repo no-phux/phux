@@ -4,7 +4,7 @@ use super::{Effect, EffectResult, EffectValue, EventEnv, Invocation, refused, su
 use crate::attach::plugin_session::OwnedPane;
 use phux_config::plugin::PluginPanePlacement;
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{Command, FrameKind, LaunchMode, LaunchSpec, TerminateMode};
+use phux_protocol::wire::frame::{Command, FrameKind, LaunchMode, LaunchSpec};
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     pub(super) async fn extension_pane_effect(
@@ -115,9 +115,14 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if let Err(error) = phux_plugin::paths::create_state_dir(&state_path) {
             return refused(error.to_string());
         }
+        let mut env = entry.spawn_env();
+        env.push((
+            "PHUX_PLUGIN_INVOCATION".into(),
+            invocation.session.invocation_path().display().to_string(),
+        ));
         let launch = LaunchSpec::new(entry.command.clone())
             .with_cwd(Some(entry.plugin_root.display().to_string()))
-            .with_env(entry.spawn_env());
+            .with_env(env);
         let Some(conn) = invocation.control.as_mut() else {
             return refused("no captured control connection");
         };
@@ -143,6 +148,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             handle.clone(),
             OwnedPane {
                 target: target.clone(),
+                resource: receipt.resource,
                 group: None,
             },
         );
@@ -204,7 +210,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             .ctx
             .plugin_panes
             .iter()
-            .find(|entry| entry.plugin_id == invocation.plugin && entry.pane_id == pane)
+            .find(|entry| {
+                entry.plugin_id == invocation.contribution.plugin && entry.pane_id == pane
+            })
             .cloned()
             .ok_or_else(|| refused("pane is not declared by the invoking plugin"))?;
         let anchor = invocation
@@ -222,6 +230,14 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         invocation: &Invocation,
         placement: PluginPanePlacement,
     ) -> Result<(), EffectResult> {
+        if !matches!(self.ctx.control_dial, Some(crate::attach::Dial::Uds(_)))
+            || invocation.context.target.satellite.is_some()
+        {
+            return Err(EffectResult::Unsupported {
+                reason: "the captured host has no executable mapping for this local plugin package"
+                    .into(),
+            });
+        }
         if !self.ctx.layout_read_complete {
             return Err(refused("arrangement read is incomplete"));
         }
@@ -294,25 +310,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let Some(conn) = invocation.control.as_mut() else {
             return refused("control connection unavailable");
         };
-        let command = Command::ResourceTerminate {
-            operation: phux_client::org::mint_operation(),
-            target: owned.target.clone(),
-            mode: TerminateMode::Force,
-        };
-        if let Err(error) =
-            phux_client::org::request(conn, 1, command)
-                .await
-                .and_then(|(outcome, _)| match outcome {
-                    phux_client::org::OrgOutcome::Accepted => Ok(()),
-                    phux_client::org::OrgOutcome::Refused(reason) => {
-                        Err(phux_client::org::OrgError::Refused(reason))
-                    }
-                    _ => Err(phux_client::org::OrgError::Unexpected(
-                        "pane cleanup not acknowledged".into(),
-                    )),
-                })
-        {
-            return org_error(&error);
+        if let Err(result) = crate::attach::plugin_session::retirement::close(conn, owned).await {
+            return result;
         }
         let Some(owned) = invocation.owned.remove(handle) else {
             return refused("handle already closed");

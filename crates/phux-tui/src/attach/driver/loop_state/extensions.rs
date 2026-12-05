@@ -17,6 +17,7 @@ impl super::SessionLoop {
     }
 
     pub(in crate::attach::driver) async fn retire_extensions(&mut self) {
+        self.retire_lua();
         self.plugin_sessions.queued = None;
         self.plugin_sessions.profiles.clear();
         if let Some(mut invocation) = self.plugin_sessions.active.take() {
