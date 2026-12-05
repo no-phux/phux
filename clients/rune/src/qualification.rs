@@ -134,10 +134,7 @@ fn install(
     // Exclusive creation refuses accidental reuse/overwrite of another run's evidence.
     std::fs::create_dir(&plan.output).map_err(|e| format!("new qualification output: {e}"))?;
     let (errors_tx, errors) = mpsc::channel();
-    let output = Output {
-        dir: plan.output.clone(),
-        errors: errors_tx,
-    };
+    let output = Output::new(plan.output.clone(), errors_tx);
     let (ready_tx, ready_rx) = mpsc::channel();
     let (capture_tx, capture_rx) = mpsc::channel();
     let (stop, stopped) = mpsc::channel();
