@@ -1,4 +1,5 @@
 //! One read-only projection of configuration, package, frontend and server facts.
+//!
 //! No observer is discovered here. Callers supply their actual owner snapshots;
 //! absent evidence stays unknown and cannot erase facts from another owner.
 use std::collections::BTreeSet;
@@ -11,6 +12,7 @@ use crate::activation::{ActivationStatus, EntryObservation, RejectedGeneration, 
 use crate::catalog::{CatalogSnapshot, CatalogStatus, ContributionId, ContributionKind};
 
 mod frontend;
+mod package;
 mod project;
 pub use project::project_health;
 #[cfg(test)]
@@ -72,7 +74,7 @@ pub enum PackageState {
 /// One actual package-owner observation keyed to an exact configured manifest.
 #[derive(Debug, Clone)]
 pub struct PackageFact {
-    /// Exact CatalogRow.manifest_path; no basename or lossy identity matching.
+    /// Exact `CatalogRow.manifest_path`; no basename or lossy identity matching.
     pub manifest_path: PathBuf,
     /// Owner-observed identity, if known even when the configured reader is broken.
     pub plugin_id: Option<String>,
@@ -144,6 +146,19 @@ pub struct UiSupport {
     pub reason: String,
 }
 
+/// Per-plugin script-tier support/permission/initialization exception.
+#[derive(Debug, Clone)]
+pub struct UiOverride {
+    /// Same plugin identity as the installed catalog and script instance table.
+    pub plugin_id: String,
+    /// Actual support, including partial script capability support.
+    pub support: ContributionSupport,
+    /// Actual script initialization failure/restart/registration exception.
+    pub state: Option<ContributionState>,
+    /// Precise owner diagnostic, including missing script capabilities if any.
+    pub reason: String,
+}
+
 /// Facts from the calling client, captured together on its ordinary owner thread.
 #[derive(Debug)]
 pub struct FrontendObservation<'a> {
@@ -163,6 +178,8 @@ pub struct FrontendObservation<'a> {
     pub overrides: &'a [ContributionOverride],
     /// Actual confined UI support, including an explicit unsupported reason.
     pub ui: UiSupport,
+    /// Actual per-plugin script permission/capability/initialization exceptions.
+    pub ui_overrides: &'a [UiOverride],
     /// Plugin IDs whose confined script tier is actually instantiated here.
     pub active_ui: &'a BTreeSet<String>,
     /// Actual most recent rejected replacement, if the owner retained this catalog.
@@ -299,7 +316,8 @@ pub struct HealthReport {
     pub frontend: HealthFact<FrontendHealth>,
     /// Configured rows, followed by distinct retained frontend rows.
     pub plugins: Vec<PluginHealth>,
-    /// Projection issues (e.g. rejected server attempt with mismatching source).
+    /// Known owner/validation failures. Empty is not an overall healthy verdict:
+    /// independent unknown, partial, stopped or pending facts remain explicit.
     pub errors: Vec<String>,
 }
 

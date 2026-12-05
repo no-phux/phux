@@ -83,7 +83,7 @@ fn observed_startup_states_and_reload_outcomes_remain_distinct() {
         manifest_path: source.rows[0].manifest_path.clone(),
         plugin_id: Some("doctor.health".into()),
         state: PackageState::Linked {
-            root: tmp.path().to_path_buf(),
+            root: source.manifests[0].plugin_root.clone(),
         },
         version: Some("0.1.0".into()),
         reason: "package owner verified the developer link".into(),
