@@ -59,7 +59,10 @@ pub struct PluginStartupConfig {
     pub catalog: StartupCatalog,
     /// Profile state directory. Logs, pidfiles, and `PHUX_PLUGIN_STATE` live
     /// under `plugin-startup/` here. Lifecycle lines append to
-    /// `plugin-runs.jsonl` in this directory.
+    /// `plugin-runs.jsonl` in this directory. Canonical plugin state lives
+    /// under `plugin-state/` and is also exported as `PHUX_PLUGIN_STATE_ROOT`;
+    /// the legacy per-sidecar `PHUX_PLUGIN_STATE` mapping is unchanged.
+    /// The bounded local activation observation is a sibling profile file.
     pub state_dir: PathBuf,
     /// Re-read on the config-reload doorbell. `None` keeps the start catalog.
     pub reload: Option<PluginStartupSource>,
