@@ -25,6 +25,38 @@ pub(super) fn summary(
     )
 }
 
+pub(super) fn observation_errors(frontend: Option<&FrontendObservation<'_>>) -> Vec<String> {
+    let Some(client) = usable(frontend) else {
+        return Vec::new();
+    };
+    let mut errors = Vec::new();
+    if client.catalog.has_errors() {
+        errors.push("calling frontend reports an invalid catalog as installed".into());
+    }
+    for id in client.active {
+        if !client.catalog.entries.iter().any(|entry| entry.id == *id) {
+            errors.push(bounded(&format!(
+                "{} generation {} has a native registration outside its installed catalog: {id:?}",
+                client.adapter, client.catalog.generation
+            )));
+        }
+    }
+    for plugin in client.active_ui {
+        if !client
+            .catalog
+            .manifests
+            .iter()
+            .any(|manifest| manifest.id == *plugin && manifest.ui.is_some())
+        {
+            errors.push(bounded(&format!(
+                "{} generation {} has an undeclared confined UI instance: {plugin}",
+                client.adapter, client.catalog.generation
+            )));
+        }
+    }
+    errors
+}
+
 pub(super) fn populate(
     plugin: &mut PluginHealth,
     row: &CatalogRow,

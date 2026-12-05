@@ -86,6 +86,40 @@ async fn report_where(
     found.unwrap()
 }
 
+async fn reenable_without_duplicates(
+    server: &Running,
+    stream: &tokio::net::UnixStream,
+    incarnation: &[u8],
+    config: &Path,
+    source: &CatalogSnapshot,
+    previous_pid: i32,
+) {
+    write_source(config, &source.rows[0].manifest_path, true);
+    ring(server).await;
+    let enabled = report_where(server, stream, incarnation, source, |report| {
+        report.reload == ReloadStatus::Reconciled
+            && report
+                .entries
+                .iter()
+                .any(|entry| entry.status == Status::Running)
+    })
+    .await;
+    assert_eq!(enabled.entries.len(), 1);
+    let enabled_pid = enabled.entries[0].pid.unwrap();
+    assert_ne!(enabled_pid, previous_pid);
+    ring(server).await;
+    let unchanged = report_where(server, stream, incarnation, source, |report| {
+        report.generation > enabled.generation
+    })
+    .await;
+    assert_eq!(unchanged.entries.len(), 1);
+    assert_eq!(
+        unchanged.entries[0].pid,
+        Some(enabled_pid),
+        "unchanged reload must not duplicate the sidecar"
+    );
+}
+
 #[test]
 fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_survival() {
     run_local(async {
@@ -181,30 +215,7 @@ fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_surviv
             alive(foreign_pid),
             "disable must not signal a foreign child"
         );
-        write_source(&config, &path, true);
-        ring(&server).await;
-        let enabled = report_where(&server, &stream, &incarnation, &source, |report| {
-            report.reload == ReloadStatus::Reconciled
-                && report
-                    .entries
-                    .iter()
-                    .any(|entry| entry.status == Status::Running)
-        })
-        .await;
-        assert_eq!(enabled.entries.len(), 1);
-        let enabled_pid = enabled.entries[0].pid.unwrap();
-        assert_ne!(enabled_pid, pid);
-        ring(&server).await;
-        let unchanged = report_where(&server, &stream, &incarnation, &source, |report| {
-            report.generation > enabled.generation
-        })
-        .await;
-        assert_eq!(unchanged.entries.len(), 1);
-        assert_eq!(
-            unchanged.entries[0].pid,
-            Some(enabled_pid),
-            "unchanged reload must not duplicate the sidecar"
-        );
+        reenable_without_duplicates(&server, &stream, &incarnation, &config, &source, pid).await;
         foreign.start_kill().unwrap();
         foreign.wait().await.unwrap();
         drop(stream);

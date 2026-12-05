@@ -76,6 +76,30 @@ fn server_report(source: &CatalogSnapshot, socket: &Path) -> ActivationReport {
 }
 
 #[test]
+fn undeclared_native_and_script_registrations_are_reported_not_silently_dropped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = CatalogSnapshot::from_entries(tmp.path(), &[], 4);
+    let active = BTreeSet::from([ContributionId::action("removed.plugin", "orphan")]);
+    let active_ui = BTreeSet::from(["removed.plugin".into()]);
+    let observer = client(&source, &active, &active_ui);
+    let report = project_health(&source, None, Some(&observer), None).unwrap();
+    assert!(report.plugins.is_empty());
+    assert_eq!(report.errors.len(), 2);
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|reason| reason.contains("outside its installed catalog"))
+    );
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|reason| reason.contains("undeclared confined UI"))
+    );
+}
+
+#[test]
 fn readable_manifests_do_not_prove_packages_frontends_or_processes() {
     let tmp = tempfile::tempdir().unwrap();
     let source = catalog(tmp.path(), &format!("{ACTION}{STARTUP}"), 3);
