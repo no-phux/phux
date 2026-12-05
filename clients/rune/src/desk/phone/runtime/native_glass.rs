@@ -7,7 +7,7 @@ use crate::desk::phone::navigation::Page;
 use crate::num;
 use serde_json::Value;
 
-const TOP: [&str; 3] = ["phone-back", "phone-add", "phone-more"];
+const TOP: [&str; 2] = ["phone-back", "phone-more"];
 
 fn native() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture();
@@ -53,13 +53,7 @@ fn element(rt: &Runtime<Desk>, key: &str) -> rune::ElementInfo {
 #[test]
 fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
     let (_client, rt) = native();
-    let expected = [
-        "phone-back",
-        "phone-add",
-        "phone-more",
-        "phone-command",
-        "phone-keyboard-toggle",
-    ];
+    let expected = TOP;
     assert_eq!(ids(&rt), expected);
     for id in expected {
         let c = control(&rt, id);
@@ -84,7 +78,7 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
         assert_eq!(info.fill.a, 0.0, "{id} has no Rune surface");
         assert!(info.label.is_some(), "{id} keeps its accessibility name");
     }
-    assert_eq!(control(&rt, "phone-back")["symbol"], "rectangle.stack");
+    assert_eq!(control(&rt, "phone-back")["symbol"], "chevron.left");
     // Where you are is a plain navigation title Rune draws, not glass, and
     // its line names the computer; no pill row takes the terminal's.
     assert!(element(&rt, "phone-place").label.is_some());
@@ -175,18 +169,17 @@ fn more_carries_whats_new_unread_dot_natively() {
     assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
 }
 
-/// The system keyboard has its own return: while it shows, the accessory
-/// bar gives Return's width to its keys, and pins Return again once the
-/// keyboard is down and nothing else sends one.
+/// The system keyboard has its own Return; it never needs a duplicate.
 #[test]
 fn the_system_keyboard_owns_return_while_it_shows() {
     let (_client, mut rt) = native();
-    for (keyboard, pinned) in [(true, false), (false, true)] {
+    for keyboard in [true, false] {
         rt.update(move |d, tx| {
             d.phone.as_mut().unwrap().keyboard = keyboard;
             tx.instant();
         });
         settle_ticks(&mut rt);
-        assert_eq!(rt.find("phone-key-Enter").is_some(), pinned, "{keyboard}");
+        assert_eq!(rt.find("phone-accessory").is_some(), keyboard);
+        assert!(rt.find("phone-key-Enter").is_none());
     }
 }

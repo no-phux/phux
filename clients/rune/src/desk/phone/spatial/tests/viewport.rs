@@ -9,23 +9,17 @@ fn resized_prompt(client: &phux_client_runtime::Client, cols: u16, rows: u16) {
 
 fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
     let viewport = geometry(rt, "phone-spatial-stage").rect;
-    let toolbar = geometry(rt, "phone-navigation-toolbar").rect;
-    let map = geometry(rt, "phone-minimap").rect;
-    // Typing tucks Move and Panes away; the map still reaches every pane.
     let typing = rt.state.phone_typing();
-    assert_eq!(
-        toolbar[3],
-        if typing { 0.0 } else { 44.0 },
-        "reserved touch toolbar"
-    );
-    assert!(
-        viewport[1] + viewport[3] <= toolbar[1] + 0.5,
-        "toolbar must not cover the canvas"
-    );
-    assert!(
-        map[1] + map[3] <= viewport[1],
-        "map belongs in the header, above all terminal text"
-    );
+    for key in [
+        "phone-navigation-toolbar",
+        "phone-minimap",
+        "phone-pane-picker",
+    ] {
+        assert!(
+            rt.find(key).is_none(),
+            "{key} must stay off the resting canvas"
+        );
+    }
     assert_flush_grid(rt, viewport);
     assert_eq!(
         rt.state.phone.as_ref().unwrap().stage,
@@ -34,29 +28,13 @@ fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
     let grid_top = rt.state.connection.origins[&id(1)][1];
     let last_row_bottom = grid_top + f32::from(rows) * rt.state.metrics().cell_h;
     assert!(
-        last_row_bottom <= toolbar[1] + 0.5,
-        "every proposed row fits above the toolbar"
+        last_row_bottom <= viewport[1] + viewport[3] + 0.5,
+        "every proposed row fits in the canvas"
     );
-    for key in ["phone-navigation", "phone-pane-picker"] {
-        if typing {
-            assert!(rt.find(key).is_none(), "{key} tucked away while typing");
-            continue;
-        }
-        let action = geometry(rt, key).rect;
-        assert_eq!(action[3], 44.0);
-        assert!(action[1] >= toolbar[1] && action[1] + action[3] <= toolbar[1] + toolbar[3] + 0.5);
-    }
     let more = geometry(rt, "phone-more").rect;
     assert!(more[2] >= 44.0 && more[3] >= 44.0);
-    assert!(
-        map[0] + map[2] <= more[0],
-        "pane map and actions must not overlap"
-    );
     assert!(more[0] + more[2] <= rt.viewport.0);
-    assert!(
-        rt.find("phone-command").is_some(),
-        "accessory still provides Commands"
-    );
+    assert_eq!(rt.find("phone-accessory").is_some(), typing);
 }
 
 fn assert_flush_grid(rt: &rune::Runtime<Desk>, [x, y, w, h]: [f32; 4]) {
@@ -72,7 +50,7 @@ fn assert_flush_grid(rt: &rune::Runtime<Desk>, [x, y, w, h]: [f32; 4]) {
 }
 
 #[test]
-fn phone_sizes_reserve_toolbar_and_header_space_so_the_last_prompt_stays_visible() {
+fn phone_sizes_keep_the_last_prompt_visible_with_and_without_the_keyboard() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
         for keyboard in [true, false] {
             let (client, mut rt) = fixture(true);
@@ -95,14 +73,13 @@ fn phone_sizes_reserve_toolbar_and_header_space_so_the_last_prompt_stays_visible
                 })
                 .expect("actual last-row prompt rendered");
             let viewport = geometry(&rt, "phone-spatial-stage").rect;
-            let toolbar = geometry(&rt, "phone-navigation-toolbar").rect;
             assert!(
                 prompt.visible[2] > 0.0 && prompt.visible[3] > 10.0,
                 "prompt must not be clipped: {prompt:?}"
             );
             assert!(prompt.rect[1] >= viewport[1]);
             assert!(
-                prompt.rect[1] + prompt.rect[3] <= toolbar[1],
+                prompt.rect[1] + prompt.rect[3] <= viewport[1] + viewport[3],
                 "prompt must not be beneath any action"
             );
             no_input(&client);
@@ -122,10 +99,7 @@ fn a_single_terminal_keeps_more_and_gives_its_whole_stage_to_the_terminal() {
     assert!(rt.find("phone-more").is_some());
     assert!(rt.find("phone-navigation").is_none());
     assert!(rt.find("phone-pane-picker").is_none());
-    let toolbar = geometry(&rt, "phone-navigation-toolbar").rect;
     let viewport = geometry(&rt, "phone-spatial-stage").rect;
-    assert_eq!(toolbar[3], 0.0, "nothing to move between: no toolbar");
     assert_flush_grid(&rt, viewport);
-    assert!(viewport[1] + viewport[3] <= toolbar[1] + 0.5);
     no_input(&client);
 }

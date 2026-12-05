@@ -1,15 +1,14 @@
 //! A continuous, proportional map of one group. Unlike the core's cell
 //! rasterizer this has no dividers, minimum-cell freezing, or integer rounding.
-//! Camera, minimap, hit testing and navigation all use these same rectangles.
+//! Camera, minimap and navigation all use these same rectangles.
 
 use phux_client_core::layout::{Direction, LayoutNode, SplitDir};
 use phux_protocol::ids::ResourceId;
-use rune::{Drag, Key, KeyEvent, Phase, Tx};
+use rune::{Key, KeyEvent};
 
 use super::super::Desk;
 use super::super::input::Modal;
 
-const SLOP: f32 = 8.0;
 const COMMIT: f32 = 28.0;
 /// Rune stores f32 edges and snaps them in device subpixels. A finite but
 /// enormous world can lose a pane's entire width when subtracting its edges.
@@ -24,18 +23,27 @@ pub(super) enum Axis {
 }
 
 impl Axis {
-    fn of(drag: &Drag) -> Self {
-        if drag.dx.abs() > drag.dy.abs() {
+    pub(super) fn of([dx, dy]: [f32; 2]) -> Self {
+        if dx.abs() > dy.abs() {
             Self::Horizontal
         } else {
             Self::Vertical
         }
     }
 
-    const fn project(self, drag: &Drag) -> [f32; 2] {
+    fn direction(self, [dx, dy]: [f32; 2]) -> Direction {
         match self {
-            Self::Horizontal => [drag.dx, 0.0],
-            Self::Vertical => [0.0, drag.dy],
+            Self::Horizontal if dx < 0.0 => Direction::Right,
+            Self::Horizontal => Direction::Left,
+            Self::Vertical if dy < 0.0 => Direction::Down,
+            Self::Vertical => Direction::Up,
+        }
+    }
+
+    const fn project(self, [dx, dy]: [f32; 2]) -> [f32; 2] {
+        match self {
+            Self::Horizontal => [dx, 0.0],
+            Self::Vertical => [0.0, dy],
         }
     }
 }
@@ -53,10 +61,6 @@ impl Rect {
     /// by zero or win an ambiguous hit on a split boundary.
     pub(crate) fn has_area(self) -> bool {
         self.w > 0.0 && self.h > 0.0
-    }
-
-    fn contains(self, x: f32, y: f32) -> bool {
-        self.has_area() && x >= self.x && y >= self.y && x < self.x + self.w && y < self.y + self.h
     }
 }
 
@@ -123,13 +127,6 @@ fn divide(r: Rect, dir: SplitDir, ratio: f32) -> (Rect, Rect) {
     }
 }
 
-pub(crate) fn hit(tree: &LayoutNode, x: f32, y: f32) -> Option<ResourceId> {
-    rects(tree)
-        .into_iter()
-        .find(|(_, r)| r.contains(x, y))
-        .map(|(id, _)| id)
-}
-
 /// Both camera and pane placement must take the same fallback. Otherwise a
 /// stage-sized fallback camera would still draw the tiny literal focus rect.
 pub(crate) fn camera_fallback(focus: Rect, [w, h]: [f32; 2]) -> bool {
@@ -185,20 +182,6 @@ pub(crate) fn toward(tree: &LayoutNode, focus: &ResourceId, dir: Direction) -> O
         .filter_map(|(id, r)| Some((id, neighbor_score(from, *r, dir)?)))
         .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(id, _)| id.clone())
-}
-
-fn direction(dx: f32, dy: f32) -> Direction {
-    if dx.abs() > dy.abs() {
-        if dx < 0.0 {
-            Direction::Right
-        } else {
-            Direction::Left
-        }
-    } else if dy < 0.0 {
-        Direction::Down
-    } else {
-        Direction::Up
-    }
 }
 
 impl Desk {
@@ -272,82 +255,68 @@ impl Desk {
         }
     }
 
-    /// Only the dedicated map/handle owns this gesture. Content keeps its
-    /// terminal mouse/selection behavior. One release commits one neighbor.
-    pub fn phone_navigate(&mut self, drag: &Drag, map: bool, tx: &mut Tx) {
-        // Touch capture queues a final Move beside Up, even for a tap. Its
-        // default instant commit would snap the focus marker and landing.
-        // The canvas's offset_motion(NONE) still follows the finger directly.
-        tx.animated();
-        if self.modal().is_some() {
-            if let Some(phone) = self.phone.as_mut() {
-                phone.reset_navigation();
-            }
-            return;
+    pub fn phone_has_splits(&self) -> bool {
+        matches!(self.navigation_tree(), Some(LayoutNode::Split { .. }))
+    }
+
+    fn swipe_neighbor(&self, axis: Axis, travel: [f32; 2]) -> Option<ResourceId> {
+        toward(
+            self.navigation_tree()?,
+            self.shown_resource()?,
+            axis.direction(travel),
+        )
+    }
+
+    pub(crate) fn pane_swipe_blocked(&self) -> bool {
+        self.modal().is_some() || self.connection.find.is_some()
+    }
+
+    pub(super) fn begin_pane_swipe(&mut self, axis: Axis, travel: [f32; 2]) -> bool {
+        if self.pane_swipe_blocked() || self.swipe_neighbor(axis, travel).is_none() {
+            return false;
         }
-        let Some(focus) = self.shown_resource().cloned() else {
+        if let Some(phone) = self.phone.as_mut() {
+            phone.navigation = Some(axis);
+        }
+        true
+    }
+
+    pub(super) fn move_pane_swipe(&mut self, travel: [f32; 2]) {
+        if self.pane_swipe_blocked() {
+            return self.end_pane_swipe(travel, true);
+        }
+        let Some(axis) = self.phone.as_ref().and_then(|phone| phone.navigation) else {
             return;
         };
+        let resistance = if self.swipe_neighbor(axis, travel).is_some() {
+            1.0
+        } else {
+            0.2
+        };
+        if let Some(phone) = self.phone.as_mut() {
+            let [dx, dy] = axis.project(travel);
+            let [w, h] = phone.stage;
+            phone.travel = [
+                dx.clamp(-w * 0.65, w * 0.65) * resistance,
+                dy.clamp(-h * 0.65, h * 0.65) * resistance,
+            ];
+        }
+    }
+
+    pub(super) fn end_pane_swipe(&mut self, travel: [f32; 2], cancelled: bool) {
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
-        if drag.phase == Phase::Down {
-            phone.navigation = Some((focus, None));
-            return;
-        }
-        let Some((started, axis)) = phone.navigation.as_mut() else {
+        let axis = phone.navigation.take();
+        phone.travel = [0.0; 2];
+        let Some(axis) = axis.filter(|_| !cancelled && !self.pane_swipe_blocked()) else {
             return;
         };
-        if *started != focus {
-            phone.reset_navigation();
-            return;
-        }
-        if axis.is_none() && drag.dx.hypot(drag.dy) > SLOP {
-            *axis = Some(Axis::of(drag));
-        }
-        let moved = axis.is_some();
-        // Below slop the camera holds still. Once captured, both preview and
-        // commit use this axis; map taps keep their original hit coordinates.
-        let [dx, dy] = axis.map_or([0.0; 2], |axis| axis.project(drag));
-        let mut drag = *drag;
-        drag.dx = dx;
-        drag.dy = dy;
-        if drag.phase == Phase::Move {
-            return self.phone_navigation_preview(&drag);
-        }
-        phone.reset_navigation();
-        if drag.cancelled() {
-            return;
-        }
-        self.phone_navigation_end(&drag, map, moved);
-    }
-
-    fn phone_navigation_preview(&mut self, drag: &Drag) {
-        let dir = direction(drag.dx, drag.dy);
-        let next = self
-            .navigation_tree()
-            .zip(self.connection.shown.as_ref())
-            .and_then(|(tree, shown)| toward(tree, &shown.resource, dir));
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
-        let resistance = if next.is_some() { 1.0 } else { 0.2 };
-        let [w, h] = phone.stage;
-        phone.travel = [
-            drag.dx.clamp(-w * 0.65, w * 0.65) * resistance,
-            drag.dy.clamp(-h * 0.65, h * 0.65) * resistance,
-        ];
-    }
-
-    fn phone_navigation_end(&mut self, drag: &Drag, map: bool, moved: bool) {
-        if drag.dx.hypot(drag.dy) >= COMMIT {
-            self.focus_toward(direction(drag.dx, drag.dy));
-        } else if map && !moved {
-            let tree = self.phone.as_ref().and_then(|p| p.tree.as_ref());
-            let next = tree.and_then(|t| hit(t, drag.x / drag.w, drag.y / drag.h));
-            if let Some(next) = next {
-                self.focus_pane(&next);
-            }
+        let [dx, dy] = axis.project(travel);
+        if dx.hypot(dy) >= COMMIT
+            && let Some(next) = self.swipe_neighbor(axis, travel)
+        {
+            self.focus_pane(&next);
         }
     }
 }

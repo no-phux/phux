@@ -19,6 +19,8 @@ fn at(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32, clock: f6
 #[test]
 fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
     let (client, mut rt) = fixture(true);
+    rt.update(|d, _| d.focus_pane(&id(3)));
+    settle_springs(&mut rt);
     let session = rt.state.selected_session_name();
     let stage = geometry(&rt, "phone-spatial-stage").rect;
     let (x, y) = (stage[0] + stage[2] * 0.6, stage[1] + stage[3] * 0.5);
@@ -40,6 +42,8 @@ fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
 #[test]
 fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
     let (client, mut rt) = fixture(true);
+    rt.update(|d, _| d.focus_pane(&id(3)));
+    settle_springs(&mut rt);
     let session = rt.state.selected_session_name();
     assert_eq!(rt.state.page_target(-1.0), Some(Beside::Tab(1)));
     let before = rt.state.page_key();

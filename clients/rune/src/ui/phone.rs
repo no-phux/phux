@@ -1,5 +1,5 @@
 //! The phone form: a live terminal with touch chrome outside its viewport:
-//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. `UIKit`
+//! a top bar, tabs, accessory bar and keyboard. `UIKit`
 //! owns the native safe areas and keyboard; the desktop preview draws its
 //! own substitutes (see `clients/rune/MOBILE_GAPS.md`).
 //!
@@ -14,7 +14,7 @@ use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
 use super::tokens::{Paint, Tokens};
-use super::{icons, news, overlay, panes, spatial, status};
+use super::{icons, news, overlay, panes, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
@@ -114,18 +114,19 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .pt(top)
         .child(top_bar)
         .child(stage)
-        .children(
-            (!desk.settings_open)
-                .then(|| tab_pills(desk, controls))
-                .flatten(),
-        )
         .children(composer::view(desk, controls))
         // Find docks over the key bar, out of the terminal it searches.
         .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten());
     // Sessions and Actions are lists, not a terminal: no key bar, and their
     // search keyboard's Return is its Done. Settings keeps the bar only for
     // its search's Done.
-    let bar = desk.phone_page().is_none() && (!desk.settings_open || keyboard_visible);
+    let native_editor = desk.native.is_some() && crate::desk::native_input::editing(desk);
+    let bar = desk.phone_page().is_none()
+        && match desk.native {
+            Some(_) if native_editor => crate::desk::native_input::field_focused(desk),
+            Some(_) => desk.phone_typing(),
+            None => keyboard_visible,
+        };
     let fill = edge_fill(desk, &p);
     let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(
@@ -154,9 +155,19 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     .then(|| keyboard(phone, keyboard_visible, controls)),
             )
     };
+    let idle_focus = || {
+        desk.native.is_some().then(|| {
+            super::questions::retirement_target(
+                el().absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden(),
+                crate::desk::native_input::IDLE_FIELD_FOCUS,
+            )
+        })
+    };
     let owned = frames.pop().map(|front| {
         // It stands where the background's already is: it arrives whole.
-        front.child(dock().instant_entrances())
+        front
+            .child(dock().instant_entrances())
+            .children(idle_focus())
     });
     // The background's dock keeps the content's height but is not drawn
     // under the modal's, whose rounded edges would draw twice over it. It
@@ -164,12 +175,20 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // A live value, as a commit's own opacity would ease in.
     let shown = rune::Live::new(if owned.is_some() { 0.0 } else { 1.0 });
     let behind = dock().live_opacity(&shown);
+    let idle = owned.is_none().then(idle_focus).flatten();
+    // The canvas dock is outside the content overlays, like the key rail:
+    // a reconnect banner must stop above it rather than cover its controls.
+    let tabs = (!desk.settings_open)
+        .then(|| tab_pills(desk, controls))
+        .flatten();
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)
+        .children(tabs)
         .children(frames)
         .children(owned)
         .child(behind)
+        .children(idle)
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before

@@ -51,9 +51,12 @@ fn ergonomics_pins_arrows_while_special_keys_scroll_and_honors_preferences() {
 }
 
 #[test]
-fn ergonomics_top_bar_creates_a_pane_through_the_native_button() {
+fn ergonomics_canvas_dock_creates_a_pane_through_the_native_button() {
     let (client, mut rt) = fixture();
-    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
+    rt.update(|d, _| {
+        d.native = Some(crate::mobile::Platform::test());
+        d.phone.as_mut().unwrap().keyboard = false;
+    });
     settle_ticks(&mut rt);
     let _ = client.take_outbound();
     let before = rt.state.connection.pending_splits.len();
@@ -65,6 +68,26 @@ fn ergonomics_top_bar_creates_a_pane_through_the_native_button() {
             format!("{:?}", FrameKind::decode(bytes).unwrap().0).contains("Spawn")
         })
     );
+}
+
+#[test]
+fn the_native_accessory_disappears_on_dismiss_and_returns_through_the_actions_menu() {
+    let (_, mut rt) = fixture();
+    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
+    settle_ticks(&mut rt);
+    let before = element(&rt, "phone-spatial-stage").rect[3];
+    assert!(crate::mobile::press(&mut rt, "phone-keyboard-toggle"));
+    settle_ticks(&mut rt);
+    assert!(!rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-accessory").is_none());
+    assert!(element(&rt, "phone-spatial-stage").rect[3] >= before);
+    assert!(crate::mobile::press(&mut rt, "phone-more"));
+    settle_ticks(&mut rt);
+    assert!(rt.accessibility_action("phone-show-keyboard", rune::accesskit::Action::Click, None));
+    settle_ticks(&mut rt);
+    assert!(rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-accessory").is_some());
+    assert!(rt.state.phone_page().is_none());
 }
 
 #[test]

@@ -6,14 +6,31 @@ use super::target::Field;
 use rune::{Key, KeyEvent, Runtime, Tx};
 use std::collections::HashSet;
 
+pub(crate) const IDLE_FIELD_FOCUS: &str = "phone-field-idle";
+
 pub(crate) fn editing(d: &Desk) -> bool {
-    d.modal().is_some()
-        || d.active_composer().is_some()
-        || d.inbox
-            .questions
-            .drafts
-            .values()
-            .any(|draft| draft.texts.values().any(|edit| edit.focused))
+    d.modal().is_some() || d.active_composer().is_some() || question_focused(d)
+}
+
+pub(crate) fn field_focused(d: &Desk) -> bool {
+    match d.modal() {
+        Some(Modal::Palette) => d.palette_query.focused,
+        Some(Modal::FindField) => d.connection.find_query.focused,
+        Some(Modal::Rename) => d.connection.tabs.rename_field.focused,
+        Some(Modal::Machines) => d.machines.field.focused,
+        Some(Modal::Settings) => d.settings_search_focused(),
+        Some(Modal::Inbox) => d.inbox.reply.focused || question_focused(d),
+        None => d.active_composer().is_some() || question_focused(d),
+        _ => false,
+    }
+}
+
+fn question_focused(d: &Desk) -> bool {
+    d.inbox
+        .questions
+        .drafts
+        .values()
+        .any(|draft| draft.texts.values().any(|edit| edit.focused))
 }
 
 pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
@@ -54,11 +71,9 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
         phone.release();
     }
     d.connection.preedit = None;
-    // A sheet's focus trap would immediately refocus its first editor after
-    // blur. Keep focus on Done, in the dock the sheet's frame owns, while
-    // hiding input.
-    // The focusable control receives pointer focus before this handler. Do
-    // not blur it: that would reactivate the sheet's first-field focus trap.
+    // Keep focus inside the sheet when the accessory and its Done disappear;
+    // blurring would let the sheet immediately refocus its first field.
+    tx.focus(IDLE_FIELD_FOCUS, false);
     tx.instant();
 }
 

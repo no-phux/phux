@@ -35,6 +35,7 @@ final class QualificationProbe {
     private var foregroundMarker = ""
     private var foregroundInputSent = false
     private var composerCloseQueued = false
+    private var terminalTapQueued = false
     private var inputContracts: [String] = []
     private var imported = false
     private var keyID: String?
@@ -283,12 +284,14 @@ final class QualificationProbe {
                   name: "rune-foreground.json")
     }
 
-    static func markerCommand(_ marker: String) -> String {
-        let octal = "[[\(marker)]]\n".utf8.map { String(format: "\\%03o", Int($0)) }.joined()
-        return "printf '\(octal)'"
-    }
-
     private func injectInput(_ report: [String: Any], input: RuneInput, bridge: NativeBridge) {
+        if !progress.injected, !terminalTapQueued, report["input_ready"] as? Bool == true,
+           report["session"] as? String == session, input.context == nil,
+           let surface, !surface.bounds.isEmpty {
+            terminalTapQueued = true
+            Self.tapCanvas(surface, bridge: bridge)
+            return
+        }
         let shown = report["connected"] as? Bool == true &&
               report["session"] as? String == session &&
               (report["frames"] as? UInt64 ?? 0) > 0 &&
@@ -299,15 +302,6 @@ final class QualificationProbe {
                                   refusals: report["input_refusals"] as? UInt64 ?? 0) else { return }
         typeCommand(command, input: input, bridge: bridge)
         recordProbe(report, input: input, afterAction: true)
-    }
-
-    private func typeCommand(_ command: String, input: RuneInput, bridge: NativeBridge) {
-        // Same attempt clock as the InputKey send, written before it.
-        bridge.traceInputReady()
-        // The same UIKit override used by the system keyboard; not an
-        // OS-generated keystroke/IME qualification claim.
-        input.insertText(command)
-        input.insertText("\n")
     }
 
     /// What the driver names if no report arrives: a frame is shown, and

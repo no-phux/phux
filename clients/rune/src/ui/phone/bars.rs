@@ -1,4 +1,4 @@
-//! The phone's top bar (back, where you are, more or the minimap) and its
+//! The phone's top bar (back, where you are, more) and its
 //! tab pills: 44-point touch targets, on opaque surfaces or the native
 //! host's Liquid Glass for the floating round buttons.
 
@@ -7,7 +7,7 @@ use crate::ui::tokens::layout::PHONE;
 use phux_design::State;
 use rune::{Color, El, col, el, row, text};
 
-use super::{Look, floating_round, glyph, hosted, icons, news, spatial, surface, touchable};
+use super::{Look, floating_round, glyph, hosted, icons, news, surface, touchable};
 use crate::desk::Desk;
 use crate::ui::item::Item;
 use crate::ui::state_marks::face;
@@ -32,7 +32,7 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     };
     let place = place(desk, title, detail, p);
     // What's new lives behind ⋯ (Terminal actions); its unread dot rides
-    // on ⋯. Keep it reachable beside either New pane or the split pane map.
+    // on ⋯.
     let unread = desk.news.unread.then(|| news::unread_tone(p));
     let trailing = floating_round(
         desk,
@@ -48,14 +48,6 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         p,
     )
     .on_press(Desk::open_phone_actions);
-    let add = spatial::minimap(desk, p).or_else(|| {
-        desk.connection.shown.as_ref().map(|_| {
-            floating_round(desk, "phone-add", "New pane", &icons::PLUS, "plus", None, p)
-                .on_press_tx(|d: &mut Desk, tx| {
-                    d.phone_action(crate::keys::Shortcut::NewTerminal, tx);
-                })
-        })
-    });
     row()
         .key("phone-top")
         .w_full()
@@ -66,7 +58,6 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .window_drag()
         .child(back(desk, p))
         .child(place)
-        .children(add)
         .child(trailing)
 }
 
@@ -86,8 +77,8 @@ fn back(desk: &Desk, p: &Look) -> El {
         desk,
         "phone-back",
         &label,
-        &icons::SESSIONS,
-        "rectangle.stack",
+        &icons::CHEVRON_LEFT,
+        "chevron.left",
         dot,
         p,
     )
@@ -296,11 +287,11 @@ fn tucked_tab(desk: &Desk) -> Option<(usize, usize)> {
     Some((at + 1, tabs.len()))
 }
 
-/// The session's tabs by name, and a new one. A lone tab needs no strip:
-/// its rows go to the terminal, and New Tab is in the commands. Nor does
-/// typing: the strip tucks away under a keyboard ([`tucked_tab`]).
+/// A compact tab switcher and add action under the thumb. While typing,
+/// those rows go to the terminal.
 pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
-    if desk.connection.tabs.list.len() < 2 || tucked_tab(desk).is_some() {
+    let several = desk.connection.tabs.list.len() > 1;
+    if desk.phone_typing() || (!several && desk.connection.shown.is_none()) {
         return None;
     }
     let s = &p.space;
@@ -321,28 +312,40 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         pills = pills.child(tab_pill(desk, index, tab, &all, p));
     }
     // New tab sits with the labels; the active tab owns the strip's fill.
+    let (key, label) = if several {
+        ("phone-tab-new", "New tab")
+    } else {
+        ("phone-add", "New pane")
+    };
     let new = touchable(
-        el().key("phone-tab-new")
+        el().key(key)
             .size(s.touch_min, s.touch_min)
             .radius(p.radius.full)
             .center()
-            .label("New tab")
-            .on_press(Desk::new_tab)
+            .label(label)
+            .on_press_tx(move |d: &mut Desk, tx| {
+                if several {
+                    d.new_tab();
+                } else {
+                    d.phone_action(crate::keys::Shortcut::NewTerminal, tx);
+                }
+            })
             .child(glyph(
                 &icons::PLUS,
                 p.icon.size.md,
-                p.roles.text.text.paint(),
+                p.roles.text.dim.paint(),
             )),
         p,
     );
+    let new = hosted(desk, new, crate::mobile::Control::painted(key, label, true));
     // One touch target tall: the strip spends no rows the terminal could.
     let strip = row()
         .key("phone-tab-strip")
         .w_full()
         .px(s.s3)
-        .gap(s.s2)
+        .gap(s.s1)
         .center()
-        .child(pills)
+        .children(several.then_some(pills))
         .child(new);
     // A modal owns the current group until it closes.
     Some(if desk.modal().is_some() {
@@ -370,14 +373,14 @@ fn tab_pill(
     let face = loud.map(|mark| face(mark, p));
     let label = crate::ui::tabs::navigation_label(desk, tab, all);
     let (ink, title) = if tab.active {
-        (p.roles.text.text, p.phone.label.semibold())
+        (p.roles.text.text, p.phone.caption.semibold())
     } else {
-        (p.roles.text.dim, p.phone.label.medium())
+        (p.roles.text.dim, p.phone.caption.medium())
     };
     // The chip is the size iOS draws a segment; the touch target around it
     // stays 44 points, so the strip reads light without shrinking a tap.
     let chip = row()
-        .h(s.s8)
+        .h(s.s6)
         .min_w(0.0)
         // Two of the grid's largest steps: a long name truncates.
         .max_w(PHONE.tab_max_w)

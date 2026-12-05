@@ -87,11 +87,9 @@ impl Capture<'_> {
         let elements: Vec<_> = [
             "phone-canvas",
             "phone-spatial-stage",
-            "phone-map-focus",
-            "phone-navigation",
-            "phone-navigation-toolbar",
             "phone-minimap",
-            "phone-pane-picker",
+            "phone-accessory",
+            "phone-tab-strip",
             "phone-keyboard",
         ]
         .into_iter()
@@ -163,11 +161,7 @@ fn run(gpu: &rune::render::Gpu, case: Case, appearance: &str) {
         appearance == "dark",
         "terminal and chrome must genuinely use the named appearance"
     );
-    // Typing tucks the Move handle away; the map takes the same swipe.
-    let origin = rt
-        .find("phone-navigation")
-        .or_else(|| rt.find("phone-minimap"))
-        .expect("a Move target");
+    let origin = swipe_origin(&rt, case.gesture == "vertical");
     let mut renderer = rune::render::Renderer::new(
         &gpu.device,
         rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix(),

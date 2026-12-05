@@ -33,7 +33,7 @@ desktop one, so every CI build and release proves it draws a session.
 | --- | --- |
 | Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `xtask/src/ios/build`, `xtask/src/ios/qualify`, `ios/Sources/`, `ios/bridge/` |
 | System text input through UIKit `UITextInput`; the desktop-hosted phone keeps its drawn keyboard | `ios/Sources/RuneInput.swift`, `src/desk/native_input/` |
-| Composer on iPhone, hidden until you tap the pencil beside Commands. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
+| Composer on iPhone, available in Terminal actions or from the pencil while typing. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
 | Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `xtask/src/ios/build/swift.rs` (`Metadata.appintents`) |
 | Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator | `ios/Sources/App.swift`, `src/mobile/host.rs`, `xtask/src/ios/build/resources.rs` (`compile_assets`) |
 | Host services an embedded runtime cannot reach: pasteboard, attachment pickers, links, haptics, and a retryable failed surface | `src/mobile/host.rs`, `src/desk/phone/attach.rs`, `ios/Sources/RuneView.swift` (`serve`), `ios/Sources/Attachments.swift`, `ios/Sources/App.swift` |
@@ -44,11 +44,11 @@ desktop one, so every CI build and release proves it draws a session.
 | The terminal on its own ground, framed by 44-point controls in its theme's tokens | `src/ui/phone.rs` (`surface`), `src/ui/spatial.rs` |
 | Liquid Glass on iOS for the top bar, Done, the Sessions footer and Back to terminal, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `xtask/src/ios/qualify/glass.rs` |
 | Every pane of the active split tab in its real arrangement, with a spring camera on the focused pane | `src/desk/layout.rs`, `src/ui/spatial.rs` |
-| Pane map, Move handle and a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |
+| Thumb swipes move between splits and briefly reveal a small pane map over the canvas. Terminal actions offers a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |
 | One finger on the terminal: scroll with momentum, hold to select and copy, tap to open a link or click | `src/desk/phone/touch.rs`, `src/desk/mouse.rs`, `src/desk/links.rs` |
-| Touch capture (`El::touch_drags_at_once`) for terminal holds, the Move handle, the minimap and the arrow pad | `src/ui/panes.rs`, `src/ui/spatial.rs`, `src/ui/phone.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
-| Tab chips and a New tab chip for two or more tabs | `src/ui/phone.rs` |
-| Accessory key bar: commands, modifiers and latches, arrows, Paste, a drag pad, the keyboard toggle and Return | `src/ui/phone/accessory.rs`, `src/desk/phone.rs` |
+| Touch capture (`El::touch_drags_at_once`) for terminal gestures and the arrow pad | `src/ui/panes.rs`, `src/ui/phone/accessory.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
+| Compact tab chips and an add button in the canvas dock | `src/ui/phone/bars.rs` |
+| Accessory key bar while typing: commands, modifiers and latches, arrows, Paste, a drag pad, Hide keyboard and Return where the system keyboard doesn't provide it | `src/ui/phone/accessory.rs`, `src/desk/phone.rs` |
 | Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `src/test_support/review/navigation.rs` |
 | Drawn keyboard for the desktop-hosted phone | `src/ui/phone.rs`, `src/desk/phone.rs` |
 | PTY resize waits for 120 ms of grid stability | `src/desk/phone/refit.rs`, `src/desk/frame.rs`, `ios/bridge/src/host.rs` |
