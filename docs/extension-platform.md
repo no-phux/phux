@@ -92,6 +92,15 @@ to bypass the captured scope. Client adapters revalidate connection epoch, route
 resource/activation/instance and live placement immediately before applying effects.
 Missing exact evidence refuses rather than falling back to later focus.
 
+An invocation also owns a private ephemeral presentation directory, distinct from
+persistent plugin state. The child receives `invocation_path` in hello and
+`PHUX_PLUGIN_INVOCATION`; only its own declared pane receives the same path. This
+lets a sidecar render and refresh captured session facts without sharing a
+latest-session file across callers. The path/data conveys no authority. Keep the
+directory pinned through invocation retirement and clean only that owned directory.
+A client that cannot execute its local package on a remote primary server must
+refuse that pane presentation explicitly, not assume shared filesystem paths.
+
 The file/link picker proves captured-host path/screen read, pick and paste without
 direct server access. A local-only fallback is not remote-aware acceptance. The
 agent sidecar proves facts, an owned contextual pane, local focus, refresh and
