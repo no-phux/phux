@@ -183,6 +183,37 @@ def floats_and_close(rpc, first):
     print("ok   closed-target queued tail and failed selection cannot fall through")
 
 
+def mapped_tail_after_close():
+    rpc = Rpc()
+    print("recorded mapped-tail Neovim PID", rpc.child.pid)
+    try:
+        rpc.call("nvim_ui_attach", [80, 24, {"ext_multigrid": True, "ext_linegrid": True}])
+        channel = rpc.call("nvim_get_api_info", [])[0]
+        source = (Path(__file__).resolve().parent.parent / "src/windows.lua").read_text()
+        first = rpc.lua(source, [channel, 80, 23])[0]
+        second = rpc.lua("return vim.api.nvim_open_win(vim.api.nvim_create_buf(true,false),false,"
+                         "{external=true,width=30,height=8})")
+        buffers = rpc.lua("local a,b=...; return {vim.api.nvim_win_get_buf(a),vim.api.nvim_win_get_buf(b)}",
+                          [first, second])
+        assert buffers[0] != buffers[1], buffers
+        rpc.lua("phux_nvim.select(...); local target=...; "
+                "vim.keymap.set('n','X',function() vim.api.nvim_win_close(target,true) end); "
+                "vim.keymap.set('n','Z','iMAPPED-TAIL<Esc>')", [first])
+        rpc.keys("XZ")  # ONE physical read captured for A, not a deliberate global RHS command
+        refused = rpc.barrier(140)
+        all_buffers = rpc.lua("local r={} for _,b in ipairs(vim.api.nvim_list_bufs()) do "
+                              "r[#r+1]={buf=b,lines=vim.api.nvim_buf_get_lines(b,0,-1,false)} "
+                              "end return r")
+        print("mapped-tail fence", refused, "ALL buffers", all_buffers)
+        assert refused[2] is False, (refused, all_buffers)
+        # The fallback can be the HIDDEN anchor, not the visible peer. Inspect
+        # every buffer, including the closed source's buffer and hidden anchor.
+        assert all(line == "" for buf in all_buffers for line in buf["lines"]), all_buffers
+        print("ok   closed target refuses the entire queued mapped RHS; ALL buffers remain empty")
+    finally:
+        rpc.close()
+
+
 def main():
     rpc = Rpc()
     print("recorded fence Neovim PID", rpc.child.pid)
@@ -198,6 +229,7 @@ def main():
         floats_and_close(rpc, first)
     finally:
         rpc.close()
+    mapped_tail_after_close()
 
 
 if __name__ == "__main__":
