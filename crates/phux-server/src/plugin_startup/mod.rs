@@ -80,7 +80,7 @@ pub fn config_from(
         state_dir: state_dir.to_path_buf(),
         reload: Some(PluginStartupSource::new(move || {
             let cfg = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
-            Ok(catalog_from_plugins(&path, &cfg.plugins))
+            plan::prepare_catalog(&path, &cfg.plugins)
         })),
     }
 }
