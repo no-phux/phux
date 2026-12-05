@@ -4,7 +4,6 @@
 mod app;
 mod license_sources;
 mod ota;
-mod ota_documents;
 mod run;
 mod serve;
 mod steps;
@@ -19,10 +18,6 @@ pub(crate) fn main(args: Vec<String>) -> anyhow::Result<u8> {
 
 pub(crate) fn package_ota_main(args: Vec<String>) -> anyhow::Result<u8> {
     ota::main(args)
-}
-
-pub(crate) fn ota_documents_main(args: Vec<String>) -> anyhow::Result<u8> {
-    ota_documents::main(args)
 }
 
 pub(crate) fn serve_ota_main(args: Vec<String>) -> anyhow::Result<u8> {

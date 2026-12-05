@@ -10,9 +10,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::lane::{
-    Lane, MARKER, Stalled, XCRUN, copy_private, is_uuid, marker_command, strings, text,
-};
+use super::lane::{Lane, MARKER, Stalled, copy_private, is_uuid, marker_command, text};
 use super::reports::SESSION;
 
 /// The data-container lookup: tries, of this many seconds each.
@@ -85,24 +83,16 @@ impl Lane {
         let [runtime, device] = simulator_pair(&runtimes.runtimes, &types.devicetypes)?;
         let suffix = RandomState::new().hash_one(std::process::id()) & 0xffff_ffff_ffff;
         let name = format!("Rune qualification {suffix:012x}");
-        let create = strings([XCRUN, "simctl", "create", &name, &device, &runtime]);
-        let created = self.run_with_stdout(&create, 30, None, Self::own_created_simulator)?;
+        let created = self.simctl(&["create", &name, &device, &runtime])?;
         let udid = created.trim().to_lowercase();
         ensure!(is_uuid(&udid), "simctl create returned no simulator UUID");
         let record = json!({"udid": udid, "runtime": runtime, "device_type": device});
         let record = serde_json::to_string_pretty(&record)? + "\n";
         fs::write(self.out.join("simulator.json"), record)?;
+        self.udid = Some(udid.clone());
         // -b boots and waits under one 240s deadline, not a boot call's 30s.
         self.simctl_with(&["bootstatus", &udid, "-b"], 240, 1)?;
         self.settle().map(drop)
-    }
-
-    /// Only an unambiguous successful creation response authorizes cleanup.
-    fn own_created_simulator(&mut self, output: &str) {
-        let udid = output.trim().to_lowercase();
-        if is_uuid(&udid) {
-            self.udid = Some(udid);
-        }
     }
 
     /// Wait, bounded, for a just-booted simulator's first-boot work to drain:

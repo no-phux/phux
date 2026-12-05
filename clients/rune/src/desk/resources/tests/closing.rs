@@ -6,8 +6,7 @@ use phux_protocol::wire::frame::CloseReason;
 
 /// Two panes in the first tab, `3` alone in the second; `2` has the keyboard.
 fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
-    // A deferred close needs execution identity, not just mirror handles.
-    two_tabs_of(&running::<3>())
+    two_tabs_of(&mirrors([ResourceKind::Terminal; 3]))
 }
 
 /// Terminals `1..=N` with a live activation, so a close can name them.
@@ -203,6 +202,3 @@ fn the_last_tab_closes_at_once() {
     assert_eq!(journaled(&client), before + 1, "closed at once");
     assert!(!rt.state.recently_closed(&id(1)));
 }
-
-#[path = "closing_authority.rs"]
-mod authority;

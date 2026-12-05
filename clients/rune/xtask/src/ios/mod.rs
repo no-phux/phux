@@ -1,12 +1,13 @@
 //! The native iOS app: `ios build`, `ios qualify`, `ios package-ota`,
-//! `ios ota-documents`, `ios serve-ota` and `ios license-sources`.
+//! `ios serve-ota` and `ios license-sources`.
 
 pub(crate) mod build;
 pub(crate) mod qualify;
 
 use crate::cli::Usage;
 
-const USAGE: &str = "usage: cargo xtask ios build|qualify|package-ota|ota-documents|serve-ota|license-sources [args...]";
+const USAGE: &str =
+    "usage: cargo xtask ios build|qualify|package-ota|serve-ota|license-sources [args...]";
 
 pub(crate) fn main(args: Vec<String>) -> anyhow::Result<u8> {
     let mut args = args.into_iter();
@@ -16,7 +17,6 @@ pub(crate) fn main(args: Vec<String>) -> anyhow::Result<u8> {
         "build" => Ok(build::main(rest)?),
         "qualify" => Ok(qualify::main(rest)?),
         "package-ota" => Ok(build::package_ota_main(rest)?),
-        "ota-documents" => Ok(build::ota_documents_main(rest)?),
         "serve-ota" => Ok(build::serve_ota_main(rest)?),
         "license-sources" => Ok(build::license_sources_main(rest)?),
         _ => Err(Usage(USAGE).into()),

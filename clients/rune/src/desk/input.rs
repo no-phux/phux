@@ -310,9 +310,6 @@ impl Desk {
             }
             let delivered = send(control, &terminal);
             client.trace_input(delivered);
-            if delivered {
-                phux_perf::echo_hop::record("send");
-            }
             if let Some(text) = guess.filter(|_| delivered) {
                 let _ = control.predict_view_text(view, text);
             }
@@ -327,6 +324,7 @@ impl Desk {
             self.input_refusals += 1;
             return self.say(NoticeKind::Error, INPUT_PAUSED);
         }
+        phux_perf::echo_hop::record("send");
         // A remote server would stall every key for nothing.
         if let Some(before) = frame.as_ref().filter(|_| local) {
             echo::await_echo(&client, view, before);

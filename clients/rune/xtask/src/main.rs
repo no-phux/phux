@@ -38,7 +38,7 @@ const USAGE: &str = "usage: cargo xtask <command> [args...]
   wayland-pointer WIDTH HEIGHT WORDS...    a virtual pointer on a wlroots compositor
   wayland-ime SCRATCH BINARY PHUX SOCKET SESSION   the private-bus IME diagnostic
   demo PHUX [OUT_DIR]                      film the themes demo headless
-  ios build|qualify|package-ota|ota-documents|serve-ota|license-sources ...   the native iOS app";
+  ios build|qualify|package-ota|serve-ota|license-sources ...   the native iOS app";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);

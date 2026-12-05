@@ -138,7 +138,7 @@ impl Document {
     }
 }
 
-pub(super) fn same_execution(a: &ResourceRecord, b: &ResourceRecord) -> bool {
+fn same_execution(a: &ResourceRecord, b: &ResourceRecord) -> bool {
     a.key == b.key
         && a.kind == b.kind
         && a.live == b.live

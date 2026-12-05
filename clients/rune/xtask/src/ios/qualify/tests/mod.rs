@@ -7,7 +7,6 @@ mod lane;
 mod limits;
 mod reports;
 mod scene;
-mod server;
 mod simulator;
 mod supervise;
 mod trace;

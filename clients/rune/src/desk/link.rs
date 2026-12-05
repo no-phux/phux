@@ -207,6 +207,7 @@ pub(super) struct Wake(pub(super) rune::Waker);
 
 impl Listener for Wake {
     fn on_activity(&self) {
+        phux_perf::echo_hop::record("client_recv");
         (self.0)();
     }
 }

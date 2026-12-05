@@ -522,7 +522,6 @@ impl<'a> Pump<'a> {
         if frames.is_empty() {
             return Ok(());
         }
-        phux_perf::echo_hop::record("client_recv");
         // The lock is released across engine round trips: a reconnect
         // replays a snapshot per terminal, and holding it through that
         // apply stalled every reader, a consumer's UI thread included.

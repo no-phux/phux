@@ -224,61 +224,6 @@ fn https_url_without_credentials_or_query_is_required() {
 }
 
 #[test]
-fn malformed_authorities_are_refused_before_any_apple_tool_or_output() {
-    let (_dir, root) = temporary();
-    let mut args = bundle_fixture(&root);
-    for base in [
-        "https://[::1/private/",
-        "https://::1/private/",
-        "https://[::1]]/private/",
-        "https://host]/private/",
-        "https://[host]/private/",
-        "https://[192.0.2.1]/private/",
-        "https://[:::1]/private/",
-        "https://[::ffff:999.0.2.1]/private/",
-        "https://[::1]suffix/private/",
-        "https://[::1]:bad/private/",
-        "https://[::1]:65536/private/",
-        "https://host:bad/private/",
-        "https://host:65536/private/",
-        "https://host:/private/",
-        "https://host:+443/private/",
-        "https://host:443:443/private/",
-        "https://host name/private/",
-        "https://host\\other/private/",
-    ] {
-        args.base_url = base.to_owned();
-        let (result, calls) = recorded(vec![], None, |tool| ota::package(tool, &args));
-        assert!(
-            result.unwrap_err().to_string().contains("base URL"),
-            "{base}"
-        );
-        assert!(calls.is_empty(), "{base}");
-        assert!(!args.out.exists(), "{base}");
-        assert!(site_documents(base, "1").is_err(), "{base}");
-    }
-}
-
-#[test]
-fn valid_ipv6_mapped_hosts_and_ports_preserve_original_url_bytes() {
-    for base in [
-        "https://[::1]/private/",
-        "https://[2001:DB8::1]:443/private/",
-        "https://[::ffff:192.0.2.1]:8443/private/",
-        "https://host:65535/private/",
-        "HTTPS://EXAMPLE.com:0443/a%2Fb/",
-    ] {
-        assert_eq!(checked_base_url(base).unwrap(), base);
-        let (manifest, _) = site_documents(base, "1").unwrap();
-        let json = serde_json::to_value(&manifest).unwrap();
-        assert_eq!(
-            json["items"][0]["assets"][0]["url"],
-            format!("{base}PhuxRune.ipa")
-        );
-    }
-}
-
-#[test]
 fn manifest_uses_exact_bundle_and_private_https_assets() {
     let (manifest, page) = site_documents("https://host/private", "0.1.5").unwrap();
     assert_eq!(
@@ -292,30 +237,6 @@ fn manifest_uses_exact_bundle_and_private_https_assets() {
     assert_eq!(manifest, plist::to_value(&expected).unwrap());
     assert!(page.contains("itms-services://?action=download-manifest&amp;url="));
     assert!(page.contains("https%3A%2F%2Fhost%2Fprivate%2Fmanifest.plist"));
-}
-
-#[test]
-fn ota_documents_json_preserves_shared_renderer_bytes_and_escaping() {
-    let base = "HTTPS://HOST:0443/private/a%2Fb&quote'/";
-    let version = "<&\"'✓";
-    let (manifest, html) = site_documents(base, version).unwrap();
-    let rendered = super::super::ota_documents::render(base, version).unwrap();
-    let rendered: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-    assert_eq!(rendered.as_object().unwrap().len(), 3);
-    assert_eq!(rendered["schema"], 1);
-    assert_eq!(
-        rendered["html"].as_str().unwrap().as_bytes(),
-        html.as_bytes()
-    );
-    let xml = rendered["manifest_xml"].as_str().unwrap();
-    assert_eq!(xml.as_bytes(), plist_bytes(&manifest));
-    assert_eq!(
-        plist::from_bytes::<Value>(xml.as_bytes()).unwrap(),
-        manifest
-    );
-    assert!(html.contains("&lt;&amp;&quot;&#x27;✓"));
-    assert!(html.contains("a%252Fb%26quote%27%2Fmanifest.plist"));
-    assert!(super::super::ota_documents::render("https://[::1/private/", version).is_err());
 }
 
 #[test]
@@ -339,16 +260,6 @@ fn package_preserves_executable_profile_entitlements_and_ipa_layout() {
     let value = profile();
     let (site, calls) = recorded(answers(&value, 0), None, |tool| ota::package(tool, &args));
     let site = site.unwrap();
-    let rendered = super::super::ota_documents::render(&args.base_url, "0.1.5").unwrap();
-    let rendered: serde_json::Value = serde_json::from_str(&rendered).unwrap();
-    assert_eq!(
-        fs::read(site.join("manifest.plist")).unwrap(),
-        rendered["manifest_xml"].as_str().unwrap().as_bytes()
-    );
-    assert_eq!(
-        fs::read(site.join("index.html")).unwrap(),
-        rendered["html"].as_str().unwrap().as_bytes()
-    );
     let mut names: Vec<String> = fs::read_dir(&site)
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())

@@ -6,53 +6,8 @@
   },
   {
     "date": "2026-12-05",
-    "title": "Reopen closed tabs safely",
-    "body": "In Rune 0.1.83: Cmd+Shift+T reopens a closed tab. Delayed closes stay bound to their original terminals, including across reconnections."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Move between views more naturally",
-    "body": "In Rune 0.1.83: pane, tab, sidebar, Settings and palette transitions use shared motion tokens and respect Reduce Motion."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Keep scrollback and layout changes steady",
-    "body": "In Rune 0.1.83: trackpad glides stay anchored to history, and divider and session-order changes settle against the server's response."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Choose models and attach files in OpenCode panes",
-    "body": "In Rune 0.1.83: timeline panes include agent and model selection, file attachments and request controls."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Give window plugins richer panels",
-    "body": "In Rune 0.1.83: window plugins can keep their own storage and logs and show custom panels."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Open folders from the Mac",
-    "body": "In Rune 0.1.83: macOS folder opening, Dock commands and AppleScript connect to sessions, with clearer privacy prompts."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Tune desktop text and density",
-    "body": "In Rune 0.1.83: desktop settings include density, font features and optional system accent colours. More controls have named accessibility targets."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Keep blinking and background activity lightweight",
-    "body": "In Rune 0.1.83: caret and popup blinking redraw only what needs changing, and activity pulses pause behind another window."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Leave custom cursors to their program",
-    "body": "In Rune 0.1.83: predictive echo stays out of the way when a program hides the real terminal cursor."
-  },
-  {
-    "date": "2026-12-05",
-    "title": "Refresh rendering and native artifact checks",
-    "body": "In Rune 0.1.83: Rune and OpenCode move together, with stronger native ownership and update-artifact checks."
+    "title": "Refresh Rune and OpenCode rendering",
+    "body": "In Rune 0.1.83: Rune and OpenCode rendering dependencies move together."
   },
   {
     "date": "2026-12-04",
