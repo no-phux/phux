@@ -184,12 +184,17 @@ api.nvim_create_autocmd('SafeState', {
 })
 
 vim.on_key(function(key, typed)
-  -- Mappings/commands may intentionally act on global editor state. Guard
-  -- physical typed keys, not generated RHS keys belonging to that command.
+  -- Closure revokes the ENTIRE queued tail, including generated mapping RHS.
+  -- Check before the exemption: a later physical key may expand after closure.
+  if target and not api.nvim_win_is_valid(target) then
+    refused = true
+    return ''
+  end
+  -- While the captured target is live, generated RHS may act on global state.
   if typed == '' or key ~= typed then return end
   -- Window movement inside an unfinished command does not authorize physical
   -- continuation input to follow global current into another pane.
-  if target and (not api.nvim_win_is_valid(target) or owner() ~= target) then
+  if target and owner() ~= target then
     refused = true
     return ''
   end
