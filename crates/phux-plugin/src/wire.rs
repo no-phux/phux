@@ -119,7 +119,8 @@ pub enum Effect {
     /// Authorized path search against captured HOST/cwd/route, never a remote
     /// pane's cwd on the invoking client's local filesystem.
     ListPaths {
-        /// Bounded search query, not a replacement cwd or route.
+        /// Bounded literal/fuzzy search needle, never a directory/navigation
+        /// expression. `/`, `../` and `~/` do not replace captured root/cwd/host.
         query: String,
     },
     /// Exact visible pane; adapter must revalidate captured scope.
