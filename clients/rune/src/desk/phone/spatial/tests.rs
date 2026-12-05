@@ -1,6 +1,7 @@
 use super::*;
 
 mod axis;
+mod divider;
 mod fixture;
 mod ime;
 mod input;
@@ -456,7 +457,7 @@ fn desktop_keeps_splits_zoom_divider_preview_and_all_pane_sizing() {
         matches!(rt.state.connection.layout.as_ref().unwrap(), LayoutNode::Split { ratio, .. } if *ratio == 0.6)
     );
     rt.update(|d, _| {
-        d.connection.dragging = None;
+        d.connection.divider.held = None;
         d.toggle_zoom();
     });
     assert_eq!(
@@ -532,7 +533,7 @@ fn a_cancelled_divider_drag_puts_its_ratio_back_and_writes_nothing() {
         }
         rt.pointer_up(x + 60.0, y);
         settle_springs(&mut rt);
-        assert!(rt.state.connection.dragging.is_none());
+        assert!(!rt.state.connection.divider.dragging());
         let wrote = rt.state.connection.layout_ops.len() > writes;
         assert_eq!(wrote, !cancel, "only a finished drag writes");
         if cancel {

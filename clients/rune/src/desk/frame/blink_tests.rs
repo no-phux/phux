@@ -1,0 +1,119 @@
+//! A blinking cursor fades between its phases, comes back solid at once
+//! when typing restarts it, and flips without a fade under Reduce Motion.
+//! A steady cursor stays in the grid.
+
+use std::sync::Arc;
+
+use phux_client_runtime::Client;
+use rune::Runtime;
+
+use crate::desk::Desk;
+use crate::test_support::drive::TICK;
+
+/// A pane whose program asked for a blinking block (DECSCUSR 1).
+fn blinking(reduced: bool) -> (Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = crate::test_support::input_fixture_showing("\x1b[1 q");
+    rt.set_system_reduced_motion(reduced);
+    rt.frame(0.0);
+    blink_at(&client, &mut rt, 0.1);
+    rt.frame(1.0);
+    (client, rt)
+}
+
+/// The window's poll reaching `clock`: the blink takes its phase.
+fn blink_at(client: &Arc<Client>, rt: &mut Runtime<Desk>, clock: f64) {
+    let client = Arc::clone(client);
+    rt.update(move |desk, tx| {
+        desk.focused = true;
+        desk.connection.status = phux_client_runtime::control::Status::Attached;
+        desk.clock = clock;
+        desk.blink(&client, tx);
+    });
+}
+
+fn caret(rt: &Runtime<Desk>) -> f32 {
+    rt.presented("caret").expect("the cursor").1
+}
+
+#[test]
+fn a_blinking_cursor_fades_out_and_back_in() {
+    let (client, mut rt) = blinking(false);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "on");
+    // The dark phase.
+    blink_at(&client, &mut rt, 0.7);
+    rt.frame(TICK);
+    rt.frame(TICK * 2.0);
+    let fading = caret(&rt);
+    assert!(fading > 0.0 && fading < 1.0, "fading out: {fading}");
+    rt.frame(0.5);
+    assert!(caret(&rt) < 1e-3, "out");
+    // And the light one.
+    blink_at(&client, &mut rt, 1.3);
+    rt.frame(TICK);
+    rt.frame(TICK * 2.0);
+    let rising = caret(&rt);
+    assert!(rising > 0.0 && rising < 1.0, "fading in: {rising}");
+    rt.frame(0.5);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "in");
+}
+
+#[test]
+fn typing_brings_the_cursor_back_solid_at_once() {
+    let (client, mut rt) = blinking(false);
+    blink_at(&client, &mut rt, 0.7);
+    rt.frame(0.5);
+    assert!(caret(&rt) < 1e-3);
+    rt.update(|desk, _| desk.restart_blink());
+    rt.frame(TICK);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "solid at once");
+}
+
+#[test]
+fn reduce_motion_blinks_without_a_fade() {
+    let (client, mut rt) = blinking(true);
+    blink_at(&client, &mut rt, 0.7);
+    rt.frame(TICK);
+    assert!(caret(&rt) < 1e-3, "off in one frame");
+    blink_at(&client, &mut rt, 1.3);
+    rt.frame(TICK);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "on in one frame");
+}
+
+/// Lit, the drawn blinking block is the steady one, glyph and all: the
+/// letter under it in the cell's own background.
+#[test]
+fn a_lit_blinking_block_draws_as_a_steady_one() {
+    let gpu = crate::test_support::gpu();
+    let size = crate::test_support::SIZE;
+    let device = (
+        crate::num::sat_u32(size.0 * crate::test_support::SCALE),
+        crate::num::sat_u32(size.1 * crate::test_support::SCALE),
+    );
+    let pixels = |output: &str| {
+        let (_client, mut rt) = crate::test_support::input_fixture_showing(output);
+        rt.update(|desk, _| desk.focused = true);
+        rt.frame(0.0);
+        rt.frame(1.0);
+        crate::ui::offscreen_as_app(gpu, &mut rt, device)
+    };
+    let differ = |a: &[u8], b: &[u8]| {
+        a.chunks(4)
+            .zip(b.chunks(4))
+            .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 2))
+            .count()
+    };
+    let blinking = pixels("\x1b[1 qwords\x1b[3D");
+    let steady = pixels("\x1b[2 qwords\x1b[3D");
+    let hidden = pixels("\x1b[?25lwords\x1b[3D");
+    assert!(differ(&steady, &hidden) > 0, "the cursor draws");
+    assert_eq!(differ(&blinking, &steady), 0);
+}
+
+#[test]
+fn a_steady_cursor_stays_in_the_grid() {
+    // DECSCUSR 2: a steady block.
+    let (_client, mut rt) = crate::test_support::input_fixture_showing("\x1b[2 q");
+    rt.frame(0.0);
+    assert!(rt.presented("caret").is_none());
+    assert!(rt.presented("cursor").is_some());
+}

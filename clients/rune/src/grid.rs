@@ -19,16 +19,21 @@ use phux_client_runtime::draw::{
     BackgroundRun, BlockCell, CursorPaint, Decoration, DecorationKind, DrawList, TextRun, Theme,
     Underline,
 };
-use phux_client_runtime::publication::{CursorStyle, GridFrame, Rgb};
+use phux_client_runtime::publication::{GridFrame, Rgb};
 use rune::text::advance;
 use rune::{Color, El, Family, TextStyle, el, memo, text};
 
 use crate::perf;
 use crate::theme::Selection;
 
+pub(crate) use caret::caret;
+use caret::cursor_shape;
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
+pub(crate) use fringe::fringe;
 
+mod caret;
 mod features;
+mod fringe;
 mod glyphs;
 mod images;
 mod missing;
@@ -315,31 +320,6 @@ fn rect(m: &Metrics, col: u16, cells: u16) -> El {
         .size(f32::from(cells) * m.cell_w, m.cell_h)
 }
 
-fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
-    let width = f32::from(cursor.width.max(1)) * m.cell_w;
-    let x = f32::from(cursor.col) * m.cell_w;
-    let thin = (2.0 / m.scale).max(1.0 / m.scale);
-    let shape = match (cursor.solid, cursor.style) {
-        (true, _) | (false, CursorStyle::Block) => el()
-            .absolute(x, 0.0)
-            .size(width, m.cell_h)
-            .fill(cursor.color),
-        (false, CursorStyle::Bar) => el()
-            .absolute(x, 0.0)
-            .size(thin, m.cell_h)
-            .fill(cursor.color),
-        (false, CursorStyle::Underline) => el()
-            .absolute(x, m.cell_h - thin)
-            .size(width, thin)
-            .fill(cursor.color),
-        (false, CursorStyle::BlockHollow) => el()
-            .absolute(x, 0.0)
-            .size(width, m.cell_h)
-            .border(1.0 / m.scale, cursor.color),
-    };
-    shape.key("cursor")
-}
-
 fn decoration(m: &Metrics, line: &Decoration<Color>) -> El {
     let thick = m.line;
     let y = match line.kind {
@@ -461,7 +441,7 @@ fn build(
 ) -> El {
     let visibility = phux_client_runtime::draw::Visibility {
         focused,
-        cursor_visible: true,
+        cursor_visible: !caret::fades(frame),
         blink_visible: blink_on,
     };
     let list = DrawList::build(frame, &theme(selection, bold), visibility);

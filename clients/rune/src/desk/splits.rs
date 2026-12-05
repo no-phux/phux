@@ -386,6 +386,7 @@ impl Desk {
         {
             self.connection.split_write = None;
         }
+        self.divider_answered(operation, true);
         self.say(NoticeKind::Error, format!("Layout write did not settle: {reason}. Check the server’s panes in the palette before retrying."));
         true
     }
@@ -398,6 +399,7 @@ impl Desk {
         operation: OperationId,
         refused: bool,
     ) {
+        self.divider_answered(operation, refused);
         let split = self
             .connection
             .split_write

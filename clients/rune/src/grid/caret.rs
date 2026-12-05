@@ -1,0 +1,115 @@
+//! The cursor's shape, and a blinking cursor that fades rather than
+//! flips, as the Mac's text cursor does. A cursor the program asked to
+//! blink is drawn over the grid instead of in it, with the glyph a solid
+//! block shows under it, at the opacity `Desk::blink` publishes: the blink
+//! needs no rebuild, and the fade runs on the tokens' fade curve (a hard
+//! blink under Reduce Motion, `ui::motion::caret`).
+
+use phux_client_runtime::draw::{
+    CursorPaint, Face, TextRun, Visibility, cell_colors, cursor, default_colors,
+};
+use phux_client_runtime::publication::{CursorStyle, GridFrame};
+use rune::live::Binding;
+use rune::{Color, El, el};
+
+use super::{Bold, Metrics, glyphs, theme};
+use crate::theme::Selection;
+
+/// The cursor's shape on its row.
+pub(super) fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
+    let width = f32::from(cursor.width.max(1)) * m.cell_w;
+    let x = f32::from(cursor.col) * m.cell_w;
+    let thin = (2.0 / m.scale).max(1.0 / m.scale);
+    let shape = match (cursor.solid, cursor.style) {
+        (true, _) | (false, CursorStyle::Block) => el()
+            .absolute(x, 0.0)
+            .size(width, m.cell_h)
+            .fill(cursor.color),
+        (false, CursorStyle::Bar) => el()
+            .absolute(x, 0.0)
+            .size(thin, m.cell_h)
+            .fill(cursor.color),
+        (false, CursorStyle::Underline) => el()
+            .absolute(x, m.cell_h - thin)
+            .size(width, thin)
+            .fill(cursor.color),
+        (false, CursorStyle::BlockHollow) => el()
+            .absolute(x, 0.0)
+            .size(width, m.cell_h)
+            .border(1.0 / m.scale, cursor.color),
+    };
+    shape.key("cursor")
+}
+
+/// Whether `frame`'s cursor blinks: the grid leaves it to [`caret`].
+pub(super) const fn fades(frame: &GridFrame) -> bool {
+    frame.cursor.blinking && frame.cursor.visible
+}
+
+/// A blinking cursor over `frame`'s grid at `glow`'s opacity, or `None`
+/// when the cursor is steady (the grid draws it) or hidden.
+pub(crate) fn caret(
+    frame: &GridFrame,
+    focused: bool,
+    m: &Metrics,
+    (selection, bold): (Selection, Bold),
+    glow: Binding<f32>,
+) -> Option<El> {
+    if !fades(frame) {
+        return None;
+    }
+    let theme = theme(selection, bold);
+    let shown = Visibility {
+        focused,
+        cursor_visible: true,
+        blink_visible: true,
+    };
+    let cursor = cursor(frame, &theme, shown)?;
+    let row = el()
+        .key("caret")
+        .absolute(0.0, f32::from(cursor.row) * m.cell_h)
+        .size(f32::from(frame.cols) * m.cell_w, m.cell_h)
+        .inert()
+        .a11y_hidden()
+        // It jumps with the cursor and comes and goes with it, as the
+        // grid's rows do; only the blink fades.
+        .instant_changes()
+        .transition(rune::Transition::none())
+        .live_opacity(glow)
+        .child(cursor_shape(m, &cursor));
+    if !cursor.solid {
+        return Some(row);
+    }
+    // A solid block shows its glyph in the cell's own background, as the
+    // grid draws it with the cursor in.
+    let (r, c) = (cursor.row, cursor.col);
+    let (Some(cell), Ok(content)) = (frame.cell(r, c), std::str::from_utf8(frame.cell_text(r, c)))
+    else {
+        return Some(row);
+    };
+    if content.trim().is_empty() {
+        return Some(row);
+    }
+    let index = usize::from(r) * usize::from(frame.cols) + usize::from(c);
+    let metadata = frame
+        .buffer
+        .metadata
+        .get(index)
+        .copied()
+        .unwrap_or_default();
+    let colors = cell_colors(cell, metadata, frame, &theme, default_colors(frame, &theme));
+    let single = cell.wide == 0 && content.chars().nth(1).is_none();
+    let run = TextRun {
+        row: r,
+        col: c,
+        cells: if cell.wide == 1 { 2 } else { 1 },
+        text: 0..content.len(),
+        face: Face::of(cell),
+        color: colors.background,
+        faint: colors.faint,
+        lone: !single,
+    };
+    let mut marks = glyphs::Marks::new(m);
+    marks.run(content, &run);
+    Some(row.children(marks.into_els()))
+}

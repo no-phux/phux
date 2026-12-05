@@ -8,16 +8,17 @@ use phux_protocol::ids::ResourceId;
 use rune::{Color, Cx, El, Phase, PointerButton, col, el, row};
 
 use super::status::placeholder;
-use super::tokens::Tier;
 use super::{PAD, Paint, Tokens, overlay, terminal_padding};
 use crate::desk::mouse::Press;
 use crate::desk::{Desk, Grab, SplitPath};
-use crate::ui::Cover;
 use crate::{grid, perf};
 use phux_design::tokens::SPACE;
 
+mod card;
 mod divider;
 mod header;
+pub(super) use card::{Lit, card};
+use card::{keyed, pane_card, phone_document_card, rim};
 use divider::divider;
 #[cfg(test)]
 use divider::step_of;
@@ -143,12 +144,14 @@ fn node(
     // the floor; then the other side gives up the difference.
     let share = |el: El, grow: f32, side: &LayoutNode| {
         let [w, h] = least(side, floor);
+        let el = el.transition(super::motion::split(ink));
         el.grow(grow.max(0.01)).min_w(w).min_h(h)
     };
     let container = if horizontal { row() } else { col() };
     let measured = here.clone();
     container
         .key(format!("split-{here:?}"))
+        .transition(super::motion::split(ink))
         .on_layout(move |d: &mut Desk, rect| d.split_laid_out(measured.clone(), [rect[2], rect[3]]))
         .grow(1.0)
         .w_full()
@@ -156,98 +159,13 @@ fn node(
         .min_w(0.0)
         .min_h(0.0)
         .child(share(el().w_full().h_full().child(first), ratio, left))
-        .child(divider(here, horizontal, ratio, ink))
+        .child(divider(here, horizontal, ratio, ink).transition(super::motion::fade(ink)))
         .child(share(
             el().w_full().h_full().child(second),
             1.0 - ratio,
             right,
         ))
 }
-/// The pane's frame. Focus changes only its edge; every grid stays at full strength.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Lit {
-    Resting,
-    Focused,
-    /// A lone pane in the folded, bare, or quick window: no rim or rounding.
-    Flush,
-}
-
-impl Lit {
-    fn of(desk: &Desk, several: bool, focused: bool) -> Self {
-        if !several && (desk.flush() || desk.bare.is_some() || desk.quick.is_some()) {
-            Self::Flush
-        } else if several && focused {
-            Self::Focused
-        } else {
-            Self::Resting
-        }
-    }
-
-    const fn radius(self, t: &Tokens) -> f32 {
-        if matches!(self, Self::Flush) {
-            0.0
-        } else {
-            t.radius.md
-        }
-    }
-}
-
-/// Paint focus with the control-contrast edge. Its extra width also
-/// distinguishes it in forced colors, where both edges use system text.
-pub(super) fn card(content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
-    let r = lit.radius(t);
-    let b = &t.roles.border;
-    let (width, ink) = match lit {
-        Lit::Resting => (t.space.hairline, b.base.paint()),
-        Lit::Focused => (t.space.focus_ring.width, b.control.paint()),
-        Lit::Flush => return card_base(content, ground, r),
-    };
-    let frame = card_base(content, ground, r);
-    // A program can choose a background equal to CanvasText. Back the
-    // thicker forced-colour focus rim with Canvas so one edge still reads.
-    let frame = if lit == Lit::Focused && t.forced {
-        frame.child(rim(r).border(width + t.space.hairline, t.roles.layer.ground.paint()))
-    } else {
-        frame
-    };
-    frame.child(rim(r).border(width, ink))
-}
-
-fn card_base(content: El, ground: Color, r: f32) -> El {
-    el().w_full()
-        .h_full()
-        .radius(r)
-        .continuous_corners()
-        .fill(ground)
-        .child(content.radius(r).continuous_corners().clip_rounded(r))
-}
-
-/// Draw over the content without affecting layout or pointer hits.
-fn rim(r: f32) -> El {
-    el().cover().radius(r).continuous_corners().inert()
-}
-
-/// Keep the phone document frame used by the spatial canvas.
-fn phone_document_card(content: El, t: &Tokens) -> El {
-    let r = t.radius.lg;
-    let b = &t.roles.border;
-    let base = card_base(content, t.roles.layer.ground.paint(), r);
-    t.elevate(base, Tier::Raised).child(rim(r).border_gradient(
-        t.space.hairline,
-        b.base.paint(),
-        b.muted.paint(),
-    ))
-}
-
-/// Keep the pane keyed by its resource as the tree changes.
-fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
-    let card = card.key(super::element_keys::pane_card(id));
-    if desk.phone.is_none() {
-        return card;
-    }
-    card.transition(super::motion::grow(t))
-}
-
 /// A pane: what a feature draws (`features::pane`), a document mirror, or
 /// a terminal.
 pub(super) fn pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
@@ -269,7 +187,7 @@ fn viewless_pane(desk: &Desk, id: &ResourceId, several: bool, content: El, t: &T
         let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
         let lit = Lit::of(desk, several, focused);
         let content = headed(desk, id, several, focused, content, t);
-        card(content, t.roles.layer.ground.paint(), lit, t)
+        pane_card(id, content, t.roles.layer.ground.paint(), lit, t)
     };
     keyed(desk, id, card, t)
 }
@@ -353,7 +271,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         let words = super::status::opening(desk.opening_stalled(Some(id)), desk.phone.is_some(), t);
         let opening = host.fill(ground).center().child(words);
         let opening = headed(desk, id, several, focused, opening, t);
-        return keyed(desk, id, framed(desk, opening, ground, lit, t), t);
+        return keyed(desk, id, framed(desk, id, opening, ground, lit, t), t);
     };
     if focused {
         // The exact frame this build paints, for the drawn receipt.
@@ -376,7 +294,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let host = headed(desk, id, several, focused, host, t);
-    let frame = framed(desk, host, ground, lit, t).children(joining.then(|| {
+    let frame = framed(desk, id, host, ground, lit, t).children(joining.then(|| {
         // Draw over the pane's rim so focus never hides the drop target.
         let radius = if desk.phone.is_some() {
             0.0
@@ -405,11 +323,11 @@ fn tab_badge(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
 
 /// A pane as a card, or bare on a phone, where the terminal runs edge to edge
 /// under the controls.
-fn framed(desk: &Desk, content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
+fn framed(desk: &Desk, id: &ResourceId, content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
     if desk.phone.is_some() {
         return content.fill(ground);
     }
-    card(content, ground, lit, t)
+    pane_card(id, content, ground, lit, t)
 }
 
 fn terminal_layer(
@@ -423,19 +341,43 @@ fn terminal_layer(
     let t = ink;
     let metrics = desk.metrics();
     let keyboard = focused && desk.focused;
-    let mut layer = el()
+    let (selection, bold) = (
+        ink.selection(),
+        grid::Bold {
+            bright: desk.file.bold_is_bright == Some(true),
+            color: desk.theme().and_then(|theme| theme.bold),
+        },
+    );
+    // A trackpad part of a row into history: the grid drawn that far up,
+    // the row below the viewport under it, following the fingers exactly.
+    let rise = desk.glide_points(id);
+    let below = (rise > 0.0)
+        .then(|| grid::fringe(frame, &metrics, selection, bold))
+        .flatten();
+    let scrolled = el()
         .child(grid::paint(
             frame,
             keyboard,
             desk.blink_on,
             &metrics,
-            ink.selection(),
-            grid::Bold {
-                bright: desk.file.bold_is_bright == Some(true),
-                color: desk.theme().and_then(|theme| theme.bold),
-            },
+            selection,
+            bold,
         ))
-        .children(overlay::link_underline(desk, id, &metrics, ink));
+        .children(below)
+        .children(overlay::link_underline(desk, id, &metrics, ink))
+        .offset(0.0, -rise)
+        .offset_motion(rune::Anim::INSTANT);
+    let caret = grid::caret(
+        frame,
+        keyboard,
+        &metrics,
+        (selection, bold),
+        desk.blink.glow(t),
+    );
+    let mut layer = el().child(scrolled.children(caret));
+    if rise > 0.0 {
+        layer = layer.clip_rounded(0.0);
+    }
     if keyboard && desk.modal().is_none() && !editing {
         layer = layer.child(grid::ime_layer(
             frame,
@@ -475,7 +417,8 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         rune::Cursor::Text
     })
     .on_pointer_move_local(move |d: &mut Desk, event, tx| {
-        d.hover(&moved, event.x - pad, event.y - pad, tx.mods());
+        let y = event.y - pad + d.glide_points(&moved);
+        d.hover(&moved, event.x - pad, y, tx.mods());
     })
     .on_drop_files(move |d: &mut Desk, paths, _| d.drop_files(&dropped, paths))
     .pointer_buttons([
@@ -487,7 +430,7 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         let at = Press {
             phase: Phase::Down,
             x: event.x - pad,
-            y: event.y - pad,
+            y: event.y - pad + d.glide_points(&menu),
             clicks: 1,
             mods: tx.mods(),
             button: PointerButton::Secondary,
@@ -501,7 +444,8 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         }
     })
     .on_wheel(move |d: &mut Desk, event, _| {
-        d.wheel(&wheel, event.x - pad, event.y - pad, event.dy, event.mods);
+        let at = (event.x - pad, event.y - pad);
+        d.wheel_by(&wheel, at, event.dy, event.mods, event.precise);
         true
     })
     // The terminal owns the entire gesture, including stationary word holds.
@@ -518,7 +462,8 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
     }
     // Drag points include the padding; the grid starts inside it.
     let pad = terminal_padding(d);
-    let (x, y, mods) = (drag.x - pad, drag.y - pad, tx.mods());
+    let y = drag.y - pad + d.glide_points(terminal);
+    let (x, mods) = (drag.x - pad, tx.mods());
     // A phone's finger scrolls, holds to select and taps (`phone/touch.rs`).
     if d.phone.is_some() && tx.button() == PointerButton::Primary {
         let step = Press {

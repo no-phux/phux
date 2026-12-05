@@ -312,20 +312,35 @@ impl Desk {
     }
 
     /// Wheel over a pane at `x, y` in its grid's points: `dy` points,
-    /// positive revealing older rows.
+    /// positive revealing older rows, in a mouse wheel's whole rows.
     pub fn wheel(&mut self, terminal: &ResourceId, x: f32, y: f32, dy: f32, mods: Mods) {
-        let steps = self.wheel_steps(terminal, dy);
-        if steps == 0 {
-            return;
-        }
+        self.wheel_by(terminal, (x, y), dy, mods, false);
+    }
+
+    /// [`Self::wheel`]. `precise` deltas, a trackpad's, scroll history
+    /// point by point (`mouse::glide`).
+    pub fn wheel_by(
+        &mut self,
+        terminal: &ResourceId,
+        (x, y): (f32, f32),
+        dy: f32,
+        mods: Mods,
+        precise: bool,
+    ) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        if self.mouse_mode(terminal) != MouseMode::None && !mods.shift {
+        let reported = self.mouse_mode(terminal) != MouseMode::None && !mods.shift;
+        let history = !reported && !client.is_alt_screen(terminal);
+        let steps = self.wheel_steps(terminal, dy, precise && history);
+        if steps == 0 {
+            return;
+        }
+        if reported {
             self.report_wheel(&client, terminal, (x, y), steps, mods);
             return;
         }
-        if client.is_alt_screen(terminal) {
+        if !history {
             // No history to scroll: arrows only when the program keeps DEC
             // 1007 on and the person hasn't turned them off.
             let arrows = self.settings.wheel_arrows
@@ -348,7 +363,11 @@ impl Desk {
         let Some(view) = self.view_of(terminal) else {
             return;
         };
+        let before = self.history_offset(terminal);
         let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(-steps)));
+        if let Some((before, after)) = before.zip(self.history_offset(terminal)) {
+            self.glide_stopped(steps.unsigned_abs(), before.abs_diff(after));
+        }
         self.generation += 1;
     }
 
@@ -379,18 +398,6 @@ impl Desk {
         for _ in 0..steps.abs() {
             send_mouse(client, terminal, event);
         }
-    }
-
-    fn wheel_steps(&mut self, terminal: &ResourceId, dy: f32) -> i64 {
-        // Leftover fractions belong to the pane they came from.
-        if self.connection.wheel_pane.as_ref() != Some(terminal) {
-            self.connection.wheel_pane = Some(terminal.clone());
-            self.connection.wheel_rows = 0.0;
-        }
-        self.connection.wheel_rows += dy / self.metrics().cell_h;
-        let rows = self.connection.wheel_rows.trunc();
-        self.connection.wheel_rows -= rows;
-        num::sat_i64(rows).clamp(-MAX_WHEEL_STEPS, MAX_WHEEL_STEPS)
     }
 }
 
@@ -460,8 +467,13 @@ fn cell_center(metrics: &crate::grid::Metrics, col: u16, row: u16) -> (f64, f64)
     )
 }
 
+mod glide;
+#[cfg(test)]
+mod glide_tests;
 #[cfg(test)]
 mod tracking_tests;
+
+pub(crate) use glide::Wheel;
 
 #[cfg(test)]
 mod tests {
