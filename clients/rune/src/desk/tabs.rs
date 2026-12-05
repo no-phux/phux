@@ -16,6 +16,9 @@ use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
 mod close;
+mod reopen;
+#[cfg(test)]
+pub(crate) use reopen::GRACE;
 mod scripted;
 mod strip;
 
@@ -71,6 +74,8 @@ pub struct Tabs {
     /// what each tab's share is cut from.
     pub room: f32,
     strip: strip::Strip,
+    /// Closed tabs whose terminals still run, newest last (Cmd+Shift+T).
+    closed: Vec<reopen::Closed>,
 }
 
 /// The group holding `shown`, which the rest of the window treats as active.
@@ -309,7 +314,7 @@ impl Desk {
             self.select_tab(index);
             self.pending = Some(Pending::CloseTab(terminals));
         } else {
-            self.request_terminal_close(terminals);
+            self.retire_terminals(terminals);
         }
     }
 
@@ -405,7 +410,7 @@ impl Desk {
         if self.is_document(terminal) {
             return self.hide_documents(std::slice::from_ref(terminal));
         }
-        self.request_terminal_close(vec![terminal.clone()]);
+        self.retire_terminals(vec![terminal.clone()]);
     }
 
     /// Lock the active tab, or unlock it if it is locked.

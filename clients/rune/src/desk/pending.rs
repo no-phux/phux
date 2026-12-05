@@ -91,7 +91,7 @@ impl Desk {
                     .into_iter()
                     .filter(|id| !self.is_document(id))
                     .collect();
-                self.request_terminal_close(terminals);
+                self.retire_terminals(terminals);
             }
             Some(Pending::CloseSession(key, _)) => {
                 if let Some(client) = &self.connection.client

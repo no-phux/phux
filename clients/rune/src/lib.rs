@@ -175,7 +175,10 @@ pub fn run_desktop() {
                 desk::window_frame::place(window, screen);
             }
         })
-        .on_quit(|desk: &mut Desk, _| desk.save_frame())
+        .on_quit(|desk: &mut Desk, _| {
+            desk.flush_closed_tabs();
+            desk.save_frame();
+        })
         .on_close(|desk: &mut Desk, tx| {
             desk.save_frame();
             desk.cancel_screenshot();
