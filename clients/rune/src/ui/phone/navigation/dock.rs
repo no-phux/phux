@@ -60,7 +60,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
         enabled: true,
         primary: false,
     };
-    let large_text = p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
+    let large_text = p.large_text();
     let ink = p.roles.text.text.paint();
     capsule(desk, &dock, ink, large_text, p, |d, tx| {
         d.close_phone_navigation();

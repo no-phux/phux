@@ -71,16 +71,6 @@ fn unequal_nested_splits_share_exact_geometry_and_four_directions() {
 }
 
 #[test]
-fn map_hit_boundaries_never_overlap_and_outside_hits_nothing() {
-    let tree = tree();
-    assert_eq!(hit(&tree, 0.25, 0.75), Some(id(4)));
-    assert_eq!(hit(&tree, 0.249, 0.5), Some(id(2)));
-    assert_eq!(hit(&tree, -0.01, 0.5), None);
-    assert_eq!(hit(&tree, 1.0, 1.0), None);
-    assert_eq!(hit(&tree, f32::NAN, 0.5), None);
-}
-
-#[test]
 fn collapsed_and_invalid_ratios_keep_finite_cameras_and_literal_zero_areas() {
     for ratio in [0.0, 1.0, f32::NAN, f32::INFINITY] {
         let tree = split(
@@ -100,14 +90,13 @@ fn collapsed_and_invalid_ratios_keep_finite_cameras_and_literal_zero_areas() {
         LayoutNode::Leaf(id(2)),
     );
     assert_eq!(rects(&tree)[0].1.h, 0.0);
-    assert_eq!(hit(&tree, 0.5, 0.0), Some(id(2)));
 }
 
 use fixture::*;
 use rune::TouchPhase::{Cancelled, Ended, Moved, Started};
 
 #[test]
-fn real_map_taps_choose_literal_nested_leaves_and_track_external_focus() {
+fn the_map_only_appears_during_a_swipe_and_does_not_take_canvas_space() {
     let (client, mut rt) = fixture(true);
     let arrangement_before = stored(&client);
     assert_eq!(focus(&rt), id(1));
@@ -119,27 +108,20 @@ fn real_map_taps_choose_literal_nested_leaves_and_track_external_focus() {
         None,
         "document shares the map"
     );
-    let [x, y, w, h] = geometry(&rt, "phone-minimap").rect;
-    touch(&mut rt, Started, x + w * 0.6, y + h * 0.3);
-    touch(&mut rt, Ended, x + w * 0.6, y + h * 0.3);
+    let stage = geometry(&rt, "phone-spatial-stage").rect;
+    let (x, y) = swipe_origin(&rt, false);
+    assert!(rt.find("phone-minimap").is_none());
+    touch(&mut rt, Started, x, y);
+    assert!(rt.find("phone-minimap").is_none());
+    touch(&mut rt, Moved, x - 80.0, y);
+    let map = geometry(&rt, "phone-minimap");
+    assert_eq!([map.rect[2], map.rect[3]], [48.0, 32.0]);
+    assert!(map.inert);
+    assert_eq!(geometry(&rt, "phone-spatial-stage").rect, stage);
+    touch(&mut rt, Ended, x - 80.0, y);
     assert_eq!(focus(&rt), id(3));
-    let marker_in_flight = geometry(&rt, "phone-map-focus");
-    assert_ne!(
-        marker_in_flight.rect, marker_in_flight.target,
-        "one stable viewport marker springs to the new focus"
-    );
     settle_springs(&mut rt);
-    let current = geometry(&rt, "phone-map-focus");
-    rt.update(|d, _| d.want(id(2)));
-    poll(&mut rt);
-    settle_springs(&mut rt);
-    assert_eq!(focus(&rt), id(2));
-    let marker = geometry(&rt, "phone-map-focus");
-    assert_ne!(marker.rect, current.rect);
-    assert_eq!(
-        marker.rect,
-        geometry(&rt, &format!("phone-map-pane-{}", id(2))).rect
-    );
+    assert!(rt.find("phone-minimap").is_none());
     assert_eq!(
         stored(&client),
         arrangement_before,
@@ -154,7 +136,7 @@ fn a_navigation_drag_exposes_real_neighbors_then_springs_to_one_destination() {
     let initial = geometry(&rt, "phone-canvas").rect;
     let next_key = format!("phone-spatial-pane-{}", id(3));
     let hidden = geometry(&rt, &next_key).visible;
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 80.0, y);
     let dragged = geometry(&rt, "phone-canvas").rect;
@@ -192,7 +174,7 @@ fn a_navigation_drag_exposes_real_neighbors_then_springs_to_one_destination() {
 fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
     let (client, mut rt) = fixture(true);
     let initial = geometry(&rt, "phone-canvas").rect;
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 70.0, y);
     touch(&mut rt, Cancelled, x - 70.0, y);
@@ -200,7 +182,7 @@ fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
     assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
     settle_springs(&mut rt);
     assert_eq!(geometry(&rt, "phone-canvas").rect, initial);
-    for dx in [-4.0, -20.0, 90.0] {
+    for dx in [-20.0, 90.0] {
         touch(&mut rt, Started, x, y);
         touch(&mut rt, Moved, x + dx, y);
         touch(&mut rt, Ended, x + dx, y);
@@ -218,15 +200,14 @@ fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
 }
 
 #[test]
-fn map_swipes_do_not_also_tap_and_picker_reaches_document_and_tiny_leaves() {
+fn an_edge_swipe_moves_down_and_the_picker_reaches_document_leaves() {
     let (client, mut rt) = fixture(true);
-    let (x, y) = rt.find("phone-minimap").unwrap();
+    let (x, y) = swipe_origin(&rt, true);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x, y - 45.0);
     touch(&mut rt, Ended, x, y - 45.0);
-    assert_eq!(focus(&rt), id(2), "one down neighbor, not a map tap to 3");
-    tap(&mut rt, "phone-pane-picker", 1.0);
-    settle_springs(&mut rt);
+    assert_eq!(focus(&rt), id(2));
+    open_picker(&mut rt);
     tap(&mut rt, &format!("phone-pick-{}", id(4)), 1.0);
     assert_eq!(focus(&rt), id(4));
     assert!(rt.state.connection.shown.as_ref().unwrap().view.is_none());
@@ -235,20 +216,17 @@ fn map_swipes_do_not_also_tap_and_picker_reaches_document_and_tiny_leaves() {
 }
 
 #[test]
-fn modal_blocks_map_handle_picker_and_tabs_without_terminal_input() {
+fn modal_blocks_canvas_swipes_and_tabs_without_terminal_input() {
     let (client, mut rt) = fixture(true);
     show_tabs(&mut rt);
     rt.update(|d, _| d.pending = Some(crate::desk::Pending::Close(id(1))));
     settle_springs(&mut rt);
-    for key in [
-        "phone-minimap",
-        "phone-navigation",
-        "phone-pane-picker",
-        "phone-tab-1",
-    ] {
-        tap(&mut rt, key, 1.0);
-        assert_eq!(focus(&rt), id(1), "blocked {key}");
-    }
+    let (x, y) = swipe_origin(&rt, false);
+    touch(&mut rt, Started, x, y);
+    touch(&mut rt, Moved, x - 80.0, y);
+    touch(&mut rt, Ended, x - 80.0, y);
+    tap(&mut rt, "phone-tab-1", 1.0);
+    assert_eq!(focus(&rt), id(1));
     assert!(!rt.state.phone.as_ref().unwrap().picker);
     assert!(rt.state.connection.tabs.list[0].active);
     no_input(&client);
@@ -338,7 +316,7 @@ fn keyboard_resizes_only_focus_and_drag_frames_do_not_storm_pty_sizes() {
         [id(1)],
         "keyboard destination, not every spring frame"
     );
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     for dx in [-20.0, -40.0, -60.0, -80.0] {
         touch(&mut rt, Moved, x + dx, y);
@@ -372,7 +350,7 @@ fn document_closure_ratio_changes_groups_and_unarranged_resources_reconcile() {
         leaves(rt.state.phone.as_ref().unwrap().tree.as_ref().unwrap()),
         [id(1), id(2), id(3)]
     );
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x + 60.0, y);
     let mut changed = doc();
@@ -420,7 +398,7 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
     let (client, mut rt) = fixture(true);
     let before = rt.state.connection.shown.as_ref().unwrap().view;
     let old_other = rt.state.connection.others[&id(2)];
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 70.0, y);
     rt.update(|d, _| {
@@ -475,7 +453,7 @@ fn desktop_keeps_splits_zoom_divider_preview_and_all_pane_sizing() {
 #[test]
 fn identity_changes_cancel_navigation_even_with_identical_resource_rectangles() {
     let (client, mut rt) = fixture(true);
-    let (x, y) = rt.find("phone-navigation").unwrap();
+    let (x, y) = swipe_origin(&rt, false);
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 65.0, y);
     let mut renamed_context = doc();

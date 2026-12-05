@@ -52,6 +52,9 @@ final class RuneInput: UITextView, UITextViewDelegate {
         let next = cancelStaleComposition(next)
         if let current = context, current.token != next.token { retire() }
         guard !covered else { return }
+        // Once Rune acknowledges dismissal, an explicit tap can reopen the
+        // same terminal document, even though its input token didn't change.
+        if !next.wanted, dismissedToken == next.token { dismissedToken = nil }
         guard next.wanted, dismissedToken != next.token else {
             retire()
             return

@@ -53,8 +53,9 @@ fn element(rt: &Runtime<Desk>, key: &str) -> rune::ElementInfo {
 #[test]
 fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
     let (_client, rt) = native();
-    assert_eq!(ids(&rt), TOP);
-    for id in TOP {
+    let expected = TOP;
+    assert_eq!(ids(&rt), expected);
+    for id in expected {
         let c = control(&rt, id);
         let (rect, _) = rt.presented(id).unwrap();
         let exported: Vec<f32> = c["rect"]
@@ -168,18 +169,77 @@ fn more_carries_whats_new_unread_dot_natively() {
     assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
 }
 
-/// The system keyboard has its own return: while it shows, the accessory
-/// bar gives Return's width to its keys, and pins Return again once the
-/// keyboard is down and nothing else sends one.
+/// The system keyboard has its own Return; it never needs a duplicate.
 #[test]
 fn the_system_keyboard_owns_return_while_it_shows() {
     let (_client, mut rt) = native();
-    for (keyboard, pinned) in [(true, false), (false, true)] {
+    for keyboard in [true, false] {
         rt.update(move |d, tx| {
             d.phone.as_mut().unwrap().keyboard = keyboard;
             tx.instant();
         });
         settle_ticks(&mut rt);
-        assert_eq!(rt.find("phone-key-Enter").is_some(), pinned, "{keyboard}");
+        assert_eq!(rt.find("phone-accessory").is_some(), keyboard);
+        assert!(rt.find("phone-key-Enter").is_none());
     }
+}
+
+#[test]
+fn a_toast_is_native_glass_that_opens_into_its_full_card_on_a_tap() {
+    use crate::desk::NoticeKind;
+    let (_client, mut rt) = native();
+    rt.update(|d, tx| {
+        d.say(
+            NoticeKind::Error,
+            "Couldn't reach the computer. Check it is awake.",
+        );
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let words = control(&rt, "toast-glass");
+    let notice = rt.state.toasts().front().unwrap().options.clone();
+    assert_eq!(words["title"], notice.headline());
+    assert_eq!(words["subtitle"], notice.text);
+    assert_eq!(words["leading"], true);
+    assert_eq!(
+        words["badge"].as_array().map(Vec::len),
+        Some(3),
+        "an error's dot"
+    );
+    assert_eq!(control(&rt, "toast-close")["symbol"], "xmark");
+    assert_eq!(
+        element(&rt, "toast-glass").fill.a,
+        0.0,
+        "glass owns its words"
+    );
+    assert!(
+        rt.find("toast-words").is_none(),
+        "no Rune card under the glass"
+    );
+
+    // A tap opens the whole card, held, in Rune's paint; a tap on it lets go.
+    assert!(crate::mobile::press(&mut rt, "toast-glass"));
+    settle_ticks(&mut rt);
+    assert!(rt.state.toasts().pinned());
+    assert!(rt.find("toast-words").is_some());
+    let now = ids(&rt);
+    assert!(!now.iter().any(|id| id.starts_with("toast")), "{now:?}");
+    rt.update(|d, _| d.pin_toasts());
+    settle_ticks(&mut rt);
+    assert!(rt.find("toast-glass").is_some());
+
+    // The offer is its own glass capsule and runs the offer.
+    rt.update(|d, tx| {
+        d.clear_notices();
+        d.settings.notifications = true;
+        d.offer("Notifications are on.", "Turn off", |d| {
+            d.settings.notifications = false;
+        });
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    assert_eq!(control(&rt, "toast-offer")["title"], "Turn off");
+    assert!(crate::mobile::press(&mut rt, "toast-offer"));
+    settle_ticks(&mut rt);
+    assert!(!rt.state.settings.notifications);
 }

@@ -146,6 +146,9 @@ enum QualificationEvidence {
 
     private static func gridWords(_ terminal: String, tree: [String: Any]) -> String? {
         guard let grid = grid(tree, key: "grid-\(terminal)") else { return nil }
+        if grid["role"] as? String == "terminal" {
+            return grid["value"] as? String
+        }
         return (grid["children"] as? [[String: Any]] ?? []).flatMap { labels($0) }.joined()
     }
 

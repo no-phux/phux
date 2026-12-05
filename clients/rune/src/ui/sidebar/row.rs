@@ -294,15 +294,8 @@ fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) 
                         .map(|words| words.max_w(t.space.s16 + t.space.s2)),
                 ),
         )
-        // Closing belongs to the session line, not a blank column
-        // beside the resource title. Its target and hover group stay.
-        .children(session.key.map(|key| {
-            super::super::under_pointer(super::actions::session_controls(
-                Some(key),
-                session.name,
-                t,
-            ))
-        }))
+        // Merged and expanded sessions expose the same creation and close tools.
+        .child(super::session_tools(session, t))
 }
 
 /// A row as the sidebar draws it, memoized on everything it shows. With

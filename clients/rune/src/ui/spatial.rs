@@ -1,16 +1,13 @@
-//! Phone-only spatial canvas and its dedicated navigation surfaces. No
+//! Phone-only spatial canvas and its transient pane map. No
 //! transforms scale terminal glyphs; Rune springs layout boxes and offsets.
-//!
-//! The toolbar, minimap and picker are opaque (`layer.overlay`, the
-//! floating tier, `radius.md`): the phone's one blur is the session dock.
 
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::PHONE;
 use phux_client_core::layout::Direction;
 use phux_protocol::ids::ResourceId;
-use rune::{Cursor, El, Key, col, el, row, text};
+use rune::{El, Key, col, el, row, text};
 
-use super::phone::{Look, ground_look, touchable};
+use super::phone::{Look, touchable};
 use super::tokens::{Paint, Tier};
 use super::{Tokens, panes};
 use crate::desk::Desk;
@@ -38,8 +35,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         content
     };
     let key = desk.page_key();
-    // Only this viewport is measured and clipped. The toolbar is a sibling,
-    // so neither terminal rows nor the camera can extend behind its controls.
+    // The pane map floats above the viewport without changing the PTY size.
     let viewport = el()
         .key("phone-spatial-stage")
         .grow(1.0)
@@ -49,19 +45,14 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         .clip_rounded(0.0)
         .on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
         .children(peek(desk, phone, &page))
-        .child(pager(phone, &key, content, &page));
-    // The toolbar sits on the terminal's ground, so it takes that ground's
-    // tokens, as the phone's other controls do.
+        .child(pager(phone, &key, content, &page))
+        .children(
+            (phone.navigating() && !desk.pane_swipe_blocked())
+                .then(|| minimap(&all, &shown.resource, &page)),
+        );
     area.key("phone-spatial-shell")
         .on_layout(|d: &mut Desk, r| d.phone_shell_laid_out(r))
-        .child(
-            col()
-                .w_full()
-                .h_full()
-                .min_h(0.0)
-                .child(viewport)
-                .child(toolbar(desk, all.len() > 1, &ground_look(desk))),
-        )
+        .child(viewport)
 }
 
 /// The pane picker, while it shows, in `page`'s look: the scrim and the
@@ -78,47 +69,6 @@ pub(super) fn picker_panel(desk: &Desk, page: &Look) -> Option<El> {
     let all = spatial::rects(tree);
     all.iter().find(|(id, _)| id == &shown.resource)?;
     Some(picker(desk, &all, &shown.resource, page))
-}
-
-/// Move and Panes, only when there is somewhere to go. A lone terminal
-/// keeps the whole stage: its finger scrolls it directly. Typing tucks the
-/// toolbar away as it does the tabs; the top bar's pane map still taps
-/// and swipes to any pane.
-fn toolbar(desk: &Desk, several: bool, p: &Look) -> El {
-    if !several || desk.phone_typing() {
-        return el().key("phone-navigation-toolbar").h(0.0);
-    }
-    let tools = row()
-        .key("phone-navigation-toolbar")
-        .w_full()
-        .h(p.space.touch_min)
-        .min_h(p.space.touch_min)
-        .gap(p.space.s0_5)
-        .radius(p.radius.md)
-        .continuous_corners()
-        .fill(p.roles.layer.overlay.paint())
-        .preserve_focus_on_press(true)
-        .child(handle(p))
-        .child(
-            quiet_control(
-                "phone-pane-picker",
-                "Choose pane by name or direction",
-                "Panes  ▴",
-                p,
-            )
-            .on_press(Desk::phone_picker),
-        );
-    let tools = p.elevate(tools, Tier::Floating);
-    if desk.modal().is_some() {
-        tools.inert()
-    } else {
-        tools
-    }
-}
-
-/// A tool on the toolbar: no surface of its own, only the washes.
-fn quiet_control(key: &str, label: &str, words: &str, p: &Look) -> El {
-    control(key, label, words, p).grow(1.0).radius(p.radius.md)
 }
 
 /// The spring the camera and the pane boxes move on: a page move on the
@@ -294,93 +244,32 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
     Some(lane.child(cue))
 }
 
-/// A touch control: the touch target's height, its words in the label
-/// role, hover (an iPad pointer) and press washes.
-fn control(key: &str, label: &str, words: &str, p: &Look) -> El {
-    touchable(
-        el().key(key.to_owned())
-            .h(p.space.touch_min)
-            .min_w(p.space.touch_min)
-            .px(p.space.s3)
-            .radius(p.radius.sm)
-            .center(),
-        p,
-    )
-    .label(label.to_owned())
-    .child(
-        text(words.to_owned())
-            .font(p.phone.label.medium())
-            .color(p.roles.text.text.paint()),
-    )
-}
-
-fn handle(p: &Look) -> El {
-    quiet_control(
-        "phone-navigation",
-        "Move between panes: swipe left, right, up or down",
-        "↔  Move  ↕",
-        p,
-    )
-    .cursor(Cursor::Grab)
-    .touch_drags_at_once()
-    .on_drag(|d: &mut Desk, drag, tx| d.phone_navigate(drag, false, tx))
-}
-
-/// Inline top-bar tile, not an overlay over terminal text. It replaces the
-/// redundant More button only when this active group has several panes.
-pub(super) fn minimap(desk: &Desk, p: &Look) -> Option<El> {
-    let tree = desk.phone.as_ref()?.tree.as_ref()?;
-    let all = spatial::rects(tree);
-    if all.len() < 2 {
-        return None;
-    }
-    let map = map(&all, &desk.connection.shown.as_ref()?.resource, p);
-    Some(if desk.modal().is_some() {
-        map.inert()
-    } else {
-        map
-    })
-}
-
-fn map(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
-    // The minimap: a phone screen's 3:2 thumbnail on the 4-point grid.
+fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
     let (w, h) = PHONE.minimap;
     let hairline = p.space.hairline;
     let ground = p.roles.layer.ground.paint();
-    let map = el()
+    let mut map = el()
         .key("phone-minimap")
+        .pin(None, Some(p.space.s2), Some(p.space.s3), None)
         .size(w, h)
-        .min_w(w)
-        .min_h(h)
         .fill(ground)
-        .radius(p.radius.md)
-        .continuous_corners()
-        .clip_rounded(p.radius.md)
-        .label("Pane map: tap a pane or swipe to its neighbor")
-        .cursor(Cursor::Pointer)
-        .touch_drags_at_once()
-        .on_drag(|d: &mut Desk, drag, tx| d.phone_navigate(drag, true, tx));
-    let mut map = p.elevate(map, Tier::Raised);
+        .clip_rounded(p.radius.sm)
+        .paint_order(1)
+        .transition(super::motion::fade_on(p.motion.press, p))
+        .inert()
+        .a11y_hidden();
     for (id, r) in all {
+        let ink = if id == focus {
+            p.roles.accent.accent
+        } else {
+            p.roles.border.control
+        };
         map = map.child(
             el().key(format!("phone-map-pane-{id}"))
-            .absolute(r.x * w, r.y * h)
-            .size(r.w * w, r.h * h)
-            .fill(p.roles.wash.current.paint())
-            .border(hairline, ground)
-            // One shared hit test, not expanded, overlapping tiny buttons.
-            .inert(),
-        );
-    }
-    if let Some((_, r)) = all.iter().find(|(id, _)| id == focus) {
-        map = map.child(
-            el().key("phone-map-focus")
                 .absolute(r.x * w, r.y * h)
                 .size(r.w * w, r.h * h)
-                .fill(p.roles.accent.accent.paint())
-                .border(hairline, ground)
-                .motion(p.motion.select.enter)
-                .inert(),
+                .fill(ink.paint())
+                .border(hairline, ground),
         );
     }
     map
@@ -406,7 +295,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     // footer would leave too little room for one whole row on the smallest
     // phone: there the arrows open the list and Done ends it, as Sessions'
     // New session does.
-    let pinned = p.type_scale < PHONE.stacked_title_scale;
+    let pinned = !p.large_text();
     let mut directions = directions(pinned, p);
     if !pinned {
         list = list.child(directions);
@@ -536,11 +425,7 @@ fn picker_button(
     action: impl Fn(&mut Desk) + Clone + 'static,
 ) -> El {
     let pressed = action.clone();
-    let lines = if p.type_scale >= PHONE.stacked_title_scale {
-        1
-    } else {
-        2
-    };
+    let lines = if p.large_text() { 1 } else { 2 };
     touchable(
         el().key(key.to_owned())
             .min_h(p.space.touch_min)

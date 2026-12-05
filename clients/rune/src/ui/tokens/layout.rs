@@ -315,7 +315,7 @@ pub(crate) struct Phone {
 
 pub(crate) const PHONE: Phone = Phone {
     tab_max_w: SPACE.s16 * 2.0,
-    minimap: (SPACE.s12 * 2.0, SPACE.s16),
+    minimap: (SPACE.s12, SPACE.s8),
     stacked_title_scale: 1.4,
     menu_w: SPACE.s16 * 4.0,
 };

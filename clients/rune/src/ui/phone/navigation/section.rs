@@ -125,7 +125,44 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
         .items_center()
         .pr(grid::clear_inset(p))
         .child(header.grow(1.0).min_w(0.0))
+        .children(
+            desk.settings
+                .session_actions
+                .then(|| new_pane(desk, id, heading.name, p)),
+        )
         .child(more(id, heading.name, p))
+}
+
+/// Creation is a separate target: it neither folds the heading nor needs
+/// a long press. Reuse the correlated session verb and its cwd policy.
+fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
+    super::super::floating_round(
+        desk,
+        &format!("phone-session-add-{id}"),
+        &format!("New pane in {name}"),
+        &icons::PLUS,
+        "plus",
+        None,
+        p,
+    )
+    .focusable(true)
+    .on_press(move |d: &mut Desk| {
+        d.phone_held_pick(
+            Held::Session(id),
+            crate::desk::phone::navigation::Verb::NewPane,
+        );
+    })
+    .on_key(move |d: &mut Desk, event, _| {
+        if event.key == rune::Key::Enter || event.key == rune::Key::Text(" ".into()) {
+            d.phone_held_pick(
+                Held::Session(id),
+                crate::desk::phone::navigation::Verb::NewPane,
+            );
+            true
+        } else {
+            false
+        }
+    })
 }
 
 /// The session's menu in plain sight: the verbs a hold on its header
@@ -189,7 +226,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
         .color(p.roles.text.text.paint())
         .min_w(0.0)
         .a11y_hidden();
-    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    if p.large_text() {
         title.wrap()
     } else {
         title.truncate()
@@ -200,7 +237,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
 /// the trailing column: at the accessibility sizes, where a column beside
 /// the name would break even a two-word name across lines.
 fn count_under(p: &Look) -> bool {
-    p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale
+    p.large_text()
 }
 
 /// `heading` (a [`heading_body`]) in `frame`, with the attention count for

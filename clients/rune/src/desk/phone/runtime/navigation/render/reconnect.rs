@@ -120,7 +120,7 @@ fn keyboard_focus(rt: &mut Runtime<Desk>, key: &str) {
 }
 
 #[test]
-fn reconnect_feedback_keeps_copy_and_recovery_reachable_above_the_accessory() {
+fn reconnect_feedback_keeps_copy_and_recovery_reachable_above_the_canvas_dock() {
     for (size, scale, phone, native) in SIZES {
         if !phone {
             continue;
@@ -140,10 +140,11 @@ fn reconnect_feedback_keeps_copy_and_recovery_reachable_above_the_accessory() {
 
 fn check_recovery_actions(rt: &mut Runtime<Desk>, native: bool, state: &str) {
     let banner = crate::ui::element(rt, "reconnect-banner");
-    let accessory = crate::ui::element(rt, "phone-accessory");
+    assert!(rt.find("phone-accessory").is_none());
+    let dock = crate::ui::element(rt, "phone-tab-strip");
     assert!(
-        banner.rect[1] + banner.rect[3] <= accessory.rect[1],
-        "{banner:?} behind {accessory:?}"
+        banner.rect[1] + banner.rect[3] <= dock.rect[1],
+        "{banner:?} behind {dock:?}"
     );
     let pane = crate::ui::element(rt, "phone-spatial-stage").rect;
     let mut actions = vec!["banner-retry"];

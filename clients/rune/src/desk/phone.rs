@@ -48,7 +48,7 @@ pub struct Phone {
     pub tree: Option<phux_client_core::layout::LayoutNode>,
     context: Option<(phux_protocol::ids::SessionKey, [u8; 16])>,
     pub stage: [f32; 2],
-    /// Where the spatial shell (stage and toolbar) lies: what the pane
+    /// Where the spatial stage lies: what the pane
     /// picker covers, from its own frame over the whole phone.
     pub shell: [f32; 4],
     pub travel: [f32; 2],
@@ -63,7 +63,7 @@ pub struct Phone {
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
     pub page_size: [f32; 2],
-    navigation: Option<(phux_protocol::ids::ResourceId, Option<spatial::Axis>)>,
+    navigation: Option<spatial::Axis>,
     /// The finger on the terminal, and the coast it left behind.
     touch: Option<touch::Touch>,
     fling: Option<touch::Fling>,
@@ -322,9 +322,11 @@ impl Desk {
     }
 
     /// Whether a keyboard or the composer has the phone's attention: the
-    /// navigation rows (tabs, Move and Panes) step aside for the terminal.
+    /// tab strip steps aside for the terminal.
     pub fn phone_typing(&self) -> bool {
-        self.phone_keyboard_visible() || self.active_composer().is_some()
+        let terminal_keyboard = self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+            && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
+        terminal_keyboard || self.active_composer().is_some()
     }
 
     pub fn toggle_keyboard(&mut self, tx: &mut Tx) {
@@ -338,6 +340,9 @@ impl Desk {
         }
         if let Some(phone) = self.phone.as_mut() {
             phone.keyboard = !phone.keyboard;
+            if !phone.keyboard {
+                phone.release();
+            }
         }
     }
 

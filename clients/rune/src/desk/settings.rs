@@ -48,6 +48,7 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 
 mod bars;
 mod category;
+mod ergonomics;
 mod labs;
 mod levels;
 mod look;
@@ -118,6 +119,12 @@ pub struct Settings {
     pub density: Density,
     /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
     pub font_features: &'static str,
+    /// Phone keyboard tools and session chrome, remembered per installation.
+    pub pin_arrows: bool,
+    pub accessory_symbols: bool,
+    pub accessory_navigation: bool,
+    pub session_actions: bool,
+    pub session_indicators: bool,
 }
 
 impl Settings {
@@ -131,6 +138,11 @@ impl Settings {
             font_size: font_size(prefs.get("font_size")),
             interface_size: interface_size(prefs.get("interface_size")),
             font_family: prefs.get("font_family").unwrap_or_default(),
+            pin_arrows: prefs.get("pin_arrows").unwrap_or(true),
+            accessory_symbols: prefs.get("accessory_symbols").unwrap_or(true),
+            accessory_navigation: prefs.get("accessory_navigation").unwrap_or(true),
+            session_actions: prefs.get("session_actions").unwrap_or(true),
+            session_indicators: prefs.get("session_indicators").unwrap_or(true),
             // Only `[rune] sidebar-width` sets it so far.
             sidebar_width: None,
             notifications: prefs.get("notifications").unwrap_or(true),
@@ -174,6 +186,11 @@ impl Settings {
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),
             density: self.density,
+            pin_arrows: self.pin_arrows,
+            accessory_symbols: self.accessory_symbols,
+            accessory_navigation: self.accessory_navigation,
+            session_actions: self.session_actions,
+            session_indicators: self.session_indicators,
             font_features: self.font_features,
         }
     }

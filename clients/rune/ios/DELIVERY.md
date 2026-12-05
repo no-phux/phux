@@ -1,10 +1,26 @@
 # Scheduled iPhone delivery
 
-The [upstream follower](../upstream/README.md) can update
-an explicitly authorized, already paired iPhone without TestFlight.
-Its standing installation order lives in `STEERING.md`. Its private
-configuration is `PHONE.json` in the follower's home, **outside Git and
-outside the public website**:
+[`phone.sh`](./phone.sh) updates an explicitly authorized, already paired
+iPhone without TestFlight, one command for every step below:
+
+```sh
+just phone                      # the newest main whose ci passed
+just phone --rev main           # main as it is now, green or not
+just phone install-watch        # a LaunchAgent: a pass every 15 minutes
+just phone uninstall-watch
+```
+
+A watcher pass does nothing until main's newest green commit changes what
+the app is built from; then it builds that commit, publishes it to the
+permanent page and installs it when the phone is reachable and older. A
+phone it cannot reach gets the build on a later pass; the page has it
+meanwhile. Its log and signed builds live in `~/.local/state/phux-phone`
+(`PHUX_PHONE_HOME`); a warm worktree there keeps each build incremental.
+Rerun `install-watch` after `phone.sh` changes. The upstream follower no
+longer delivers the phone.
+
+Its private configuration is `~/.config/phux/phone.json`
+(`PHUX_PHONE_CONFIG`), **outside Git and outside the public website**:
 
 ```json
 {
@@ -42,10 +58,10 @@ Profiles, signing data, receipts, app containers and logs are never web content.
 
 ## Reconcile before building or signing
 
-Select the newest clean main revision that passes the exact `ci-green`
-release gate, including full native qualification. PR results or an ancestor's
-green run do not qualify a different candidate. Desktop publication does not
-install the phone; a debug simulator artifact is not a device build.
+Select the newest main revision whose `ci` workflow passed on push; an
+explicit `--rev` is the caller's choice instead. A release is not required.
+Desktop publication does not install the phone; a debug simulator artifact
+is not a device build.
 
 Read the marketing version from that revision's Rune manifest and derive its
 numeric build identity below. **Query the phone first**, before a costly

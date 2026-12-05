@@ -130,7 +130,7 @@ fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El
         .font(secondary(t))
         .color(t.roles.text.dim.paint())
         .wrap_anywhere();
-    if t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
+    if t.large_text() {
         return col()
             .grow(1.0)
             .min_w(0.0)
@@ -181,7 +181,7 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
 }
 
 fn large_phone_text(t: &Tokens) -> bool {
-    t.touch() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
+    t.touch() && t.large_text()
 }
 
 fn detail(desk: &Desk, t: &Tokens) -> El {

@@ -292,6 +292,20 @@ fn grid_root_name_and_non_label_descendants_are_not_terminal_text() {
 }
 
 #[test]
+fn a_terminal_grid_uses_its_read_only_screen_value() {
+    let (mut tree, report) = paired_evidence(MARKER);
+    let terminal = tree["children"][1]["key"].clone();
+    tree["children"][1] = json!({
+        "role": "terminal", "key": terminal, "name": "Terminal",
+        "value": format!("[[{MARKER}]]\n[[{COMPOSER_MARKER}]]"),
+    });
+    validate_tree(&tree, &report, MARKER).unwrap();
+
+    tree["children"][1]["role"] = json!("group");
+    assert!(validate_tree(&tree, &report, MARKER).is_err());
+}
+
+#[test]
 fn qualification_metadata_is_strictly_typed_and_report_bound() {
     let (tree, report) = paired_evidence(MARKER);
     let bad = [

@@ -122,6 +122,41 @@ fn a_session_header_offers_a_new_terminal_under_the_pointer() {
     assert!(rt.find(&plus).is_some());
 }
 
+#[test]
+fn ergonomics_session_tools_are_visible_and_count_members_not_split_tabs() {
+    let mut rt = listed(true);
+    rt.update(|d, _| {
+        let tab = crate::desk::Tab {
+            id: [1; 16],
+            name: "split".into(),
+            resources: (1..=4).map(ResourceId::local).collect(),
+            active: true,
+            locked: false,
+        };
+        d.connection.tabs.by_session.insert(1, vec![tab]);
+    });
+    rt.frame(2.0);
+    let key = rt.state.connection.topology.as_ref().unwrap().sessions[0]
+        .key
+        .unwrap();
+    let plus = crate::ui::element_keys::session_new_terminal(key);
+    let close = crate::ui::element_keys::session_close(key);
+    assert!(rt.presented(&plus).is_some());
+    assert!(rt.presented(&close).is_some());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| e.label.as_deref() == Some("4 panes"))
+    );
+    rt.update(|d, _| d.toggle_session_indicators());
+    rt.frame(2.0);
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.label.as_deref() == Some("4 panes"))
+    );
+}
+
 fn session_fold_path(rt: &rune::Runtime<crate::desk::Desk>) -> String {
     let d = &rt.state;
     let key = d.connection.topology.as_ref().unwrap().sessions[0]
