@@ -43,6 +43,9 @@ pub(crate) enum Edging {
     /// An outside outline, for full-bleed content that reaches the
     /// panel's inside edge, without an element over its controls.
     Outline,
+    /// Liquid glass's lit rim and sheen (`Tokens::glass_sheen`) on a
+    /// glass ground; the plain rim where the ground draws opaque.
+    Sheen,
 }
 
 /// A floating surface: lifted to `tier`, with its edge and corners.
@@ -80,8 +83,14 @@ impl Surface {
         self
     }
 
+    /// The ground draws as glass here and now.
+    fn glassy(&self, t: &Tokens) -> bool {
+        matches!(self.ground, Some(Ground::Glass(kind, layer)) if t.glass(kind, layer).is_some())
+    }
+
     /// `e` drawn as this surface: its corners, ground, edge, then lift.
     pub(crate) fn dress(self, e: El, t: &Tokens) -> El {
+        let sheen = self.edge == Edging::Sheen && self.glassy(t);
         let e = match self.radius {
             Some(radius) => e.radius(radius),
             None => e,
@@ -91,9 +100,12 @@ impl Surface {
             None => e,
         };
         let (hairline, edge) = (t.space.hairline, t.roles.border.base.paint());
+        if sheen {
+            return t.elevate_panel(t.glass_sheen(e), self.tier);
+        }
         match self.edge {
             Edging::Shadow => t.elevate(e, self.tier),
-            Edging::Rim => t.elevate_panel(e.border(hairline, edge), self.tier),
+            Edging::Rim | Edging::Sheen => t.elevate_panel(e.border(hairline, edge), self.tier),
             Edging::Outline => t.elevate_panel(e.outline(hairline, 0.0, edge), self.tier),
         }
     }

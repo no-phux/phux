@@ -6,8 +6,8 @@ use rune::el;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::desk::local_forward::Open;
-use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::layout::OVERLAY;
+use crate::ui::tokens::{GlassSurface, SheetWidth};
 
 use super::*;
 
@@ -277,9 +277,13 @@ fn question_card(desk: &Desk, t: &Tokens) -> Option<El> {
         );
     Some(
         Surface::new(Tier::Overlay)
-            .edge(Edging::Outline)
+            .edge(Edging::Sheen)
             .radius(t.radius.lg)
-            .ground(Ground::Fill(t.roles.layer.overlay.paint()))
+            .ground(Ground::glass(
+                GlassSurface::Overlay,
+                t.roles.layer.overlay,
+                desk.phone.is_some(),
+            ))
             .dress(card, t),
     )
 }
@@ -366,7 +370,12 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(
         Surface::new(Tier::Floating)
             .radius(t.radius.lg)
-            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .ground(Ground::glass(
+                GlassSurface::Floating,
+                t.roles.layer.raised,
+                desk.phone.is_some(),
+            ))
+            .edge(Edging::Sheen)
             .dress(surface, t),
     )
 }
