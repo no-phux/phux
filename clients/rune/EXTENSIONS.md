@@ -17,6 +17,9 @@ default; `[rune.keys]` takes precedence, including explicit `none` bindings:
 ```
 
 `plugin:<manifest-id>/<action-id>` names an exact plugin-qualified action.
+For identifiers containing delimiters, use the JSON pair form
+`plugin:["manifest-id","action-id"]`. Native modifier aliases and portable
+shortcuts are canonicalized before collision/override checks.
 `[rune] key-defaults = false` suppresses portable defaults as well as built-in
 ones; explicit bindings still work. Effective maps belong to each window,
 not a process-global `OnceLock`. Replacing a catalog removes old default keys
@@ -52,6 +55,11 @@ arrangement placement and catalog generation. Missing evidence refuses; later
 keyboard focus is never a substitute.
 
 - Read returns bounded captured-session facts, with the captured pane first.
+- Path search uses the ordinary captured host/cwd query and one central answer
+  drain shared with the built-in path palette. Warming/failure is not empty
+  success; result count, per-path bytes and total bytes are bounded.
+- Screen reads use the original resource's committed publication, not a
+  speculative per-view echo or the later focused pane.
 - Focus selects an exact visible pane in this window, not server-global focus.
 - Resize uses the ordinary captured arrangement operation and waits for its
   receipt before reporting success.
@@ -62,6 +70,10 @@ keyboard focus is never a substitute.
 - Open names a manifest-declared pane, with split, tab, zoomed or overlay
   placement. An opaque handle belongs to this invocation only. Success waits
   for the owned presentation's execution/placement evidence and live view.
+  Declared panes receive the exact private `PHUX_PLUGIN_INVOCATION` courier;
+  the session remains pinned through worker reaping, late receipts and exact
+  owned-view/unmount cleanup. Unresolved cleanup retains the courier and
+  eventually refuses new invocations at the bounded retirement limit.
 - Close addresses only an owned handle and never terminates an execution.
   Close of a stored placement waits for its ordinary layout receipt. Unknown
   mutations are not blindly retried or compensated by killing a process.
@@ -72,6 +84,30 @@ pending UI and channels. **Close Active Extension** retires a native pane/profil
 presentation too. Completion and recent effect failures are bounded and visible
 in **Extension Diagnostics**.
 
+## Native shared health
+
+**Extension Diagnostics** in the palette calls the shared
+`phux_plugin::health::project_health` on the native owner thread. Refresh captures
+an explicitly timestamped snapshot; all configured/retained rows have selectable
+shared-model details. Projection capacity/encoding failures are shown, not hidden
+by truncating rows. In-process catalog generation and actual registrations are
+known here even when a newer desired generation was rejected or removed them.
+“Active” means registered native launch/surface, **not** a running child or
+application readiness. Unsupported kinds, widget variants, profile constraints,
+contextual capability gaps and native worker failures remain explicit.
+
+Confined UI uses the real build/lab tier and owned admitted script instances.
+Per-package pending/denied/granted/stopped permission facts are shown alongside
+its shared UI details; tier support is not permission approval. Old VM callbacks
+and command rows cannot adopt another client incarnation or catalog generation.
+
+Package provenance remains **Unknown** without an actual package-owner input.
+Server activation remains **Unknown** because this runtime Client wrapper does
+not expose authenticated local peer-PID evidence. Rune does not elevate readable
+paths, saved PIDs or cached reports into health, nor borrow another connection.
+A wholly unreadable replacement config is labeled as such; comparisons then use
+only the last installed normalized source, not invented intent.
+
 ## Explicit limits and qualification
 
 Declared pane packages are client-local. Rune refuses running that local package
@@ -81,16 +117,19 @@ profiles requiring agent/event activation name that shared-owner dependency
 explicitly. External plugin-theme directories and terminal-specific widget kinds
 without Rune adapters are diagnosed rather than advertised as working rows.
 
-The shared session constructor still resolves from a configuration path. Rune's
-worker preflight detects an already changed catalog, but is not an immutable
-resolved-spec API and does not close a subsequent package/config mutation race.
-The shared action source enum also lacks a Rune-key variant; keys currently use
-the normative RunePalette source. These require producer/integration review.
+Stdio sessions start with `start_catalog_action_session_blocking` from the
+captured catalog, not a re-opened configuration. Legacy captured-output actions
+use the shared captured `LegacyAction` starter and pollable owned handle as well;
+accepted replacement/disconnect/window close cancels that shared supervisor rather
+than leaving an uninterruptible configuration-path worker.
+The shared action source enum still lacks a Rune-key variant; keys currently use
+the normative RunePalette source. This remains a producer/integration finding.
 
 `desk::plugin_actions::session_tests` runs real external stdio children through
 `Runtime<Desk>` key/pointer/editor/render paths. Its protocol clients are embedded
 fixtures, **not** private-server multi-client acceptance. The
 `native_extension_visual_review_frames` test writes picker/search/input GPU
-frames through `test_support::snap` under `RUNE_SNAP_DIR/extensions/`. Native
+and native shared-health frames through `test_support::snap` under
+`RUNE_SNAP_DIR/extensions/`. Native
 window/compositor behavior and integrated exact-HEAD server qualification remain
 separate evidence; linkage and compilation do not establish platform parity.

@@ -6,19 +6,14 @@ use phux_plugin::catalog::{Contribution, ContributionId};
 const PREFIX: &str = "extension-contribution/";
 
 pub(super) fn items(desk: &Desk) -> Vec<Item> {
-    let observed = desk
-        .plugins
-        .actions
-        .snapshot
-        .as_ref()
-        .is_some_and(|snapshot| !snapshot.rows.is_empty())
+    let observed = desk.plugins.actions.snapshot.as_ref().is_some()
         || !desk.plugins.actions.notes.is_empty()
         || desk.plugins.actions.rejected.is_some()
         || !desk.plugins.retiring.is_empty();
     let mut items: Vec<_> = observed
         .then(|| Item {
             title: "Extension Diagnostics".into(),
-            detail: "Catalog availability and recent invocation failures".into(),
+            detail: "Shared health, native registrations and invocation failures".into(),
             kind: "action",
             target: Target::Feature("extension-diagnostics".into()),
         })
@@ -63,7 +58,7 @@ pub(super) fn items(desk: &Desk) -> Vec<Item> {
 
 pub(super) fn run(desk: &mut Desk, id: &str) -> bool {
     if id == "extension-diagnostics" {
-        desk.plugins.diagnostics_open = true;
+        super::diagnostics::open(desk);
         return true;
     }
     if let Some(serial) = id

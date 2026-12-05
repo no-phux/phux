@@ -2,8 +2,9 @@
 //! protocol clients are explicit: these do not claim private-server parity.
 mod creation;
 mod fixture;
-mod reads;
+mod health;
 mod legacy;
+mod reads;
 use crate::desk::Desk;
 use fixture::{Package, id, invoke, until, window};
 use phux_plugin::wire::{Effect, PickItem};
@@ -303,4 +304,16 @@ fn native_extension_visual_review_frames() {
     );
     key(&mut rt, rune::Key::Escape);
     until(&mut rt, done);
+    health::open(&mut rt);
+    crate::test_support::server::paint_frame(
+        gpu,
+        &mut rt,
+        crate::test_support::SIZE,
+        1.0,
+        "extensions",
+        (
+            "health",
+            "Native shared health distinguishes registered contributions from unknown package/server observers",
+        ),
+    );
 }

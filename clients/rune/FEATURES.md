@@ -12,7 +12,7 @@ the feature, so a feature implements only the seams it uses.
 
 | Seam | Methods | Asked from |
 | --- | --- | --- |
-| Lifecycle | `launch`, `listen`, `poll` | `run_desktop` before the loop, `Desk::listen`, `Desk::poll` |
+| Lifecycle | `launch`, `listen`, `before_poll`, `poll` | `run_desktop` before the loop, `Desk::listen`, `Desk::poll` (before/after requiring a client) |
 | Resources it draws | `lists`, `draws` | `addressable`, `Desk::is_document` |
 | Pane view | `pane` | `ui::panes::pane`, before documents and terminals |
 | Overlays | `overlays` | the desktop root, above the window |
@@ -41,7 +41,9 @@ AppleScript, the Dock menu).
   are commands with their own dispatch, not seams.
 - The plugin pump. It runs before `Desk::poll` checks for a client, so
   plugins keep running while disconnected; `Feature::poll` runs only with a
-  client, after the shown resource is settled.
+  client, after the shown resource is settled. `Feature::before_poll` also runs
+  disconnected, so confined presentation admission can retire old VMs and
+  reconcile catalog removal without borrowing a successor client.
 
 ## A new feature
 
