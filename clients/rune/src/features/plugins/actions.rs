@@ -25,6 +25,7 @@ pub(crate) struct Actions {
     pub(crate) snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
     pub(crate) checked: f64,
     pub(crate) rejected: Option<phux_plugin::catalog::CatalogSnapshot>,
+    pub(crate) rejected_reason: Option<String>,
     pub(crate) notes: std::collections::VecDeque<String>,
 }
 
@@ -41,6 +42,7 @@ impl Default for Actions {
             snapshot: None,
             checked: -10.0,
             rejected: None,
+            rejected_reason: None,
             notes: std::collections::VecDeque::new(),
         }
     }
