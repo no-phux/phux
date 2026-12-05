@@ -200,11 +200,13 @@ pub use identity::fresh_id;
 pub const LAYOUT_METADATA_GROUP: phux_protocol::GroupId = phux_protocol::GroupId::new(1);
 
 mod arrangement;
+mod geometry;
 mod mutation;
 mod ops;
 mod slots;
 
 pub use arrangement::ArrangementDoc;
+pub use geometry::{ClientGeometry, GeometryError};
 pub use mutation::{LayoutMutation, MutationError, adopt_unarranged_groups, apply_mutation};
 pub use ops::{contains, focus_direction, kill_pane, leaves, set_ratio_at, split_at};
 use ops::{repair_focus, shifted_index};
