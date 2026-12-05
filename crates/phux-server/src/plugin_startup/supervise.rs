@@ -19,6 +19,8 @@ use super::spawn::{self, GroupChild};
 use super::stop::stop_children;
 use super::{PluginStartupConfig, PluginStartupSource};
 
+mod health;
+
 /// Commands the accept loop and the upgrade path send the supervisor.
 pub(super) enum Cmd {
     /// Re-read the plugin registry and reconcile.
@@ -38,6 +40,7 @@ struct Slot {
     phase: Phase,
     policy: Policy,
     started: Option<Instant>,
+    reason: String,
 }
 
 #[derive(Clone, Copy)]
@@ -54,7 +57,11 @@ struct Supervisor {
     state_dir: PathBuf,
     run_log: PathBuf,
     reload: Option<PluginStartupSource>,
-    catalog: Vec<StartupSpec>,
+    catalog: StartupCatalog,
+    observation: Option<super::observation::SharedObservation>,
+    hooks: Option<crate::hooks::HookDispatcher>,
+    report_at: Instant,
+    retired: Vec<phux_plugin::activation::EntryObservation>,
     slots: Vec<Slot>,
     paused: bool,
     logged_skips: BTreeSet<StartupKey>,
@@ -70,6 +77,8 @@ pub(super) async fn run(
     cfg: PluginStartupConfig,
     socket: PathBuf,
     root: CancellationToken,
+    observation: super::observation::SharedObservation,
+    hooks: Option<crate::hooks::HookDispatcher>,
 ) {
     let blocked = phux_config::production::refuse_dev_on_production_state(&cfg.state_dir).is_err();
     if blocked {
@@ -84,14 +93,23 @@ pub(super) async fn run(
         super::reap::reap_orphans(&cfg.state_dir).await;
     }
 
-    let initial = cfg.catalog;
+    let mut initial = cfg.catalog;
+    if initial.hooks.is_none() {
+        initial.hooks = hooks
+            .as_ref()
+            .and_then(crate::hooks::HookDispatcher::catalog);
+    }
     let mut supervisor = Supervisor {
         root,
         socket,
         run_log: cfg.state_dir.join(run_log::RUN_LOG_FILE),
         state_dir: cfg.state_dir,
         reload: cfg.reload,
-        catalog: Vec::new(),
+        catalog: StartupCatalog::default(),
+        observation: Some(observation),
+        hooks,
+        report_at: Instant::now(),
+        retired: Vec::new(),
         slots: Vec::new(),
         paused: false,
         logged_skips: BTreeSet::new(),
@@ -138,6 +156,7 @@ impl Supervisor {
                 continue;
             }
             self.drive();
+            self.publish_observation();
             self.rotate_if_due().await;
         }
     }
@@ -153,6 +172,9 @@ impl Supervisor {
                 _ => at,
             });
         };
+        if self.observation.is_some() {
+            consider(self.report_at);
+        }
         for slot in &self.slots {
             if let Phase::Backoff { until } = slot.phase
                 && slot.child.is_none()
@@ -185,16 +207,24 @@ impl Supervisor {
     }
 
     async fn reload(&mut self) {
+        if let Some(observation) = &self.observation {
+            observation.lock().begin_reload();
+        }
         let Some(source) = self.reload.clone() else {
+            if let Some(observation) = &self.observation {
+                observation
+                    .lock()
+                    .reject("no live config reload source installed");
+            }
             return;
         };
         let catalog = match source.read() {
             Ok(catalog) => catalog,
             Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    "startup: config reload failed; keeping the running sidecars"
-                );
+                tracing::warn!(error = %err, "startup: reload rejected; retaining working activation");
+                if let Some(observation) = &self.observation {
+                    observation.lock().reject(&err);
+                }
                 return;
             }
         };
@@ -212,14 +242,11 @@ impl Supervisor {
             return;
         }
         self.paused = false;
-        let catalog = StartupCatalog {
-            admitted: self.catalog.clone(),
-            skipped_cap: Vec::new(),
-        };
-        self.apply(catalog).await;
+        self.apply(self.catalog.clone()).await;
     }
 
     async fn stop_all(&mut self) {
+        self.paused = true;
         let specs: Vec<StartupSpec> = self
             .slots
             .iter()
@@ -236,14 +263,64 @@ impl Supervisor {
             }
         }
         stop_children(&mut children).await;
+        for slot in &mut self.slots {
+            slot.phase = Phase::CleanExit;
+            slot.reason = "server stopped or paused".into();
+        }
+        if let Some(hooks) = &self.hooks {
+            hooks
+                .replace(crate::hooks::HookCatalog::default(), &self.state_dir)
+                .await;
+        }
+        self.publish_observation();
     }
 
-    async fn apply(&mut self, catalog: StartupCatalog) {
+    async fn apply(&mut self, mut catalog: StartupCatalog) {
+        if catalog.hooks.is_none() {
+            catalog.hooks.clone_from(&self.catalog.hooks);
+        }
+        if let Err(error) = self.prepare_replacement(&catalog) {
+            if let Some(observation) = &self.observation {
+                observation.lock().reject(&error);
+            }
+            return;
+        }
         self.note_skips(&catalog.skipped_cap);
-        self.catalog.clone_from(&catalog.admitted);
-        let desired = catalog.admitted;
+        let desired = catalog.admitted.clone();
         self.retire_changed(&desired).await;
-        if self.paused || self.root.is_cancelled() || self.blocked {
+        self.replace_hooks(&catalog).await;
+        self.catalog = catalog;
+        if let Some(observation) = &self.observation {
+            observation.lock().reconciled(&self.catalog);
+        }
+        self.start_missing(desired);
+        self.publish_observation();
+    }
+
+    fn prepare_replacement(&self, catalog: &StartupCatalog) -> Result<(), String> {
+        if self.blocked {
+            return Err("development server refused production state".into());
+        }
+        if let Some(observation) = &self.observation {
+            observation.lock().prepare(catalog)?;
+        }
+        Ok(())
+    }
+
+    async fn replace_hooks(&self, catalog: &StartupCatalog) {
+        let (Some(owner), Some(hooks)) = (&self.hooks, &catalog.hooks) else {
+            return;
+        };
+        let replacement = if self.paused || self.root.is_cancelled() {
+            crate::hooks::HookCatalog::default()
+        } else {
+            hooks.clone()
+        };
+        owner.replace(replacement, &self.state_dir).await;
+    }
+
+    fn start_missing(&mut self, desired: Vec<StartupSpec>) {
+        if self.paused || self.root.is_cancelled() {
             return;
         }
         for spec in desired {
@@ -255,6 +332,16 @@ impl Supervisor {
     }
 
     async fn retire_changed(&mut self, desired: &[StartupSpec]) {
+        self.retired = self
+            .slots
+            .iter()
+            .filter(|slot| {
+                !desired.iter().any(|spec| {
+                    spec.plugin_id == slot.spec.plugin_id && spec.startup_id == slot.spec.startup_id
+                })
+            })
+            .map(|slot| health::stopped(&slot.spec, "removed or disabled by reconciled generation"))
+            .collect();
         let mut retiring = Vec::new();
         let mut keep = Vec::new();
         let mut stopped = Vec::new();
@@ -292,6 +379,7 @@ impl Supervisor {
             phase: Phase::Live,
             policy: Policy::new(),
             started: None,
+            reason: String::new(),
         };
         self.slots.push(slot);
         let index = self.slots.len() - 1;
@@ -341,6 +429,7 @@ impl Supervisor {
             .map(|started| started.elapsed())
             .unwrap_or_default();
         let spec = self.slots[index].spec.clone();
+        self.slots[index].reason = format!("child exited with status {code:?}");
         let now = self.origin.elapsed();
         match self.slots[index].policy.on_exit(code, uptime, now) {
             AfterExit::Clean => {
@@ -369,6 +458,7 @@ impl Supervisor {
                 self.slots[index].child = Some(child);
                 self.slots[index].started = Some(Instant::now());
                 self.slots[index].phase = Phase::Live;
+                self.slots[index].reason = "child spawned; no application readiness claim".into();
                 self.lifecycle(&spec, if restart { "restarting" } else { "started" });
             }
             Err(err) => {
@@ -378,6 +468,7 @@ impl Supervisor {
                     error = %err,
                     "startup: spawn failed"
                 );
+                self.slots[index].reason = super::observation::bounded_reason(&err.to_string());
                 self.note_failure(index, Duration::ZERO);
             }
         }

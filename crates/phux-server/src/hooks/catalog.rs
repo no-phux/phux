@@ -24,7 +24,7 @@ pub struct PluginEventHook {
 }
 
 /// Config hook entries plus enabled plugins' event hooks.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct HookCatalog {
     /// `[[hooks.<name>]]` entries keyed by hook name.
     pub config_hooks: BTreeMap<String, Vec<HookEntry>>,
@@ -37,6 +37,23 @@ impl HookCatalog {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.config_hooks.is_empty() && self.plugin_events.is_empty()
+    }
+
+    /// Build hooks from the same validated catalog used by activation.
+    #[must_use]
+    pub fn from_snapshot(
+        hooks: &BTreeMap<String, Vec<HookEntry>>,
+        snapshot: &phux_plugin::catalog::CatalogSnapshot,
+    ) -> Self {
+        Self {
+            config_hooks: hooks.clone(),
+            plugin_events: snapshot
+                .manifests
+                .iter()
+                .cloned()
+                .flat_map(manifest_event_hooks)
+                .collect(),
+        }
     }
 
     /// Build a catalog from a loaded config. Plugin manifest paths resolve
@@ -82,6 +99,9 @@ impl HookCatalog {
 /// event that names no hook event would never match, so it is logged (the
 /// same finding `phux plugin validate` refuses) and left out.
 fn manifest_event_hooks(manifest: PluginManifest) -> Vec<PluginEventHook> {
+    if !plugin::platforms_allow(manifest.platforms.as_deref()) {
+        return Vec::new();
+    }
     let mut hooks = Vec::new();
     for event in manifest.events {
         if !plugin::platforms_allow(event.platforms.as_deref()) {
