@@ -5,7 +5,6 @@ use phux_config::{
 };
 use phux_plugin::catalog::{CatalogSnapshot, Contribution};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 pub(crate) fn merge_shortcuts(
     kb: &mut KeybindingsCfg,
@@ -49,17 +48,13 @@ pub(crate) fn merge_shortcuts(
     }
 }
 
-/// The typed config currently retains only prefix-table unbindings. Recover
-/// global `none` from the SAME shared layer resolver, never a second manifest
-/// registry or an ad-hoc extends parser. Lua's explicit global unbinds also win.
+/// Bindings and explicit global `none` were captured from the SAME shared
+/// layer fold. Never reopen mutable config while installing portable defaults.
 pub(crate) fn global_unbindings(
-    path: Option<&Path>,
+    configured: &BTreeSet<KeyChord>,
     lua: Option<&phux_lua::worker::Loaded>,
-) -> Result<BTreeSet<KeyChord>, String> {
-    let mut blocked = path
-        .map(configured_unbindings)
-        .transpose()?
-        .unwrap_or_default();
+) -> BTreeSet<KeyChord> {
+    let mut blocked = configured.clone();
     if let Some(lua) = lua {
         blocked.extend(
             lua.unbound
@@ -68,22 +63,10 @@ pub(crate) fn global_unbindings(
                 .filter_map(|key| single_chord(&key.to_phux())),
         );
     }
-    Ok(blocked)
+    blocked
 }
 
-fn configured_unbindings(path: &Path) -> Result<BTreeSet<KeyChord>, String> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.to_string()),
-    };
-    let (table, _) =
-        phux_config_core::layer::merged_layers(phux_config::DEFAULT_CONFIG_TOML, &text, path)
-            .map_err(|error| error.to_string())?;
-    Ok(raw_unbindings(&table))
-}
-
-fn raw_unbindings(table: &toml::Table) -> BTreeSet<KeyChord> {
+pub(crate) fn raw_unbindings(table: &toml::Table) -> BTreeSet<KeyChord> {
     let Some(global) = table
         .get("keybindings")
         .and_then(toml::Value::as_table)

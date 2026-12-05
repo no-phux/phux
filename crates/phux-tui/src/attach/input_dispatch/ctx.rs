@@ -135,6 +135,8 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     pub plugin_sessions: &'a mut crate::attach::plugin_session::Sessions,
     /// Effective catalog paired with the keys and palette rows.
     pub plugin_catalog: &'a phux_plugin::catalog::CatalogSnapshot,
+    /// Calling frontend's accepted registration evidence and last rejected intent.
+    pub plugin_health: &'a crate::settings::health::NativeHealth,
     /// Enabled plugins' manifest `[[actions]]`, listed in the palette.
     pub plugin_actions: &'a [PluginActionEntry],
     /// Origin of the synchronous action currently being dispatched.

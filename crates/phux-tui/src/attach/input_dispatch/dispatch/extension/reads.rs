@@ -77,11 +77,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             return Ok((true, false));
         };
         let id = wait.effect_id;
-        if invocation.cwd.as_deref() != Some(wait.root.as_str()) {
+        let captured_root_current = invocation.cwd.as_deref() == Some(wait.root.as_str());
+        let reply_is_captured = answer.rooted_at(&wait.root);
+        if !captured_root_current || !reply_is_captured {
             invocation.reply(
                 id,
                 EffectResult::Stale {
-                    reason: "captured path-search root replaced".into(),
+                    reason: "path-search reply does not match the captured root".into(),
                 },
             );
             return Ok((false, true));
@@ -112,7 +114,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let geometry = replica.geometry();
         let mut text = String::new();
         for row in 0..geometry.rows {
-            let line = committed_row(terminal, row, geometry.cols);
+            let Some(line) = committed_row(terminal, row, geometry.cols) else {
+                return refused("native committed screen selection unavailable");
+            };
             if append_bounded(&mut text, &line) {
                 return success(EffectValue::Screen {
                     text,
@@ -133,7 +137,11 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 }
 
-fn committed_row(terminal: &libghostty_vt::Terminal<'_, '_>, row: u16, cols: u16) -> String {
+fn committed_row(
+    terminal: &libghostty_vt::Terminal<'_, '_>,
+    row: u16,
+    cols: u16,
+) -> Option<String> {
     crate::attach::copy::extract_selection_text(
         terminal,
         crate::render::overlay::CopyRequest {
@@ -148,7 +156,6 @@ fn committed_row(terminal: &libghostty_vt::Terminal<'_, '_>, row: u16, cols: u16
             grab: crate::render::overlay::SelectionGrab::Rect,
         },
     )
-    .unwrap_or_default()
 }
 
 /// True only when actual observation bytes were omitted, never split UTF-8.
@@ -160,4 +167,27 @@ fn append_bounded(text: &mut String, tail: &str) -> bool {
         text.push(character);
     }
     false
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+    #[test]
+    fn portable_screen_bound_preserves_utf8_and_reports_only_omitted_bytes() {
+        let mut text = "é".repeat(MAX_SCREEN_BYTES / 2 - 1);
+        assert!(append_bounded(&mut text, "🦀"));
+        assert_eq!(text.len(), MAX_SCREEN_BYTES - 2);
+        assert!(!append_bounded(&mut text, "é"));
+        assert_eq!(text.len(), MAX_SCREEN_BYTES);
+        assert!(!append_bounded(&mut text, ""));
+        assert!(append_bounded(&mut text, "x"));
+        assert!(
+            EffectValue::Screen {
+                text,
+                truncated: true
+            }
+            .validate_bounds()
+            .is_ok()
+        );
+    }
 }

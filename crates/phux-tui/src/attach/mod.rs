@@ -48,7 +48,7 @@ mod peer_arrangements;
 mod plugin_actions;
 pub(crate) mod plugin_catalog;
 pub mod plugin_panes;
-mod plugin_profiles;
+pub(crate) mod plugin_profiles;
 mod plugin_session;
 pub mod plugin_sidebar;
 mod review;

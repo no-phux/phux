@@ -9,12 +9,18 @@ use phux_protocol::wire::frame::{LaunchMode, LaunchSpec, SessionLifetime};
 use phux_server_testkit::{
     SOCKET_CONNECT_DEADLINE, join_after_shutdown, spawn_server_seed_pty_no_cmd, wait_for_raw_socket,
 };
+#[path = "extensions/completion.rs"]
+mod completion;
 #[path = "extensions/courier.rs"]
 mod courier;
+#[path = "extensions/health.rs"]
+mod health;
 #[path = "extensions/input.rs"]
 mod input;
 #[path = "extensions/lua.rs"]
 mod lua;
+#[path = "extensions/path_routing.rs"]
+mod path_routing;
 #[path = "extensions/presentation.rs"]
 mod presentation;
 #[path = "extensions/qualification.rs"]
@@ -129,6 +135,7 @@ role = "context"
 
     fn install(&self, state: &mut SessionLoop) {
         state.settings = TuiSettings::load_strict(&self.config).unwrap();
+        state.sidebar_painter = state.settings.sidebar_painter();
     }
 }
 
@@ -205,6 +212,10 @@ async fn seed_at(
 }
 
 async fn open(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8>) {
+    open_target(socket, "portable").await
+}
+
+async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Connection, Vec<u8>) {
     use crate::attach::driver::session_io::{attach_client_caps, send_attach, wait_for_attached};
     let dial = crate::attach::Dial::uds(socket);
     let caps = attach_client_caps(None, &dial);
@@ -212,7 +223,7 @@ async fn open(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8>) {
         .await
         .unwrap();
     let negotiated = client.negotiated_bootstrap().unwrap();
-    let attach = send_attach(&mut client, AttachTarget::ByName("portable".into()))
+    let attach = send_attach(&mut client, AttachTarget::ByName(name.into()))
         .await
         .unwrap();
     let attached = wait_for_attached(&mut client, attach).await.unwrap();
@@ -258,8 +269,17 @@ async fn drive(
     out: &mut Vec<u8>,
     ready: impl Fn(&SessionLoop) -> bool,
 ) {
+    drive_with_output(state, client, out, |state, _| ready(state)).await;
+}
+
+async fn drive_with_output(
+    state: &mut SessionLoop,
+    client: &mut Connection,
+    out: &mut Vec<u8>,
+    ready: impl Fn(&SessionLoop, &[u8]) -> bool,
+) {
     tokio::time::timeout(Duration::from_secs(12), async {
-        while !ready(state) {
+        while !ready(state, out) {
             let sidebar = state.sidebar();
             tokio::select! {
                 frame = client.recv() => { state.on_server_frame(client, out, sidebar, frame).await.unwrap(); }

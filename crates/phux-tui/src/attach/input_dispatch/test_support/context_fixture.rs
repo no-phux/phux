@@ -71,6 +71,7 @@ pub(super) struct CtxFixture {
     pub(super) lua_owner: crate::lua::Owner,
     pub(super) plugin_sessions: crate::attach::plugin_session::Sessions,
     pub(super) plugin_catalog: phux_plugin::catalog::CatalogSnapshot,
+    pub(super) plugin_health: crate::settings::health::NativeHealth,
     pub(super) plugin_actions: Vec<PluginActionEntry>,
     pub(super) plugin_panes: Vec<PluginPaneEntry>,
     pub(super) reload_request: bool,
@@ -90,6 +91,7 @@ impl Default for CtxFixture {
     fn default() -> Self {
         let cfg = default_cfg();
         let resolver = phux_config::keybind::Resolver::new(&cfg.keybindings).expect("resolver");
+        let catalog = phux_plugin::catalog::CatalogSnapshot::from_entries(std::path::Path::new("/missing/config.toml"), &[], 1);
         Self {
             engine_kernel: test_engine_kernel(),
             leaves: crate::attach::surface_leaf::LeafBook::default(),
@@ -143,7 +145,8 @@ impl Default for CtxFixture {
             attention_navigation: AttentionNavigation::default(),
             lua_owner: crate::lua::Owner::default(),
             plugin_sessions: crate::attach::plugin_session::Sessions::default(),
-            plugin_catalog: phux_plugin::catalog::CatalogSnapshot::from_entries(std::path::Path::new("/missing/config.toml"), &[], 1),
+            plugin_health: crate::settings::health::NativeHealth::empty(&catalog),
+            plugin_catalog: catalog,
             plugin_actions: Vec::new(),
             plugin_panes: Vec::new(),
             reload_request: false,
@@ -232,6 +235,7 @@ impl CtxFixture {
             lua_owner: &self.lua_owner,
             plugin_sessions: &mut self.plugin_sessions,
             plugin_catalog: &self.plugin_catalog,
+            plugin_health: &self.plugin_health,
             plugin_actions: &self.plugin_actions,
             plugin_panes: &self.plugin_panes,
             jobs: &self.jobs,

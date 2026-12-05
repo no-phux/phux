@@ -14,16 +14,15 @@ pub(in crate::attach) fn rows(
     catalog: &CatalogSnapshot,
     panes: &[PluginPaneEntry],
 ) -> Vec<SelectItem> {
+    let registered = registered_ids(catalog, panes);
     catalog
         .entries
         .iter()
+        .filter(|entry| registered.contains(&entry.id))
         .filter_map(|entry| {
             let Contribution::Profile(profile) = &entry.contribution else {
                 return None;
             };
-            if !hostable(profile, &entry.id.plugin, panes) {
-                return None;
-            }
             let args = std::collections::BTreeMap::from([
                 (
                     "plugin".into(),
@@ -35,6 +34,23 @@ pub(in crate::attach) fn rows(
                 format!("plugin profile: {}: {}", entry.id.plugin, profile.title),
                 crate::attach::resolved("plugin-pane", args),
             ))
+        })
+        .collect()
+}
+
+/// The exact native profile launch registrations used by the palette builder.
+pub(crate) fn registered_ids(
+    catalog: &CatalogSnapshot,
+    panes: &[PluginPaneEntry],
+) -> std::collections::BTreeSet<phux_plugin::catalog::ContributionId> {
+    catalog
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let Contribution::Profile(profile) = &entry.contribution else {
+                return None;
+            };
+            hostable(profile, &entry.id.plugin, panes).then(|| entry.id.clone())
         })
         .collect()
 }

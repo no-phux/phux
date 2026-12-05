@@ -74,6 +74,7 @@ impl super::super::SessionLoop {
             lua_owner: &self.lua.owner,
             plugin_sessions: &mut self.plugin_sessions,
             plugin_catalog: &self.settings.catalog,
+            plugin_health: &self.settings.health,
             plugin_actions: &self.settings.plugin_actions,
             plugin_action_source: phux_plugin::ActionSource::Tui,
             plugin_action_placement: self

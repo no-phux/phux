@@ -15,6 +15,19 @@ pub(in crate::attach) enum PathAnswer {
     Error(ErrorCode, String),
 }
 
+impl PathAnswer {
+    pub(in crate::attach) fn rooted_at(&self, root: &str) -> bool {
+        match self {
+            Self::Native(Ok(results)) => results.root == root,
+            Self::Native(Err(error)) => error.root == root,
+            Self::Error(..) => true,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
 pub(in crate::attach) fn project(answer: PathAnswer) -> EffectResult {
     match answer {
         PathAnswer::Native(Ok(results)) => bounded_paths(results),

@@ -117,7 +117,13 @@ impl super::super::SessionLoop {
     }
 
     fn has_pending_dispatch(&self, events: &[phux_protocol::input::InputEvent]) -> bool {
-        !events.is_empty() || !self.lua.ops.is_empty() || self.plugin_sessions.busy()
+        !events.is_empty()
+            || !self.lua.ops.is_empty()
+            || self.plugin_sessions.busy()
+            || self
+                .lua
+                .owner
+                .needs_retirement(self.settings.catalog.generation)
     }
 
     /// Always uncork and return the reusable event buffer, even on a failed send.

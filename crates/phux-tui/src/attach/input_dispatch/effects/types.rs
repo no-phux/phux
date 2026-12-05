@@ -83,6 +83,8 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) rename_session: Option<String>,
     /// A requested live config reload, run by the driver after the batch.
     pub(in crate::attach) reload_config: bool,
+    /// Read-only native extension diagnostics from this actual connection.
+    pub(in crate::attach) extension_health: bool,
     /// OSC 52 clipboard payload to emit on the host terminal after this
     /// action (the `report-bug` path copies the bundle path).
     pub(in crate::attach) clipboard: Option<String>,

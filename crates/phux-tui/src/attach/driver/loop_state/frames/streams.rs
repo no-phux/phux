@@ -50,12 +50,10 @@ impl super::super::SessionLoop {
         frame: &FrameKind,
     ) -> Result<bool, AttachError> {
         if let FrameKind::CommandResult { request_id, result } = frame
-            && let Some(terminal_id) = self.pending_stream_binds.remove(request_id).or_else(|| {
-                self.plugin_sessions
-                    .active
-                    .as_mut()
-                    .and_then(|invocation| invocation.pending_binds.remove(request_id))
-            })
+            && let Some(terminal_id) = self
+                .pending_stream_binds
+                .remove(request_id)
+                .or_else(|| self.take_live_plugin_bind(conn, *request_id))
         {
             self.retire_refused_plugin_attach(&terminal_id, result);
             // A document (named by the graph, or by the bootstrap an older
@@ -74,6 +72,29 @@ impl super::super::SessionLoop {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn take_live_plugin_bind(
+        &mut self,
+        conn: &Connection,
+        request_id: u32,
+    ) -> Option<phux_protocol::ResourceId> {
+        let leaving = self.detach_pending
+            || self.switch_request.is_some()
+            || self.host_switch_request.is_some();
+        let invocation = self.plugin_sessions.active.as_mut()?;
+        let terminal = invocation.pending_binds.remove(&request_id)?;
+        if leaving
+            || invocation.session.is_retired()
+            || !invocation.locally_current(
+                self.settings.catalog.generation,
+                conn.server_id(),
+                &self.mirror.engine_kernel,
+            )
+        {
+            return None;
+        }
+        Some(terminal)
     }
 
     fn retire_refused_plugin_attach(

@@ -26,15 +26,6 @@ pub(in crate::attach) fn plugin_action(
         panes,
     }: ActionCall<'_, '_>,
 ) {
-    if resolved
-        .args
-        .get(crate::attach::plugin_catalog::DIAGNOSTICS)
-        .and_then(toml::Value::as_bool)
-        == Some(true)
-    {
-        crate::attach::plugin_catalog::show_diagnostics(ctx);
-        return;
-    }
     let Some((plugin, action_id)) = plugin_action_target(&resolved.args) else {
         tracing::warn!(
             args = ?resolved.args,

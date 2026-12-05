@@ -103,6 +103,10 @@ impl Owner {
         }
         requests
     }
+    /// Idle native dispatch must still revoke a replaced active worker.
+    pub(crate) fn needs_retirement(&self, generation: u64) -> bool {
+        self.worker.is_some() && !self.current(generation)
+    }
     pub(crate) fn wake(&self) {
         self.notify.notify_one();
     }

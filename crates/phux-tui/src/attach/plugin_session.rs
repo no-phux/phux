@@ -67,8 +67,15 @@ pub(in crate::attach) struct Invocation {
 }
 
 pub(in crate::attach) enum Pending {
-    Dialog { id: u64, answer: dialog::Answer },
-    Paste { id: u64, operation: String },
+    Dialog {
+        id: u64,
+        answer: dialog::Answer,
+    },
+    Paste {
+        id: u64,
+        operation: String,
+        result: Option<EffectResult>,
+    },
     Paths(paths::PathWait),
 }
 
@@ -101,7 +108,10 @@ impl Sessions {
         let Some(invocation) = self.active.as_mut() else {
             return;
         };
-        let Some(Pending::Paste { id, operation }) = &invocation.pending else {
+        let Some(Pending::Paste {
+            operation, result, ..
+        }) = &mut invocation.pending
+        else {
             return;
         };
         let Some(report) = reports
@@ -110,16 +120,16 @@ impl Sessions {
         else {
             return;
         };
-        let result = match report.disposition {
+        let observed = match report.disposition {
             ReplayDisposition::Delivered => success(phux_plugin::wire::EffectValue::Pasted),
             ReplayDisposition::Refused => refused(&report.message),
             ReplayDisposition::Unknown => EffectResult::UnknownDelivery {
                 reason: report.message.clone(),
             },
         };
-        let id = *id;
-        invocation.pending = None;
-        invocation.reply(id, result);
+        // Receipt is data only. The attach event pass re-admits the original
+        // caller/target before returning it to the child.
+        result.get_or_insert(observed);
     }
 }
 

@@ -37,7 +37,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             return Ok(false);
         };
         let mut changed = false;
-        if self.extension_current(&invocation) {
+        if self.extension_context_current(&invocation) {
             let (keep, updated) = self.poll_invocation(&mut invocation).await?;
             changed |= updated;
             if keep {
@@ -53,9 +53,10 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     fn extension_current(&self, invocation: &Invocation) -> bool {
-        if invocation.session.is_retired() {
-            return false;
-        }
+        !invocation.session.is_retired() && self.extension_context_current(invocation)
+    }
+
+    fn extension_context_current(&self, invocation: &Invocation) -> bool {
         if *self.ctx.detach_pending
             || self.ctx.switch_request.is_some()
             || self.ctx.host_switch_request.is_some()
@@ -127,10 +128,22 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 return Ok((false, true));
             }
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                self.extension_notice(
+                    "Plugin action ended",
+                    "action owner closed without a completion result",
+                );
                 invocation.completion_seen = true;
                 return Ok((false, true));
             }
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+        }
+        // Retirement fences effects immediately, but the same live caller
+        // still drains/reaps and sees the eventual truthful failure result.
+        if invocation.session.is_retired() {
+            let changed = invocation.pending.is_some();
+            invocation.retire_dialog();
+            invocation.pending_binds.clear();
+            return Ok((true, changed));
         }
         if invocation.pending.is_some() {
             return self.poll_extension_answer(invocation).await;
@@ -153,6 +166,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         &self,
         invocation: &mut Invocation,
     ) -> Result<(bool, bool), AttachError> {
+        if matches!(invocation.pending, Some(Pending::Paste { .. })) {
+            return self.poll_extension_paste_receipt(invocation).await;
+        }
         if matches!(invocation.pending, Some(Pending::Paths(_))) {
             return self.poll_extension_paths(invocation).await;
         }

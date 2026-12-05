@@ -2,9 +2,10 @@
 use phux_config::Config;
 use phux_plugin::catalog::{CatalogSnapshot, CatalogStatus};
 mod shortcuts;
-pub(crate) use shortcuts::{global_unbindings, merge_shortcuts};
+pub(crate) use shortcuts::{global_unbindings, merge_shortcuts, raw_unbindings};
+pub(in crate::attach) mod health;
 mod presentation;
-pub(in crate::attach) use presentation::{DIAGNOSTICS, diagnostic_action, show_diagnostics};
+pub(in crate::attach) use presentation::show_diagnostics;
 #[cfg(test)]
 use shortcuts::tui_chord;
 
