@@ -492,6 +492,7 @@ impl Desk {
         self.animate_arrivals(arrived, self.connection.view_epoch != epoch, tx);
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
+        self.expire_closed_tabs(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.
         changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();

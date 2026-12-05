@@ -94,7 +94,9 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
         S::RenameSession | S::RenameTab => &icons::PENCIL,
         S::LockTab => &icons::LOCK,
         S::ToggleSidebar | S::FocusSidebar => &icons::SIDEBAR,
-        S::RestoreSessions | S::RetryConnection | S::CheckForUpdates => &icons::REFRESH,
+        S::RestoreSessions | S::ReopenClosedTab | S::RetryConnection | S::CheckForUpdates => {
+            &icons::REFRESH
+        }
         S::Screenshot => &icons::CAMERA,
         S::KeyboardShortcuts | S::EssentialShortcuts | S::SyncPanes => &icons::KEYBOARD,
         S::InsertPath => &icons::FOLDER,

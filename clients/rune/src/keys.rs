@@ -62,6 +62,8 @@ pub enum Shortcut {
     ZoomPane,
     CloseTerminal,
     CloseTab,
+    /// The newest closed tab, while its terminals still wait to close.
+    ReopenClosedTab,
     NextTab,
     PreviousTab,
     NextSlotTab,

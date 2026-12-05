@@ -91,6 +91,7 @@ every_shortcut!(
     ZoomPane,
     CloseTerminal,
     CloseTab,
+    ReopenClosedTab,
     NextTab,
     PreviousTab,
     FocusLeft,

@@ -84,6 +84,7 @@ impl Desk {
             Shortcut::ZoomPane => self.toggle_zoom(),
             Shortcut::CloseTerminal => self.close_terminal(),
             Shortcut::CloseTab => self.close_active_tab(),
+            Shortcut::ReopenClosedTab => self.reopen_closed_tab(),
             Shortcut::NextTab => self.step_tab(1),
             Shortcut::PreviousTab => self.step_tab(-1),
             Shortcut::FocusLeft => self.focus_toward(Direction::Left),

@@ -191,6 +191,12 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('w').shift()],
         [l('w').alt()]
     ),
+    row!(
+        Shortcut::ReopenClosedTab,
+        "Reopen Closed Tab",
+        [m('t').shift()],
+        []
+    ),
     row!(Shortcut::Find, "Find in Terminal", [m('f')], [l('f')]),
     row!(Shortcut::CopyMode, "Copy Mode", [m('c').shift()], [l('x')]),
     row!(

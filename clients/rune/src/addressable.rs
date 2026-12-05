@@ -143,6 +143,7 @@ impl Desk {
             // A popup's terminal is its box's, never a place to go; the quick
             // terminal's is the panel's.
             if self.connection.popup.terminal() == Some(&r.id)
+                || self.recently_closed(&r.id)
                 || (self.quick.is_none() && crate::desk::quick::hidden(&r.session))
             {
                 return false;
