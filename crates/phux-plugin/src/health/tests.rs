@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(unix)]
 use crate::activation::{self, ActivationReport, LiveObserver, Observation};
 use crate::catalog::Contribution;
 use std::path::Path;
@@ -38,11 +39,13 @@ fn client<'a>(
             supported: false,
             reason: "TUI has no confined JavaScript tier".into(),
         },
+        ui_overrides: &[],
         active_ui,
         rejected: None,
     }
 }
 
+#[cfg(unix)]
 fn server_report(source: &CatalogSnapshot, socket: &Path) -> ActivationReport {
     let (socket_device, socket_inode) = activation::socket_identity(socket).unwrap();
     ActivationReport {
@@ -144,6 +147,44 @@ fn native_ui_support_and_real_script_instances_are_not_silently_omitted() {
         instantiated.plugins[0].ui[0].activation.value,
         Some(ContributionState::Active)
     );
+    let no_instances = BTreeSet::new();
+    observer.active_ui = &no_instances;
+    let ui_failure = [UiOverride {
+        plugin_id: "test.health".into(),
+        support: ContributionSupport::Supported,
+        state: Some(ContributionState::Failed),
+        reason: "confined engine initialization failed: script threw".into(),
+    }];
+    observer.ui_overrides = &ui_failure;
+    let failed = project_health(&source, None, Some(&observer), None).unwrap();
+    assert_eq!(
+        failed.plugins[0].ui[0].activation.value,
+        Some(ContributionState::Failed)
+    );
+    assert!(
+        failed
+            .errors
+            .iter()
+            .any(|error| error.contains("script threw"))
+    );
+    let partial_ui = [UiOverride {
+        support: ContributionSupport::Partial,
+        state: None,
+        reason: "storage capability unavailable in this frontend".into(),
+        ..ui_failure[0].clone()
+    }];
+    observer.ui_overrides = &partial_ui;
+    let partial = project_health(&source, None, Some(&observer), None).unwrap();
+    assert_eq!(
+        partial.plugins[0].ui[0].supported.value,
+        Some(ContributionSupport::Partial)
+    );
+    assert!(
+        partial.plugins[0].ui[0]
+            .supported
+            .reason
+            .contains("storage")
+    );
 }
 
 #[test]
@@ -226,7 +267,7 @@ fn actual_package_provenance_is_distinct_from_configuration_and_ambiguous_record
         manifest_path: source.rows[0].manifest_path.clone(),
         plugin_id: Some("test.health".into()),
         state: PackageState::Installed {
-            root: tmp.path().to_path_buf(),
+            root: source.manifests[0].plugin_root.clone(),
             revision: "verified-revision".into(),
         },
         version: Some("0.0.9".into()),
@@ -256,6 +297,42 @@ fn actual_package_provenance_is_distinct_from_configuration_and_ambiguous_record
     };
     assert!(
         project_health(&source, Some(&ambiguous), None, None)
+            .unwrap()
+            .plugins[0]
+            .package
+            .value
+            .is_none()
+    );
+    let mut other_root = fact.clone();
+    other_root.state = PackageState::Installed {
+        root: tmp.path().join("another-revision"),
+        revision: "other".into(),
+    };
+    let other_facts = [other_root];
+    let other = PackageObservation {
+        facts: &other_facts,
+        ..package
+    };
+    assert!(
+        project_health(&source, Some(&other), None, None)
+            .unwrap()
+            .plugins[0]
+            .package
+            .value
+            .is_none()
+    );
+    let mut empty_revision = fact.clone();
+    empty_revision.state = PackageState::Installed {
+        root: source.manifests[0].plugin_root.clone(),
+        revision: String::new(),
+    };
+    let empty_facts = [empty_revision];
+    let empty = PackageObservation {
+        facts: &empty_facts,
+        ..package
+    };
+    assert!(
+        project_health(&source, Some(&empty), None, None)
             .unwrap()
             .plugins[0]
             .package
@@ -312,6 +389,16 @@ fn validated_server_only_and_cached_or_unknown_evidence_never_supplies_activity(
             .value
             .is_none()
     );
+    let mut future = report.clone();
+    future.observed_unix_ms = activation::unix_ms().saturating_add(60_000);
+    let future = Observation::Current(Box::new(future));
+    assert!(
+        project_health(&source, None, None, Some(&future))
+            .unwrap()
+            .server
+            .value
+            .is_none()
+    );
     report.observed_unix_ms = 0;
     let stale = Observation::Current(Box::new(report));
     assert!(
@@ -330,11 +417,18 @@ fn excluded_declarations_and_dependent_profiles_have_precise_typed_reasons() {
     let tmp = tempfile::tempdir().unwrap();
     let source = catalog(
         tmp.path(),
-        "[[actions]]\nid = 'hidden'\ntitle = 'Hidden'\ncommand = ['/usr/bin/true']\nplatforms = []\n",
+        "[[actions]]\nid = 'hidden'\ntitle = 'Hidden'\ncommand = ['/usr/bin/true']\nplatforms = []\n[[profiles]]\nid = 'blocked'\ntitle = 'Blocked'\nactions = ['hidden']\n",
         1,
     );
     let report = project_health(&source, None, None, None).unwrap();
-    assert_eq!(report.plugins[0].contributions.len(), 1);
+    assert_eq!(report.plugins[0].contributions.len(), 2);
+    assert!(
+        report.plugins[0]
+            .contributions
+            .iter()
+            .any(|entry| entry.id.kind == ContributionKind::Profile
+                && entry.supported.reason.contains("excluded dependencies"))
+    );
     let excluded = &report.plugins[0].contributions[0];
     assert_eq!(excluded.id.kind, ContributionKind::Action);
     assert_eq!(
@@ -347,13 +441,24 @@ fn excluded_declarations_and_dependent_profiles_have_precise_typed_reasons() {
             .reason
             .contains("excludes current platform")
     );
-    assert_eq!(excluded.activation.value, Some(ContributionState::Inactive));
+    assert!(
+        excluded.activation.value.is_none(),
+        "catalog exclusion is not another frontend's retirement proof"
+    );
+    let active = BTreeSet::new();
+    let active_ui = BTreeSet::new();
+    let observer = client(&source, &active, &active_ui);
+    let local = project_health(&source, None, Some(&observer), None).unwrap();
+    assert_eq!(
+        local.plugins[0].contributions[0].activation.value,
+        Some(ContributionState::Inactive)
+    );
 }
 
 #[test]
 fn oversized_projections_fail_explicitly_instead_of_dropping_configured_rows() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut source = catalog(tmp.path(), ACTION, 1);
+    let mut source = catalog(tmp.path(), &format!("{ACTION}{STARTUP}"), 1);
     source.rows = vec![source.rows[0].clone(); MAX_HEALTH_ROWS + 1];
     assert!(matches!(
         project_health(&source, None, None, None),
@@ -366,6 +471,14 @@ fn oversized_projections_fail_explicitly_instead_of_dropping_configured_rows() {
     assert!(matches!(
         project_health(&source, None, None, None),
         Err(HealthReportError::Encoding(_))
+    ));
+    source.rows.truncate(1);
+    source.rows[0].diagnostics.clear();
+    source.manifests[0].startup =
+        vec![source.manifests[0].startup[0].clone(); MAX_HEALTH_CONTRIBUTIONS + 1];
+    assert!(matches!(
+        project_health(&source, None, None, None),
+        Err(HealthReportError::Contributions)
     ));
 }
 
