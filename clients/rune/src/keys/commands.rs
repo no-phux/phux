@@ -9,7 +9,7 @@ mod chord;
 #[cfg(test)]
 use case::PROPER;
 pub(super) use case::sentence_case;
-pub(super) use chord::{Cap, Chord};
+pub(crate) use chord::{Cap, Chord};
 mod keycaps;
 
 /// One thing the app can do.

@@ -31,6 +31,12 @@ impl Desk {
             tx.animated();
         }
     }
+
+    /// The app's clock moved, and nothing else: a test window's poll.
+    #[cfg(test)]
+    pub(crate) const fn set_clock(&mut self, clock: f64) {
+        self.clock = clock;
+    }
 }
 
 #[cfg(test)]

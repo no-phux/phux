@@ -51,6 +51,8 @@ mod updates;
 mod wire_fixture;
 
 #[cfg(test)]
+mod motion_gate;
+#[cfg(test)]
 mod test_support;
 
 use desk::Desk;
