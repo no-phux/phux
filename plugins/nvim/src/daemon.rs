@@ -5,24 +5,29 @@
 //! Everything runs on this one thread, fed by a channel: a reader thread for
 //! Neovim, two threads per pane, and one per `phux spawn`.
 
+mod budget;
+mod continuation;
 mod delivery;
 mod io;
+mod session;
 mod typing;
+
+pub use session::run;
 
 use std::collections::{HashMap, HashSet};
 use std::net::Shutdown;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use rmpv::Value;
 
 use crate::grid::{Grids, Kind};
 use crate::input::Parser;
 use crate::render::{Rect, View};
-use crate::rpc::{Msg, Nvim, handle, read_loop};
-use io::{spawn_acceptor, spawn_pane, spawn_writer};
+use crate::rpc::{Msg, Nvim, handle};
+use io::{spawn_pane, spawn_writer};
 
 const LUA: &str = include_str!("windows.lua");
 
@@ -39,8 +44,9 @@ enum Event {
         rows: usize,
         stream: UnixStream,
     },
-    Input(u32, Vec<u8>),
-    Resized(u32, usize, usize),
+    Input(u32, Vec<u8>, budget::Permit),
+    Resized(u32, usize, usize, budget::Permit),
+    Overloaded(usize, usize),
     Gone(u32),
     SpawnFailed(u32, String),
 }
@@ -58,6 +64,7 @@ struct Pane {
 struct Surface {
     view: View,
     parser: Parser,
+    input_held: Vec<budget::Permit>,
     /// A float a button went down on: its drags and release go there too.
     grab: Option<Rect>,
     frames: Sender<Vec<u8>>,
@@ -82,8 +89,12 @@ struct Daemon {
     /// Neovim's current window, as the Lua last said; 0 before setup.
     current: i64,
     delivery: delivery::Delivery,
-    /// Exactly one delivery RPC may be outstanding.
+    /// One deferred delivery RPC; a separate fast owner-continuation RPC may
+    /// complete a prefix while that deferred request cannot run.
     delivery_req: Option<(u32, Option<usize>)>,
+    continuation_req: Option<continuation::Request>,
+    continuation_retry: Instant,
+    started: Instant,
     chan_req: u32,
     setup_req: u32,
     ready: bool,
@@ -96,63 +107,6 @@ struct Daemon {
     splits: HashMap<i64, Split>,
     editor_size: (usize, usize),
     done: bool,
-}
-
-/// Runs until Neovim exits or the last pane goes away.
-pub fn run(socket: &Path, args: &[String]) -> std::io::Result<()> {
-    let listener = UnixListener::bind(socket)?;
-    let (tx, rx) = channel();
-    spawn_acceptor(listener, tx.clone());
-    let first = wait_for_launcher(&rx);
-    let (nvim, stdout) = Nvim::spawn(args)?;
-    let reader = tx.clone();
-    std::thread::spawn(move || {
-        read_loop(stdout, |m| {
-            let _ = reader.send(Event::Nvim(m));
-        });
-        let _ = reader.send(Event::NvimExited);
-    });
-    let mut d = Daemon {
-        nvim,
-        events: tx,
-        grids: Grids::default(),
-        panes: vec![Pane {
-            id: STARTUP_PANE,
-            terminal: None,
-            win: None,
-            surface: None,
-            last_asked: (0, 0, 0),
-        }],
-        next_pane: 1,
-        socket: socket.to_owned(),
-        current: 0,
-        delivery: delivery::Delivery::default(),
-        delivery_req: None,
-        chan_req: 0,
-        setup_req: 0,
-        ready: false,
-        asked: HashSet::new(),
-        closing: HashSet::new(),
-        reopening: HashSet::new(),
-        splits: HashMap::new(),
-        editor_size: (0, 0),
-        done: false,
-    };
-    if let Some(event) = first {
-        d.handle(event);
-        d.attach();
-        while !d.done {
-            let Ok(event) = rx.recv() else { break };
-            d.handle(event);
-        }
-    }
-    d.shutdown();
-    Ok(())
-}
-
-/// The launcher connects right after starting us, or something went wrong.
-fn wait_for_launcher(rx: &Receiver<Event>) -> Option<Event> {
-    rx.recv_timeout(Duration::from_secs(10)).ok()
 }
 
 fn int(n: usize) -> Value {
@@ -177,24 +131,6 @@ impl Daemon {
             .request("nvim_ui_attach", vec![int(cols), int(rows), opts]);
         self.chan_req = self.nvim.request("nvim_get_api_info", vec![]);
         self.nvim.flush();
-    }
-
-    fn shutdown(&mut self) {
-        for pane in self.delivery.cancel() {
-            eprintln!("phux-nvim: refused unfinished input from pane {pane}: editor stopped");
-        }
-        for p in &self.panes {
-            if let Some(s) = &p.surface {
-                let _ = s.stream.shutdown(Shutdown::Both);
-            }
-        }
-        if let Ok(pid) = i32::try_from(self.nvim.child.id()) {
-            // SAFETY: `pid` is our own child, not yet reaped. SIGHUP makes
-            // Neovim preserve swap files and exit; if it exited already the
-            // zombie still holds the pid.
-            unsafe { libc::kill(pid, libc::SIGHUP) };
-        }
-        let _ = self.nvim.child.wait();
     }
 
     fn pane(&self, id: u32) -> Option<&Pane> {
@@ -229,8 +165,14 @@ impl Daemon {
                 rows,
                 stream,
             } => self.on_connected(pane, terminal, (cols, rows), stream),
-            Event::Input(pane, bytes) => self.on_input(pane, &bytes),
-            Event::Resized(pane, cols, rows) => self.on_resized(pane, cols, rows),
+            Event::Input(pane, bytes, permit) => self.on_input(pane, &bytes, permit),
+            Event::Resized(pane, cols, rows, _permit) => self.on_resized(pane, cols, rows),
+            Event::Overloaded(bytes, batches) => {
+                eprintln!(
+                    "phux-nvim: input admission budget exhausted; high-water bytes={bytes} batches={batches}; queued input refused"
+                );
+                self.done = true;
+            }
             Event::Gone(pane) => self.on_gone(pane),
             Event::SpawnFailed(pane, why) => {
                 eprintln!("phux-nvim: a pane failed: {why}");
@@ -301,10 +243,11 @@ impl Daemon {
                 self.draw();
             }
             "phux_nvim_fence" => {
-                if params.get(1).and_then(Value::as_bool) == Some(false) {
-                    eprintln!("phux-nvim: closed target; queued input tail refused");
+                let sequence = params.first().and_then(Value::as_u64).unwrap_or(0);
+                if params.get(2).and_then(Value::as_bool) == Some(false) {
+                    eprintln!("phux-nvim: target changed or closed; queued input tail refused");
                 }
-                self.delivery.fenced(win);
+                self.delivery.fenced(sequence);
                 self.pump_delivery();
             }
             "phux_nvim_reopen" => {
@@ -488,6 +431,7 @@ impl Daemon {
         p.surface = Some(Surface {
             view: View::new(cols, rows),
             parser: Parser::default(),
+            input_held: Vec::new(),
             grab: None,
             frames,
             stream,

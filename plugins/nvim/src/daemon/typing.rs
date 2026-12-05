@@ -1,7 +1,11 @@
 //! Input from a pane: which window it means, and getting it to Neovim.
 
+#[cfg(test)]
+mod tests;
+
 use super::{
     Daemon, Surface,
+    budget::Permit,
     delivery::{Action, Batch},
 };
 use crate::input::{Event as Input, Mouse};
@@ -10,11 +14,11 @@ use rmpv::Value;
 impl Daemon {
     /// The physical pane is authoritative at admission. Never recapture its
     /// target later, even if a window closes or WinEnter arrives out of order.
-    pub(super) fn on_input(&mut self, id: u32, bytes: &[u8]) {
-        let Some(s) = self.pane_mut(id).and_then(|p| p.surface.as_mut()) else {
+    pub(super) fn on_input(&mut self, id: u32, bytes: &[u8], permit: Permit) {
+        let Some(surface) = self.pane_mut(id).and_then(|p| p.surface.as_mut()) else {
             return;
         };
-        let events = s.parser.feed(bytes);
+        let (events, permits) = decode(surface, bytes, permit);
         if events.is_empty() {
             return;
         }
@@ -22,22 +26,31 @@ impl Daemon {
             pane: id,
             win: self.pane(id).and_then(|p| p.win),
             events: compact(events),
+            _permits: permits,
         });
         self.pump_delivery();
     }
 
     pub(super) fn pump_delivery(&mut self) {
-        if self.delivery_req.is_some() {
+        if self.done {
             return;
         }
+        if self.delivery_req.is_none() && self.continuation_req.is_none() {
+            self.pump_serial();
+        }
+        if !self.done {
+            self.pump_continuation();
+        }
+    }
+
+    fn pump_serial(&mut self) {
         while let Some(action) = self.delivery.next() {
-            if let Action::Refused(id, why) = action {
-                eprintln!("phux-nvim: refused input from pane {id}: {why}");
+            if self.delivery_notice(&action) {
                 continue;
             }
-            if !matches!(action, Action::Fence) && !self.delivery_target_live() {
-                if let Some(Action::Refused(id, why)) = self.delivery.refuse("target closed") {
-                    eprintln!("phux-nvim: refused input from pane {id}: {why}");
+            if !matches!(action, Action::Fence(_)) && !self.delivery_target_live() {
+                if let Some(notice) = self.delivery.refuse("target closed") {
+                    self.delivery_notice(&notice);
                 }
                 continue;
             }
@@ -47,7 +60,22 @@ impl Daemon {
         }
     }
 
-    fn delivery_target_live(&self) -> bool {
+    fn delivery_notice(&mut self, action: &Action) -> bool {
+        match action {
+            Action::Refused(id, why) => {
+                eprintln!("phux-nvim: refused input from pane {id}: {why}");
+                true
+            }
+            Action::Stop(why) => {
+                eprintln!("phux-nvim: {why}; remaining input refused");
+                self.done = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn delivery_target_live(&self) -> bool {
         let Some((pane, win)) = self.delivery.target() else {
             return false;
         };
@@ -56,23 +84,20 @@ impl Daemon {
 
     fn delivery_request(&mut self, action: Action) -> (u32, Option<usize>) {
         let id = match action {
-            Action::Mode => self.nvim.request("nvim_get_mode", vec![]),
             Action::Select(win) => self
                 .nvim
                 .lua("return phux_nvim.select(...)", vec![win.into()]),
-            Action::Fence => {
-                return (
-                    self.nvim.request("nvim_input", vec!["<Ignore>".into()]),
-                    Some(8),
-                );
-            }
+            Action::Fence(sequence) => self.nvim.lua("phux_nvim.fence(...)", vec![sequence.into()]),
             Action::Send(id, event) => return self.send_input(id, event),
-            Action::Refused(..) => unreachable!("handled by pump"),
+            Action::Refused(..) | Action::Stop(..) => unreachable!("handled by pump"),
         };
         (id, None)
     }
 
     pub(super) fn delivery_response(&mut self, id: u32, ok: bool, result: &Value) {
+        if self.continuation_response(id, ok, result) {
+            return;
+        }
         let Some((request, expected)) = self.delivery_req else {
             return;
         };
@@ -80,21 +105,16 @@ impl Daemon {
             return;
         }
         self.delivery_req = None;
-        // A short write (or marker failure) cannot be retried against global
+        // A short write cannot be retried against global
         // current. Stop this editor rather than risk misdirecting accepted keys.
         if expected.is_some_and(|n| result.as_u64() != Some(n as u64)) {
             eprintln!("phux-nvim: input queue failed; refusing remaining input");
             self.done = true;
             return;
         }
-        let blocking = result
-            .as_map()
-            .and_then(|m| m.iter().find(|(k, _)| k.as_str() == Some("blocking")))
-            .and_then(|(_, v)| v.as_bool())
-            .unwrap_or(false);
         let accepted = ok && result.as_bool() != Some(false);
-        if let Some(Action::Refused(pane, why)) = self.delivery.response(accepted, blocking) {
-            eprintln!("phux-nvim: refused input from pane {pane}: {why}");
+        if let Some(notice) = self.delivery.response(accepted) {
+            self.delivery_notice(&notice);
         }
         self.pump_delivery();
     }
@@ -144,6 +164,22 @@ impl Daemon {
             ],
         )
     }
+}
+
+/// A partial CSI/UTF-8/paste marker also retains its ingress reservations. The
+/// previous carry transfers to the decoded batch; only the new suffix is kept.
+fn decode(surface: &mut Surface, bytes: &[u8], permit: Permit) -> (Vec<Input>, Vec<Permit>) {
+    let mut permits = std::mem::take(&mut surface.input_held);
+    permits.push(permit.clone());
+    let events = surface.parser.feed(bytes);
+    if surface.parser.has_pending() {
+        surface.input_held = if events.is_empty() {
+            permits.clone()
+        } else {
+            vec![permit]
+        };
+    }
+    (events, permits)
 }
 
 /// Bound each input call well below Neovim's low-level input buffer capacity.

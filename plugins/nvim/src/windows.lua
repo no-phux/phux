@@ -152,32 +152,48 @@ local function owner()
 end
 
 local target
+local refused = false
 function M.select(win)
   if not shown(win) then error('physical pane window closed') end
   if owner() ~= win then api.nvim_set_current_win(win) end
   last = win
   target = win
+  refused = false
 end
 
 function M.paste(win, text, phase)
-  if not shown(win) then error('physical pane window closed') end
+  M.select(win)
   return api.nvim_paste(text, true, phase)
 end
 
--- A response to nvim_input only means queued. This callback runs when the
--- marker is actually consumed, AFTER earlier input/mappings. Notify directly:
--- scheduling the acknowledgement would deadlock an incomplete CTRL-W command.
-local ignore = api.nvim_replace_termcodes('<Ignore>', true, false, true)
+-- SafeState is Neovim's processing boundary: no typeahead, mapping, operator,
+-- completion or half-command remains. A synthetic key would BREAK an ordinary
+-- mapping prefix (e.g. separately read j/k). Arming never injects editor input.
+local fence
+function M.fence(sequence)
+  fence = sequence
+end
+api.nvim_create_autocmd('SafeState', {
+  group = group,
+  callback = function()
+    if not fence then return end
+    local sequence = fence
+    fence = nil
+    vim.rpcnotify(chan, 'phux_nvim_fence', sequence, owner(), not refused)
+  end,
+})
+
 vim.on_key(function(key, typed)
-  local live = not target or api.nvim_win_is_valid(target)
-  if key == ignore and typed == ignore then
-    vim.rpcnotify(chan, 'phux_nvim_fence', owner(), live)
-    return
+  -- Mappings/commands may intentionally act on global editor state. Guard
+  -- physical typed keys, not generated RHS keys belonging to that command.
+  if typed == '' or key ~= typed then return end
+  -- Window movement inside an unfinished command does not authorize physical
+  -- continuation input to follow global current into another pane.
+  if target and (not api.nvim_win_is_valid(target) or owner() ~= target) then
+    refused = true
+    return ''
   end
-  -- A close (including a command within this batch) can run after input was
-  -- queued. Discard its tail instead of typing into Neovim's fallback window.
-  if not live then return '' end
-end, api.nvim_create_namespace('phux_nvim_fence'))
+end, api.nvim_create_namespace('phux_nvim_target'))
 
 local pending = false
 local function report()

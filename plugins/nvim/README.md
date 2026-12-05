@@ -40,9 +40,11 @@ directory, cleaned by the daemon even after the launch pane closes.
 ## Physical input and navigation
 
 **The pane receiving input determines the destination window.** Each nonempty
-decoded batch captures that pane's window and keeps its order and target until
-it is delivered or explicitly refused. A failed/closed target never falls
-through to Neovim's global current window.
+decoded batch captures that pane's window until delivered or explicitly refused.
+Completed editing units run in arrival order. An unfinished mapping/command may
+accept its own pane's key continuation ahead of queued peers, without selecting
+a different window or overtaking that owner's earlier paste/mouse input. A
+failed/closed target never falls through to Neovim's global current window.
 
 Use native phux controls for cross-pane navigation and resizing. With default
 bindings, `Ctrl-a` then `h/j/k/l` focuses a neighbouring physical pane;
@@ -58,20 +60,42 @@ again. Focus-away/return does not require a corrective click. A legitimate
 focused float/subcontext in the same pane is retained.
 
 Delivery is serialized across panes. `nvim_input` replies only acknowledge
-queueing; Neovim consuming an `<Ignore>` marker through `vim.on_key` is the
-processing fence before another target can be selected. Input API replies and
-marker consumption must both arrive. Global `WinEnter` reports are rendering
-information, never client-focus authority. Input-buffer failure stops the
-editor rather than risking delivery to another target.
+queueing. The processing fence is a generation-tagged **Neovim `SafeState`**:
+no typeahead, mapping, operator, completion or half-command remains. Arming the
+fence never injects a synthetic key, so separately read `j`/`k` mappings and
+leader/expression mappings keep Neovim's normal timeout behavior. Both the arm
+reply and matching SafeState must arrive. A fast owner-only continuation lane
+can finish a blocking prefix while the deferred fence RPC waits; each submitted
+continuation invalidates all older fence generations. Peers cannot select a
+window until the final generation completes. Global `WinEnter` reports remain
+rendering information, never client-focus authority.
 
 Because modal/command state is shared, do not start independent simultaneous
-commands in different panes. A half-entered blocking command such as `<C-w>`
-must be completed by its own pane: input from another pane while it blocks
-window selection is explicitly refused (logged), not redirected or allowed to
-deadlock delivery. Shared insert/visual/command-line/operator state is likewise
-not isolated per viewer. Arbitrary user mappings that swallow the internal
-`<Ignore>` processing marker cannot provide a delivery fence; the daemon will
-not advance to another target without one.
+commands in different panes. A half-entered `<C-w>` or operator must be completed
+by its own pane, or settle naturally, before a peer's queued input can run.
+Shared insert/visual/command-line/operator state is not isolated per viewer.
+
+### Bounded input and progress
+
+A reservation is acquired **before allocating/reading a pane frame's body** and
+follows it through the socket reader, daemon event queue, partial parser state,
+decoded batches and processing fence. The aggregate retained ingress budget is
+**256 KiB raw input / 64 frames**, with a **16 KiB per-frame** cap. Decoded text
+and event structures have bounded expansion; 256 KiB is not a claim about total
+process heap or Neovim buffer size. Long unterminated escape sequences retain
+reservations too. Neovim replies/control events use an independent admission
+lane, so a full input budget cannot block the editor's reply.
+
+Overflow explicitly refuses queued work, logs the admission high-water values,
+and stops this editor rather than partially dropping a paste or redirecting it.
+Every active delivery (including its owner continuations) has a fixed **10s
+progress deadline**. Stalled startup is bounded too; an RPC pipe write/flush
+burst has a **1s deadline** that short successful writes cannot extend. Shutdown signals only the daemon's own recorded child:
+SIGHUP for preservation, then at most 1s grace before forced termination/reaping.
+Swap preservation is best-effort; forced termination can lose unsaved edits.
+Input-buffer errors likewise fail closed. Very slow user mappings/commands can
+therefore stop this shared editor instead of consuming unbounded memory or
+waiting forever; this is an availability limit, not a sandbox guarantee.
 
 ## How it works
 
@@ -103,7 +127,9 @@ just nvim-check /absolute/path/to/dev/phux
 ```
 
 The standalone gate runs Rust state-machine/fake-RPC-response regressions,
-a real clean-Neovim slow-mapping processing-fence test, split/close/quit and
+real clean-Neovim slow-mapping and cross-read prefix tests, a two-helper actual
+daemon test for queued peers and bounded stalled-mapping/paste/deadline behavior,
+split/close/quit and
 launch-pane-survival tests, and **two actual attached TUI PTYs with different
 viewports and different buffers**. It checks adversarial A/B/A edits with
 delayed selection, internal `<C-w>` plus native focus-away/return, peer input
