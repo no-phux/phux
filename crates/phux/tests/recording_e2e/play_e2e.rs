@@ -127,7 +127,7 @@ fn playback_paints_the_recorded_screen_into_a_real_pane() {
     assert_ne!(pane, SEED_PANE, "playback must create its own pane");
 
     let recorded = [
-        "recdemo: 1 window",
+        "recdemo  1 running",
         "$ phux rec work -o /tmp/inner.cast --duration 6",
         "phux: wrote /tmp/inner.gif (5.6 KiB, 5 frames, 3.8s)",
     ];
