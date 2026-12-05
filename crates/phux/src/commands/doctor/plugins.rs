@@ -9,13 +9,21 @@ use phux_plugin::health::{self, ContributionState, ContributionSupport, HealthRe
 use super::{Check, cli_runtime};
 
 pub(super) fn check(socket: &Path) -> Check {
-    let source = match CatalogSnapshot::load(&phux_config::loader::config_path(), 0) {
+    check_at(
+        &phux_config::loader::config_path(),
+        &phux_config::instance::state_dir(),
+        socket,
+    )
+}
+
+fn check_at(config: &Path, state: &Path, socket: &Path) -> Check {
+    let source = match CatalogSnapshot::load(config, 0) {
         Ok(source) => source,
         Err(error) => return Check::fail("plugins", error.to_string(), "run `phux config check`"),
     };
     let observation = cli_runtime().map_or_else(
-        |_| activation::read_observation(&phux_config::instance::state_dir(), None),
-        |runtime| runtime.block_on(observe(socket, &source)),
+        |_| activation::read_observation(state, None),
+        |runtime| runtime.block_on(observe(socket, state, &source)),
     );
     // Package and native-client owners have not supplied observations to this
     // headless call. Do not manufacture either from paths, manifests or logs.
@@ -29,21 +37,20 @@ pub(super) fn check(socket: &Path) -> Check {
     }
 }
 
-async fn observe(socket: &Path, source: &CatalogSnapshot) -> Observation {
+async fn observe(socket: &Path, state: &Path, source: &CatalogSnapshot) -> Observation {
     let connection = tokio::time::timeout(
         Duration::from_secs(2),
         phux_client::attach::connection::Connection::connect(socket),
     )
     .await;
-    let state = phux_config::instance::state_dir();
     let Ok(Ok(connection)) = connection else {
-        return activation::read_observation(&state, None);
+        return activation::read_observation(state, None);
     };
     let Some(incarnation) = connection.server_id() else {
-        return activation::read_observation(&state, None);
+        return activation::read_observation(state, None);
     };
     activation::read_observation(
-        &state,
+        state,
         Some(&LiveObserver {
             socket,
             server_incarnation: incarnation,
@@ -207,5 +214,7 @@ fn brief(reasons: &[String]) -> String {
     format!("{shown}; +{remaining} further shared-report findings")
 }
 
+#[cfg(test)]
+mod private_server;
 #[cfg(test)]
 mod tests;

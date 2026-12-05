@@ -500,6 +500,17 @@ fn script_support(
     (Some(support), client.ui.reason.clone())
 }
 
+fn ui_installed(
+    manifest: &phux_config::plugin::PluginManifest,
+    client: &FrontendObservation<'_>,
+) -> bool {
+    client.catalog.manifests.iter().any(|actual| {
+        actual.id == manifest.id
+            && actual.plugin_root == manifest.plugin_root
+            && actual.ui == manifest.ui
+    })
+}
+
 fn ui_activation(
     manifest: &phux_config::plugin::PluginManifest,
     client: &FrontendObservation<'_>,
@@ -516,11 +527,7 @@ fn ui_activation(
             "ambiguous script instance observations",
         );
     }
-    let installed = client.catalog.manifests.iter().any(|actual| {
-        actual.id == manifest.id
-            && actual.plugin_root == manifest.plugin_root
-            && actual.ui == manifest.ui
-    });
+    let installed = ui_installed(manifest, client);
     if !installed {
         return HealthFact::known(
             ContributionState::Inactive,
