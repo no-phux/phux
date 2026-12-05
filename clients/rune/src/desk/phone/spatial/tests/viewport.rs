@@ -46,10 +46,13 @@ fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
         assert_eq!(action[3], 44.0);
         assert!(action[1] >= toolbar[1] && action[1] + action[3] <= toolbar[1] + toolbar[3] + 0.5);
     }
+    let more = geometry(rt, "phone-more").rect;
+    assert!(more[2] >= 44.0 && more[3] >= 44.0);
     assert!(
-        rt.find("phone-more").is_none(),
-        "multi-pane map replaces redundant More"
+        map[0] + map[2] <= more[0],
+        "pane map and actions must not overlap"
     );
+    assert!(more[0] + more[2] <= rt.viewport.0);
     assert!(
         rt.find("phone-command").is_some(),
         "accessory still provides Commands"

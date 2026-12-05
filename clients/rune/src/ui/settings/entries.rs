@@ -11,7 +11,11 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
+mod ergonomics;
 use developer::{diagnostics, lab_detail, lab_toggle};
+use ergonomics::{
+    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS, SESSION_INDICATORS,
+};
 
 /// One Settings row, whole: where it lives, what it says, what search
 /// finds it by, when it shows, and what it is. The inventory is a table of
@@ -447,11 +451,14 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 21] = [
+static SPECS: [&Spec; 27] = [
     &THEME,
     &SYSTEM_ACCENT,
+    &GLASS,
     &HOVER_TOOLBAR,
     &DENSITY,
+    &SESSION_ACTIONS,
+    &SESSION_INDICATORS,
     &INTERFACE_SIZE,
     &TEXT_SIZE,
     &FONT,
@@ -460,6 +467,9 @@ static SPECS: [&Spec; 21] = [
     &CONFIRM_CLOSE,
     &OPTION_META,
     &WHEEL_ARROWS,
+    &PIN_ARROWS,
+    &ACCESSORY_SYMBOLS,
+    &ACCESSORY_NAVIGATION,
     &QUICK_TERMINAL,
     &QUICK_CHORD,
     &NOTIFICATIONS,

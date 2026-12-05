@@ -6,6 +6,7 @@ use crate::desk::phone::navigation::Held;
 use crate::desk::phone::touch::Feedback;
 use crate::num;
 
+mod ergonomics;
 mod native;
 
 /// A finger held still past the long press, then lifted, on a row scrolled

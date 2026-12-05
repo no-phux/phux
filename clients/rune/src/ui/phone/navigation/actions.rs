@@ -18,7 +18,11 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         &[Shortcut::Find, Shortcut::SplitRight, Shortcut::SplitDown],
         &[Shortcut::RenameTab, Shortcut::RenameSession],
         &[Shortcut::Inbox, Shortcut::Machines, Shortcut::Settings],
-        &[Shortcut::CloseTerminal],
+        &[
+            Shortcut::CloseTerminal,
+            Shortcut::CloseTab,
+            Shortcut::CloseSession,
+        ],
     ];
     let s = &p.space;
     let mut list = col()
@@ -122,6 +126,34 @@ fn news_row(desk: &Desk, p: &Look) -> El {
     ))
 }
 
+/// Availability follows each action's real target, not merely the terminal
+/// currently painted. An empty keyed session can still be closed.
+fn action_disabled(desk: &Desk, action: Shortcut) -> bool {
+    match action {
+        Shortcut::CloseTab => !desk.connection.tabs.list.iter().any(|t| t.active),
+        Shortcut::CloseSession => !selected_session_keyed(desk),
+        Shortcut::Find
+        | Shortcut::SplitRight
+        | Shortcut::SplitDown
+        | Shortcut::RenameTab
+        | Shortcut::CloseTerminal => desk.connection.shown.is_none(),
+        _ => false,
+    }
+}
+
+fn selected_session_keyed(desk: &Desk) -> bool {
+    let selected = desk
+        .connection
+        .client
+        .as_ref()
+        .and_then(|c| c.selected_session());
+    desk.connection.topology.as_ref().is_some_and(|t| {
+        t.sessions
+            .iter()
+            .any(|s| Some(s.id) == selected && s.key.is_some())
+    })
+}
+
 /// An action's row, led by the glyph the palette gives the same command.
 fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     let icon = crate::ui::palette::action_mark(action);
@@ -129,15 +161,7 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         return el();
     };
     let destructive = action.destructive();
-    let needs_pane = matches!(
-        action,
-        Shortcut::Find
-            | Shortcut::SplitRight
-            | Shortcut::SplitDown
-            | Shortcut::RenameTab
-            | Shortcut::CloseTerminal
-    );
-    let disabled = needs_pane && desk.connection.shown.is_none();
+    let disabled = action_disabled(desk, action);
     let ink = match (disabled, destructive) {
         (true, _) => p.roles.text.faint.paint(),
         (false, true) => p.status.state(State::Failed).tone.ink,

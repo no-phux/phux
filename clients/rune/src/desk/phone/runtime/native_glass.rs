@@ -7,7 +7,7 @@ use crate::desk::phone::navigation::Page;
 use crate::num;
 use serde_json::Value;
 
-const TOP: [&str; 2] = ["phone-back", "phone-more"];
+const TOP: [&str; 3] = ["phone-back", "phone-add", "phone-more"];
 
 fn native() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture();
@@ -53,8 +53,15 @@ fn element(rt: &Runtime<Desk>, key: &str) -> rune::ElementInfo {
 #[test]
 fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
     let (_client, rt) = native();
-    assert_eq!(ids(&rt), TOP);
-    for id in TOP {
+    let expected = [
+        "phone-back",
+        "phone-add",
+        "phone-more",
+        "phone-command",
+        "phone-keyboard-toggle",
+    ];
+    assert_eq!(ids(&rt), expected);
+    for id in expected {
         let c = control(&rt, id);
         let (rect, _) = rt.presented(id).unwrap();
         let exported: Vec<f32> = c["rect"]
@@ -77,7 +84,7 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
         assert_eq!(info.fill.a, 0.0, "{id} has no Rune surface");
         assert!(info.label.is_some(), "{id} keeps its accessibility name");
     }
-    assert_eq!(control(&rt, "phone-back")["symbol"], "chevron.left");
+    assert_eq!(control(&rt, "phone-back")["symbol"], "rectangle.stack");
     // Where you are is a plain navigation title Rune draws, not glass, and
     // its line names the computer; no pill row takes the terminal's.
     assert!(element(&rt, "phone-place").label.is_some());

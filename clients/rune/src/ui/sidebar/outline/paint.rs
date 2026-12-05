@@ -205,6 +205,11 @@ impl Painter<'_, '_> {
                     desk,
                     descriptor,
                     counts.unwrap_or_default(),
+                    self.model
+                        .pane_counts
+                        .get(&descriptor.id)
+                        .copied()
+                        .unwrap_or_default(),
                     session.linked,
                     group,
                 );

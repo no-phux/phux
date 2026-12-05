@@ -32,23 +32,29 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     };
     let place = place(desk, title, detail, p);
     // What's new lives behind ⋯ (Terminal actions); its unread dot rides
-    // on ⋯, so the bar is back, where you are, and more: nothing else.
+    // on ⋯. Keep it reachable beside either New pane or the split pane map.
     let unread = desk.news.unread.then(|| news::unread_tone(p));
-    let trailing = spatial::minimap(desk, p).unwrap_or_else(|| {
-        floating_round(
-            desk,
-            "phone-more",
-            if unread.is_some() {
-                "Terminal actions, What's new has updates"
-            } else {
-                "Terminal actions"
-            },
-            &icons::MORE,
-            "ellipsis",
-            unread,
-            p,
-        )
-        .on_press(Desk::open_phone_actions)
+    let trailing = floating_round(
+        desk,
+        "phone-more",
+        if unread.is_some() {
+            "Terminal actions, What's new has updates"
+        } else {
+            "Terminal actions"
+        },
+        &icons::MORE,
+        "ellipsis",
+        unread,
+        p,
+    )
+    .on_press(Desk::open_phone_actions);
+    let add = spatial::minimap(desk, p).or_else(|| {
+        desk.connection.shown.as_ref().map(|_| {
+            floating_round(desk, "phone-add", "New pane", &icons::PLUS, "plus", None, p)
+                .on_press_tx(|d: &mut Desk, tx| {
+                    d.phone_action(crate::keys::Shortcut::NewTerminal, tx);
+                })
+        })
     });
     row()
         .key("phone-top")
@@ -60,6 +66,7 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .window_drag()
         .child(back(desk, p))
         .child(place)
+        .children(add)
         .child(trailing)
 }
 
@@ -79,8 +86,8 @@ fn back(desk: &Desk, p: &Look) -> El {
         desk,
         "phone-back",
         &label,
-        &icons::CHEVRON_LEFT,
-        "chevron.left",
+        &icons::SESSIONS,
+        "rectangle.stack",
         dot,
         p,
     )
@@ -258,12 +265,23 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     let mut detail = state
         .filter(|word| !word.is_empty())
         .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
+    if desk.settings.session_indicators
+        && let Some(position) = session_position(desk, session)
+    {
+        detail = format!("{detail} · {position}");
+    }
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {
         detail = format!("{detail} · tab {at} of {of}");
     }
     detail
+}
+
+fn session_position(desk: &Desk, session: &str) -> Option<String> {
+    let sessions = desk.ordered_sessions();
+    let at = sessions.iter().position(|s| s.name == session)?;
+    Some(format!("{} / {}", at + 1, sessions.len()))
 }
 
 /// The tab strip steps aside while a keyboard is up: typing wants the
@@ -396,4 +414,27 @@ fn tab_pill(
         .on_press(move |d: &mut Desk| d.select_tab(index))
         .child(chip);
     touchable(pill, p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use phux_protocol::ids::{ResourceId, SessionId, WindowId};
+    use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
+
+    #[test]
+    fn ergonomics_session_position_uses_visible_session_order() {
+        let mut desk = crate::test_support::window();
+        let snapshot =
+            SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+                .with_sessions(vec![
+                    SessionInfo::new(SessionId::new(1), "work"),
+                    SessionInfo::new(SessionId::new(2), "quick"),
+                ]);
+        desk.connection.topology = Some(phux_client_runtime::control::Topology::from_snapshot(
+            &snapshot,
+        ));
+        assert_eq!(session_position(&desk, "work"), Some("1 / 1".to_owned()));
+        assert_eq!(session_position(&desk, "quick"), None);
+    }
 }

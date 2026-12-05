@@ -41,6 +41,19 @@ fn scene(
         if native {
             d.native = Some(crate::mobile::Platform::test());
         }
+        // Supply real close targets so the all-actions keyboard traversal
+        // covers enabled closes; unavailable targets have their own test.
+        for session in &mut d.connection.topology.as_mut().unwrap().sessions {
+            session.key =
+                phux_protocol::ids::SessionKey::new([u8::try_from(session.id).unwrap(); 16]);
+        }
+        d.connection.tabs.list = vec![crate::desk::Tab {
+            id: [1; 16],
+            name: "terminal".into(),
+            resources: vec![ResourceId::local(1)],
+            active: true,
+            locked: false,
+        }];
         d.settings.theme = light.then(|| crate::theme::find("phux-light").unwrap());
         d.set_accessibility(false, category);
         d.open_phone_actions();

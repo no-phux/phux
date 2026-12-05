@@ -46,7 +46,8 @@ impl super::Feature for Hooks {
 pub(crate) enum At {
     /// A new tab in the session on screen.
     Tab,
-    /// A new session named after the folder.
+    /// A new session named after the folder (the macOS Finder service).
+    #[cfg(any(target_os = "macos", test))]
     Session,
 }
 
@@ -163,6 +164,7 @@ impl Desk {
         for (at, folder) in std::mem::take(&mut self.features.opened.folders) {
             match at {
                 At::Tab => self.terminal_at_folder(&folder),
+                #[cfg(any(target_os = "macos", test))]
                 At::Session => self.session_at_folder(Some(&folder), None),
             }
         }
