@@ -226,11 +226,14 @@ fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
 fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El {
     let t = rows.t;
     let g = &rows.grid;
+    // Rows land at once as the query changes them, however fast it is
+    // typed; only the panel's height and the selection move.
     let mut results = col()
         .key("palette-results")
         .role("listbox")
         .label("Results")
         .focus_group()
+        .instant_changes()
         .w_full();
     results = if g.phone {
         let margin = super::tokens::phone::page_margin();
@@ -427,7 +430,10 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
         .transition(pop(t))
-        .child(desktop_header(desk, t, &g, found))
+        // Its height eases to what the results take (the query's commits
+        // animate on a desktop, `header::field`), the footer with it.
+        .token_motion(t.motion.select.enter)
+        .child(desktop_header(desk, t, &g, found).instant_changes())
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
@@ -529,5 +535,7 @@ fn fit(at: f32, size: f32, window: f32, gap: f32) -> f32 {
     at.min(window - size - gap).max(0.0)
 }
 
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod tests;

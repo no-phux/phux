@@ -65,6 +65,7 @@ impl Rows<'_> {
         .description(self.spoken_detail(&hit.item))
         .leading(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)))
         .selected(picked)
+        .slides("palette-selection")
         .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx));
         // A tab's terminals sit under its heading: their marks in its
         // title's column.

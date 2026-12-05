@@ -166,6 +166,8 @@ pub(crate) struct ListRow {
     flush: bool,
     wrapping: bool,
     selected: bool,
+    /// The list whose selection slides between its rows, if it does.
+    slides: Option<&'static str>,
     disabled: bool,
     press: Option<Press>,
     label: Option<String>,
@@ -193,6 +195,7 @@ impl ListRow {
             flush: false,
             wrapping: false,
             selected: false,
+            slides: None,
             disabled: false,
             press: None,
             label: None,
@@ -301,6 +304,13 @@ impl ListRow {
         self
     }
 
+    /// The selection slides here from the row of `list` that had it, as
+    /// one pill ([`super::selection_pill`]), rather than fading between.
+    pub(crate) const fn slides(mut self, list: &'static str) -> Self {
+        self.slides = Some(list);
+        self
+    }
+
     /// A row that takes no press: it stays in the tree, out of reach.
     pub(crate) const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -352,7 +362,11 @@ impl ListRow {
     pub(crate) fn build(mut self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
         let base = self.shell(&m);
-        let base = if self.selected { lifted(base, t) } else { base };
+        let base = match (self.selected, self.slides) {
+            (true, Some(list)) => base.child(super::selection_pill(list, m.radius, t)),
+            (true, None) => lifted(base, t),
+            (false, _) => base,
+        };
         // A mark sits on the title's line over a row of several lines;
         // a one-line row centres it.
         let top = m.lead_top.filter(|_| !self.lines.is_empty());

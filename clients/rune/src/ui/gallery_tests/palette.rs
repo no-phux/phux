@@ -183,11 +183,11 @@ fn press(rt: &mut Runtime<Desk>, key: rune::Key) {
     settle(rt);
 }
 
+/// Whether row `index` holds the selection's pill, which slides between
+/// rows (`rows::selection_pill`) rather than each row filling itself.
 fn washed(rt: &Runtime<Desk>, index: usize) -> bool {
-    crate::ui::element(rt, &format!("palette-row-{index}"))
-        .fill
-        .a
-        > 0.001
+    rt.presented(&format!("palette-row-{index}/selection"))
+        .is_some_and(|(_, opacity)| opacity > 0.001)
 }
 
 /// A phone's untouched list shows no picked row, so the keyboard never

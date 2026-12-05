@@ -73,7 +73,14 @@ fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
         .placeholder(prompt(desk.palette_mode, phone), r.text.faint.paint())
         .on_edit(|d: &mut Desk| &mut d.palette_query)
         .on_input_key(|d: &mut Desk, event, tx| d.palette_key(event, tx))
-        .on_input_change(|d: &mut Desk, _| d.palette_edited())
+        .on_input_change(|d: &mut Desk, tx| {
+            d.palette_edited();
+            // A desktop panel eases to the rows a query leaves, where
+            // typing would land it; the rows themselves still land at once.
+            if d.phone.is_none() {
+                tx.animated();
+            }
+        })
         .on_submit(|d: &mut Desk, tx| d.palette_run(None, tx))
 }
 
