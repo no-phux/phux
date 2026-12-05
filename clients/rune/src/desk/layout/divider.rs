@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use phux_client_core::layout::{ArrangementDoc, ClientGeometry, LayoutNode};
+use phux_client_core::layout::{ArrangementDoc, ClientGeometry, LayoutNode, TopologySnapshot};
 use phux_client_runtime::Client;
 use phux_protocol::ids::{OperationId, SessionKey};
 
@@ -62,6 +62,24 @@ impl Divider {
         self.context = None;
         self.topology = None;
         self.pointer = None;
+    }
+
+    /// Per-fold evidence catches A->B->A even when no view saw B. Compare
+    /// only the captured group: another group's edits cannot retire this drag.
+    pub(super) fn reconcile_observed(
+        &mut self,
+        session: SessionKey,
+        doc: &ArrangementDoc,
+        observation: &TopologySnapshot,
+    ) {
+        if let Some((_, group)) = self.context {
+            let previous = self.geometry.group_token(group);
+            if previous.is_none() || previous != observation.group_token(group) {
+                self.forget();
+            }
+        }
+        self.geometry.observe(doc, observation);
+        self.reconcile(session, doc);
     }
 
     /// A gesture cannot continue against a replacement group/tree, even if
