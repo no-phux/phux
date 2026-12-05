@@ -70,6 +70,10 @@ pub(in crate::attach) fn palette_rows(src: &PaletteSources<'_>) -> Vec<SelectIte
         src.catalog,
         src.plugin_panes,
     ));
+    commands.push(SelectItem::new(
+        "Extensions: catalog, unsupported contributions and diagnostics",
+        crate::attach::plugin_catalog::diagnostic_action(),
+    ));
     if !phux_record::recording_live() {
         commands.retain(|item| item.action.action != "rec-mark");
     }

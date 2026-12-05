@@ -14,6 +14,7 @@ impl super::super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         defer_paint: bool,
     ) -> Result<FrameOutcome, AttachError> {
+        self.plugin_sessions.observe_path_error(&frame);
         let retired_terminal = match &frame {
             FrameKind::ResourceClosed { terminal_id, .. } => Some(terminal_id.clone()),
             _ => None,

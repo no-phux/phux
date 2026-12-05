@@ -61,7 +61,12 @@ impl RenderOverlay for Asking {
     }
 
     fn expired(&self) -> bool {
-        self.inner.expired() || std::time::Instant::now() >= self.until
+        self.inner.expired()
+            || std::time::Instant::now() >= self.until
+            || self
+                .owner
+                .as_ref()
+                .is_some_and(|owner| !owner.load(std::sync::atomic::Ordering::Acquire))
     }
 
     fn survives_resize(&self) -> bool {

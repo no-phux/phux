@@ -9,12 +9,18 @@ use phux_protocol::wire::frame::{LaunchMode, LaunchSpec, SessionLifetime};
 use phux_server_testkit::{
     SOCKET_CONNECT_DEADLINE, join_after_shutdown, spawn_server_seed_pty_no_cmd, wait_for_raw_socket,
 };
+#[path = "extensions/courier.rs"]
+mod courier;
 #[path = "extensions/input.rs"]
 mod input;
+#[path = "extensions/lua.rs"]
+mod lua;
 #[path = "extensions/presentation.rs"]
 mod presentation;
 #[path = "extensions/qualification.rs"]
 mod qualification;
+#[path = "extensions/reads.rs"]
+mod reads;
 #[path = "extensions/retirement.rs"]
 mod retirement;
 
@@ -42,8 +48,15 @@ impl Package {
         })
         .unwrap();
         let script = format!(
-            r"import json, sys
-json.loads(sys.stdin.readline())
+            r"import json, sys, os, time
+from pathlib import Path
+hello = json.loads(sys.stdin.readline())
+Path(sys.argv[1] + '.hello').write_text(json.dumps(hello))
+courier = Path(hello['invocation_path'])
+assert Path(os.environ['PHUX_PLUGIN_INVOCATION']) == courier
+(courier / 'context.json').write_text(json.dumps(hello['context']))
+while Path(__file__).with_name('hold').exists():
+    time.sleep(.005)
 last = ''
 with open(sys.argv[1], 'w') as log:
     for request in json.loads({requests:?}):
@@ -53,7 +66,11 @@ with open(sys.argv[1], 'w') as log:
         reply = json.loads(sys.stdin.readline())
         log.write(json.dumps(reply) + '\n')
         log.flush()
-        last = reply.get('result', {{}}).get('value', {{}}).get('handle', last)
+        value = reply.get('result', {{}}).get('value', {{}})
+        if value.get('kind') == 'panes':
+            (courier / 'facts.tmp').write_text(json.dumps(value))
+            os.replace(courier / 'facts.tmp', courier / 'facts.json')
+        last = value.get('handle', last)
 print({complete:?}, flush=True)
 "
         );
@@ -69,7 +86,7 @@ id = "run"
 title = "Portable proof"
 shortcut = "ctrl+alt+f"
 protocol = "stdio-v1"
-capabilities = ["client.pick", "client.input", "panes.read", "panes.focus", "panes.resize", "panes.open", "panes.close", "panes.paste", "client.notify"]
+capabilities = ["client.pick", "client.input", "panes.read", "paths.read", "panes.focus", "panes.resize", "panes.open", "panes.close", "panes.paste", "client.notify"]
 command = ["python3", "action.py", {log_arg}]
 [[panes]]
 id = "board"
@@ -102,20 +119,37 @@ role = "context"
             })
             .collect()
     }
+    fn invocation_path(&self) -> std::path::PathBuf {
+        let hello: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(format!("{}.hello", self.log.display())).unwrap(),
+        )
+        .unwrap();
+        std::path::PathBuf::from(hello["invocation_path"].as_str().unwrap())
+    }
+
     fn install(&self, state: &mut SessionLoop) {
         state.settings = TuiSettings::load_strict(&self.config).unwrap();
-        state.plugin_sessions.config_path.clone_from(&self.config);
     }
 }
 
 async fn seed(socket: &std::path::Path) -> (ResourceId, ResourceId, ResourceId) {
+    seed_at(socket, None).await
+}
+
+async fn seed_at(
+    socket: &std::path::Path,
+    cwd: Option<&std::path::Path>,
+) -> (ResourceId, ResourceId, ResourceId) {
     let mut control = Connection::connect(socket).await.unwrap();
     let receipt = phux_client::org::create_session(
         &mut control,
         phux_client::org::mint_operation(),
         "portable".into(),
         SessionLifetime::Persistent,
-        Some(Box::new(LaunchSpec::new(vec!["/bin/cat".into()]))),
+        Some(Box::new(
+            LaunchSpec::new(vec!["/bin/cat".into()])
+                .with_cwd(cwd.map(|path| path.display().to_string())),
+        )),
     )
     .await
     .unwrap();
@@ -206,7 +240,15 @@ async fn open(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8>) {
     })
     .await;
     state.arrangement_read_owed = true;
-    state.settle_arrangement_read(&mut client, &mut out, None, &mut RepaintAccumulator::default()).await.unwrap();
+    state
+        .settle_arrangement_read(
+            &mut client,
+            &mut out,
+            None,
+            &mut RepaintAccumulator::default(),
+        )
+        .await
+        .unwrap();
     (state, client, out)
 }
 
@@ -221,6 +263,7 @@ async fn drive(
             let sidebar = state.sidebar();
             tokio::select! {
                 frame = client.recv() => { state.on_server_frame(client, out, sidebar, frame).await.unwrap(); }
+                () = state.lua.owner.woken() => { state.on_lua(client, out, sidebar).await.unwrap(); }
                 () = tokio::time::sleep(Duration::from_millis(5)) => { state.dispatch_batch(client, out, sidebar, Vec::new()).await.unwrap(); }
             }
         }

@@ -17,6 +17,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         &self,
         invocation: &mut Invocation,
     ) -> Result<Facts, EffectResult> {
+        if !self.extension_current(invocation) {
+            return Err(stale("invocation retired before admission"));
+        }
         let session = self.captured_session(invocation)?;
         self.connect_extension_control(invocation).await?;
         let conn = invocation
@@ -24,6 +27,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             .as_mut()
             .ok_or_else(|| refused("control connection unavailable"))?;
         let page = read_page(conn, session).await?;
+        if !self.extension_current(invocation) {
+            return Err(stale("invocation retired during admission"));
+        }
         self.validate_extension_page(invocation, &page)?;
         Ok(Facts { page, session })
     }

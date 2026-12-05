@@ -7,6 +7,7 @@ use phux_plugin::wire::{Effect, EffectResult, EffectValue};
 mod facts;
 mod panes;
 mod paste;
+mod reads;
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     pub(super) async fn poll_extensions(&mut self) -> Result<bool, AttachError> {
@@ -17,7 +18,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 changed |= self.remove_owned_views(&mut old);
                 old.shutdown().await;
             }
-            match self.start_extension(launch, &sessions.config_path) {
+            match self.start_extension(launch) {
                 Ok(invocation) => sessions.active = Some(invocation),
                 Err(reason) => self.extension_notice("Plugin action refused", &reason),
             }
@@ -52,6 +53,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     fn extension_current(&self, invocation: &Invocation) -> bool {
+        if invocation.session.is_retired() {
+            return false;
+        }
         if *self.ctx.detach_pending
             || self.ctx.switch_request.is_some()
             || self.ctx.host_switch_request.is_some()
@@ -68,34 +72,36 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         )
     }
 
-    fn start_extension(
-        &self,
-        launch: plugin_session::Launch,
-        path: &std::path::Path,
-    ) -> Result<Invocation, String> {
-        let current = phux_plugin::catalog::CatalogSnapshot::load(path, launch.generation)
-            .map_err(|e| e.to_string())?;
-        if &current != self.ctx.plugin_catalog {
-            return Err("catalog changed on disk; reload before invoking".into());
+    fn start_extension(&self, launch: plugin_session::Launch) -> Result<Invocation, String> {
+        if launch.generation != self.ctx.plugin_catalog.generation {
+            return Err("catalog generation replaced before launch".into());
+        }
+        let expected = phux_plugin::catalog::ContributionId::action(
+            &launch.request.plugin_id,
+            &launch.request.action_id,
+        );
+        if launch.contribution != expected {
+            return Err("captured action contribution identity mismatch".into());
         }
         let server = self
             .conn
             .server_id()
             .ok_or("no negotiated connection incarnation")?
             .to_vec();
-        let session = phux_plugin::session::start_action_session(
-            path,
+        let session = phux_plugin::session::start_catalog_action_session(
+            self.ctx.plugin_catalog,
             &launch.request,
             plugin_session::CAPABILITIES,
         )
         .map_err(|e| e.to_string())?;
         Ok(Invocation {
-            session,
-            plugin: launch.request.plugin_id,
+            session: session.into(),
+            contribution: launch.contribution,
             completion_seen: false,
             pending_binds: std::collections::HashMap::new(),
             context: launch.request.context,
             generation: launch.generation,
+            cwd: launch.cwd,
             server,
             anchor: launch.anchor,
             anchor_group: launch.anchor_group,
@@ -147,6 +153,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         &self,
         invocation: &mut Invocation,
     ) -> Result<(bool, bool), AttachError> {
+        if matches!(invocation.pending, Some(Pending::Paths(_))) {
+            return self.poll_extension_paths(invocation).await;
+        }
         let Some(Pending::Dialog { id, answer }) = invocation.pending.as_ref() else {
             return Ok((true, false));
         };
@@ -192,6 +201,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 }
             }
             Effect::ReadPanes => success(self.pane_facts(invocation, facts)),
+            Effect::ReadScreen => self.extension_read_screen(invocation),
+            Effect::ListPaths { query } => {
+                return self
+                    .extension_list_paths(invocation, request.id, query)
+                    .await;
+            }
             Effect::Notify { message, error } => {
                 let title = if *error { "Plugin error" } else { "Plugin" };
                 self.extension_notice(title, message);

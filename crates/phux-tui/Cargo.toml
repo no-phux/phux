@@ -28,6 +28,8 @@ phux-vt = { workspace = true, features = ["kitty"] }
 phux-core.workspace = true
 # The config schema and the status-bar widget specs and option validators.
 phux-config.workspace = true
+# Shared layer resolution preserves explicit global shortcut unbindings.
+phux-config-core.workspace = true
 # The house look's roles and the theme-to-roles solver the chrome is filled from.
 phux-design.workspace = true
 # Matches phux-protocol's storage type for `Cell::text`.
