@@ -90,7 +90,7 @@ pub struct RejectedGeneration {
 pub struct ActivationReport {
     /// Format version; unknown formats are not interpreted.
     pub schema_version: u16,
-    /// HELLO_OK.server_id bytes supplied by ServerState, not invented here.
+    /// `HELLO_OK.server_id` bytes supplied by `ServerState`, not invented here.
     pub server_incarnation: Vec<u8>,
     /// Server PID, additionally compared with live local peer credentials.
     pub server_pid: i32,
@@ -123,7 +123,7 @@ pub struct ActivationReport {
 pub struct LiveObserver<'a> {
     /// Connected socket path.
     pub socket: &'a Path,
-    /// HELLO_OK.server_id from that connection.
+    /// `HELLO_OK.server_id` from that connection.
     pub server_incarnation: &'a [u8],
     /// PID from that connection's Unix peer credentials, never a pidfile.
     pub peer_pid: Option<i32>,
@@ -171,12 +171,11 @@ pub fn write_report(state_dir: &Path, report: &ActivationReport) -> io::Result<(
     if bytes.len() > MAX_REPORT_BYTES {
         return Err(io::Error::other("activation report exceeds 1 MiB"));
     }
-    let pending = state_dir.join(format!(".{REPORT_FILE}.{}.tmp", report.server_pid));
-    let result = publish(&pending, &state_dir.join(REPORT_FILE), &bytes);
-    if result.is_err() {
-        let _ = std::fs::remove_file(pending);
-    }
-    result
+    let pending = state_dir.join(format!(
+        ".{REPORT_FILE}.{}.{}.tmp",
+        report.server_pid, report.observed_unix_ms
+    ));
+    publish(&pending, &state_dir.join(REPORT_FILE), &bytes)
 }
 
 fn publish(pending: &Path, destination: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -189,9 +188,15 @@ fn publish(pending: &Path, destination: &Path, bytes: &[u8]) -> io::Result<()> {
         options.mode(0o600);
     }
     let mut file = options.open(pending)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(pending, destination)
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let result = written.and_then(|()| std::fs::rename(pending, destination));
+    if result.is_err() {
+        // Only remove a file this publication actually created. A failed
+        // create_new is never authority to unlink another writer's temp file.
+        let _ = std::fs::remove_file(pending);
+    }
+    result
 }
 
 fn validate_bounds(report: &ActivationReport) -> io::Result<()> {
@@ -273,7 +278,7 @@ fn validate_identity(report: &ActivationReport, live: &LiveObserver<'_>) -> Resu
     }
     let now = unix_ms();
     if report.observed_unix_ms > now.saturating_add(1000)
-        || now.saturating_sub(report.observed_unix_ms) > MAX_AGE.as_millis() as u64
+        || u128::from(now.saturating_sub(report.observed_unix_ms)) > MAX_AGE.as_millis()
     {
         return Err("activation observation heartbeat expired or clock changed".into());
     }
@@ -303,6 +308,152 @@ pub fn socket_identity(socket: &Path) -> io::Result<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn report(socket: &Path, source: CatalogSnapshot) -> ActivationReport {
+        let (socket_device, socket_inode) = socket_identity(socket).unwrap();
+        ActivationReport {
+            schema_version: 1,
+            server_incarnation: vec![7; 16],
+            server_pid: i32::try_from(std::process::id()).unwrap(),
+            socket: socket.to_path_buf(),
+            socket_device,
+            socket_inode,
+            observed_unix_ms: unix_ms(),
+            generation: 1,
+            requested: 0,
+            reconciled: 0,
+            reload: ReloadStatus::Reconciled,
+            rejected: None,
+            source,
+            entries: Vec::new(),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn identity_heartbeat_source_and_socket_replacement_fail_closed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("private.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let source = CatalogSnapshot::from_entries(tmp.path(), &[], 0);
+        let mut report = report(&socket, source.clone());
+        let live = LiveObserver {
+            socket: &socket,
+            server_incarnation: &[7; 16],
+            peer_pid: Some(report.server_pid),
+            source: &source,
+        };
+        write_report(tmp.path(), &report).unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Current(_)
+        ));
+        // A currently running PID is not an incarnation fence.
+        let wrong = LiveObserver {
+            server_incarnation: &[8; 16],
+            ..live
+        };
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&wrong)),
+            Observation::Unknown { last: None, .. }
+        ));
+        let no_pid = LiveObserver {
+            peer_pid: None,
+            ..live
+        };
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&no_pid)),
+            Observation::Unknown { .. }
+        ));
+        report.observed_unix_ms = 0;
+        write_report(tmp.path(), &report).unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Unknown { .. }
+        ));
+        report.observed_unix_ms = unix_ms();
+        write_report(tmp.path(), &report).unwrap();
+        let other_source = CatalogSnapshot::from_entries(
+            tmp.path(),
+            &[phux_config::plugin::PluginConfigEntry {
+                manifest: tmp.path().join("missing.toml"),
+                enabled: true,
+            }],
+            0,
+        );
+        let changed = LiveObserver {
+            source: &other_source,
+            ..live
+        };
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&changed)),
+            Observation::Unknown { last: Some(_), .. }
+        ));
+        std::fs::remove_file(&socket).unwrap();
+        let _replacement = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Unknown { last: None, .. }
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn oversized_and_future_reports_are_unknown_and_publication_is_private() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let socket = tmp.path().join("private.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let source = CatalogSnapshot::from_entries(tmp.path(), &[], 0);
+        let mut report = report(&socket, source.clone());
+        let live = LiveObserver {
+            socket: &socket,
+            server_incarnation: &[7; 16],
+            peer_pid: Some(report.server_pid),
+            source: &source,
+        };
+        write_report(tmp.path(), &report).unwrap();
+        assert_eq!(
+            std::fs::metadata(tmp.path().join(REPORT_FILE))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let pending = tmp.path().join(format!(
+            ".{REPORT_FILE}.{}.{}.tmp",
+            report.server_pid, report.observed_unix_ms
+        ));
+        std::fs::write(&pending, b"another writer").unwrap();
+        assert!(write_report(tmp.path(), &report).is_err());
+        assert_eq!(
+            std::fs::read(&pending).unwrap(),
+            b"another writer",
+            "failed publication must not remove an unowned temp file"
+        );
+        report.schema_version = 99;
+        assert!(write_report(tmp.path(), &report).is_err());
+        std::fs::write(
+            tmp.path().join(REPORT_FILE),
+            serde_json::to_vec(&report).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Unknown { .. }
+        ));
+        std::fs::write(
+            tmp.path().join(REPORT_FILE),
+            vec![b' '; MAX_REPORT_BYTES + 1],
+        )
+        .unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Unknown { .. }
+        ));
+    }
 
     #[test]
     fn missing_observer_and_missing_report_are_unknown() {

@@ -7,6 +7,7 @@ use super::*;
 
 mod catalog;
 mod dispatch;
+mod reload;
 
 /// A catalog of just the config hooks in `hooks_toml`.
 fn catalog_from_toml(hooks_toml: &str) -> HookCatalog {
