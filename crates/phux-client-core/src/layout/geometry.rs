@@ -4,11 +4,15 @@
 //! current projection, record it, then reflow locally using the existing tiler.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::Hash;
 
 use thiserror::Error;
 
 use super::{ArrangementDoc, LayoutNode, ResourceId, SplitDir};
+
+mod topology;
+pub use topology::{TopologyClock, TopologySnapshot, TopologyToken};
 
 /// Why a proposed local resize could not be recorded.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -34,6 +38,7 @@ pub enum GeometryError {
 #[derive(Debug, Clone, Default)]
 pub struct ClientGeometry {
     groups: HashMap<[u8; 16], GroupGeometry>,
+    observed: HashMap<[u8; 16], TopologyToken>,
 }
 
 #[derive(Debug, Clone)]
@@ -44,9 +49,9 @@ struct GroupGeometry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum TopologyPart {
+enum TopologyPart<L: Eq + Hash = ResourceId> {
     Split(SplitDir),
-    Leaf(Vec<ResourceId>),
+    Leaf(HashSet<L>),
 }
 
 impl ClientGeometry {
@@ -61,6 +66,32 @@ impl ClientGeometry {
                 .and_then(|group| group.state.tree.as_ref())
                 .is_some_and(|tree| geometry.matches(shared, tree))
         });
+        self.observed
+            .retain(|id, _| shared.groups.iter().any(|group| group.id == *id));
+    }
+
+    /// Reconcile evidence collected at every canonical fold.
+    ///
+    /// This includes folds that disappeared before the client read. Missing or
+    /// changed tokens retire only that group's geometry. Observe before local
+    /// recording; first observation retires any pre-observation overrides.
+    /// Tokens prove continuity only within their producer, never ownership.
+    pub fn reconcile_observed(&mut self, shared: &ArrangementDoc, observation: &TopologySnapshot) {
+        self.groups.retain(|id, _| {
+            observation
+                .group_token(*id)
+                .is_some_and(|token| self.observed.get(id) == Some(&token))
+        });
+        self.observed = shared
+            .groups
+            .iter()
+            .filter_map(|group| {
+                observation
+                    .group_token(group.id)
+                    .map(|token| (group.id, token))
+            })
+            .collect();
+        self.reconcile(shared);
     }
 
     /// Project private ratios onto the existing tree without changing `shared`.
@@ -137,6 +168,7 @@ impl ClientGeometry {
     /// Forget geometry before replacing its owning connection or arrangement.
     pub fn clear(&mut self) {
         self.groups.clear();
+        self.observed.clear();
     }
 }
 
@@ -183,11 +215,10 @@ fn topology(shared: &ArrangementDoc, tree: &LayoutNode) -> Vec<TopologyPart> {
 fn collect_topology(shared: &ArrangementDoc, tree: &LayoutNode, out: &mut Vec<TopologyPart>) {
     match tree {
         LayoutNode::Leaf(id) => {
-            let mut members = shared
+            let members = shared
                 .slot_of(id)
                 .map_or_else(|| vec![id.clone()], |slot| slot.strip.clone());
-            members.sort();
-            out.push(TopologyPart::Leaf(members));
+            out.push(TopologyPart::Leaf(members.into_iter().collect()));
         }
         LayoutNode::Split {
             dir, left, right, ..
