@@ -436,7 +436,8 @@ impl Desk {
             | self.pump_onboarding(tx)
             | self.follow_accessibility()
             | self.phone_return(tx)
-            | self.settle_switcher();
+            | self.settle_switcher()
+            | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
         let mut arrived = self.expire_notice(tx);

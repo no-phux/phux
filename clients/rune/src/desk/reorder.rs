@@ -53,6 +53,10 @@ pub struct Reorder {
     /// passes over its neighbours as a dropped one does (`carried`).
     seen: Vec<ResourceId>,
     carried: Option<(ResourceId, f64)>,
+    /// The machine and view `seen` was drawn in: one noted in another
+    /// (the person changed the view, or the window another machine) says
+    /// nothing about what the news moved.
+    seen_in: u64,
     /// Where the pointer pressed the item held.
     origin: Option<[f32; 2]>,
     /// Where each tab, resource row and session header last laid out.
