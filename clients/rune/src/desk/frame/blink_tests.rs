@@ -109,6 +109,44 @@ fn a_lit_blinking_block_draws_as_a_steady_one() {
     assert_eq!(differ(&blinking, &steady), 0);
 }
 
+/// A blink flip and what it rebuilds: whether the poll asks for a view
+/// run, and the grid's phase before and after.
+fn flip(output: &str) -> (bool, bool, bool) {
+    let (client, mut rt) = crate::test_support::input_fixture_showing(output);
+    rt.frame(0.0);
+    blink_at(&client, &mut rt, 0.1);
+    let view = rt.state.connection.shown.as_ref().and_then(|s| s.view);
+    let frame = client.acquire_view(view.expect("a view")).expect("a frame");
+    let lit = crate::grid::blink_phase(&frame, rt.state.blink_on);
+    let before = rt.state.generation;
+    let mut redraw = false;
+    rt.update(|desk, tx| {
+        desk.clock = 0.7;
+        redraw = desk.blink(&client, tx);
+    });
+    assert_eq!(redraw, rt.state.generation > before);
+    let dark = crate::grid::blink_phase(&frame, rt.state.blink_on);
+    assert!(!rt.state.blink_on, "the dark phase");
+    (redraw, lit, dark)
+}
+
+/// The caret owns a blinking cursor: its flip leaves the grid's memo where
+/// it was and asks for no view run.
+#[test]
+fn a_blinking_cursor_leaves_the_grid_alone() {
+    let (redraw, lit, dark) = flip("\x1b[1 qwords");
+    assert!(!redraw, "no rebuild for the caret's fade");
+    assert_eq!(lit, dark, "the grid's memo version holds");
+}
+
+/// Text that blinks is the grid's: its flip redraws it.
+#[test]
+fn blinking_text_blinks_with_the_grid() {
+    let (redraw, lit, dark) = flip("\x1b[1 q\x1b[5mwords\x1b[0m");
+    assert!(redraw);
+    assert!(lit && !dark);
+}
+
 #[test]
 fn a_steady_cursor_stays_in_the_grid() {
     // DECSCUSR 2: a steady block.
