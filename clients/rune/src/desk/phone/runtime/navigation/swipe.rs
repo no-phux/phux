@@ -340,6 +340,8 @@ fn a_failed_page_landing_rebuilds_the_idle_stage_from_the_poll_alone() {
 #[test]
 fn return_is_pinned_beside_the_keyboard_and_sends_enter() {
     let (client, mut rt) = scene();
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    settle_ticks(&mut rt);
     let enter = crate::ui::element(&rt, "phone-key-Enter");
     let strip = crate::ui::element(&rt, "phone-strip");
     assert!(

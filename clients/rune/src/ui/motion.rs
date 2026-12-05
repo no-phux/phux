@@ -27,6 +27,54 @@ pub(crate) fn fade(t: &Tokens) -> Transition {
     gate(t, Transition::opacity())
 }
 
+/// The share of an entrance's presence its fade runs over, from its start.
+const SOLID_IN: (f32, f32) = (0.0, 0.3);
+/// The share of an exit's presence its fade runs over, from its start.
+const SOLID_OUT: (f32, f32) = (0.6, 1.0);
+
+/// `transition` with its fade run over only the near end of its presence,
+/// as Spotlight's and a sheet's are: solid within a few frames of arriving
+/// while its scale carries on, gone within a few of leaving, so the
+/// terminal under a panel never reads through the panel's words.
+pub(crate) const fn solid_soon(mut transition: Transition) -> Transition {
+    transition.insertion.opacity_window = SOLID_IN;
+    transition.removal.opacity_window = SOLID_OUT;
+    transition
+}
+
+/// What holds a modal: its scrim, or the holder of its scrim and card. It
+/// fades on the pop spring, solid as soon as the panel it carries
+/// ([`solid_soon`]), so the two arrive and leave as one.
+pub(crate) fn modal(t: &Tokens) -> Transition {
+    gate(t, solid_soon(Transition::opacity().springs(t.motion.pop)))
+}
+
+/// What a person's typing replaces: it lands at once with each key, as a
+/// search's results and their count do (`El::instant_changes`), and says
+/// so to the motion checks, which read its steps, swaps and a row gone
+/// for one key and back with the next as typing's, not as jumps or blinks.
+pub(crate) fn typed(e: El) -> El {
+    e.instant_changes()
+        .motion_intent(rune::MotionIntent::TYPING | rune::MotionIntent::PULSE)
+}
+
+/// One thing replacing another in place on `springs`, fading through: the
+/// one leaving is gone by halfway, the one coming shows from halfway, so
+/// their words never read over each other. Settings' categories.
+pub(crate) fn swap(springs: SpringPair, t: &Tokens) -> Transition {
+    let mut swap = Transition::opacity().springs(springs);
+    swap.insertion.opacity_window = (0.5, 1.0);
+    swap.removal.opacity_window = (0.5, 1.0);
+    gate(t, swap)
+}
+
+/// A hit area that takes its size at once, as the pointer needs it, and
+/// says so to the motion checks (`MotionIntent::STEP`).
+pub(crate) fn steps(e: El) -> El {
+    e.frame_motion(rune::Anim::INSTANT)
+        .motion_intent(rune::MotionIntent::STEP)
+}
+
 /// A fade in and out on `springs`, a pair of the tokens'.
 pub(crate) fn fade_on(springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, Transition::opacity().springs(springs))
@@ -73,22 +121,47 @@ pub(crate) fn tuck(t: &Tokens) -> Transition {
     )
 }
 
+/// The spring the stage moves on: a pane moving to its new place (a
+/// split, a close, zoom, a focus, a tab), the one a split brings growing
+/// in beside it, their rims and title rows. The drawer's, so a fold and a
+/// split move the panes alike: long enough that a pane crossing half the
+/// window eases off its place rather than leaping (the select spring's
+/// 0.16 s set off at 50 pt a frame), its bounce too small to pass a point.
+pub(crate) const fn stage(t: &Tokens) -> rune::Spring {
+    t.motion.drawer.enter
+}
+
 /// Grows in from the enter scale and shrinks back to it as it fades, on
-/// the list springs: a desktop pane card a split brings or a close takes.
-/// Its neighbours move into the room it leaves at once (`pop_layout`).
+/// the stage's springs: a desktop pane card a split brings or a close
+/// takes, on the spring its neighbour moves aside on.
 pub(crate) fn pane(t: &Tokens) -> Transition {
     gate(
         t,
-        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
+        Transition::scale(t.motion.enter_scale).springs(t.motion.drawer),
     )
+}
+
+/// A pane's title row, coming in and going as a split, a close or zoom
+/// gives the pane one or takes it: it slides down from the pane's top
+/// edge and back up behind it, on the stage's spring both ways, so the
+/// terminal under it moves with it and never shows through it.
+pub(crate) fn title_row(t: &Tokens) -> Transition {
+    slide(Edge::Top, pair(stage(t), stage(t)), t)
+}
+
+/// The focused pane's edge, faded in and out over the resting one on the
+/// stage's spring as focus comes and goes: it changes width as well as
+/// colour, and a width can't move.
+pub(crate) fn focus_edge(t: &Tokens) -> Transition {
+    fade_on(pair(stage(t), stage(t)), t)
 }
 
 /// A split's container and the sides in it: no entrance of their own, so
 /// a pane growing in (`pane`) or flying in shows at its own opacity. One
-/// a close or zoom takes fades on the list's exit, as every removal does,
-/// with the pane still in it.
+/// a close or zoom takes fades on the stage's exit, as every removal
+/// does, with the pane still in it.
 pub(crate) fn split(t: &Tokens) -> Transition {
-    gate(t, Transition::identity().springs(t.motion.list))
+    gate(t, Transition::identity().springs(t.motion.drawer))
 }
 
 /// A blinking cursor's opacity, fading between its phases on the fade
@@ -140,16 +213,20 @@ pub(crate) fn slide_fade(edge: Edge, springs: SpringPair, t: &Tokens) -> Transit
     )
 }
 
-/// A toast: it rises from the bottom edge on the pop spring, over any
-/// it replaces, and leaves fading as it sinks a step, on the pop's exit.
+/// A toast: it rises from the bottom edge on the pop spring, solid early
+/// in its rise, over any it replaces; one leaving fades where it is, gone
+/// early in the pop's exit ([`solid_soon`]), so two toasts' words never
+/// read over each other and nothing sinks back the way it came.
 pub(crate) fn toast(t: &Tokens) -> Transition {
     gate(
         t,
-        Transition::asymmetric(
-            Transition::move_edge(Edge::Bottom),
-            Transition::offset(0.0, t.space.s4).combined(Transition::opacity()),
-        )
-        .springs(t.motion.pop),
+        solid_soon(
+            Transition::asymmetric(
+                Transition::move_edge(Edge::Bottom).combined(Transition::opacity()),
+                Transition::opacity(),
+            )
+            .springs(t.motion.pop),
+        ),
     )
 }
 
@@ -214,6 +291,23 @@ pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
     }
 }
 
+/// One of the words that take turns in a place (a row's place and its
+/// state's word), keyed apart: the one leaving fades out as the one
+/// arriving fades in over it, on the recolour curve, as the state's mark
+/// beside them does. Under Reduce Motion it changes at once.
+pub(crate) fn turn(e: El, t: &Tokens) -> El {
+    if t.motion.reduced {
+        return e.transition(Transition::none());
+    }
+    recolored(e, t)
+}
+
+/// The place words take turns in ([`turn`]): their crossfade overlaps
+/// by design.
+pub(crate) fn turns(e: El) -> El {
+    e.motion_intent(rune::MotionIntent::COMPOSITE)
+}
+
 fn recolored(e: El, t: &Tokens) -> El {
     let curve = recolor_curve(t);
     e.transition(Transition::opacity())
@@ -229,10 +323,14 @@ fn pulse(t: &Tokens) -> rune::LoopSpec {
 
 /// A dragged row lifted off the list: raised over its neighbours on the
 /// floating tier's shadow, a touch larger, following the pointer `dy`
-/// exactly. Under Reduce Motion it does not grow.
+/// exactly. Under Reduce Motion it does not grow. Its ground is there from
+/// the first frame: one fading in would let what it passes show through.
 pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
     let e = t
-        .elevate_panel(e.fill(ground), super::tokens::Tier::Floating)
+        .elevate_panel(
+            e.fill(ground).motion(rune::Spring::NONE),
+            super::tokens::Tier::Floating,
+        )
         .raise()
         .offset(0.0, dy)
         .offset_motion(rune::Anim::INSTANT);
@@ -242,6 +340,28 @@ pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
         e.scale(t.motion.lift_scale)
             .scale_motion(t.motion.select.enter)
     }
+}
+
+/// A sidebar row the server's news carries past its neighbours: it
+/// stands on the sidebar's `ground`, there from the first frame (one that
+/// faded in would let their words show through), while its slot still
+/// glides on its own spring.
+pub(crate) fn carried(e: El, ground: rune::Color) -> El {
+    e.fill(ground).motion(rune::Spring::NONE)
+}
+
+/// A dropped row settling into its place on the list spring, still over
+/// the rows it passes on its `ground`, so their words never show through.
+pub(crate) fn landing(e: El, ground: rune::Color, t: &Tokens) -> El {
+    aside(e.fill(ground), 0.0, t).raise()
+}
+
+/// A row of the sidebar's list: it grows open and shuts with its space
+/// (`rows`). Leaving, it also fades on the press spring, quicker than its
+/// space closes, so it is gone before the rows below cross where it stood.
+/// It arrives as nothing, so the selection can fly into it.
+pub(crate) fn list_row(e: El, t: &Tokens) -> El {
+    e.transition(holder(t.motion.press, t))
 }
 
 /// A row stepping aside by `dy` for a dragged one, on the list spring.
@@ -276,6 +396,8 @@ mod tests {
             ("page", page(1.0, t)),
             ("slide_fade", slide_fade(Edge::Top, m.pop, t)),
             ("holder", holder(m.pop, t)),
+            ("modal", modal(t)),
+            ("swap", swap(m.select, t)),
             ("toast", toast(t)),
             ("enter", t.enter()),
             ("sheet", crate::ui::phone::motion::sheet(t)),

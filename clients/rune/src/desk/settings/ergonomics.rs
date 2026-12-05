@@ -5,6 +5,13 @@ mod tests;
 use super::Desk;
 
 impl Desk {
+    pub fn toggle_square_phone_corners(&mut self) {
+        self.settings.square_phone_corners = !self.settings.square_phone_corners;
+        let _ = self
+            .prefs
+            .set("square_phone_corners", &self.settings.square_phone_corners);
+    }
+
     /// The desktop's existing native material, without a hidden onboarding step.
     pub fn next_glass(&mut self) {
         let next = match self.settings.glass {

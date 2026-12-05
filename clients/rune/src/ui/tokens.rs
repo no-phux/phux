@@ -114,6 +114,7 @@ fn icon_at(scale: f32) -> tok::Icon {
 )]
 pub(crate) struct Inputs {
     pub(crate) form: Form,
+    pub(crate) square_corners: bool,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
     pub(crate) theme: Option<Theme>,
     /// The system appearance, which picks the house mode with no theme.
@@ -137,12 +138,34 @@ pub(crate) struct Inputs {
     pub(crate) accent: Option<Rgb8>,
 }
 
+/// Continuous phone curves, from small details to controls, grouped cards
+/// and sheets. A 12-point inset inside a 28-point sheet leaves a 16-point
+/// card. Pills use the renderer's half-height clamp.
+const PHONE_RADIUS: tok::Radius = tok::Radius {
+    xs: 4.0,
+    sm: 8.0,
+    md: 12.0,
+    lg: 16.0,
+    xl: 28.0,
+    full: tok::RADIUS.full,
+};
+
+const SQUARE_RADIUS: tok::Radius = tok::Radius {
+    xs: 0.0,
+    sm: 0.0,
+    md: 0.0,
+    lg: 0.0,
+    xl: 0.0,
+    full: 0.0,
+};
+
 impl Hash for Inputs {
     fn hash<H: Hasher>(&self, h: &mut H) {
         // No `..`: a field added to `Inputs` does not build until it is
         // hashed here, so the version can never miss a knob.
         let Self {
             form,
+            square_corners,
             theme,
             dark,
             forced,
@@ -155,7 +178,7 @@ impl Hash for Inputs {
             density,
             accent,
         } = *self;
-        (form, theme, dark, forced, density, accent).hash(h);
+        (form, square_corners, theme, dark, forced, density, accent).hash(h);
         (
             increased_contrast,
             reduce_transparency,
@@ -172,6 +195,7 @@ impl Inputs {
     pub(crate) const fn system(dark: bool) -> Self {
         Self {
             form: Form::Desktop,
+            square_corners: false,
             theme: None,
             dark,
             forced: None,
@@ -346,7 +370,12 @@ impl Tokens {
         } else {
             Tiers::new(&roles)
         };
-        let kit = kit::build(&roles, &tiers, &motion, scale);
+        let radius = match (inputs.form, inputs.square_corners) {
+            (Form::Desktop, _) => tok::RADIUS,
+            (Form::Phone, false) => PHONE_RADIUS,
+            (Form::Phone, true) => SQUARE_RADIUS,
+        };
+        let kit = kit::build(&roles, &tiers, &motion, scale, radius);
         let controls = [false, true].map(|disabled| kit::controls(&kit, &roles, disabled));
         Self {
             kit,
@@ -355,7 +384,7 @@ impl Tokens {
             roles,
             form: inputs.form,
             space: tok::SPACE,
-            radius: tok::RADIUS,
+            radius,
             list: List::at(inputs.density),
             icon: icon_at(scale),
             ty,
@@ -501,19 +530,21 @@ impl Tokens {
     }
 
     /// The radius of a surface nested `inset` inside one of `outer`:
-    /// the outer radius minus the inset, never under `xs`, so the
-    /// two curves run parallel.
+    /// the outer radius minus the inset, so the curves run parallel.
+    /// Desktop keeps its minimum corner; phone corners can meet square.
     pub(crate) fn nested(&self, outer: f32, inset: f32) -> f32 {
-        (outer - inset).max(self.radius.xs)
+        let floor = if self.touch() { 0.0 } else { self.radius.xs };
+        (outer - inset).max(floor)
     }
 
     /// The one modal entry: entries scale up from `enter_scale` on the pop
-    /// spring, exits fade on its quicker exit.
+    /// spring, exits fade on its quicker exit, both solid soon
+    /// ([`super::motion::solid_soon`]).
     pub(crate) fn enter(&self) -> rune::Transition {
-        rune::Transition::asymmetric(
+        super::motion::solid_soon(rune::Transition::asymmetric(
             rune::Transition::scale(self.motion.enter_scale).springs(self.motion.pop),
             rune::Transition::opacity().springs(self.motion.pop),
-        )
+        ))
     }
 
     /// `c` at opacity `a`, blend-correct (`Kit::alpha`).
@@ -524,5 +555,11 @@ impl Tokens {
     /// Whether the window is drawn in its dark mode.
     pub(crate) const fn dark(&self) -> bool {
         self.roles.mode.is_dark()
+    }
+
+    /// Whether the text size is large enough that a phone stacks what
+    /// would sit side by side and gives words every line they need.
+    pub(crate) fn large_text(&self) -> bool {
+        self.type_scale >= layout::PHONE.stacked_title_scale
     }
 }

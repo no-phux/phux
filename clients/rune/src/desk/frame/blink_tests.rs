@@ -1,6 +1,6 @@
 //! A blinking cursor fades between its phases, comes back solid at once
 //! when typing restarts it, and flips without a fade under Reduce Motion.
-//! A steady cursor stays in the grid.
+//! A steady cursor is drawn over the grid too, and focus keeps the rows.
 
 use std::sync::Arc;
 
@@ -147,11 +147,64 @@ fn blinking_text_blinks_with_the_grid() {
     assert!(lit && !dark);
 }
 
+/// The grid's rows, by the paths they are drawn at.
+fn rows(rt: &Runtime<Desk>) -> Vec<String> {
+    let mut rows: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| {
+            e.path.contains("/grid-") && e.key.as_deref().is_some_and(|k| k.starts_with('r'))
+        })
+        .map(|e| e.path)
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// A steady cursor is the caret's too, whole: focus moving turns it
+/// hollow there and leaves every grid row mounted where it was, so the
+/// rows never remount as focus goes from pane to pane.
 #[test]
-fn a_steady_cursor_stays_in_the_grid() {
+fn a_steady_cursor_is_drawn_over_the_grid_and_focus_keeps_the_rows() {
     // DECSCUSR 2: a steady block.
-    let (_client, mut rt) = crate::test_support::input_fixture_showing("\x1b[2 q");
+    let (_client, mut rt) = crate::test_support::input_fixture_showing("\x1b[2 qwords");
+    rt.update(|desk, _| desk.focused = true);
     rt.frame(0.0);
-    assert!(rt.presented("caret").is_none());
-    assert!(rt.presented("cursor").is_some());
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "drawn whole");
+    let (lit, before) = (rt.presented("cursor"), rows(&rt));
+    assert!(lit.is_some() && !before.is_empty());
+    rt.update(|desk, _| desk.focused = false);
+    rt.frame(TICK);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "still drawn");
+    assert_eq!(rows(&rt), before, "no row remounts");
+}
+
+/// What a steady block cursor draws over a cell showing `output`'s last
+/// character: the caret's elements under its row.
+fn caret_parts(output: &str) -> usize {
+    let (_client, mut rt) = crate::test_support::input_fixture_showing(output);
+    rt.update(|desk, _| desk.focused = true);
+    rt.frame(0.0);
+    let caret = (rt.elements().into_iter())
+        .find(|e| e.key.as_deref() == Some("caret"))
+        .expect("the cursor")
+        .path;
+    (rt.elements().into_iter())
+        .filter(|e| e.path.starts_with(&format!("{caret}/")))
+        .count()
+}
+
+/// The block covers its cell's underline and strikethrough as it covers
+/// its letter, so it draws them again over itself in the letter's colour.
+#[test]
+fn a_steady_block_keeps_its_cells_lines() {
+    let plain = caret_parts("\x1b[2 qx\x1b[1D");
+    assert_eq!(
+        caret_parts("\x1b[2 q\x1b[4mx\x1b[0m\x1b[1D"),
+        plain + 1,
+        "its underline"
+    );
+    assert_eq!(
+        caret_parts("\x1b[2 q\x1b[4;9mx\x1b[0m\x1b[1D"),
+        plain + 2,
+        "and strikethrough"
+    );
 }

@@ -101,6 +101,7 @@ fn a_theme_changing_under_one_id_changes_the_version() {
 fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
     let Inputs {
         form,
+        square_corners: _,
         theme,
         dark,
         forced,
@@ -220,6 +221,13 @@ fn chrome_turned(
     accent: Option<Rgb8>,
 ) -> Vec<(&'static str, Inputs)> {
     vec![
+        (
+            "square_corners",
+            Inputs {
+                square_corners: !base.square_corners,
+                ..base
+            },
+        ),
         (
             "density",
             Inputs {

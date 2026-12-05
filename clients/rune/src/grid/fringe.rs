@@ -1,46 +1,34 @@
 //! The row under a scrolled-back viewport, which the replica projects with
-//! it, drawn below the last row so trackpad scrolling can show part of a
-//! row more than the viewport holds (`Desk::glide`).
+//! it, drawn as the grid's last row so trackpad scrolling can show part of
+//! a row more than the viewport holds (`Desk::glide`). It is named by what
+//! it shows, as every row is: crossing a row's edge, the viewport's last
+//! row becomes the fringe (or the fringe its last row) as the same
+//! element, where it was, rather than one going as a copy comes.
 
-use phux_client_runtime::draw::{DrawList, Visibility};
+use std::collections::HashMap;
+
+use phux_client_runtime::draw::{DrawList, Theme, Visibility};
 use phux_client_runtime::publication::GridFrame;
-use rune::{El, el, memo};
+use rune::{Color, El, memo};
 
-use super::{Bold, Metrics, row_el, split, theme};
-use crate::theme::Selection;
+use super::{Metrics, row_el, split};
 
-/// `frame`'s fringe row, placed just under its last row. `None` when the
-/// frame has none: it follows the live tail, where nothing is below.
-pub(crate) fn fringe(
+/// `frame`'s fringe row, numbered after the rows in `seen`. `None` when
+/// the frame has none: it follows the live tail, where nothing is below.
+pub(super) fn row(
     frame: &GridFrame,
+    theme: &Theme<Color>,
+    visibility: Visibility,
     metrics: &Metrics,
-    selection: Selection,
-    bold: Bold,
+    seen: &mut HashMap<u64, u16>,
 ) -> Option<El> {
-    if frame.buffer.fringe.is_empty() {
-        return None;
-    }
-    let version = (
-        std::ptr::from_ref(frame) as usize,
-        (frame.generation, frame.last_seq),
-        (metrics.font_size.to_bits(), metrics.cell_w.to_bits()),
-        selection.key(),
-        bold,
-    );
-    let row = memo(format!("fringe-{}", frame.terminal_id), version, || {
-        let Some(below) = frame.fringe() else {
-            return el();
-        };
-        let list = DrawList::build(&below, &theme(selection, bold), Visibility::default());
-        let rows = split(&list);
-        let ground = list.background;
-        rows.first()
-            .map_or_else(el, |row| row_el(&list, row, metrics).fill(ground))
-    });
-    let width = f32::from(frame.cols) * metrics.cell_w;
-    let top = f32::from(frame.rows) * metrics.cell_h;
-    // It comes, goes and changes with the scroll at once, as the grid's
-    // rows do.
-    let row = el().absolute(0.0, top).w(width).child(row);
-    Some(row.instant_changes().transition(rune::Transition::none()))
+    let below = frame.fringe()?;
+    let list = DrawList::build(&below, theme, visibility);
+    let rows = split(&list);
+    let row = rows.first()?;
+    let version = row.version(&list, metrics);
+    let twin = seen.entry(version).or_default();
+    let id = format!("r{version:x}-{twin}");
+    *twin += 1;
+    Some(memo(id, version, || row_el(&list, row, metrics)))
 }

@@ -223,6 +223,13 @@ enum InputContractTests {
         try f.synchronize()
         try require(f.input.context == nil, "Stale frame reopened natively dismissed input")
         try require(dismissals == 1, "Native dismissal must be emitted once")
+        f.snapshot["wanted"] = false
+        try f.synchronize()
+        try require(f.input.context == nil, "Acknowledging dismissal must keep input hidden")
+        f.snapshot["wanted"] = true
+        try f.synchronize()
+        try require(f.input.context != nil, "The same owner must be able to reopen input")
+        f.input.textViewDidEndEditing(f.input)
         f.snapshot["token"] = UInt64(8)
         try f.synchronize()
         try require(f.input.context?.token == 8, "A new owner must be able to request input")

@@ -364,7 +364,7 @@ macro_rules! region {
 /// from the cell edges avoids font side bearings and line-height gaps in
 /// terminal UIs that use half blocks for smooth panels.
 #[must_use]
-pub(crate) fn block_regions(text: &[u8]) -> Option<&'static [BlockRegion]> {
+pub fn block_regions(text: &[u8]) -> Option<&'static [BlockRegion]> {
     Some(match std::str::from_utf8(text).ok()? {
         "▀" => &[region!(0, 0, 8, 4)],
         "▁" => &[region!(0, 7, 8, 1)],

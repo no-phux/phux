@@ -214,8 +214,9 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let t = p;
     let card = question_card(desk, t)?;
-    // The card pops in as every other modal does, over a scrim that
-    // fades: siblings in a holder, so each plays its own entrance.
+    // The card pops in as every other modal does, over a scrim: siblings
+    // in a holder that fades as a modal's scrim does (`motion::modal`),
+    // the scrim riding it and the card scaling up inside it.
     let sheet = row()
         .key("confirm-sheet")
         // It arrives as nothing, so the card plays its own entrance.
@@ -240,7 +241,7 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(
         el().key("confirm")
             .cover()
-            .transition(crate::ui::motion::holder(t.motion.pop, t))
+            .transition(crate::ui::motion::modal(t))
             .child(scrim)
             .child(sheet),
     )

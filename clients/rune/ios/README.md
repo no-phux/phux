@@ -91,11 +91,11 @@ unlock the selected keychain, not an unrelated default.
 
 ### Scheduled phone updates
 
-With an explicit standing installation order, the upstream follower delivers
-qualified native development builds to the registered iPhone using signed
-ad-hoc distribution and its existing paired-device connection, not TestFlight.
-[DELIVERY.md](./DELIVERY.md) defines the private `PHONE.json` configuration,
-early installed-version check, source-derived build number, immutable OTA
+`just phone` puts the newest green main on the registered iPhone using
+signed ad-hoc distribution and its existing paired-device connection, not
+TestFlight; `just phone install-watch` does it every time main moves.
+[DELIVERY.md](./DELIVERY.md) defines the private configuration, early
+installed-version check, source-derived build number, immutable OTA
 fallback, in-place install and independent verification. No uninstall,
 credential reset, app launch or silent-OTA claim is part of delivery.
 

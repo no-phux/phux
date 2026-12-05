@@ -27,9 +27,18 @@ impl Desk {
             self.link.settling_until = self.clock + SETTLING;
         }
         let settling = self.clock < self.link.settling_until;
+        if arrived {
+            self.note_row_order();
+        }
         if arrived && !settling && !self.connection.divider.dragging() {
             tx.animated();
         }
+    }
+
+    /// The app's clock moved, and nothing else: a test window's poll.
+    #[cfg(test)]
+    pub(crate) const fn set_clock(&mut self, clock: f64) {
+        self.clock = clock;
     }
 }
 
@@ -61,6 +70,52 @@ mod tests {
             assert!(!changes_resources(event), "{event:?}");
         }
         assert!(changes_resources(&Event::TopologyChanged));
+    }
+
+    /// An agent's new state changes what its row shows, so its mark
+    /// crossfades as an arrival moves; saying the same again moves nothing.
+    #[test]
+    fn an_agents_new_state_is_an_arrival() {
+        let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+        let client = &replica.client;
+        let mut desk = replica.window();
+        let mut tx = rune::Tx::default();
+        let _ = client.take_activity();
+        let mut say = |state: &str| {
+            let mut observation = client.take_activity();
+            observation.events = vec![crate::test_support::server::agent(1, "claude", state)];
+            desk.observe(client, observation, &mut tx).reshaped
+        };
+        assert!(say("working"), "an agent appears");
+        assert!(say("blocked"), "it needs you");
+        assert!(!say("blocked"), "it says so again");
+    }
+
+    /// A line typed in a plain shell runs and finishes a command: no news,
+    /// so typing never sets the window's springs going.
+    #[test]
+    fn a_shell_command_is_no_arrival() {
+        use phux_client_runtime::control::Event;
+        let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+        let client = &replica.client;
+        let mut desk = replica.window();
+        let mut tx = rune::Tx::default();
+        let _ = client.take_activity();
+        let terminal_id = phux_protocol::ids::ResourceId::local(1);
+        for event in [
+            Event::CommandStarted {
+                terminal_id: terminal_id.clone(),
+            },
+            Event::CommandFinished {
+                terminal_id,
+                exit_code: Some(0),
+            },
+        ] {
+            let mut observation = client.take_activity();
+            observation.events = vec![event];
+            let observed = desk.observe(client, observation, &mut tx);
+            assert!(!observed.reshaped, "{observed:?}");
+        }
     }
     use crate::test_support::drive::TICK;
     use rune::{El, Runtime, col};

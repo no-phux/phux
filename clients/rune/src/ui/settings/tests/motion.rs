@@ -1,5 +1,5 @@
 //! How a desktop category switch moves: the rail's selection slides, and
-//! the page crossfades to the next, which opens at its top.
+//! the page fades through to the next, which opens at its top.
 
 use super::{Category, Desk, Runtime, rect};
 use crate::test_support::drive::{run_frames, settle_frames};
@@ -29,22 +29,33 @@ fn between(v: f32, a: f32, b: f32) -> bool {
     v > a.min(b) + 0.01 && v < a.max(b) - 0.01
 }
 
+/// The selection slides; the page it leaves is gone before the next
+/// shows, so their words never read over each other.
 #[test]
-fn a_category_switch_crossfades_its_page_and_slides_the_selection() {
+fn a_category_switch_fades_through_its_page_and_slides_the_selection() {
     let mut rt = desktop(false);
     assert_eq!(rt.state.settings_scroller(), APPEARANCE);
     let from = rect(&rt, "settings-rail-selection")[1];
     assert_eq!(from, rect(&rt, Category::Appearance.key())[1]);
     let to = rect(&rt, Category::Terminal.key())[1];
     pick(&mut rt, Category::Terminal);
-    run_frames(&mut rt, 3);
-    let mid = rect(&rt, "settings-rail-selection")[1];
-    assert!(between(mid, from, to), "mid-flight: {mid}, {from}..{to}");
-    let leaving = opacity(&rt, APPEARANCE).expect("the page it leaves");
-    let coming = opacity(&rt, TERMINAL).expect("the page it opens");
-    assert!(between(leaving, 0.0, 1.0), "the old page fades: {leaving}");
-    assert!(between(coming, 0.0, 1.0), "the new page fades in: {coming}");
-    run_frames(&mut rt, 60);
+    let (mut left, mut came) = (false, false);
+    for frame in 0..60 {
+        if frame == 3 {
+            let mid = rect(&rt, "settings-rail-selection")[1];
+            assert!(between(mid, from, to), "mid-flight: {mid}, {from}..{to}");
+        }
+        let leaving = opacity(&rt, APPEARANCE).unwrap_or(0.0);
+        let coming = opacity(&rt, TERMINAL).unwrap_or(0.0);
+        assert!(
+            leaving < 0.01 || coming < 0.01,
+            "both pages show: {leaving}, {coming}"
+        );
+        left |= between(leaving, 0.0, 1.0);
+        came |= between(coming, 0.0, 1.0);
+        run_frames(&mut rt, 1);
+    }
+    assert!(left && came, "each page fades, out then in");
     assert_eq!(
         rect(&rt, "settings-rail-selection")[1],
         to,

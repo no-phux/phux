@@ -134,6 +134,9 @@ lto = "thin"
 [profile.test]
 opt-level = 1
 
+[profile.test.package.phux-rune]
+opt-level = 0
+
 [lints.rust]
 # Rune exception: only `#[allow(unsafe_code)]` modules (platform FFI) use unsafe.
 unsafe_code = "deny"

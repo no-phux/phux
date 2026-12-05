@@ -40,8 +40,8 @@ impl Lit {
 
 /// Paint focus with the control-contrast edge. Its extra width also
 /// distinguishes it in forced colors, where both edges use system text.
-/// The edge is keyed `rim`, so a focus that moves recolours it on the
-/// stage's spring rather than swapping it.
+/// The resting edge is keyed `rim` and the focused one `rim-focus` over
+/// it, so a focus that moves crossfades the two on the stage's spring.
 pub(in crate::ui) fn card(content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
     rimmed(None, content, ground, lit, t)
 }
@@ -54,11 +54,9 @@ pub(super) fn pane_card(id: &ResourceId, content: El, ground: Color, lit: Lit, t
 fn rimmed(id: Option<&ResourceId>, content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
     let r = lit.radius(t);
     let b = &t.roles.border;
-    let (width, ink) = match lit {
-        Lit::Resting => (t.space.hairline, b.base.paint()),
-        Lit::Focused => (t.space.focus_ring.width, b.control.paint()),
-        Lit::Flush => return card_base(content, ground, r),
-    };
+    if lit == Lit::Flush {
+        return card_base(content, ground, r);
+    }
     // A card's content keeps its own size while the card flies; its edge
     // flies on its own, so it outlines the moving card, not where it lands.
     let edge = |key: &str| {
@@ -66,21 +64,35 @@ fn rimmed(id: Option<&ResourceId>, content: El, ground: Color, lit: Lit, t: &Tok
         match id {
             Some(id) => rim
                 .matched(format!("pane-{key}-{id}"))
-                .matched_motion(t.motion.select.enter),
+                .matched_motion(crate::ui::motion::stage(t)),
             None => rim,
         }
     };
-    let frame = card_base(content, ground, r);
+    // Every card has the resting edge; focus fades its wider edge in over
+    // it (`motion::focus_edge`), and out as focus leaves.
+    let frame =
+        card_base(content, ground, r).child(edge("rim").border(t.space.hairline, b.base.paint()));
+    if lit != Lit::Focused {
+        return frame;
+    }
+    let width = t.space.focus_ring.width;
+    let focus = crate::ui::motion::focus_edge(t);
     // A program can choose a background equal to CanvasText. Back the
     // thicker forced-colour focus rim with Canvas so one edge still reads.
-    let frame = if lit == Lit::Focused && t.forced {
+    let frame = if t.forced {
         frame.child(
-            edge("rim-backing").border(width + t.space.hairline, t.roles.layer.ground.paint()),
+            edge("rim-backing")
+                .border(width + t.space.hairline, t.roles.layer.ground.paint())
+                .transition(focus),
         )
     } else {
         frame
     };
-    frame.child(edge("rim").border(width, ink))
+    frame.child(
+        edge("rim-focus")
+            .border(width, b.control.paint())
+            .transition(focus),
+    )
 }
 
 fn card_base(content: El, ground: Color, r: f32) -> El {
@@ -112,7 +124,7 @@ pub(super) fn phone_document_card(content: El, t: &Tokens) -> El {
 /// Keep the pane keyed by its resource as the tree changes. On the
 /// desktop a pane the tree moves (a split beside it, a neighbour closed,
 /// zoom) mounts under a new path, so it flies from where it was drawn to
-/// its new place on the select spring, the stage's, its content kept at
+/// its new place on the stage's spring, its content kept at
 /// its own size and cropped to the moving card rather than stretched. One
 /// that is new grows in, and one that closes shrinks and fades as its
 /// neighbours take its room.
@@ -124,6 +136,6 @@ pub(super) fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     card.key(key.clone())
         .matched(key)
         .matched_crop()
-        .matched_motion(t.motion.select.enter)
+        .matched_motion(crate::ui::motion::stage(t))
         .transition(crate::ui::motion::pane(t))
 }

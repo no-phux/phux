@@ -301,6 +301,18 @@ fn phone_action_icons_follow_the_first_line_at_every_requested_text_size() {
                     focus(&mut rt, key);
                     first_line(&rt, key);
                 }
+                assert!(rt.find("phone-show-commands").is_some());
+                for key in [
+                    "phone-pane-picker",
+                    "phone-show-keyboard",
+                    "phone-show-composer",
+                    "phone-show-commands",
+                ] {
+                    if rt.find(key).is_some() {
+                        focus(&mut rt, key);
+                        first_line(&rt, key);
+                    }
+                }
                 unread_first_line(&mut rt);
                 no_input(&client);
             }

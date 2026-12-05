@@ -187,13 +187,11 @@ pub(crate) const SETTINGS: Settings = Settings {
 /// Widths a Settings link row's value keeps.
 pub(crate) struct SettingsLink {
     pub(crate) value_max: f32,
-    pub(crate) phone_title_min: f32,
     pub(crate) phone_value_max: f32,
 }
 
 pub(crate) const SETTINGS_LINK: SettingsLink = SettingsLink {
     value_max: 120.0,
-    phone_title_min: 80.0,
     phone_value_max: 140.0,
 };
 
@@ -322,7 +320,7 @@ pub(crate) struct Phone {
 
 pub(crate) const PHONE: Phone = Phone {
     tab_max_w: SPACE.s16 * 2.0,
-    minimap: (SPACE.s12 * 2.0, SPACE.s16),
+    minimap: (SPACE.s12, SPACE.s8),
     stacked_title_scale: 1.4,
     menu_w: SPACE.s16 * 4.0,
 };

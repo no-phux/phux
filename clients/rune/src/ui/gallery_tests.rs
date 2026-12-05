@@ -8,7 +8,7 @@ use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 use crate::test_support::drive::settle;
-use crate::test_support::server::{self, agent, pane, session};
+use crate::test_support::server;
 use crate::theme::Theme;
 
 pub(super) mod fixture;
@@ -19,17 +19,6 @@ mod states;
 use fixture::{Locale, Look};
 
 use crate::test_support::{GALLERY, PHONE, SCALE};
-
-const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
-\x1b[2m> \x1b[0mrestyle the sidebar on rune-kit\r\n\r\n\
-\x1b[38;5;245m⏺\x1b[0m Reading \x1b[1mclients/rune/src/ui/sidebar.rs\x1b[0m\r\n\
-\x1b[38;5;245m⏺\x1b[0m Running \x1b[1mcargo test --locked\x1b[0m\r\n\
-   Compiling phux-rune v0.1.0\r\n\
-    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.2s\r\n\
-     Running unittests src/lib.rs\r\n\
-test ui::gallery_tests::the_gallery_paints ... \x1b[32mok\x1b[0m\r\n\
-test result: \x1b[32mok\x1b[0m. 1412 passed; 0 failed; 3 ignored\r\n\r\n\
-\x1b[38;5;214m?\x1b[0m Commit these changes? \x1b[2m(y/n)\x1b[0m ";
 
 /// A window attached to a populated server: three sessions, agents in
 /// every state the wire carries, the first terminal on screen with real
@@ -63,69 +52,18 @@ fn window_with(
     phone: bool,
     split: bool,
 ) -> Runtime<Desk> {
-    use phux_client_core::layout::{LayoutNode, SplitDir};
-    let mut replica =
-        crate::test_support::terminal::Replica::new(120, 40, if split { 2 } else { 1 });
-    replica.feed(SCREEN);
-    let mut desk = crate::test_support::window().with_phone(phone);
+    let scene = crate::test_support::scene::Scene::new(|s| locale.say(s), split);
+    let mut desk = scene.desk.with_phone(phone);
     desk.settings.theme = theme;
-    replica.show(&mut desk);
-    if split {
-        let second = phux_protocol::ids::ResourceId::local(2);
-        desk.connection
-            .others
-            .insert(second.clone(), Some(replica.views[1]));
-        desk.connection.layout = Some(LayoutNode::Split {
-            dir: SplitDir::Horizontal,
-            ratio: 0.5,
-            left: Box::new(LayoutNode::Leaf(replica.terminal.clone())),
-            right: Box::new(LayoutNode::Leaf(second)),
-        });
-    }
-    let t = |s: &str| locale.say(s);
-    let (phux, website, mobile) = (
-        session(1, t("phux"), 1),
-        session(2, t("website"), 2),
-        session(3, t("phux-mobile"), 3),
-    );
-    let panes = vec![
-        pane(1, &phux, t("restyle sidebar"), Some("~/workspace/phux")),
-        pane(2, &phux, t("cargo test"), Some("~/workspace/phux")),
-        pane(3, &phux, t("review #2617"), Some("~/workspace/phux")),
-        pane(4, &website, t("docs build"), Some("~/workspace/website")),
-        pane(5, &website, "zsh", Some("~/workspace/website")),
-        pane(
-            6,
-            &mobile,
-            t("ios snapshots"),
-            Some("~/workspace/phux-mobile"),
-        ),
-        pane(
-            7,
-            &mobile,
-            t("android build"),
-            Some("~/workspace/phux-mobile"),
-        ),
-    ];
-    let mut topology = crate::desk::topology(vec![phux, website, mobile], panes);
-    server::terminal_resources(&mut topology);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
     // The embedded client reports its own one-terminal graph on the first
     // frame; the fixture's replaces it after.
     rt.frame(0.0);
-    rt.update(move |d, _| {
-        d.connection.topology = Some(topology);
-        for event in [
-            agent(1, "claude", "working"),
-            agent(3, "codex", "blocked"),
-            agent(4, "claude", "done"),
-            agent(6, "opencode", "working"),
-            agent(7, "gemini", "idle"),
-        ] {
-            d.activities.apply(&event, &[]);
-        }
-    });
+    rt.update(crate::test_support::scene::Scene::arrive(
+        scene.topology,
+        scene.agents,
+    ));
     rt
 }
 
@@ -179,9 +117,8 @@ fn gallery_visual_review_frames() {
     surfaces(gpu, || window(GALLERY, true, mocha, Locale::En), "mocha");
 }
 
-/// The phone's terminal with three tabs: with the keyboard down its chrome
-/// is three rows; typing tucks the tabs away, leaving two, and the title
-/// says which tab is shown. Painted in the `gallery` family as
+/// The phone's terminal with three tabs: typing swaps the tab dock for
+/// the key rail and puts the current tab number in the title. Painted as
 /// `phone-terminal-tabs` and `phone-terminal-typing`.
 #[test]
 fn phone_terminal_chrome_visual_review_frames() {
@@ -208,15 +145,16 @@ fn phone_terminal_chrome_visual_review_frames() {
         // Back, where you are and more on one touch-target row; the tabs
         // one row; the keys one row: every other point is the terminal's.
         assert!(height("phone-top") <= 48.5, "{}", height("phone-top"));
-        assert!(height("phone-accessory") <= 48.5);
         let said = rt
             .elements()
             .iter()
             .any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("tab 2 of 3")));
         if typing {
+            assert!(height("phone-accessory") <= 48.5);
             assert!(rt.presented("phone-tab-strip").is_none(), "tucked away");
             assert!(said, "the title names the tab");
         } else {
+            assert!(rt.presented("phone-accessory").is_none());
             assert!(height("phone-tab-strip") <= 44.5);
             assert!(!said, "the strip names it");
         }

@@ -1,5 +1,5 @@
 //! The phone form: a live terminal with touch chrome outside its viewport:
-//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. `UIKit`
+//! a top bar, tabs, accessory bar and keyboard. `UIKit`
 //! owns the native safe areas and keyboard; the desktop preview draws its
 //! own substitutes (see `clients/rune/MOBILE_GAPS.md`).
 //!
@@ -14,7 +14,7 @@ use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
 use super::tokens::{Paint, Tokens};
-use super::{icons, news, overlay, panes, spatial, status};
+use super::{icons, news, overlay, panes, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
@@ -114,18 +114,19 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .pt(top)
         .child(top_bar)
         .child(stage)
-        .children(
-            (!desk.settings_open)
-                .then(|| tab_pills(desk, controls))
-                .flatten(),
-        )
         .children(composer::view(desk, controls))
         // Find docks over the key bar, out of the terminal it searches.
         .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten());
     // Sessions and Actions are lists, not a terminal: no key bar, and their
     // search keyboard's Return is its Done. Settings keeps the bar only for
     // its search's Done.
-    let bar = desk.phone_page().is_none() && (!desk.settings_open || keyboard_visible);
+    let native_editor = desk.native.is_some() && crate::desk::native_input::editing(desk);
+    let bar = desk.phone_page().is_none()
+        && match desk.native {
+            Some(_) if native_editor => crate::desk::native_input::field_focused(desk),
+            Some(_) => desk.phone_typing(),
+            None => keyboard_visible,
+        };
     let fill = edge_fill(desk, &p);
     let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(
@@ -154,9 +155,21 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     .then(|| keyboard(phone, keyboard_visible, controls)),
             )
     };
+    let idle_focus = || {
+        desk.native.is_some().then(|| {
+            super::questions::retirement_target(
+                el().absolute(0.0, 0.0)
+                    .size(p.space.hairline, p.space.hairline)
+                    .a11y_hidden(),
+                crate::desk::native_input::IDLE_FIELD_FOCUS,
+            )
+        })
+    };
     let owned = frames.pop().map(|front| {
         // It stands where the background's already is: it arrives whole.
-        front.child(dock().instant_entrances())
+        front
+            .child(dock().instant_entrances())
+            .children(idle_focus())
     });
     // The background's dock keeps the content's height but is not drawn
     // under the modal's, whose rounded edges would draw twice over it. It
@@ -164,12 +177,20 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // A live value, as a commit's own opacity would ease in.
     let shown = rune::Live::new(if owned.is_some() { 0.0 } else { 1.0 });
     let behind = dock().live_opacity(&shown);
+    let idle = owned.is_none().then(idle_focus).flatten();
+    // The canvas dock is outside the content overlays, like the key rail:
+    // a reconnect banner must stop above it rather than cover its controls.
+    let tabs = (!desk.settings_open)
+        .then(|| tab_pills(desk, controls))
+        .flatten();
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)
+        .children(tabs)
         .children(frames)
         .children(owned)
         .child(behind)
+        .children(idle)
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before
@@ -338,7 +359,7 @@ pub(super) fn surface(e: El, p: &Tokens) -> El {
 /// A touch control's hover (an iPad pointer) and press washes, and the
 /// pointer.
 pub(super) fn touchable(e: El, p: &Tokens) -> El {
-    super::Pressable::pressable(e, p)
+    super::Pressable::pressable(e.continuous_corners(), p)
 }
 
 /// Whether the floating controls are the system's Liquid Glass: on the
@@ -420,18 +441,25 @@ fn floating_round(
     if !native_glass(desk, p) {
         let dot = (p.space.touch_min - p.space.s4, p.space.s2);
         return surface(round_target(key, name, p), p)
-            .child(glyph(icon, p.icon.size.lg, ink))
-            .children(badge.map(|tone| news::dot(p, dot, p.space.s2, tone)));
+            .child(glyph(icon, p.icon.grid, ink))
+            .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
     }
-    let placeholder = el()
-        .key(key)
-        .size(p.space.touch_min, p.space.touch_min)
-        .radius(p.radius.full)
-        .label(name.to_owned());
     let control = Control {
         badge,
         ..Control::glass(key, name, symbol, p.dark(), ink)
     };
+    glass_capsule(desk, p.space.touch_min, control, p).w(p.space.touch_min)
+}
+
+/// A capsule `height` tall that [`hosted`] gives `control`'s Liquid Glass:
+/// its box carries the control's key and name; the caller sizes its width
+/// and gives it its press.
+pub(super) fn glass_capsule(desk: &Desk, height: f32, control: Control, p: &Tokens) -> El {
+    let placeholder = el()
+        .key(control.key.clone())
+        .h(height)
+        .radius(p.radius.full)
+        .label(control.label.clone());
     hosted(desk, placeholder, control)
 }
 
@@ -443,18 +471,18 @@ pub(in crate::ui) fn close_button(desk: &Desk, key: &str, name: &str, p: &Tokens
     floating_round(desk, key, name, &icons::CLOSE, "xmark", None, p)
 }
 
-/// A level's way back, leading its header where there is a level to go
-/// back to: the round ‹ beside the close, made the same way.
-pub(in crate::ui) fn back_button(desk: &Desk, key: &str, name: &str, p: &Tokens) -> El {
-    floating_round(
-        desk,
-        key,
-        name,
-        &icons::CHEVRON_LEFT,
-        "chevron.left",
-        None,
-        p,
-    )
+/// Inline actions have the same hit box as floating buttons, with a quiet
+/// glyph that doesn't give every row its own raised surface.
+pub(in crate::ui) fn inline_button(
+    desk: &Desk,
+    key: &str,
+    name: &str,
+    icon: &'static rune::Icon,
+    p: &Tokens,
+) -> El {
+    let target = round_target(key, name, p)
+        .child(glyph(icon, p.icon.grid, p.roles.text.dim.paint()).a11y_hidden());
+    hosted(desk, target, Control::painted(key, name, true))
 }
 
 /// The 44-point round target, also used on shared control faces.

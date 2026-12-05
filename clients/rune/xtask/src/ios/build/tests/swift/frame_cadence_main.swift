@@ -76,6 +76,11 @@ precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tr
 precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("FRESH")))
 precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("[[FRESH]]", grid: "grid-@2")))
 precondition(QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("[[FRESH]]")))
+let terminalValue: [String: Any] = [
+    "role": "terminal", "key": "grid-@1", "name": "Terminal", "value": witness
+]
+let terminalSaved = try publish(terminalValue)
+precondition(terminalSaved.count == 2, "the terminal's read-only screen value is presented evidence")
 
 // A live composer receipt can precede its output in the presented tree.
 // Only that same selected grid may close the initial composer claim.

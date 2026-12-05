@@ -189,13 +189,18 @@ pub(super) fn controls(kit: &Kit, roles: &Roles, disabled: bool) -> Kit {
 }
 
 /// The kit for `roles`.
-pub(super) fn build(roles: &Roles, tiers: &Tiers, motion: &MotionPairs, scale: f32) -> Kit {
+pub(super) fn build(
+    roles: &Roles,
+    tiers: &Tiers,
+    motion: &MotionPairs,
+    scale: f32,
+    r: phux_design::tokens::Radius,
+) -> Kit {
     #[allow(
         clippy::disallowed_methods,
         reason = "the one place a Kit is made: every field is then assigned from tokens"
     )]
     let mut kit = Kit::neutral(roles.mode.is_dark());
-    let r = phux_design::tokens::RADIUS;
     kit.dark = roles.mode.is_dark();
     kit.c = palette(roles, tiers);
     kit.ty = type_scale(scale);

@@ -29,13 +29,15 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         .w_full()
         .px(grid::margin())
         .pt(s.s2)
-        .pb(s.s6)
+        .pb(s.s3)
         .gap(grid::block_gap(p));
     for (index, group) in GROUPS.iter().enumerate() {
-        let mut rows: Vec<El> = group
-            .iter()
-            .map(|&action| action_row(desk, action, p))
-            .collect();
+        let mut rows = if index == 0 {
+            canvas_actions(desk, p)
+        } else {
+            Vec::new()
+        };
+        rows.extend(group.iter().map(|&action| action_row(desk, action, p)));
         // What's new joins the places the app keeps: the top bar has no
         // bell of its own, and ⋯ carries its unread dot.
         if index == NEWS_GROUP {
@@ -47,12 +49,19 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     // As on Sessions, accessibility-sized controls scroll together instead
     // of pinning a tall footer over a viewport smaller than one complete row.
     // The shared header's Close remains outside the list.
-    let (list, foot) = if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    let (list, foot) = if p.large_text() {
         (list.child(close), None)
     } else {
         (
             list,
-            Some(el().w_full().px(grid::margin()).pt(s.s2).child(close)),
+            Some(
+                row()
+                    .w_full()
+                    .px(grid::margin())
+                    .pt(s.s1)
+                    .center()
+                    .child(close),
+            ),
         )
     };
     let scroller = col()
@@ -77,6 +86,90 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             crate::desk::phone::dismiss::Away::Sheet(crate::desk::phone::navigation::Page::Actions),
         ))
         .children(foot)
+}
+
+/// Keep every canvas action reachable without leaving controls over the grid.
+fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
+    let mut rows = Vec::new();
+    if desk.shown_resource().is_some() {
+        if desk.phone_has_splits() {
+            rows.push(canvas_action(
+                "phone-pane-picker",
+                "Choose pane",
+                &icons::SESSIONS,
+                p,
+                |d, tx| {
+                    d.close_phone_navigation();
+                    d.phone_picker();
+                    tx.blur();
+                },
+            ));
+        }
+        if desk.keyboard().is_some_and(|(_, view)| view.is_some())
+            && desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
+        {
+            let key = "phone-show-keyboard";
+            let label = "Show keyboard";
+            let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
+                d.close_phone_navigation();
+                d.toggle_keyboard(tx);
+                tx.blur();
+            });
+            rows.push(crate::ui::phone::hosted(
+                desk,
+                keyboard,
+                crate::mobile::Control::painted(key, label, true),
+            ));
+            if desk.composer_terminal_owner().is_some() {
+                rows.push(canvas_action(
+                    "phone-show-composer",
+                    "Show composer",
+                    &icons::PENCIL,
+                    p,
+                    |d, tx| {
+                        d.close_phone_navigation();
+                        d.toggle_composer(tx);
+                    },
+                ));
+            }
+        }
+    }
+    rows.push(canvas_action(
+        "phone-show-commands",
+        "Commands",
+        &icons::COMMAND,
+        p,
+        Desk::phone_commands,
+    ));
+    rows
+}
+
+fn canvas_action(
+    key: &str,
+    label: &str,
+    icon: &'static rune::Icon,
+    p: &Look,
+    action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
+) -> El {
+    let body = row()
+        .w_full()
+        .gap(p.space.s2)
+        .items_start()
+        .child(lead_icon(icon, p.roles.text.dim.paint(), p))
+        .child(
+            text(label.to_owned())
+                .grow(1.0)
+                .min_w(0.0)
+                .font(p.phone.label.medium())
+                .color(p.roles.text.text.paint())
+                .wrap()
+                .a11y_hidden(),
+        );
+    control(key, label, p, action)
+        .w_full()
+        .px(grid::inset(p))
+        .py(p.space.s1)
+        .child(body)
 }
 
 /// An action's icon in the rows' leading column.
@@ -112,7 +205,7 @@ fn news_row(desk: &Desk, p: &Look) -> El {
         .child(grid::trail_slot(
             unread.then(|| {
                 el().size(s.s2, s.s2)
-                    .radius(p.radius.full)
+                    .radius(s.s1)
                     .fill(crate::ui::news::unread_tone(p))
             }),
             p.phone.label.line_px(),

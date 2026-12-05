@@ -23,8 +23,8 @@ final class NativeControls {
         var dark: Bool
         var ink: [Double]
         var badge: [Double]?
-        var circle: Bool
         var painted: Bool
+        var square: Bool
     }
 
     @MainActor
@@ -53,7 +53,7 @@ final class NativeControls {
         UIView.performWithoutAnimation {
             for spec in specs {
                 guard let id = spec["id"] as? String, let rect = spec["rect"] as? [Double],
-                      rect.count == 4, let look = Self.look(spec, rect: rect) else { continue }
+                      rect.count == 4, let look = Self.look(spec) else { continue }
                 seen.insert(id)
                 let control = controls[id] ?? make(id)
                 if control.look != look { apply(look, to: control) }
@@ -107,7 +107,7 @@ final class NativeControls {
         return control.queued ? .queued : .rejected
     }
 
-    private static func look(_ spec: [String: Any], rect: [Double]) -> Look? {
+    private static func look(_ spec: [String: Any]) -> Look? {
         guard let label = spec["label"] as? String, let symbol = spec["symbol"] as? String,
               let ink = spec["ink"] as? [Double], ink.count == 3 else { return nil }
         let badge = (spec["badge"] as? [Double]).flatMap { $0.count == 3 ? $0 : nil }
@@ -115,8 +115,8 @@ final class NativeControls {
         return Look(label: label, title: spec["title"] as? String, subtitle: spec["subtitle"] as? String,
                     subtitleInk: subtitleInk, leading: spec["leading"] as? Bool ?? false, symbol: symbol,
                     enabled: spec["enabled"] as? Bool ?? true, dark: spec["dark"] as? Bool ?? true,
-                    ink: ink, badge: badge, circle: abs(rect[2] - rect[3]) < 1,
-                    painted: spec["painted"] as? Bool ?? false)
+                    ink: ink, badge: badge,
+                    painted: spec["painted"] as? Bool ?? false, square: spec["square"] as? Bool ?? false)
     }
 
     private func make(_ id: String) -> Control {
@@ -147,11 +147,11 @@ final class NativeControls {
         }
         let ink = Self.color(look.ink)
         var configuration = UIButton.Configuration.glass()
-        configuration.cornerStyle = .capsule
+        configuration.cornerStyle = look.square ? .fixed : .capsule
+        if look.square { configuration.background.cornerRadius = 0 }
         configuration.baseForegroundColor = ink
-        let weight: UIImage.SymbolWeight = .semibold
         configuration.preferredSymbolConfigurationForImage =
-            UIImage.SymbolConfiguration(pointSize: look.circle ? 17 : 15, weight: weight)
+            UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         configuration.image = UIImage(systemName: look.symbol)
         if look.leading {
             // A navigation title: where you are, what it is doing, and a
@@ -182,11 +182,11 @@ final class NativeControls {
             // Rune laid out a touch-height capsule; the title grows with
             // Dynamic Type until it would crowd that height, then truncates.
             let font = UIFontMetrics(forTextStyle: .body)
-                .scaledFont(for: .systemFont(ofSize: 17, weight: .semibold), maximumPointSize: 24)
+                .scaledFont(for: .systemFont(ofSize: 15, weight: .medium), maximumPointSize: 20)
             configuration.attributedTitle = AttributedString(title, attributes: AttributeContainer([.font: font]))
             configuration.titleLineBreakMode = .byTruncatingTail
-            configuration.imagePadding = 8
-            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)
+            configuration.imagePadding = 6
+            configuration.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 12)
         } else {
             configuration.contentInsets = .zero
         }

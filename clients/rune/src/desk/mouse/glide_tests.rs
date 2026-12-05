@@ -45,9 +45,21 @@ fn drawn(rt: &Runtime<Desk>, replica: &Replica, rest: f32) -> f32 {
     (rest - top) / rt.state.metrics().cell_h
 }
 
+/// The grid's own rect, and how far down the viewport's rows run in it.
+fn viewport(rt: &Runtime<Desk>, replica: &Replica) -> ([f32; 4], f32) {
+    let grid = rt
+        .presented(&format!("grid-{}", replica.terminal))
+        .expect("the grid")
+        .0;
+    let view = rt.state.view_of(&replica.terminal).expect("a view");
+    let rows = replica.client.acquire_view(view).expect("a frame").rows;
+    (grid, f32::from(rows) * rt.state.metrics().cell_h)
+}
+
+/// Whether the grid draws a row past the viewport's last: the fringe.
 fn fringe(rt: &Runtime<Desk>, replica: &Replica) -> bool {
-    rt.presented(&format!("fringe-{}", replica.terminal))
-        .is_some()
+    let (grid, rows) = viewport(rt, replica);
+    grid[3] > rows + 0.5
 }
 
 #[test]
@@ -93,13 +105,32 @@ fn the_row_under_the_last_is_the_one_scrolled_out() {
     };
     let leaving = last();
     assert!(leaving.starts_with("line "), "{leaving:?}");
+    let key = format!("/grid-{}/", replica.terminal);
+    // The viewport's last row, as drawn: where, and which element.
+    let bottom = |rt: &Runtime<Desk>| {
+        (rt.elements().into_iter())
+            .filter(|e| {
+                e.path.contains(&key) && e.key.as_deref().is_some_and(|k| k.starts_with('r'))
+            })
+            .map(|e| (e.rect[1], e.path))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("a row")
+    };
+    let (was, row) = bottom(&rt);
     scroll(&mut rt, &replica, 0.25, true);
     assert_ne!(last(), leaving, "the viewport gave it up");
-    let fringe = format!("fringe-{}", replica.terminal);
+    let (now, fringe) = bottom(&rt);
+    assert_eq!(fringe, row, "the same row, not a copy");
+    let cell = rt.state.metrics().cell_h;
+    assert!(
+        (now - was - 0.25 * cell).abs() < 1e-3,
+        "moved with the fingers"
+    );
+    let (grid, rows) = viewport(&rt, &replica);
     let drawn: String = rt
         .elements()
         .into_iter()
-        .filter(|e| e.path.contains(&fringe))
+        .filter(|e| e.path.contains(&key) && e.rect[1] >= grid[1] + rows - 0.5)
         .filter_map(|e| e.text)
         .collect();
     assert!(drawn.contains(leaving.trim()), "{drawn:?} has {leaving:?}");

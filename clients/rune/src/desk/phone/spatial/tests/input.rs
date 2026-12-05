@@ -22,13 +22,11 @@ fn a_collapsed_focus_can_be_picked_without_nonfinite_runtime_geometry() {
             .iter()
             .all(|v| v.is_finite())
     );
-    tap(&mut rt, "phone-pane-picker", 1.0);
-    settle_springs(&mut rt);
+    open_picker(&mut rt);
     tap(&mut rt, &format!("phone-pick-{}", id(3)), 1.0);
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(3));
-    tap(&mut rt, "phone-pane-picker", 1.0);
-    settle_springs(&mut rt);
+    open_picker(&mut rt);
     tap(&mut rt, &format!("phone-pick-{}", id(1)), 1.0);
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(1));
@@ -57,10 +55,7 @@ fn key(rt: &mut rune::Runtime<Desk>, key: Key) {
 #[test]
 fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
     let (client, mut rt) = fixture(true);
-    let map = geometry(&rt, "phone-minimap");
-    assert_eq!([map.rect[2], map.rect[3]], [96.0, 64.0]);
-    tap(&mut rt, "phone-pane-picker", 1.0);
-    // The picker's drawn keys need the keyboard the toolbar stepped aside for.
+    open_picker(&mut rt);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
     settle_springs(&mut rt);
     for (n, name) in [(1, "Build"), (2, "Tests"), (3, "Logs")] {
@@ -134,16 +129,17 @@ fn confirmation_inside_spatial_find_keeps_the_query_until_confirmation_closes() 
 }
 
 #[test]
-fn disabled_navigation_surfaces_do_not_pass_mouse_presses_into_programs() {
+fn find_blocks_pane_swipes_without_passing_mouse_presses_into_programs() {
     let (client, mut rt) = fixture(true);
     output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
     poll(&mut rt);
     rt.update(|d, _| d.open_find());
     settle_springs(&mut rt);
-    for key in ["phone-minimap", "phone-navigation", "phone-pane-picker"] {
-        tap(&mut rt, key, 1.0);
-        assert_eq!(focus(&rt), id(1));
-    }
+    let (x, y) = swipe_origin(&rt, false);
+    touch(&mut rt, Started, x, y);
+    touch(&mut rt, Moved, x - 80.0, y);
+    touch(&mut rt, Ended, x - 80.0, y);
+    assert_eq!(focus(&rt), id(1));
     assert!(rt.state.connection.find.is_some());
     no_input(&client);
 }
@@ -152,6 +148,8 @@ fn disabled_navigation_surfaces_do_not_pass_mouse_presses_into_programs() {
 fn accessible_picker_actions_focus_named_panes_without_terminal_input() {
     use rune::accesskit::Action;
     let (client, mut rt) = fixture(true);
+    assert!(rt.accessibility_action("phone-more", Action::Click, None));
+    settle_springs(&mut rt);
     assert!(rt.accessibility_action("phone-pane-picker", Action::Click, None));
     settle_springs(&mut rt);
     assert!(rt.state.phone.as_ref().unwrap().picker);
@@ -162,33 +160,6 @@ fn accessible_picker_actions_focus_named_panes_without_terminal_input() {
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(3));
     assert!(!rt.state.phone.as_ref().unwrap().picker);
-    no_input(&client);
-}
-
-#[test]
-fn actual_map_cancel_slop_boundary_and_second_finger_send_no_input() {
-    let (client, mut rt) = fixture(true);
-    let [mx, my, w, h] = geometry(&rt, "phone-minimap").rect;
-    let (x, y) = (mx + w * 0.1, my + h * 0.2);
-    touch(&mut rt, Started, x, y);
-    touch(&mut rt, Moved, x - 60.0, y);
-    touch(&mut rt, Cancelled, x - 60.0, y);
-    settle_springs(&mut rt);
-    assert_eq!(focus(&rt), id(1));
-    for dx in [4.0, 55.0] {
-        touch(&mut rt, Started, x, y);
-        touch(&mut rt, Moved, x + dx, y);
-        touch(&mut rt, Ended, x + dx, y);
-        settle_springs(&mut rt);
-        assert_eq!(focus(&rt), id(1));
-    }
-    touch(&mut rt, Started, x, y);
-    rt.touch(2, Started, mx + w * 0.8, my + h * 0.2, 2.0);
-    rt.touch(2, Moved, x - 50.0, y, 2.1);
-    rt.touch(2, Ended, x - 50.0, y, 2.2);
-    touch(&mut rt, Ended, x, y);
-    assert_eq!(focus(&rt), id(1));
-    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
     no_input(&client);
 }
 

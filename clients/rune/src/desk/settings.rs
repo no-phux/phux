@@ -125,6 +125,7 @@ pub struct Settings {
     pub accessory_navigation: bool,
     pub session_actions: bool,
     pub session_indicators: bool,
+    pub square_phone_corners: bool,
 }
 
 impl Settings {
@@ -143,6 +144,7 @@ impl Settings {
             accessory_navigation: prefs.get("accessory_navigation").unwrap_or(true),
             session_actions: prefs.get("session_actions").unwrap_or(true),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
+            square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
             // Only `[rune] sidebar-width` sets it so far.
             sidebar_width: None,
             notifications: prefs.get("notifications").unwrap_or(true),
@@ -191,6 +193,7 @@ impl Settings {
             accessory_navigation: self.accessory_navigation,
             session_actions: self.session_actions,
             session_indicators: self.session_indicators,
+            square_phone_corners: self.square_phone_corners,
             font_features: self.font_features,
         }
     }

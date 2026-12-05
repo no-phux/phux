@@ -50,7 +50,7 @@ impl Desk {
     /// (text that blinks, `grid::blink_phase`).
     /// A connection that is down holds the cursor steady: a blink would make
     /// a screen that has stopped look alive, and redraw it for nothing.
-    pub(super) fn blink(&mut self, client: &Client, tx: &mut Tx) -> bool {
+    pub(crate) fn blink(&mut self, client: &Client, tx: &mut Tx) -> bool {
         const PHASE: f64 = 0.6;
         let blinking = self.focused
             && self.link_is_up()

@@ -129,7 +129,7 @@ fn runtime_replacement_drops_numeric_intent_and_rejects_old_owner_observations()
     rt.update(|desk, tx| {
         assert_eq!(
             desk.observe(&original.client, observation, tx),
-            (false, false, false)
+            crate::desk::events::Observed::default()
         );
     });
     assert!(rt.state.connection.wanted.is_none());

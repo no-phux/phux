@@ -333,9 +333,7 @@ fn native_accessory_overflow_cue_tracks_scroll_without_covering_keys() {
             .max(strip.rect[3])
             .max(element(&rt, "phone-native-done").rect[3]);
         assert!(
-            (element(&rt, "phone-accessory").rect[3] - maximum - phux_design::tokens::SPACE.s1)
-                .abs()
-                < 0.5,
+            (element(&rt, "phone-accessory").rect[3] - maximum).abs() < 0.5,
             "the cue sits inside the strip, adding no height to the bar"
         );
         assert!(cue.rect[1] >= strip.rect[1] - 0.5);

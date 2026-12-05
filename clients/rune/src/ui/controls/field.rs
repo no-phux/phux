@@ -40,6 +40,11 @@ impl Field {
         } else {
             shell.min_h(s.row_h).py(s.s1)
         };
+        let shell = if t.touch() {
+            shell.continuous_corners()
+        } else {
+            shell
+        };
         match self.fill {
             Some(fill) => shell.fill(fill),
             None => shell,

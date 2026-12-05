@@ -1,6 +1,6 @@
 //! One screen-addressable resource: identity, useful detail and its state
 //! as the status ladder draws it (colour, mark and word together).
-use rune::{El, col, el, text};
+use rune::{El, col, text};
 
 use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
@@ -69,20 +69,12 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         if current { " · current pane" } else { "" }
     );
     let line = p.phone.body.line_px();
-    // The check gets its own quiet face while the pane rests on the
-    // group's surface. The shape still reads when washes are removed.
+    // The check carries selection without another badge or fill.
     let check = current.then(|| {
-        let diameter = grid::trail_w(p);
-        el().size(diameter, diameter)
-            .radius(p.radius.full)
-            .fill(p.roles.wash.current.paint())
-            .center()
-            .child(
-                rune::icon(&icons::CHECK, grid::trail_mark(p))
-                    .key(format!("{}-current-{}", place.current_key(), resource.id))
-                    .color(p.roles.accent.accent_text.paint())
-                    .inert(),
-            )
+        rune::icon(&icons::CHECK, grid::trail_mark(p))
+            .key(format!("{}-current-{}", place.current_key(), resource.id))
+            .color(p.roles.accent.accent_text.paint())
+            .inert()
     });
     let identity = crate::ui::tile::mark(
         &presentation.identity,
@@ -104,7 +96,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     .w_full()
     .gap(s.s2)
     .px(grid::inset(p))
-    .py(s.s2 + s.s0_5)
+    .py(s.s1)
     .focus_selected(current)
     .on_secondary_press_local(move |d: &mut Desk, event, tx| {
         let at = [event.window_x, event.window_y];

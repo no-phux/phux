@@ -30,8 +30,8 @@ fn prepare(
         }
     });
     settle_springs(&mut rt);
-    // Panes is on the toolbar typing tucks away: open it, then type.
-    tap(&mut rt, "phone-pane-picker", 1.0);
+    // Exercise the picker with an open drawn keyboard as well as on iOS.
+    open_picker(&mut rt);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = !native);
     settle_springs(&mut rt);
     assert!(
@@ -221,13 +221,7 @@ fn picker_rows_fit_and_reveal_whole_targets_without_shrinking_requested_text() {
                     reveal(&mut rt, key);
                     whole_control(&rt, key);
                 }
-                // Typing (the drawn keys) tucks Move and Panes away.
-                if rt.state.phone_typing() {
-                    assert_eq!(geometry(&rt, "phone-navigation-toolbar").rect[3], 0.0);
-                } else {
-                    assert_eq!(geometry(&rt, "phone-navigation-toolbar").rect[3], 44.0);
-                    assert_eq!(geometry(&rt, "phone-navigation").rect[3], 44.0);
-                }
+                assert!(rt.find("phone-minimap").is_none());
                 assert_eq!(
                     focus(&rt),
                     id(1),

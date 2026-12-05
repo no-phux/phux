@@ -41,6 +41,25 @@ pub(crate) fn selection_pill(group: &'static str, radius: f32, t: &Tokens) -> El
         .a11y_hidden()
 }
 
+/// The key of [`selection_slot`]'s stand-in, where no pill is.
+pub(crate) const NO_SELECTION: &str = "no-selection";
+
+/// Where a row's selection pill goes, there or not: the pill when
+/// `selected`, else an empty stand-in in its place. A row's children are
+/// known by their place among siblings, so a pill that came and went
+/// would renumber everything after it, and moving the selection would
+/// remount the row it left and the row it reached.
+pub(crate) fn selection_slot(selected: bool, group: &'static str, radius: f32, t: &Tokens) -> El {
+    if selected {
+        return selection_pill(group, radius, t);
+    }
+    // Out of flow, as the pill is, so a row's gaps don't count it.
+    el().key(NO_SELECTION)
+        .absolute(0.0, 0.0)
+        .inert()
+        .a11y_hidden()
+}
+
 /// What a selected label weighs: one step up from its role, so selection
 /// reads without the text changing size or width much.
 pub(crate) fn selected_font(base: TextStyle) -> TextStyle {

@@ -146,7 +146,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .min_w(0.0);
     // Whole, wrapped, at the accessibility sizes, as the Sessions page
     // sets a section's name; one line otherwise.
-    let name = if g.phone && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
+    let name = if g.phone && t.large_text() {
         name.wrap()
     } else {
         name.truncate()
@@ -228,13 +228,14 @@ fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El
     let g = &rows.grid;
     // Rows land at once as the query changes them, however fast it is
     // typed; only the panel's height and the selection move.
-    let mut results = col()
-        .key("palette-results")
-        .role("listbox")
-        .label("Results")
-        .focus_group()
-        .instant_changes()
-        .w_full();
+    let mut results = super::motion::typed(
+        col()
+            .key("palette-results")
+            .role("listbox")
+            .label("Results")
+            .focus_group(),
+    )
+    .w_full();
     results = if g.phone {
         let margin = super::tokens::phone::page_margin();
         // An unsectioned list (Themes) keeps a heading's room above it.
@@ -417,7 +418,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .key("palette-scrim")
         .cover()
         .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
-        .transition(super::motion::fade(t))
+        .transition(super::motion::modal(t))
         .modal(true, |d: &mut Desk| d.close_palette());
     let (verb, _) = verb_and_glyph(mode);
     let panel = col()
@@ -433,7 +434,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)
-        .child(desktop_header(desk, t, &g, found).instant_changes())
+        .child(super::motion::typed(desktop_header(desk, t, &g, found)))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))

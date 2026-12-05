@@ -136,13 +136,11 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
 /// Creation is a separate target: it neither folds the heading nor needs
 /// a long press. Reuse the correlated session verb and its cwd policy.
 fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
-    super::super::floating_round(
+    super::super::inline_button(
         desk,
         &format!("phone-session-add-{id}"),
         &format!("New pane in {name}"),
         &icons::PLUS,
-        "plus",
-        None,
         p,
     )
     .focusable(true)
@@ -177,7 +175,7 @@ fn more(id: u32, name: &str, p: &Look) -> El {
     .center()
     .radius(p.radius.full)
     .child(
-        rune::icon(&icons::MORE, grid::trail_mark(p))
+        rune::icon(&icons::MORE, p.icon.grid)
             .color(p.roles.text.dim.paint())
             .a11y_hidden(),
     )
@@ -222,11 +220,11 @@ fn heading_frame(heading: El, p: &Look) -> El {
 /// wrapped, at the accessibility sizes, where one line holds a word.
 pub(super) fn heading_title(title: String, p: &Look) -> El {
     let title = text(title)
-        .font(p.phone.lead.semibold())
+        .font(p.phone.body.semibold())
         .color(p.roles.text.text.paint())
         .min_w(0.0)
         .a11y_hidden();
-    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    if p.large_text() {
         title.wrap()
     } else {
         title.truncate()
@@ -237,7 +235,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
 /// the trailing column: at the accessibility sizes, where a column beside
 /// the name would break even a two-word name across lines.
 fn count_under(p: &Look) -> bool {
-    p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale
+    p.large_text()
 }
 
 /// `heading` (a [`heading_body`]) in `frame`, with the attention count for

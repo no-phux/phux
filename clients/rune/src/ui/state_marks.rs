@@ -190,14 +190,16 @@ pub(in crate::ui) fn attention_dot(counts: Counts, t: &Tokens) -> Option<El> {
     let dot = rune::el()
         .key(format!("{state:?}"))
         .size(size, size)
-        .radius(t.radius.full)
+        .radius(size / 2.0)
         .fill(t.status.state(state).tone.ink);
     let holder = rune::el()
         .key("session-attention-dot")
         .size(size, size)
         .label(said)
         .child(super::motion::status_mark(dot, state, t));
-    Some(holder.transition(super::motion::holder(t.motion.select, t)))
+    // The dot comes and goes with its fold (a session folding over what
+    // waits inside), so it fades; a change of state crossfades inside it.
+    Some(holder.transition(super::motion::fade_on(t.motion.select, t)))
 }
 
 /// How many need you, as a heading counts them: the needs-you rung alone,
