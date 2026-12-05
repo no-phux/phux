@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use phux_config::socket::default_socket_path;
 
-use crate::commands::{cli_runtime, plugin::valid_manifest_count};
+use crate::commands::cli_runtime;
 
 mod agents;
 mod audit;
@@ -18,6 +18,7 @@ mod checklist;
 mod credentials;
 pub(crate) mod other_host;
 mod permissions;
+mod plugins;
 mod remote;
 mod remote_cert;
 mod render;
@@ -123,7 +124,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
     checks.extend(check_supervision(&socket_path));
     checks.extend(check_permissions(&socket_path));
     checks.extend([
-        check_plugins(),
+        plugins::check(&socket_path),
         check_agent_shim(),
         check_skill(),
         check_remote_cert(),
@@ -347,29 +348,6 @@ fn check_environment(unknown: &[String]) -> Check {
             )
         },
     )
-}
-
-fn check_plugins() -> Check {
-    plugin_manifest_check(valid_manifest_count())
-}
-
-fn plugin_manifest_check(result: Result<usize, String>) -> Check {
-    match result {
-        Ok(0) => Check::pass("plugins", "none configured"),
-        Ok(n) => Check::warn(
-            "plugins",
-            format!(
-                "{} valid; runtime activation unknown",
-                count(n, "manifest", "manifests")
-            ),
-            "manifest validation does not establish whether the server activated a plugin",
-        ),
-        Err(err) => Check::fail(
-            "plugins",
-            err,
-            "run `phux plugin validate` to see which manifest is at fault",
-        ),
-    }
 }
 
 /// Where would a crash have been logged, and could it have been? Paths come

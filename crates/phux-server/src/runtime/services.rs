@@ -4,7 +4,7 @@ use crate::runtime::apps::InputLane;
 use crate::runtime::listeners::remote::connector_inner_tls;
 use crate::state::SharedState;
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, error, info, warn};
@@ -180,19 +180,19 @@ pub(in crate::runtime) fn spawn_activation_report_retry(
 }
 
 /// Spawn the hook dispatcher before the seed/resume paths, so a pre-seeded
-/// pane fires `after-new-pane` too. No hooks, no dispatcher.
+/// pane fires `after-new-pane` too. Retain an empty owner for live reload.
 pub(in crate::runtime) fn install_hook_dispatcher(
     state: &SharedState,
     catalog: crate::hooks::HookCatalog,
     socket_path: PathBuf,
+    state_dir: &Path,
 ) {
-    if catalog.is_empty() {
-        return;
-    }
+    // Keep the existing owner even when initially empty, so reload can enable
+    // the first event hook without restarting the server.
     let dispatcher = crate::hooks::spawn_hook_dispatcher(
         catalog,
         Some(socket_path),
-        Some(phux_plugin::run_log::default_path()),
+        Some(state_dir.join(phux_plugin::run_log::RUN_LOG_FILE)),
     );
     state.with_mut(|s| s.set_hook_dispatcher(dispatcher));
 }
