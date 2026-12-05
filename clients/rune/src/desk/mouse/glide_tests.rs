@@ -127,3 +127,30 @@ fn a_mouse_wheel_steps_whole_rows() {
     assert_eq!(offset(&rt, &replica), tail - 1);
     assert_eq!(rt.state.glide(&replica.terminal), 0.0);
 }
+
+/// The part of a row belongs to the history row it was left at: typing
+/// snaps to the tail, a key pages back, and the grid rests whole.
+#[test]
+fn a_glide_stays_with_the_row_it_was_left_at() {
+    let (replica, mut rt) = scrolled();
+    let rest = rt
+        .presented(&format!("grid-{}", replica.terminal))
+        .expect("the grid")
+        .0[1];
+    scroll(&mut rt, &replica, 3.0, false);
+    scroll(&mut rt, &replica, 0.3, true);
+    assert!((drawn(&rt, &replica, rest) - 0.7).abs() < 1e-3);
+    let terminal = replica.terminal.clone();
+    rt.update(move |d, _| d.follow_live(&terminal));
+    rt.frame(TICK);
+    rt.update(|d, _| d.scroll_page(-2));
+    settle(&mut rt);
+    assert_eq!(rt.state.glide(&replica.terminal), 0.0, "left behind");
+    assert!(!fringe(&rt, &replica));
+    assert!(drawn(&rt, &replica, rest).abs() < 1e-3);
+    // The next stroke starts from a whole row.
+    let paged = offset(&rt, &replica);
+    scroll(&mut rt, &replica, 0.3, true);
+    assert_eq!(offset(&rt, &replica), paged - 1);
+    assert!((drawn(&rt, &replica, rest) - 0.7).abs() < 1e-3);
+}

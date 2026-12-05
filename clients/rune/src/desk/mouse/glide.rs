@@ -9,6 +9,8 @@
 //! the row below the viewport that the replica projects with a scrolled
 //! back view (`grid::fringe`). The drawn shift lands with each event and
 //! never animates; it goes when the rows land whole or at the live tail.
+//! It belongs to the history row it was set at: anything else that moves
+//! the view (keys, find, copy mode, typing at the tail) leaves it behind.
 
 use phux_protocol::ids::ResourceId;
 
@@ -26,6 +28,9 @@ pub(crate) struct Wheel {
     rows: f32,
     /// History scrolled by a trackpad: the leftover is drawn.
     glide: bool,
+    /// The history offset the leftover was left at. A view another path
+    /// moved shows no part of a row, and the next event starts afresh.
+    at: Option<u64>,
 }
 
 impl Desk {
@@ -34,13 +39,17 @@ impl Desk {
     pub(super) fn wheel_steps(&mut self, terminal: &ResourceId, dy: f32, glide: bool) -> i64 {
         let cell_h = self.metrics().cell_h;
         let at_tail = !self.has_fringe(terminal);
+        let at = self.history_offset(terminal);
         let wheel = &mut self.connection.wheel;
-        // Leftover fractions belong to the pane and the way they came.
-        if wheel.pane.as_ref() != Some(terminal) || wheel.glide != glide {
+        // Leftover fractions belong to the pane, the way they came and,
+        // for a glide, the history row they were left at.
+        let moved = glide && wheel.at != at;
+        if wheel.pane.as_ref() != Some(terminal) || wheel.glide != glide || moved {
             *wheel = Wheel {
                 pane: Some(terminal.clone()),
                 rows: 0.0,
                 glide,
+                at,
             };
         }
         // Nothing is below the live tail to draw a part of a row over.
@@ -57,21 +66,27 @@ impl Desk {
         num::sat_i64(rows).clamp(-MAX_WHEEL_STEPS, MAX_WHEEL_STEPS)
     }
 
-    /// History stopped short of `wanted` rows (its top, or the live tail):
-    /// the part of a row sent ahead has nowhere to go.
-    pub(super) const fn glide_stopped(&mut self, wanted: u64, moved: u64) {
-        if moved != wanted {
-            self.connection.wheel.rows = 0.0;
+    /// History scrolled `wanted` rows, from and to the offsets in `moved`:
+    /// the leftover now belongs to where it landed. Stopped short (history's
+    /// top, or the live tail), the part of a row sent ahead has nowhere to
+    /// go; and with no view to say where, neither has it.
+    pub(super) fn glide_landed(&mut self, wanted: u64, moved: Option<(u64, u64)>) {
+        let wheel = &mut self.connection.wheel;
+        wheel.at = moved.map(|(_, after)| after);
+        if moved.is_none_or(|(before, after)| before.abs_diff(after) != wanted) {
+            wheel.rows = 0.0;
         }
     }
 
     /// How much of a row `terminal`'s history shows past its first, in
     /// `[0, 1)`: what a trackpad scrolled toward the live tail that the
-    /// view is a row behind. Zero unless the row below shows it.
+    /// view is a row behind. Zero unless the row below shows it, and once
+    /// anything else has moved the view off the row it was left at.
     pub(crate) fn glide(&self, terminal: &ResourceId) -> f32 {
         let wheel = &self.connection.wheel;
         let ours = wheel.glide && wheel.pane.as_ref() == Some(terminal);
-        if ours && self.has_fringe(terminal) {
+        let here = wheel.at.is_some() && wheel.at == self.history_offset(terminal);
+        if ours && here && self.has_fringe(terminal) {
             -wheel.rows
         } else {
             0.0
