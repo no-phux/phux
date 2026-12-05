@@ -2,9 +2,9 @@
 //!
 //! Config `[[hooks.<name>]]` entries (first match wins; only `run` and the
 //! `noop` sentinel act server-side) and enabled plugins' `[[events]]` hooks
-//! (all matches fire) share one dispatcher. Hooks run as child processes
-//! via [`phux_plugin::run_command_spec`] with the context in `PHUX_*` env
-//! vars, including `PHUX_SOCKET` so a hook's `phux` reaches this server.
+//! (all matches fire) share one reloadable dispatcher. Hooks run as bounded,
+//! cancellable child process groups with context in `PHUX_*` env vars,
+//! including `PHUX_SOCKET` so a hook's `phux` reaches this server.
 //!
 //! `HookDispatcher::fire` is a non-blocking `try_send` onto a bounded
 //! queue (a full queue drops the event); the dispatcher runs each command on
