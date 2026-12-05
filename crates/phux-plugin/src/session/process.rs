@@ -329,7 +329,7 @@ async fn next_child_message(
 ) -> Result<ChildMessage, String> {
     let frame = tokio::select! {
         biased;
-        reply = worker.replies.recv() => return Err(format!("unsolicited adapter reply: {reply:?}")),
+        reply = worker.replies.recv() => return Err(reply.map_or_else(|| "adapter reply channel retired".to_owned(), |reply| format!("unsolicited adapter reply ID {}", reply.id))),
         frame = stdout.next() => frame?.ok_or("child exited without complete")?,
     };
     serde_json::from_slice(&frame).map_err(|error| format!("invalid stdio-v1 frame: {error}"))
