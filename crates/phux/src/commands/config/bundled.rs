@@ -49,11 +49,8 @@ fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<(), String>
     for unit in units {
         let dir = root.join(unit);
         let marker = dir.join(MARKER);
-        match std::fs::read_to_string(&marker) {
-            Ok(old) if old == stamp => continue,
-            Ok(_) => remove_dir(&dir)?,
-            Err(_) if dir.exists() => continue, // the user's own copy
-            Err(_) => {}
+        if !prepare_unit(root, unit, &stamp)? {
+            continue;
         }
         for (path, text) in FILES.iter().filter(|(path, _)| self::unit(path) == unit) {
             write(&root.join(path), text)?;
@@ -61,6 +58,77 @@ fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<(), String>
         write(&marker, &stamp)?;
     }
     Ok(())
+}
+
+/// Refresh managed plugins only when no unrecognized files could be user data.
+fn prepare_unit(root: &Path, name: &str, stamp: &str) -> Result<bool, String> {
+    let dir = root.join(name);
+    match std::fs::read_to_string(dir.join(MARKER)) {
+        Ok(old) if old == stamp => Ok(false),
+        Ok(_) => {
+            if name.starts_with("plugins/") {
+                refuse_unknown_plugin_files(root, &dir, &dir)?;
+            }
+            remove_dir(&dir)?;
+            Ok(true)
+        }
+        Err(_) if dir.exists() => Ok(false), // the user's own copy
+        Err(_) => Ok(true),
+    }
+}
+
+/// A previous bundled plugin can contain user data, including unknown state.
+/// Do not remove it unless every entry is part of the current bundle.
+fn refuse_unknown_plugin_files(root: &Path, plugin_dir: &Path, dir: &Path) -> Result<(), String> {
+    let entries =
+        std::fs::read_dir(dir).map_err(|err| format!("could not read {}: {err}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("could not read {}: {err}", dir.display()))?;
+        let path = entry.path();
+        inspect_plugin_entry(root, plugin_dir, dir, &entry, &path)?;
+    }
+    Ok(())
+}
+
+fn inspect_plugin_entry(
+    root: &Path,
+    plugin_dir: &Path,
+    dir: &Path,
+    entry: &std::fs::DirEntry,
+    path: &Path,
+) -> Result<(), String> {
+    let kind = entry
+        .file_type()
+        .map_err(|err| format!("could not inspect {}: {err}", path.display()))?;
+    if kind.is_dir() && is_bundled_path(root, path, true)? {
+        return refuse_unknown_plugin_files(root, plugin_dir, path);
+    }
+    if kind.is_file() && is_bundled_path(root, path, false)? {
+        return Ok(());
+    }
+    if kind.is_file() && is_unit_marker(plugin_dir, dir, entry) {
+        return Ok(());
+    }
+    Err(format!(
+        "refusing to refresh bundled plugin: unrecognized data at {}; preserve or move it before retrying",
+        path.display()
+    ))
+}
+
+fn is_unit_marker(plugin_dir: &Path, dir: &Path, entry: &std::fs::DirEntry) -> bool {
+    dir == plugin_dir && entry.file_name() == MARKER
+}
+
+fn is_bundled_path(root: &Path, path: &Path, directory: bool) -> Result<bool, String> {
+    let relative = path.strip_prefix(root).map_err(|err| err.to_string())?;
+    Ok(FILES.iter().any(|(file, _)| {
+        let file = Path::new(file);
+        if directory {
+            file.starts_with(relative)
+        } else {
+            file == relative
+        }
+    }))
 }
 
 /// `distros/crew/lead.md` -> `distros/crew`.
@@ -171,6 +239,21 @@ mod tests {
         std::fs::write(&lead, "mine").unwrap();
         ensure_in(&root, &dirs, "1.0.2").unwrap();
         assert_eq!(std::fs::read_to_string(&lead).unwrap(), "mine");
+    }
+
+    #[test]
+    fn refresh_refuses_unknown_plugin_state_without_deleting_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("phux");
+        ensure_in(&root, &[], "1.0.0").unwrap();
+        let state = root.join("plugins/continuum/state/archive.json");
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        std::fs::write(&state, "user data").unwrap();
+
+        let err = ensure_in(&root, &[], "1.0.1").unwrap_err();
+        assert!(err.contains("plugins/continuum/state"), "{err}");
+        assert_eq!(std::fs::read_to_string(&state).unwrap(), "user data");
+        assert!(root.join("plugins/continuum/phux-plugin.toml").is_file());
     }
 
     #[test]
