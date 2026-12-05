@@ -44,8 +44,14 @@ pub(super) struct SplitWrite {
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Desk {
+    /// A split, or a divider ratio or session order shown ahead of the
+    /// server, waits on it: the window looks again until it lands or gives
+    /// up.
     pub(super) const fn splits_waiting(&self) -> bool {
-        !self.connection.unplaced_splits.is_empty() || self.connection.split_write.is_some()
+        !self.connection.unplaced_splits.is_empty()
+            || self.connection.split_write.is_some()
+            || self.connection.divider.ahead()
+            || self.connection.reorder.ahead()
     }
 
     /// Split the focused pane: spawn a terminal beside it, placed when the

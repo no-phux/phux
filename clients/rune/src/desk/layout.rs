@@ -113,7 +113,7 @@ impl Desk {
             (_, Some(tree)) => tree,
             (_, None) => LayoutNode::Leaf(shown),
         };
-        let tree = self.divider_shown(client, tree);
+        let tree = self.divider_shown(client, tree, context);
         let changed = self.connection.layout.as_ref() != Some(&tree);
         // Everything on screen counts as seen, not only the keyboard's pane.
         if self.focused {
