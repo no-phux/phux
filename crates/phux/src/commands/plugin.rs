@@ -316,11 +316,6 @@ fn dead_entry_problems(entries: &[RegistryEntry]) -> Vec<String> {
         .collect()
 }
 
-/// How many configured plugin manifests load cleanly.
-pub(crate) fn valid_manifest_count() -> Result<usize, String> {
-    load_registry().map(|entries| entries.len())
-}
-
 /// Ring the config-reload doorbell so a running server reconciles
 /// `[[startup]]` sidecars. A missing server is quiet: enable and disable
 /// still succeed, and the next server start reads the file.
