@@ -85,7 +85,7 @@ fn fifo_bundle_selector_does_not_rewrite_old_code_or_claim_installed() {
     fifo(&selector);
     let observed = bounded_inspect(&home);
     std::fs::remove_file(&selector).unwrap();
-    std::fs::rename(saved, selector).unwrap();
+    std::fs::rename(saved, &selector).unwrap();
     for row in observed["health"]["plugins"].as_array().unwrap() {
         assert_eq!(row["package"]["value"]["state"], "failed");
         assert!(
@@ -94,6 +94,41 @@ fn fifo_bundle_selector_does_not_rewrite_old_code_or_claim_installed() {
                 .unwrap()
                 .contains("regular file")
         );
+    }
+    let original = std::fs::read_to_string(&selector).unwrap();
+    for (identity, expected) in [
+        ("other.package", "does not match"),
+        ("builtin.phux-bundle", "digest mismatch"),
+    ] {
+        let relative = format!(
+            "plugins/revisions/{}/{}",
+            phux_plugin::paths::identity_component(identity),
+            "0".repeat(64)
+        );
+        let forged = root.join(&relative);
+        std::fs::create_dir_all(forged.join("distros")).unwrap();
+        std::fs::write(
+            forged.join(".phux-bundled"),
+            "Immutable built-in phux bundle fake\n",
+        )
+        .unwrap();
+        std::fs::write(&selector, &relative).unwrap();
+        let observed = bounded_inspect(&home);
+        assert_eq!(
+            std::fs::read_to_string(&selector).unwrap(),
+            relative,
+            "query does not repair records"
+        );
+        for row in observed["health"]["plugins"].as_array().unwrap() {
+            assert_eq!(row["package"]["value"]["state"], "failed");
+            assert!(
+                row["package"]["reason"]
+                    .as_str()
+                    .unwrap()
+                    .contains(expected)
+            );
+        }
+        std::fs::write(&selector, &original).unwrap();
     }
     assert_eq!(
         std::fs::read(snapshot.join("plugins/continuum/phux-plugin.toml")).unwrap(),

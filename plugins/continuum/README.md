@@ -17,10 +17,11 @@ The default profile is
 under `PHUX_PLUGIN_STATE`, outside the package revision; override with
 `CONTINUUM_DIR` or `CONTINUUM_ARCHIVE`. A runtime-provided sidecar state
 path is used exactly as supplied, not its parent. Direct scripts in managed
-revisions resolve the same external root with `phux plugin state-path MANIFEST`
-(`PHUX_BIN` selects the CLI). Direct unmanaged checkouts keep the legacy
-`<plugin>/state` fallback. A missing managed resolver fails instead of writing
-into immutable code.
+revisions resolve defaults with `phux plugin state-path MANIFEST --default-for-script`
+(`PHUX_BIN` selects the CLI). Rust determines ownership through canonical paths,
+including symlinked stores; unmanaged checkouts still default to `<plugin>/state`.
+Implicit defaults require that resolver; failure never falls back into code.
+Explicit state/archive overrides bypass resolution.
 
 Managed updates and bundled refreshes copy legacy `state/` into the persistent
 plugin state directory without overwriting existing files. Identical files are

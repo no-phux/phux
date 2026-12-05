@@ -55,6 +55,8 @@ pub(in crate::commands) fn observe_packages(
 }
 
 struct StoreView {
+    owner: PathBuf,
+    owner_stat: Option<std::fs::Metadata>,
     root: PathBuf,
     lock: PluginLockFile,
     text: Option<String>,
@@ -62,7 +64,11 @@ struct StoreView {
 }
 impl StoreView {
     fn open() -> Result<Self, String> {
-        let root = managed_root()?;
+        Self::open_in(managed_owner()?)
+    }
+    fn open_in(owner: PathBuf) -> Result<Self, String> {
+        let owner_stat = directory_stat(&owner)?;
+        let root = canonical_or_missing(&owner.join("plugins"))?;
         let fence = read_fence(&root)?;
         no_pending_publication(&root)?;
         let text = lock_text(&root)?;
@@ -71,15 +77,25 @@ impl StoreView {
             |text| lock::parse_lockfile(&root, text),
         )?;
         Ok(Self {
+            owner,
+            owner_stat,
             root,
             lock,
             text,
             fence,
         })
     }
+    fn has_same_owner(&self) -> Result<bool, String> {
+        Ok(managed_owner()? == self.owner
+            && canonical_or_missing(&self.owner.join("plugins"))? == self.root
+            && same_directory(
+                self.owner_stat.as_ref(),
+                directory_stat(&self.owner)?.as_ref(),
+            ))
+    }
     fn recheck(&self) -> Result<(), String> {
         no_pending_publication(&self.root)?;
-        if lock_text(&self.root)? != self.text || managed_root()? != self.root {
+        if lock_text(&self.root)? != self.text || !self.has_same_owner()? {
             return Err("package store changed during observation; retry".to_owned());
         }
         match &self.fence {
@@ -91,18 +107,48 @@ impl StoreView {
         }
     }
 }
-fn managed_root() -> Result<PathBuf, String> {
+fn managed_owner() -> Result<PathBuf, String> {
     let root = plugin::installed_dir().ok_or("package owner data directory is unavailable")?;
     if !root.is_absolute() {
         return Err("package data directory is not absolute".to_owned());
     }
+    root.parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "package store has no owner".to_owned())
+}
+fn canonical_or_missing(root: &Path) -> Result<PathBuf, String> {
     match root.canonicalize() {
         Ok(root) => Ok(root),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(root),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(root.to_path_buf()),
         Err(err) => Err(format!(
             "could not resolve package store {}: {err}",
             root.display()
         )),
+    }
+}
+fn directory_stat(path: &Path) -> Result<Option<std::fs::Metadata>, String> {
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_dir() => Ok(Some(meta)),
+        Ok(_) => Err("package owner is not a directory".to_owned()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(format!("package owner unavailable: {err}")),
+    }
+}
+fn same_directory(before: Option<&std::fs::Metadata>, after: Option<&std::fs::Metadata>) -> bool {
+    match (before, after) {
+        (None, None) => true,
+        (Some(before), Some(after)) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt as _;
+                before.dev() == after.dev() && before.ino() == after.ino()
+            }
+            #[cfg(not(unix))]
+            {
+                before.is_dir() && after.is_dir()
+            }
+        }
+        _ => false,
     }
 }
 fn read_fence(root: &Path) -> Result<Option<std::fs::File>, String> {
@@ -276,13 +322,11 @@ fn classify_bundle(
 ) -> Result<(PackageState, String), String> {
     // Both current and retained built-in snapshots are immutable and verifiable.
     let (root, digest) = bundle_address(&view.root, &manifest.plugin_root)?;
-    phux_config::distro::bundled_snapshot(view.root.parent().ok_or("store has no data parent")?)
-        .map_err(|err| err.to_string())?
-        .ok_or("bundled owner selector is unavailable")?;
-    verify_revision(&view.root, &root, &digest)?;
-    if !root.join(".phux-bundled").is_file() {
-        return Err("bundled revision lacks owner stamp".to_owned());
+    let selected = verify_bundle_owner(view)?;
+    if root != selected {
+        verify_revision(&view.root, &root, &digest)?;
     }
+    verify_bundle_stamp(&root)?;
     Ok((
         PackageState::Installed {
             root: manifest.plugin_root.clone(),
@@ -291,6 +335,36 @@ fn classify_bundle(
         "immutable built-in snapshot and content digest verified (current or retained)".to_owned(),
     ))
 }
+fn verify_bundle_owner(view: &StoreView) -> Result<PathBuf, String> {
+    let selected = phux_config::distro::bundled_snapshot(&view.owner)
+        .map_err(|err| err.to_string())?
+        .ok_or("bundled owner selector is unavailable")?;
+    let selected = selected.canonicalize().map_err(|err| err.to_string())?;
+    let (root, digest) = bundle_address(&view.root, &selected)?;
+    if root != selected {
+        return Err("bundled owner selector is not an exact snapshot root".to_owned());
+    }
+    verify_revision(&view.root, &root, &digest)?;
+    verify_bundle_stamp(&root)?;
+    Ok(root)
+}
+fn verify_bundle_stamp(root: &Path) -> Result<(), String> {
+    use std::io::Read as _;
+    let file =
+        open_record(&root.join(".phux-bundled"))?.ok_or("bundled revision lacks owner stamp")?;
+    let mut stamp = String::new();
+    file.take(513)
+        .read_to_string(&mut stamp)
+        .map_err(|err| err.to_string())?;
+    if stamp.len() > 512
+        || !stamp.starts_with("Immutable built-in phux bundle ")
+        || !stamp.ends_with('\n')
+    {
+        return Err("bundled revision has an invalid owner stamp".to_owned());
+    }
+    Ok(())
+}
+
 fn bundle_address(plugins: &Path, plugin_root: &Path) -> Result<(PathBuf, String), String> {
     let relative = plugin_root
         .strip_prefix(plugins)
@@ -343,6 +417,22 @@ fn verify_revision(plugins: &Path, root: &Path, digest: &str) -> Result<(), Stri
     }
     store::verify(root, digest)
 }
+fn recheck_source(source: &CatalogSnapshot) -> Result<(), String> {
+    let entries = source
+        .rows
+        .iter()
+        .map(|row| PluginConfigEntry {
+            manifest: row.manifest_path.clone(),
+            enabled: row.enabled,
+        })
+        .collect::<Vec<_>>();
+    let checked = CatalogSnapshot::from_entries(Path::new("/"), &entries, source.generation);
+    if !phux_plugin::activation::same_source(source, &checked) {
+        return Err("configured source changed during package observation; no later generation was adopted; retry".to_owned());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -350,6 +440,46 @@ mod tests {
         std::fs::create_dir_all(root).unwrap();
         std::fs::write(root.join("phux-plugin.toml"), format!("id = 'same-id'\nname = 'Same'\nversion = '0.1.0'\nmin_phux_version = '0.0.1'\n[[actions]]\nid = 'run'\ntitle = 'Run'\ncommand = ['{command}']\n")).unwrap();
     }
+    #[cfg(unix)]
+    #[test]
+    fn replaced_logical_owner_is_not_the_same_directory_identity() {
+        let tmp = tempfile::tempdir().unwrap();
+        let owner = tmp.path().join("owner");
+        std::fs::create_dir(&owner).unwrap();
+        let before = directory_stat(&owner).unwrap();
+        std::fs::rename(&owner, tmp.path().join("old-owner")).unwrap();
+        std::fs::create_dir(&owner).unwrap();
+        let after = directory_stat(&owner).unwrap();
+        assert!(!same_directory(before.as_ref(), after.as_ref()));
+    }
+
+    #[test]
+    fn retained_builtin_content_is_verified_against_a_valid_current_owner() {
+        let tmp = tempfile::tempdir().unwrap();
+        let files = [
+            ("distros/crew/crew.toml", "# built-in\n"),
+            (
+                "plugins/demo/phux-plugin.toml",
+                "id='example.retained'\nname='Retained'\nversion='0.1.0'\nmin_phux_version='0.0.1'\n",
+            ),
+        ];
+        let old = super::super::bundled::materialize(tmp.path(), &files, "one").unwrap();
+        let new = super::super::bundled::materialize(tmp.path(), &files, "two").unwrap();
+        let manifest = plugin::load_plugin_manifest(&old.join("plugins/demo")).unwrap();
+        let view = StoreView::open_in(tmp.path().to_path_buf()).unwrap();
+        let (state, _) = classify(&view, &manifest).unwrap().unwrap();
+        assert_ne!(old, new);
+        assert!(
+            matches!(state, PackageState::Installed { root, .. } if root == manifest.plugin_root)
+        );
+        std::fs::write(new.join(".phux-bundled"), "tampered current owner").unwrap();
+        assert!(
+            classify(&view, &manifest)
+                .unwrap_err()
+                .contains("digest mismatch")
+        );
+    }
+
     #[test]
     fn changed_declarations_at_the_same_id_version_and_path_are_not_a_new_adopted_generation() {
         let tmp = tempfile::tempdir().unwrap();
@@ -389,20 +519,4 @@ mod tests {
         std::os::unix::fs::symlink(new.join("phux-plugin.toml"), &alias).unwrap();
         assert!(recheck_source(&source).is_err());
     }
-}
-
-fn recheck_source(source: &CatalogSnapshot) -> Result<(), String> {
-    let entries = source
-        .rows
-        .iter()
-        .map(|row| PluginConfigEntry {
-            manifest: row.manifest_path.clone(),
-            enabled: row.enabled,
-        })
-        .collect::<Vec<_>>();
-    let checked = CatalogSnapshot::from_entries(Path::new("/"), &entries, source.generation);
-    if !phux_plugin::activation::same_source(source, &checked) {
-        return Err("configured source changed during package observation; no later generation was adopted; retry".to_owned());
-    }
-    Ok(())
 }

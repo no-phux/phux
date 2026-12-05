@@ -7,12 +7,7 @@ agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-}
 if [ -z "$agent_tools_state_dir" ]; then
   agent_tools_state_root=${PHUX_PLUGIN_STATE:-}
   if [ -z "$agent_tools_state_root" ]; then
-    case "$agent_tools_root" in
-      */phux/plugins/revisions/*)
-        agent_tools_state_root=$("${PHUX_BIN:-phux}" plugin state-path "$agent_tools_root")
-        ;;
-      *) agent_tools_state_root=$agent_tools_root/state ;;
-    esac
+    agent_tools_state_root=$("${PHUX_BIN:-phux}" plugin state-path "$agent_tools_root" --default-for-script)
   fi
   agent_tools_state_dir=$agent_tools_state_root/integrations
 fi

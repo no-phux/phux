@@ -133,6 +133,9 @@ pub(crate) enum PluginAction {
     StatePath {
         /// Manifest file or package directory.
         manifest: std::path::PathBuf,
+        /// Use legacy package/state only for an unmanaged direct-script root.
+        #[usage(long)]
+        default_for_script: bool,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
