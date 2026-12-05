@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 mod framing;
@@ -22,10 +22,15 @@ pub(super) struct SessionSpec {
     context: ActionContext,
     capabilities: Vec<Capability>,
     state: PathBuf,
+    invocation: std::sync::Arc<tempfile::TempDir>,
     deadline: Duration,
 }
 
 impl SessionSpec {
+    pub(super) fn invocation(&self) -> std::sync::Arc<tempfile::TempDir> {
+        self.invocation.clone()
+    }
+
     pub(super) fn resolve(
         config: &Path,
         request: &PluginActionRequest,
@@ -66,6 +71,7 @@ impl SessionSpec {
         }
         let state = crate::paths::default_plugin_state_dir(&request.plugin_id);
         crate::paths::create_state_dir(&state)?;
+        let invocation = create_invocation(&root, &state)?;
         Ok(Self {
             argv: crate::executable_argv(&root, &action.command),
             root,
@@ -78,12 +84,35 @@ impl SessionSpec {
                 .filter(|cap| supported.contains(cap))
                 .collect(),
             state,
+            invocation,
             deadline: request
                 .timeout
                 .unwrap_or(MAX_SESSION_DURATION)
                 .min(MAX_SESSION_DURATION),
         })
     }
+}
+
+fn create_invocation(
+    root: &Path,
+    state: &Path,
+) -> std::io::Result<std::sync::Arc<tempfile::TempDir>> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix("phux-invocation-");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        builder.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    let directory = builder.tempdir()?;
+    let path = directory.path().canonicalize()?;
+    if path.starts_with(root.canonicalize()?) || path.starts_with(state.canonicalize()?) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invocation temporary directory must be outside package and persistent state",
+        ));
+    }
+    Ok(std::sync::Arc::new(directory))
 }
 
 /// This guard owns only the newly spawned process group, never a socket/port/name.
@@ -220,6 +249,7 @@ fn spawn(spec: &SessionSpec) -> Result<Child, String> {
         .env("PHUX_PLUGIN_ROOT", &spec.root)
         .env("PHUX_PLUGIN_ACTION_ID", &spec.action_id)
         .env("PHUX_PLUGIN_STATE", &spec.state)
+        .env("PHUX_PLUGIN_INVOCATION", spec.invocation.path())
         .env(
             "PHUX_ACTION_CONTEXT",
             serde_json::to_string(&spec.context).map_err(|error| error.to_string())?,
@@ -244,6 +274,7 @@ async fn execute(
         context: Box::new(spec.context.clone()),
         capabilities: spec.capabilities.clone(),
         state_path: spec.state.clone(),
+        invocation_path: spec.invocation.path().to_path_buf(),
     };
     write_message(&mut stdin, &hello).await?;
     let stderr_read = async {
@@ -302,7 +333,7 @@ async fn dialogue(
     loop {
         match next_child_message(worker, &mut stdout).await? {
             ChildMessage::Complete { message } => {
-                let code = finish_child(child, group, &mut stdin, &mut stdout).await?;
+                let code = finish_child(child, group, stdin, &mut stdout).await?;
                 return Ok((code, message));
             }
             ChildMessage::Request { id, effect } => {
@@ -345,10 +376,12 @@ fn validate_request_id(id: u64, expected: u64) -> Result<(), String> {
 async fn finish_child(
     child: &mut Child,
     group: &OwnedGroup,
-    stdin: &mut ChildStdin,
+    stdin: ChildStdin,
     stdout: &mut FrameReader<BufReader<ChildStdout>>,
 ) -> Result<Option<i32>, String> {
-    stdin.shutdown().await.map_err(|error| error.to_string())?;
+    // Tokio Unix shutdown does not close ChildStdin's descriptor. Ownership
+    // must end here so children awaiting EOF can exit before we wait/reap.
+    drop(stdin);
     let status = child.wait().await.map_err(|error| error.to_string())?;
     group.kill();
     if stdout.next().await?.is_some() {

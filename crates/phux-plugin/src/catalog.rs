@@ -1,5 +1,7 @@
 //! One deterministic normalized catalog for frontend adapters.
-use crate::catalog_diagnostics::{report_entry_platforms, validate_contributions};
+use crate::catalog_diagnostics::validate_contributions;
+pub use crate::catalog_identity::{ContributionId, ContributionKind};
+use crate::catalog_projection::project_platforms;
 use phux_config::plugin::{self, PluginConfigEntry, PluginManifest, platforms_allow};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -7,15 +9,6 @@ use std::path::{Path, PathBuf};
 
 /// Private adapter admission must capture this generation before launching work.
 pub type CatalogGeneration = u64;
-
-/// A qualified identity is a pair, never an ambiguously concatenated string.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ContributionId {
-    /// Manifest plugin identity.
-    pub plugin: String,
-    /// Plugin-local declaration identity.
-    pub local: String,
-}
 
 /// Normalized contribution. Adapters explicitly report unsupported variants.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,6 +60,9 @@ pub struct CatalogRow {
     /// reject a replacement generation without hiding other valid declarations.
     #[serde(default)]
     pub invalid_contributions: Vec<String>,
+    /// Platform-excluded declarations and profiles with unavailable dependencies.
+    #[serde(default)]
+    pub unavailable_contributions: Vec<ContributionId>,
 }
 
 /// Availability, distinct from runtime activation/health.
@@ -217,11 +213,12 @@ impl CatalogSnapshot {
     }
 
     fn add_manifest(&mut self, manifest: &PluginManifest) {
-        let mut add = |local: &str, contribution| {
+        let mut add = |local: &str, contribution: Contribution| {
             self.entries.push(CatalogEntry {
                 id: ContributionId {
                     plugin: manifest.id.clone(),
                     local: local.to_owned(),
+                    kind: contribution.kind(),
                 },
                 plugin_root: manifest.plugin_root.clone(),
                 contribution,
@@ -294,6 +291,7 @@ fn load_row(config: &Path, entry: &PluginConfigEntry) -> (CatalogRow, Option<Plu
         status: CatalogStatus::Invalid,
         diagnostics: Vec::new(),
         invalid_contributions: Vec::new(),
+        unavailable_contributions: Vec::new(),
     };
     let mut manifest = match plugin::load_plugin_manifest(&path) {
         Ok(manifest) => manifest,
@@ -303,7 +301,7 @@ fn load_row(config: &Path, entry: &PluginConfigEntry) -> (CatalogRow, Option<Plu
         }
     };
     row.plugin_id = Some(manifest.id.clone());
-    report_entry_platforms(&manifest, &mut row.diagnostics);
+    project_platforms(&mut manifest, &mut row);
     validate_contributions(&mut manifest, &mut row);
     row.status = if !entry.enabled {
         CatalogStatus::Disabled

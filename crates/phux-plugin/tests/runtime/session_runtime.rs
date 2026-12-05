@@ -10,6 +10,7 @@ const CAPABILITIES: &[Capability] = &[
     Capability::ClientPick,
     Capability::ClientInput,
     Capability::PanesRead,
+    Capability::PathsRead,
     Capability::PanesFocus,
     Capability::PanesResize,
     Capability::PanesOpen,
@@ -32,7 +33,7 @@ id = "probe"
 title = "Probe"
 protocol = "stdio-v1"
 shortcut = "ctrl+alt+f"
-capabilities = ["client.pick", "client.input", "panes.read", "panes.focus", "panes.resize", "panes.open", "panes.close", "panes.paste", "client.notify"]
+capabilities = ["client.pick", "client.input", "panes.read", "paths.read", "panes.focus", "panes.resize", "panes.open", "panes.close", "panes.paste", "client.notify"]
 command = ["/bin/sh", "probe.sh"]
 [[actions]]
 id = "legacy"
@@ -131,7 +132,7 @@ printf '%s\n' '{"type":"complete","message":"done"}'
         lines[0]["context"],
         serde_json::to_value(&captured.context).expect("context")
     );
-    assert_eq!(lines[0]["capabilities"].as_array().expect("caps").len(), 9);
+    assert_eq!(lines[0]["capabilities"].as_array().expect("caps").len(), 10);
     assert_eq!(lines[1]["result"]["value"]["id"], "a");
     assert_eq!(lines[2]["result"]["status"], "unknown_delivery");
     assert_eq!(
