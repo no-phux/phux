@@ -61,13 +61,6 @@ pub(super) fn summarize(report: &HealthReport) -> Check {
             "inspect the rejected catalog/package/frontend source; retained working generations are not replacements",
         );
     }
-    if let Some(error) = runtime_failure(report) {
-        return Check::fail(
-            "plugins",
-            error,
-            "inspect `phux plugin log --startup` and fix the failing command",
-        );
-    }
     let detail = describe(report);
     let warnings = warnings(report);
     if !warnings.is_empty() {
@@ -78,27 +71,6 @@ pub(super) fn summarize(report: &HealthReport) -> Check {
         );
     }
     Check::pass("plugins", detail)
-}
-
-fn runtime_failure(report: &HealthReport) -> Option<String> {
-    report
-        .server
-        .value
-        .as_ref()?
-        .entries
-        .iter()
-        .find(|entry| {
-            matches!(
-                entry.status,
-                ActivationStatus::Error | ActivationStatus::GaveUp
-            )
-        })
-        .map(|entry| {
-            format!(
-                "{}/{} {:?}: {}",
-                entry.plugin_id, entry.entry_id, entry.status, entry.reason
-            )
-        })
 }
 
 fn describe(report: &HealthReport) -> String {
@@ -139,6 +111,14 @@ fn warnings(report: &HealthReport) -> Vec<String> {
             server.reload
         )),
         Some(_) => {}
+    }
+    if report
+        .frontend
+        .value
+        .as_ref()
+        .is_some_and(|client| !client.matches_configured_source)
+    {
+        warnings.push("calling frontend retains a catalog that differs from current intent".into());
     }
     for plugin in &report.plugins {
         if plugin.package.value.is_none() {
