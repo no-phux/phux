@@ -5,6 +5,7 @@
 //! installs apps. The caller hosts only OUT/site over HTTPS, never OUT.
 
 use std::fs::{self, File};
+use std::net::Ipv6Addr;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -103,14 +104,43 @@ pub(crate) fn checked_base_url(value: &str) -> Result<String> {
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
     let rest = value.get(8..).filter(|_| https).ok_or_else(refusal)?;
     let authority = rest.split('/').next().unwrap_or_default();
-    let host = authority.strip_prefix('[').map_or_else(
-        || authority.split(':').next(),
-        |bracketed| bracketed.split(']').next(),
-    );
-    if rest.contains(['?', '#']) || authority.contains('@') || host.is_none_or(str::is_empty) {
+    if rest.contains(['?', '#']) || !valid_authority(authority) {
         return Err(refusal());
     }
     Ok(format!("{}/", value.trim_end_matches('/')))
+}
+
+/// Validate the host and optional port without rewriting accepted URL bytes.
+fn valid_authority(authority: &str) -> bool {
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        let Some((literal, port)) = bracketed.split_once(']') else {
+            return false;
+        };
+        if literal.parse::<Ipv6Addr>().is_err() {
+            return false;
+        }
+        (literal, port)
+    } else {
+        authority
+            .find(':')
+            .map_or((authority, ""), |at| authority.split_at(at))
+    };
+    let forbidden =
+        |c: char| c.is_whitespace() || c.is_control() || matches!(c, '[' | ']' | '\\' | '@');
+    if host.is_empty() || host.contains(forbidden) {
+        return false;
+    }
+    valid_port(port)
+}
+
+fn valid_port(suffix: &str) -> bool {
+    if suffix.is_empty() {
+        return true;
+    }
+    let Some(port) = suffix.strip_prefix(':') else {
+        return false;
+    };
+    port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok()
 }
 
 pub(crate) fn text<'a>(dict: &'a Dictionary, key: &str) -> Option<&'a str> {

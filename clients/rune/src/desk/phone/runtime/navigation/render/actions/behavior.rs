@@ -228,3 +228,82 @@ fn phone_actions_cancel_and_disabled_rows_never_activate_or_type() {
     assert!(rt.state.phone_page().is_none());
     no_input(&client);
 }
+
+fn first_line(rt: &Runtime<Desk>, key: &str) -> f32 {
+    let control = element(rt, key);
+    let prefix = format!("{}/", control.path);
+    let elements = rt.elements();
+    let label = elements
+        .iter()
+        .find(|e| e.path.starts_with(&prefix) && e.text.is_some())
+        .expect("the action's label");
+    let icon = elements
+        .iter()
+        .find(|e| e.path.starts_with(&prefix) && e.role == "icon")
+        .expect("the action's leading icon");
+    let line = label.text_style.as_ref().unwrap().line_height;
+    let text_center = label.rect[1] + line / 2.0;
+    let icon_center = icon.rect[1] + icon.rect[3] / 2.0;
+    assert!(
+        (icon_center - text_center).abs() <= 0.5,
+        "{key}: icon center {icon_center}, first-line center {text_center}, label {:?}",
+        label.rect,
+    );
+    let space = &phux_design::tokens::SPACE;
+    let height = (label.rect[3] + space.s1 + space.s1).max(space.touch_min);
+    assert!((control.rect[3] - height).abs() <= 0.5, "{control:?}");
+    let inset = (height - label.rect[3]) / 2.0;
+    assert!((label.rect[1] - control.rect[1] - inset).abs() <= 0.5);
+    text_center
+}
+
+fn unread_first_line(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| d.news.unread = true);
+    focus(rt, "phone-action-news");
+    let center = first_line(rt, "phone-action-news");
+    let prefix = format!("{}/", element(rt, "phone-action-news").path);
+    let dot_size = phux_design::tokens::SPACE.s2;
+    let dot = rt
+        .elements()
+        .into_iter()
+        .find(|e| {
+            e.path.starts_with(&prefix)
+                && (e.rect[2] - dot_size).abs() < f32::EPSILON
+                && (e.rect[3] - dot_size).abs() < f32::EPSILON
+        })
+        .expect("the unread dot");
+    assert!(
+        (dot.rect[1] + dot.rect[3] / 2.0 - center).abs() <= 0.5,
+        "{dot:?}"
+    );
+}
+
+#[test]
+fn phone_action_icons_follow_the_first_line_at_every_requested_text_size() {
+    for (size, native) in SIZES {
+        for category in [
+            "XS",
+            "S",
+            "M",
+            "L",
+            "XL",
+            "XXL",
+            "XXXL",
+            "AccessibilityM",
+            "AccessibilityL",
+            "AccessibilityXL",
+            "AccessibilityXXL",
+            "AccessibilityXXXL",
+        ] {
+            for light in [false, true] {
+                let (client, mut rt) = scene(size, native, category, light);
+                for key in ACTIONS {
+                    focus(&mut rt, key);
+                    first_line(&rt, key);
+                }
+                unread_first_line(&mut rt);
+                no_input(&client);
+            }
+        }
+    }
+}

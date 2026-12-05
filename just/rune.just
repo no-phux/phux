@@ -39,9 +39,9 @@ rune-snap DIR FILTER="visual_review_frames": worktree-claim
 [group('rune')]
 [doc('Paint and package a visual review bundle into a fresh absolute DIR outside the checkout')]
 rune-review DIR: worktree-claim
-    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --lib --quiet test_support::review::claim_review_dir -- --exact
+    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --all-features --lib --quiet test_support::review::claim_review_dir -- --exact
     {{just_executable()}} rune-snap "{{DIR}}"
-    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --lib --quiet test_support::review::package_review_dir -- --exact
+    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --all-features --lib --quiet test_support::review::package_review_dir -- --exact
     @echo "Evidence: {{DIR}}/index.html"
     @echo "NOT REVIEWED: complete {{DIR}}/judgments.md after inspecting before and after."
 

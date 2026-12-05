@@ -1,5 +1,7 @@
 use super::{Modal, Shortcut, paste_needs_confirmation};
 
+mod echo_hops;
+
 #[test]
 fn nothing_pastes_past_a_question() {
     assert!(!Modal::Confirm.allows(Shortcut::Paste));

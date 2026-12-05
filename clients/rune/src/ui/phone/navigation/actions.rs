@@ -1,7 +1,7 @@
 //! Terminal actions: grouped touch lists with an icon per row.
 use crate::ui::tokens::Voice;
 use phux_design::State;
-use rune::{El, col, el, text};
+use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, control, grid};
 use crate::keys::{self, Shortcut};
@@ -83,7 +83,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
 fn lead_icon(icon: &'static rune::Icon, ink: rune::Color, p: &Look) -> El {
     grid::lead_slot(
         rune::icon(icon, grid::glyph(p)).color(ink),
-        grid::glyph(p),
+        p.phone.label.line_px(),
         p,
     )
     .a11y_hidden()
@@ -93,6 +93,31 @@ fn lead_icon(icon: &'static rune::Icon, ink: rune::Color, p: &Look) -> El {
 fn news_row(desk: &Desk, p: &Look) -> El {
     let unread = desk.news.unread;
     let s = &p.space;
+    let body = row()
+        .w_full()
+        .gap(s.s2)
+        .items_start()
+        .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
+        .child(
+            text("What's new")
+                .grow(1.0)
+                .min_w(0.0)
+                .font(p.phone.label.medium())
+                .color(p.roles.text.text.paint())
+                .wrap()
+                .shrink()
+                .a11y_hidden(),
+        )
+        // The unread dot sits where a row's chevron or check would.
+        .child(grid::trail_slot(
+            unread.then(|| {
+                el().size(s.s2, s.s2)
+                    .radius(p.radius.full)
+                    .fill(crate::ui::news::unread_tone(p))
+            }),
+            p.phone.label.line_px(),
+            p,
+        ));
     control(
         "phone-action-news",
         crate::ui::news::bell_name(desk),
@@ -100,30 +125,9 @@ fn news_row(desk: &Desk, p: &Look) -> El {
         |d: &mut Desk, tx| d.phone_news(tx),
     )
     .w_full()
-    .gap(s.s2)
     .px(grid::inset(p))
     .py(s.s1)
-    .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
-    .child(
-        text("What's new")
-            .grow(1.0)
-            .min_w(0.0)
-            .font(p.phone.label.medium())
-            .color(p.roles.text.text.paint())
-            .wrap()
-            .shrink()
-            .a11y_hidden(),
-    )
-    // The unread dot sits where a row's chevron or check would.
-    .child(grid::trail_slot(
-        unread.then(|| {
-            el().size(s.s2, s.s2)
-                .radius(p.radius.full)
-                .fill(crate::ui::news::unread_tone(p))
-        }),
-        grid::trail_w(p),
-        p,
-    ))
+    .child(body)
 }
 
 /// Availability follows each action's real target, not merely the terminal
@@ -172,6 +176,23 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     } else {
         p.roles.text.dim.paint()
     };
+    // The whole body remains centred in the touch target. Its marks follow
+    // the first line without changing padding when an intermediate size wraps.
+    let body = row()
+        .w_full()
+        .gap(p.space.s2)
+        .items_start()
+        .child(lead_icon(icon, glyph_ink, p))
+        .child(
+            text(command.title.to_owned())
+                .grow(1.0)
+                .min_w(0.0)
+                .shrink()
+                .font(p.phone.label.medium())
+                .color(ink)
+                .wrap()
+                .a11y_hidden(),
+        );
     let row = control(
         &format!("phone-action-{action:?}"),
         command.title,
@@ -179,19 +200,8 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         move |d, tx| d.phone_action(action, tx),
     )
     .w_full()
-    .gap(p.space.s2)
     .px(grid::inset(p))
     .py(p.space.s1)
-    .child(lead_icon(icon, glyph_ink, p))
-    .child(
-        text(command.title.to_owned())
-            .grow(1.0)
-            .min_w(0.0)
-            .shrink()
-            .font(p.phone.label.medium())
-            .color(ink)
-            .wrap()
-            .a11y_hidden(),
-    );
+    .child(body);
     if disabled { row.inert() } else { row }
 }

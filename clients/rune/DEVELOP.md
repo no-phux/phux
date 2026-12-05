@@ -91,25 +91,11 @@ the review frames below; no server or installed phux is involved.
 
 ## Keystroke latency
 
-Rune writes its hops into the server's keystroke-echo trace
-(`PHUX_ECHO_HOPS=FILE`, `pid TAB hop TAB unix_nanos`): `stdin` when the key
-event arrives, `send` when the input is handed to the runtime,
-`client_recv` when the runtime wakes the window, `build` when the focused
-pane builds a frame with a new publication, and `stdout` when the first
-frame showing it is drawn (after present in a window, after submit
-headless). The server's hops fall between `send` and `client_recv`.
-`PHUX_ECHO_FAST=0` turns off the server's fast paths and the echo wait,
-for a before/after with one build.
-
-A key runs inside a frame that Rune presents, so an echo that lands after
-it waits for the display's next opportunity, a refresh or more. The key's
-frame therefore holds up to 4 ms for the view's next publication, woken by
-the runtime's publish rather than polling (`desk/input/echo.rs`,
-`TerminalPublication::wait_past`), and a local server's echo draws in that
-same frame.
-
-To reproduce the historical key-to-present and key-to-pixels measurements,
-see the [archived driver](https://github.com/no-phux/phux/tree/6fdf1590f588619035514a3626febdc7b98a4aef/clients/rune/bench).
+Rune's `send` hop records successful admission before outbound drain;
+`client_recv` records a nonempty socket batch before apply/publication,
+not a window wake.
+Receipt is batch-level, not sequence-correlated terminal-output evidence.
+[Keystroke latency](./LATENCY.md) defines the hop trace and the local echo wait.
 
 On macOS, notifications need the signed bundle (`rune_notify::available`);
 `cargo run` can't post, and Settings says so. On Linux any build posts while

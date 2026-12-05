@@ -255,3 +255,6 @@ fn dismissing_asks_as_closing_a_terminal_does_and_spares_the_pane_under_it() {
         Some(id(1))
     );
 }
+
+#[path = "blink_tests.rs"]
+mod blink;

@@ -12,6 +12,7 @@ use crate::connection::io::SEND_BUDGET;
 use crate::control::{ControlOptions, ControlPlane, encode};
 
 mod diagnostics;
+mod echo_hops;
 mod wss_diagnostics;
 
 #[test]

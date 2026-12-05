@@ -88,6 +88,7 @@ impl Desk {
         let others = self.connection.others.values().copied();
         std::iter::once(shown)
             .chain(others)
+            .chain(self.keyboard().map(|(_, view)| view))
             .flatten()
             .filter_map(|view| client.acquire_view(view))
             .any(|f| crate::grid::blink_phase(&f, was) != crate::grid::blink_phase(&f, on))

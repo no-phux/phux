@@ -101,6 +101,91 @@ fn boot_timeout_and_nonzero_exit_propagate_once_without_launch_or_retry() {
 }
 
 #[test]
+fn creation_receipt_failure_still_cleans_only_the_created_simulator() {
+    let mut fixture = booting(ok, "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\n");
+    // Break only this receipt, not the directory used for cleanup commands.
+    fs::create_dir(fixture.out("simulator.json")).unwrap();
+    let result = super::super::supervise(&mut fixture.lane, Lane::create_simulator);
+    let failure = result.unwrap_err();
+    assert_eq!(
+        failure.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::IsADirectory
+    );
+    assert_eq!(fixture.lane.udid.as_deref(), Some(UDID));
+    let calls = fixture.simctl();
+    assert_eq!(fixture.verbs()[..3], ["list", "list", "create"]);
+    assert!(!fixture.verbs().iter().any(|verb| verb == "bootstatus"));
+    let teardown: Vec<_> = calls
+        .iter()
+        .filter(|call| matches!(call[0].as_str(), "shutdown" | "delete"))
+        .cloned()
+        .collect();
+    assert_eq!(teardown, [vec!["shutdown", UDID], vec!["delete", UDID]]);
+    assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
+    assert!(fixture.out("command-004.timing.json").is_file());
+}
+
+#[test]
+fn creation_timing_receipt_failure_still_cleans_the_created_uuid() {
+    let mut fixture = booting(ok, "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE\n");
+    fs::create_dir(fixture.out("command-003.timing.json")).unwrap();
+    let failure = super::super::supervise(&mut fixture.lane, Lane::create_simulator).unwrap_err();
+    assert_eq!(
+        failure.downcast_ref::<std::io::Error>().unwrap().kind(),
+        std::io::ErrorKind::IsADirectory
+    );
+    assert_eq!(fixture.lane.udid.as_deref(), Some(UDID));
+    let calls = fixture.simctl();
+    let teardown: Vec<_> = calls
+        .iter()
+        .filter(|call| matches!(call[0].as_str(), "shutdown" | "delete"))
+        .cloned()
+        .collect();
+    assert_eq!(teardown, [vec!["shutdown", UDID], vec!["delete", UDID]]);
+    assert!(!fixture.verbs().iter().any(|verb| verb == "bootstatus"));
+    assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
+}
+
+#[test]
+fn failed_timing_receipt_never_adopts_malformed_creation_output() {
+    for created in [
+        "",
+        "other-device",
+        "../aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+    ] {
+        let mut fixture = booting(ok, created);
+        fs::create_dir(fixture.out("command-003.timing.json")).unwrap();
+        let failure =
+            super::super::supervise(&mut fixture.lane, Lane::create_simulator).unwrap_err();
+        assert_eq!(
+            failure.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::IsADirectory
+        );
+        assert!(fixture.lane.udid.is_none());
+        assert_eq!(fixture.verbs(), ["list", "list", "create"]);
+        assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
+    }
+}
+
+#[test]
+fn failed_creation_with_uuid_stdout_cannot_authorize_cleanup() {
+    let mut fixture = booting(ok, UDID);
+    let mut exec = std::mem::replace(
+        &mut fixture.lane.host.exec,
+        Box::new(|_, _, _, _, _| Ok(true)),
+    );
+    fixture.lane.host.exec = Box::new(move |argv, env, secs, out, err| {
+        let succeeded = exec(argv, env, secs, out, err)?;
+        Ok(succeeded && argv.get(2).is_none_or(|verb| verb != "create"))
+    });
+    let failure = super::super::supervise(&mut fixture.lane, Lane::create_simulator).unwrap_err();
+    assert!(failure.to_string().contains("failed"));
+    assert!(fixture.lane.udid.is_none());
+    assert_eq!(fixture.verbs(), ["list", "list", "create"]);
+    assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
+}
+
+#[test]
 fn failed_creation_cannot_adopt_boot_or_delete_an_unowned_device() {
     for created in [
         "",

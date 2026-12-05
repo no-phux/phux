@@ -1,170 +1,256 @@
-//! Recently closed tabs: a closed tab leaves the layout at once, but its
-//! terminals keep running for [`GRACE`] seconds, so Cmd+Shift+T can put the
-//! tab back as it was. Past that they are closed for real.
+//! Recently closed tabs retain their original execution authority for thirty
+//! seconds. Reconnects and replacement activations never inherit that authority.
 
 use std::time::Duration;
 
-use phux_client_core::layout::{Group, kill_pane, leaves};
-use phux_client_runtime::control::Status;
-use phux_protocol::ids::{ResourceId, SessionKey};
+use phux_client_core::layout::{ArrangementDoc, Group, leaves};
+use phux_client_runtime::Client;
+use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use crate::desk::{Desk, NoticeKind};
 
+mod authority;
+pub(super) use authority::Closed;
+
 /// How long a closed tab's terminals wait to be reopened, in seconds.
 pub(crate) const GRACE: f64 = 30.0;
 
-/// A closed tab waiting out its grace.
-#[derive(Debug, Clone)]
-pub(super) struct Closed {
-    session: SessionKey,
-    group: Group,
-    /// Where the tab stood, to put it back there.
-    index: usize,
-    terminals: Vec<ResourceId>,
-    /// The window clock past which its terminals are closed.
-    until: f64,
-}
-
-impl Closed {
-    pub(crate) fn holds(&self, id: &ResourceId) -> bool {
-        self.terminals.contains(id)
-    }
-}
-
 impl Desk {
-    /// Close terminals a person asked to close. When they are a whole tab
-    /// and another tab remains, the tab is only hidden until its grace ends.
     pub(in crate::desk) fn retire_terminals(&mut self, ids: Vec<ResourceId>) -> bool {
-        if self.hide_closed_tab(&ids) {
-            return true;
+        match self.hide_closed_tab(&ids) {
+            Ok(true) => true,
+            Ok(false) => self.request_terminal_close(ids),
+            // A failed admission must not fall back to a fresh handle lookup.
+            Err(()) => self.report_close_submission(None),
         }
-        self.request_terminal_close(ids)
     }
 
-    /// Whether `id` belongs to a closed tab still in its grace.
+    /// Only the original execution is hidden, even before the next poll has
+    /// discarded a stale queue entry.
     pub(crate) fn recently_closed(&self, id: &ResourceId) -> bool {
-        self.connection.tabs.closed.iter().any(|c| c.holds(id))
+        let Some(client) = &self.connection.client else {
+            return false;
+        };
+        client.with_control(|control| {
+            self.connection.tabs.closed.iter().any(|closed| {
+                closed.current(&self.connection, control) && closed.alive(control).contains(id)
+            })
+        })
     }
 
-    fn hide_closed_tab(&mut self, ids: &[ResourceId]) -> bool {
-        if ids.is_empty() || !ids.iter().all(ResourceId::is_local) {
-            return false;
+    fn closeable_tab(&self, doc: &ArrangementDoc, ids: &[ResourceId]) -> Option<usize> {
+        if !Closed::eligible(doc, ids) {
+            return None;
         }
-        let Some(client) = self.connection.client.clone() else {
-            return false;
-        };
-        let Some((session, mut doc)) = self.arrangement(&client) else {
-            return false;
-        };
-        let whole_tab = |group: &Group| {
-            let mut held: Vec<_> = (group.state.tree.iter().flat_map(leaves))
+        let mut closing = ids.to_vec();
+        closing.sort();
+        doc.groups.iter().position(|group| {
+            let mut held: Vec<_> = group
+                .state
+                .tree
+                .iter()
+                .flat_map(leaves)
                 .filter(|id| !self.is_document(id))
                 .collect();
             held.sort();
-            let mut closing = ids.to_vec();
-            closing.sort();
             held == closing
+        })
+    }
+
+    fn hide_closed_tab(&mut self, ids: &[ResourceId]) -> Result<bool, ()> {
+        if ids.is_empty() || !ids.iter().all(ResourceId::is_local) {
+            return Ok(false);
+        }
+        let client = self.connection.client.clone().ok_or(())?;
+        let Some((session, doc)) = self.arrangement(&client) else {
+            return Ok(false);
         };
-        let Some(index) = doc.groups.iter().position(whole_tab) else {
-            return false;
+        let Some(index) = self.closeable_tab(&doc, ids) else {
+            return Ok(false);
         };
-        // These close outright: the last tab (an empty session has nothing
-        // to show), and a pane with slot tabs stacked behind it (the slot is
-        // not part of the group to put back).
-        let stacked = (doc.slots.iter()).any(|slot| slot.strip.iter().any(|id| ids.contains(id)));
-        if doc.groups.len() < 2 || stacked {
-            return false;
+        let mut closed = Closed::capture(
+            &self.connection,
+            &client,
+            session,
+            doc.groups[index].clone(),
+            index,
+            ids.to_vec(),
+            self.clock + GRACE,
+        )
+        .ok_or(())?;
+        // Validation and the arrangement write share control ownership. Edit
+        // the current document, never overwrite a sibling edit with our copy.
+        let operation = client.with_control(|control| {
+            closed.hide(&self.connection, control, self.shown_resource())
+        })?;
+        self.connection.layout_ops.insert(operation);
+        self.finish_hiding(&client, ids, closed);
+        Ok(true)
+    }
+
+    fn finish_hiding(&mut self, client: &Client, ids: &[ResourceId], closed: Closed) {
+        if !client.with_control(|control| closed.admit(&self.connection, control).is_ok()) {
+            return;
         }
-        let group = doc.groups.remove(index);
-        if doc.active > index || doc.active == doc.groups.len() {
-            doc.active = doc.active.saturating_sub(1);
-        }
-        if self.submit_arrangement(&client, session, &doc).is_err() {
-            return false;
-        }
-        let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
-        let next = shown.then(|| self.after_closing(ids)).flatten();
+        let focus = self.shown_resource().filter(|s| ids.contains(s)).cloned();
+        let shown = focus.is_some();
+        let next = shown.then(|| self.after_hidden_tab(ids)).flatten();
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !ids.contains(id));
-        tabs.closed.push(Closed {
-            session,
-            group,
-            index,
-            terminals: ids.to_vec(),
-            until: self.clock + GRACE,
-        });
+        if let Some(focus) = focus {
+            // Pane focus can change without a layout pass updating tabs.focus.
+            tabs.focus.insert(closed.group.id, focus);
+        }
+        tabs.closed.push(closed);
         if shown {
-            self.close_shown(&client, ids);
+            self.close_shown(client, ids);
             if let Some(next) = next {
                 self.want_automatic(next);
             }
         }
-        self.refresh_layout(&client);
-        true
+        self.refresh_layout(client);
     }
 
-    /// Cmd+Shift+T: the newest closed tab still in its grace, back where it
-    /// stood and shown.
+    fn after_hidden_tab(&self, ids: &[ResourceId]) -> Option<ResourceId> {
+        let dismissed = self
+            .connection
+            .resources
+            .entries
+            .iter()
+            .filter(|(_, mirror)| {
+                self.connection
+                    .resources
+                    .dismissed
+                    .contains(&mirror.record.key)
+            })
+            .map(|(id, _)| id.clone());
+        let mut excluded = ids.to_vec();
+        excluded.extend(dismissed);
+        self.after_closing(&excluded)
+            .filter(|id| !self.recently_closed(id))
+            .or_else(|| {
+                self.connection
+                    .tabs
+                    .list
+                    .iter()
+                    .flat_map(|tab| &tab.resources)
+                    .find(|id| {
+                        !excluded.contains(id)
+                            && !self.recently_closed(id)
+                            && self.lists_resource(id)
+                    })
+                    .cloned()
+            })
+    }
+
+    /// Cmd+Shift+T restores a group only while every original leaf is proven.
     pub fn reopen_closed_tab(&mut self) {
         let Some(client) = self.connection.client.clone() else {
+            self.connection.tabs.closed.clear();
             return;
         };
-        while let Some(closed) = self.connection.tabs.closed.pop() {
-            let alive: Vec<_> = (closed.terminals.iter())
-                .filter(|id| self.lists(id))
-                .cloned()
-                .collect();
-            let Some(first) = alive.first().cloned() else {
-                continue;
-            };
-            let org = client.organization();
-            let Some((_, _, mut doc, _)) = org.arrangement_document(&closed.session) else {
-                continue;
-            };
-            let mut group = closed.group;
-            group.state.tree = (closed.terminals.iter())
-                .filter(|id| !alive.contains(id))
-                .fold(group.state.tree, |tree, gone| {
-                    tree.and_then(|t| kill_pane(&t, gone).ok().flatten())
-                });
-            let at = closed.index.min(doc.groups.len());
-            let focus = (self.connection.tabs.focus.get(&group.id))
-                .filter(|id| alive.contains(id))
-                .cloned()
-                .unwrap_or(first);
-            doc.groups.insert(at, group);
-            doc.active = at;
-            if let Err(error) = self.submit_arrangement(&client, closed.session, &doc) {
-                self.request_terminal_close(alive);
-                return self.say(NoticeKind::Error, format!("Tab not reopened: {error}"));
+        while let Some(mut closed) = self.connection.tabs.closed.pop() {
+            let restored = client.with_control(|control| {
+                if !closed.reopenable(&self.connection, control) {
+                    return None;
+                }
+                let alive = closed.alive(control);
+                let focus = self.reopening_focus(&closed.group, &alive)?;
+                let (_, _, mut doc, _) = control
+                    .organization()
+                    .arrangement_document(&closed.session)?;
+                let group = closed.restoration_group();
+                // The hide may still be awaiting its journal receipt. Never
+                // insert a second group with the same durable identity.
+                doc.groups.retain(|group| group.id != closed.group.id);
+                let at = closed.index.min(doc.groups.len());
+                doc.groups.insert(at, group);
+                doc.active = at;
+                Some(
+                    control
+                        .replace_arrangement(closed.session, &doc)
+                        .map(|operation| (operation, focus)),
+                )
+            });
+            match restored {
+                None => {}
+                Some(Err(error)) => {
+                    // The failed write did not authorize a new kill. Retain
+                    // the original deadline and authority for expiry/retry.
+                    self.connection.tabs.closed.push(closed);
+                    return self.say(NoticeKind::Error, format!("Tab not reopened: {error}"));
+                }
+                Some(Ok((operation, focus))) => {
+                    self.connection.layout_ops.insert(operation);
+                    self.restore_closed_view(&client, &mut closed, &focus);
+                    self.refresh_layout(&client);
+                    return;
+                }
             }
-            let session = (self.connection.topology.as_ref())
-                .and_then(|t| t.pane(&focus))
-                .map(|pane| pane.session_name.clone());
-            if let Some(session) = session {
-                self.connection.zoomed = None;
-                self.show(&focus, &session);
-            }
-            self.refresh_layout(&client);
-            return;
         }
         self.say(NoticeKind::Info, "No recently closed tab to reopen.");
     }
 
-    /// Close the terminals of every closed tab whose grace is over, and wake
-    /// for the next one.
-    pub(in crate::desk) fn expire_closed_tabs(&mut self, tx: &mut Tx) {
-        if self.connection.tabs.closed.is_empty() || self.connection.status != Status::Attached {
+    fn reopening_focus(&self, group: &Group, alive: &[ResourceId]) -> Option<ResourceId> {
+        self.connection
+            .tabs
+            .focus
+            .get(&group.id)
+            .filter(|id| alive.contains(id))
+            .or_else(|| alive.first())
+            .cloned()
+    }
+
+    fn restore_closed_view(&mut self, client: &Client, closed: &mut Closed, focus: &ResourceId) {
+        if !client.with_control(|control| {
+            closed.current(&self.connection, control) && closed.leaf_alive(control, focus)
+        }) {
             return;
         }
+        // Reuse the source captured on close, not show()/want()'s fresh
+        // publication lookup. A replacement between locks cannot be attached.
+        self.drop_dead_views(client);
+        self.connection.view_intents.extend(closed.sources.drain());
+        if let Some(phone) = &mut self.phone {
+            phone.return_to = None;
+        }
+        self.link.creating = None;
+        self.link.created = None;
+        self.link.uncertain_session = None;
+        self.connection.pending_session = None;
+        self.connection.pending_session_origin = None;
+        self.connection.resources.returning = None;
+        self.connection.view_choice += 1;
+        self.connection.opening.remove(&Some(focus.clone()));
+        self.connection.zoomed = None;
+        self.want_automatic(focus.clone());
+        if let Some(intent) = self.connection.view_intents.get(focus) {
+            intent.select_session(client, &closed.session);
+        }
+        self.open_wanted(client);
+    }
+
+    pub(in crate::desk) fn expire_closed_tabs(&mut self, tx: &mut Tx) {
+        let Some(client) = self.connection.client.clone() else {
+            self.connection.tabs.closed.clear();
+            return;
+        };
+        let mut closed = std::mem::take(&mut self.connection.tabs.closed);
+        client.with_control(|control| {
+            closed.retain(|closed| {
+                closed.current(&self.connection, control) && !closed.alive(control).is_empty()
+            });
+        });
         let now = self.clock;
-        let (over, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.connection.tabs.closed)
-            .into_iter()
-            .partition(|c| c.until <= now);
+        let (over, waiting): (Vec<_>, Vec<_>) = closed.into_iter().partition(|c| c.until <= now);
         self.connection.tabs.closed = waiting;
         self.close_hidden(over);
-        if let Some(next) = (self.connection.tabs.closed.iter())
+        if let Some(next) = self
+            .connection
+            .tabs
+            .closed
+            .iter()
             .map(|c| c.until)
             .reduce(f64::min)
         {
@@ -172,19 +258,31 @@ impl Desk {
         }
     }
 
-    /// Close every closed tab's terminals now: the window is going away.
     pub fn flush_closed_tabs(&mut self) {
         let all = std::mem::take(&mut self.connection.tabs.closed);
         self.close_hidden(all);
     }
 
-    fn close_hidden(&mut self, closed: Vec<Closed>) {
-        let ids: Vec<_> = (closed.into_iter())
-            .flat_map(|c| c.terminals)
-            .filter(|id| self.lists(id))
-            .collect();
-        if !ids.is_empty() {
-            self.request_terminal_close(ids);
+    fn close_hidden(&self, closed: Vec<Closed>) {
+        let Some(client) = self.connection.client.clone() else {
+            return;
+        };
+        for closed in closed {
+            client.with_control(|control| {
+                if !closed.current(&self.connection, control) {
+                    return;
+                }
+                let ids = closed.alive(control);
+                if !ids.is_empty() {
+                    // close_terminals_by_record resolves activations while
+                    // this same lock still pins every checked record.
+                    let _ = control.close_terminals(ids);
+                }
+            });
         }
     }
+}
+
+fn leaves_of(group: &Group) -> Vec<ResourceId> {
+    group.state.tree.iter().flat_map(leaves).collect()
 }

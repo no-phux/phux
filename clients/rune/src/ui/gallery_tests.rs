@@ -416,6 +416,9 @@ fn gallery_mode_visual_review_frames() {
         let mut rt = fresh();
         rt.set_system_increased_contrast(true);
         paint(gpu, &mut rt, GALLERY, &format!("mode-contrast-more-{tag}"));
+
+        let mut rt = fresh();
+        rt.set_system_increased_contrast(true);
         rt.update(|d, _| d.toggle_palette());
         paint(
             gpu,

@@ -193,9 +193,23 @@ impl Lane {
     /// Run `argv`, keeping its argv, stdout, stderr and timing as
     /// `command-NNN.*` evidence; its stdout.
     pub(crate) fn run(&mut self, argv: &[String], secs: u64, env: Option<&Env>) -> Result<String> {
+        self.run_with_stdout(argv, secs, env, |_, _| {})
+    }
+
+    /// Observe a successful command's stdout before fallible post-command
+    /// evidence writes, so creation can register ownership before a receipt fails.
+    /// Observation cannot replace the command or evidence error.
+    pub(crate) fn run_with_stdout(
+        &mut self,
+        argv: &[String],
+        secs: u64,
+        env: Option<&Env>,
+        observe: impl FnOnce(&mut Self, &str),
+    ) -> Result<String> {
         self.sequence += 1;
         let name = format!("command-{:03}", self.sequence);
-        let path = |suffix: &str| self.out.join(format!("{name}{suffix}"));
+        let out = self.out.clone();
+        let path = |suffix: &str| out.join(format!("{name}{suffix}"));
         fs::write(path(".json"), serde_json::to_string(argv)? + "\n")?;
         let log = File::create(path(".log"))?;
         let errors = File::create(path(".stderr.log"))?;
@@ -203,11 +217,15 @@ impl Lane {
         let outcome = (self.host.exec)(argv, env.unwrap_or(&self.env), secs, log, errors);
         let elapsed = self.host.clock.now() - started;
         let succeeded = matches!(outcome, Ok(true));
+        let stdout = fs::read_to_string(path(".log"));
+        if succeeded && let Ok(stdout) = &stdout {
+            observe(self, stdout);
+        }
         let timing = json!({"elapsed_seconds": elapsed, "deadline_seconds": secs,
             "succeeded": succeeded});
         fs::write(path(".timing.json"), timing.to_string() + "\n")?;
         ensure!(outcome?, "`{}` failed", argv.join(" "));
-        Ok(fs::read_to_string(path(".log"))?)
+        Ok(stdout?)
     }
 
     /// Run `argv` keeping no evidence (secrets, liveness): status and stdout.

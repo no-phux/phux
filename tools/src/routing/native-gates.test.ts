@@ -219,7 +219,7 @@ test.each(["ci.yml", "rune-macos.yml"])(
   (file) => {
     const classifier = new Classifier();
     const a = runeMacosPlan(
-      classifier.classify(["clients/rune/xtask/src/ios/build/tailnet/mod.rs"]),
+      classifier.classify(["clients/rune/xtask/src/ios/build/tailnet.rs"]),
       "push",
     );
     const b = runeMacosPlan(classifier.classify(["docs/install.md"]), "push");
