@@ -105,6 +105,37 @@ class NativeContracts(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "invented"):
             driver.check_paste_result(receipt)
 
+    def test_topology_fold_retires_old_private_geometry_without_serializing_it(self):
+        def split(left, right, ratio=0.5):
+            return {"split": {"dir": "horizontal", "left": left, "right": right, "ratio": ratio}}
+        def document(local, shared):
+            return {"client": {"layout": local, "replica": {"groups": [{"tree": shared}]}}}
+        first, second, third = ({"leaf": value} for value in (1, 2, 3))
+        shared = split(first, second)
+        local = split(first, second, 0.62)
+        changed = split(split(first, third), second)
+        documents = {"baseline": document(shared, shared), "dragged": document(local, shared),
+                     "topology": document(changed, changed)}
+        driver.check_geometry(documents, document(changed, changed))
+        stale = split(split(first, third), second, 0.62)
+        documents["topology"] = document(stale, changed)
+        with self.assertRaisesRegex(AssertionError, "retired topology"):
+            driver.check_geometry(documents, document(changed, changed))
+
+    def test_editor_paste_requires_presented_text_and_never_leaks_to_terminal(self):
+        with tempfile.TemporaryDirectory() as root:
+            sink = Path(root) / "sink"
+            sink.write_bytes(b"")
+            documents = {
+                "selection": {"client": {"selection": {"state": "text", "text": "CAPTURED-SCREEN-SEED"}}},
+                "paste-field": {"focus_key": "palette-query", "elements": [
+                    {"key": "palette-query", "text": "NATIVE_INTERNAL_PASTE", "exiting": False}]},
+            }
+            driver.check_selection({"@1": sink}, documents)
+            sink.write_bytes(b"NATIVE_INTERNAL_PASTE")
+            with self.assertRaisesRegex(AssertionError, "leaked"):
+                driver.check_selection({"@1": sink}, documents)
+
     def test_failed_assertions_are_recorded_never_accepted(self):
         report = {"passed": [], "failures": []}
         def fail():

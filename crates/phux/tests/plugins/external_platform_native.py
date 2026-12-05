@@ -36,7 +36,7 @@ def watcher(private, binary):
 def workflow(private, binary, resources, report):
     events = read_json(HERE / "external_platform_native.json")
     captures = [("baseline", 2), ("overlay", 8), ("selection", 37.5),
-                ("complete", 39.5), ("health", 45.5)]
+                ("paste-field", 38.8), ("complete", 39.5), ("health", 45.5)]
     with Native(private, binary, "native-a", events, captures, 48) as client:
         record_check(report, "declared pane output/courier", clients.capture_panel,
                      private, resources, "native-a-panel")
@@ -86,7 +86,13 @@ def check_selection(logs, documents):
     selection = documents["selection"]["client"]
     assert selection["selection"]["state"] == "text", "ordinary Select All did not select the native terminal"
     assert "CAPTURED-SCREEN-" in selection["selection"]["text"], selection
-    assert_once(logs, b"NATIVE_INTERNAL_PASTE", selection["keyboard"])
+    # --window-script paste feeds Rune's focused editor. Terminal Cmd-V is a separate
+    # OS clipboard-read path; terminal paste is qualified above via the real plugin effect.
+    pasted = documents["paste-field"]
+    assert pasted["focus_key"] == "palette-query", pasted["focus_key"]
+    fields = [e for e in pasted["elements"] if e["key"] == "palette-query" and not e["exiting"]]
+    assert len(fields) == 1 and fields[0]["text"] == "NATIVE_INTERNAL_PASTE", fields
+    assert not clients.contains(logs, b"NATIVE_INTERNAL_PASTE"), "editor paste leaked into a terminal"
 
 
 def check_health(documents):
@@ -130,9 +136,11 @@ def check_geometry(documents, watching):
     assert len(leaves(tree(topology))) == len(leaves(tree(before))) + 1, \
         "ordinary native split did not publish shared topology"
     assert near(root_ratio(replica_tree(topology)), original), "native topology write serialized a private ratio"
-    assert near(root_ratio(tree(topology)), local), "native topology update lost the invoker's private ratio"
+    # ClientGeometry invalidates the entire old topology witness on a structural fold
+    # (client-core/layout/geometry.rs::reconcile). Do not resurrect that retired override.
+    assert tree(topology) == replica_tree(topology), "retired topology retained private geometry"
     assert len(leaves(tree(watching))) == len(leaves(tree(topology))), "watching native client missed shared topology"
-    assert near(root_ratio(tree(watching)), original), "watching native client inherited another window's ratio"
+    assert tree(watching) == replica_tree(topology), "watching native client inherited private geometry"
 
 
 def check_window_resize(documents):
@@ -217,7 +225,7 @@ def run_windows(private, binary, report, logs, resources):
         documents = workflow(private, binary, resources, report)
         record_check(report, "native picker/read/paste/declared-pane lifecycle", check_workflow,
                      private, logs, resources, documents)
-        record_check(report, "native selection and in-process paste", check_selection, logs, documents)
+        record_check(report, "native terminal selection and editor paste routing", check_selection, logs, documents)
         record_check(report, "native health detail clicks", check_health, documents)
         record_check(report, "portable resize isolation", check_portable_geometry,
                      documents, watching.snapshot("portable"))

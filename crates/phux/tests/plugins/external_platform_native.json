@@ -186,12 +186,23 @@
   },
   {
     "t": 38.0,
+    "type": "key",
+    "name": "k",
+    "cmd": true
+  },
+  {
+    "t": 38.5,
     "paste": "NATIVE_INTERNAL_PASTE"
   },
   {
     "t": 39.0,
     "type": "mark",
     "name": "portable-complete"
+  },
+  {
+    "t": 39.2,
+    "type": "key",
+    "name": "Escape"
   },
   {
     "t": 40.0,
