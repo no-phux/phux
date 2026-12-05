@@ -364,7 +364,7 @@ impl ListRow {
         let base = self.shell(&m);
         let base = match (self.selected, self.slides) {
             (selected, Some(list)) => {
-                base.child(super::selection_slot(list, selected, m.radius, t))
+                base.child(super::selection_slot(selected, list, m.radius, t))
             }
             (true, None) => lifted(base, t),
             (false, None) => base,

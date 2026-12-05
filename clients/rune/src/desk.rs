@@ -447,8 +447,8 @@ impl Desk {
         };
         let epoch = self.connection.view_epoch;
         let keyboard = self.shown_resource().cloned();
-        let (news, moved, reshaped) = self.observe(&client, client.take_activity(), tx);
-        let mut changed = updated | news | self.take_globals(&client);
+        let observed = self.observe(&client, client.take_activity(), tx);
+        let mut changed = updated | observed.changed | self.take_globals(&client);
         let held = self.connection.reveal.is_some();
         if self.follow_reveal() {
             tx.wake_after(Duration::from_millis(250));
@@ -461,7 +461,7 @@ impl Desk {
         } else {
             changed |= dictating;
         }
-        let rearrange = updated || moved;
+        let rearrange = updated || observed.rearrange;
         changed |= self.drop_dead_views(&client) | self.tend_popup(&client, tx);
         let opened = self.settle_home(&client) | self.open_wanted(&client);
         changed |= opened;
@@ -473,7 +473,7 @@ impl Desk {
             changed |= laid_out;
             arrived |= laid_out;
         }
-        arrived |= reshaped || self.shown_resource() != keyboard.as_ref();
+        arrived |= observed.reshaped || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);

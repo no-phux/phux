@@ -291,6 +291,23 @@ pub(crate) fn status_mark(e: El, state: State, t: &Tokens) -> El {
     }
 }
 
+/// One of the words that take turns in a place (a row's place and its
+/// state's word), keyed apart: the one leaving fades out as the one
+/// arriving fades in over it, on the recolour curve, as the state's mark
+/// beside them does. Under Reduce Motion it changes at once.
+pub(crate) fn turn(e: El, t: &Tokens) -> El {
+    if t.motion.reduced {
+        return e.transition(Transition::none());
+    }
+    recolored(e, t)
+}
+
+/// The place words take turns in ([`turn`]): their crossfade overlaps
+/// by design.
+pub(crate) fn turns(e: El) -> El {
+    e.motion_intent(rune::MotionIntent::COMPOSITE)
+}
+
 fn recolored(e: El, t: &Tokens) -> El {
     let curve = recolor_curve(t);
     e.transition(Transition::opacity())
@@ -319,6 +336,20 @@ pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
         e.scale(t.motion.lift_scale)
             .scale_motion(t.motion.select.enter)
     }
+}
+
+/// A dropped row settling into its place on the list spring, still over
+/// the rows it passes on its `ground`, so their words never show through.
+pub(crate) fn landing(e: El, ground: rune::Color, t: &Tokens) -> El {
+    aside(e.fill(ground), 0.0, t).raise()
+}
+
+/// A row of the sidebar's list: it grows open and shuts with its space
+/// (`rows`). Leaving, it also fades on the press spring, quicker than its
+/// space closes, so it is gone before the rows below cross where it stood.
+/// It arrives as nothing, so the selection can fly into it.
+pub(crate) fn list_row(e: El, t: &Tokens) -> El {
+    e.transition(holder(t.motion.press, t))
 }
 
 /// A row stepping aside by `dy` for a dragged one, on the list spring.

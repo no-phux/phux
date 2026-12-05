@@ -36,6 +36,7 @@ pub(super) fn list(t: &Tokens) -> El {
         .focus_group()
         .focus_follows()
         .w_full()
-        .gap(t.list.gap)
+        // The room between rows is each row's own (`Painter::slot`), so it
+        // closes with a row that shuts instead of snapping shut after it.
         .px(t.space.s2)
 }

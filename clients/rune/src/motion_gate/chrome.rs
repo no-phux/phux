@@ -1,5 +1,5 @@
-//! The window's chrome as a person works it: the sidebar folding, the
-//! palette, Settings and the Inbox opening and closing, tab to tab.
+//! The window's chrome as a person works it: the palette, Settings and
+//! the Inbox opening and closing, tab to tab.
 
 use rune::motion_gate::{AllowRow, Job, Recording};
 
@@ -8,7 +8,6 @@ use crate::keys::Shortcut;
 
 pub(super) fn cells() -> Vec<(String, Job)> {
     vec![
-        cell("sidebar/fold-unfold", fold),
         cell("palette/open-close", palette),
         cell("settings/open-close", settings),
         cell("inbox/open-close", inbox),
@@ -49,10 +48,6 @@ fn twice(action: Shortcut) -> Recording {
     let mut s = Stage::new(false);
     s.press(action, 1.0).press(action, 1.0);
     s.done()
-}
-
-fn fold() -> Recording {
-    twice(Shortcut::ToggleSidebar)
 }
 
 fn palette() -> Recording {

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::item::Item;
-use super::rows::{drop_outline, selection_pill};
+use super::rows::{drop_outline, selection_slot};
 use super::state_marks::face;
 use super::{
     CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, motion, tip,
@@ -325,10 +325,7 @@ fn tab(
         .key(element_keys::tab_slot(&tab.id))
         .items_center()
         .transition(motion::tuck(t))
-        .children(
-            tab.active
-                .then(|| selection_pill("tab-selection", t.radius.xs, t)),
-        )
+        .child(selection_slot(tab.active, "tab-selection", t.radius.xs, t))
         .child(face)
 }
 

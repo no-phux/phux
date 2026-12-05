@@ -6,7 +6,7 @@ use rune::{Color, El, Key, el, memo, row, text};
 
 use super::super::item::Item;
 use super::super::state_marks::face;
-use super::super::{ListRow, Paint, Rhythm, Tokens, element_keys, tile};
+use super::super::{ListRow, Paint, Rhythm, Tokens, element_keys, motion, tile};
 use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
 
@@ -38,6 +38,11 @@ impl<'a> Owner<'a> {
         }
     }
 }
+
+/// The keys of the words that take turns after a row's name: what needs
+/// you, and where it is.
+const STATE_WORD: &str = "row-state-word";
+const PLACE: &str = "row-place";
 
 /// Whether the view shows where each row is under its name.
 fn shows_detail(desk: &Desk) -> bool {
@@ -176,21 +181,25 @@ impl<'a> Row<'a> {
         }
         let f = face(self.mark, t);
         f.word.map(|word| {
-            text(word)
+            let word = text(word)
+                .key(STATE_WORD)
                 .font(t.ty.caption.medium())
                 .color(f.ink)
-                .a11y_hidden()
+                .a11y_hidden();
+            motion::turn(word, t)
         })
     }
 
     fn place(&self, quiet: Color, t: &Tokens) -> Option<El> {
         self.place.as_ref().map(|place| {
-            text(place.clone())
+            let place = text(place.clone())
+                .key(PLACE)
                 .font(t.ty.caption)
                 .color(quiet)
                 .truncate_head()
                 .min_w(0.0)
-                .a11y_hidden()
+                .a11y_hidden();
+            motion::turn(place, t)
         })
     }
 
@@ -205,21 +214,28 @@ impl<'a> Row<'a> {
     /// title's size and dim ink, takes only the room the name leaves. A
     /// path elides from its start, keeping its leaf (`…space/phux`), with
     /// the same `…` the name takes ([`Row::place`]).
+    ///
+    /// The two take turns in one place, one line of the title high, so the
+    /// row holds still as they crossfade.
     fn inline(&self, t: &Tokens) -> Option<El> {
+        let font = Rhythm::List.metrics(t).title;
+        let place = |e: El| motion::turns(e.h(font.line_px()).items_center());
         if let Some(word) = self.attention(t) {
-            return Some(word);
+            return Some(place(el().min_w(0.0).child(word)));
         }
-        let place = self.place.clone()?;
-        Some(
-            text(place)
-                .font(Rhythm::List.metrics(t).title)
-                .color(t.roles.text.dim.paint())
-                .truncate_head()
-                .w(0.0)
-                .grow(1.0)
-                .min_w(0.0)
-                .a11y_hidden(),
-        )
+        let at = self.place.clone()?;
+        let at = text(at)
+            .key(PLACE)
+            .font(font)
+            .color(t.roles.text.dim.paint())
+            .truncate_head()
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .a11y_hidden();
+        Some(place(
+            el().w(0.0).grow(1.0).min_w(0.0).child(motion::turn(at, t)),
+        ))
     }
 
     /// Keep the title's full width and let location elide before the status or count.
@@ -290,8 +306,10 @@ fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) 
                         .h(t.space.pointer_min),
                 )
                 .children(
-                    pane.context(quiet, t)
-                        .map(|words| words.max_w(t.space.s16 + t.space.s2)),
+                    pane.context(quiet, t).map(|words| {
+                        let most = t.space.s16 + t.space.s2;
+                        motion::turns(el().shrink().max_w(most).child(words.max_w(most)))
+                    }),
                 ),
         )
         // Closing belongs to the session line, not a blank column

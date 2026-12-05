@@ -68,6 +68,25 @@ mod tests {
         }
         assert!(changes_resources(&Event::TopologyChanged));
     }
+
+    /// An agent's new state changes what its row shows, so its mark
+    /// crossfades as an arrival moves; saying the same again moves nothing.
+    #[test]
+    fn an_agents_new_state_is_an_arrival() {
+        let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+        let client = &replica.client;
+        let mut desk = replica.window();
+        let mut tx = rune::Tx::default();
+        let _ = client.take_activity();
+        let mut say = |state: &str| {
+            let mut observation = client.take_activity();
+            observation.events = vec![crate::test_support::server::agent(1, "claude", state)];
+            desk.observe(client, observation, &mut tx).reshaped
+        };
+        assert!(say("working"), "an agent appears");
+        assert!(say("blocked"), "it needs you");
+        assert!(!say("blocked"), "it says so again");
+    }
     use crate::test_support::drive::TICK;
     use rune::{El, Runtime, col};
 

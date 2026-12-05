@@ -44,6 +44,9 @@ pub struct Reorder {
     /// The item held and how far it has followed the pointer down, while
     /// dragging, over a target or not.
     lift: Option<(Grab, f32)>,
+    /// The item last dropped and when, on the desk's clock: it stays over
+    /// its neighbours while it settles into its place.
+    landed: Option<(Grab, f64)>,
     /// Where the pointer pressed the item held.
     origin: Option<[f32; 2]>,
     /// Where each tab, resource row and session header last laid out.
@@ -164,8 +167,12 @@ impl Desk {
     }
 
     pub(crate) fn drag_at(&mut self, grab: Grab, phase: Phase, point: [f32; 2], cancelled: bool) {
+        let clock = self.clock;
         let reorder = &mut self.connection.reorder;
         reorder.held = None;
+        if phase == Phase::Up && !cancelled && reorder.lift.is_some() {
+            reorder.landed = Some((grab, clock));
+        }
         reorder.lift = None;
         if phase == Phase::Down {
             reorder.origin = Some(point);

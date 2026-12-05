@@ -7,13 +7,19 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use super::Grab;
 use crate::desk::Desk;
 
+/// How long a dropped item stays over its neighbours, in seconds: past the
+/// list spring that carries it into its place.
+const LANDING: f64 = 0.5;
+
 /// How one sidebar item stands while a drag is under way: at rest, lifted
-/// under the pointer by so many points, or stepped aside by so many.
+/// under the pointer by so many points, stepped aside by so many, or just
+/// dropped and settling into its place over the rows it passes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stance {
     Rest,
     Lifted(f32),
     Aside(f32),
+    Landing,
 }
 
 /// The drag the sidebar draws, worked out once a view.
@@ -23,6 +29,8 @@ pub struct Lift {
     dy: f32,
     /// The sessions a held session passes, each with how far it steps.
     passing: Vec<(SessionKey, f32)>,
+    /// Dropped a moment ago, not held.
+    landing: bool,
 }
 
 impl Lift {
@@ -31,7 +39,11 @@ impl Lift {
     pub fn stance(&self, grab: Option<Grab>, owner: Option<SessionKey>) -> Stance {
         let session_held = matches!(self.held, Grab::Session(s) if Some(s) == owner);
         if session_held || (grab.is_some() && grab == Some(self.held)) {
-            return Stance::Lifted(self.dy);
+            return if self.landing {
+                Stance::Landing
+            } else {
+                Stance::Lifted(self.dy)
+            };
         }
         let passed = (self.passing.iter()).find(|(key, _)| Some(*key) == owner);
         passed.map_or(Stance::Rest, |(_, dy)| Stance::Aside(*dy))
@@ -39,15 +51,28 @@ impl Lift {
 }
 
 impl Desk {
-    /// The drag the sidebar shows, if one is under way; `gap` is the room
-    /// between the list's rows.
+    /// The drag the sidebar shows, if one is under way or just landed;
+    /// `gap` is the room between the list's rows.
     pub fn lift(&self, gap: f32) -> Option<Lift> {
-        let (held, dy) = self.connection.reorder.lift?;
+        let Some((held, dy)) = self.connection.reorder.lift else {
+            let (held, at) = self.connection.reorder.landed?;
+            return (self.clock - at < LANDING).then_some(Lift {
+                held,
+                dy: 0.0,
+                passing: Vec::new(),
+                landing: true,
+            });
+        };
         let passing = match (held, self.connection.reorder.target()) {
             (Grab::Session(from), Some(Grab::Session(to))) => self.passing(from, to, gap),
             _ => Vec::new(),
         };
-        Some(Lift { held, dy, passing })
+        Some(Lift {
+            held,
+            dy,
+            passing,
+            landing: false,
+        })
     }
 
     /// The sessions between `from` and where it would land at `to`, each
