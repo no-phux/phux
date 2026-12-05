@@ -8,6 +8,42 @@ order: 2
 The programs that show sessions from a phux server. All speak the same
 [protocol](./protocol.md), so several can show one session at once.
 
+## Portable extensions and client support
+
+Packages are directories with `phux-plugin.toml`, not per-client registries. The
+shared catalog normalizes plugin-qualified actions, panes, profiles, links,
+sidebar sections, widgets, themes and agent declarations. A declaration being
+configured or valid does not mean a client can present it. Legacy surface support
+is listed in [plugins](./plugins.md#what-each-client-draws).
+
+Opt-in [`stdio-v1` actions](./plugins.md#portable-action-dialogue) use private stdio
+and a captured caller. The shared interface covers searchable pick/input,
+captured-session facts, client-local focus/resize, declared invocation-owned
+panes/overlays, original-target paste and notifications. A supporting adapter
+advertises its actual capabilities in hello; a missing capability must be explicit,
+never a dead row or a fallback to a different client's focus. Manifest `shortcut`
+is a portable modifier chord; TUI `keys` is still a prefix-table sequence. Explicit
+plugin-qualified user bindings override defaults.
+
+**Source status:** shared wire/session/catalog and manifest declarations are
+committed; real TUI/Rune dialogue qualification still depends on their adapters.
+The current CLI refuses client-only stdio actions headlessly, even if supplied a
+`--target-json`; that input is data, not a live client credential. Interactive CLI
+support, where implemented, owns its own picker/input rather than borrowing a
+desktop. This is not a claim of parity for browser, phone, iOS or MCP presentation.
+Rune's confined `[ui]` scripts remain a separate presentation tier, not a second
+package/state/action authority. External processes remain trusted user programs.
+
+The [picker](../examples/plugins/external-picker/README.md) and
+[sidecar](../examples/plugins/agent-sidecar/README.md) can be copied and installed
+outside this checkout. `just extension-examples` exercises copied packages with a
+simulated host. The explicit-binary `--mode all` driver starts private servers and
+two real TUI clients, plus Rune `--realtime --script --tree --snap`; it checks
+acknowledged effects and input destinations while another client watches. Missing
+adapters fail. Screenshots/element trees qualify rendered behavior, not a native
+OS window or accessibility bridge. See [plugins](./plugins.md#portable-action-dialogue)
+for install, bind, invoke, reload, update, restore availability, health and disable.
+
 ## Terminal UI
 
 `phux` and `phux attach` run the terminal UI in your current terminal. It

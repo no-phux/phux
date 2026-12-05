@@ -30,6 +30,36 @@ There is no published SDK or client library yet.
 - [Calling phux from a program](./agent-quickstart.md#call-phux-from-a-program)
   and [Embed phux](./embedding.md).
 
+## Extend a client without taking its authority
+
+A portable action declares `protocol = "stdio-v1"`, requested capabilities and
+an argv in its manifest. The shared session owner launches it from the package
+and sends a captured-context hello over private stdio. The action can request
+bounded pick/input, captured-session facts, local focus/resize, declared owned
+panes, original-target paste and notifications only through the invoking adapter.
+It cannot pass a client ID, socket, replacement target or general RPC method to
+acquire a different caller's scope. Unsupported/refused/stale and unknown-delivery
+results must not become success or an automatic retry.
+
+[`wire.rs`](../crates/phux-plugin/src/wire.rs) is the normative JSON shape;
+[`session.rs`](../crates/phux-plugin/src/session.rs) provides async and synchronous
+Rust channel endpoints. A Python or shell package needs no Rust SDK. See the
+[external picker](../examples/plugins/external-picker/README.md) and
+[agent sidecar](../examples/plugins/agent-sidecar/README.md) for standalone
+packages, durable `PHUX_PLUGIN_STATE`, explicit remote refusal and supervised
+worker trust. They do not spawn phux to bypass captured scope. A filesystem path
+in pane facts is not authorization to open a remote cwd on the invoking machine.
+
+Install/configure/bind/invoke/reload/update/diagnose/disable instructions and the
+**current adapter/restore limitations** are in
+[plugins](./plugins.md#portable-action-dialogue). The shared contract is committed;
+that alone is not a claim that every installed client implements it. Use
+`python3 examples/plugins/qualify.py` for copied-package simulated-host tests;
+pass explicit dev binaries and `--mode all --output /tmp/new-evidence-dir` for the
+real private-server/client driver. It intentionally fails on missing adapters.
+Rune rendering evidence is not native-window qualification. Never run that driver
+against an installed/live server or replace the installed phux for a test.
+
 ## Connect
 
 `phux` finds the user's server; `--socket` or `PHUX_SOCKET` picks another.

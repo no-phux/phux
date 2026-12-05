@@ -203,6 +203,14 @@ examples-smoke: worktree-claim && (worktree-verify "examples-smoke")
     PHUX="{{justfile_directory()}}/target/debug/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
 
 
+# Protocol-only by default; pass explicit dev binaries and a new external
+# --output directory for lifecycle, real TUI, and rendered Rune qualification.
+[group('test')]
+[doc('Qualify portable external examples; default is copied-package protocol tests.')]
+extension-examples *args: worktree-claim && (worktree-verify "extension-examples")
+    python3 examples/plugins/qualify.py {{args}}
+
+
 # Run the checked-in plugin package through the same discover/validate/run
 # sequence documented in plugins/agent-tools/README.md.
 [group('test')]
