@@ -1,6 +1,8 @@
 //! Evidence from this native window only; never a desktop capture.
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
@@ -12,11 +14,23 @@ use crate::desk::Desk;
 #[derive(Clone, Debug)]
 pub(super) struct Output {
     pub dir: PathBuf,
-    pub errors: Sender<String>,
+    errors: Sender<String>,
+    errors_sent: Arc<AtomicUsize>,
 }
 
 impl Output {
+    pub(super) fn new(dir: PathBuf, errors: Sender<String>) -> Self {
+        Self {
+            dir,
+            errors,
+            errors_sent: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
     pub(super) fn error(&self, reason: impl Into<String>) {
+        if self.errors_sent.fetch_add(1, Ordering::Relaxed) >= 64 {
+            return;
+        }
         let reason = reason.into();
         let _ = std::fs::OpenOptions::new()
             .create(true)
