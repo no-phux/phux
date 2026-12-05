@@ -6,6 +6,9 @@
 
 use phux_protocol::ids::{ResourceId, SessionKey};
 
+/// The sidebar's one selection, which slides from row to row.
+pub(crate) const SIDEBAR_SELECTION: &str = "sidebar-selection";
+
 /// The sidebar's row led by `id`.
 pub(crate) fn sidebar_row(id: &ResourceId) -> String {
     format!("{SIDEBAR_ROW}{id}")

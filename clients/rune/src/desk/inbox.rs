@@ -153,15 +153,16 @@ impl Desk {
 
     pub fn pick_item(&mut self, index: usize, tx: &mut Tx) {
         let items = self.inbox_items();
-        let Some(key) = items.get(index).map(Item::key) else {
+        let Some(item) = items.get(index) else {
             return;
         };
+        let (key, element) = (item.key(), crate::ui::inbox_item_key(item));
         if self.inbox.picked.as_ref() != Some(&key) {
             self.inbox.clear_reply();
         }
         self.inbox.picked = Some(key);
         self.inbox.reply.focused = true;
-        tx.scroll_into_view(format!("inbox-item-{index}"));
+        tx.scroll_into_view(element);
     }
 
     /// Keys while the inbox is open. The reply field gets typing; everything

@@ -36,15 +36,19 @@ fn between(v: f32, a: f32, b: f32) -> bool {
 #[test]
 fn the_highlight_slides_to_the_next_row_and_lands() {
     let mut rt = palette(false);
-    let from = y(&rt, "selection");
+    let from = y(&rt, "palette-selection");
     assert_eq!(from, y(&rt, "palette-row-0"), "under the first row");
     let to = y(&rt, "palette-row-1");
     rt.key(plain(Key::Down));
     run_frames(&mut rt, 3);
-    let mid = y(&rt, "selection");
+    let mid = y(&rt, "palette-selection");
     assert!(between(mid, from, to), "mid-flight: {mid}, {from}..{to}");
     run_frames(&mut rt, 60);
-    assert_eq!(y(&rt, "selection"), to, "it lands under the picked row");
+    assert_eq!(
+        y(&rt, "palette-selection"),
+        to,
+        "it lands under the picked row"
+    );
 }
 
 /// Types a query that leaves no rows.
@@ -82,7 +86,7 @@ fn under_reduce_motion_the_palette_lands_at_once() {
     let mut rt = palette(true);
     rt.key(plain(Key::Down));
     run_frames(&mut rt, 1);
-    assert_eq!(y(&rt, "selection"), y(&rt, "palette-row-1"));
+    assert_eq!(y(&rt, "palette-selection"), y(&rt, "palette-row-1"));
     narrow(&mut rt);
     run_frames(&mut rt, 1);
     let left = height(&rt, "palette");

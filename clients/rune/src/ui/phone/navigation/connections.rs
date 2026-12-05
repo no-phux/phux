@@ -89,6 +89,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
         .center()
         .child(rune::icon(&icons::MACHINES, grid::glyph(p)).color(dim))
         .child(crate::ui::tile::state_badge(
+            state,
             tone.icon,
             tone.tone.ink,
             grid::card_fill(p),

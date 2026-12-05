@@ -9,7 +9,7 @@ use crate::ui::{CloseAt, close_button};
 use phux_client_runtime::publication::GridFrame;
 use phux_design::State;
 use phux_protocol::ids::ResourceId;
-use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
+use rune::{El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion};
 
@@ -135,15 +135,21 @@ pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
         vec![front]
     };
     // Newest nearest the desktop's foot.
+    // Each toast holds its place by its id, so a new one rises over the
+    // one it replaces and an expired one leaves as itself; the rest close
+    // up on the list spring.
     let lines = shown.into_iter().rev().map(|entry| {
         row()
+            .key(format!("toast-slot-{}", entry.id))
             .w_full()
+            .transition(super::motion::toast(t))
             .child(toast_card(desk, entry, entry.id == front.id, t))
     });
     let stack = col()
         .key("toast-stack")
         .w_full()
         .gap(s.s2)
+        .token_motion(t.motion.list.enter)
         .on_hover_change(toast_hover)
         .children(lines);
     let region =
@@ -190,7 +196,8 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .gap(s.s2)
         .items_center()
         .continuous_corners()
-        .transition(super::motion::rise(Edge::Bottom, t.motion.pop, t))
+        // Its slot moves it; becoming the front swaps only its keys.
+        .transition(Transition::none())
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
     let toast = Surface::new(Tier::Floating)

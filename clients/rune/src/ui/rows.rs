@@ -25,7 +25,7 @@ pub(crate) fn lifted(e: El, t: &Tokens) -> El {
 /// content it passes (`matched_in_place`), rather than one fill going out
 /// as another comes in. Where nothing had it, it fades in.
 pub(crate) fn selection_pill(group: &'static str, radius: f32, t: &Tokens) -> El {
-    lifted(el().key("selection"), t)
+    lifted(el().key(group), t)
         .absolute(0.0, 0.0)
         .w_full()
         .h_full()
@@ -101,17 +101,20 @@ pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
 }
 
 /// A disclosure: pointing on while what it heads is folded or lies
-/// elsewhere, down while open. One glyph and one ink, the tertiary ink a
-/// system list gives its chevrons, on every surface; each form sizes it
-/// to its own grid.
+/// elsewhere, turned a quarter down while open, on the select spring. One
+/// glyph and one ink, the tertiary ink a system list gives its chevrons,
+/// on every surface; each form sizes it to its own grid.
 pub(in crate::ui) fn disclosure(folded: bool, size: f32, t: &Tokens) -> El {
-    let icon = if folded {
-        &super::icons::CHEVRON_RIGHT
+    let turn = if folded {
+        0.0
     } else {
-        &super::icons::CHEVRON
+        std::f32::consts::FRAC_PI_2
     };
-    rune::icon(icon, size)
+    rune::icon(&super::icons::CHEVRON_RIGHT, size)
+        .key("disclosure")
         .color(t.roles.text.faint.paint())
+        .rotate(turn)
+        .rotate_motion(t.motion.select.enter)
         .a11y_hidden()
 }
 

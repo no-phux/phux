@@ -140,10 +140,11 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
 }
 
 fn card_key(rt: &Runtime<Desk>, terminal: u32) -> String {
-    let index = rt.state.inbox_items().iter().position(|item| {
+    let items = rt.state.inbox_items();
+    let item = items.iter().find(|item| {
         matches!(item, crate::inbox::Item::Terminal(w) if w.terminal == ResourceId::local(terminal))
     }).unwrap();
-    format!("inbox-item-{index}")
+    crate::ui::inbox_item_key(item)
 }
 
 /// Address a rendered radio by card path and visible label, not generated owner

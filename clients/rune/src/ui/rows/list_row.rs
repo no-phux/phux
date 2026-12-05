@@ -402,7 +402,8 @@ impl ListRow {
         let title = std::mem::replace(&mut self.title, Title::new(String::new()));
         let after = self.inline.take();
         let fill = !self.wrapping && after.is_none();
-        let title = title.build(self.selected, self.disabled, fill, m, t);
+        let bold = self.selected && self.slides.is_none();
+        let title = title.build(bold, self.disabled, fill, m, t);
         let title = match after {
             Some(after) => row()
                 .w_full()

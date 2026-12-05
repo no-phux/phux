@@ -186,7 +186,7 @@ fn press(rt: &mut Runtime<Desk>, key: rune::Key) {
 /// Whether row `index` holds the selection's pill, which slides between
 /// rows (`rows::selection_pill`) rather than each row filling itself.
 fn washed(rt: &Runtime<Desk>, index: usize) -> bool {
-    rt.presented(&format!("palette-row-{index}/selection"))
+    rt.presented(&format!("palette-row-{index}/palette-selection"))
         .is_some_and(|(_, opacity)| opacity > 0.001)
 }
 

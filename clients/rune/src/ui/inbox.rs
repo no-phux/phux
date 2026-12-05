@@ -11,7 +11,9 @@ use rune_kit::{ButtonVariant, Spinner};
 
 use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
-use super::{Button, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
+use super::{
+    Button, Cover, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted,
+};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
@@ -353,13 +355,26 @@ fn item_name(item: &Item, t: &Tokens) -> String {
     }
 }
 
+/// An Inbox item's element key: what it asks, never where it stands, so
+/// answering one closes its gap and the rest slide up rather than
+/// rewriting each other in place.
+pub(crate) fn item_key(item: &Item) -> String {
+    match item.key() {
+        inbox::Key::Approval(id) => format!("inbox-item-approval-{id}"),
+        inbox::Key::Terminal(terminal, None) => format!("inbox-item-{terminal}"),
+        inbox::Key::Terminal(terminal, Some(ask)) => format!("inbox-item-{terminal}-{ask}"),
+    }
+}
+
 fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) -> El {
     let body = match item {
         Item::Approval(approval) => approval_card(approval, desk.phone.is_some(), t),
         Item::Terminal(waiting) => waiting_card(desk, waiting, picked, t),
     };
     let row = el()
-        .key(format!("inbox-item-{index}"))
+        .key(item_key(item))
+        // Whole when it comes: it glides open on the list spring.
+        .arrives_whole()
         .w_full()
         .px(t.space.s2)
         .py(t.space.s3)
@@ -398,8 +413,29 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
     }
 }
 
-/// The drawer, on the trailing edge: it slides in on the drawer spring and
-/// fades out. A phone's is a sheet that rises whole and lowers again.
+/// The items, each under a rule: they grow in and close out, the rest
+/// sliding to fill the gap.
+fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> El {
+    let s = &t.space;
+    let mut list = col()
+        .key("inbox-list")
+        .role("list")
+        .label("Inbox")
+        .w_full()
+        .padding(s.s2)
+        .growth(super::motion::rows(t));
+    for (index, item) in items.iter().enumerate() {
+        if index > 0 {
+            let rule = Rule::Muted.inset(s.s2, t);
+            list = list.child(rule.key(format!("{}-rule", item_key(item))));
+        }
+        list = list.child(item_row(desk, item, index, Some(index) == picked, t));
+    }
+    list
+}
+
+/// The drawer, on the trailing edge: it slides in on the drawer spring,
+/// fading up, and back out the same way. A phone's is a sheet that rises whole and lowers again.
 pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
@@ -407,18 +443,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let items = desk.inbox_items();
     let picked = desk.picked_index(&items);
     let rule = |key: String, inset| Rule::Muted.inset(inset, t).key(key);
-    let mut list = col()
-        .key("inbox-list")
-        .role("list")
-        .label("Inbox")
-        .w_full()
-        .padding(s.s2);
-    for (index, item) in items.iter().enumerate() {
-        if index > 0 {
-            list = list.child(rule(format!("inbox-item-rule-{index}"), s.s2));
-        }
-        list = list.child(item_row(desk, item, index, Some(index) == picked, t));
-    }
+    let mut list = item_list(desk, &items, picked, t);
     // A phone centres its empty state on the drawer; a desktop's sits atop
     // its list.
     let centred = items.is_empty() && desk.phone.is_some();
@@ -447,7 +472,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
         .transition(if desk.phone.is_some() {
             super::phone::motion::sheet(t)
         } else {
-            super::motion::rise(Edge::Trailing, t.motion.drawer, t)
+            super::motion::slide_fade(Edge::Trailing, t.motion.drawer, t)
         })
         .child(title(desk, items.len(), t))
         .children((!phone).then(|| rule("inbox-header-rule".to_owned(), s.s4)))
@@ -500,16 +525,32 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
         .ground(Ground::glass(Glass::Overlay, r.layer.raised, phone))
         .dress(drawer, t);
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
-    let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.
     if desk.phone.is_some() {
-        let sheet = place(super::phone::sheet::place(row()));
+        let sheet = (super::phone::sheet::place(row()).w_full().h_full())
+            .child(el().grow(1.0))
+            .child(drawer);
         let close = Desk::close_inbox;
         return super::phone::sheet::holder("inbox-scrim", "Inbox", close, true, t, sheet);
     }
-    super::scrim(el().key("inbox-scrim"), "Inbox", Some(Desk::close_inbox), t)
+    // A desktop's drawer is the modal itself, pinned to the trailing edge,
+    // with the dim behind it a sibling (`dim`): each comes and goes on its
+    // own, the drawer sliding in and back out while the dim fades.
+    drawer
+        .pin(None, Some(0.0), Some(0.0), Some(0.0))
+        .label("Inbox")
+        .modal(true, Desk::close_inbox)
+}
+
+/// What a desktop's open Inbox dims the window with, behind its drawer:
+/// a press on it closes the Inbox, as any press outside the drawer does.
+pub(super) fn dim(t: &Tokens) -> El {
+    el().key("inbox-scrim")
+        .cover()
+        .fill(t.roles.layer.scrim.paint())
+        .transition(super::motion::fade(t))
         .clip_rounded(0.0)
-        .child(place(row()))
+        .a11y_hidden()
 }
 
 #[cfg(test)]

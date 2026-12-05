@@ -59,13 +59,13 @@ fn select(rt: &mut Runtime<Desk>, at: usize) {
 #[test]
 fn the_selection_slides_from_tab_to_tab_and_lands() {
     let mut rt = strip(3, false);
-    let from = rt.presented("selection").expect("the pill").0;
+    let from = rt.presented("tab-selection").expect("the pill").0;
     assert_eq!(from[0], x(&rt, &slot(0)), "it sits under the active tab");
     let divider = format!("{}/line", element_keys::tab_divider(&[2; 16]));
     assert_eq!(rt.presented(&divider).expect("a divider").1, 1.0);
     select(&mut rt, 2);
     run_frames(&mut rt, 3);
-    let mid = rt.presented("selection").expect("the pill in flight").0;
+    let mid = rt.presented("tab-selection").expect("the pill in flight").0;
     let fading = rt.presented(&divider).expect("a divider").1;
     assert!(fading > 0.0 && fading < 1.0, "the divider fades: {fading}");
     run_frames(&mut rt, 60);
@@ -73,7 +73,7 @@ fn the_selection_slides_from_tab_to_tab_and_lands() {
     // now.
     let to = rt.presented(&slot(2)).expect("the third tab").0;
     assert!(between(mid[0], from[0], to[0]), "mid-flight: {mid:?}");
-    let landed = rt.presented("selection").expect("the pill").0;
+    let landed = rt.presented("tab-selection").expect("the pill").0;
     assert_eq!(landed[0], to[0], "it lands under the new tab");
     assert_eq!(landed[2], to[2]);
     assert_eq!(rt.presented(&divider).expect("a divider").1, 0.0);
@@ -115,7 +115,7 @@ fn under_reduce_motion_the_strip_lands_at_once() {
     select(&mut rt, 2);
     run_frames(&mut rt, 1);
     let to = x(&rt, &slot(2));
-    assert_eq!(x(&rt, "selection"), to, "the selection lands at once");
+    assert_eq!(x(&rt, "tab-selection"), to, "the selection lands at once");
     run_frames(&mut rt, 30);
     assert_eq!(x(&rt, &slot(2)), to, "and the tab with it");
     let gap = x(&rt, &slot(1));

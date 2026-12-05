@@ -1,9 +1,10 @@
 //! Shared navigation identity: declared program glyph, declared tool mark, then
 //! resource kind. Singles are flat; only actual multi-member tabs have edges.
+use phux_design::State;
 use phux_protocol::ids::ResourceKind;
 use rune::{Color, El, Icon, el, text};
 
-use super::state_marks::{face, tells};
+use super::state_marks::{face, state_of, tells};
 use super::tokens::identity::{TileKind, tile_face};
 use super::{Paint, Tokens, icons};
 use crate::activity::Mark;
@@ -99,7 +100,7 @@ pub(in crate::ui) fn mark(
         .child(glyph_at(identity, size, t))
         .children(tells(mark).then(|| {
             let f = face(mark, t);
-            state_badge(f.icon, f.ink, ground, size, t)
+            state_badge(state_of(mark), f.icon, f.ink, ground, size, t)
         }))
 }
 
@@ -218,7 +219,7 @@ pub(in crate::ui) fn app(
     // marks the tile's corner without covering its glyph.
     base.child(front.children(tells(mark).then(|| {
         let f = face(mark, t);
-        state_badge(f.icon, f.ink, ground, t.icon.size.md, t)
+        state_badge(state_of(mark), f.icon, f.ink, ground, t.icon.size.md, t)
     })))
 }
 
@@ -239,6 +240,7 @@ fn badge(mark: Mark, ground: Color, t: &Tokens) -> El {
 /// trailing corner of the glyph it is pinned to, so it overlaps the glyph
 /// as a system badge does without hiding it.
 pub(in crate::ui) fn state_badge(
+    state: State,
     icon: &'static Icon,
     ink: Color,
     ground: Color,
@@ -251,14 +253,22 @@ pub(in crate::ui) fn state_badge(
     let glyph = of * 0.625;
     let ring = glyph + edge;
     let out = -(ring / 2.0 - edge);
-    el().pin(None, None, Some(out), Some(out))
+    let ring = el()
+        .pin(None, None, Some(out), Some(out))
         .key("state-badge")
         .size(ring, ring)
         .radius(t.radius.full)
         .fill(ground)
         .center()
         .inert()
-        .child(rune::icon(icon, glyph).color(ink))
+        // The ring stays; its mark crossfades as the state changes.
+        .child(super::motion::status_mark(
+            rune::icon(icon, glyph).key(icon.name).color(ink),
+            state,
+            t,
+        ));
+    // It arrives as nothing, so its mark plays its own entrance.
+    ring.transition(super::motion::holder(t.motion.select, t))
 }
 
 #[cfg(test)]

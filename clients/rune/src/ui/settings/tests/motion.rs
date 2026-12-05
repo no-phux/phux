@@ -33,19 +33,23 @@ fn between(v: f32, a: f32, b: f32) -> bool {
 fn a_category_switch_crossfades_its_page_and_slides_the_selection() {
     let mut rt = desktop(false);
     assert_eq!(rt.state.settings_scroller(), APPEARANCE);
-    let from = rect(&rt, "selection")[1];
+    let from = rect(&rt, "settings-rail-selection")[1];
     assert_eq!(from, rect(&rt, Category::Appearance.key())[1]);
     let to = rect(&rt, Category::Terminal.key())[1];
     pick(&mut rt, Category::Terminal);
     run_frames(&mut rt, 3);
-    let mid = rect(&rt, "selection")[1];
+    let mid = rect(&rt, "settings-rail-selection")[1];
     assert!(between(mid, from, to), "mid-flight: {mid}, {from}..{to}");
     let leaving = opacity(&rt, APPEARANCE).expect("the page it leaves");
     let coming = opacity(&rt, TERMINAL).expect("the page it opens");
     assert!(between(leaving, 0.0, 1.0), "the old page fades: {leaving}");
     assert!(between(coming, 0.0, 1.0), "the new page fades in: {coming}");
     run_frames(&mut rt, 60);
-    assert_eq!(rect(&rt, "selection")[1], to, "it lands on Terminal");
+    assert_eq!(
+        rect(&rt, "settings-rail-selection")[1],
+        to,
+        "it lands on Terminal"
+    );
     assert!(opacity(&rt, APPEARANCE).is_none(), "the old page is gone");
     assert_eq!(opacity(&rt, TERMINAL), Some(1.0));
 }
@@ -71,7 +75,7 @@ fn under_reduce_motion_a_category_switch_lands_at_once() {
     pick(&mut rt, Category::Terminal);
     run_frames(&mut rt, 1);
     assert_eq!(
-        rect(&rt, "selection")[1],
+        rect(&rt, "settings-rail-selection")[1],
         rect(&rt, Category::Terminal.key())[1]
     );
     assert!(opacity(&rt, APPEARANCE).is_none(), "the old page is gone");
