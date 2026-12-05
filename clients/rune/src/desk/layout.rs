@@ -25,9 +25,14 @@ impl Desk {
     /// The selected session's key, and its arrangement when the replica
     /// holds it (fetching it once when it does not).
     pub(super) fn arrangement(&mut self, client: &Client) -> Option<(SessionKey, ArrangementDoc)> {
-        let session = self.selected_entry(client)?;
-        let (key, held) = (session.key?, session.arrangement);
-        if let Some((_, _, mut doc, _)) = client.organization().arrangement_document(&key) {
+        let selected = self
+            .selected_entry(client)
+            .and_then(|session| Some((session.key?, session.arrangement)));
+        let Some((key, held)) = selected else {
+            self.reconcile_client_geometry(None, None);
+            return None;
+        };
+        if let Some((owner, mut doc)) = self.geometry_document(client, key) {
             // Edits land on what this window shows: its tabs, not the
             // stored defaults, which the write keeps.
             for tab in &self.connection.slot_choice {
@@ -35,8 +40,10 @@ impl Desk {
             }
             let shown = self.shown_resource();
             super::tabs::focus_group(&mut doc, shown);
+            self.reconcile_client_geometry(owner, Some((key, &doc)));
             return Some((key, doc));
         }
+        self.reconcile_client_geometry(None, None);
         if let Some(arrangement) = held
             && self.connection.fetched.insert(arrangement)
         {
@@ -68,6 +75,8 @@ impl Desk {
     /// Recompute what the terminal area shows: the arrangement's active
     /// group when it holds the focused pane, else the focused pane alone.
     pub(super) fn refresh_layout(&mut self, client: &Client) -> bool {
+        // Reconcile even when this window currently has no focused pane.
+        let effective = self.effective_arrangement(client);
         let Some(shown) = self.shown_resource().cloned() else {
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
@@ -80,8 +89,8 @@ impl Desk {
         self.place_pending_splits(client);
         let listed = self.listed_resources();
         let preview = self.split_preview(client);
-        let arrangement = self.arrangement(client).map(|(key, doc)| {
-            let mut doc = preview.unwrap_or(doc);
+        let arrangement = effective.map(|(key, doc)| {
+            let mut doc = preview.map_or(doc, |preview| self.connection.geometry.project(&preview));
             self.choose_slot_tabs(&mut doc, &shown);
             (key, doc)
         });
@@ -430,5 +439,6 @@ mod tests {
 }
 
 pub(crate) mod divider;
+pub(in crate::desk) mod geometry;
 #[cfg(test)]
 mod source_admission;
