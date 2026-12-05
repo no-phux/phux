@@ -38,14 +38,18 @@ integration links use its `integrations/` subdirectory; bench tables use the
 state root. `AGENT_TOOLS_STATE_DIR`, `AGENT_BENCH_STATE_DIR`, and
 `AGENT_BENCH_STATE` still override those defaults. A sidecar-specific state
 path is used as supplied, never collapsed into a shared parent. Running the
-scripts directly without `PHUX_PLUGIN_STATE` keeps the legacy `<plugin>/state`
-fallback; set an explicit state path for direct use from immutable installs.
+scripts directly from managed revisions resolves that external root through
+`phux plugin state-path MANIFEST` (`PHUX_BIN` selects the CLI). Direct unmanaged
+checkouts retain the legacy `<plugin>/state` fallback. Missing managed resolvers
+fail rather than write into immutable code; explicit overrides bypass resolution.
 
 Managed updates and bundled refreshes copy known legacy `state/` without
 overwriting, preserve originals and retain the complete previous tree.
-Identical files make interrupted migration restartable; conflicts stop the
-update and report the exact paths for comparison. Unknown package-local files
-are retained, never silently deleted.
+Identical files make interrupted migration restartable; initial conflicts stop
+the update and report the exact paths for comparison. Successful migrations
+record durable source-content receipts under `.phux-legacy-migrations/` in the
+external state root, so later updates do not replay stale originals over evolved
+state. Unknown package-local files remain at their original absolute paths.
 
 ## Integration templates
 

@@ -1,4 +1,4 @@
-mod install;
+pub(super) mod install;
 mod json;
 mod lock;
 mod log;
@@ -6,6 +6,7 @@ pub(super) mod publication;
 mod registry;
 mod scaffold;
 pub(super) mod state;
+mod state_path;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -33,14 +34,33 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
         },
         None => None,
     };
+    dispatch(action)
+}
+
+fn dispatch(action: &PluginAction) -> ExitCode {
     match action {
         PluginAction::List { json } => run_list(*json),
-        PluginAction::Link {
-            manifest,
-            disabled,
-            json,
-        } => run_link(manifest, !disabled, *json),
         PluginAction::New { name, dir, json } => scaffold::run_new(name, dir.as_deref(), *json),
+        PluginAction::StatePath { manifest, json } => state_path::run(manifest, *json),
+        PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
+        PluginAction::Log {
+            limit,
+            failed,
+            json,
+            startup,
+        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        PluginAction::Install { .. }
+        | PluginAction::Update { .. }
+        | PluginAction::Restore { .. } => run_package_action(action),
+        PluginAction::Link { .. }
+        | PluginAction::Unlink { .. }
+        | PluginAction::Enable { .. }
+        | PluginAction::Disable { .. } => run_registration(action),
+    }
+}
+
+fn run_package_action(action: &PluginAction) -> ExitCode {
+    match action {
         PluginAction::Install {
             reference,
             rev,
@@ -65,16 +85,21 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
         PluginAction::Restore { name, yes, json } => {
             install::run_restore(name.as_deref(), *yes, *json)
         }
+        _ => fail(false, "not a managed package operation"),
+    }
+}
+
+fn run_registration(action: &PluginAction) -> ExitCode {
+    match action {
+        PluginAction::Link {
+            manifest,
+            disabled,
+            json,
+        } => run_link(manifest, !disabled, *json),
         PluginAction::Unlink { id, json } => run_unlink(id, *json),
         PluginAction::Enable { id, json } => run_set_enabled(id, true, *json),
         PluginAction::Disable { id, json } => run_set_enabled(id, false, *json),
-        PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
-        PluginAction::Log {
-            limit,
-            failed,
-            json,
-            startup,
-        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        _ => fail(false, "not a plugin registration operation"),
     }
 }
 

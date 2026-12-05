@@ -1,4 +1,5 @@
 //! Existing package manager: staged builds, immutable revisions and exact locks.
+pub(in crate::commands) mod bundled;
 mod confirm;
 mod fetch;
 mod git;
@@ -21,6 +22,10 @@ use fetch::{PinCheck, StagingGuard, fetch_into_staging, locate_fetched_root, sea
 use source::{InstallSource, classify_source};
 
 const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
+
+pub(super) fn hash_local_tree(root: &Path) -> Result<String, String> {
+    store::hash_tree(root)
+}
 
 pub(super) fn run_install(
     reference: &str,
@@ -79,9 +84,8 @@ fn install(
     let (manifest, entry) = publish_staged(&plugins, &classified.source, &mut staged)?;
     let directory = manifest.plugin_root.clone();
     upsert_entry(&mut lock, entry);
-    let (doc, configured, before) =
-        registry::prepare_managed_entry(manifest, Some(enabled), None, true)?;
-    publication::publish(&plugins, doc, &lock, before, before_lock)?;
+    let (doc, configured) = registry::prepare_managed_entry(manifest, Some(enabled), None, true)?;
+    publication::publish(&plugins, doc, &lock, before_lock)?;
     Ok(report_install(
         &configured,
         &directory,
@@ -237,6 +241,7 @@ fn lock_entry(
         build_steps: lock::hash_build_steps(&staged.manifest.build),
         source_digest: Some(staged.source_digest.clone()),
         content_digest: Some(digest),
+        legacy_snapshot: false,
         directory: Some(
             directory
                 .strip_prefix(plugins)
@@ -261,10 +266,20 @@ fn targets(lock: &PluginLockFile, name: Option<&str>) -> Result<Vec<usize>, Stri
 }
 
 /// Resolve only canonical v2 addresses; never trust a lock-provided arbitrary path.
+pub(super) fn validate_lock_identity(entry: &PluginLockEntry) -> Result<(), String> {
+    if entry.legacy_snapshot && (entry.directory.is_some() || entry.content_digest.is_some()) {
+        return Err(format!(
+            "conflicting legacy and exact revision evidence for {}",
+            entry.id
+        ));
+    }
+    locked_directory(Path::new("."), entry).map(|_| ())
+}
+
 fn locked_directory(plugins: &Path, entry: &PluginLockEntry) -> Result<Option<PathBuf>, String> {
     let (directory, digest) = match (&entry.directory, &entry.content_digest) {
         (Some(directory), Some(digest)) => (directory, digest),
-        (None, None) if entry.source_digest.is_none() => return Ok(None),
+        (None, None) if entry.legacy_snapshot && entry.source_digest.is_none() => return Ok(None),
         _ => {
             return Err(format!(
                 "incomplete immutable revision identity for {}",
@@ -306,7 +321,7 @@ pub(super) fn verify_lock_revisions(
 
 fn previous_manifest(plugins: &Path, entry: &PluginLockEntry) -> Result<PathBuf, String> {
     if let Some(dir) = locked_directory(plugins, entry)? {
-        return Ok(dir.join("phux-plugin.toml"));
+        return checked_previous(dir.join("phux-plugin.toml"), &entry.id);
     }
     // Released v1 directory encoding: lookup only, never a publication target.
     let legacy: String = entry
@@ -320,7 +335,21 @@ fn previous_manifest(plugins: &Path, entry: &PluginLockEntry) -> Result<PathBuf,
             }
         })
         .collect();
-    Ok(plugins.join(legacy).join("phux-plugin.toml"))
+    checked_previous(plugins.join(legacy).join("phux-plugin.toml"), &entry.id)
+}
+
+fn checked_previous(path: PathBuf, expected_id: &str) -> Result<PathBuf, String> {
+    if let Ok(manifest) = plugin::load_plugin_manifest(&path)
+        && manifest.id != expected_id
+    {
+        return Err(format!(
+            "previous package identity conflict at {}: found {}, expected {}; source retained",
+            path.display(),
+            manifest.id,
+            expected_id
+        ));
+    }
+    Ok(path)
 }
 
 fn plugins_data_dir() -> Result<PathBuf, String> {

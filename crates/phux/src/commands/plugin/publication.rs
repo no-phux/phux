@@ -28,24 +28,51 @@ pub(super) fn begin(managed: bool) -> Result<WriterGuard, String> {
             _store_file: None,
         });
     }
-    std::fs::create_dir_all(&plugins).map_err(|err| err.to_string())?;
-    let file = acquire(&plugins.join(".writer.lock"))?;
+    let file = store_writer(&plugins)?;
     let guard = WriterGuard {
         _config_file: config_file,
         _store_file: Some(file),
     };
-    // Refuse unknown future locks before touching a pending journal or config.
-    read_lockfile(&plugins)?;
-    recover(&plugins)?;
     Ok(guard)
+}
+
+/// Shared fence for immutable managed and built-in snapshot publication.
+pub(in crate::commands) fn store_writer(plugins: &Path) -> Result<std::fs::File, String> {
+    phux_config::production::refuse_dev_on_production_state(plugins)?;
+    ensure_private_directory(plugins)?;
+    let file = acquire(&plugins.join(".writer.lock"))?;
+    // Refuse unknown future locks before touching a pending journal or config.
+    read_lockfile(plugins)?;
+    recover(plugins)?;
+    Ok(file)
 }
 
 fn acquire_config_writer() -> Result<std::fs::File, String> {
     let config = phux_config::loader::config_path();
     phux_config::production::refuse_dev_on_production_state(&config)?;
     let parent = config.parent().ok_or("config has no parent")?;
-    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    ensure_private_directory(parent)?;
     acquire(&parent.join(".plugin-writer.lock"))
+}
+
+/// Sync each newly created directory and its first preexisting ancestor before
+/// any durable pointer/receipt can refer to files below it.
+pub(in crate::commands) fn ensure_private_directory(path: &Path) -> Result<(), String> {
+    let frontier = path
+        .ancestors()
+        .find(|parent| parent.is_dir())
+        .ok_or("no existing directory ancestor")?;
+    phux_plugin::paths::create_state_dir(path)
+        .map_err(|err| format!("could not create {}: {err}", path.display()))?;
+    let mut current = Some(path);
+    while let Some(directory) = current {
+        sync_directory(directory)?;
+        if directory == frontier {
+            return Ok(());
+        }
+        current = directory.parent();
+    }
+    Err("directory creation escaped its existing ancestor".to_owned())
 }
 
 fn acquire(path: &Path) -> Result<std::fs::File, String> {
@@ -76,7 +103,6 @@ pub(super) fn publish(
     plugins: &Path,
     doc: ConfigDocument,
     lock: &PluginLockFile,
-    config_before: String,
     lock_before: PluginLockFile,
 ) -> Result<(), String> {
     if !same_lock(&read_lockfile(plugins)?, &lock_before) {
@@ -85,12 +111,11 @@ pub(super) fn publish(
                 .to_owned(),
         );
     }
-    let config = phux_config::loader::config_path();
     let journal = Journal {
         version: 1,
-        config_before,
+        config_before: doc.original_text().to_owned(),
         config_after: doc.to_string(),
-        config,
+        config: doc.path().to_path_buf(),
         lock_before,
         lock_after: lock.clone(),
     };
@@ -124,7 +149,7 @@ fn recover(plugins: &Path) -> Result<(), String> {
 
 fn validate_recovery_lock(plugins: &Path, journal: &Journal, path: &Path) -> Result<(), String> {
     let current = read_lockfile(plugins)?;
-    if current != journal.lock_before && !same_lock(&current, &journal.lock_after) {
+    if !same_lock(&current, &journal.lock_before) && !same_lock(&current, &journal.lock_after) {
         return Err(format!(
             "plugin lock changed during interrupted publication; preserve {} and reconcile it before retrying",
             path.display()
@@ -135,7 +160,7 @@ fn validate_recovery_lock(plugins: &Path, journal: &Journal, path: &Path) -> Res
 
 fn recover_config(journal: &Journal, path: &Path) -> Result<(), String> {
     let mut doc = open_config(&journal.config)?;
-    let text = doc.to_string();
+    let text = doc.original_text();
     if text != journal.config_before && text != journal.config_after {
         return Err(format!(
             "config changed during interrupted plugin publication; preserve {} and reconcile it before retrying",
@@ -152,6 +177,8 @@ fn recover_config(journal: &Journal, path: &Path) -> Result<(), String> {
 fn same_lock(left: &PluginLockFile, right: &PluginLockFile) -> bool {
     let mut left = left.clone();
     let mut right = right.clone();
+    super::lock::mark_v1_entries(&mut left);
+    super::lock::mark_v1_entries(&mut right);
     left.version = 2;
     right.version = 2;
     left.plugins.sort_by(|a, b| a.id.cmp(&b.id));

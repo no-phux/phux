@@ -75,7 +75,18 @@ snapshot is retained. Otherwise it requires matching source and built-content
 digests and refuses unavailable/changed local or tar sources; it never uses
 latest as a substitute. A v1 lock adopts a retained legacy installed snapshot
 and upgrades to format 2 without claiming an unavailable original-source hash.
-Unknown future locks are refused without rewriting.
+Unknown future locks are refused without rewriting. Mixed v1 upgrades explicitly
+mark not-yet-adopted legacy entries; incomplete v2 revision evidence is never
+permission to adopt a different legacy tree.
+
+Bundled distros now use the same immutable package store and writer fence. A
+single `.phux-bundled-current` selector chooses the exact snapshot containing
+both `distros/` and `plugins/`; selecting a distro writes an exact immutable layer
+path to config. Refresh never renames or overwrites old bundle roots: absolute
+imports of running children and captured catalogs stay on the original code.
+Legacy marked paths continue to work; bare distro names select the new snapshot.
+Unmarked user copies keep precedence. Known state is migrated with durable
+completion receipts; unknown files remain at their original paths.
 
 Small teaching programs live in [examples](../examples/README.md). A no-op
 manifest used to test the config loader lives in that crate's test fixtures;
