@@ -8,6 +8,7 @@ use phux_plugin::session::ActionSession;
 use phux_plugin::wire::{EffectReply, EffectResult, EffectValue, PickItem};
 use phux_protocol::ids::ResourceId;
 
+#[derive(Clone)]
 pub(crate) struct Scope {
     pub(crate) client: Weak<Client>,
     pub(crate) namespace: u64,
@@ -20,6 +21,10 @@ pub(crate) struct Scope {
     pub(crate) plugin: String,
     pub(crate) invoking: u32,
     pub(crate) context: phux_plugin::ActionContext,
+    pub(crate) cwd: Option<String>,
+    pub(crate) screen_source: Option<(u64, u64)>,
+    pub(crate) session: phux_protocol::ids::SessionKey,
+    pub(crate) arrangement: phux_protocol::ids::ArrangementKey,
 }
 
 impl Scope {
@@ -79,6 +84,10 @@ pub(crate) struct OwnedPane {
 }
 
 pub(crate) enum Waiting {
+    Paths {
+        request: u64,
+        query: u32,
+    },
     Visible {
         request: u64,
         handle: String,
@@ -121,6 +130,7 @@ pub(crate) struct Dialogue {
     pub(crate) preparing: Option<Receiver<Result<(), String>>>,
     pub(crate) started: std::time::Instant,
     pub(crate) failures: std::collections::VecDeque<String>,
+    pub(crate) completed: bool,
 }
 
 impl Dialogue {

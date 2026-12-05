@@ -56,7 +56,7 @@ fn refreshing_the_catalog_preserves_a_nondefault_keyboard_pick_by_id() {
         Target::Extension(selected.clone(), 0)
     );
     let entries = [first, item("inserted", "Test catalog amber"), selected.clone()].into_iter().map(|action| phux_plugin::catalog::CatalogEntry {
-        id: phux_plugin::catalog::ContributionId { plugin: action.plugin, local: action.id.clone() },
+        id: phux_plugin::catalog::ContributionId::action(action.plugin, action.id.clone()),
         plugin_root: std::path::PathBuf::new(),
         contribution: phux_plugin::catalog::Contribution::Action(serde_json::from_value(serde_json::json!({"id":action.id,"title":action.title,"contexts":[],"command":["true"]})).unwrap()),
     }).collect();

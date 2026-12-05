@@ -10,6 +10,7 @@ pub(super) const SUPPORTED: &[Capability] = &[
     Capability::ClientPick,
     Capability::ClientInput,
     Capability::PanesRead,
+    Capability::PathsRead,
     Capability::PanesFocus,
     Capability::PanesResize,
     Capability::PanesOpen,
@@ -31,10 +32,24 @@ pub(super) fn matches_control(
     {
         return false;
     }
+    if control
+        .organization()
+        .resource_by_live(&scope.resource)
+        .is_none_or(|record| record.session != scope.session)
+    {
+        return false;
+    }
     let mut observed = super::capture_target(control, Some(&scope.resource), Some(scope.group));
     observed.route.clone_from(&scope.target.route);
     observed.transport.clone_from(&scope.target.transport);
     observed == scope.target
+}
+
+pub(super) fn matches_dialogue_control(
+    d: &Dialogue,
+    control: &phux_client_runtime::control::ControlPlane,
+) -> bool {
+    d.session.as_ref().is_none_or(|s| !s.is_retired()) && matches_control(&d.scope, control)
 }
 
 const fn execution_placement_observed(target: &phux_plugin::ActionTarget) -> bool {
@@ -61,17 +76,64 @@ const fn execution_placement_observed(target: &phux_plugin::ActionTarget) -> boo
 }
 
 fn poll_workers(d: &mut Dialogue) -> Result<bool, String> {
-    let mut changed = if let Some(result) = receive(&mut d.starting) {
-        d.session = Some(result?);
-        true
-    } else {
-        false
+    let started = match receive(&mut d.starting) {
+        Some(result) => {
+            d.session = Some(result?);
+            true
+        }
+        None => false,
     };
-    if let Some(result) = receive(&mut d.preparing) {
-        result?;
-        changed = true;
+    let prepared = match receive(&mut d.preparing) {
+        Some(result) => {
+            result?;
+            true
+        }
+        None => false,
+    };
+    Ok(started | prepared)
+}
+
+fn captured_arrangement(
+    client: &phux_client_runtime::Client,
+) -> Option<(
+    phux_protocol::ids::SessionKey,
+    phux_protocol::ids::ArrangementKey,
+)> {
+    client.with_control(|control| {
+        let row = control
+            .topology()?
+            .sessions
+            .iter()
+            .find(|row| Some(row.id) == control.selected_session())?;
+        Some((row.key?, row.arrangement?))
+    })
+}
+
+fn captured_screen_source(
+    client: &phux_client_runtime::Client,
+    resource: &phux_protocol::ids::ResourceId,
+    view: Option<phux_client_runtime::ViewId>,
+) -> Result<Option<(u64, u64)>, &'static str> {
+    let terminal = client.with_control(|c| {
+        c.organization()
+            .resource_by_live(resource)
+            .is_some_and(|r| r.kind == phux_protocol::ids::ResourceKind::Terminal)
+    });
+    if !terminal {
+        return Ok(None);
     }
-    Ok(changed)
+    let committed = client
+        .publication()
+        .acquire(resource)
+        .ok_or("No committed terminal publication.")?;
+    let visible = view
+        .and_then(|view| client.acquire_view(view))
+        .ok_or("No current visible terminal source.")?;
+    let source = (committed.stream_id, committed.bootstrap_id);
+    if source != (visible.stream_id, visible.bootstrap_id) {
+        return Err("Visible and committed sources differ.");
+    }
+    Ok(Some(source))
 }
 
 fn pending_expired(d: &Dialogue) -> bool {
@@ -97,21 +159,20 @@ impl Desk {
     }
 
     pub(super) fn start_plugin_dialogue(&mut self, request: PluginActionRequest) {
+        if !self.plugin_retirement_capacity() {
+            return;
+        }
         let Some(scope) = self.plugin_scope(&request) else {
             return self.say(NoticeKind::Error, "Plugin action refused: exact live client, session, resource, activation and placement evidence is required.");
         };
-        let path = self.plugins.actions.config.clone();
-        let expected = self.plugins.actions.snapshot.clone();
+        let Some(catalog) = self.plugins.actions.snapshot.clone() else {
+            return;
+        };
         let starting = worker(self.waker.clone(), move || {
-            let loaded = phux_plugin::catalog::CatalogSnapshot::load(&path, scope.generation)
-                .map_err(|e| e.to_string())?;
-            if Some(&loaded) != expected.as_ref() {
-                return Err(
-                    "Plugin configuration changed before launch; invoke again after reload.".into(),
-                );
-            }
-            phux_plugin::session::start_action_session_blocking(&path, &request, SUPPORTED)
-                .map_err(|e| e.to_string())
+            phux_plugin::session::start_catalog_action_session_blocking(
+                &catalog, &request, SUPPORTED,
+            )
+            .map_err(|e| e.to_string())
         });
         match starting {
             Ok(starting) => {
@@ -130,6 +191,7 @@ impl Desk {
                     preparing: None,
                     started: std::time::Instant::now(),
                     failures: std::collections::VecDeque::new(),
+                    completed: false,
                 });
             }
             Err(why) => self.say(NoticeKind::Error, why),
@@ -142,8 +204,11 @@ impl Desk {
         if !execution_placement_observed(&target) {
             return None;
         }
-        let resource = self.keyboard()?.0.clone();
+        let (resource, view) = self.keyboard()?;
+        let resource = resource.clone();
+        let screen_source = captured_screen_source(client, &resource, view).ok()?;
         let group = self.connection.tabs.list.iter().find(|tab| tab.active)?.id;
+        let (session, arrangement) = captured_arrangement(client)?;
         let scope = Scope {
             client: Arc::downgrade(client),
             namespace: self.connection.namespace(),
@@ -151,20 +216,35 @@ impl Desk {
             generation: self.plugins.actions.snapshot.as_ref()?.generation,
             route: self.machines.current.clone(),
             target,
-            resource,
+            session,
+            arrangement,
+            resource: resource.clone(),
             group,
             plugin: request.plugin_id.clone(),
             invoking: request.context.client?,
             context: request.context.clone(),
+            cwd: client.with_control(|control| {
+                control
+                    .topology()
+                    .and_then(|topo| topo.pane(&resource))
+                    .and_then(|pane| pane.cwd.clone())
+            }),
+            screen_source,
         };
         self.plugin_scope_current(&scope).then_some(scope)
     }
 
+    pub(super) fn plugin_dialogue_current(&self, d: &Dialogue) -> bool {
+        self.plugin_scope_current(&d.scope) && d.session.as_ref().is_none_or(|s| !s.is_retired())
+    }
+
     pub(super) fn plugin_scope_current(&self, scope: &Scope) -> bool {
+        self.plugins.actions.snapshot.as_ref().map(|s| s.generation) == Some(scope.generation)
+            && self.plugin_connection_current(scope)
+    }
+
+    pub(super) fn plugin_connection_current(&self, scope: &Scope) -> bool {
         if self.connection.namespace() != scope.namespace || self.machines.current != scope.route {
-            return false;
-        }
-        if self.plugins.actions.snapshot.as_ref().map(|s| s.generation) != Some(scope.generation) {
             return false;
         }
         let Some(client) = &self.connection.client else {
@@ -173,6 +253,15 @@ impl Desk {
         if !scope.owns(client) {
             return false;
         }
+        if let Some(expected) = scope.screen_source {
+            let observed = client
+                .publication()
+                .acquire(&scope.resource)
+                .map(|frame| (frame.stream_id, frame.bootstrap_id));
+            if observed != Some(expected) {
+                return false;
+            }
+        }
         client.with_control(|control| matches_control(scope, control))
     }
 
@@ -180,7 +269,7 @@ impl Desk {
         self.plugins
             .dialogue
             .as_ref()
-            .is_some_and(|d| d.serial == serial && self.plugin_scope_current(&d.scope))
+            .is_some_and(|d| d.serial == serial && self.plugin_dialogue_current(d))
     }
 
     pub(in crate::desk) fn plugin_popup_admitted(
@@ -188,18 +277,21 @@ impl Desk {
         serial: u64,
         control: &phux_client_runtime::control::ControlPlane,
     ) -> bool {
-        self.plugins
-            .dialogue
-            .as_ref()
-            .is_some_and(|d| d.serial == serial && matches_control(&d.scope, control))
+        self.plugins.dialogue.as_ref().is_some_and(|d| {
+            d.serial == serial
+                && d.session.as_ref().is_none_or(|s| !s.is_retired())
+                && matches_control(&d.scope, control)
+        })
     }
 
     pub(super) fn pump_plugin_dialogue(&mut self) -> bool {
         let Some(mut dialogue) = self.plugins.dialogue.take() else {
             return false;
         };
-        if !self.plugin_scope_current(&dialogue.scope)
-            || !self.plugin_presentations_current(&dialogue)
+        if self.plugin_finished(&mut dialogue) {
+            return true;
+        }
+        if !self.plugin_dialogue_current(&dialogue) || !self.plugin_presentations_current(&dialogue)
         {
             self.close_plugin_presentations(&mut dialogue);
             self.say(
@@ -231,7 +323,7 @@ impl Desk {
     }
 
     fn advance_plugin_dialogue(&mut self, dialogue: &mut Dialogue) -> Option<bool> {
-        if self.plugin_finished(dialogue) || !self.poll_plugin_presentation(dialogue) {
+        if !self.poll_plugin_presentation(dialogue) {
             return None;
         }
         let mut changed = dialogue
@@ -265,6 +357,7 @@ impl Desk {
             Ok(output) => output,
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return false,
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                d.completed = true;
                 self.close_plugin_presentations(d);
                 self.say(
                     NoticeKind::Error,
@@ -273,6 +366,7 @@ impl Desk {
                 return true;
             }
         };
+        d.completed = true;
         self.close_plugin_presentations(d);
         let kind = if output.outcome == phux_plugin::session::SessionOutcome::Completed {
             NoticeKind::Info
@@ -320,7 +414,7 @@ impl Desk {
             .plugins
             .dialogue
             .as_ref()
-            .is_some_and(|d| self.plugin_scope_current(&d.scope));
+            .is_some_and(|d| self.plugin_dialogue_current(d));
         if !current {
             self.retire_plugin_dialogue("Stale prompt.");
             return;

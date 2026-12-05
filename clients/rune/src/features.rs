@@ -34,6 +34,12 @@ const ALL: &[&dyn Feature] = &[
 /// does without the feature, so a feature implements only the seams it
 /// uses, and keeps its own `cfg` gates behind them.
 pub(crate) trait Feature {
+    /// Window-local admission/retirement before a client is required. This also
+    /// runs disconnected, so an old presentation cannot borrow a successor.
+    fn before_poll(&self, _desk: &mut Desk) -> bool {
+        false
+    }
+
     /// The desktop app is made and its loop is about to run: `window` is
     /// the main window, for handlers the system calls from outside it.
     fn launch(&self, _window: &rune::AppHandle<Desk>) {}
@@ -120,6 +126,15 @@ pub(crate) trait Feature {
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
         false
     }
+}
+
+#[cfg(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos")))]
+pub(crate) type PresentationFence = Box<dyn Fn(&Desk) -> bool>;
+
+pub(crate) fn before_poll(desk: &mut Desk) -> bool {
+    ALL.iter().fold(false, |changed, feature| {
+        feature.before_poll(desk) | changed
+    })
 }
 
 pub(crate) fn launch(window: &rune::AppHandle<Desk>) {

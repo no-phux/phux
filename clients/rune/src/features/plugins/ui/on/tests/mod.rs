@@ -102,6 +102,7 @@ fn window(plugin: &Plugin, allowed: bool, dark: bool) -> Runtime<Desk> {
             ui.allow();
         }
         d.features.plugin_ui = ui;
+        crate::features::before_poll(d);
     });
     settle(&mut rt);
     rt

@@ -439,6 +439,7 @@ impl Desk {
             | self.settle_switcher();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
+        let updated = updated | crate::features::before_poll(self);
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {

@@ -19,12 +19,12 @@ impl Loaded {
         let snapshot = CatalogSnapshot::from_entries(path, &config.plugins, generation);
         let mut keys =
             crate::keys::Keymap::new(&config.rune.keys, config.rune.key_defaults != Some(false));
-        for entry in &snapshot.entries {
-            if let Contribution::Action(action) = &entry.contribution
-                && let Some(chord) = &action.shortcut
-            {
-                keys.plugin_default(chord, &entry.id.plugin, &entry.id.local);
-            }
+        for portable in snapshot.effective_shortcuts(&keys.occupied()) {
+            keys.plugin_default(
+                &portable.shortcut,
+                &portable.action.plugin,
+                &portable.action.local,
+            );
         }
         Ok(Self { snapshot, keys })
     }

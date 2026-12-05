@@ -10,6 +10,8 @@ mod chord;
 use case::PROPER;
 pub(super) use case::sentence_case;
 pub(super) use chord::{Cap, Chord};
+#[cfg(test)]
+mod effective_tests;
 mod keycaps;
 
 /// One thing the app can do.
