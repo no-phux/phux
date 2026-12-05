@@ -12,10 +12,12 @@ pub(super) fn restore(
     let mut lock = read_lockfile(&plugins)?;
     let mut reports = Vec::new();
     for index in targets(&lock, name)? {
+        let before_lock = lock.clone();
         let mut entry = lock.plugins[index].clone();
-        let (doc, version, directory) = prepare_restore(runtime, &plugins, &mut entry, yes)?;
+        let (doc, before, version, directory) =
+            prepare_restore(runtime, &plugins, &mut entry, yes)?;
         lock.plugins[index] = entry.clone();
-        publication::publish(&plugins, doc, &lock)?;
+        publication::publish(&plugins, doc, &lock, before, before_lock)?;
         reports.push(serde_json::json!({"id": entry.id, "version": version, "rev": entry.rev, "dir": directory}));
     }
     Ok(update::report("restored", &reports, json))
@@ -26,7 +28,15 @@ fn prepare_restore(
     plugins: &Path,
     entry: &mut PluginLockEntry,
     yes: bool,
-) -> Result<(phux_config::document::ConfigDocument, String, PathBuf), String> {
+) -> Result<
+    (
+        phux_config::document::ConfigDocument,
+        String,
+        String,
+        PathBuf,
+    ),
+    String,
+> {
     let previous = previous_manifest(plugins, entry)?;
     let directory = restore_one(runtime, plugins, entry, yes)?;
     let manifest = load_fetched_manifest(&directory, &entry.source_ref)?;
@@ -38,8 +48,8 @@ fn prepare_restore(
     }
     state::migrate(&directory, &entry.id)?;
     let version = manifest.version.clone();
-    let (doc, _) = registry::prepare_managed_entry(manifest, None, Some(&previous))?;
-    Ok((doc, version, directory))
+    let (doc, _, before) = registry::prepare_managed_entry(manifest, None, Some(&previous), true)?;
+    Ok((doc, before, version, directory))
 }
 
 fn restore_one(

@@ -56,6 +56,7 @@ impl TestHome {
         cmd.env("XDG_CONFIG_HOME", &self.xdg_config)
             .env("XDG_DATA_HOME", &self.xdg_data)
             .env("XDG_STATE_HOME", self.scratch.join("state"))
+            .env("PHUX_PROFILE", "default")
             .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(&self.scratch)
             .args(args);
@@ -65,6 +66,10 @@ impl TestHome {
 
     pub fn plugins_dir(&self) -> PathBuf {
         self.xdg_data.join("phux").join("plugins")
+    }
+
+    pub fn plugin_state(&self, id: &str) -> PathBuf {
+        phux_plugin::paths::plugin_state_dir(&self.scratch.join("state/phux"), id)
     }
 
     pub fn installed_dir(&self, id: &str) -> PathBuf {

@@ -73,13 +73,15 @@ fn install(
 ) -> Result<ExitCode, String> {
     let plugins = plugins_data_dir()?;
     let mut lock = read_lockfile(&plugins)?;
+    let before_lock = lock.clone();
     let classified = classify_source(reference, rev, subdir)?;
     let mut staged = prepare_install(runtime, &plugins, &classified.source, &lock, yes)?;
     let (manifest, entry) = publish_staged(&plugins, &classified.source, &mut staged)?;
     let directory = manifest.plugin_root.clone();
     upsert_entry(&mut lock, entry);
-    let (doc, configured) = registry::prepare_managed_entry(manifest, Some(enabled), None)?;
-    publication::publish(&plugins, doc, &lock)?;
+    let (doc, configured, before) =
+        registry::prepare_managed_entry(manifest, Some(enabled), None, true)?;
+    publication::publish(&plugins, doc, &lock, before, before_lock)?;
     Ok(report_install(
         &configured,
         &directory,
@@ -260,8 +262,15 @@ fn targets(lock: &PluginLockFile, name: Option<&str>) -> Result<Vec<usize>, Stri
 
 /// Resolve only canonical v2 addresses; never trust a lock-provided arbitrary path.
 fn locked_directory(plugins: &Path, entry: &PluginLockEntry) -> Result<Option<PathBuf>, String> {
-    let (Some(directory), Some(digest)) = (&entry.directory, &entry.content_digest) else {
-        return Ok(None);
+    let (directory, digest) = match (&entry.directory, &entry.content_digest) {
+        (Some(directory), Some(digest)) => (directory, digest),
+        (None, None) if entry.source_digest.is_none() => return Ok(None),
+        _ => {
+            return Err(format!(
+                "incomplete immutable revision identity for {}",
+                entry.id
+            ));
+        }
     };
     if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(format!("invalid content digest for {}", entry.id));
@@ -271,6 +280,28 @@ fn locked_directory(plugins: &Path, entry: &PluginLockEntry) -> Result<Option<Pa
         return Err(format!("invalid immutable revision path for {}", entry.id));
     }
     Ok(Some(path))
+}
+
+pub(super) fn verify_lock_revisions(
+    plugins: &Path,
+    before: &PluginLockFile,
+    after: &PluginLockFile,
+) -> Result<(), String> {
+    for entry in &after.plugins {
+        if before.plugins.iter().any(|old| old == entry) {
+            continue;
+        }
+        let root = locked_directory(plugins, entry)?
+            .ok_or("publication journal lacks immutable revision identity")?;
+        store::verify(
+            &root,
+            entry.content_digest.as_deref().ok_or("missing digest")?,
+        )?;
+        if load_fetched_manifest(&root, &entry.source_ref)?.id != entry.id {
+            return Err("publication journal revision identity mismatch".to_owned());
+        }
+    }
+    Ok(())
 }
 
 fn previous_manifest(plugins: &Path, entry: &PluginLockEntry) -> Result<PathBuf, String> {

@@ -2,7 +2,7 @@ mod install;
 mod json;
 mod lock;
 mod log;
-mod publication;
+pub(super) mod publication;
 mod registry;
 mod scaffold;
 pub(super) mod state;
@@ -119,6 +119,9 @@ fn run_link(manifest_arg: &Path, enabled: bool, json: bool) -> ExitCode {
             );
         }
     };
+    if let Err(err) = state::migrate(&manifest.plugin_root, &manifest.id) {
+        return fail(json, &err);
+    }
     let entry = match upsert_config_entry(manifest, enabled) {
         Ok(entry) => entry,
         Err(err) => return fail(json, &err),
