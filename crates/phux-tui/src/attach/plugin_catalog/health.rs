@@ -37,6 +37,7 @@ pub(in crate::attach) fn report(
             supported: false,
             reason: "TUI has no confined JavaScript tier".into(),
         },
+        ui_overrides: &[],
         active_ui: &active_ui,
         rejected: ctx.plugin_health.rejected.as_deref(),
     };
