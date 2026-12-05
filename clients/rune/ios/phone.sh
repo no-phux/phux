@@ -13,9 +13,9 @@
 # cannot reach keeps the build on the page and gets it on a later pass.
 set -euo pipefail
 
-config="${PHUX_PHONE_CONFIG:-$HOME/.config/phux/phone.json}"
-home="${PHUX_PHONE_HOME:-$HOME/.local/state/phux-phone}"
-repo="${PHUX_PHONE_REPO:-$(command git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)}"
+config="${RUNE_PHONE_CONFIG:-$HOME/.config/phux/phone.json}"
+home="${RUNE_PHONE_HOME:-$HOME/.local/state/phux-phone}"
+repo="${RUNE_PHONE_REPO:-$(command git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)}"
 label=sh.phux.rune-phone
 site_label=sh.phux.rune-phone-site
 # The page's root; each published build is a child of its scheduled/.
@@ -212,9 +212,9 @@ agent() {
   <key>ProgramArguments</key><array>$args</array>
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>$PATH</string>
-    <key>PHUX_PHONE_CONFIG</key><string>$config</string>
-    <key>PHUX_PHONE_HOME</key><string>$home</string>
-    <key>PHUX_PHONE_REPO</key><string>$repo</string>
+    <key>RUNE_PHONE_CONFIG</key><string>$config</string>
+    <key>RUNE_PHONE_HOME</key><string>$home</string>
+    <key>RUNE_PHONE_REPO</key><string>$repo</string>
   </dict>
   $when
   <key>RunAtLoad</key><true/>

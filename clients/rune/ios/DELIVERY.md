@@ -15,12 +15,12 @@ the app is built from; then it builds that commit, publishes it to the
 permanent page and installs it when the phone is reachable and older. A
 phone it cannot reach gets the build on a later pass; the page has it
 meanwhile. Its logs, page and signed builds live in `~/.local/state/phux-phone`
-(`PHUX_PHONE_HOME`); a warm worktree there keeps each build incremental.
+(`RUNE_PHONE_HOME`); a warm worktree there keeps each build incremental.
 Rerun `install-watch` after `phone.sh` changes. The upstream follower no
 longer delivers the phone.
 
 Its private configuration is `~/.config/phux/phone.json`
-(`PHUX_PHONE_CONFIG`), **outside Git and outside the public website**:
+(`RUNE_PHONE_CONFIG`), **outside Git and outside the public website**:
 
 ```json
 {
