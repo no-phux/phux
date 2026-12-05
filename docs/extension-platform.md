@@ -20,9 +20,11 @@ CLI, TUI and Rune consume the same normalized declarations and report unsupporte
 presentation capabilities explicitly. They do not silently advertise dead rows.
 
 External processes remain ordinary trusted user programs, not a sandbox. Rune's
-confined `[ui]` scripts remain a presentation adapter, not a second package,
-identity, action or state authority. No new network listener, general RPC proxy,
-server-global focus, emulator, or universal orchestration framework is introduced.
+confined `[ui]` scripts and the existing Rex-compatible Lua tier remain adapters,
+not second package, identity, action or state authorities. Reuse their native
+prompt/focus/layout operations; do not grow parallel admission policy. No new
+network listener, general RPC proxy, server-global focus, emulator, or universal
+orchestration framework is introduced.
 
 ## Logical owners
 
@@ -73,7 +75,8 @@ started; no name/port-based killing.
 | --- | --- |
 | `client.pick` | Show a bounded searchable list on the invoking client; return selected stable item ID or cancellation. |
 | `client.input` | Show a text input on that client; return text or cancellation. |
-| `panes.read` | Return bounded pane/agent facts for the captured session and a snapshot of the captured pane; no arbitrary-server discovery. |
+| `panes.read` | Return bounded pane/agent facts for the captured session; `ReadScreen` returns bounded text from the captured pane through ordinary observe admission, never later focus. |
+| `paths.read` | `ListPaths { query }` searches only the captured pane's host and working-directory scope through ordinary authorized path search; return bounded paths and truncation evidence. Never enumerate a remote cwd on the invoking client's filesystem. |
 | `panes.focus` | Select an exact visible pane of that captured session in this client only; preserve other clients' focus. |
 | `panes.resize` | Resize in the captured client's arrangement through the ordinary layout operation. |
 | `panes.open` | Open a manifest-declared pane in split/tab/zoomed/overlay placement against the captured anchor and return an invocation-owned opaque handle. |
@@ -89,8 +92,10 @@ to bypass the captured scope. Client adapters revalidate connection epoch, route
 resource/activation/instance and live placement immediately before applying effects.
 Missing exact evidence refuses rather than falling back to later focus.
 
-The file picker proves read/pick/paste without direct server access. The agent
-sidecar proves facts, an owned contextual pane, local focus, refresh and retirement.
+The file/link picker proves captured-host path/screen read, pick and paste without
+direct server access. A local-only fallback is not remote-aware acceptance. The
+agent sidecar proves facts, an owned contextual pane, local focus, refresh and
+retirement.
 Neovim/navigation prove focus and resize semantics without server-global focus.
 
 ## Catalog and frontend adoption
