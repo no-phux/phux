@@ -208,6 +208,68 @@ fn plugin_tables_mut<'a>(
         .ok_or_else(|| format!("`{key}` must be an array of tables"))
 }
 
+/// Prepare a pointer cutover while holding the existing config lock. A known
+/// prior path works even if its manifest was removed, allowing exact restore.
+pub(super) fn prepare_managed_entry(
+    manifest: PluginManifest,
+    enabled: Option<bool>,
+    previous: Option<&Path>,
+) -> Result<(ConfigDocument, RegistryEntry), String> {
+    let config = config_loader::config_path();
+    let mut doc = open_config(&config)?;
+    let stored = manifest_path_for_config(&manifest.manifest_path, &config);
+    let found = managed_index(&doc, &config, &manifest.id, previous);
+    let enabled = enabled.unwrap_or_else(|| found.as_ref().is_none_or(|(_, _, enabled)| *enabled));
+    if let Some((key, index, _)) = found {
+        update_entry(&mut doc, (key, index), &stored, enabled)?;
+    } else {
+        push_entry(&mut doc, &stored, enabled)?;
+    }
+    let entry = RegistryEntry {
+        key: PLUGINS,
+        index: 0,
+        manifest_text: stored,
+        manifest_path: manifest.manifest_path.clone(),
+        enabled,
+        manifest,
+    };
+    Ok((doc, entry))
+}
+
+fn managed_index(
+    doc: &DocumentMut,
+    config: &Path,
+    id: &str,
+    previous: Option<&Path>,
+) -> Option<(&'static str, usize, bool)> {
+    for key in [PLUGINS, PLUGINS_APPEND] {
+        let Some(tables) = doc.get(key).and_then(Item::as_array_of_tables) else {
+            continue;
+        };
+        for (index, table) in tables.iter().enumerate() {
+            let Some(text) = table.get("manifest").and_then(Item::as_str) else {
+                continue;
+            };
+            let path = plugin::resolve_manifest_path(Path::new(text), config);
+            if matches_managed_manifest(&path, id, previous) {
+                return Some((
+                    key,
+                    index,
+                    table.get("enabled").and_then(Item::as_bool).unwrap_or(true),
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn matches_managed_manifest(path: &Path, id: &str, previous: Option<&Path>) -> bool {
+    if previous.is_some_and(|old| old == path) {
+        return true;
+    }
+    plugin::load_plugin_manifest(path).is_ok_and(|manifest| manifest.id == id)
+}
+
 pub(super) fn temp_nonce() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

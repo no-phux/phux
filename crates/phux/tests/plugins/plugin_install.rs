@@ -24,7 +24,7 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
     write_fixture_plugin(&old, id, "0.1.0", "0.0.1", "");
     let (code, _, stderr) = home.run(&["plugin", "install", old.to_str().unwrap(), "--json"]);
     assert_eq!(code, 0, "{stderr}");
-    let installed = home.plugins_dir().join(id);
+    let installed = home.installed_dir(id);
     std::fs::create_dir(installed.join("state")).unwrap();
     std::fs::write(installed.join("state/operator.json"), "operator archive").unwrap();
     let config = std::fs::read(home.config_toml()).unwrap();
@@ -51,6 +51,7 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
             .success()
     );
     std::fs::rename(&old, &new).unwrap();
+    write_fixture_plugin(&new, id, "0.2.0", "0.0.1", "");
     let (code, _, _) = home.run(&["plugin", "update", id, "--json"]);
     assert_ne!(code, 0, "the recorded source must first be repaired");
     let mut lock: toml_edit::DocumentMut = std::fs::read_to_string(home.lockfile())
@@ -65,7 +66,12 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
         std::fs::read_to_string(backup.join("state/operator.json")).unwrap(),
         "operator archive"
     );
-    assert_eq!(std::fs::read(home.config_toml()).unwrap(), config);
+    assert_ne!(std::fs::read(home.config_toml()).unwrap(), config);
+    assert_eq!(
+        std::fs::read_to_string(installed.join("state/operator.json")).unwrap(),
+        "operator archive"
+    );
+    assert_ne!(home.installed_dir(id), installed);
     assert!(installed.join("phux-plugin.toml").is_file());
 }
 
@@ -89,14 +95,14 @@ fn install_from_local_dir_builds_links_and_locks() {
     assert_eq!(value["installed"]["enabled"], true);
     assert!(value["installed"]["rev"].is_null());
 
-    let installed = home.plugins_dir().join("example.install-dir");
+    let installed = home.installed_dir("example.install-dir");
     assert!(installed.join("phux-plugin.toml").is_file());
     assert!(installed.join("payload.txt").is_file());
     assert!(installed.join("build-out.txt").is_file());
 
     let config = std::fs::read_to_string(home.config_toml()).expect("read config");
     assert!(
-        config.contains("example.install-dir"),
+        config.contains(installed.to_str().unwrap()),
         "config.toml should link the installed manifest: {config}"
     );
 
@@ -139,8 +145,7 @@ fn install_from_tarball_extracts_and_links() {
     assert_eq!(value["installed"]["id"], "example.install-tar");
     assert_eq!(value["installed"]["source"], "tarball");
     assert!(
-        home.plugins_dir()
-            .join("example.install-tar")
+        home.installed_dir("example.install-tar")
             .join("payload.txt")
             .is_file()
     );
