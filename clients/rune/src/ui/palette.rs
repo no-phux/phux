@@ -146,7 +146,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .min_w(0.0);
     // Whole, wrapped, at the accessibility sizes, as the Sessions page
     // sets a section's name; one line otherwise.
-    let name = if g.phone && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
+    let name = if g.phone && t.large_text() {
         name.wrap()
     } else {
         name.truncate()

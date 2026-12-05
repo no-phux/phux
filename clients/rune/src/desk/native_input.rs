@@ -9,7 +9,7 @@ use target::Target;
 mod accessory;
 mod target;
 pub(in crate::desk) use accessory::soft as accessory;
-pub(crate) use accessory::{done, editing};
+pub(crate) use accessory::{IDLE_FIELD_FOCUS, done, editing, field_focused};
 pub(super) use target::Field;
 #[cfg(test)]
 mod tests;
@@ -292,6 +292,7 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
                 d.close_composer(tx);
                 if let Some(phone) = &mut d.phone {
                     phone.keyboard = false;
+                    phone.release();
                 }
                 return;
             }
@@ -299,12 +300,17 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
             if let Some(edit) = field.edit_mut(d) {
                 edit.focused = false;
             }
+            if d.native.is_some() && d.modal().is_some() {
+                tx.focus(IDLE_FIELD_FOCUS, false);
+                return;
+            }
         }
         // Dismissing a field's keyboard says nothing about the terminal's.
         if matches!(target, Target::Terminal(_))
             && let Some(phone) = &mut d.phone
         {
             phone.keyboard = false;
+            phone.release();
         }
         tx.blur();
     });

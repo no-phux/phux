@@ -240,6 +240,8 @@ fn a_hold_on_a_url_copies_it_with_its_scheme() {
 #[test]
 fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
     let (client, mut rt) = fixture(true);
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    settle_springs(&mut rt);
     output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
     poll(&mut rt);
     let (x, y) = in_grid(&rt);

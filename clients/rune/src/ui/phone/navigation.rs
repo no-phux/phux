@@ -132,7 +132,7 @@ fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
     // the modal keeps its Sessions name and Done stays in reach.
     let searching =
         page == Page::Sessions && desk.phone.as_ref().is_some_and(|phone| phone.query.focused);
-    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    if p.large_text() {
         header
             .flex_wrap()
             .child(el().grow(1.0))
@@ -270,7 +270,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .gap(grid::block_gap(p))
         .children(connections)
         .child(session_list(desk, p));
-    let large_text = p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
+    let large_text = p.large_text();
     let footer = dock::footer(desk, phone.query.text.trim(), ink, large_text, p);
     let margin = grid::margin();
     // The scroller spans the page and its content keeps the margin, so a

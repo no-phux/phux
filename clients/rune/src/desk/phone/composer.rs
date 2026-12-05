@@ -68,9 +68,14 @@ impl Composer {
 
 impl Desk {
     pub(crate) fn composer_owner(&self) -> Option<Owner> {
-        if self.native.is_none() || self.modal().is_some() {
+        if self.modal().is_some() {
             return None;
         }
+        self.composer_terminal_owner()
+    }
+
+    pub(crate) fn composer_terminal_owner(&self) -> Option<Owner> {
+        self.native.as_ref()?;
         let shown = self.connection.shown.as_ref()?;
         if shown.view.is_none()
             || self.is_document(&shown.resource)

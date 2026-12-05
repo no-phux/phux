@@ -526,4 +526,10 @@ impl Tokens {
     pub(crate) const fn dark(&self) -> bool {
         self.roles.mode.is_dark()
     }
+
+    /// Whether the text size is large enough that a phone stacks what
+    /// would sit side by side and gives words every line they need.
+    pub(crate) fn large_text(&self) -> bool {
+        self.type_scale >= layout::PHONE.stacked_title_scale
+    }
 }

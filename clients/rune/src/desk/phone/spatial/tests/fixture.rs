@@ -221,6 +221,18 @@ pub(super) fn show_tabs(rt: &mut Runtime<Desk>) {
 
 pub(super) use crate::test_support::drive::tap;
 
+pub(super) fn open_picker(rt: &mut Runtime<Desk>) {
+    tap(rt, "phone-more", 1.0);
+    settle_springs(rt);
+    tap(rt, "phone-pane-picker", 1.0);
+    settle_springs(rt);
+}
+
+pub(super) fn swipe_origin(rt: &Runtime<Desk>, vertical: bool) -> (f32, f32) {
+    let [x, y, w, h] = geometry(rt, "phone-spatial-stage").rect;
+    (x + if vertical { w - 16.0 } else { w / 2.0 }, y + h / 2.0)
+}
+
 pub(super) fn touch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32) {
     rt.touch(1, phase, x, y, 1.0);
     rt.frame(1.0 / 60.0);

@@ -112,9 +112,17 @@ fn name(node: &Node) -> Option<&str> {
     node.get("name").and_then(Value::as_str)
 }
 
-/// The grid's label text (not its own name) shows the closed witness
-/// `[[marker]]`, which may wrap across rows or styled runs.
+/// The terminal exposes its screen as a read-only value. Older grids
+/// expose individual labels instead. Neither model uses the grid's name.
 fn grid_has(grid: &Node, marker: &str) -> Result<bool> {
+    let witness = format!("[[{marker}]]");
+    let contains = |text: &str| !marker.is_empty() && text.replace('\n', "").contains(&witness);
+    if grid.get("role").and_then(Value::as_str) == Some("terminal") {
+        return Ok(grid
+            .get("value")
+            .and_then(Value::as_str)
+            .is_some_and(contains));
+    }
     let mut found = Vec::new();
     let children = grid.get("children").and_then(Value::as_array);
     for child in children.into_iter().flatten() {
@@ -122,8 +130,7 @@ fn grid_has(grid: &Node, marker: &str) -> Result<bool> {
     }
     let label = |n: &&&Node| n.get("role").and_then(Value::as_str) == Some("label");
     let text: String = found.iter().filter(label).filter_map(|n| name(n)).collect();
-    let witness = format!("[[{marker}]]");
-    Ok(!marker.is_empty() && text.replace('\n', "").contains(&witness))
+    Ok(contains(&text))
 }
 
 /// The tree names the session and shows `marker` (and the composer's output,

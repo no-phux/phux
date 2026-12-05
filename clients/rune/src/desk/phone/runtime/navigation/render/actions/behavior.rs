@@ -2,7 +2,7 @@
 use super::*;
 use crate::ui::element;
 
-const ACTIONS: [&str; 12] = [
+const ACTIONS: [&str; 14] = [
     "phone-action-NewTerminal",
     "phone-action-NewSession",
     "phone-action-Find",
@@ -15,6 +15,8 @@ const ACTIONS: [&str; 12] = [
     "phone-action-Settings",
     "phone-action-news",
     "phone-action-CloseTerminal",
+    "phone-action-CloseTab",
+    "phone-action-CloseSession",
 ];
 
 fn inside(inner: [f32; 4], outer: [f32; 4]) {

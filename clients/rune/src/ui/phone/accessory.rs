@@ -7,7 +7,7 @@
 use crate::ui::tokens::Voice;
 use rune::{Color, Cursor, El, Key, Live, col, el, row, text};
 
-use super::{Look, glyph, icons, surface, touchable};
+use super::{Look, glyph, icons, touchable};
 use crate::desk::Desk;
 use crate::desk::phone::{Latch, Phone, Soft};
 use crate::keys::Shortcut;
@@ -33,10 +33,16 @@ fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Loo
         .py(p.space.s1)
         .radius(p.radius.full)
         .center()
-        .fill(fill)
         .motion(p.motion.control.enter)
         .label(name)
-        .child(text(label).font(p.phone.lead.medium()).color(ink));
+        .child(
+            el().min_h(p.space.s6)
+                .px(p.space.s1)
+                .radius(p.radius.sm)
+                .fill(fill)
+                .center()
+                .child(text(label).font(p.phone.label.medium()).color(ink)),
+        );
     touchable(chip, p)
 }
 
@@ -50,6 +56,7 @@ const TYPED: [(&str, &str, char); 4] = [
 ];
 
 fn strip(
+    desk: &Desk,
     phone: &Phone,
     native_field: bool,
     composer: bool,
@@ -106,17 +113,44 @@ fn strip(
         .child(latch(Latch::Alt, "⌥", "Option"))
         .child(latch(Latch::Shift, "⇧", "Shift"))
         .child(interrupt)
-        .child(send("←", "Left", Key::Left))
-        .child(send("↓", "Down", Key::Down))
-        .child(send("↑", "Up", Key::Up))
-        .child(send("→", "Right", Key::Right))
-        .children(TYPED.map(|(label, name, typed)| {
-            chip(format!("phone-key-{name}"), name, label, false, p)
-                .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(typed), tx))
-        }))
+        .children(
+            desk.settings
+                .accessory_navigation
+                .then(|| navigation_keys(p)),
+        )
+        .children(
+            TYPED
+                .into_iter()
+                .filter(|_| desk.settings.accessory_symbols)
+                .map(|(label, name, typed)| {
+                    chip(format!("phone-key-{name}"), name, label, false, p)
+                        .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(typed), tx))
+                }),
+        )
         .child(paste)
         .children(pinned.into_iter().flatten());
     key_rail(strip, p)
+}
+
+/// Optional individual navigation keys live in the scrollable middle;
+/// the drag pad never competes with their horizontal scrolling gesture.
+fn navigation_keys(p: &Look) -> El {
+    row().items_center().children(
+        [
+            ("←", "Left", Key::Left),
+            ("↓", "Down", Key::Down),
+            ("↑", "Up", Key::Up),
+            ("→", "Right", Key::Right),
+            ("Home", "Home", Key::Home),
+            ("End", "End", Key::End),
+            ("PgUp", "Page Up", Key::PageUp),
+            ("PgDn", "Page Down", Key::PageDown),
+        ]
+        .map(|(label, name, key)| {
+            chip(format!("phone-key-{name}"), name, label, false, p)
+                .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Key(key.clone()), tx))
+        }),
+    )
 }
 
 /// A persistent overflow cue in the bar's existing bottom inset. It is a
@@ -181,7 +215,6 @@ fn key_rail(strip: El, p: &Look) -> El {
 pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
     let native_field = desk.native.is_some() && crate::desk::native_input::editing(desk);
-    let can_compose = desk.composer_owner().is_some();
     let composing = desk.active_composer().is_some();
     let ink = p.roles.text.text.paint();
     let pad = touchable(
@@ -196,18 +229,17 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     .label("Arrow keys: drag")
     .touch_drags_at_once()
     .on_drag(|d: &mut Desk, drag, tx| d.pad_drag(drag.phase, drag.dx, drag.dy, tx))
-    .child(glyph(&icons::PAD, p.icon.size.lg, ink));
+    .child(glyph(&icons::PAD, p.icon.size.md, ink));
     // Reserve the complete Done label, not a 44-point fragment of it.
     // Moving the pad into the strip leaves enough room to reveal every
     // field key, even on a small phone at the largest text size. Its
     // immediate drag capture still owns arrows rather than strip scrolling.
-    let scrolling_pad =
-        native_field || p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
+    let scrolling_pad = native_field || p.large_text();
     // Only a native host has photos and files to attach, and only a
     // terminal takes them. It ends the strip beside Paste, so the pinned
     // pair keeps room for Return on the narrowest phone.
-    let clip = (desk.native.is_some() && !native_field && !desk.settings_open).then(|| attach(p));
-    let (strip_pad, pair_pad) = if scrolling_pad || can_compose {
+    let clip = attachment(desk, native_field, p);
+    let (strip_pad, pair_pad) = if scrolling_pad || !desk.settings.pin_arrows {
         ([clip, Some(pad)], None)
     } else {
         ([clip, None], Some(pad))
@@ -229,40 +261,17 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .children(pair_pad)
         .child(keyboard_control(desk, native_field, p))
         .children(pair_enter);
-    let command = touchable(
-        el().key("phone-command")
-            .min_w(p.round())
-            .min_h(p.round())
-            .px(s.s2)
-            .py(s.s1)
-            .radius(p.radius.full)
-            .center(),
-        p,
-    )
-    .label(if desk.settings_open {
-        "Done editing Settings"
-    } else {
-        "Commands"
-    })
-    .child(
-        text(if desk.settings_open { "✓" } else { "⌘" })
-            .font(p.phone.lead.medium())
-            .color(ink),
-    )
-    .on_press_tx(Desk::phone_commands);
-    let leading = row()
-        .items_center()
-        .child(command)
-        .children(can_compose.then(|| super::composer::toggle(desk, composing, p)));
+    let leading = leading_tools(desk, p);
     // The pinned tools and the scroller share one backing. Their spacing
     // and widths (including the room reserved for large Done) stay intact.
     let keys = row()
         .w_full()
-        .gap(s.s2)
+        .gap(s.s1)
         .items_center()
         .radius(p.radius.full)
         .child(leading)
         .child(strip(
+            desk,
             phone,
             native_field,
             composing,
@@ -277,8 +286,48 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .w_full()
         .px(s.s2)
         .items_center()
-        .pb(s.s1)
-        .child(surface(keys, p))
+        .child(keys)
+}
+
+fn leading_tools(desk: &Desk, p: &Look) -> El {
+    let s = &p.space;
+    let ink = p.roles.text.text.paint();
+    let label = if desk.settings_open {
+        "Done editing Settings"
+    } else {
+        "Commands"
+    };
+    let command = touchable(
+        el().key("phone-command")
+            .min_w(p.round())
+            .min_h(p.round())
+            .px(s.s2)
+            .py(s.s1)
+            .radius(p.radius.full)
+            .center(),
+        p,
+    )
+    .label(label)
+    .child(if desk.settings_open {
+        text("✓").font(p.phone.label.medium()).color(ink)
+    } else {
+        glyph(&icons::COMMAND, p.icon.size.md, ink)
+    })
+    .on_press_tx(Desk::phone_commands);
+    let command = if desk.settings_open {
+        command
+    } else {
+        super::hosted(
+            desk,
+            command,
+            crate::mobile::Control::painted("phone-command", label, true),
+        )
+    };
+    row().items_center().child(command).children(
+        desk.composer_owner()
+            .is_some()
+            .then(|| super::composer::toggle(desk, desk.active_composer().is_some(), p)),
+    )
 }
 
 /// Return, pinned under the right thumb where a keyboard's return sits,
@@ -291,33 +340,37 @@ fn return_key(p: &Look) -> El {
             .min_w(p.round())
             .min_h(p.round())
             .radius(p.radius.full)
-            .center()
-            .fill(crate::ui::rows::key_face(p)),
+            .center(),
         p,
     )
     .label("Return")
     .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Enter), tx))
-    .child(glyph(&icons::RETURN, p.icon.size.lg, ink))
+    .child(glyph(&icons::RETURN, p.icon.size.md, ink))
 }
 
 /// The paperclip: the phone's photos, camera and files, for the agent in
 /// this pane. What ⇧⌘O is to a desktop's screenshots.
-fn attach(p: &Look) -> El {
-    touchable(
-        el().key("phone-attach")
-            .min_w(p.round())
-            .min_h(p.round())
-            .radius(p.radius.full)
-            .center(),
-        p,
+fn attachment(desk: &Desk, native_field: bool, p: &Look) -> Option<El> {
+    if desk.native.is_none() || native_field || desk.settings_open {
+        return None;
+    }
+    Some(
+        touchable(
+            el().key("phone-attach")
+                .min_w(p.round())
+                .min_h(p.round())
+                .radius(p.radius.full)
+                .center(),
+            p,
+        )
+        .label("Attach a photo or file")
+        .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Screenshot, tx))
+        .child(glyph(
+            &icons::PAPERCLIP,
+            p.icon.size.md,
+            p.roles.text.text.paint(),
+        )),
     )
-    .label("Attach a photo or file")
-    .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Screenshot, tx))
-    .child(glyph(
-        &icons::PAPERCLIP,
-        p.icon.size.lg,
-        p.roles.text.text.paint(),
-    ))
 }
 
 fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
@@ -332,7 +385,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
                 .center()
                 .label(label)
                 .on_press_tx(crate::desk::native_input::done)
-                .child(glyph(&icons::KEYBOARD, p.icon.size.lg, ink)),
+                .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink)),
             p,
         );
         return super::hosted(
@@ -357,33 +410,27 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
         .on_press_tx(crate::desk::native_input::done)
         .child(text("Done").font(p.phone.label.medium()).color(ink));
     }
-    let shown = desk.phone_keyboard_visible();
-    touchable(
-        el().key("phone-keyboard-toggle")
+    keyboard_toggle(desk, p)
+}
+
+fn keyboard_toggle(desk: &Desk, p: &Look) -> El {
+    let ink = p.roles.text.text.paint();
+    let key = "phone-keyboard-toggle";
+    let label = "Hide keyboard";
+    let button = touchable(
+        el().key(key)
             .min_w(p.round())
             .min_h(p.round())
             .radius(p.radius.full)
-            .center()
-            .fill(if shown {
-                crate::ui::rows::toggled(p)
-            } else {
-                Color::TRANSPARENT
-            }),
+            .center(),
         p,
     )
-    .label(if shown {
-        "Hide keyboard"
-    } else {
-        "Show keyboard"
-    })
+    .label(label)
     .on_press_tx(Desk::toggle_keyboard)
-    .child(glyph(
-        if shown {
-            &icons::KEYBOARD
-        } else {
-            &icons::KEYBOARD_SHOW
-        },
-        p.icon.size.lg,
-        ink,
-    ))
+    .child(glyph(&icons::KEYBOARD, p.icon.size.md, ink));
+    super::hosted(
+        desk,
+        button,
+        crate::mobile::Control::painted(key, label, true),
+    )
 }

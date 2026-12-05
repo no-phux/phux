@@ -433,6 +433,9 @@ pub fn state_with_identity(
 
 fn with_target(target: Target, session: Option<String>) -> State {
     let mut state = State::new(&crate::launch::Resolved::embedded(session)).with_phone(true);
+    if let Some(phone) = &mut state.phone {
+        phone.keyboard = false;
+    }
     state.machines.current = Some(target.name.clone());
     state.native = Some(Platform::new(target));
     state

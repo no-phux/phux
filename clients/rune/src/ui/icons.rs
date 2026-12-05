@@ -109,6 +109,7 @@ icon!(
     "phux-return",
     "M13 3.5v5a1 1 0 0 1-1 1H3.5M6 6.5l-3 3 3 3"
 );
+icon!(SESSIONS, "phux-sessions", "M4 2h8v2H4zM2 5h12v9H2zM4 8h8");
 icon!(CHECK, "phux-check", "M3.5 8.5l3 3 6-7");
 icon!(ARROW_UP, "phux-arrow-up", "M8 13V3M4 7l4-4 4 4");
 icon!(ARROW_DOWN, "phux-arrow-down", "M8 3v10M4 9l4 4 4-4");

@@ -10,6 +10,7 @@ use crate::test_support::drive::{run_frames, settle_ticks, tap};
 
 mod composer;
 mod dictation;
+mod ergonomics;
 mod native_glass;
 mod navigation;
 mod settings;

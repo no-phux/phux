@@ -117,9 +117,8 @@ fn gallery_visual_review_frames() {
     surfaces(gpu, || window(GALLERY, true, mocha, Locale::En), "mocha");
 }
 
-/// The phone's terminal with three tabs: with the keyboard down its chrome
-/// is three rows; typing tucks the tabs away, leaving two, and the title
-/// says which tab is shown. Painted in the `gallery` family as
+/// The phone's terminal with three tabs: typing swaps the tab dock for
+/// the key rail and puts the current tab number in the title. Painted as
 /// `phone-terminal-tabs` and `phone-terminal-typing`.
 #[test]
 fn phone_terminal_chrome_visual_review_frames() {
@@ -146,15 +145,16 @@ fn phone_terminal_chrome_visual_review_frames() {
         // Back, where you are and more on one touch-target row; the tabs
         // one row; the keys one row: every other point is the terminal's.
         assert!(height("phone-top") <= 48.5, "{}", height("phone-top"));
-        assert!(height("phone-accessory") <= 48.5);
         let said = rt
             .elements()
             .iter()
             .any(|e| e.text.as_deref().is_some_and(|t| t.ends_with("tab 2 of 3")));
         if typing {
+            assert!(height("phone-accessory") <= 48.5);
             assert!(rt.presented("phone-tab-strip").is_none(), "tucked away");
             assert!(said, "the title names the tab");
         } else {
+            assert!(rt.presented("phone-accessory").is_none());
             assert!(height("phone-tab-strip") <= 44.5);
             assert!(!said, "the strip names it");
         }

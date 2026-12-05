@@ -3,8 +3,9 @@
 //! that tracks the mouse), and a tap clicks, opens a link or brings the
 //! keyboard back. Scrolling goes through the wheel's policy, so history,
 //! alternate-screen pagers and programs with their own scrolling all follow
-//! the finger. A sideways drag pages between sessions; one that starts at
-//! the left edge pulls the Sessions drawer in instead (`phone/swipe.rs`).
+//! the finger. Sideways drags prefer a neighboring split, then page the
+//! tabs/sessions. The leading edge opens Sessions; the trailing edge
+//! also admits vertical split navigation without taking over scrollback.
 //!
 //! Rune's drag carries no time. Every clock here is the app clock: a frame
 //! polls before it delivers its input, so a handler reads that frame's.
@@ -14,11 +15,12 @@ use std::time::Duration;
 
 use phux_client_runtime::engine::MouseMode;
 use phux_protocol::ids::ResourceId;
-use rune::{Mods, Phase, PointerButton, Tx};
+use rune::{Drag, Mods, Phase, PointerButton, Tx};
 
 use super::super::input::selection::Selected;
 use super::super::mouse::Press;
 use super::super::{Desk, NoticeKind};
+use super::{spatial::Axis, swipe::EDGE};
 
 /// How far a finger travels, in points, before its touch is a drag.
 const SLOP: f32 = 8.0;
@@ -64,6 +66,8 @@ enum Mode {
     Report,
     /// Sideways: pages to the neighbouring session.
     Page,
+    /// The spatial camera follows a swipe to a neighboring split.
+    Pane,
     /// Sideways from the left edge: pulls the Sessions drawer in.
     Pull,
 }
@@ -88,7 +92,8 @@ pub(crate) struct Touch {
     lifted: bool,
     /// It landed in the left edge's zone, where a sideways drag pulls the
     /// drawer rather than paging sessions.
-    edge: bool,
+    leading_edge: bool,
+    trailing_edge: bool,
     /// Sideways travel and speed, for paging and the drawer.
     pub(super) across: super::swipe::Across,
 }
@@ -121,25 +126,18 @@ impl Desk {
     }
 
     /// One step of the primary finger over the focused terminal: `step` in
-    /// its grid's points, `travel` since the press in window points.
-    pub fn phone_touch(
-        &mut self,
-        terminal: &ResourceId,
-        step: &Press,
-        travel: [f32; 2],
-        cancelled: bool,
-        edge: bool,
-        tx: &mut Tx,
-    ) {
+    /// its grid's points, `drag` in Rune's gesture coordinates.
+    pub fn phone_touch(&mut self, terminal: &ResourceId, step: &Press, drag: &Drag, tx: &mut Tx) {
         let at = [step.x, step.y];
+        let travel = [drag.dx, drag.dy];
         match step.phase {
-            Phase::Down => self.touch_down(terminal, at, edge, tx),
+            Phase::Down => self.touch_down(terminal, at, drag, tx),
             Phase::Move => self.touch_move(terminal, at, travel, tx),
-            Phase::Up => self.touch_up(terminal, at, cancelled, tx),
+            Phase::Up => self.touch_up(terminal, at, travel, drag.cancelled(), tx),
         }
     }
 
-    fn touch_down(&mut self, terminal: &ResourceId, at: [f32; 2], edge: bool, tx: &mut Tx) {
+    fn touch_down(&mut self, terminal: &ResourceId, at: [f32; 2], drag: &Drag, tx: &mut Tx) {
         self.focus_pane(terminal);
         // Records a link under the finger; a phone opens it on a tap.
         self.press_link(terminal, Phase::Down, at[0], at[1], false, tx);
@@ -161,13 +159,15 @@ impl Desk {
             sampled: clock,
             moved: clock,
             lifted: false,
-            edge: edge && !caught,
+            leading_edge: drag.window_point()[0] <= EDGE,
+            trailing_edge: drag.w - drag.x <= EDGE,
             across: super::swipe::Across::new(clock),
         });
         tx.wake_after(Duration::from_secs_f64(HOLD));
     }
 
     fn touch_move(&mut self, terminal: &ResourceId, at: [f32; 2], travel: [f32; 2], tx: &mut Tx) {
+        self.claim_touch(terminal, travel);
         let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) else {
             return;
         };
@@ -176,19 +176,6 @@ impl Desk {
         }
         touch.at = at;
         touch.across.sample(travel[0], self.clock);
-        if touch.mode == Mode::Pending {
-            if travel[0].hypot(travel[1]) <= SLOP {
-                return;
-            }
-            // The first deliberate movement owns the gesture: sideways
-            // pages (or, from the edge, pulls the drawer), anything else
-            // scrolls.
-            touch.mode = match (travel[0].abs() > travel[1].abs(), touch.edge) {
-                (true, true) if travel[0] > 0.0 => Mode::Pull,
-                (true, _) => Mode::Page,
-                _ => Mode::Scroll,
-            };
-        }
         match touch.mode {
             Mode::Scroll => {
                 let dy = travel[1] - touch.scrolled;
@@ -203,12 +190,61 @@ impl Desk {
             }
             Mode::Report => self.pointer(terminal, &press(Phase::Move, at, 1), tx),
             Mode::Page => self.page_move(travel[0]),
+            Mode::Pane => {
+                tx.animated();
+                self.move_pane_swipe(travel);
+            }
             Mode::Pull => self.pull_move(travel[0]),
             Mode::Pending => {}
         }
     }
 
-    fn touch_up(&mut self, terminal: &ResourceId, at: [f32; 2], cancelled: bool, tx: &mut Tx) {
+    /// Lock the first deliberate movement to one owner until the finger lifts.
+    fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) {
+        let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
+            return;
+        };
+        if &touch.terminal != terminal
+            || touch.mode != Mode::Pending
+            || travel[0].hypot(travel[1]) <= SLOP
+        {
+            return;
+        }
+        let axis = Axis::of(travel);
+        let (leading, trailing) = (touch.leading_edge, touch.trailing_edge);
+        let mode = self.first_drag_mode(axis, travel, leading, trailing);
+        if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
+            touch.mode = mode;
+        }
+    }
+
+    fn first_drag_mode(
+        &mut self,
+        axis: Axis,
+        travel: [f32; 2],
+        leading: bool,
+        trailing: bool,
+    ) -> Mode {
+        match (axis, leading, trailing) {
+            (Axis::Horizontal, true, _) if travel[0] > 0.0 => Mode::Pull,
+            (Axis::Horizontal, _, _) | (Axis::Vertical, _, true)
+                if self.begin_pane_swipe(axis, travel) =>
+            {
+                Mode::Pane
+            }
+            (Axis::Horizontal, _, _) => Mode::Page,
+            (Axis::Vertical, _, _) => Mode::Scroll,
+        }
+    }
+
+    fn touch_up(
+        &mut self,
+        terminal: &ResourceId,
+        at: [f32; 2],
+        travel: [f32; 2],
+        cancelled: bool,
+        tx: &mut Tx,
+    ) {
         let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.take()) else {
             return;
         };
@@ -238,6 +274,10 @@ impl Desk {
             }
             (Mode::Page, false) => self.page_release(&touch.across),
             (Mode::Pull, false) => self.pull_release(&touch.across),
+            (Mode::Pane, _) => {
+                tx.animated();
+                self.end_pane_swipe(travel, cancelled);
+            }
             (Mode::Select, true) => self.end_drag(),
             (Mode::Report, true) => self.release_capture(),
             (Mode::Page | Mode::Pull, true) => self.settle_swipe(),
@@ -330,7 +370,7 @@ impl Desk {
                     self.release_scroll();
                 }
             }
-            Mode::Select | Mode::Report | Mode::Page | Mode::Pull => {}
+            Mode::Select | Mode::Report | Mode::Page | Mode::Pull | Mode::Pane => {}
         }
     }
 
@@ -343,7 +383,9 @@ impl Desk {
             return false;
         };
         let shown = self.shown_resource();
-        shown != Some(&touch.terminal) || self.phone_content_blocked()
+        shown != Some(&touch.terminal)
+            || self.phone_content_blocked()
+            || (touch.mode == Mode::Pane && self.pane_swipe_blocked())
     }
 
     /// End whatever the finger was doing, as a cancelled release would: the
@@ -363,6 +405,7 @@ impl Desk {
             Mode::Select => self.end_drag(),
             Mode::Report => self.release_capture(),
             Mode::Page | Mode::Pull => self.settle_swipe(),
+            Mode::Pane => self.end_pane_swipe([0.0; 2], true),
             Mode::Pending | Mode::Scroll => {}
         }
         self.forget_link_tap();

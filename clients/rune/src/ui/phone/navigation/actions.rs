@@ -18,7 +18,11 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         &[Shortcut::Find, Shortcut::SplitRight, Shortcut::SplitDown],
         &[Shortcut::RenameTab, Shortcut::RenameSession],
         &[Shortcut::Inbox, Shortcut::Machines, Shortcut::Settings],
-        &[Shortcut::CloseTerminal],
+        &[
+            Shortcut::CloseTerminal,
+            Shortcut::CloseTab,
+            Shortcut::CloseSession,
+        ],
     ];
     let s = &p.space;
     let mut list = col()
@@ -28,10 +32,12 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         .pb(s.s6)
         .gap(grid::block_gap(p));
     for (index, group) in GROUPS.iter().enumerate() {
-        let mut rows: Vec<El> = group
-            .iter()
-            .map(|&action| action_row(desk, action, p))
-            .collect();
+        let mut rows = if index == 0 {
+            canvas_actions(desk, p)
+        } else {
+            Vec::new()
+        };
+        rows.extend(group.iter().map(|&action| action_row(desk, action, p)));
         // What's new joins the places the app keeps: the top bar has no
         // bell of its own, and ⋯ carries its unread dot.
         if index == NEWS_GROUP {
@@ -43,7 +49,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     // As on Sessions, accessibility-sized controls scroll together instead
     // of pinning a tall footer over a viewport smaller than one complete row.
     // The shared header's Close remains outside the list.
-    let (list, foot) = if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    let (list, foot) = if p.large_text() {
         (list.child(close), None)
     } else {
         (
@@ -73,6 +79,86 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             crate::desk::phone::dismiss::Away::Sheet(crate::desk::phone::navigation::Page::Actions),
         ))
         .children(foot)
+}
+
+/// Keep every canvas action reachable without leaving controls over the grid.
+fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
+    let mut rows = Vec::new();
+    if desk.shown_resource().is_some() {
+        if desk.phone_has_splits() {
+            rows.push(canvas_action(
+                "phone-pane-picker",
+                "Choose pane",
+                &icons::SESSIONS,
+                p,
+                |d, tx| {
+                    d.close_phone_navigation();
+                    d.phone_picker();
+                    tx.blur();
+                },
+            ));
+        }
+        if desk.keyboard().is_some_and(|(_, view)| view.is_some())
+            && desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
+        {
+            let key = "phone-show-keyboard";
+            let label = "Show keyboard";
+            let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
+                d.close_phone_navigation();
+                d.toggle_keyboard(tx);
+                tx.blur();
+            });
+            rows.push(crate::ui::phone::hosted(
+                desk,
+                keyboard,
+                crate::mobile::Control::painted(key, label, true),
+            ));
+            if desk.composer_terminal_owner().is_some() {
+                rows.push(canvas_action(
+                    "phone-show-composer",
+                    "Show composer",
+                    &icons::PENCIL,
+                    p,
+                    |d, tx| {
+                        d.close_phone_navigation();
+                        d.toggle_composer(tx);
+                    },
+                ));
+            }
+        }
+    }
+    rows.push(canvas_action(
+        "phone-show-commands",
+        "Commands",
+        &icons::COMMAND,
+        p,
+        Desk::phone_commands,
+    ));
+    rows
+}
+
+fn canvas_action(
+    key: &str,
+    label: &str,
+    icon: &'static rune::Icon,
+    p: &Look,
+    action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
+) -> El {
+    control(key, label, p, action)
+        .w_full()
+        .gap(p.space.s2)
+        .px(grid::inset(p))
+        .py(p.space.s1)
+        .child(lead_icon(icon, p.roles.text.dim.paint(), p))
+        .child(
+            text(label.to_owned())
+                .grow(1.0)
+                .min_w(0.0)
+                .font(p.phone.label.medium())
+                .color(p.roles.text.text.paint())
+                .wrap()
+                .a11y_hidden(),
+        )
 }
 
 /// An action's icon in the rows' leading column.
@@ -122,6 +208,34 @@ fn news_row(desk: &Desk, p: &Look) -> El {
     ))
 }
 
+/// Availability follows each action's real target, not merely the terminal
+/// currently painted. An empty keyed session can still be closed.
+fn action_disabled(desk: &Desk, action: Shortcut) -> bool {
+    match action {
+        Shortcut::CloseTab => !desk.connection.tabs.list.iter().any(|t| t.active),
+        Shortcut::CloseSession => !selected_session_keyed(desk),
+        Shortcut::Find
+        | Shortcut::SplitRight
+        | Shortcut::SplitDown
+        | Shortcut::RenameTab
+        | Shortcut::CloseTerminal => desk.connection.shown.is_none(),
+        _ => false,
+    }
+}
+
+fn selected_session_keyed(desk: &Desk) -> bool {
+    let selected = desk
+        .connection
+        .client
+        .as_ref()
+        .and_then(|c| c.selected_session());
+    desk.connection.topology.as_ref().is_some_and(|t| {
+        t.sessions
+            .iter()
+            .any(|s| Some(s.id) == selected && s.key.is_some())
+    })
+}
+
 /// An action's row, led by the glyph the palette gives the same command.
 fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     let icon = crate::ui::palette::action_mark(action);
@@ -129,15 +243,7 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         return el();
     };
     let destructive = action.destructive();
-    let needs_pane = matches!(
-        action,
-        Shortcut::Find
-            | Shortcut::SplitRight
-            | Shortcut::SplitDown
-            | Shortcut::RenameTab
-            | Shortcut::CloseTerminal
-    );
-    let disabled = needs_pane && desk.connection.shown.is_none();
+    let disabled = action_disabled(desk, action);
     let ink = match (disabled, destructive) {
         (true, _) => p.roles.text.faint.paint(),
         (false, true) => p.status.state(State::Failed).tone.ink,

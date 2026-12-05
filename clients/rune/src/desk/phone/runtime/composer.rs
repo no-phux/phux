@@ -65,6 +65,14 @@ fn press_host_button(rt: &mut Runtime<Desk>, key: &str) {
     settle_ticks(rt);
 }
 
+fn open_composer_from_canvas(rt: &mut Runtime<Desk>) {
+    use rune::accesskit::Action;
+    assert!(rt.accessibility_action("phone-more", Action::Click, None));
+    settle_ticks(rt);
+    assert!(rt.accessibility_action("phone-show-composer", Action::Click, None));
+    settle_ticks(rt);
+}
+
 #[test]
 fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     let (_client, mut rt) = phone((320.0, 568.0), false);
@@ -75,7 +83,7 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     assert!(rt.find("phone-composer").is_none());
     assert!(!bridge.snapshot(&rt).wanted);
 
-    press_host_button(&mut rt, "phone-compose");
+    open_composer_from_canvas(&mut rt);
     write(&mut bridge, &mut rt, "Keep this draft");
     assert!(element(&rt, "phone-stage").rect[3] < stage[3]);
     press_host_button(&mut rt, "phone-compose");
@@ -86,7 +94,7 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     assert!(crate::mobile::report(&rt, 1, "")["composer"].is_null());
     assert!(!raw.wanted);
 
-    press_host_button(&mut rt, "phone-compose");
+    open_composer_from_canvas(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "Keep this draft");
 }
 

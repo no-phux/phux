@@ -197,28 +197,30 @@ fn every_phone_control_is_a_touch_target() {
             checked += 1;
         }
         let shown: &[&str] = if keyboard {
-            &["phone-cap-113"]
+            &[
+                "phone-cap-113",
+                "phone-command",
+                "phone-key-Escape",
+                "phone-pad",
+                "phone-keyboard-toggle",
+            ]
         } else {
+            assert!(rt.find("phone-accessory").is_none());
             &["phone-tab-0", "phone-tab-new"]
         };
-        for key in [
-            "phone-back",
-            "phone-place",
-            "phone-more",
-            "phone-command",
-            "phone-key-Escape",
-            "phone-pad",
-            "phone-keyboard-toggle",
-        ]
-        .iter()
-        .chain(shown)
+        for key in ["phone-back", "phone-place", "phone-more"]
+            .iter()
+            .chain(shown)
         {
             assert!(
                 all.iter().any(|n| n["key"] == *key),
                 "{key} is in the accessibility tree"
             );
         }
-        assert!(checked >= 10, "only {checked} controls");
+        assert!(
+            checked >= if keyboard { 10 } else { 5 },
+            "only {checked} controls"
+        );
     }
 }
 

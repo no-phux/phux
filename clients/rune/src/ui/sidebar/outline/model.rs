@@ -90,6 +90,8 @@ pub(in crate::ui) struct Model<'a> {
     pub(in crate::ui) units: Vec<Unit<'a>>,
     /// Marks that need you, by local session id.
     pub(in crate::ui) counts: HashMap<u32, Counts>,
+    /// Real addressable members, independent of tab grouping or view folding.
+    pub(in crate::ui) pane_counts: HashMap<u32, usize>,
 }
 
 const fn kind_of(kind: ResourceKind) -> Kind {
@@ -123,6 +125,7 @@ impl<'a> Model<'a> {
             leaves: Vec::new(),
             units: Vec::new(),
             counts: HashMap::new(),
+            pane_counts: HashMap::new(),
         };
         let here = model.host(desk.machines.label(), true, Listing::Here);
         if let Some(topology) = desk.connection.topology.as_ref() {
@@ -182,6 +185,7 @@ impl<'a> Model<'a> {
             });
             self.sources.push(Source::Local(session));
             let rows = by_session.get(&session.id).map_or(&[][..], Vec::as_slice);
+            self.pane_counts.insert(session.id, rows.len());
             let tabs = desk.connection.tabs.by_session.get(&session.id);
             for item in items(tabs.map_or(&[][..], Vec::as_slice), rows) {
                 self.leaves.push(Leaf {

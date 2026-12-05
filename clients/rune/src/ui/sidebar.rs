@@ -55,6 +55,10 @@ enum Heads {
 /// What a session header draws. Everything its handlers capture is here, so
 /// a memoized header is never stale.
 #[derive(Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent memoized presentation facts, not states of one machine"
+)]
 struct Header<'a> {
     heads: Heads,
     name: &'a str,
@@ -62,6 +66,9 @@ struct Header<'a> {
     current: bool,
     counts: Counts,
     count: usize,
+    actions: bool,
+    indicators: bool,
+    pane_count: usize,
     /// A satellite session's machine, and its colour so a recolour redraws.
     host: Option<(&'a str, u32)>,
     /// The session's `[[sessions]]` colour.
@@ -82,6 +89,7 @@ impl<'a> Header<'a> {
         desk: &Desk,
         descriptor: &'a SessionDescriptor,
         counts: Counts,
+        pane_count: usize,
         linked: bool,
         group: Option<&Group>,
     ) -> Self {
@@ -93,6 +101,9 @@ impl<'a> Header<'a> {
             current: desk.selected_session_name().as_deref() == Some(descriptor.name.as_str()),
             counts,
             count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
+            actions: desk.settings.session_actions,
+            indicators: desk.settings.session_indicators,
+            pane_count,
             host: None,
             color: crate::session_color::of(&descriptor.name),
             branch: linked,
@@ -118,6 +129,9 @@ impl<'a> Header<'a> {
             current,
             counts: Counts::default(),
             count: group.map_or(0, |g| g.leaves),
+            actions: false,
+            indicators: false,
+            pane_count: 0,
             host: Some((host, host_color::entry(host).0)),
             color: crate::session_color::of(session),
             branch: false,
@@ -294,11 +308,40 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
         ))
         .child(session_heading(session, false, t).grow(1.0))
         .children(folded.then(|| attention_dot(session.counts, t)).flatten())
-        // A new terminal waits under the pointer, then the fold: Rex's
-        // header. Ending a session is the File menu's and the palette's.
-        .child(under_pointer(actions::new_terminal(key, session.name, t)))
-        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)));
+        .child(session_tools(session, t))
+        .children(
+            session
+                .fold
+                .as_ref()
+                .map(|(path, folded)| fold_button(path, *folded, t)),
+        );
     drag::reorderable(header, key, session.target, t)
+}
+
+/// Stable, discoverable controls; the quiet preference restores hover-only
+/// tools without changing their hit targets or session identity.
+fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
+    let controls = row()
+        .items_center()
+        .child(actions::new_terminal(session.key, session.name, t))
+        .child(actions::session_controls(session.key, session.name, t));
+    let controls = if session.actions {
+        controls
+    } else {
+        under_pointer(controls)
+    };
+    row()
+        .items_center()
+        .children(session.indicators.then(|| {
+            text(session.pane_count.to_string())
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint())
+                .label(
+                    phux_design::plural("count.panes", session.pane_count as u64)
+                        .unwrap_or_default(),
+                )
+        }))
+        .child(controls)
 }
 
 /// A session's fold: its own press, since the heading's opens the session.
