@@ -4,17 +4,20 @@
 
 use super::Page;
 
+mod plugins;
+
 /// Render `docs/reference/files.md`.
 #[allow(
     clippy::too_many_lines,
     reason = "the file reference is one generated page; splitting it would obscure its source order"
 )]
 pub(crate) fn page() -> Page {
-    let body = String::from(
-        "phux splits its files across the three XDG base directories: \
-         config (hand-written, follows you between machines), runtime \
-         (expected to disappear on reboot), and state (survives across \
-         runs but is not config). Paths below are symbolic; each rule \
+    let mut body = String::from(
+        "phux splits its files across the XDG base directories: \
+         config (hand-written, follows you between machines), data \
+         (installed packages), runtime (expected to disappear on reboot), \
+         and state (survives across runs but is not config). Paths below are \
+         symbolic; each rule \
          names its fallback when the environment variable is unset.\n\n\
          ## Profiles\n\n\
          Every runtime and state path carries the active **profile**, so a \
@@ -241,6 +244,8 @@ pub(crate) fn page() -> Page {
          `phux server --autosave` is pointed.\n",
     );
 
+    body.push('\n');
+    body.push_str(plugins::section());
     Page {
         file: "files.md",
         title: "File locations",
@@ -298,6 +303,18 @@ mod tests {
         ends_with(
             &phux_plugin::run_log::default_path(),
             &format!("{state_leaf}/plugin-runs.jsonl"),
+        );
+        ends_with(
+            &phux_config::plugin::installed_dir().expect("plugin data root"),
+            "phux/plugins",
+        );
+        let plugin = "example:Case";
+        ends_with(
+            &phux_plugin::paths::default_plugin_state_dir(plugin),
+            &format!(
+                "{state_leaf}/plugin-state/{}",
+                phux_plugin::paths::identity_component(plugin)
+            ),
         );
         ends_with(
             &phux_config::instance::reports_dir(),
