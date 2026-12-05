@@ -1,5 +1,105 @@
 [
   {
+    "date": "2026-12-05",
+    "title": "Give window plugins a log, a store, a panel and an example",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Pick an agent and model and attach files in an opencode pane",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Fade the confirm sheet through the reduce motion gate",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Show the window's density in settings when the sidebar view sets it",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Copy system-accent into the [rune] table only when it is on",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Wait for the sessions before a script's command, and fail it loudly",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Elide sidebar paths from the start so the folder name stays",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Hang the confirm sheet from the stage top instead of stretching it",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Show the pointer hand on every press target",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Draw a title row with split, zoom and close over split panes",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Align host rows to session rows and middle-truncate subtitles",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Give the titlebar's link state a mark, word and colour",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Ask a held action in a sheet with keycap buttons",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Frost the settings scrim with the overlay glass",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Add density and font feature settings drawn from tokens",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Follow the system accent colour when asked",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Open folders, a dock menu and applescript from macos",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Say whose request each macOS privacy prompt is",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Name sidebar rows, tabs, results and inbox items for screen readers",
+    "body": "In Rune 0.1.83."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Land every transition at once under reduce motion",
+    "body": "In Rune 0.1.83."
+  },
+  {
     "date": "2026-12-04",
     "title": "Write to an opencode session from its timeline pane",
     "body": "In Rune 0.1.82."
@@ -298,105 +398,5 @@
     "date": "2026-11-26",
     "title": "Make the iPhone terminal composer toggleable",
     "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Export painted iPhone buttons for native activation",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Rework iPhone terminal input and session switching",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Developer mode and labs, feature flags every client and the server read",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Frost sessions in place and swipe between tabs before sessions",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Clearer search feedback",
-    "body": "In Rune 0.1.59: Sessions keeps no-match feedback compact, with a hint to try another name or clear the search."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Phone navigation, within reach",
-    "body": "In Rune 0.1.58: swipe between sessions or pull Sessions in from the left edge. Return stays in reach and Shift keeps text selection local. Reconnecting cancels unfinished drags."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Attach photos and files on iPhone",
-    "body": "The paperclip on the iOS key bar sends photos, files and pasted images to the pane you're in."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Every paired computer on your phone",
-    "body": "Rune on iPhone keeps every computer you've paired; tap one to switch between them."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "A tidier sidebar",
-    "body": "Your work sits in compact rows, local first. Only real splits get layered edges, with their panes listed inline."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Links open where you are",
-    "body": "Click a link in a remote pane and it opens on the computer in front of you, not the one running the pane."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Scrollback survives a restart",
-    "body": "Restart the phux server and your panes come back with their history."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "Rune is the iPhone app",
-    "body": "The phone app now runs Rune: a continuous navigator replaces session cards, and the terminal runs edge to edge."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "A theme per machine",
-    "body": "Give a host its own theme and Rune wears it while you're on that host, so you always know where you're typing."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "Child panes fold under their parent",
-    "body": "Panes an agent spawns remember who started them and tuck under it in the sidebar."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "phux:// links and keep-awake",
-    "body": "phux:// links open sessions, tabs, folders and exact panes. Keep-awake shows in the sidebar and switches from the palette."
-  },
-  {
-    "date": "2026-11-23",
-    "title": "One list of work",
-    "body": "The sidebar and the tab strip show the same list, in the same order."
-  },
-  {
-    "date": "2026-11-21",
-    "title": "Pane numbers, synced typing, copy-mode search",
-    "body": "Jump to a pane by number, type into several at once, search in copy mode, and option-click to place the cursor."
-  },
-  {
-    "date": "2026-11-21",
-    "title": "Liquid glass on the phone",
-    "body": "The phone layout gets native liquid glass and a careful pass over every bar and sheet."
-  },
-  {
-    "date": "2026-11-17",
-    "title": "Tabs inside a split",
-    "body": "⌘⇧←/→ moves between tabs in a split, a 2/3 badge shows where you are, and dropping a terminal on a pane makes it a tab there."
-  },
-  {
-    "date": "2026-11-17",
-    "title": "Kitty images and region screenshots",
-    "body": "Rune draws Kitty graphics, and you can screenshot a region of the screen straight into the focused agent's pane."
   }
 ]

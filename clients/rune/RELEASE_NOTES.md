@@ -1,11 +1,22 @@
-**Phux Rune 0.1.82**: 9 changes since 0.1.81.
+**Phux Rune 0.1.83**: 20 changes since 0.1.82.
 
-- Write to an opencode session from its timeline pane
-- Connect an opencode timeline through the server's endpoint
-- Keep plugin section helpers off the phone build's lint
-- Draw opencode's session timeline in an agent pane
-- Build the x11 backend rune no longer enables by default
-- Keep exit codes off row redraws
-- Draw plugin sidebar sections and exec widgets
-- Expect shift+insert to paste into a focused field on linux
-- Move to rune 6dbd757 with phone modals owning their dock
+- Give window plugins a log, a store, a panel and an example
+- Pick an agent and model and attach files in an opencode pane
+- Fade the confirm sheet through the reduce motion gate
+- Show the window's density in settings when the sidebar view sets it
+- Copy system-accent into the [rune] table only when it is on
+- Wait for the sessions before a script's command, and fail it loudly
+- Elide sidebar paths from the start so the folder name stays
+- Hang the confirm sheet from the stage top instead of stretching it
+- Show the pointer hand on every press target
+- Draw a title row with split, zoom and close over split panes
+- Align host rows to session rows and middle-truncate subtitles
+- Give the titlebar's link state a mark, word and colour
+- Ask a held action in a sheet with keycap buttons
+- Frost the settings scrim with the overlay glass
+- Add density and font feature settings drawn from tokens
+- Follow the system accent colour when asked
+- Open folders, a dock menu and applescript from macos
+- Say whose request each macOS privacy prompt is
+- Name sidebar rows, tabs, results and inbox items for screen readers
+- Land every transition at once under reduce motion
