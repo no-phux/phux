@@ -35,8 +35,9 @@ There is no published SDK or client library yet.
 A portable action declares `protocol = "stdio-v1"`, requested capabilities and
 an argv in its manifest. The shared session owner launches it from the package
 and sends a captured-context hello over private stdio. The action can request
-bounded pick/input, captured-session facts, local focus/resize, declared owned
-panes, original-target paste and notifications only through the invoking adapter.
+bounded pick/input, captured-session facts/screen text, captured-host path search,
+local focus/resize, owned panes, original-target paste and notifications through
+the invoking adapter. Path queries do not supply a new target, cwd or route.
 It cannot pass a client ID, socket, replacement target or general RPC method to
 acquire a different caller's scope. Unsupported/refused/stale and unknown-delivery
 results must not become success or an automatic retry.
@@ -46,12 +47,13 @@ results must not become success or an automatic retry.
 Rust channel endpoints. A Python or shell package needs no Rust SDK. See the
 [external picker](../examples/plugins/external-picker/README.md) and
 [agent sidecar](../examples/plugins/agent-sidecar/README.md) for standalone
-packages, durable `PHUX_PLUGIN_STATE`, explicit remote refusal and supervised
-worker trust. They do not spawn phux to bypass captured scope. A filesystem path
-in pane facts is not authorization to open a remote cwd on the invoking machine.
+packages, durable `PHUX_PLUGIN_STATE`, per-invocation `PHUX_PLUGIN_INVOCATION`
+presentation couriers and supervised worker trust. Context panels refresh only
+that invocation's bounded sanitized facts. They do not spawn phux to bypass scope,
+open a remote cwd locally, or use pane titles as a screen-text fallback.
 
 Install/configure/bind/invoke/reload/update/diagnose/disable instructions and the
-**current adapter/restore limitations** are in
+**adapter/restore availability** are in
 [plugins](./plugins.md#portable-action-dialogue). The shared contract is committed;
 that alone is not a claim that every installed client implements it. Use
 `python3 examples/plugins/qualify.py` for copied-package simulated-host tests;

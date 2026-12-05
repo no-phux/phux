@@ -9,6 +9,7 @@ import shlex
 import sys
 from protocol import Dialogue, Stopped
 from state import locked, publish
+from presentation import write_snapshot
 
 
 def save(dialogue, receipt):
@@ -25,6 +26,7 @@ def step(dialogue, receipt, capability, effect, kind):
 
 def run(dialogue, receipt):
     facts = step(dialogue, receipt, "panes.read", {"effect": "read_panes"}, "panes")
+    write_snapshot(dialogue.invocation, dialogue.context, facts)
     captured = facts.get("captured")
     if not captured:
         raise ValueError("qualification needs a captured pane snapshot")
@@ -41,6 +43,8 @@ def run(dialogue, receipt):
     other = others[0]["pane"]
     receipt["selected"] = other
     step(dialogue, receipt, "panes.focus", {"effect": "focus_pane", "pane": other}, "focused")
+    step(dialogue, receipt, "panes.read", {"effect": "read_screen"}, "screen")
+    step(dialogue, receipt, "paths.read", {"effect": "list_paths", "query": "picked"}, "paths")
     step(dialogue, receipt, "panes.resize", {"effect": "resize_pane", "direction": "right", "amount": 1}, "resized")
     opened = step(dialogue, receipt, "panes.open", {"effect": "open_pane", "pane": "context",
                   "placement": "overlay"}, "opened")
@@ -57,7 +61,8 @@ def run(dialogue, receipt):
 
 def main():
     dialogue = Dialogue()
-    receipt = {"pid": os.getpid(), "context": dialogue.context, "effects": [], "completed": False}
+    receipt = {"pid": os.getpid(), "invocation_path": str(dialogue.invocation),
+               "context": dialogue.context, "effects": [], "completed": False}
     try:
         run(dialogue, receipt)
     except (ValueError, KeyError, TypeError, OSError, Stopped) as error:

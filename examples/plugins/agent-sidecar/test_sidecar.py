@@ -23,16 +23,24 @@ class PackageTest(unittest.TestCase):
         self.package = self.root / "copied-package"
         shutil.copytree(SOURCE, self.package, ignore=shutil.ignore_patterns("__pycache__"))
         self.state = self.root / "state"
+        self.couriers = {}
         self.env = {"PATH": os.environ["PATH"], "PHUX_PLUGIN_STATE": str(self.state),
                     "PYTHONDONTWRITEBYTECODE": "1"}
 
-    def start(self, script="sidecar.py", capabilities=CAPABILITIES):
-        child = subprocess.Popen(["python3", "-u", script], cwd=self.package, env=self.env,
+    def start(self, script="sidecar.py", capabilities=CAPABILITIES, invocation=None, context=None,
+              courier_field=True, courier_path=None):
+        invocation = invocation or Path(tempfile.mkdtemp(dir=self.root, prefix="invocation-"))
+        env = {**self.env, "PHUX_PLUGIN_INVOCATION": str(invocation)}
+        child = subprocess.Popen(["python3", "-u", script], cwd=self.package, env=env,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.addCleanup(self.cleanup, child)
+        self.couriers[child.pid] = invocation
         if script == "sidecar.py":
-            self.send(child, {"type": "hello", "protocol": "stdio-v1", "context": {},
-                              "capabilities": capabilities, "state_path": str(self.state)})
+            hello = {"type": "hello", "protocol": "stdio-v1", "context": context or {},
+                     "capabilities": capabilities, "state_path": str(self.state)}
+            if courier_field:
+                hello["invocation_path"] = str(courier_path or invocation)
+            self.send(child, hello)
         return child
 
     @staticmethod
@@ -60,8 +68,8 @@ class PackageTest(unittest.TestCase):
                           "result": {"status": "success", "value": value}})
         return frame["effect"]
 
-    def opened(self, child):
-        self.effect(child, "read_panes", FACTS)
+    def opened(self, child, facts=FACTS):
+        self.effect(child, "read_panes", facts)
         self.effect(child, "open_pane", {"kind": "opened", "handle": "owned-1"})
 
     def closed(self, child):
@@ -165,17 +173,104 @@ class PackageTest(unittest.TestCase):
         saved = json.loads((self.state / "preferences.json").read_text())
         self.assertEqual(saved["counts"]["concurrent"], 80)
 
-    def test_display_does_not_render_another_invocations_session(self):
-        self.state.mkdir()
-        (self.state / "context.json").write_text('{"panes":[{"title":"DO_NOT_RENDER_OTHER_SESSION"}]}')
-        (self.state / "preferences.json").write_text(json.dumps({"filter": chr(27) + "unsafe", "counts": {"focused": 1}}))
+    def render(self, child):
         result = subprocess.run(["python3", "-c", "import sys; from pathlib import Path; import display; "
-                                 "print(display.render(Path(sys.argv[1])))", str(self.state)],
+                                 "print(display.render(Path(sys.argv[1]),Path(sys.argv[2])))",
+                                 str(self.couriers[child.pid]), str(self.state)],
                                 cwd=self.package, env=self.env, capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("DO_NOT_RENDER_OTHER_SESSION", result.stdout)
-        self.assertNotIn(chr(27), result.stdout)
-        self.assertIn("focused: 1", result.stdout)
+        return result.stdout
+
+    def panel_text(self, panel, expected):
+        deadline = time.monotonic() + 5
+        data = b""
+        while time.monotonic() < deadline:
+            if select.select([panel.stdout], [], [], 0.1)[0]:
+                data += os.read(panel.stdout.fileno(), 65536)
+                if expected.encode() in data:
+                    return data.decode()
+        self.fail("panel did not render " + expected)
+
+    def test_panel_uses_bounded_sanitized_invocation_context_not_shared_state(self):
+        context = {"target": {"session_name": "Captured session", "host": "host-A"}}
+        facts = json.loads(json.dumps(FACTS))
+        facts["panes"][0]["title"] = "Agent" + chr(27) + "[31m\nseven"
+        child = self.start(context=context)
+        self.opened(child, facts)
+        self.state.mkdir(exist_ok=True)
+        (self.state / "context.json").write_text('{"panes":[{"title":"WRONG_SHARED_SESSION"}]}')
+        output = self.render(child)
+        self.assertIn("Session: Captured session", output)
+        self.assertIn("Host: host-A", output)
+        self.assertIn("Agent[31mseven", output)
+        self.assertNotIn("WRONG_SHARED_SESSION", output)
+        self.assertNotIn(chr(27), output)
+        path = self.couriers[child.pid] / "context.json"
+        self.assertLess(path.stat().st_size, 32768)
+        self.assertFalse((self.package / "context.json").exists())
+
+    def test_simultaneous_same_plugin_couriers_refresh_and_retire_independently(self):
+        first = self.start(context={"target": {"session_name": "ONLY-SESSION-A"}})
+        second = self.start(context={"target": {"session_name": "ONLY-SESSION-B"}})
+        self.opened(first)
+        self.opened(second)
+        panel_a = self.start("display.py", invocation=self.couriers[first.pid])
+        panel_b = self.start("display.py", invocation=self.couriers[second.pid])
+        self.assertNotIn("ONLY-SESSION-B", self.panel_text(panel_a, "ONLY-SESSION-A"))
+        self.assertNotIn("ONLY-SESSION-A", self.panel_text(panel_b, "ONLY-SESSION-B"))
+        self.effect(first, "pick", {"kind": "pick", "id": "refresh"})
+        changed = json.loads(json.dumps(FACTS))
+        changed["panes"][0]["title"] = "REFRESHED-ONLY-A"
+        self.effect(first, "read_panes", changed)
+        self.assertIn("REFRESHED-ONLY-A", self.panel_text(panel_a, "REFRESHED-ONLY-A"))
+        self.assertNotIn("REFRESHED-ONLY-A", self.render(second))
+        shutil.rmtree(self.couriers[first.pid])
+        self.assertEqual(panel_a.wait(timeout=3), 0)
+        self.assertIsNone(panel_b.poll())
+        self.assertFalse(self.couriers[first.pid].exists(), "viewer must not recreate retired courier")
+        self.assertTrue((self.couriers[second.pid] / "context.json").exists())
+
+    def test_required_courier_and_wrong_result_kind_fail_closed(self):
+        child = self.start(courier_field=False)
+        self.assertEqual(child.wait(timeout=5), 1)
+        self.assertEqual(child.stdout.read(), b"")
+        child = self.start(courier_path=self.state)
+        self.assertEqual(child.wait(timeout=5), 1)
+        self.assertEqual(child.stdout.read(), b"")
+        child = self.start()
+        self.effect(child, "read_panes", {"kind": "screen", "text": "not pane facts", "truncated": False})
+        self.assertEqual(child.stdout.read(), b"")
+        self.assertNotEqual(child.wait(timeout=5), 0)
+
+    def test_standalone_template_refuses_without_an_action_courier(self):
+        result = subprocess.run(["python3", "display.py"], cwd=self.package, env=self.env,
+                                capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Session agent context action", result.stderr)
+
+    def test_remote_primary_pane_refusal_has_no_socket_or_shared_path_fallback(self):
+        child = self.start()
+        self.effect(child, "read_panes", FACTS)
+        frame = self.receive(child)
+        self.assertEqual(frame["effect"]["effect"], "open_pane")
+        self.send(child, {"type": "reply", "id": frame["id"], "result": {"status": "refused",
+                          "reason": "remote primary cannot execute installed local package"}})
+        self.assertEqual(child.wait(timeout=5), 1)
+        self.assertEqual(child.stdout.read(), b"")
+        self.assertIn(b"remote primary", child.stderr.read())
+        self.assertFalse((self.state / "preferences.json").exists())
+
+    def test_presentation_bounds_report_omitted_rows(self):
+        facts = {"kind": "panes", "captured": None, "panes": [
+            {"pane": "@" + str(i), "target": {}, "title": "λ" * 128, "cwd": "界" * 64,
+             "agent": "λ" * 64, "state": "working"} for i in range(32)]}
+        child = self.start()
+        self.opened(child, facts)
+        path = self.couriers[child.pid] / "context.json"
+        self.assertLess(path.stat().st_size, 32768)
+        self.assertTrue(json.loads(path.read_text())["truncated"])
+        self.assertIn("Panel rows truncated", self.render(child))
 
     def test_supervised_worker_state_survives_restart(self):
         for expected in (1, 2):

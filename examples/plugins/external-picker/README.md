@@ -1,9 +1,8 @@
 # External picker
 
-An independently installable Python **3.11+**, Linux/macOS package with file,
-project-directory and HTTP(S) link variants. No dependencies beyond Python's
-standard library. Actions use the normative `crates/phux-plugin/src/wire.rs`
-`stdio-v1` messages, not subprocess phux calls or a socket.
+An independently installable Python **3.11+**, Linux/macOS package. File, project
+and link actions use the committed `stdio-v1` wire interface. No dependencies,
+local filesystem enumeration, nested phux commands or direct socket access.
 
 ```sh
 phux plugin validate /absolute/path/external-picker
@@ -11,46 +10,54 @@ phux plugin install /absolute/path/external-picker
 phux config reload
 ```
 
-With a supporting client, use **Pick a file**, **Pick a project directory**, or
-**Pick a session link** in the palette. The file action declares **Ctrl+Alt+F**;
-a user binding wins over that default:
+In a supporting client choose **Pick a file**, **Pick a project directory**, or
+**Pick a session link**. The file default is **Ctrl+Alt+F**; user bindings win:
 
 ```toml
 [keybindings.global]
 "F8" = { action = "plugin-action", plugin = "com.phux.example.external-picker", id = "file" }
 ```
 
-The action reads captured-session facts and sends stable IDs to a searchable
-client-owned picker. Selection pastes one POSIX-shell-quoted literal to the
-**original captured execution**, not later focus. There is no trailing newline,
-no command execution, and no retry after unknown delivery. Quoting is for a POSIX
-shell, not PowerShell, REPLs or arbitrary terminal programs. Cancellation completes
-without a paste; refusals, stale targets, malformed replies and missing capabilities
-stop visibly on stderr. Stdout is reserved for protocol frames.
+## Scoped reads, query and selection
 
-## Current filesystem/link boundary
+File/project actions ask for a query with `client.input`, then request
+`{"effect":"list_paths","query":"..."}` under **`paths.read`**. Only the
+adapter supplies the original pane's host, cwd and route. A query never carries a
+replacement target/cwd. Empty queries are permitted; refine broad queries rather
+than assuming the first bounded result is a complete listing. **Refine query**
+returns to input; Escape cancels. Query size is at most 1024 UTF-8 bytes, without
+NUL. The last query prefix and invocation/acknowledged-paste counters persist in plugin state.
 
-Until a captured-host `paths.read` adapter is committed, filesystem choices are a
-shallow local scan (at most 1024 entries, 128 results, bounded frame budget) only
-when the hello says the target was **observed**, uses **UDS**, has no satellite,
-and has an absolute captured cwd. SSH, QUIC, WebSocket, satellite, headless and
-missing-evidence targets refuse. A remote cwd is **never** opened locally. Projects
-mean immediate subdirectories, not a heuristic repository crawler. Link choices
-currently come from bounded captured pane **titles**, not terminal scrollback.
+`kind = "paths"` carries at most 128 unique strings, 1024 bytes each / 8192 bytes
+total, and explicit **`truncated`**. The project variant offers unique containing
+directories of those host search hits. It does not stat them, infer Git roots, or
+pretend the strings include directory/repository metadata. There is no local cwd
+fallback, including for remote targets. Unsupported, warming or refused reads
+stop with their exact reason; invoke again deliberately after resolving it.
 
-This is a temporary local-only surface, not remote-aware filesystem support.
-The accepted cutover requires typed `ListPaths { query }` under `paths.read`,
-routed on the captured pane host, plus typed `ReadScreen {}` under `panes.read` for
-captured text links. Those effects are not in this checkout's producer contract;
-this package does not guess their JSON result shapes or advertise them as shipped.
+Links request **`read_screen`** under `panes.read`: bounded text from the original
+captured pane, not later focus or pane titles. A `screen` result contains at most
+8192 UTF-8 bytes and `truncated`. A clipped final URL is omitted rather than guessed;
+**Refresh captured screen** is an explicit user request for a new read, not a retry
+after failure. Truncated path/screen results are labeled in the picker title.
 
-`PHUX_PLUGIN_STATE/preferences.json` retains opened/pasted counters outside the
-replaceable package. A paste counter increments only after `kind = "pasted"` is
-acknowledged. Counters are not proof a shell executed anything. The two small
-`protocol.py`/`state.py` files are intentionally vendored in each standalone example,
-not an installed SDK or a dependency on a sibling source directory.
+Selection returns a stable ID. The action pastes the corresponding original
+POSIX-shell-quoted literal to the **original captured execution**, with no added
+newline and no execution claim. Labels replace control characters, but the selected
+data is not silently changed. Quoting is not for PowerShell, REPLs or arbitrary
+terminal programs. A multiline filename still requires ordinary untrusted-input
+admission; refusal/cancellation is not success. Unknown delivery is never retried
+or counted as pasted. Wrong result kinds/correlation and oversized data fail
+without local/title fallback. Stdout is only protocol frames; stderr is diagnostics.
 
-## Manage and test
+## State, lifecycle and qualification
+
+Hello requires `state_path` / **`PHUX_PLUGIN_STATE`** and a separate unique
+`invocation_path` / **`PHUX_PLUGIN_INVOCATION`**, without changing protocol version.
+The picker does not use its ephemeral courier for settings. Durable preferences
+and invocation/acknowledged-paste counters live outside replaceable code, with locked,
+atomic fsynced publication. The small helpers are vendored in each independent
+example, not an installed SDK or a sibling-source dependency.
 
 ```sh
 phux plugin update com.phux.example.external-picker
@@ -60,14 +67,14 @@ phux plugin disable com.phux.example.external-picker
 python3 examples/plugins/qualify.py
 ```
 
-Install copies the directory; link is the explicitly mutable development option.
-Keep settings under the assigned state path. Exact restore/health surface status
-and transport limits are in [plugins](../../../docs/plugins.md#portable-action-dialogue).
-The qualification entrypoint also accepts explicit dev CLI/Rune binaries; see the
-[sidecar instructions](../agent-sidecar/README.md#qualification).
+See [plugins](../../../docs/plugins.md#portable-action-dialogue) for exact restore,
+health/activation distinctions and supported surface availability. A valid install
+is not proof that a particular client supports the effects. Plugins run as your
+user, **not in a sandbox**; this example deliberately uses only captured effects.
 
-Protocol tests copy the package outside source and simulate host replies. They
-cover shell quoting, selection/cancel, both other variants, remote refusal,
-unsupported/refused/stale replies and unknown paste delivery without retry. They
-do **not** prove actual frontend admission or package-manager state injection.
-All plugin commands are trusted user programs, not a sandbox.
+The default qualification tests copy packages outside source and simulate a host.
+They test query/refine, clipping/truncation, remote scope delegation, bounds, typed
+replies, cancellation, warming/refusal, multiline unknown-delivery and no retry.
+They are not actual-client acceptance. The explicit-binary private-server driver
+exercises real scoped reads, original-target input, panel couriers and two clients;
+see [sidecar qualification](../agent-sidecar/README.md#qualification).

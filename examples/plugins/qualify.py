@@ -22,8 +22,11 @@ sys.path.insert(0, str(TESTS))
 def protocol_tests(output):
     env = {key: value for key, value in os.environ.items() if not key.startswith("PHUX_")}
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    for package in ("external-picker", "agent-sidecar"):
-        command = [sys.executable, "-m", "unittest", "discover", "-s", str(HERE / package), "-p", "test_*.py", "-v"]
+    suites = [("external-picker", HERE / "external-picker", "test_*.py"),
+              ("agent-sidecar", HERE / "agent-sidecar", "test_*.py"),
+              ("qualification-fixtures", TESTS, "external_platform_test.py")]
+    for package, directory, pattern in suites:
+        command = [sys.executable, "-m", "unittest", "discover", "-s", str(directory), "-p", pattern, "-v"]
         result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=90)
         text = result.stdout + result.stderr
         print(text, end="")

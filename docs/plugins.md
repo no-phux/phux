@@ -91,8 +91,8 @@ directory. The tables are `[[actions]]`, `[[events]]`, `[[panes]]`
 
 ### What each process gets
 
-All run with the plugin directory as working directory and get
-`PHUX_PLUGIN_ID` and `PHUX_PLUGIN_ROOT`.
+All run from the package with `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_ROOT`, and
+persistent `PHUX_PLUGIN_STATE` outside replaceable code.
 
 - **Actions** get a scrubbed environment: only `PATH`, `HOME`, `LANG`,
   `LC_ALL`, `TMPDIR`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
@@ -168,13 +168,11 @@ operation from an authorized client.
 
 ## Portable action dialogue
 
-The manifest and shared Rust session/catalog interfaces for `stdio-v1` are
-committed. **Client availability is separate:** in this source revision,
-`config run` refuses stdio actions headlessly before launching them, and real
-TUI/Rune dialogue qualification is still pending adapter integration. A valid
-manifest, a successful install, or a simulated protocol test is not evidence of
-an effect working in an installed client. The legacy client table above describes
-the existing presentation surfaces; it is not a stdio capability declaration.
+`stdio-v1` provides shared session/catalog interfaces and standalone examples.
+**Client availability is separate:** hello advertises actual adapter support.
+A valid manifest, install, or simulated test does not prove an effect works in an
+installed client. Qualify the exact CLI/TUI/Rune binaries; the legacy presentation
+table above is not a stdio capability declaration.
 
 An action opts in explicitly; omission keeps legacy captured stdout/stderr:
 
@@ -205,8 +203,9 @@ method when an effect is unsupported.
 ### Wire and scope
 
 The host sends one JSON-line hello with `protocol = "stdio-v1"`, captured
-`context`, the supported intersection of `capabilities`, and `state_path`.
-`PHUX_PLUGIN_STATE` points outside the package at the same persistent directory.
+`context`, supported `capabilities`, persistent `state_path` and ephemeral
+`invocation_path`. These match `PHUX_PLUGIN_STATE` and `PHUX_PLUGIN_INVOCATION`;
+the latter is unique to this invocation, pinned through owned-pane retirement.
 The child emits one request at a time; IDs start at 1 and increase by exactly 1:
 
 ```json
@@ -221,19 +220,28 @@ values are tagged with `kind`; other outcomes are explicit:
 ```
 
 Finish with `{"type":"complete","message":"Context closed"}` and exit zero.
-Stdout carries only protocol frames; stderr is bounded diagnostics, never control.
-The normative spellings and successful result shapes are in
-[`wire.rs`](../crates/phux-plugin/src/wire.rs); the owned async/blocking channel API
-is [`session.rs`](../crates/phux-plugin/src/session.rs). No published Python SDK is
-required. Frames are at most 64 KiB, rows/facts at most 256, requests at most 128,
-and the shared session deadline at most 120 seconds. An adapter may impose a
-smaller limit. Oversized/malformed/duplicate messages and child death fail closed.
+Stdout is protocol; stderr is diagnostics, never control. Normative result shapes:
+[`wire.rs`](../crates/phux-plugin/src/wire.rs); owned Rust channel API:
+[`session.rs`](../crates/phux-plugin/src/session.rs). No Python SDK required.
+Limits: 64 KiB frames, 256 rows/facts, 128 requests, 120-second deadline; adapters
+may impose less. Malformed/oversized/duplicate frames and child death fail closed.
+Path queries are at most 1024 UTF-8 bytes; results contain at most 128 unique paths,
+1024 bytes each and 8192 bytes total. Screen text is at most 8192 bytes.
+Both reads return explicit `truncated`; bounded results are not complete listings.
+
+A child can atomically publish sanitized presentation data (at most 65536 bytes
+per file) into its private invocation directory. Only its own admitted declared
+pane receives that same courier path. Persistent preferences stay in plugin state;
+never use a shared latest-session snapshot. Path/data conveys no authority. A
+viewer must not recreate a retired directory. A remote primary unable to execute
+the local installed package must refuse pane presentation, not assume shared paths.
 
 | Capability | Typed effect | Scope |
 | --- | --- | --- |
 | `client.pick` | `pick` | Searchable bounded rows, returns stable item ID or cancellation. |
 | `client.input` | `input` | Text input on the invoking client, or cancellation. |
-| `panes.read` | `read_panes` | Captured session facts and a snapshot of the original captured pane. |
+| `panes.read` | `read_panes`, `read_screen` | Captured session facts or bounded text of the original pane, never later focus. |
+| `paths.read` | `list_paths` | Search query on the captured pane's host/cwd/route; no replacement target or cwd. |
 | `panes.focus` | `focus_pane` | Exact visible pane, this client's focus only. |
 | `panes.resize` | `resize_pane` | Captured client's arrangement, ordinary layout resize. |
 | `panes.open` | `open_pane` | This plugin's manifest-declared pane; returns an invocation-owned opaque handle. |
@@ -251,22 +259,21 @@ there is no fallback to later focus. Ordinary manifests/processes are still
 trusted programs, not a sandbox.
 
 `cancelled`, `unsupported`, `refused`, `stale`, `unknown_delivery` and
-`protocol_failure` are not successful effects. Never retry a paste after
-`unknown_delivery`: it may already have arrived. A child should not fabricate a
-completion receipt from a request it merely sent.
+`protocol_failure` are not success. Never fabricate a receipt or retry unknown
+paste delivery: it may already have arrived.
 
 ### Standalone examples and qualification
 
-- [External picker](../examples/plugins/external-picker/README.md): file, project
-  directory and link variants; searchable selection, shell-quoted paste and
-  durable counters. Current filesystem mode is local-only with explicit remote
-  refusal; links come from pane titles. Captured-host path search and screen text
-  are **not** provided by `read_panes`; do not open a remote cwd locally.
+- [External picker](../examples/plugins/external-picker/README.md): captured-host
+  `list_paths` query/refine, containing project directories, captured-screen links,
+  searchable selection, shell-quoted original-target paste and durable counters.
+  Truncation is shown; warming/refusal stops visibly without retry. No local stat,
+  remote-cwd enumeration, or title-only fallback.
 - [Agent sidecar](../examples/plugins/agent-sidecar/README.md): scoped session
-  facts, refresh, searchable local focus, persistent filter/counts and an owned
-  declared overlay. The overlay shows shared preferences, not another invocation's
-  session snapshot. A supervised worker demonstrates heartbeat/start/stop state
-  without opening its inherited owner socket.
+  facts, searchable local focus, persistent filter/counts and an owned contextual
+  overlay. Refresh publishes bounded sanitized facts into that invocation's courier,
+  never another caller's snapshot. The supervised worker records heartbeat/start/
+  stop state without opening its inherited owner socket.
 
 Both install as ordinary directories copied anywhere outside the source tree:
 
@@ -286,14 +293,11 @@ phux plugin disable com.phux.example.agent-sidecar
 Keep preferences there; do not write settings beside the manifest. Existing
 startup subdirectories may differ from action/pane state; use the provided path,
 not inferred parents. Linked packages are explicitly mutable development sources.
-Do not mistake configured `enabled`, installed files, or exit zero for observed
-activation health. In this revision `plugin list` is configuration-oriented;
-`plugin log`, startup logs and `doctor` are complementary observations, not one
-universal “healthy” bit. `plugin inspect`/structured activation health and exact
-lock restore require their CLI adapters; check `phux plugin --help`. If `restore`
-is absent, there is **no exact-restore command** in that build: preserve the lock
-and source, and do not substitute `update`/latest. Those adapters remain separate
-integration requirements, not features this document claims are shipped.
+`plugin restore --json`, in extension-platform builds, restores locked content;
+it is not `update`/latest. Check your CLI's `plugin --help` for availability.
+Configured `enabled`, installed files and exit zero are not observed activation
+health. Inspect supported health reports, `plugin log`, startup logs and `doctor`
+as separate observations; unreachable observers are unknown, not healthy.
 
 ```sh
 just extension-examples
@@ -301,14 +305,12 @@ just extension-examples --mode basic --phux /abs/dev/phux --output /tmp/ext-basi
 just extension-examples --mode all --phux /abs/dev/phux --rune /abs/dev/phux-rune --output /tmp/ext-full-new
 ```
 
-Default tests use a simulated host and copied packages. Basic mode uses the real
-CLI to validate/install/list/toggle them. Full mode uses private config/state and
-short sockets, real TUI PTYs and Rune `--realtime --script --tree --snap`, and checks
-actual typed effect acknowledgements plus input destinations while another client
-watches. Missing adapters fail rather than skip. Artifacts distinguish rendered
-Rune evidence from a native OS window/accessibility bridge; native qualification
-is still required for native claims. The driver never replaces an installed phux,
-uses a live server, or kills a process by port/name.
+Default: copied-package simulated-host tests. Basic: real CLI install/list/toggle.
+Full: private profiles/sockets, real TUI PTYs and Rune
+`--realtime --script --tree --snap`; typed reads/effects, contextual panel text,
+input destinations and multiline refusal/cancel while another client watches.
+Missing adapters fail. Rendered Rune evidence is not native OS window/bridge proof.
+The driver never replaces an installed phux, uses a live server, or kills by port/name.
 
 ## Link handlers
 
