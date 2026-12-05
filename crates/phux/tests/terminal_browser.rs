@@ -188,7 +188,14 @@ fn assert_cardinal_splits(endpoint: &Path, pane: &Value, tty: &str, cwd: &Path) 
             }),
             cwd,
         );
-        assert_eq!(read_file(&output), format!("{}\n{text}\n", cwd.display()));
+        // `printf` may land its two lines in two writes: wait for both.
+        let written = common::await_value(
+            &format!("both lines at {}", output.display()),
+            Duration::from_secs(20),
+            || std::fs::read_to_string(&output).unwrap_or_default(),
+            |text| text.lines().count() >= 2,
+        );
+        assert_eq!(written, format!("{}\n{text}\n", cwd.display()));
         let neighbor = result(
             endpoint,
             "neighbor",
