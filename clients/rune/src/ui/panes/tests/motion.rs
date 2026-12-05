@@ -182,26 +182,24 @@ fn reduce_motion_lands_a_split_a_close_and_zoom_at_once() {
     );
 }
 
-/// The focused pane's rim, as drawn.
-fn rim(rt: &Runtime<Desk>, n: u32) -> rune::Color {
+/// How strongly pane `n`'s focused edge shows over its resting one: 0
+/// when it has none.
+fn lit(rt: &Runtime<Desk>, n: u32) -> f32 {
     let card = format!("/{}/", card(n));
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some("rim") && e.path.contains(&card))
-        .and_then(|e| e.border_color)
-        .expect("a rim")
+    (rt.elements().into_iter())
+        .find(|e| e.key.as_deref() == Some("rim-focus") && e.path.contains(&card))
+        .map_or(0.0, |e| e.opacity)
 }
 
 /// Focus moving to another pane, by a click here or by the server (a
-/// pane closed elsewhere, `phux focus`), recolours both rims on the
-/// stage's spring, and lands them exactly on the focused and resting
-/// edges.
+/// pane closed elsewhere, `phux focus`), crossfades the focused edge from
+/// one pane to the other on the stage's spring (it is wider, and a width
+/// can't move), and lands it whole on the pane with the keyboard.
 #[test]
-fn focus_moving_recolours_the_rims_on_the_stage_spring() {
+fn focus_moving_crossfades_the_focused_edge_on_the_stage_spring() {
     for reduced in [false, true] {
         let (replica, mut rt) = stage(side_by_side(), reduced);
-        let (lit, resting) = (rim(&rt, 1), rim(&rt, 2));
-        assert_ne!(lit, resting);
+        assert_eq!((lit(&rt, 1), lit(&rt, 2)), (1.0, 0.0));
         let second = crate::desk::Shown {
             resource: ResourceId::local(2),
             view: Some(replica.views[1]),
@@ -212,17 +210,44 @@ fn focus_moving_recolours_the_rims_on_the_stage_spring() {
         });
         rt.frame(TICK);
         rt.frame(TICK * 2.0);
-        let (leaving, arriving) = (rim(&rt, 1), rim(&rt, 2));
+        let (leaving, arriving) = (lit(&rt, 1), lit(&rt, 2));
         if reduced {
-            assert_eq!((leaving, arriving), (resting, lit), "at once");
+            assert_eq!((leaving, arriving), (0.0, 1.0), "at once");
             continue;
         }
-        assert!(
-            leaving != lit && leaving != resting,
-            "the old rim is between: {leaving:?}"
-        );
-        assert!(arriving != lit && arriving != resting, "{arriving:?}");
+        assert!(leaving > 0.0 && leaving < 1.0, "fading out: {leaving}");
+        assert!(arriving > 0.0 && arriving < 1.0, "fading in: {arriving}");
         run_frames(&mut rt, 60);
-        assert_eq!((rim(&rt, 1), rim(&rt, 2)), (resting, lit), "landed");
+        assert_eq!((lit(&rt, 1), lit(&rt, 2)), (0.0, 1.0), "landed");
+    }
+}
+
+/// The paths `key` is drawn at: two while a copy of it fades out.
+fn copies(rt: &Runtime<Desk>, key: &str) -> Vec<String> {
+    (rt.elements().into_iter())
+        .filter(|e| e.key.as_deref() == Some(key))
+        .map(|e| e.path)
+        .collect()
+}
+
+/// A zoom brings the pane's title row and unzoom takes it: the terminal
+/// under it stays the one element, moving, never crossfading with a copy
+/// of itself mounted a level up or down.
+#[test]
+fn the_title_row_coming_and_going_keeps_the_terminal_mounted() {
+    let (_replica, mut rt) = stage(leaf(1), false);
+    let grid = format!("grid-{}", ResourceId::local(1));
+    let at = copies(&rt, &grid);
+    assert_eq!(at.len(), 1);
+    for zoomed in [Some(ResourceId::local(1)), None] {
+        rt.update(move |d, tx| {
+            d.connection.zoomed = zoomed;
+            d.animate_arrivals(true, false, tx);
+        });
+        for _ in 0..30 {
+            rt.frame(TICK);
+            assert_eq!(copies(&rt, &grid), at, "one terminal, where it was");
+            assert!((opacity(&rt, &grid) - 1.0).abs() < 1e-3, "never dims");
+        }
     }
 }

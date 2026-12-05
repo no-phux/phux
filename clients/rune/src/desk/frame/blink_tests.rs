@@ -1,6 +1,6 @@
 //! A blinking cursor fades between its phases, comes back solid at once
 //! when typing restarts it, and flips without a fade under Reduce Motion.
-//! A steady cursor stays in the grid.
+//! A steady cursor is drawn over the grid too, and focus keeps the rows.
 
 use std::sync::Arc;
 
@@ -147,11 +147,32 @@ fn blinking_text_blinks_with_the_grid() {
     assert!(lit && !dark);
 }
 
+/// The grid's rows, by the paths they are drawn at.
+fn rows(rt: &Runtime<Desk>) -> Vec<String> {
+    let mut rows: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| {
+            e.path.contains("/grid-") && e.key.as_deref().is_some_and(|k| k.starts_with('r'))
+        })
+        .map(|e| e.path)
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// A steady cursor is the caret's too, whole: focus moving turns it
+/// hollow there and leaves every grid row mounted where it was, so the
+/// rows never remount as focus goes from pane to pane.
 #[test]
-fn a_steady_cursor_stays_in_the_grid() {
+fn a_steady_cursor_is_drawn_over_the_grid_and_focus_keeps_the_rows() {
     // DECSCUSR 2: a steady block.
-    let (_client, mut rt) = crate::test_support::input_fixture_showing("\x1b[2 q");
+    let (_client, mut rt) = crate::test_support::input_fixture_showing("\x1b[2 qwords");
+    rt.update(|desk, _| desk.focused = true);
     rt.frame(0.0);
-    assert!(rt.presented("caret").is_none());
-    assert!(rt.presented("cursor").is_some());
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "drawn whole");
+    let (lit, before) = (rt.presented("cursor"), rows(&rt));
+    assert!(lit.is_some() && !before.is_empty());
+    rt.update(|desk, _| desk.focused = false);
+    rt.frame(TICK);
+    assert!((caret(&rt) - 1.0).abs() < 1e-3, "still drawn");
+    assert_eq!(rows(&rt), before, "no row remounts");
 }

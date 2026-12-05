@@ -296,6 +296,14 @@ impl Desk {
         }
     }
 
+    /// Lay out again from the replica, as a poll does once news arrives.
+    #[cfg(test)]
+    pub(crate) fn relayout(&mut self) {
+        if let Some(client) = self.connection.client.clone() {
+            self.refresh_layout(&client);
+        }
+    }
+
     /// A split's container moved or resized.
     pub fn split_laid_out(&mut self, path: SplitPath, size: [f32; 2]) {
         self.connection.split_sizes.insert(path, size);

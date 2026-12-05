@@ -37,7 +37,20 @@ impl Scene {
     /// Three sessions named through `say`; the first terminal split beside
     /// the second when `split`, the first keeping the keyboard.
     pub(crate) fn new(say: impl Fn(&str) -> String, split: bool) -> Self {
-        let mut replica = Replica::new(120, 40, if split { 2 } else { 1 });
+        Self::on(Replica::new(120, 40, if split { 2 } else { 1 }), say, split)
+    }
+
+    /// [`Self::new`] on a server that serves the organization, which can
+    /// hold the first session's arrangement (`arranged::arrange`).
+    pub(crate) fn organized(say: impl Fn(&str) -> String, split: bool) -> Self {
+        Self::on(
+            Replica::durable(120, 40, if split { 2 } else { 1 }),
+            say,
+            split,
+        )
+    }
+
+    fn on(mut replica: Replica, say: impl Fn(&str) -> String, split: bool) -> Self {
         replica.feed(SCREEN);
         let mut desk = super::window();
         replica.show(&mut desk);
