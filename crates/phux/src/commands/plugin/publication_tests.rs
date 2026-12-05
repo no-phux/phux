@@ -7,8 +7,10 @@ fn fixture() -> (tempfile::TempDir, PathBuf, Journal) {
     std::fs::create_dir(&plugins).unwrap();
     let config = tmp.path().join("config.toml");
     std::fs::write(&config, "# before\n").unwrap();
-    let mut old = PluginLockFile::default();
-    old.version = 1;
+    let old = PluginLockFile {
+        version: 1,
+        ..PluginLockFile::default()
+    };
     let journal = Journal {
         version: 1,
         config,

@@ -13,6 +13,7 @@ use super::{PackageEvidence, observe_packages};
 
 struct Inspection {
     source: CatalogSnapshot,
+    manifest_texts: std::collections::BTreeMap<std::path::PathBuf, String>,
     packages: Result<PackageEvidence, String>,
     report: HealthReport,
 }
@@ -33,8 +34,20 @@ pub(super) fn run(name: Option<&str>, json: bool, inspect: bool) -> ExitCode {
     }
 }
 fn load() -> Result<Inspection, String> {
-    let source = CatalogSnapshot::load(&phux_config::loader::config_path(), 0)
-        .map_err(|err| err.to_string())?;
+    let path = phux_config::loader::config_path();
+    let config = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
+    let source = CatalogSnapshot::from_entries(&path, &config.plugins, 0);
+    let manifest_texts = config
+        .plugins
+        .iter()
+        .zip(&source.rows)
+        .map(|(entry, row)| {
+            (
+                row.manifest_path.clone(),
+                entry.manifest.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
     let packages = observe_packages(&source);
     let owner = packages.as_ref().ok().map(PackageEvidence::as_observation);
     let observation = observe_local(&source);
@@ -43,6 +56,7 @@ fn load() -> Result<Inspection, String> {
             .map_err(|err| err.to_string())?;
     Ok(Inspection {
         source,
+        manifest_texts,
         packages,
         report,
     })
@@ -134,10 +148,14 @@ fn legacy_row(inspection: &Inspection, row: &CatalogRow) -> serde_json::Value {
         }),
         |manifest| super::json::plugin_json(&super::registry::RegistryEntry {
             key: "plugins", index: 0,
-            manifest_text: row.manifest_path.display().to_string(),
+            manifest_text: inspection.manifest_texts.get(&row.manifest_path)
+                    .cloned().unwrap_or_else(|| row.manifest_path.display().to_string()),
             manifest_path: row.manifest_path.clone(), enabled: row.enabled, manifest: manifest.clone(),
         }),
     );
+    if let Some(text) = inspection.manifest_texts.get(&row.manifest_path) {
+        value["manifest"] = serde_json::json!(text);
+    }
     value["catalog_status"] = serde_json::json!(row.status);
     value["diagnostics"] = serde_json::json!(row.diagnostics);
     value
@@ -170,6 +188,9 @@ fn print_text(inspection: &Inspection, inspect: bool) {
     }
     print_fact("frontend", &inspection.report.frontend);
     print_server(&inspection.report);
+    if inspect {
+        print_server_records(&inspection.report);
+    }
     if let Err(error) = &inspection.packages {
         outln!("package observer unknown: {}", encoded(error));
     }
@@ -187,8 +208,8 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
     let version = plugin.version.value.as_deref().unwrap_or("version unknown");
     outln!(
         "{} {} ({}; catalog={})",
-        id,
-        version,
+        encoded(id),
+        encoded(version),
         if plugin.enabled {
             "enabled"
         } else {
@@ -233,6 +254,23 @@ fn print_details(plugin: &phux_plugin::health::PluginHealth) {
         );
         print_fact("support", &entry.supported);
         print_fact("native activation", &entry.activation);
+    }
+    for ui in &plugin.ui {
+        outln!(
+            "  confined ui {} contract={}",
+            encoded(&ui.plugin_id),
+            encoded(&ui.contract)
+        );
+        print_fact("ui support", &ui.supported);
+        print_fact("ui activation", &ui.activation);
+    }
+}
+
+fn print_server_records(report: &HealthReport) {
+    if let Some(server) = &report.server.value {
+        for entry in &server.entries {
+            outln!("server runtime record: {}", encoded(entry));
+        }
     }
 }
 

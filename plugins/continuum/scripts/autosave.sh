@@ -7,13 +7,9 @@ root=${PHUX_PLUGIN_ROOT:-$(CDPATH=; cd -- "$(dirname -- "$0")/.." && pwd)}
 state_dir=${CONTINUUM_DIR:-${PHUX_PLUGIN_STATE:-}}
 if [ -z "$state_dir" ]; then
     state_dir=$root/state
-    case "$root" in
-        */phux/plugins/revisions/*)
-            if [ -z "${CONTINUUM_ARCHIVE:-}" ]; then
-                state_dir=$("$phux_bin" plugin state-path "$root")
-            fi
-            ;;
-    esac
+    if [ -z "${CONTINUUM_ARCHIVE:-}" ]; then
+        state_dir=$("$phux_bin" plugin state-path "$root" --default-for-script)
+    fi
 fi
 archive=${CONTINUUM_ARCHIVE:-"$state_dir/$profile.json"}
 tmp=$archive.tmp

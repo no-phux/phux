@@ -310,7 +310,8 @@ pub(super) fn verify_lock_revisions(
         }
         let root = locked_directory(plugins, entry)?
             .ok_or("publication journal lacks immutable revision identity")?;
-        store::verify(
+        store::durable_revision(
+            plugins,
             &root,
             entry.content_digest.as_deref().ok_or("missing digest")?,
         )?;

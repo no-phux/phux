@@ -250,12 +250,39 @@ fn direct_script(home: &TestHome, root: &Path, script: &str) -> Command {
 
 #[test]
 fn direct_managed_agent_and_bench_scripts_resolve_external_state_without_runtime_env() {
+    direct_agent_case(false);
+}
+#[test]
+fn direct_agent_and_bench_scripts_resolve_canonical_symlink_store() {
+    direct_agent_case(true);
+}
+fn alias_store(home: &TestHome) {
+    let physical = home.scratch.join("extension-store");
+    std::fs::create_dir_all(&physical).unwrap();
+    std::fs::create_dir_all(home.plugins_dir().parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(physical, home.plugins_dir()).unwrap();
+}
+fn direct_agent_case(alias: bool) {
     let home = TestHome::new();
+    if alias {
+        alias_store(&home);
+    }
     let source = home.scratch.join("external-agent-tools");
     copy_package(&repo_root().join("plugins/agent-tools"), &source);
     install(&home, &source);
     let id = "com.phux.demo.agent-tools";
-    let root = home.installed_dir(id);
+    let root = home.installed_dir(id).canonicalize().unwrap();
+    for script in ["link-integration.sh", "list-bench.sh"] {
+        let failed = direct_script(&home, &root, script)
+            .env("PHUX_BIN", "/missing/resolver")
+            .arg("codex")
+            .output()
+            .unwrap();
+        assert!(
+            !failed.status.success(),
+            "unknown ownership must not fall back into code"
+        );
+    }
     let result = direct_script(&home, &root, "link-integration.sh")
         .arg("codex")
         .output()
@@ -299,8 +326,9 @@ fn direct_managed_agent_and_bench_scripts_resolve_external_state_without_runtime
         .unwrap();
     assert!(result.status.success());
     assert_eq!(result.stdout, b"explicit bench\n");
+    // Ownership/default choice now requires the canonical CLI; the unmanaged
+    // default remains package-local, while explicit overrides need no resolver.
     let result = direct_script(&home, &source, "link-integration.sh")
-        .env("PHUX_BIN", "/missing/resolver")
         .arg("codex")
         .output()
         .unwrap();
@@ -314,17 +342,36 @@ fn direct_managed_agent_and_bench_scripts_resolve_external_state_without_runtime
 
 #[test]
 fn direct_managed_continuum_uses_canonical_resolver_without_runtime_state() {
+    direct_continuum_case(false);
+}
+#[test]
+fn direct_continuum_scripts_resolve_canonical_symlink_store() {
+    direct_continuum_case(true);
+}
+fn direct_continuum_case(alias: bool) {
     use std::os::unix::fs::PermissionsExt as _;
     let home = TestHome::new();
+    if alias {
+        alias_store(&home);
+    }
     let source = home.scratch.join("external-continuum");
     copy_package(&repo_root().join("plugins/continuum"), &source);
     install(&home, &source);
     let id = "com.phux.demo.continuum";
-    let root = home.installed_dir(id);
+    let root = home.installed_dir(id).canonicalize().unwrap();
     let stub = home.scratch.join("phux-stub");
     std::fs::write(&stub, "#!/bin/sh\nif [ \"$1\" = plugin ]; then exec \"$REAL_PHUX\" \"$@\"; fi\nif [ \"$1\" = archive ] && [ \"$2\" = import ]; then cat \"$3\"; exit; fi\nwhile [ $# -gt 0 ]; do\n if [ \"$1\" = --output ]; then printf direct-archive > \"$2\"; exit; fi\n shift\ndone\nexit 1\n").unwrap();
     std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
     for script in ["autosave.sh", "restore-latest.sh"] {
+        let failed = direct_script(&home, &root, script)
+            .env("PHUX_BIN", &stub)
+            .env("REAL_PHUX", "/missing/resolver")
+            .output()
+            .unwrap();
+        assert!(
+            !failed.status.success(),
+            "failed ownership resolver cannot choose code-local state"
+        );
         let result = direct_script(&home, &root, script)
             .env("PHUX_BIN", &stub)
             .env("REAL_PHUX", crate::runner::phux_bin())
