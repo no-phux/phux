@@ -255,7 +255,7 @@ fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
         .fill(ground)
         .clip_rounded(p.radius.sm)
         .paint_order(1)
-        .transition(super::motion::fade_on(p.motion.control, p))
+        .transition(super::motion::fade_on(p.motion.press, p))
         .inert()
         .a11y_hidden();
     for (id, r) in all {
