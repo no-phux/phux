@@ -5,6 +5,7 @@ mod fixture;
 mod health;
 mod legacy;
 mod reads;
+mod resize;
 use crate::desk::Desk;
 use fixture::{Package, id, invoke, until, window};
 use phux_plugin::wire::{Effect, PickItem};

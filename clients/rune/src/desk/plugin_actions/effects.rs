@@ -201,17 +201,10 @@ impl Desk {
         amount: u16,
     ) -> bool {
         let result = self.prepare_plugin_resize(d, direction, amount);
-        match result {
-            Ok(operation) => {
-                d.waiting = Some(Waiting::Layout {
-                    request: id,
-                    operation,
-                    value: EffectValue::Resized,
-                });
-                true
-            }
-            Err(result) => d.reply(id, result),
-        }
+        d.reply(
+            id,
+            result.map_or_else(|result| result, |()| success(EffectValue::Resized)),
+        )
     }
 
     fn prepare_plugin_resize(
@@ -219,18 +212,30 @@ impl Desk {
         d: &Dialogue,
         direction: ResizeDirection,
         amount: u16,
-    ) -> Result<phux_protocol::ids::OperationId, EffectResult> {
+    ) -> Result<(), EffectResult> {
+        if !self.plugin_dialogue_current(d) {
+            return Err(refused("Captured resize scope retired."));
+        }
         let client = self
             .connection
             .client
             .clone()
             .ok_or_else(|| refused("Disconnected."))?;
-        let (session, mut doc) = self
-            .arrangement(&client)
+        let (session, doc) = self
+            .effective_arrangement(&client)
             .ok_or_else(|| refused("No live arrangement."))?;
-        resize_arrangement(&mut doc, &d.scope, direction, amount)?;
-        self.submit_plugin_arrangement(d, &client, session, &doc)
-            .map_err(|why| refused(format!("Resize not submitted: {why:?}")))
+        if session != d.scope.session {
+            return Err(refused("Captured resize session changed."));
+        }
+        let tree = resized_group(&doc, &d.scope, direction, amount)?;
+        if !self.plugin_dialogue_current(d) {
+            return Err(refused(
+                "Captured resize scope changed before local commit.",
+            ));
+        }
+        self.record_client_geometry(&client, d.scope.group, &tree)
+            .map(|_| ())
+            .map_err(|why| refused(format!("Local resize refused: {why}")))
     }
 
     fn plugin_paste(&self, d: &mut Dialogue, id: u64, text: &str) -> bool {
@@ -304,15 +309,15 @@ impl Desk {
     }
 }
 
-fn resize_arrangement(
-    doc: &mut phux_client_core::layout::ArrangementDoc,
+fn resized_group(
+    doc: &phux_client_core::layout::ArrangementDoc,
     scope: &super::Scope,
     direction: ResizeDirection,
     amount: u16,
-) -> Result<(), EffectResult> {
+) -> Result<phux_client_core::layout::LayoutNode, EffectResult> {
     let group = doc
         .groups
-        .iter_mut()
+        .iter()
         .find(|g| g.id == scope.group)
         .ok_or_else(|| refused("Captured group missing."))?;
     let tree = group
@@ -328,8 +333,8 @@ fn resize_arrangement(
         Vec::new(),
     )
     .ok_or_else(|| refused("No matching split boundary."))?;
-    group.state.tree = super::super::layout::with_ratio(tree, &path, ratio);
-    Ok(())
+    super::super::layout::with_ratio(tree, &path, ratio)
+        .ok_or_else(|| refused("Captured split boundary changed."))
 }
 
 fn bounded(text: &str, max: usize) -> String {
