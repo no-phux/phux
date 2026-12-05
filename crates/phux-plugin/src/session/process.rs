@@ -1,29 +1,26 @@
 use super::{MAX_SESSION_DURATION, SessionOutcome, SessionOutput, Worker};
+use crate::action_process::{PreparedAction, resolve_catalog_action};
+use crate::supervision::{ChildPipes, OwnedGroup, Signals, supervise};
 use crate::wire::{
     Capability, ChildMessage, EffectReply, EffectRequest, EffectResult, HostMessage,
     MAX_FRAME_BYTES, MAX_REQUESTS,
 };
 use crate::{ActionContext, PluginActionError, PluginActionRequest};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::path::Path;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout};
 
 mod framing;
-mod lifecycle;
 use framing::{FrameReader, validate_reply, write_message};
-use lifecycle::lifecycle;
 
 pub(super) struct SessionSpec {
-    root: PathBuf,
-    argv: Vec<String>,
+    prepared: PreparedAction,
     plugin_id: String,
     action_id: String,
     context: ActionContext,
     capabilities: Vec<Capability>,
-    state: PathBuf,
     invocation: std::sync::Arc<tempfile::TempDir>,
     deadline: Duration,
 }
@@ -39,7 +36,7 @@ impl SessionSpec {
         supported: &[Capability],
     ) -> Result<Self, PluginActionError> {
         let (root, action) = crate::resolve_action(config, request)?;
-        Self::from_action(root, action, request, supported)
+        Self::from_action(&root, action, request, supported)
     }
 
     pub(super) fn from_catalog(
@@ -47,17 +44,12 @@ impl SessionSpec {
         request: &PluginActionRequest,
         supported: &[Capability],
     ) -> Result<Self, PluginActionError> {
-        let (root, action) = catalog
-            .action(&request.plugin_id, &request.action_id)
-            .ok_or_else(|| PluginActionError::ActionNotFound {
-                plugin_id: request.plugin_id.clone(),
-                action_id: request.action_id.clone(),
-            })?;
-        Self::from_action(root.to_path_buf(), action.clone(), request, supported)
+        let (root, action) = resolve_catalog_action(catalog, request)?;
+        Self::from_action(&root, action, request, supported)
     }
 
     fn from_action(
-        root: PathBuf,
+        root: &Path,
         action: phux_config::plugin::PluginManifestAction,
         request: &PluginActionRequest,
         supported: &[Capability],
@@ -68,15 +60,10 @@ impl SessionSpec {
         if action.protocol != phux_config::plugin::ActionProtocol::StdioV1 {
             return Err(PluginActionError::ProtocolRequired);
         }
-        if serde_json::to_vec(&request.context)?.len() > 16 * 1024 {
-            return Err(PluginActionError::ContextTooLarge);
-        }
-        let state = crate::paths::default_plugin_state_dir(&request.plugin_id);
-        crate::paths::create_state_dir(&state)?;
-        let invocation = create_invocation(&root, &state)?;
+        let prepared = PreparedAction::new(root, &action, request, root.to_path_buf())?;
+        let invocation = create_invocation(root, &prepared.state)?;
         Ok(Self {
-            argv: crate::executable_argv(&root, &action.command),
-            root,
+            prepared,
             plugin_id: request.plugin_id.clone(),
             action_id: action.id,
             context: request.context.clone(),
@@ -85,7 +72,6 @@ impl SessionSpec {
                 .into_iter()
                 .filter(|cap| supported.contains(cap))
                 .collect(),
-            state,
             invocation,
             deadline: request
                 .timeout
@@ -117,52 +103,6 @@ fn create_invocation(
     Ok(std::sync::Arc::new(directory))
 }
 
-/// This guard owns only the newly spawned process group, never a socket/port/name.
-struct OwnedGroup {
-    active: std::sync::atomic::AtomicBool,
-    #[cfg(unix)]
-    pid: nix::unistd::Pid,
-}
-impl OwnedGroup {
-    fn new(child: &Child) -> Result<Self, String> {
-        let id = child.id().ok_or("spawned child has no process ID")?;
-        #[cfg(unix)]
-        {
-            Ok(Self {
-                active: std::sync::atomic::AtomicBool::new(true),
-                pid: nix::unistd::Pid::from_raw(
-                    i32::try_from(id).map_err(|error| error.to_string())?,
-                ),
-            })
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = id;
-            Ok(Self {
-                active: std::sync::atomic::AtomicBool::new(true),
-            })
-        }
-    }
-    fn kill(&self) {
-        if !self.active.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-        #[cfg(unix)]
-        {
-            let _ = nix::sys::signal::killpg(self.pid, nix::sys::signal::Signal::SIGKILL);
-        }
-    }
-    fn disarm(&self) {
-        self.active
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-impl Drop for OwnedGroup {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
 pub(super) async fn run(spec: SessionSpec, mut worker: Worker) {
     let start = std::time::Instant::now();
     let output = run_owned(&spec, &mut worker).await;
@@ -170,7 +110,7 @@ pub(super) async fn run(spec: SessionSpec, mut worker: Worker) {
     let record = crate::run_log::RunRecord::from_session(
         &spec.plugin_id,
         &spec.action_id,
-        &spec.argv,
+        &spec.prepared.spec.argv,
         start.elapsed().as_millis(),
         &output,
     );
@@ -180,13 +120,36 @@ pub(super) async fn run(spec: SessionSpec, mut worker: Worker) {
 
 async fn run_owned(spec: &SessionSpec, worker: &mut Worker) -> SessionOutput {
     let mut diagnostics = String::new();
-    let mut observed_exit = None;
-    let result = lifecycle(spec, worker, &mut diagnostics, &mut observed_exit).await;
-    let (outcome, exit_code, message) = match result {
-        Ok((code, message)) => (SessionOutcome::Completed, code, message),
-        Err((outcome, error)) => {
+    let command = match spec.prepared.command(Some(spec.invocation.path())) {
+        Ok(command) => command,
+        Err(error) => {
+            return SessionOutput {
+                outcome: SessionOutcome::Failed,
+                exit_code: None,
+                diagnostics: error.to_string(),
+                message: String::new(),
+            };
+        }
+    };
+    let signals = Signals {
+        cancel: worker.cancel.clone(),
+        retire: worker.retire.clone(),
+    };
+    let output = supervise(
+        command,
+        Some(spec.deadline),
+        true,
+        signals,
+        |pipes, group| execute(spec, worker, &mut diagnostics, pipes, group),
+    )
+    .await;
+    let outcome = output.outcome;
+    let exit_code = output.exit_code;
+    let message = match output.result {
+        Ok(message) => message,
+        Err(error) => {
             let _ = write!(diagnostics, "\n{error}");
-            (outcome, observed_exit, String::new())
+            String::new()
         }
     };
     SessionOutput {
@@ -197,53 +160,12 @@ async fn run_owned(spec: &SessionSpec, worker: &mut Worker) -> SessionOutput {
     }
 }
 
-struct ChildPipes {
-    stdin: ChildStdin,
-    stdout: ChildStdout,
-    stderr: tokio::process::ChildStderr,
-}
-
-impl ChildPipes {
-    fn take(child: &mut Child) -> Result<Self, String> {
-        Ok(Self {
-            stdin: child.stdin.take().ok_or("missing child stdin")?,
-            stdout: child.stdout.take().ok_or("missing child stdout")?,
-            stderr: child.stderr.take().ok_or("missing child stderr")?,
-        })
-    }
-}
-
-fn spawn(spec: &SessionSpec) -> Result<Child, String> {
-    let (program, args) = spec.argv.split_first().ok_or("action argv is empty")?;
-    let mut command = Command::new(program);
-    crate::prepare_action_environment(&mut command);
-    command
-        .args(args)
-        .current_dir(&spec.root)
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("PHUX_PLUGIN_ID", &spec.plugin_id)
-        .env("PHUX_PLUGIN_ROOT", &spec.root)
-        .env("PHUX_PLUGIN_ACTION_ID", &spec.action_id)
-        .env("PHUX_PLUGIN_STATE", &spec.state)
-        .env("PHUX_PLUGIN_INVOCATION", spec.invocation.path())
-        .env(
-            "PHUX_ACTION_CONTEXT",
-            serde_json::to_string(&spec.context).map_err(|error| error.to_string())?,
-        );
-    #[cfg(unix)]
-    command.process_group(0);
-    command.spawn().map_err(|error| error.to_string())
-}
-
 async fn execute(
     spec: &SessionSpec,
     worker: &mut Worker,
     diagnostics: &mut String,
     pipes: ChildPipes,
-    group: &OwnedGroup,
+    group: std::sync::Arc<OwnedGroup>,
 ) -> Result<String, String> {
     let ChildPipes {
         mut stdin,
@@ -254,7 +176,7 @@ async fn execute(
         protocol: "stdio-v1",
         context: Box::new(spec.context.clone()),
         capabilities: spec.capabilities.clone(),
-        state_path: spec.state.clone(),
+        state_path: spec.prepared.state.clone(),
         invocation_path: spec.invocation.path().to_path_buf(),
     };
     write_message(&mut stdin, &hello).await?;

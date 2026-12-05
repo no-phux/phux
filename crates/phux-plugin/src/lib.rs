@@ -1,6 +1,13 @@
 //! Shared plugin runtime surface for CLI and agent consumers.
 
 mod action_context;
+mod action_process;
+pub mod legacy;
+mod supervision;
+pub use legacy::{
+    LegacyAction, run_catalog_action, run_catalog_action_blocking, run_catalog_action_logged,
+    start_catalog_legacy_action, start_catalog_legacy_action_blocking,
+};
 pub mod catalog;
 mod catalog_diagnostics;
 mod catalog_identity;
@@ -253,6 +260,12 @@ pub enum PluginActionError {
     /// Catalog refuses ambiguous configured identities.
     #[error("plugin {0:?} has conflicting enabled manifest identities")]
     ConflictingIdentity(String),
+    /// Caller retired an owned legacy invocation.
+    #[error("plugin action was cancelled")]
+    Cancelled,
+    /// A captured entry did not match its declaration/manifest identity.
+    #[error("captured plugin action identity does not match its declaration")]
+    CapturedIdentityMismatch,
     /// Process spawn or wait failed.
     #[error("plugin action process failed: {0}")]
     Io(#[from] std::io::Error),
@@ -268,48 +281,8 @@ pub async fn run_configured_action(
     config_path: &Path,
     request: &PluginActionRequest,
 ) -> Result<PluginActionOutput, PluginActionError> {
-    let (plugin_root, action) = resolve_action(config_path, request)?;
-    if action.protocol == plugin::ActionProtocol::StdioV1 {
-        return Err(PluginActionError::ClientOnlyUnsupported);
-    }
-    let context = serde_json::to_string(&request.context)?;
-    if context.len() > 16 * 1024 {
-        return Err(PluginActionError::ContextTooLarge);
-    }
-    let state = paths::default_plugin_state_dir(&request.plugin_id);
-    paths::create_state_dir(&state)?;
-    let cwd = request
-        .cwd
-        .as_ref()
-        .map_or_else(|| plugin_root.clone(), |cwd| plugin_root.join(cwd));
-    let spec = CommandSpec {
-        argv: executable_argv(&plugin_root, &action.command),
-        cwd: Some(cwd.clone()),
-        env: vec![
-            ("PHUX_PLUGIN_ID".to_owned(), request.plugin_id.clone()),
-            ("PHUX_PLUGIN_STATE".to_owned(), state.display().to_string()),
-            ("PHUX_PLUGIN_ACTION_ID".to_owned(), action.id.clone()),
-            (
-                "PHUX_PLUGIN_ROOT".to_owned(),
-                plugin_root.display().to_string(),
-            ),
-            ("PHUX_ACTION_CONTEXT".to_owned(), context),
-        ],
-        timeout: request.timeout,
-    };
-    let output = run_child(spec, true).await?;
-    Ok(PluginActionOutput {
-        schema_version: 1,
-        plugin_id: request.plugin_id.clone(),
-        action_id: action.id,
-        command: action.command,
-        cwd,
-        outcome: output.outcome,
-        exit_code: output.exit_code,
-        stdout: output.stdout,
-        stderr: output.stderr,
-        duration_ms: output.duration_ms,
-    })
+    let catalog = catalog::CatalogSnapshot::load(config_path, 0)?;
+    run_catalog_action(&catalog, request).await
 }
 
 fn executable_argv(root: &Path, command: &[String]) -> Vec<String> {
@@ -387,49 +360,10 @@ fn resolve_action(
     config_path: &Path,
     request: &PluginActionRequest,
 ) -> Result<(PathBuf, PluginManifestAction), PluginActionError> {
-    use catalog::CatalogStatus;
-    let plugin_id = &request.plugin_id;
-    let snapshot = catalog::CatalogSnapshot::load(config_path, 0)?;
-    let row = snapshot
-        .rows
-        .iter()
-        .filter(|row| row.plugin_id.as_deref() == Some(plugin_id))
-        .max_by_key(|row| row.enabled)
-        .ok_or_else(|| PluginActionError::PluginNotFound(plugin_id.clone()))?;
-    match row.status {
-        CatalogStatus::Conflict => {
-            return Err(PluginActionError::ConflictingIdentity(plugin_id.clone()));
-        }
-        CatalogStatus::Disabled => {
-            return Err(PluginActionError::PluginDisabled(plugin_id.clone()));
-        }
-        CatalogStatus::Unsupported => return Err(PluginActionError::UnsupportedPlatform),
-        CatalogStatus::Invalid => return Err(PluginActionError::PluginNotFound(plugin_id.clone())),
-        CatalogStatus::Ready => {}
-    }
-    if row
-        .unavailable_contributions
-        .contains(&catalog::ContributionId::action(
-            plugin_id,
-            &request.action_id,
-        ))
-    {
-        return Err(PluginActionError::UnsupportedPlatform);
-    }
-    let manifest = snapshot
-        .manifests
-        .into_iter()
-        .find(|manifest| manifest.id == *plugin_id)
-        .ok_or_else(|| PluginActionError::PluginNotFound(plugin_id.clone()))?;
-    let action = manifest
-        .actions
-        .into_iter()
-        .find(|action| action.id == request.action_id)
-        .ok_or_else(|| PluginActionError::ActionNotFound {
-            plugin_id: plugin_id.clone(),
-            action_id: request.action_id.clone(),
-        })?;
-    Ok((manifest.plugin_root, action))
+    action_process::resolve_catalog_action(
+        &catalog::CatalogSnapshot::load(config_path, 0)?,
+        request,
+    )
 }
 
 #[cfg(test)]
