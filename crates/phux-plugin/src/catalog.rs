@@ -1,7 +1,8 @@
 //! One deterministic normalized catalog for frontend adapters.
+use crate::catalog_diagnostics::report_entry_platforms;
 use phux_config::plugin::{self, PluginConfigEntry, PluginManifest, platforms_allow};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Private adapter admission must capture this generation before launching work.
@@ -80,6 +81,15 @@ pub enum CatalogStatus {
     Conflict,
 }
 
+/// Effective portable default after conflict and user-binding admission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortableShortcut {
+    /// Canonical modifier chord.
+    pub shortcut: String,
+    /// Exact qualified action.
+    pub action: ContributionId,
+}
+
 /// A whole generation. Preserve this snapshot while invocations reference it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CatalogSnapshot {
@@ -150,6 +160,37 @@ impl CatalogSnapshot {
         snapshot
     }
 
+    /// An invalid enabled replacement must not displace a working generation.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.rows.iter().any(|row| {
+            row.enabled && matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
+        })
+    }
+
+    /// Shared effective portable defaults: config-order first wins; user bindings
+    /// and explicit unbindings (canonical chords in `occupied`) always win.
+    #[must_use]
+    pub fn effective_shortcuts(&self, occupied: &BTreeSet<String>) -> Vec<PortableShortcut> {
+        let mut claimed = occupied.clone();
+        let mut shortcuts = Vec::new();
+        for entry in &self.entries {
+            let Contribution::Action(action) = &entry.contribution else {
+                continue;
+            };
+            let Some(shortcut) = &action.shortcut else {
+                continue;
+            };
+            if claimed.insert(shortcut.clone()) {
+                shortcuts.push(PortableShortcut {
+                    shortcut: shortcut.clone(),
+                    action: entry.id.clone(),
+                });
+            }
+        }
+        shortcuts
+    }
+
     /// Exact action lookup, with no fallback to another plugin or later config.
     #[must_use]
     pub fn action(
@@ -178,7 +219,7 @@ impl CatalogSnapshot {
                 },
                 plugin_root: manifest.plugin_root.clone(),
                 contribution,
-            })
+            });
         };
         for item in &manifest.actions {
             if platforms_allow(item.platforms.as_deref()) {
@@ -199,7 +240,7 @@ impl CatalogSnapshot {
     }
 
     fn report_shortcut_conflicts(&mut self) {
-        let mut seen = BTreeMap::new();
+        let mut seen: BTreeMap<String, ContributionId> = BTreeMap::new();
         for entry in &self.entries {
             let Contribution::Action(action) = &entry.contribution else {
                 continue;
@@ -207,12 +248,14 @@ impl CatalogSnapshot {
             let Some(shortcut) = &action.shortcut else {
                 continue;
             };
-            if let Some(first) = seen.insert(shortcut.clone(), entry.id.clone()) {
+            if let Some(first) = seen.get(shortcut) {
                 for row in &mut self.rows {
                     if row.plugin_id.as_deref() == Some(&entry.id.plugin) {
                         row.diagnostics.push(format!("shortcut {shortcut:?} conflicts with {:?}/{:?}; adapters keep first declaration, user bindings win", first.plugin, first.local));
                     }
                 }
+            } else {
+                seen.insert(shortcut.clone(), entry.id.clone());
             }
         }
     }
@@ -253,6 +296,7 @@ fn load_row(config: &Path, entry: &PluginConfigEntry) -> (CatalogRow, Option<Plu
         }
     };
     row.plugin_id = Some(manifest.id.clone());
+    report_entry_platforms(&manifest, &mut row.diagnostics);
     row.status = if !entry.enabled {
         CatalogStatus::Disabled
     } else if !platforms_allow(manifest.platforms.as_deref()) {

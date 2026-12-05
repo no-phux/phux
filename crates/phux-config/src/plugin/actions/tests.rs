@@ -186,7 +186,7 @@ fn entries_flatten_manifest_actions_with_keys() {
                 command: vec!["true".to_owned()],
                 keys: Some("g".to_owned()),
                 shortcut: None,
-                protocol: Default::default(),
+                protocol: crate::plugin::ActionProtocol::Legacy,
                 capabilities: Vec::new(),
             },
             crate::plugin::PluginManifestAction {
@@ -198,7 +198,7 @@ fn entries_flatten_manifest_actions_with_keys() {
                 command: vec!["true".to_owned()],
                 keys: None,
                 shortcut: None,
-                protocol: Default::default(),
+                protocol: crate::plugin::ActionProtocol::Legacy,
                 capabilities: Vec::new(),
             },
         ],
