@@ -138,9 +138,40 @@ pub fn start_action_session(
     supported: &[Capability],
 ) -> Result<ActionSession, PluginActionError> {
     let spec = process::SessionSpec::resolve(config_path, request, supported)?;
+    Ok(start_async(spec))
+}
+
+/// Launch the exact declaration from an already captured catalog, without reloading
+/// configuration. Adapters privately capture its generation and revalidate on every effect.
+/// # Errors
+/// Missing action, invalid protocol/context or state directory failure.
+pub fn start_catalog_action_session(
+    catalog: &crate::catalog::CatalogSnapshot,
+    request: &PluginActionRequest,
+    supported: &[Capability],
+) -> Result<ActionSession, PluginActionError> {
+    Ok(start_async(process::SessionSpec::from_catalog(
+        catalog, request, supported,
+    )?))
+}
+
+/// Exact-catalog synchronous bridge with the same owned channel endpoint.
+/// # Errors
+/// Resolution, state directory or runtime/thread startup failed.
+pub fn start_catalog_action_session_blocking(
+    catalog: &crate::catalog::CatalogSnapshot,
+    request: &PluginActionRequest,
+    supported: &[Capability],
+) -> Result<ActionSession, PluginActionError> {
+    start_blocking(process::SessionSpec::from_catalog(
+        catalog, request, supported,
+    )?)
+}
+
+fn start_async(spec: process::SessionSpec) -> ActionSession {
     let (session, worker) = channels();
     tokio::spawn(process::run(spec, worker));
-    Ok(session)
+    session
 }
 
 /// Same channel API on a dedicated owned runtime thread, for Rune/sync embedders.
@@ -153,6 +184,10 @@ pub fn start_action_session_blocking(
     supported: &[Capability],
 ) -> Result<ActionSession, PluginActionError> {
     let spec = process::SessionSpec::resolve(config_path, request, supported)?;
+    start_blocking(spec)
+}
+
+fn start_blocking(spec: process::SessionSpec) -> Result<ActionSession, PluginActionError> {
     let (session, worker) = channels();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
