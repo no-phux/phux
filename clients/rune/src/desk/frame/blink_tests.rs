@@ -176,3 +176,35 @@ fn a_steady_cursor_is_drawn_over_the_grid_and_focus_keeps_the_rows() {
     assert!((caret(&rt) - 1.0).abs() < 1e-3, "still drawn");
     assert_eq!(rows(&rt), before, "no row remounts");
 }
+
+/// What a steady block cursor draws over a cell showing `output`'s last
+/// character: the caret's elements under its row.
+fn caret_parts(output: &str) -> usize {
+    let (_client, mut rt) = crate::test_support::input_fixture_showing(output);
+    rt.update(|desk, _| desk.focused = true);
+    rt.frame(0.0);
+    let caret = (rt.elements().into_iter())
+        .find(|e| e.key.as_deref() == Some("caret"))
+        .expect("the cursor")
+        .path;
+    (rt.elements().into_iter())
+        .filter(|e| e.path.starts_with(&format!("{caret}/")))
+        .count()
+}
+
+/// The block covers its cell's underline and strikethrough as it covers
+/// its letter, so it draws them again over itself in the letter's colour.
+#[test]
+fn a_steady_block_keeps_its_cells_lines() {
+    let plain = caret_parts("\x1b[2 qx\x1b[1D");
+    assert_eq!(
+        caret_parts("\x1b[2 q\x1b[4mx\x1b[0m\x1b[1D"),
+        plain + 1,
+        "its underline"
+    );
+    assert_eq!(
+        caret_parts("\x1b[2 q\x1b[4;9mx\x1b[0m\x1b[1D"),
+        plain + 2,
+        "and strikethrough"
+    );
+}
