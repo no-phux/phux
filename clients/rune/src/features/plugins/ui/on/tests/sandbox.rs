@@ -71,7 +71,7 @@ fn an_ungranted_capability_is_refused() {
 }
 
 /// Every way out of the VM a script might try, each one's outcome drawn.
-const PROBE: &str = r#"
+pub(super) const PROBE: &str = r#"
 const plugin = require("@phux/plugin");
 const ui = require("@phux/ui");
 function attempt(f) {
@@ -98,6 +98,7 @@ module.exports = plugin.define((ctx) => {
     import: attempt(() => import("fs")),
     service: attempt(() => ctx.GetService("Process")),
     actions: attempt(() => ctx.GetService("Actions")),
+    storage: attempt(() => ctx.GetService("Storage")),
     focus_at_setup: attempt(() => ctx.GetService("Panes").Focus("@1")),
   };
   ctx.AddSidebarSection({
@@ -141,7 +142,7 @@ fn a_script_reaches_no_file_process_network_eval_or_ungranted_service() {
     .expect("outside");
     let rt = window(&plugin, true, true);
     let results = probe_results(&rt);
-    assert_eq!(results.len(), 18, "{results:?}");
+    assert_eq!(results.len(), 19, "{results:?}");
     for (name, outcome) in &results {
         assert!(outcome.starts_with("refused"), "{name}: {outcome}");
     }
@@ -150,6 +151,7 @@ fn a_script_reaches_no_file_process_network_eval_or_ungranted_service() {
         "{results:?}"
     );
     assert!(results["actions"].contains("not granted"), "{results:?}");
+    assert!(results["storage"].contains("not granted"), "{results:?}");
     assert!(
         results["focus_at_setup"].contains("only from a press"),
         "{results:?}"

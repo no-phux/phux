@@ -7,7 +7,9 @@
 //! sections, status items and commands the window draws under its own
 //! chrome. A save reloads the VM in place, keeping its hot state.
 
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash as _, Hasher as _};
 use std::rc::Rc;
 
@@ -23,6 +25,11 @@ use crate::ui::Tokens;
 mod files;
 mod host;
 mod load;
+mod panel;
+mod services;
+mod sheets;
+mod stops;
+mod storage;
 mod trust;
 mod view;
 
@@ -31,11 +38,15 @@ mod tests;
 
 use host::{PaneFact, Reg};
 use load::{Bundle, Found, Loader};
+use stops::MAX_STOPS;
+use storage::Store;
 use trust::{Ask, Trust};
 
 /// The palette ids this feature answers: `plugin-ui/<plugin>/<command>`,
-/// and `plugin-ui-off/<plugin>` to turn one off.
+/// `plugin-ui-log/<plugin>` to show one's log, and `plugin-ui-off/<plugin>`
+/// to turn one off.
 const COMMAND: &str = "plugin-ui/";
+const LOG: &str = "plugin-ui-log/";
 const OFF: &str = "plugin-ui-off/";
 
 /// One allowed plugin, running.
@@ -46,11 +57,20 @@ pub(crate) struct Running {
     pub(crate) reg: Rc<Reg>,
     /// Why the last reload failed; the card shows it until a save works.
     broken: Option<String>,
+    /// Whether its current stop for time or memory was counted.
+    counted: bool,
+    /// Stopped [`MAX_STOPS`] times this run: a save doesn't start it.
+    held: bool,
 }
 
 impl Running {
-    fn start(found: Found, bundle: &Bundle, waker: Option<&Waker>) -> Self {
-        let reg = Reg::new(&found.id, &found.ui.capabilities, &found.actions);
+    fn start(
+        found: Found,
+        bundle: &Bundle,
+        waker: Option<&Waker>,
+        store: &Rc<RefCell<Store>>,
+    ) -> Self {
+        let reg = Reg::new(&found.id, &found.ui.capabilities, &found.actions, store);
         let script = Script::with_options(
             &format!("plugin-ui:{}", found.id),
             sources(&found, bundle),
@@ -65,12 +85,24 @@ impl Running {
             script,
             reg,
             broken: None,
+            counted: false,
+            held: false,
         }
     }
 
     /// Why the plugin isn't running: its scripts failed, or an entry ran
     /// past its limits and it was stopped until a reload.
+    /// Stopped for time or memory.
+    fn breached(&self) -> bool {
+        self.reg.breach.borrow().is_some()
+    }
+
     pub(crate) fn stopped(&self) -> Option<String> {
+        if self.held {
+            return Some(format!(
+                "Stopped {MAX_STOPS} times this run, so it stays off until you reload it."
+            ));
+        }
         let failed = self.script.error().map(|error| error.message);
         (failed.or_else(|| self.broken.clone())).or_else(|| self.reg.breach.borrow().clone())
     }
@@ -78,6 +110,7 @@ impl Running {
     /// Swap in `bundle`'s scripts, carrying the hot state across.
     fn reload(&mut self, bundle: &Bundle) {
         *self.reg.breach.borrow_mut() = None;
+        self.counted = false;
         self.broken = (self.script.reload(sources(&self.found, bundle)))
             .err()
             .map(|error| error.message);
@@ -106,11 +139,20 @@ pub(crate) struct PluginUi {
     waker: Option<Waker>,
     loader: Option<Loader>,
     trust: Option<Trust>,
+    /// Every plugin's own store, opened the first time one starts.
+    store: Option<Rc<RefCell<Store>>>,
     pub(crate) running: Vec<Running>,
     /// Plugins whose scripts didn't load, and why.
     pub(crate) failed: Vec<(Found, String)>,
     /// Plugins asking to be turned on, the first one shown.
     pub(crate) asking: Vec<Asking>,
+    /// The plugin whose log is open.
+    pub(crate) log: Option<String>,
+    /// Each plugin's stops for time or memory this run.
+    stops: BTreeMap<String, u8>,
+    /// Plugins stopped [`MAX_STOPS`] times, kept off until reloaded from
+    /// their card or turned on again.
+    held: BTreeSet<String>,
     /// The facts last copied into the VMs.
     facts: u64,
 }
@@ -139,11 +181,21 @@ impl PluginUi {
         self.trust.get_or_insert_with(Trust::open)
     }
 
-    /// Answers kept in `trust` instead of Rune's preferences file.
+    fn store(&mut self) -> Rc<RefCell<Store>> {
+        self.store
+            .get_or_insert_with(|| Rc::new(RefCell::new(Store::open())))
+            .clone()
+    }
+
+    /// Answers kept in `trust`, and stores in memory, instead of Rune's
+    /// preferences.
     #[cfg(test)]
     pub(crate) fn with_trust(trust: Trust) -> Self {
         Self {
             trust: Some(trust),
+            store: Some(Rc::new(RefCell::new(Store::with(
+                rune::prefs::Prefs::memory(),
+            )))),
             ..Self::default()
         }
     }
@@ -156,7 +208,11 @@ impl PluginUi {
         self.running.clear();
         self.failed.clear();
         self.asking.clear();
+        self.log = None;
         self.facts = 0;
+        if let Some(store) = &self.store {
+            store.borrow_mut().flush();
+        }
         drawn
     }
 
@@ -164,6 +220,8 @@ impl PluginUi {
     /// reload what changed, ask about what isn't allowed yet, and stop
     /// what is gone.
     pub(crate) fn install(&mut self, found: Vec<Found>) {
+        // A stop not yet counted is counted before a reload clears it.
+        self.count_stops();
         let mut before = std::mem::take(&mut self.running);
         self.failed.clear();
         self.asking.clear();
@@ -193,15 +251,29 @@ impl PluginUi {
                 .position(|r| r.found.id == plugin.id)
                 .map(|at| before.swap_remove(at));
             let running = match old {
-                // The same grants and actions: swap the scripts in place.
-                Some(mut old) if same_host(&old.found, &plugin) => {
+                // Held off: nothing of it runs until the person says so.
+                Some(mut old) if self.held.contains(&plugin.id) => {
+                    old.found = plugin;
+                    old
+                }
+                // The same grants and actions: swap the scripts in place,
+                // unless it was stopped for time or memory and its scripts
+                // changed: that VM can't hand its hot state over, so a save
+                // starts it fresh.
+                Some(mut old)
+                    if same_host(&old.found, &plugin)
+                        && !(old.breached() && old.hash != bundle.hash) =>
+                {
                     if old.hash != bundle.hash {
                         old.reload(&bundle);
                     }
                     old.found = plugin;
                     old
                 }
-                _ => Running::start(plugin, &bundle, self.waker.as_ref()),
+                _ => {
+                    let store = self.store();
+                    Running::start(plugin, &bundle, self.waker.as_ref(), &store)
+                }
             };
             self.running.push(running);
         }
@@ -209,14 +281,17 @@ impl PluginUi {
         self.facts = 0;
     }
 
-    /// Start `id` again from its scripts as last read, in a fresh VM.
+    /// Start `id` again from its scripts as last read, in a fresh VM: the
+    /// person asked, so its stops are forgotten.
     pub(crate) fn restart(&mut self, id: &str) {
+        self.forgive(id);
         let waker = self.waker.clone();
+        let store = self.store();
         let Some(running) = self.running.iter_mut().find(|r| r.found.id == id) else {
             return;
         };
         if let Ok(bundle) = running.found.bundle.clone() {
-            *running = Running::start(running.found.clone(), &bundle, waker.as_ref());
+            *running = Running::start(running.found.clone(), &bundle, waker.as_ref(), &store);
             self.facts = 0;
         }
     }
@@ -227,11 +302,13 @@ impl PluginUi {
             return;
         }
         let Asking { found, ask } = self.asking.remove(0);
+        self.forgive(&found.id);
         self.trust().allow(&ask);
         if let Ok(bundle) = &found.bundle {
             let bundle = bundle.clone();
+            let store = self.store();
             self.running
-                .push(Running::start(found, &bundle, self.waker.as_ref()));
+                .push(Running::start(found, &bundle, self.waker.as_ref(), &store));
             self.facts = 0;
         }
     }
@@ -247,6 +324,7 @@ impl PluginUi {
 
     /// Turn `id` off: its answer forgotten, so the next launch asks again.
     pub(crate) fn turn_off(&mut self, id: &str) {
+        self.forgive(id);
         self.running.retain(|r| r.found.id != id);
         self.failed.retain(|(found, _)| found.id != id);
         let trust = self.trust();
@@ -333,17 +411,26 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     }
     let facts = pane_facts(desk);
     let ui = &mut desk.features.plugin_ui;
+    changed |= ui.count_stops();
     changed |= ui.copy_facts(&facts);
     for running in ui.running.iter().filter(|r| r.stopped().is_none()) {
         changed |= running.script.poll(clock, tx);
         // A timer asks for nothing: what it asked was refused already.
         running.reg.forget_requests();
     }
+    if let Some(store) = &ui.store {
+        store.borrow_mut().flush_due();
+    }
     changed
 }
 
-/// Run palette command `id`, which a pick is: a gesture.
-fn run_command(desk: &mut Desk, id: &str) -> bool {
+/// Run palette command `id`, which a pick is: a gesture. It runs as a
+/// task, as a press does, so what it changed draws.
+fn run_command(desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
+    if let Some(plugin) = id.strip_prefix(LOG) {
+        desk.features.plugin_ui.log = Some(plugin.to_owned());
+        return true;
+    }
     if let Some(plugin) = id.strip_prefix(OFF) {
         let name = desk
             .features
@@ -379,13 +466,13 @@ fn run_command(desk: &mut Desk, id: &str) -> bool {
         return true;
     };
     let (reg, plugin) = (running.reg.clone(), running.found.id.clone());
-    let (_, asked) = reg.during(true, || running.script.eval_fn(&run, &[]));
+    let (_, asked) = reg.during(true, || running.script.spawn_fn(&run, &[], Some(tx)));
     host::apply(desk, &plugin, asked);
     true
 }
 
-/// The palette's rows: each running plugin's commands, then one to turn
-/// each off.
+/// The palette's rows: each running plugin's commands, then one to show
+/// each one's log and one to turn each off.
 fn palette(desk: &Desk) -> Vec<Item> {
     if !wanted(desk) {
         return Vec::new();
@@ -404,13 +491,19 @@ fn palette(desk: &Desk) -> Vec<Item> {
             })
             .collect::<Vec<_>>()
     });
+    let logs = ui.running.iter().map(|running| Item {
+        title: sheets::log_title(&running.found.name),
+        detail: running.found.id.clone(),
+        kind: "action",
+        target: Target::Feature(format!("{LOG}{}", running.found.id)),
+    });
     let off = ui.running.iter().map(|running| Item {
         title: format!("Turn Off {} in the Window", running.found.name),
         detail: running.found.id.clone(),
         kind: "action",
         target: Target::Feature(format!("{OFF}{}", running.found.id)),
     });
-    commands.chain(off).collect()
+    commands.chain(logs).chain(off).collect()
 }
 
 /// The plugin UI's seams: the loader and timers each poll, sections in the
@@ -428,15 +521,27 @@ impl crate::features::Feature for Hooks {
     }
 
     fn sheet_open(&self, desk: &Desk) -> bool {
-        wanted(desk) && !desk.features.plugin_ui.asking.is_empty()
+        wanted(desk)
+            && (!desk.features.plugin_ui.asking.is_empty()
+                || sheets::log_open(desk)
+                || panel::shown(desk).is_some())
     }
 
+    /// The prompt first, then a log, then a panel.
     fn sheet(&self, desk: &Desk, t: &Tokens) -> Option<El> {
-        view::prompt(desk, t)
+        (view::prompt(desk, t))
+            .or_else(|| sheets::log(desk, t))
+            .or_else(|| panel::sheet(desk, t))
     }
 
     fn sheet_key(&self, desk: &mut Desk, event: &KeyEvent, _action: Option<Shortcut>, tx: &mut Tx) {
-        view::prompt_key(desk, event, tx);
+        if !desk.features.plugin_ui.asking.is_empty() {
+            view::prompt_key(desk, event, tx);
+        } else if sheets::log_open(desk) {
+            sheets::log_key(desk, event);
+        } else {
+            panel::key(desk, event);
+        }
     }
 
     fn sidebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
@@ -451,7 +556,7 @@ impl crate::features::Feature for Hooks {
         palette(desk)
     }
 
-    fn palette_run(&self, desk: &mut Desk, id: &str, _tx: &mut Tx) -> bool {
-        run_command(desk, id)
+    fn palette_run(&self, desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
+        run_command(desk, id, tx)
     }
 }

@@ -1,9 +1,9 @@
 # Plugin UI in Phux Rune
 
 A plugin can draw inside Phux Rune's window: sidebar sections, title bar
-items and palette commands, written in JavaScript the way an OpenCode
-plugin is (`define(ctx => ctx.Add…)` with `@rune/ui` elements). Each
-plugin runs in its own confined engine
+items, palette commands and a panel of its own, written in JavaScript the
+way an OpenCode plugin is (`define(ctx => ctx.Add…)` with `@rune/ui`
+elements). Each plugin runs in its own confined engine
 ([rune-psychoscript](https://github.com/anomalyco/rune)) inside the app,
 and a save reloads it in place.
 
@@ -15,21 +15,29 @@ feature (`cargo build --features plugin-ui`) runs it while
 
 ## A first plugin
 
-`phux-plugin.toml`:
+[`examples/plugins/agent-board`](../../examples/plugins/agent-board/README.md)
+is the worked example: this session's agents in the sidebar, a count in
+the title bar that opens a panel, a palette command, hot state and an
+action. Its `phux-plugin.toml`:
 
 ```toml
-id = "com.example.board"
+id = "com.phux.demo.agent-board"
 name = "Agent board"
 version = "0.1.0"
 min_phux_version = "0.0.2"
 
 [ui]
 entry = "ui.js"
-contract = "0.1"
-capabilities = ["panes.read", "panes.focus"]
+contract = "0.2"
+capabilities = ["panes.read", "panes.focus", "actions.run"]
+
+[[actions]]
+id = "inspect"
+title = "Print the agent board's action context"
+command = ["sh", "scripts/inspect.sh"]
 ```
 
-`ui.js`:
+The heart of `ui.js`:
 
 ```js
 const plugin = require("@phux/plugin");
@@ -37,23 +45,23 @@ const ui = require("@phux/ui");
 
 module.exports = plugin.define((ctx) => {
   const Panes = ctx.GetService("Panes");
+  const agents = () => Panes.List().filter((pane) => pane.agent);
   ctx.AddSidebarSection({
     id: "agents",
     title: "Agents",
     render() {
-      const busy = Panes.List().filter((p) => p.state && p.state !== "idle");
-      return ui.col({ w: "full", gap: 2 }, busy.map((p) =>
-        ui.row({ key: `agent-${p.index}`, w: "full", h: 24, px: 8, hover: "hover",
-                 onPress() { Panes.Focus(p.id); } },
-               [ui.text(`${p.title || p.window} · ${p.state}`, { size: 12, color: "text" })])));
+      return ui.col({ w: "full", gap: 2 }, agents().map((pane) =>
+        ui.row({ key: `agent-${pane.index}`, w: "full", h: 24, px: 8, hover: "hover",
+                 onPress() { Panes.Focus(pane.id); } },
+               [ui.text(`${pane.agent} · ${pane.state}`, { size: 12, color: "text" })])));
     },
   });
 });
 ```
 
-`phux plugin link ./board`, turn on `[labs] plugin-ui`, and Rune asks
-whether to turn it on. Save `ui.js` and the section redraws within a
-quarter second.
+`phux plugin link examples/plugins/agent-board`, turn on
+`[labs] plugin-ui`, and Rune asks whether to turn it on. Save `ui.js` and
+the section redraws within a quarter second.
 
 ## What a script can use
 
@@ -66,9 +74,12 @@ quarter second.
 | `ctx.AddSidebarSection({ id, title, render })` | a section under a heading Rune draws with the plugin's name; at most 4 per plugin |
 | `ctx.AddStatusItem({ id, render })` | an item in the title bar, clipped to 22 points high; at most 2 |
 | `ctx.AddCommand({ id, title, run })` | a palette row; picking it is a press |
+| `ctx.AddPanel({ id, title, render })` | a panel in a sheet Rune draws, the plugin's name beside its title; at most 1 |
+| `ctx.OpenPanel()`, `ctx.ClosePanel()` | open it, only from a press; close it, from anywhere |
 | `ctx.BindHotState(save, load)` | state carried across a reload |
 | `ctx.GetService("Panes")` | `List()` with `panes.read`, `Focus(id)` with `panes.focus` |
 | `ctx.GetService("Actions")` | `List()` and `Run(id)` with `actions.run` |
+| `ctx.GetService("Storage")` | `Get(key)`, `Set(key, value)`, `Delete(key)`, `Keys()` with `storage` |
 | `task`, `setTimeout`, `console` | timers and the plugin's log |
 
 `Panes.List()` gives the selected session's terminals, each
@@ -80,6 +91,18 @@ together; a plugin section draws at most 240 points high. Colours are
 named, never hex, when they should follow the theme: `text`,
 `text-secondary`, `faint`, `hover`, `press`, `selected`, `separator`,
 `accent`, `needs-you`, `working`, `failed`.
+
+## Storage
+
+With `storage`, a plugin keeps a little data of its own across reloads
+and launches: string keys, JSON values (`Set` with `null` deletes). Rune
+keeps it in its preferences area
+(`sh.phux.rune.plugin-ui.storage/prefs.json` in its config folder), one
+entry per plugin id; a script names keys, never a file, and reaches only
+its own entry. A key is 1 to 128 bytes, a value at most 16 KiB as JSON,
+and a plugin at most 256 keys and 64 KiB in all; past a cap, `Set` throws
+and nothing changes. A change is written within a second and when the
+window closes. Turning a plugin off keeps what it stored.
 
 ## Turning a plugin on
 
@@ -95,6 +118,7 @@ is its own chrome:
 > • See this session's pane titles, folders and agent states
 > • Show a pane when you press something it drew
 > • Run its own actions, which are programs, when you press something it drew
+> • Keep up to 64 KB of its own data in Rune's preferences
 >
 > [Not now] [Turn on]
 
@@ -114,6 +138,27 @@ asking; a new capability still asks. **Not now** holds until Rune quits.
 **Turn Off … in the Window** in the palette stops the plugin and forgets
 its answer.
 
+## Panels
+
+A panel is a sheet over the window: Rune draws its frame, the panel's
+title with "from" and the plugin's name beside it, its close and its foot,
+and the plugin draws the body, clipped to 480 points. `ctx.OpenPanel()`
+works only inside a gesture (a press or key on something the plugin drew,
+or its palette command) and takes effect when that entry returns, so a
+panel never takes the keyboard on its own. Escape, the close, a press on
+the scrim and `ctx.ClosePanel()` close it; so does the plugin stopping.
+One panel shows at a time, and Rune's prompt and a log come before it.
+
+## Its log
+
+**Show {name}'s Log** in the palette opens a sheet with what the plugin
+wrote with `console.log`, `console.warn` and `console.error`, the engine's
+warnings and errors (an unknown element prop, an error an entry threw),
+and, when it stopped, the whole reason first. It keeps the newest 64
+lines, each cut at 1000 characters, for this run only: nothing is written
+to disk. Only the
+person opens it; a script has no way to.
+
 ## Limits
 
 - Files: regular `.js` and `.json` files under the plugin folder, read
@@ -122,7 +167,9 @@ its answer.
 - Each entry into a plugin (setup, a render, a press, a timer) may run
   50 ms, and the plugin may hold 16 MiB. Past either, that plugin stops
   with a card in the sidebar, and **Reload** starts it again; the window
-  keeps running.
+  keeps running. A save starts a stopped plugin again too, until its third
+  stop in one run: from then it stays off, and the card says so, until you
+  press **Reload** on the card.
 - An unknown element prop is a warning in the plugin's log.
 - Plugins run while the window is connected to a server: their facts are
   that server's panes.
@@ -149,9 +196,15 @@ it might fool. The tier adds no authority:
   (scrubbed environment, an unusable `PHUX_SOCKET`, a 30 s limit) with
   `"source": "rune_plugin"` in `PHUX_ACTION_CONTEXT`. Their trust is the
   manifest's today.
+- **Only its own store.** `Storage` reads and writes the entry kept under
+  the plugin's id, which the window supplies; keys are strings, never paths,
+  and the caps bound what it can fill. The store is plain JSON in Rune's
+  preferences: any program you run, an action included, can read it, so it
+  is no place for a secret.
 - **No spoofing.** Rune draws every section's heading with the plugin's
-  name, clips its content, and never puts plugin content in a sheet or a
-  prompt.
+  name, clips its content, and never puts plugin content in the prompt. Its
+  log sheet shows the plugin's lines as plain mono text under a title Rune
+  writes, and a panel's sheet names the plugin beside its title.
 - **Runaway code is contained** by the limits above.
 
 `src/features/plugins/ui/on/tests/` proves each claim against a probe
@@ -159,13 +212,15 @@ script: `require` of `fs`, `child_process`, a file outside the folder and
 an absolute path; `fetch`, `XMLHttpRequest`, `WebSocket`; `process`, `Deno`,
 `Bun`; `eval`, indirect `eval`, `Function`, `import()`; an unknown service,
 an ungranted one, `Focus` at setup, from a timer and from a hover;
-another plugin's action, a second `Run` in one press; a spin and an
-allocation loop.
+another plugin's action, a second `Run` in one press; `OpenPanel` at
+setup, from a timer and from a hover, and a second panel; `Storage`
+ungranted, past each cap, and another plugin's store; a spin and an
+allocation loop; a third stop holding the plugin off until its card
+reloads it.
 
 Not covered: an assistive technology's invoke on a plugin control counts
 as no gesture (Rune's event carries neither a press point nor a key), so
-it can't focus or run; and the three-stops-and-off rule, panels and a
-plugin store are later steps.
+it can't focus or run.
 
 ## Phones
 

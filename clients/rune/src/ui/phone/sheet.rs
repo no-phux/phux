@@ -34,8 +34,8 @@ pub(in crate::ui) fn grabber(top: f32, p: &Tokens) -> El {
 
 /// A sheet's title in the phone's own type: the heading its header leads
 /// with, beside its close.
-pub(in crate::ui) fn title(words: &'static str, p: &Tokens) -> El {
-    text(words)
+pub(in crate::ui) fn title(words: impl Into<String>, p: &Tokens) -> El {
+    text(words.into())
         .font(title_type(p))
         .color(p.roles.text.text.paint())
         .role("heading")
@@ -70,7 +70,7 @@ pub(in crate::ui) fn header(title: El, trailing: impl IntoIterator<Item = El>, p
 /// What a bottom sheet holds, beside which one it is.
 pub(in crate::ui) struct BottomSheet {
     pub(in crate::ui) which: Bottom,
-    pub(in crate::ui) title: &'static str,
+    pub(in crate::ui) title: std::borrow::Cow<'static, str>,
     pub(in crate::ui) close: fn(&mut Desk),
     /// The sheet's content; it scrolls when the room above the keyboard
     /// cannot hold it, its header and `foot` always showing.
@@ -124,7 +124,7 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         .fill(r.layer.raised.paint())
         .transition(motion::sheet(p))
         .child(grabber(0.0, p))
-        .child(header(title(sheet.title, p), [close], p))
+        .child(header(title(sheet.title.clone(), p), [close], p))
         .child(super::swipe_list(desk, body, away))
         .children(
             sheet
@@ -138,7 +138,7 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         .child(p.elevate(panel, Tier::Overlay));
     holder(
         &format!("{key}-scrim"),
-        sheet.title,
+        &sheet.title,
         sheet.close,
         true,
         p,

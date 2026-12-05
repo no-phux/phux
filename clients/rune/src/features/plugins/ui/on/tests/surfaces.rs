@@ -11,7 +11,11 @@ fn commands_reach_the_palette_and_a_pick_is_a_gesture() {
     let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(
         titles,
-        ["Show the Third Pane", "Turn Off Agent board in the Window"]
+        [
+            "Show the Third Pane",
+            "Show Agent board's Log",
+            "Turn Off Agent board in the Window"
+        ]
     );
     let third = ui(&rt).running[0].reg.panes.borrow()[2].id.clone();
     let target = items[0].target.clone();
@@ -23,7 +27,7 @@ fn commands_reach_the_palette_and_a_pick_is_a_gesture() {
     assert_eq!(going(&rt), Some(third));
 
     // Turning it off stops it and forgets the answer.
-    let off = items[1].target.clone();
+    let off = items[2].target.clone();
     rt.update(|d, tx| {
         if let crate::palette::Target::Feature(id) = off {
             crate::features::palette_run(d, &id, tx);

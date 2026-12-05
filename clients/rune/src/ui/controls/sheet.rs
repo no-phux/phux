@@ -3,6 +3,8 @@
 //! a sheet that has a bottom form rests on the bottom edge instead.
 
 use crate::ui::controls::{Ground, Surface};
+use std::borrow::Cow;
+
 use rune::{Color, El, Tx, col, el, row};
 
 use super::{Level, Rule, footer_hints, heading, held, icon_press};
@@ -19,7 +21,7 @@ use crate::ui::tokens::{GlassSurface, Paint, SHEET, SheetWidth, Tier, Tokens};
 /// its close, and `{key}-header-rule` and `{key}-footer-rule` its rules.
 pub(crate) struct Sheet {
     key: &'static str,
-    title: &'static str,
+    title: Cow<'static, str>,
     close: fn(&mut Desk),
     width: SheetWidth,
     bottom: Option<Bottom>,
@@ -39,13 +41,13 @@ impl Sheet {
     /// by Escape and by a press on the scrim.
     pub(crate) fn new(
         key: &'static str,
-        title: &'static str,
+        title: impl Into<Cow<'static, str>>,
         width: SheetWidth,
         close: fn(&mut Desk),
     ) -> Self {
         Self {
             key,
-            title,
+            title: title.into(),
             close,
             width,
             bottom: None,
@@ -200,7 +202,7 @@ impl Sheet {
             .pr(s.s1)
             .gap(s.s2)
             .items_center()
-            .child(heading(Level::Title, self.title, false, t))
+            .child(heading(Level::Title, self.title.clone(), false, t))
             .child(el().grow(1.0))
             .children(self.aside.take())
             .child(close)
@@ -277,7 +279,7 @@ impl Sheet {
             .items_center();
         let content = [el().grow(1.0).max_h(SHEET.top - s.s4), panel];
         let key = format!("{}-modal", self.key);
-        let held = held(desk, &key, base, content, self.title, Some(self.close), t);
+        let held = held(desk, &key, base, content, &self.title, Some(self.close), t);
         match self.escape {
             Some(escape) => held.modal_tx(true, escape),
             None => held,

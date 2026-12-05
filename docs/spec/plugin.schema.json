@@ -721,7 +721,7 @@
       "properties": {
         "capabilities": {
           "default": [],
-          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.",
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`,\n`storage`.",
           "items": {
             "type": "string"
           },
@@ -729,7 +729,7 @@
         },
         "capabilities-append": {
           "default": [],
-          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.",
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`,\n`storage`.",
           "items": {
             "type": "string"
           },
