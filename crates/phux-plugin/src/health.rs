@@ -14,6 +14,7 @@ use crate::catalog::{CatalogSnapshot, CatalogStatus, ContributionId, Contributio
 mod frontend;
 mod package;
 mod project;
+mod row;
 pub use project::project_health;
 #[cfg(test)]
 mod tests;

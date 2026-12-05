@@ -109,10 +109,7 @@ fn project_row(
     frontend: Option<&FrontendObservation<'_>>,
     server: Option<&ActivationReport>,
 ) -> PluginHealth {
-    let version = catalog
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref());
+    let version = super::row::manifest(catalog, row);
     let version = version.map_or_else(
         || {
             HealthFact::unknown(
@@ -337,54 +334,51 @@ fn runtime_facts(
     catalog: &CatalogSnapshot,
     server: Option<&ActivationReport>,
 ) -> Vec<RuntimeHealth> {
-    let Some(plugin) = &row.plugin_id else {
+    let Some(manifest) = super::row::manifest(catalog, row) else {
+        // Disabled/invalid rows lack captured canonical metadata. Qualified
+        // tombstones remain in server.entries, not attached to a guessed root.
         return Vec::new();
     };
     let mut facts = Vec::new();
-    if let Some(manifest) = catalog
-        .manifests
-        .iter()
-        .find(|manifest| manifest.id == *plugin)
-    {
-        for startup in &manifest.startup {
-            let supported = phux_config::plugin::platforms_allow(startup.platforms.as_deref());
-            facts.push(runtime_entry(
-                plugin,
-                &startup.id,
-                "startup",
-                Some(supported),
-                catalog.generation,
-                server,
-            ));
-        }
-        for event in &manifest.events {
-            facts.push(runtime_entry(
-                plugin,
-                &event.id,
-                "event",
-                Some(true),
-                catalog.generation,
-                server,
-            ));
-        }
+    for startup in &manifest.startup {
+        let supported = phux_config::plugin::platforms_allow(startup.platforms.as_deref());
+        facts.push(runtime_entry(
+            manifest,
+            &startup.id,
+            "startup",
+            Some(supported),
+            catalog.generation,
+            server,
+        ));
     }
-    append_observed_runtime(&mut facts, plugin, catalog.generation, server);
+    for event in &manifest.events {
+        facts.push(runtime_entry(
+            manifest,
+            &event.id,
+            "event",
+            Some(true),
+            catalog.generation,
+            server,
+        ));
+    }
+    append_observed_runtime(&mut facts, manifest, catalog.generation, server);
     facts
 }
 
 fn append_observed_runtime(
     facts: &mut Vec<RuntimeHealth>,
-    plugin: &str,
+    manifest: &phux_config::plugin::PluginManifest,
     generation: u64,
     server: Option<&ActivationReport>,
 ) {
     let Some(report) = server else {
         return;
     };
+    let plugin_id = &manifest.id;
     for entry in report
         .entries
         .iter()
-        .filter(|entry| entry.plugin_id == plugin)
+        .filter(|entry| entry.plugin_id == *plugin_id && entry.plugin_root == manifest.plugin_root)
     {
         if facts
             .iter()
@@ -393,7 +387,7 @@ fn append_observed_runtime(
             continue;
         }
         facts.push(runtime_entry(
-            plugin,
+            manifest,
             &entry.entry_id,
             &entry.kind,
             None,
@@ -404,7 +398,7 @@ fn append_observed_runtime(
 }
 
 fn runtime_entry(
-    plugin: &str,
+    manifest: &phux_config::plugin::PluginManifest,
     id: &str,
     kind: &str,
     supported: Option<bool>,
@@ -432,10 +426,16 @@ fn runtime_entry(
             )
         },
     );
+    let plugin_id = &manifest.id;
     let entries: Vec<_> = server
         .into_iter()
         .flat_map(|report| &report.entries)
-        .filter(|entry| entry.plugin_id == plugin && entry.entry_id == id && entry.kind == kind)
+        .filter(|entry| {
+            entry.plugin_id == *plugin_id
+                && entry.plugin_root == manifest.plugin_root
+                && entry.entry_id == id
+                && entry.kind == kind
+        })
         .take(2)
         .collect();
     let (activation, observed) = observed_runtime(&entries, supported != Some(false), server);

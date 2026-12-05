@@ -65,17 +65,19 @@ pub(super) fn populate(
 ) {
     let client = usable(frontend);
     if plugin.configured {
-        for entry in configured
-            .entries
-            .iter()
-            .filter(|entry| Some(&entry.id.plugin) == row.plugin_id.as_ref())
-        {
-            plugin.contributions.push(entry_health(entry, client));
-        }
-        for id in &row.unavailable_contributions {
-            plugin
-                .contributions
-                .push(unavailable_entry(id, row, configured, client));
+        if let Some(manifest) = super::row::manifest(configured, row) {
+            for entry in configured.entries.iter().filter(|entry| {
+                entry.id.plugin == manifest.id && entry.plugin_root == manifest.plugin_root
+            }) {
+                plugin
+                    .contributions
+                    .push(entry_health(entry, &row.manifest_path, client));
+            }
+            for id in &row.unavailable_contributions {
+                plugin
+                    .contributions
+                    .push(unavailable_entry(id, row, configured, client));
+            }
         }
         plugin.ui = current_ui(row, configured, client);
     }
@@ -98,6 +100,7 @@ fn source(client: &FrontendObservation<'_>) -> HealthSource {
 
 fn entry_health(
     entry: &CatalogEntry,
+    path: &std::path::Path,
     client: Option<&FrontendObservation<'_>>,
 ) -> ContributionHealth {
     let Some(client) = client else {
@@ -117,10 +120,13 @@ fn entry_health(
             ),
         };
     };
+    let installed = super::row::at_path(client.catalog, path).is_some_and(|manifest| {
+        manifest.id == entry.id.plugin && manifest.plugin_root == entry.plugin_root
+    }) && client.catalog.entries.contains(entry);
     let overrides: Vec<_> = client
         .overrides
         .iter()
-        .filter(|fact| fact.id == entry.id)
+        .filter(|fact| fact.id == entry.id && installed)
         .take(2)
         .collect();
     let missing = missing_capabilities(entry, client);
@@ -134,6 +140,7 @@ fn entry_health(
             support,
             overrides.first().copied(),
             overrides.len() > 1,
+            installed,
         ),
         supported: support.map_or_else(
             || HealthFact::unknown(source(client), Some(client.catalog.generation), &reason),
@@ -212,13 +219,14 @@ fn entry_activation(
     support: Option<ContributionSupport>,
     fact: Option<&ContributionOverride>,
     ambiguous: bool,
+    installed: bool,
 ) -> HealthFact<ContributionState> {
     let evidence = source(client);
     let generation = Some(client.catalog.generation);
     if ambiguous {
         return HealthFact::unknown(evidence, generation, "ambiguous native observations");
     }
-    if !client.catalog.entries.contains(entry) {
+    if !installed {
         return HealthFact::known(
             ContributionState::Inactive,
             evidence,
@@ -291,10 +299,7 @@ fn unavailable_entry(
     client: Option<&FrontendObservation<'_>>,
 ) -> ContributionHealth {
     let reason = exclusion_reason(id, row);
-    let root = configured
-        .manifests
-        .iter()
-        .find(|manifest| manifest.id == id.plugin)
+    let root = super::row::manifest(configured, row)
         .map_or_else(PathBuf::new, |manifest| manifest.plugin_root.clone());
     ContributionHealth {
         id: id.clone(),
@@ -370,31 +375,26 @@ fn append_retained(
     else {
         return;
     };
-    if let Some(manifest) = client
-        .catalog
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == installed_row.plugin_id.as_ref())
+    let Some(manifest) = super::row::at_path(client.catalog, &row.manifest_path) else {
+        return;
+    };
+    plugin.frontend_version = HealthFact::known(
+        manifest.version.clone(),
+        source(client),
+        Some(client.catalog.generation),
+        "manifest version in this calling frontend's actual installed catalog",
+    );
+    for entry in
+        client.catalog.entries.iter().filter(|entry| {
+            entry.id.plugin == manifest.id && entry.plugin_root == manifest.plugin_root
+        })
     {
-        plugin.frontend_version = HealthFact::known(
-            manifest.version.clone(),
-            source(client),
-            Some(client.catalog.generation),
-            "manifest version in this calling frontend's actual installed catalog",
-        );
-    }
-    for entry in client
-        .catalog
-        .entries
-        .iter()
-        .filter(|entry| Some(&entry.id.plugin) == installed_row.plugin_id.as_ref())
-    {
-        if plugin.configured && configured.entries.contains(entry) {
+        if plugin.configured && current_owns_entry(configured, row, entry) {
             continue;
         }
         plugin
             .retained_contributions
-            .push(entry_health(entry, Some(client)));
+            .push(entry_health(entry, &row.manifest_path, Some(client)));
     }
     let old_ui = current_ui(installed_row, client.catalog, Some(client));
     for ui in old_ui {
@@ -410,20 +410,20 @@ fn append_retained(
     }
 }
 
+fn current_owns_entry(catalog: &CatalogSnapshot, row: &CatalogRow, entry: &CatalogEntry) -> bool {
+    super::row::manifest(catalog, row)
+        .is_some_and(|current| current.plugin_root == entry.plugin_root)
+        && catalog.entries.contains(entry)
+}
+
 fn ui_declaration_equal(
     row: &CatalogRow,
     configured: &CatalogSnapshot,
     installed: &CatalogSnapshot,
 ) -> bool {
-    let current = configured
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
+    let current = super::row::at_path(configured, &row.manifest_path)
         .and_then(|manifest| manifest.ui.as_ref());
-    let actual = installed
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
+    let actual = super::row::at_path(installed, &row.manifest_path)
         .and_then(|manifest| manifest.ui.as_ref());
     current == actual
 }
@@ -433,17 +433,13 @@ fn current_ui(
     catalog: &CatalogSnapshot,
     client: Option<&FrontendObservation<'_>>,
 ) -> Vec<UiHealth> {
-    let Some(manifest) = catalog
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
-    else {
+    let Some(manifest) = super::row::manifest(catalog, row) else {
         return Vec::new();
     };
     let Some(ui) = &manifest.ui else {
         return Vec::new();
     };
-    let (supported, activation) = ui_facts(manifest, client);
+    let (supported, activation) = ui_facts(manifest, &row.manifest_path, client);
     vec![UiHealth {
         plugin_id: manifest.id.clone(),
         plugin_root: manifest.plugin_root.clone(),
@@ -455,6 +451,7 @@ fn current_ui(
 
 fn ui_facts(
     manifest: &phux_config::plugin::PluginManifest,
+    path: &std::path::Path,
     client: Option<&FrontendObservation<'_>>,
 ) -> (
     HealthFact<ContributionSupport>,
@@ -474,10 +471,11 @@ fn ui_facts(
             ),
         );
     };
+    let installed = ui_installed(manifest, path, client);
     let overrides: Vec<_> = client
         .ui_overrides
         .iter()
-        .filter(|fact| fact.plugin_id == manifest.id)
+        .filter(|fact| fact.plugin_id == manifest.id && installed)
         .take(2)
         .collect();
     let (support, reason) = script_support(client, &overrides);
@@ -498,6 +496,7 @@ fn ui_facts(
         support,
         overrides.first().copied(),
         overrides.len() > 1,
+        installed,
     );
     (supported, active)
 }
@@ -534,9 +533,10 @@ fn script_support(
 
 fn ui_installed(
     manifest: &phux_config::plugin::PluginManifest,
+    path: &std::path::Path,
     client: &FrontendObservation<'_>,
 ) -> bool {
-    client.catalog.manifests.iter().any(|actual| {
+    super::row::at_path(client.catalog, path).is_some_and(|actual| {
         actual.id == manifest.id
             && actual.plugin_root == manifest.plugin_root
             && actual.ui == manifest.ui
@@ -549,6 +549,7 @@ fn ui_activation(
     support: Option<ContributionSupport>,
     fact: Option<&UiOverride>,
     ambiguous: bool,
+    installed: bool,
 ) -> HealthFact<ContributionState> {
     let evidence = source(client);
     let generation = Some(client.catalog.generation);
@@ -559,7 +560,6 @@ fn ui_activation(
             "ambiguous script instance observations",
         );
     }
-    let installed = ui_installed(manifest, client);
     if !installed {
         return HealthFact::known(
             ContributionState::Inactive,

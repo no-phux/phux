@@ -9,6 +9,7 @@
 mod backoff;
 mod cloexec;
 mod exit_watch;
+pub(crate) use exit_watch::watch_exit;
 mod gate;
 mod observation;
 mod plan;

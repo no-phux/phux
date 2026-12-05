@@ -1,5 +1,7 @@
 use super::*;
 
+mod completion;
+
 fn catalog(root: &Path, id: &str, script: &str) -> HookCatalog {
     HookCatalog {
         config_hooks: BTreeMap::new(),

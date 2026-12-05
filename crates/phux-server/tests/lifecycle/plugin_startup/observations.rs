@@ -1,5 +1,7 @@
 //! End-to-end local evidence through a real private server and HELLO.
 use super::*;
+
+mod cap_reorder;
 use phux_plugin::activation::{
     self, ActivationReport, ActivationStatus as Status, LiveObserver, Observation, ReloadStatus,
 };
@@ -120,6 +122,22 @@ async fn reenable_without_duplicates(
     );
 }
 
+fn assert_disabled_shared(shared: &phux_plugin::health::HealthReport, root: &Path) {
+    assert!(!shared.plugins[0].enabled);
+    // Disabled rows lack canonical metadata; don't guess a per-row root.
+    assert!(shared.plugins[0].runtime.is_empty());
+    assert!(
+        shared
+            .server
+            .value
+            .as_ref()
+            .unwrap()
+            .entries
+            .iter()
+            .any(|entry| { entry.status == Status::Stopped && entry.plugin_root == root })
+    );
+}
+
 #[test]
 fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_survival() {
     run_local(async {
@@ -205,11 +223,7 @@ fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_surviv
         let observed = observe(&server, &stream, &incarnation, &disabled);
         let shared =
             phux_plugin::health::project_health(&disabled, None, None, Some(&observed)).unwrap();
-        assert!(!shared.plugins[0].enabled);
-        assert_eq!(
-            shared.plugins[0].runtime[0].activation.value,
-            Some(Status::Stopped)
-        );
+        assert_disabled_shared(&shared, &source.manifests[0].plugin_root);
         assert!(!alive(pid));
         assert!(
             alive(foreign_pid),

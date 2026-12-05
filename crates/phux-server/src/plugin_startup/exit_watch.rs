@@ -1,4 +1,4 @@
-//! Wake the supervisor when a sidecar exits.
+//! Wake an owner when a child exits, without reaping it.
 //!
 //! A fixed poll misses the "sleep until the child exits" requirement and
 //! wakes the runtime while nothing is running. Linux waits on `pidfd`;
@@ -15,7 +15,7 @@ use tokio::io::{Interest, unix::AsyncFd};
 use tokio::sync::Notify;
 
 /// Aborts the wait when the child handle is dropped.
-pub(super) struct ExitWatch {
+pub(crate) struct ExitWatch {
     abort: tokio::task::AbortHandle,
     /// Set when the descriptor becomes readable. The process may not be a
     /// zombie yet (XNU posts `NOTE_EXIT` first; a pidfd can race the same
@@ -26,7 +26,7 @@ pub(super) struct ExitWatch {
 }
 
 impl ExitWatch {
-    pub(super) fn fired(&self) -> bool {
+    pub(crate) fn fired(&self) -> bool {
         self.fired.load(Ordering::Acquire)
     }
 }
@@ -40,7 +40,7 @@ impl Drop for ExitWatch {
 /// Arm a wait. `None` when the kernel cannot watch `pid`; the supervisor
 /// then polls on a one-second fallback instead of every tick. Registration
 /// failure is logged; it is not discarded quietly.
-pub(super) fn watch_exit(pid: i32, notify: &Arc<Notify>) -> Option<ExitWatch> {
+pub(crate) fn watch_exit(pid: i32, notify: &Arc<Notify>) -> Option<ExitWatch> {
     let Some(fd) = arm_fd(pid) else {
         log_watch_failure(pid, None);
         return None;

@@ -64,11 +64,7 @@ pub(super) fn facts(
 }
 
 fn root_matches(row: &CatalogRow, catalog: &CatalogSnapshot, fact: &PackageFact) -> bool {
-    let Some(manifest) = catalog
-        .manifests
-        .iter()
-        .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
-    else {
+    let Some(manifest) = super::row::manifest(catalog, row) else {
         return true;
     };
     match &fact.state {

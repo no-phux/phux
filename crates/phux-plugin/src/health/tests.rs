@@ -4,6 +4,9 @@ use crate::activation::{self, ActivationReport, LiveObserver, Observation};
 use crate::catalog::Contribution;
 use std::path::Path;
 
+#[cfg(unix)]
+mod scope;
+
 const ACTION: &str = "[[actions]]\nid = 'main'\ntitle = 'Main'\ncommand = ['/usr/bin/true']\n";
 const STARTUP: &str = "[[startup]]\nid = 'web'\ncommand = ['/bin/sleep', '30']\n";
 
