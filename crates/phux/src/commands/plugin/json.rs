@@ -2,15 +2,6 @@ use std::process::ExitCode;
 
 use super::registry::RegistryEntry;
 
-pub(super) fn print_plugins_json(entries: &[RegistryEntry]) -> ExitCode {
-    let plugins: Vec<_> = entries.iter().map(plugin_json).collect();
-    let doc = serde_json::json!({
-        "schema_version": 1,
-        "plugins": plugins,
-    });
-    crate::output::json(&doc)
-}
-
 pub(super) fn print_plugin_json(key: &str, entry: &RegistryEntry) -> ExitCode {
     let doc = serde_json::json!({
         "schema_version": 1,
@@ -29,7 +20,7 @@ pub(super) fn print_validation_json(entries: &[RegistryEntry]) -> ExitCode {
     crate::output::json(&doc)
 }
 
-fn plugin_json(entry: &RegistryEntry) -> serde_json::Value {
+pub(super) fn plugin_json(entry: &RegistryEntry) -> serde_json::Value {
     serde_json::json!({
         "id": entry.manifest.id,
         "name": entry.manifest.name,

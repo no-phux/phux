@@ -3,7 +3,7 @@
 use super::{fetch::StagingGuard, publication, state, store};
 use std::path::{Path, PathBuf};
 
-const BUNDLE_ID: &str = "builtin.phux-bundle";
+pub(super) const BUNDLE_ID: &str = "builtin.phux-bundle";
 const MARKER: &str = ".phux-bundled";
 
 pub(in crate::commands) fn materialize(

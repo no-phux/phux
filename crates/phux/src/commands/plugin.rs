@@ -1,4 +1,6 @@
 pub(super) mod install;
+pub(in crate::commands) use install::{PackageEvidence, observe_packages};
+mod health;
 mod json;
 mod lock;
 mod log;
@@ -15,7 +17,7 @@ use phux_config::loader as config_loader;
 use phux_config::plugin;
 
 use crate::commands::PluginAction;
-use json::{print_plugin_json, print_plugins_json, print_validation_json};
+use json::{print_plugin_json, print_validation_json};
 use registry::{
     RegistryEntry, find_entry, load_registry, load_registry_from_path, manifest_path_for_config,
     open_config, own_index, push_entry, remove_entry, set_enabled, update_entry,
@@ -39,7 +41,8 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
 
 fn dispatch(action: &PluginAction) -> ExitCode {
     match action {
-        PluginAction::List { json } => run_list(*json),
+        PluginAction::List { json } => health::run(None, *json, false),
+        PluginAction::Inspect { name, json } => health::run(name.as_deref(), *json, true),
         PluginAction::New { name, dir, json } => scaffold::run_new(name, dir.as_deref(), *json),
         PluginAction::StatePath { manifest, json } => state_path::run(manifest, *json),
         PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
@@ -113,24 +116,6 @@ const fn mutation_json(action: &PluginAction) -> Option<bool> {
         | PluginAction::Enable { json, .. }
         | PluginAction::Disable { json, .. } => Some(*json),
         _ => None,
-    }
-}
-
-fn run_list(json: bool) -> ExitCode {
-    match load_registry() {
-        Ok(entries) if json => print_plugins_json(&entries),
-        Ok(entries) => {
-            if entries.is_empty() {
-                outln!("No plugins configured. Install one with `phux plugin install SOURCE`.");
-                return ExitCode::SUCCESS;
-            }
-            for entry in entries {
-                let state = if entry.enabled { "enabled" } else { "disabled" };
-                outln!("{} {} ({state})", entry.manifest.id, entry.manifest.version);
-            }
-            ExitCode::SUCCESS
-        }
-        Err(err) => fail(json, &err),
     }
 }
 

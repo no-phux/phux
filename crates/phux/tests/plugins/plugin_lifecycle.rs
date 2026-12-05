@@ -1,6 +1,20 @@
 use tempfile::TempDir;
 
-use crate::common::run_with_xdg;
+fn run_with_xdg(args: &[&str], xdg: &std::path::Path) -> (i32, String, String) {
+    let data = xdg.join("data");
+    let state = xdg.join("state");
+    let runtime = xdg.join("runtime");
+    crate::common::phux_in(
+        [
+            ("XDG_CONFIG_HOME", xdg),
+            ("XDG_DATA_HOME", data.as_path()),
+            ("XDG_STATE_HOME", state.as_path()),
+            ("XDG_RUNTIME_DIR", runtime.as_path()),
+        ],
+        args,
+    )
+    .into_parts()
+}
 
 /// The stderr build banner, now a plain `phux <version>` line, matched in
 /// full so the absence assertions below stay meaningful.

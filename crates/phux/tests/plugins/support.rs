@@ -52,16 +52,22 @@ impl TestHome {
         args: &[&str],
         edit: impl FnOnce(&mut Command),
     ) -> (i32, String, String) {
+        let mut cmd = self.command(args);
+        edit(&mut cmd);
+        Out::of(&mut cmd).into_parts()
+    }
+
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
         cmd.env("XDG_CONFIG_HOME", &self.xdg_config)
             .env("XDG_DATA_HOME", &self.xdg_data)
             .env("XDG_STATE_HOME", self.scratch.join("state"))
+            .env("XDG_RUNTIME_DIR", self.scratch.join("runtime"))
             .env("PHUX_PROFILE", "default")
             .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(&self.scratch)
             .args(args);
-        edit(&mut cmd);
-        Out::of(&mut cmd).into_parts()
+        cmd
     }
 
     pub fn plugins_dir(&self) -> PathBuf {
