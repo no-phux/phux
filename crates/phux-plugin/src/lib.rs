@@ -1,6 +1,14 @@
 //! Shared plugin runtime surface for CLI and agent consumers.
 
 mod action_context;
+pub mod catalog;
+pub mod paths;
+pub mod session;
+pub mod wire;
+pub use session::{
+    ActionSession, SessionOutcome, SessionOutput, start_action_session,
+    start_action_session_blocking,
+};
 mod launch;
 mod links;
 pub mod run_log;
@@ -227,6 +235,17 @@ pub enum PluginActionError {
     /// Could not encode the process input.
     #[error("could not encode plugin action context: {0}")]
     Context(#[from] serde_json::Error),
+    /// Headless captured-output calls cannot execute client dialogue.
+    #[error(
+        "stdio-v1 requires an invoking client adapter; client-only effects are unsupported headlessly"
+    )]
+    ClientOnlyUnsupported,
+    /// Session API requires explicit stdio-v1 opt-in.
+    #[error("action does not declare protocol = stdio-v1")]
+    ProtocolRequired,
+    /// Catalog refuses ambiguous configured identities.
+    #[error("plugin {0:?} has conflicting enabled manifest identities")]
+    ConflictingIdentity(String),
     /// Process spawn or wait failed.
     #[error("plugin action process failed: {0}")]
     Io(#[from] std::io::Error),
@@ -243,6 +262,11 @@ pub async fn run_configured_action(
     request: &PluginActionRequest,
 ) -> Result<PluginActionOutput, PluginActionError> {
     let (plugin_root, action) = resolve_action(config_path, request)?;
+    if action.protocol == plugin::ActionProtocol::StdioV1 {
+        return Err(PluginActionError::ClientOnlyUnsupported);
+    }
+    let state = paths::default_plugin_state_dir(&request.plugin_id);
+    paths::create_state_dir(&state)?;
     let context = serde_json::to_string(&request.context)?;
     if context.len() > 16 * 1024 {
         return Err(PluginActionError::ContextTooLarge);
@@ -256,6 +280,7 @@ pub async fn run_configured_action(
         cwd: Some(cwd.clone()),
         env: vec![
             ("PHUX_PLUGIN_ID".to_owned(), request.plugin_id.clone()),
+            ("PHUX_PLUGIN_STATE".to_owned(), state.display().to_string()),
             ("PHUX_PLUGIN_ACTION_ID".to_owned(), action.id.clone()),
             (
                 "PHUX_PLUGIN_ROOT".to_owned(),
@@ -358,14 +383,18 @@ fn resolve_action(
 ) -> Result<(PathBuf, PluginManifestAction), PluginActionError> {
     let plugin_id = &request.plugin_id;
     let cfg = config_loader::load_from(config_path)?;
+    let snapshot = catalog::CatalogSnapshot::from_entries(config_path, &cfg.plugins, 0);
+    if snapshot.rows.iter().any(|row| {
+        row.plugin_id.as_deref() == Some(plugin_id)
+            && row.status == catalog::CatalogStatus::Conflict
+    }) {
+        return Err(PluginActionError::ConflictingIdentity(plugin_id.clone()));
+    }
     for entry in cfg.plugins {
         let manifest_path = plugin::resolve_manifest_path(&entry.manifest, config_path);
-        let manifest = plugin::load_plugin_manifest(&manifest_path).map_err(|source| {
-            PluginActionError::Manifest {
-                path: manifest_path.clone(),
-                source,
-            }
-        })?;
+        let Ok(manifest) = plugin::load_plugin_manifest(&manifest_path) else {
+            continue;
+        };
         if manifest.id != *plugin_id {
             continue;
         }
