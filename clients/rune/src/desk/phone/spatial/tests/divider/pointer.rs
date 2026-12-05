@@ -79,6 +79,46 @@ fn native_capture_cannot_restart_after_a_route_refresh_but_keyboard_steps_still_
 }
 
 #[test]
+fn native_capture_is_retired_by_a_coalesced_topology_roundtrip() {
+    let (client, mut rt, x, y) = held();
+    let original = stored(&client);
+    let mut changed = original.clone();
+    changed.groups[0].state.tree =
+        phux_client_core::layout::kill_pane(changed.groups[0].state.tree.as_ref().unwrap(), &id(2))
+            .unwrap();
+    install(&client, &changed, 2);
+    install(&client, &original, 3);
+    poll(&mut rt);
+    late_move_and_up(&client, &mut rt, x, y);
+}
+
+#[test]
+fn another_groups_roundtrip_does_not_retire_the_native_capture() {
+    let (client, mut rt, x, y) = held();
+    let original = stored(&client);
+    let mut changed = original.clone();
+    changed.groups[1].state.tree = Some(split(
+        SplitDir::Horizontal,
+        0.5,
+        LayoutNode::Leaf(id(5)),
+        LayoutNode::Leaf(id(6)),
+    ));
+    install(&client, &changed, 2);
+    install(&client, &original, 3);
+    poll(&mut rt);
+    assert!(rt.state.connection.divider.dragging());
+    assert!((ratio(&rt) - 0.6).abs() < 1e-6);
+    rt.pointer_move(x + 20.0, y);
+    rt.frame(TICK);
+    let committed = ratio(&rt);
+    assert!(committed > 0.6);
+    rt.pointer_up(x + 20.0, y);
+    poll(&mut rt);
+    assert!((ratio(&rt) - committed).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
 fn native_escape_discards_preview_but_retains_preexisting_private_geometry() {
     let (client, mut rt) = fixture(false);
     rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
