@@ -2812,6 +2812,7 @@ version = "0.176.1"
 dependencies = [
  "insta",
  "jiff",
+ "nix 0.31.3",
  "phux-config-core",
  "phux-protocol",
  "schemars 1.2.3",
@@ -2962,6 +2963,7 @@ dependencies = [
 name = "phux-plugin"
 version = "0.176.1"
 dependencies = [
+ "nix 0.31.3",
  "phux-config",
  "phux-frozen",
  "serde",
