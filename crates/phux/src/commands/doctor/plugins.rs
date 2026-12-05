@@ -1,9 +1,10 @@
-//! Catalog availability and live local activation are independent checks.
+//! Doctor is a headless consumer of the common owner-sourced health projection.
 use std::path::Path;
 use std::time::Duration;
 
 use phux_plugin::activation::{self, ActivationStatus, LiveObserver, Observation, ReloadStatus};
-use phux_plugin::catalog::{CatalogSnapshot, CatalogStatus};
+use phux_plugin::catalog::CatalogSnapshot;
+use phux_plugin::health::{self, ContributionState, ContributionSupport, HealthReport};
 
 use super::{Check, cli_runtime};
 
@@ -12,46 +13,20 @@ pub(super) fn check(socket: &Path) -> Check {
         Ok(source) => source,
         Err(error) => return Check::fail("plugins", error.to_string(), "run `phux config check`"),
     };
-    if let Some(check) = broken_catalog(&source) {
-        return check;
-    }
     let observation = cli_runtime().map_or_else(
         |_| activation::read_observation(&phux_config::instance::state_dir(), None),
         |runtime| runtime.block_on(observe(socket, &source)),
     );
-    summarize(observation)
-}
-
-fn broken_catalog(source: &CatalogSnapshot) -> Option<Check> {
-    let broken: Vec<_> = source
-        .rows
-        .iter()
-        .filter(|row| {
-            matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
-                || !row.invalid_contributions.is_empty()
-        })
-        .map(|row| {
-            format!(
-                "{}: {}",
-                row.manifest_path.display(),
-                row.diagnostics
-                    .iter()
-                    .chain(&row.invalid_contributions)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            )
-        })
-        .take(3)
-        .collect();
-    if broken.is_empty() {
-        return None;
+    // Package and native-client owners have not supplied observations to this
+    // headless call. Do not manufacture either from paths, manifests or logs.
+    match health::project_health(&source, None, None, Some(&observation)) {
+        Ok(report) => summarize(&report),
+        Err(error) => Check::warn(
+            "plugins",
+            error.to_string(),
+            "health could not be projected; inspect the catalog capacity or serialization diagnostic",
+        ),
     }
-    Some(Check::fail(
-        "plugins",
-        broken.join("; "),
-        "run `phux plugin validate`; rejected reloads retain the last working activation",
-    ))
 }
 
 async fn observe(socket: &Path, source: &CatalogSnapshot) -> Observation {
@@ -67,7 +42,6 @@ async fn observe(socket: &Path, source: &CatalogSnapshot) -> Observation {
     let Some(incarnation) = connection.server_id() else {
         return activation::read_observation(&state, None);
     };
-    // Keep this negotiated local connection alive throughout the filesystem read.
     activation::read_observation(
         &state,
         Some(&LiveObserver {
@@ -79,216 +53,179 @@ async fn observe(socket: &Path, source: &CatalogSnapshot) -> Observation {
     )
 }
 
-pub(super) fn summarize(observation: Observation) -> Check {
-    let report = match observation {
-        Observation::Current(report) => report,
-        Observation::Unknown { reason, last } => {
-            if let Some(rejected) = last.as_ref().and_then(|report| report.rejected.as_ref()) {
-                return Check::fail(
-                    "plugins",
-                    format!(
-                        "reload rejected: {}; {reason}; previous generation retained",
-                        rejected.reason
-                    ),
-                    "fix the rejected source and run `phux config reload`",
-                );
-            }
-            return Check::warn(
-                "plugins",
-                format!("runtime activation unknown: {reason}"),
-                "reach the local server and run `phux config reload`; installed manifests alone do not establish activation",
-            );
-        }
-    };
-    if let Some(rejected) = &report.rejected {
+pub(super) fn summarize(report: &HealthReport) -> Check {
+    if !report.errors.is_empty() {
         return Check::fail(
             "plugins",
-            format!(
-                "generation {} retained; reload rejected: {}",
-                report.generation, rejected.reason
-            ),
-            "fix preparation and run `phux config reload`",
+            brief(&report.errors),
+            "inspect the rejected catalog/package/frontend source; retained working generations are not replacements",
         );
     }
-    if empty_reconciled(&report) {
-        return Check::pass(
+    if let Some(error) = runtime_failure(report) {
+        return Check::fail(
             "plugins",
-            format!(
-                "none configured; local server generation {} reconciled with no owned entries",
-                report.generation
-            ),
+            error,
+            "inspect `phux plugin log --startup` and fix the failing command",
         );
     }
-    let details = report
+    let detail = describe(report);
+    let warnings = warnings(report);
+    if !warnings.is_empty() {
+        return Check::warn(
+            "plugins",
+            format!("{detail}; {}", brief(&warnings)),
+            "inspect the shared plugin health report for each owner; headless doctor never claims another frontend's activation",
+        );
+    }
+    Check::pass("plugins", detail)
+}
+
+fn runtime_failure(report: &HealthReport) -> Option<String> {
+    report
+        .server
+        .value
+        .as_ref()?
         .entries
         .iter()
+        .find(|entry| {
+            matches!(
+                entry.status,
+                ActivationStatus::Error | ActivationStatus::GaveUp
+            )
+        })
         .map(|entry| {
             format!(
                 "{}/{} {:?}: {}",
                 entry.plugin_id, entry.entry_id, entry.status, entry.reason
             )
         })
-        .take(8)
-        .collect::<Vec<_>>()
-        .join("; ");
-    let detail = format!(
-        "local server generation {}, reload {:?}; {details}",
-        report.generation, report.reload
-    );
-    if report.entries.iter().any(|entry| {
-        matches!(
-            entry.status,
-            ActivationStatus::Error | ActivationStatus::GaveUp
-        )
-    }) {
-        return Check::fail(
-            "plugins",
-            detail,
-            "inspect `phux plugin log --startup` and fix the failed command",
-        );
-    }
-    if report.reload != ReloadStatus::Reconciled
-        || report.entries.is_empty()
-        || report.entries.iter().any(|entry| {
-            !matches!(
-                entry.status,
-                ActivationStatus::Running | ActivationStatus::Active
+}
+
+fn describe(report: &HealthReport) -> String {
+    let frontend = report.frontend.value.as_ref().map_or_else(
+        || "frontend unknown".into(),
+        |client| {
+            format!(
+                "calling frontend generation {} (matches intent: {})",
+                client.generation, client.matches_configured_source
             )
-        })
-    {
-        return Check::warn(
-            "plugins",
-            detail,
-            "queued reload is not reconciliation; client contributions are not observed by the server",
-        );
-    }
-    Check::pass(
-        "plugins",
-        format!("{detail}; server-owned entries only, not client activation"),
+        },
+    );
+    let server = report.server.value.as_ref().map_or_else(
+        || format!("server activation unknown: {}", report.server.reason),
+        |server| {
+            format!(
+                "local server generation {}, reload {:?} ({}/{})",
+                server.generation, server.reload, server.reconciled, server.requested
+            )
+        },
+    );
+    format!(
+        "{} configured; {frontend}; {server}",
+        report
+            .plugins
+            .iter()
+            .filter(|plugin| plugin.configured)
+            .count()
     )
 }
 
-fn empty_reconciled(report: &activation::ActivationReport) -> bool {
-    report.reload == ReloadStatus::Reconciled
-        && report.source.rows.is_empty()
-        && report.entries.is_empty()
+fn warnings(report: &HealthReport) -> Vec<String> {
+    let mut warnings = Vec::new();
+    match &report.server.value {
+        None => warnings.push(report.server.reason.clone()),
+        Some(server) if server.reload != ReloadStatus::Reconciled => warnings.push(format!(
+            "reload {:?}; queued is not reconciled",
+            server.reload
+        )),
+        Some(_) => {}
+    }
+    for plugin in &report.plugins {
+        if plugin.package.value.is_none() {
+            warnings.push(format!(
+                "{}: package unknown ({})",
+                plugin.manifest_path.display(),
+                plugin.package.reason
+            ));
+        }
+        if plugin.platform_supported.value == Some(false) {
+            warnings.push(format!(
+                "{}: {}",
+                plugin.manifest_path.display(),
+                plugin.platform_supported.reason
+            ));
+        }
+        frontend_warnings(&mut warnings, plugin);
+        runtime_warnings(&mut warnings, plugin);
+    }
+    warnings
+}
+
+fn frontend_warnings(warnings: &mut Vec<String>, plugin: &health::PluginHealth) {
+    for contribution in plugin
+        .contributions
+        .iter()
+        .chain(&plugin.retained_contributions)
+    {
+        if contribution.supported.value != Some(ContributionSupport::Supported) {
+            warnings.push(format!(
+                "{:?}: {}",
+                contribution.id, contribution.supported.reason
+            ));
+        }
+        if contribution.activation.value != Some(ContributionState::Active) {
+            warnings.push(format!(
+                "{:?}: {}",
+                contribution.id, contribution.activation.reason
+            ));
+        }
+    }
+    for ui in plugin.ui.iter().chain(&plugin.retained_ui) {
+        if ui.supported.value != Some(ContributionSupport::Supported)
+            || ui.activation.value != Some(ContributionState::Active)
+        {
+            warnings.push(format!(
+                "{} confined UI: {}; {}",
+                ui.plugin_id, ui.supported.reason, ui.activation.reason
+            ));
+        }
+    }
+}
+
+fn runtime_warnings(warnings: &mut Vec<String>, plugin: &health::PluginHealth) {
+    for runtime in &plugin.runtime {
+        if runtime.supported.value == Some(false) {
+            warnings.push(format!(
+                "{}: {}",
+                runtime.entry_id, runtime.supported.reason
+            ));
+            continue;
+        }
+        if !matches!(
+            runtime.activation.value,
+            Some(ActivationStatus::Running | ActivationStatus::Active)
+        ) {
+            warnings.push(format!(
+                "{} {} {:?}: {}",
+                runtime.kind, runtime.entry_id, runtime.activation.value, runtime.activation.reason
+            ));
+        }
+    }
+}
+
+fn brief(reasons: &[String]) -> String {
+    let shown = reasons
+        .iter()
+        .take(6)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("; ");
+    let remaining = reasons.len().saturating_sub(6);
+    if remaining == 0 {
+        return shown;
+    }
+    format!("{shown}; +{remaining} further shared-report findings")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::Status;
-    use super::*;
-
-    #[test]
-    fn unreachable_and_source_mismatch_are_unknown_not_active() {
-        for reason in ["local observer unavailable", "configured source differs"] {
-            let check = summarize(Observation::Unknown {
-                reason: reason.into(),
-                last: None,
-            });
-            assert_eq!(check.status, Status::Warn);
-            assert!(check.detail.contains("unknown"));
-        }
-    }
-
-    fn observed(status: ActivationStatus, reload: ReloadStatus) -> Observation {
-        use activation::{ActivationReport, EntryObservation};
-        Observation::Current(Box::new(ActivationReport {
-            schema_version: 1,
-            server_incarnation: vec![1; 16],
-            server_pid: 1,
-            socket: "/unused-test.sock".into(),
-            socket_device: 1,
-            socket_inode: 1,
-            observed_unix_ms: activation::unix_ms(),
-            generation: 3,
-            requested: 1,
-            reconciled: 1,
-            reload,
-            rejected: None,
-            source: CatalogSnapshot::from_entries(Path::new("/tmp"), &[], 0),
-            entries: vec![EntryObservation {
-                plugin_id: "test".into(),
-                entry_id: "web".into(),
-                kind: "startup".into(),
-                plugin_root: "/tmp".into(),
-                status,
-                pid: None,
-                retry_after_ms: None,
-                reason: "observed transition".into(),
-            }],
-        }))
-    }
-
-    #[test]
-    fn doctor_preserves_each_observed_health_and_reload_distinction() {
-        for (state, expected) in [
-            (ActivationStatus::Running, Status::Pass),
-            (ActivationStatus::Active, Status::Pass),
-            (ActivationStatus::Stopped, Status::Warn),
-            (ActivationStatus::Backoff, Status::Warn),
-            (ActivationStatus::CapSkipped, Status::Warn),
-            (ActivationStatus::RestartRequired, Status::Warn),
-            (ActivationStatus::GaveUp, Status::Fail),
-            (ActivationStatus::Error, Status::Fail),
-        ] {
-            assert_eq!(
-                summarize(observed(state, ReloadStatus::Reconciled)).status,
-                expected,
-                "{state:?}"
-            );
-        }
-        assert_eq!(
-            summarize(observed(ActivationStatus::Running, ReloadStatus::Pending)).status,
-            Status::Warn
-        );
-        let Observation::Current(mut report) =
-            observed(ActivationStatus::Running, ReloadStatus::Rejected)
-        else {
-            panic!("test report");
-        };
-        report.rejected = Some(activation::RejectedGeneration {
-            requested: 2,
-            reason: "bad replacement".into(),
-        });
-        let unknown = Observation::Unknown {
-            reason: "configured source differs".into(),
-            last: Some(report),
-        };
-        assert_eq!(summarize(unknown).status, Status::Fail);
-    }
-
-    #[test]
-    fn empty_intent_does_not_hide_unreconciled_or_unreachable_activation() {
-        let Observation::Current(mut report) =
-            observed(ActivationStatus::Running, ReloadStatus::Reconciled)
-        else {
-            panic!("test report");
-        };
-        report.entries.clear();
-        assert_eq!(
-            summarize(Observation::Current(report.clone())).status,
-            Status::Pass
-        );
-        report.reload = ReloadStatus::Pending;
-        assert_eq!(summarize(Observation::Current(report)).status, Status::Warn);
-        assert_eq!(
-            summarize(activation::read_observation(Path::new("/unused"), None)).status,
-            Status::Warn
-        );
-    }
-
-    #[test]
-    fn broken_rows_are_not_hidden_by_valid_ones() {
-        let tmp = tempfile::tempdir().unwrap();
-        let source = CatalogSnapshot::from_entries(
-            tmp.path(),
-            &[phux_config::plugin::PluginConfigEntry {
-                manifest: tmp.path().join("missing.toml"),
-                enabled: true,
-            }],
-            0,
-        );
-        assert_eq!(broken_catalog(&source).unwrap().status, Status::Fail);
-    }
-}
+mod tests;
