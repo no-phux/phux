@@ -60,6 +60,44 @@ fn a_route_replacement_clears_ratios_even_when_all_numeric_ids_match() {
 }
 
 #[test]
+fn a_release_after_route_replacement_discards_the_old_preview_immediately() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
+    assert!((ratio(&rt) - 0.6).abs() < 1e-6);
+    rt.state.left_server();
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, true));
+    assert!(
+        (ratio(&rt) - 0.25).abs() < 1e-6,
+        "no later poll needed to clear the preview"
+    );
+    no_write(&client, &rt);
+}
+
+#[test]
+fn a_release_after_topology_replacement_never_retargets_the_old_path() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
+    let mut doc = stored(&client);
+    doc.groups[0].state.tree =
+        phux_client_core::layout::kill_pane(doc.groups[0].state.tree.as_ref().unwrap(), &id(2))
+            .unwrap();
+    install(&client, &doc, 2);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, true));
+    assert!((ratio(&rt) - 0.25).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
+fn an_unattached_window_cannot_start_a_preview_on_cached_handles() {
+    let (client, mut rt) = fixture(false);
+    rt.state.connection.status = phux_client_runtime::control::Status::Closed;
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
+    assert!(!rt.state.connection.divider.dragging());
+    assert!((ratio(&rt) - 0.25).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
 fn an_unavailable_session_retires_geometry_before_its_old_tree_returns() {
     let (client, mut rt) = fixture(false);
     rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
