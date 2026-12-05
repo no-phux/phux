@@ -218,9 +218,13 @@ run_child() {
     */*) [ -e "$1" ] || return 127 ;;
     *) command -v "$1" >/dev/null 2>&1 || return 127 ;;
   esac
-  # Background jobs get /dev/null stdin in non-interactive sh; keep the TTY.
+  # A non-interactive sh points a background job's stdin at /dev/null before
+  # its own redirections run, so `<&0` would copy /dev/null (dash does this).
+  # Hand the child the TTY through fd 3, saved before the job starts.
   launching_child=yes
-  "$@" <&0 &
+  exec 3<&0
+  "$@" <&3 3<&- &
+  exec 3<&-
   child_pid=$!
   launching_child=no
   # A signal caught between fork and `$!` was only recorded; forward it now.
