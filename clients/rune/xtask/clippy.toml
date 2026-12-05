@@ -1,0 +1,9 @@
+# Clippy reads the nearest clippy.toml and does not merge: this copies the
+# root clippy.toml's keys (tests/policy/style.rs), without Rune's UI-only
+# disallowed methods, whose paths this crate cannot reach.
+msrv = "1.99"
+avoid-breaking-exported-api = false
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+cognitive-complexity-threshold = 23

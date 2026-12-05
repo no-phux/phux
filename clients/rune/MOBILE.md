@@ -24,25 +24,25 @@ env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
   cargo run -- --phone --socket /tmp/phux-test/s --snap phone.png --at 3 --size 393x852
 ```
 
-Qualification (`scripts/qualify.sh`) launches the phone form beside the
+Qualification (`cargo xtask qualify`) launches the phone form beside the
 desktop one, so every CI build and release proves it draws a session.
 
 ## What works
 
 | Piece | Where |
 | --- | --- |
-| Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `ios/build.py`, `ios/qualify.py`, `ios/Sources/`, `ios/bridge/` |
+| Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `xtask/src/ios/build`, `xtask/src/ios/qualify`, `ios/Sources/`, `ios/bridge/` |
 | System text input through UIKit `UITextInput`; the desktop-hosted phone keeps its drawn keyboard | `ios/Sources/RuneInput.swift`, `src/desk/native_input/` |
 | Composer on iPhone, hidden until you tap the pencil beside Commands. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
-| Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `ios/build.py` (`Metadata.appintents`) |
-| Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator | `ios/Sources/App.swift`, `src/mobile/host.rs`, `ios/build.py` (`compile_assets`) |
+| Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `xtask/src/ios/build/swift.rs` (`Metadata.appintents`) |
+| Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator | `ios/Sources/App.swift`, `src/mobile/host.rs`, `xtask/src/ios/build/resources.rs` (`compile_assets`) |
 | Host services an embedded runtime cannot reach: pasteboard, attachment pickers, links, haptics, and a retryable failed surface | `src/mobile/host.rs`, `src/desk/phone/attach.rs`, `ios/Sources/RuneView.swift` (`serve`), `ios/Sources/Attachments.swift`, `ios/Sources/App.swift` |
 | Direct QUIC/WSS connection with an iOS-held key, pinned certificates and a Keychain token | `src/mobile.rs`, `ios/Sources/NativeIdentity.swift`, `ios/Sources/ConnectionForm.swift` |
 | Update over the earlier Swift app (`dev.phux.mobile`), carrying its last used computer | `ios/Sources/EarlierApp.swift`, `ios/Sources/EarlierHosts.swift` |
-| Direct-install (ad-hoc OTA) packaging without TestFlight | `ios/package_ota.py`, `ios/README.md` |
+| Direct-install (ad-hoc OTA) packaging without TestFlight | `xtask/src/ios/build/ota`, `ios/README.md` |
 | First-run pairing: Scan QR, Paste, or Tailscale discovery | `ios/Sources/OnboardingController.swift`, `ios/Sources/PairingFlow.swift`, `ios/Sources/TailscaleSetupController.swift`, `ios/Tailnet/`, `src/mobile.rs` |
 | The terminal on its own ground, framed by 44-point controls in its theme's tokens | `src/ui/phone.rs` (`surface`), `src/ui/spatial.rs` |
-| Liquid Glass on iOS for the top bar, Done, the Sessions footer and Back to terminal, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `ios/qualify.py` |
+| Liquid Glass on iOS for the top bar, Done, the Sessions footer and Back to terminal, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `xtask/src/ios/qualify/glass.rs` |
 | Every pane of the active split tab in its real arrangement, with a spring camera on the focused pane | `src/desk/layout.rs`, `src/ui/spatial.rs` |
 | Pane map, Move handle and a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |
 | One finger on the terminal: scroll with momentum, hold to select and copy, tap to open a link or click | `src/desk/phone/touch.rs`, `src/desk/mouse.rs`, `src/desk/links.rs` |

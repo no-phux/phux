@@ -32,7 +32,7 @@ const TARGET: &str = if cfg!(target_os = "macos") {
 } else {
     "unsupported"
 };
-/// The tail of this build's release archive name (scripts/package.sh).
+/// The tail of this build's release archive name (`cargo xtask package`).
 const PLATFORM: &str = if cfg!(target_os = "macos") {
     "macos-arm64.zip"
 } else if cfg!(target_arch = "aarch64") {
@@ -255,9 +255,9 @@ mod tests {
     /// The feed the release writes names this build's archive as we do.
     #[test]
     fn the_release_feed_publishes_this_target() {
-        let feed = include_str!("../scripts/feed.py");
-        let line = format!(r#""{TARGET}": "{PLATFORM}","#);
-        assert!(feed.contains(&line), "feed.py ARCHIVES lacks {line}");
+        let feed = include_str!("../xtask/src/feed.rs");
+        let line = format!(r#"("{TARGET}", "{PLATFORM}"),"#);
+        assert!(feed.contains(&line), "xtask feed ARCHIVES lacks {line}");
     }
 
     #[test]

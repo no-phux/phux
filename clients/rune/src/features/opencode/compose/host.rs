@@ -2,15 +2,16 @@
 //! and each answer, all on the pane's write lane (`lane`).
 
 use opencode_kit::client::Write;
-use opencode_kit::model::Pending;
+use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
+use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
 use session_view::TimelineHost;
-use session_view::composer::ComposerHost;
+use session_view::composer::{ComposerHost, attach_button};
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
+use session_view::pickers::PickerHost;
 
-use super::{Outgoing, acp_holds, guard_approval, lane};
+use super::{Outgoing, acp_holds, attach, guard_approval, lane};
 use crate::desk::Desk;
 
 impl ComposerHost for Desk {
@@ -33,41 +34,53 @@ impl ComposerHost for Desk {
     }
 
     fn composer_send(&mut self, _tx: &mut Tx) {
-        let text = self.composer_edit().text.trim().to_owned();
-        if text.is_empty() {
+        if !session_view::composer::ready(self) {
             return;
         }
-        let Some((session, lane)) = lane(self) else {
+        let text = self.composer_edit().text.trim().to_owned();
+        let Some((session, _)) = lane(self) else {
             return;
         };
         let busy = self.is_session_live(&session);
         let id = opencode_kit::client::message_id();
         let sent = text.clone();
+        let (agent, model) = self.picked_choice();
+        let (files, kept) = attach::take(self, &session);
         let prompt = Prompt {
             id: Some(id.clone()),
             text,
+            files,
+            agent,
+            model,
             ..Prompt::default()
         };
-        let went = lane
-            .send(Write::Send {
+        let choice = (prompt.agent.clone(), prompt.model.clone());
+        let went = lane(self).is_some_and(|(_, lane)| {
+            lane.send(Write::Send {
                 session: session.clone(),
                 prompt,
             })
-            .is_ok();
+            .is_ok()
+        });
         let compose = &mut self.features.opencode.compose;
         compose.note.remove(&session);
         if !went {
+            compose.attached.restore(&session, kept, Vec::new());
             let why = "Not sent: the connection to OpenCode closed. Your prompt is still in \
                        the field."
                 .to_owned();
             compose.outgoing.insert(session, Outgoing::Failed { why });
             return;
         }
+        compose
+            .picks
+            .send(&id, &session, choice.0.as_deref(), choice.1.as_ref());
         compose.outgoing.insert(
             session,
             Outgoing::Sending {
                 id,
                 text: sent,
+                files: kept,
                 busy,
             },
         );
@@ -97,9 +110,52 @@ impl ComposerHost for Desk {
         }
     }
 
-    fn composer_toolbar_items(&self, _p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
-        // Attachments, agents and models stay in OpenCode itself for now.
-        vec![spacer().key("room")]
+    /// `+`, then the agent, model and effort the next prompt runs with.
+    fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        let mut items = vec![attach_button::<Self>(p)];
+        items.extend(session_view::pickers::view::triggers(self, p));
+        items.push(spacer().key("room").min_w(0.0));
+        items
+    }
+
+    fn composer_set_hovered(&mut self, hovered: bool) {
+        self.pickers_mut().composer_hovered = hovered;
+    }
+
+    fn composer_attachments(&self) -> &[Attachment] {
+        let oc = &self.features.opencode;
+        oc.active
+            .as_deref()
+            .map_or(&[], |session| oc.compose.attached.files(session))
+    }
+
+    fn composer_remove_attachment(&mut self, identity: &str) {
+        let oc = &mut self.features.opencode;
+        let Some(session) = oc.active.clone() else {
+            return;
+        };
+        oc.compose.attached.remove_file(&session, identity);
+        oc.compose.note.remove(&session);
+    }
+
+    fn composer_paste_attachment(&mut self, attachment: Attachment) -> bool {
+        attach::paste(self, attachment)
+    }
+
+    fn composer_paste_files(&mut self, files: &[std::path::PathBuf]) -> bool {
+        attach::paths(self, files)
+    }
+
+    fn composer_pick_attachment(&mut self, tx: &mut Tx) {
+        let options = FileDialogOptions {
+            title: "Attach files".to_owned(),
+            ..FileDialogOptions::default()
+        };
+        tx.open_files(options, |d: &mut Self, chosen, _| {
+            if let Ok(Some(paths)) = chosen {
+                attach::paths(d, &paths);
+            }
+        });
     }
 
     fn composer_below_toolbar(&self, p: &Pal) -> Option<El> {
@@ -149,6 +205,9 @@ impl ComposerHost for Desk {
     }
 
     fn composer_on_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if self.pickers().open().is_some() && self.picker_key(ev, tx) {
+            return true;
+        }
         if self.composer_busy() && session_view::composer::is_stop_shortcut_tx(ev, tx) {
             if !tx.key_repeat() {
                 self.composer_stop(tx);

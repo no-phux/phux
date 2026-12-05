@@ -10,10 +10,13 @@ use serde_json::Value;
 use super::{Compose, Outgoing};
 
 impl Compose {
-    /// Drop what came through another phux connection.
+    /// Drop what came through another phux connection: the person's own
+    /// drafts and files stay.
     pub(in crate::features::opencode) fn forget(&mut self) {
         *self = Self {
             drafts: std::mem::take(&mut self.drafts),
+            attached: std::mem::take(&mut self.attached),
+            reads: std::mem::take(&mut self.reads),
             ..Self::default()
         };
     }
@@ -80,7 +83,7 @@ impl Compose {
         match heard {
             Incoming::Info(info) => {
                 self.parents.insert(info.id.clone(), info.parent.clone());
-                false
+                self.picks.info(info)
             }
             Incoming::Pending {
                 session,
@@ -89,8 +92,14 @@ impl Compose {
                 ..
             } => self.reread(session, permissions, forms),
             Incoming::Event { ty, data } => self.event(ty, data),
-            Incoming::PromptAccepted { session, id } => self.accepted(session, id, busy(session)),
-            Incoming::SendFailed { session, id, error } => self.send_failed(session, id, error),
+            Incoming::PromptAccepted { session, id } => {
+                self.picks.accepted(id);
+                self.accepted(session, id, busy(session))
+            }
+            Incoming::SendFailed { session, id, error } => {
+                self.picks.failed(id);
+                self.send_failed(session, id, error)
+            }
             Incoming::RequestReplied(_) => true,
             Incoming::InterruptAcknowledged { session, .. } => self.stopping.remove(session),
             Incoming::Failed(error) if error.method != "GET" => self.write_failed(error),
@@ -137,6 +146,7 @@ impl Compose {
                 let id = data["id"].as_str().or_else(|| data["form"]["id"].as_str());
                 id.is_some_and(|id| self.settle(id))
             }
+            "session.agent.selected" | "session.model.selected" => self.picks.selected(ty, data),
             "session.inbox.enqueued" => self.inbox(data, true),
             "session.inbox.delivered" | "session.inbox.cancelled" => self.inbox(data, false),
             "session.execution.succeeded"
@@ -192,10 +202,19 @@ impl Compose {
 
     fn send_failed(&mut self, session: &str, id: &str, error: &WireError) -> bool {
         let sent = match self.outgoing.get(session) {
-            Some(Outgoing::Sending { id: sent, text, .. }) if sent == id => Some(text.clone()),
+            Some(Outgoing::Sending {
+                id: sent,
+                text,
+                files,
+                ..
+            }) if sent == id => Some((text.clone(), files.clone())),
             Some(Outgoing::Queued { id: sent }) if sent == id => None,
             _ => return false,
         };
+        // Its files go back on the prompt, beside any added since.
+        let (sent, files) = sent.unzip();
+        self.attached
+            .restore(session, files.unwrap_or_default(), Vec::new());
         // Its words go back into the field, unless something new is there.
         let draft = self.drafts.entry(session.to_owned()).or_default();
         if let Some(text) = sent.filter(|_| draft.text.trim().is_empty()) {

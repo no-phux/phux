@@ -60,6 +60,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".github/actions/setup-rust-lane/**": ["phux"],
   ".github/actions/setup-web-cache/**": ["web"],
   ".github/actions/rune-host/**": ["rune"],
+  // The Rune tag and release-train jobs build the xtask with it.
+  ".github/actions/rune-xtask/**": ["rune"],
   // Also used by release workflows outside the lane model.
   ".github/actions/setup-bun/**": [...SURFACES],
   "packaging/setup-linux-release-userspace.sh": [],

@@ -22,8 +22,8 @@ Commands below do not claim complete coverage; observed runs are in [evidence](.
 | Narrow | `cargo nextest run --locked -p phux-server --lib state::org::lifecycle`; substitute `runtime::organization`, `runtime::revocation_conformance`, `hub::relay`, `runtime::upgrade`, `upgrade::blob::golden`. Paste: `cargo nextest run --locked -p phux-client-runtime control_plane::paste`. |
 | Binding | `cargo test --locked -p phux-client-ffi --no-default-features --features uniffi --lib` (`binding-uniffi-test`, `just/gates.just`); not foreign-app proof. |
 | Browser | `just web-vt-check`: Node ABI/VT wasm tests; `PHUX_WEB_ENGINE=1` adds pinned engine reproduction. `just web-client-check`: wasm tests, shipping `wasm-pack build --target web --release --out-dir pkg --locked`, then Chrome via `bun tools/main.ts web-browser`. `just web-check` runs both; Node is not paint proof. |
-| Rune | `just rune-check`: separate locked workspace/all-feature tests (code policy included) plus driver tests (`just/rune.just`); root never reaches it. `just rune-snap /absolute/scratch/frames` paints, not OS interaction. |
-| Packaged Rune | `bash clients/rune/scripts/qualify.sh ARCHIVE PHUX EVIDENCE_DIR`: same-source isolated server/archive/headless frames, available Linux X11/Wayland branches. Name branches executed. |
+| Rune | `just rune-check`: separate locked workspace/all-feature tests (code policy included) plus the `xtask` driver tests (`just/rune.just`); root never reaches it. `just rune-snap /absolute/scratch/frames` paints, not OS interaction. |
+| Packaged Rune | `cargo xtask qualify ARCHIVE PHUX EVIDENCE_DIR` (in `clients/rune`): same-source isolated server/archive/headless frames, available Linux X11/Wayland branches. Name branches executed. |
 | Perf | `just e2e`: server `measure`; `just stress`: `phux-server/stress,phux-terminal/stress`, allocation tests. `just perf-icount`: x86_64/Nix. See [evidence](./architecture-qualification-evidence.md#executed) for historical echo measurements. |
 
 Independent build shapes: default/lean; headless MCP without TUI/VT; `phux-client` + `phux-mcp` with `--all-targets --no-default-features --features phux-client/testkit`; `phux --no-default-features --bin phux`; `phux-tui --all-targets --no-default-features`; runtime engine/headless no-default; UniFFI above; wasm; Rune/iOS. Workspace feature union cannot substitute. `bun tools/main.ts build-features-check` (`tools/src/cargo/build-features.ts`) inspects production graphs, including engine-free server/terminal-interface/config, not behavior.
@@ -124,13 +124,15 @@ Current artifact/surface routes:
 ```sh
 bash packaging/build-mobile-ffi-xcframework.sh --full --out /absolute/scratch/apple-ffi
 bash packaging/build-mobile-ffi-android.sh --out /absolute/scratch/android-ffi
-python3 clients/rune/ios/build.py --target simulator --out /absolute/scratch/ios-sim
-python3 clients/rune/ios/build.py --target device --out /absolute/scratch/ios-device
 cargo build --locked -p phux
-python3 clients/rune/ios/qualify.py --app '/absolute/scratch/ios-sim/Phux Rune.app' \
-  --phux "$PWD/target/debug/phux" --out /absolute/scratch/ios-proof
-python3 clients/rune/ios/qualify.py --app '/absolute/scratch/ios-sim/Phux Rune.app' \
-  --phux "$PWD/target/debug/phux" --transport wss --out /absolute/scratch/ios-wss-proof
+phux="$PWD/target/debug/phux"
+cd clients/rune
+cargo xtask ios build --target simulator --out /absolute/scratch/ios-sim
+cargo xtask ios build --target device --out /absolute/scratch/ios-device
+cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+  --phux "$phux" --out /absolute/scratch/ios-proof
+cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+  --phux "$phux" --transport wss --out /absolute/scratch/ios-wss-proof
 ```
 
 FFI outputs: matching `Generated/PhuxFFI.swift`/`PhuxFFI.xcframework`, or Kotlin/`jniLibs/{arm64-v8a,x86_64}/libphux_client_ffi.so`, plus design/provenance/hashes. Apple smoke only calls `bridgeReady()`; Android cross-build is not interaction proof. Foreign-language scenarios must execute exact artifacts, outcomes/presentation/callback retirement included. Rune UIKit/Metal is not UniFFI proof.

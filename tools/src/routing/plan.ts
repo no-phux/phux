@@ -58,7 +58,7 @@ export const LINUX_QUALIFY = ["linux-aarch64", "packaging"] as const;
 export const PERF_BASELINE_LABEL = "perf-baseline";
 
 /** Whether a pull_request payload carries `label`. Other events do not. */
-/** Release-bot heads: release-please and the Rune version train (clients/rune/scripts/release.py). */
+/** Release-bot heads: release-please and the Rune version train (clients/rune/xtask/src/release, `cargo xtask release`). */
 export const RELEASE_HEAD_PREFIXES = ["release-please--", "rune-release/"] as const;
 
 /**

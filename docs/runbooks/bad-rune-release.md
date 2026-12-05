@@ -21,8 +21,8 @@ a crash there still ships.
    gh release download "rune-v$good" --repo no-phux/phux --dir "$dir" \
      --pattern '*.zip' --pattern '*.tar.gz' --pattern '*.sha256'
    git show "rune-v$good:crates/phux-protocol/src/lib.rs" > "$dir/lib.rs"
-   python3 clients/rune/scripts/feed.py build "$good" \
-     "$(git rev-parse "rune-v$good^{commit}")" "$dir" "$dir/lib.rs" > "$dir/rune.json"
+   sha="$(git rev-parse "rune-v$good^{commit}")"
+   (cd clients/rune && cargo xtask feed build "$good" "$sha" "$dir" "$dir/lib.rs") > "$dir/rune.json"
    gh release upload channels "$dir/rune.json" --clobber --repo no-phux/phux
    ```
 

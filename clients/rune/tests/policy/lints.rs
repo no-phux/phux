@@ -128,3 +128,17 @@ fn each_exception_is_set_and_explained() {
     }
     assert_none(&problems);
 }
+
+/// The xtask crate (clients/rune/xtask) holds the same bar as Rune.
+#[test]
+fn xtask_lints_are_runes() {
+    let mut manifest = super::toml(&super::rune().join("xtask/Cargo.toml"));
+    let Some(Value::Table(xtask)) = manifest.remove("lints") else {
+        panic!("clients/rune/xtask/Cargo.toml has no [lints]");
+    };
+    assert_eq!(
+        xtask,
+        rune_lints(),
+        "clients/rune/xtask/Cargo.toml [lints] must equal clients/rune/Cargo.toml [lints]"
+    );
+}

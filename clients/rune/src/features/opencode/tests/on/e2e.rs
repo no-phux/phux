@@ -210,3 +210,84 @@ fn opencode_e2e_the_composer_writes_to_a_real_server() {
     let printed = format!("{:?}", rt.state.features);
     assert!(!printed.contains(&password), "the password stays unprinted");
 }
+
+/// The pickers list the real server's catalog; a prompt goes with the
+/// `plan` agent and a text file, and the server keeps both. With
+/// `RUNE_OPENCODE_E2E_MODEL=provider/model` the prompt also picks that
+/// model; otherwise it runs on the server's own default.
+#[test]
+#[ignore = "needs an isolated OpenCode server: see the module doc"]
+fn opencode_e2e_pickers_and_files_reach_a_real_server() {
+    use session_view::pickers::PickerHost as _;
+
+    let (url, password) = server();
+    let opencode = opencode_kit::client::Server::anonymous(&url).with_password(&password);
+    let dir = std::env::temp_dir().to_string_lossy().into_owned();
+    let session = opencode.create_session(&dir).expect("a session").id;
+    eprintln!("e2e: session {session}");
+
+    let (_replica, mut rt) = connected(url, &password, &session);
+    let listed = |d: &Desk| !d.pickers().agents.is_empty() && !d.pickers().models.is_empty();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !listed(&rt.state) {
+        let oc = &rt.state.features.opencode;
+        assert!(
+            Instant::now() < deadline,
+            "the catalog never listed: front {:?}, active {:?}, {:?}, {:?}",
+            oc.front,
+            oc.active,
+            oc.compose.picks,
+            oc.live
+        );
+        std::thread::sleep(Duration::from_millis(20));
+        settle(&mut rt);
+    }
+    let pk = rt.state.pickers();
+    eprintln!(
+        "e2e: catalog: agents {:?}, {} models",
+        pk.agents,
+        pk.models.len()
+    );
+    assert!(
+        pk.agents.iter().any(|a| a == "plan"),
+        "OpenCode's plan agent"
+    );
+    rt.update(|d, tx| {
+        d.open_picker(session_view::pickers::Kind::Agent);
+        d.choose_picker_tx("plan", tx);
+    });
+    if let Ok(model) = std::env::var("RUNE_OPENCODE_E2E_MODEL") {
+        let key = model.replacen('/', ":", 1);
+        rt.update(|d, tx| {
+            d.open_picker(session_view::pickers::Kind::Model);
+            d.choose_picker_tx(&key, tx);
+        });
+        eprintln!("e2e: picked model {model}");
+    }
+    let notes = opencode_kit::model::Attachment {
+        mime: "text/plain".to_owned(),
+        name: "e2e-notes.txt".to_owned(),
+        bytes: b"phux e2e attachment\n".to_vec().into(),
+        media: None,
+    };
+    rt.update(|d, _| {
+        d.composer_paste_attachment(notes);
+    });
+    assert_eq!(rt.state.composer_attachments().len(), 1);
+    send(&mut rt, &session);
+    wait(&mut rt, 20, "the session to run with plan", |d| {
+        d.picker_running().is_some_and(|r| r.agent == "plan")
+    });
+    eprintln!("e2e: the server runs the session with plan");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !texts(&rt).contains("e2e-notes.txt") {
+        assert!(
+            Instant::now() < deadline,
+            "the file never reached the timeline"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+        settle(&mut rt);
+    }
+    eprintln!("e2e: the file is in the timeline");
+    stop(&mut rt, &session);
+}

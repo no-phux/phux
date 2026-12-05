@@ -11,18 +11,21 @@ For native held-menu callback ownership, see [Native menus](./NATIVE_MENUS.md).
 
 Requires Xcode with iOS simulator SDK, Rust's `aarch64-apple-ios-sim` and
 `aarch64-apple-ios` targets, plus the repository's normal build dependencies.
-Minimum iOS is 26.0. Run from the repository root with absolute evidence paths
+Minimum iOS is 26.0. Build the server at the repository root, then run the
+`cargo xtask ios` drivers from `clients/rune` with absolute evidence paths
 outside the worktree:
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-python3 clients/rune/ios/build.py --target simulator --out /absolute/scratch/ios-sim
-python3 clients/rune/ios/build.py --target device --out /absolute/scratch/ios-device
 env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE cargo build --locked -p phux
-python3 clients/rune/ios/qualify.py --app '/absolute/scratch/ios-sim/Phux Rune.app' \
-  --phux "$PWD/target/debug/phux" --out /absolute/scratch/ios-proof
-python3 clients/rune/ios/qualify.py --app '/absolute/scratch/ios-sim/Phux Rune.app' \
-  --phux "$PWD/target/debug/phux" --transport wss --out /absolute/scratch/ios-wss-proof
+phux="$PWD/target/debug/phux"
+cd clients/rune
+cargo xtask ios build --target simulator --out /absolute/scratch/ios-sim
+cargo xtask ios build --target device --out /absolute/scratch/ios-device
+cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+  --phux "$phux" --out /absolute/scratch/ios-proof
+cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+  --phux "$phux" --transport wss --out /absolute/scratch/ios-wss-proof
 ```
 
 The direct Swift/static-library build needs no generated Xcode project or
@@ -44,14 +47,14 @@ Another app identity: [Distribution](./DISTRIBUTION.md).
 
 ### Direct installation without TestFlight
 
-`build.py --target device` still produces an unsigned bundle. To make an
+`ios build --target device` still produces an unsigned bundle. To make an
 installable preview, obtain an **ad-hoc distribution** profile for the exact
 `sh.phux.rune.ios` App ID, the existing Apple Distribution certificate and
 each intended phone's registered UDID. An old phone's profile does not
 authorize a newer phone merely because Xcode knows its name.
 
 ```sh
-python3 clients/rune/ios/package_ota.py \
+cargo xtask ios package-ota \
   --app '/absolute/scratch/ios-device/Phux Rune.app' \
   --profile /absolute/private/Rune.mobileprovision \
   --identity APPLE_DISTRIBUTION_CERTIFICATE_SHA1 \
@@ -98,7 +101,7 @@ credential reset, app launch or silent-OTA claim is part of delivery.
 
 ### Native qualification
 
-`qualify.py` creates and deletes its own exact simulator UDID, selects a
+`ios qualify` creates and deletes its own exact simulator UDID, selects a
 compatible available runtime/model pair, and owns a same-source server on a
 short temporary socket with clean configuration. All commands are bounded.
 It mints a one-use ticket on a private `paired` server, imports the QR payload

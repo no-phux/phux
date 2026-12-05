@@ -72,7 +72,7 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   const ios = steps(job(build, "ios-native")).map(run).join("\n");
   for (const command of [
     "aarch64-apple-ios-sim aarch64-apple-ios",
-    "test_*.py",
+    "cargo test --locked --package xtask",
     "--target simulator",
     "--target device",
     "swift test",
@@ -81,15 +81,15 @@ test("the split preserves real native, trust, transport and signed-byte qualific
     '"$PWD/target/debug/phux"',
   ])
     expect(ios).toContain(command);
-  expect(ios.match(/python3 clients\/rune\/ios\/qualify.py/g)?.length).toBe(2);
+  expect(ios.match(/cargo xtask ios qualify/g)?.length).toBe(2);
   const desktop = steps(action("rune-host")).map(run).join("\n");
   for (const command of [
     "cargo test --locked --all-features",
-    "clients/rune/scripts/package.sh",
+    "cargo xtask package",
     "sign-macos-desktop.sh --check-config",
     "xcrun stapler validate",
     "spctl --assess",
-    "clients/rune/scripts/qualify.sh",
+    "cargo xtask qualify",
   ])
     expect(desktop).toContain(command);
   // Tags still select all hosts and iOS by default, not the PR Linux subset.
@@ -116,7 +116,7 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   const x86 = job(build, "linux-x86_64");
   const arm = job(build, "linux-aarch64");
   expect(str(x86["name"])).toBe("linux-x86_64");
-  expect(steps(x86).map(run).join("\n")).not.toContain("test_*.py");
+  expect(steps(x86).map(run).join("\n")).not.toContain("--package xtask");
   expect(str(arm["name"])).toBe("linux-aarch64");
   expect(str(arm["runs-on"])).toBe("ubuntu-24.04-arm");
   expect(str(arm["if"])).toContain("inputs.qualify");
@@ -134,7 +134,7 @@ test("macOS tests the final archive's TMD through the ignored library adapter be
   expect(launch?.["if"]).toBe("inputs.qualify == 'true'");
   const script = run(launch ?? {});
   expect(script.startsWith("set -euo pipefail\n")).toBe(true);
-  expect(script.indexOf("clients/rune/scripts/qualify.sh")).toBeLessThan(
+  expect(script.indexOf("cargo xtask qualify")).toBeLessThan(
     script.indexOf('if [[ "$(uname -s)" == Darwin ]]'),
   );
   for (const command of [
@@ -154,7 +154,7 @@ test("macOS tests the final archive's TMD through the ignored library adapter be
     expect(script).toContain(command);
   }
   expect(script).not.toContain("--release");
-  expect(script).not.toContain("python3 clients/rune/scripts/bundle_tmd.py");
+  expect(script).not.toContain("cargo xtask bundle-tmd");
   expect(host.indexOf(launch ?? {})).toBeLessThan(
     host.findIndex((step) => uses(step).startsWith("actions/upload-artifact@")),
   );
@@ -218,7 +218,10 @@ test.each(["ci.yml", "rune-macos.yml"])(
   "%s cannot replace pending native A with docs-only B",
   (file) => {
     const classifier = new Classifier();
-    const a = runeMacosPlan(classifier.classify(["clients/rune/ios/tailnet.py"]), "push");
+    const a = runeMacosPlan(
+      classifier.classify(["clients/rune/xtask/src/ios/build/tailnet/mod.rs"]),
+      "push",
+    );
     const b = runeMacosPlan(classifier.classify(["docs/install.md"]), "push");
     const newer = { ...push, sha: "b".repeat(40) };
     const admitted = new Map([
@@ -495,5 +498,7 @@ test("native completion reconciles drafts without running release-please a secon
       .map(run)
       .join("\n"),
   ).toContain("ci-green");
-  expect(capture(["git", "show", "HEAD:clients/rune/scripts/release.py"])).toContain('"ci-green"');
+  expect(capture(["git", "show", "HEAD:clients/rune/xtask/src/release/train.rs"])).toContain(
+    '"ci-green"',
+  );
 });

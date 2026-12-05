@@ -14,7 +14,7 @@ pub(crate) struct Note {
 }
 
 /// Newest first, from `news.json`. The release train puts each release's
-/// changes on top (`scripts/release.py`); a hand-written note can go there
+/// changes on top (`cargo xtask release`); a hand-written note can go there
 /// too. The bell lights until the person opens the panel after it ships.
 #[expect(
     clippy::expect_used,

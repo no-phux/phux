@@ -34,7 +34,7 @@ struct AgentActivity: ActivityAttributes {
 }
 
 /// The presence in the App Group the app and its widgets share. Both bundles
-/// name the group (build.py `--app-group`); one without a group has no
+/// name the group (`cargo xtask ios build --app-group`); one without a group has no
 /// widgets, so there is nothing to keep.
 enum AgentPresenceStore {
     /// The kind the app has always shipped: a widget a person already placed

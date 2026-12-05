@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 # Rune's wgpu/winit graph stays out of the main phux workspace's lock.
 [workspace]
-members = ["ios/bridge"]
+members = ["ios/bridge", "xtask"]
 default-members = ["."]
 
 [dependencies]

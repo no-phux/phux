@@ -1,7 +1,7 @@
 # phux on the Mac
 
 What the desktop app does with macOS beyond its window. Everything here
-needs the packaged app (`scripts/package.sh`): it is declared in the
+needs the packaged app (`cargo xtask package`): it is declared in the
 bundle's `Info.plist`.
 
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
