@@ -5,6 +5,18 @@ use crate::desk::Shown;
 use crate::palette::Target;
 use crate::test_support::terminal::Replica;
 
+fn await_legacy(desk: &mut Desk) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while desk.plugins.actions.running.is_some() || !desk.plugins.actions.retired.is_empty() {
+        desk.pump_plugin_actions();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "legacy owner did not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn desk_with_client() -> Desk {
     let replica = Replica::new(85, 24, 2);
     let mut desk = crate::test_support::window();
@@ -111,17 +123,13 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     let drawn = hits[0].item.target.clone();
     desk.palette_run_target(drawn, &mut rune::Tx::default());
     assert!(!desk.palette_open);
-    let delivery = desk.plugins.actions.running.take().unwrap();
-    desk.machines.current = Some("remote-b".into());
+    assert!(desk.plugins.actions.running.is_some());
     desk.connection.shown = Some(Shown {
         resource: ResourceId::local(2),
         view: None,
     });
     std::fs::write(path.join("continue"), "").unwrap();
-    delivery
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    await_legacy(&mut desk);
     let captured: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path.join("context.json")).unwrap()).unwrap();
     assert_eq!(captured["source"], "rune_palette");

@@ -264,7 +264,8 @@ impl Desk {
     }
 
     pub(super) fn plugin_retirement_capacity(&mut self) -> bool {
-        if self.plugins.retiring.len() < super::MAX_RETIREMENTS {
+        if self.plugins.retiring.len() + self.plugins.actions.retired.len() < super::MAX_RETIREMENTS
+        {
             return true;
         }
         self.say(NoticeKind::Error, "Too many retired extensions still await exact cleanup evidence. Inspect Extension Diagnostics; no new invocation was launched.");
