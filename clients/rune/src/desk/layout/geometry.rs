@@ -44,6 +44,10 @@ impl Owner {
 }
 
 impl Geometry {
+    pub(super) const fn owned(&self) -> bool {
+        self.owner.is_some()
+    }
+
     pub(super) fn project(&mut self, doc: &ArrangementDoc) -> ArrangementDoc {
         self.ratios.reconcile(doc);
         self.ratios.project(doc).into_owned()

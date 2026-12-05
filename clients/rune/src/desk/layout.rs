@@ -90,7 +90,10 @@ impl Desk {
         let listed = self.listed_resources();
         let preview = self.split_preview(client);
         let arrangement = effective.map(|(key, doc)| {
-            let mut doc = preview.map_or(doc, |preview| self.connection.geometry.project(&preview));
+            let mut doc = preview.map_or(doc, |preview| {
+                self.connection.divider.reconcile(key, &preview);
+                self.connection.geometry.project(&preview)
+            });
             self.choose_slot_tabs(&mut doc, &shown);
             (key, doc)
         });

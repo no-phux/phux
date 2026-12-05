@@ -75,13 +75,9 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let was_dragging = self.connection.divider.dragging();
-        let Some((session, doc)) = self.effective_arrangement(&client) else {
+        let Some((session, doc)) = self.divider_arrangement(&client) else {
             return;
         };
-        if was_dragging && !self.connection.divider.dragging() {
-            return;
-        }
         let Some(group) = doc.groups.get(doc.active) else {
             return;
         };
@@ -97,11 +93,29 @@ impl Desk {
             return;
         }
         self.connection.divider.forget();
-        if let Some(tree) = with_ratio(tree, &path, ratio)
-            && let Err(error) = self.record_client_geometry(&client, group.id, &tree)
-        {
-            self.divider_not_saved(&error);
+        if let Some(tree) = with_ratio(tree, &path, ratio) {
+            match self.record_client_geometry(&client, group.id, &tree) {
+                Ok(_) => return,
+                Err(error) => self.divider_not_saved(&error),
+            }
         }
+        // A refused or vanished target must not leave the old held preview
+        // painted until some later poll happens to refresh the window.
+        self.refresh_layout(&client);
+        self.fit();
+    }
+
+    fn divider_arrangement(&mut self, client: &Client) -> Option<(SessionKey, ArrangementDoc)> {
+        let was_dragging = self.connection.divider.dragging();
+        let arrangement = self.effective_arrangement(client);
+        let retired = was_dragging && !self.connection.divider.dragging();
+        if retired || !self.connection.geometry.owned() {
+            self.connection.divider.forget();
+            self.refresh_layout(client);
+            self.fit();
+            return None;
+        }
+        arrangement
     }
 
     #[expect(
