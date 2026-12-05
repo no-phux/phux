@@ -17,23 +17,31 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
+    // A panel's fade can't skip its middle without blinking: the frames
+    // where it is between 15% and 85% opaque show the terminal's text
+    // through its words. The modal entry and its scrim
+    // (`motion::solid_soon`) keep that to one or two frames (8 to 17 ms at
+    // 120 Hz) each way, no step over a third of its opacity a frame. Each
+    // row counts the pairs of lines those frames hold, open and close, in
+    // every cell that opens it: the palette's 13 a time, Settings' 3 in
+    // and 6 out.
     vec![
         AllowRow::new(
             "ink-overlap",
-            "",
-            "palette/open-close",
-            "the palette fades in and out over the terminal, whose text shows \
-             through its panel for the tenth of a second it is under 85% opaque",
+            "grid-@",
+            "palette/open-close|palette/query|palette/arrows",
+            "the palette is solid a frame into its fade in and two into its \
+             fade out; the terminal's lines under its rows read through then",
         )
-        .max(8),
+        .max(39),
         AllowRow::new(
             "ink-overlap",
-            "stage/terminal",
-            "settings/open-close",
-            "Settings fades in and out over the terminal, whose text shows \
-             through its sheet for the tenth of a second it is under 85% opaque",
+            "grid-@",
+            "settings/open-close|settings/sections",
+            "Settings is solid two frames into its fade in and out; the \
+             terminal's lines under its sheet read through for those two",
         )
-        .max(2),
+        .max(12),
     ]
 }
 

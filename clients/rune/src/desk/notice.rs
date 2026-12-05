@@ -19,6 +19,8 @@ use rune_kit::toast_stack::{
 };
 
 use super::Desk;
+
+mod voice;
 use crate::alerts::{Alert, Target};
 
 /// Set once the "New here?" tip has been shown, or onboarding taught its keys.
@@ -62,15 +64,22 @@ pub struct Notice {
 pub enum ToastInput {
     /// The pointer came onto the stack or moved over it: it expands.
     PointerOver,
-    /// The pointer left the stack: it collapses.
+    /// The pointer left the stack: it collapses, unless a click pinned it.
     PointerLeft,
+    /// A click on a toast: pins the stack open, or lets a pinned one go.
+    Pin,
 }
 
 impl ToastInput {
-    const fn event(self, now: f64) -> ToastEvent<Notice> {
+    const fn event(self, now: f64, pinned: bool) -> Option<ToastEvent<Notice>> {
         match self {
-            Self::PointerOver => ToastEvent::PointerOver { now },
-            Self::PointerLeft => ToastEvent::PointerLeft { now },
+            Self::PointerOver => Some(ToastEvent::PointerOver { now }),
+            Self::PointerLeft if pinned => None,
+            Self::PointerLeft => Some(ToastEvent::PointerLeft { now }),
+            // Pinning opens it as its hotkey would; letting go closes it
+            // even under the pointer, which opens it again on its way back.
+            Self::Pin if pinned => Some(ToastEvent::Escape { now }),
+            Self::Pin => Some(ToastEvent::Hotkey { now }),
         }
     }
 }
@@ -81,6 +90,8 @@ pub struct Toasts {
     stack: ToastStack<Notice>,
     /// The toast whose offer is running, while it runs.
     taking: Option<u64>,
+    /// A click holds the stack open after the pointer leaves.
+    pinned: bool,
 }
 
 impl Toasts {
@@ -97,6 +108,11 @@ impl Toasts {
     /// Every toast lays out at its own height.
     pub fn expanded(&self) -> bool {
         self.state().expanded()
+    }
+
+    /// A click holds the stack open.
+    pub const fn pinned(&self) -> bool {
+        self.pinned
     }
 
     /// The toast in front.
@@ -143,8 +159,24 @@ impl Desk {
 
     /// The toast region heard the pointer.
     pub fn toast_input(&mut self, input: ToastInput, tx: &mut Tx) {
-        let effects = self.toasts.stack.step(input.event(self.clock));
+        let Some(event) = input.event(self.clock, self.toasts.pinned) else {
+            return;
+        };
+        if input == ToastInput::Pin {
+            self.toasts.pinned = !self.toasts.pinned;
+        }
+        let effects = self.toasts.stack.step(event);
         self.toast_effects(effects, Some(tx));
+    }
+
+    /// A click on a toast: pins the stack open, or lets a pinned one go.
+    /// A press handler has no `Tx`, so a wake has the next poll set the
+    /// timers that letting go resumes.
+    pub fn pin_toasts(&mut self) {
+        self.toast_input(ToastInput::Pin, &mut Tx::default());
+        if let Some(waker) = &self.waker {
+            waker();
+        }
     }
 
     /// Toast `id`'s offer: the toast goes, then its action runs.
@@ -293,7 +325,7 @@ impl Desk {
 
     /// Take down the toasts whose time is up, and wake for the next one.
     /// "Uploading" stays for as long as that's true.
-    pub(super) fn expire_notice(&mut self, tx: &mut Tx) -> bool {
+    pub(crate) fn expire_notice(&mut self, tx: &mut Tx) -> bool {
         let released = self.hold_for_uploads();
         let now = self.clock;
         let effects = self.toasts.stack.step(ToastEvent::Tick { now });
@@ -350,6 +382,11 @@ impl Desk {
             }
         }
         self.notice = self.toasts.front().map(|e| e.options.clone());
+        // A pin holds the stack open only while it is open: one toast
+        // left collapses it, and the next arrives collapsed.
+        if !self.toasts.expanded() {
+            self.toasts.pinned = false;
+        }
         closed
     }
 }
@@ -429,6 +466,23 @@ mod tests {
         desk.take_offer_of(id);
         assert!(desk.settings_open, "the tip's action ran");
         assert_eq!(texts(&desk), ["Copied"], "only the tip went");
+    }
+
+    #[test]
+    fn a_click_pins_the_stack_open_past_the_pointer_until_another() {
+        let mut desk = desk();
+        desk.say(NoticeKind::Error, "Rename failed");
+        let tx = &mut Tx::default();
+        desk.pin_toasts();
+        assert!(desk.toasts().expanded() && desk.toasts().pinned());
+        desk.toast_input(ToastInput::PointerLeft, tx);
+        assert!(desk.toasts().expanded(), "the pin holds it open");
+        assert!(!tick(&mut desk, 30.0), "and its time waits");
+        desk.pin_toasts();
+        assert!(!desk.toasts().expanded() && !desk.toasts().pinned());
+        assert!(tick(&mut desk, 42.0), "its time runs again");
+        desk.say(NoticeKind::Info, "Copied");
+        assert!(!desk.toasts().pinned(), "nothing left, no pin");
     }
 
     #[test]

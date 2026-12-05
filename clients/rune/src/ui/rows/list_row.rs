@@ -363,9 +363,11 @@ impl ListRow {
         let m = self.rhythm.metrics(t);
         let base = self.shell(&m);
         let base = match (self.selected, self.slides) {
-            (true, Some(list)) => base.child(super::selection_pill(list, m.radius, t)),
+            (selected, Some(list)) => {
+                base.child(super::selection_slot(list, selected, m.radius, t))
+            }
             (true, None) => lifted(base, t),
-            (false, _) => base,
+            (false, None) => base,
         };
         // A mark sits on the title's line over a row of several lines;
         // a one-line row centres it.

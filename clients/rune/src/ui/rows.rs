@@ -41,6 +41,18 @@ pub(crate) fn selection_pill(group: &'static str, radius: f32, t: &Tokens) -> El
         .a11y_hidden()
 }
 
+/// Where a row's [`selection_pill`] sits: the pill while `selected`, else
+/// an empty stand-in, so what follows keeps its place among the row's
+/// children as the pill comes and goes. Without it, the selection moving
+/// would remount the contents of both rows it leaves and reaches.
+pub(crate) fn selection_slot(group: &'static str, selected: bool, radius: f32, t: &Tokens) -> El {
+    if selected {
+        selection_pill(group, radius, t)
+    } else {
+        el().absolute(0.0, 0.0).inert().a11y_hidden()
+    }
+}
+
 /// What a selected label weighs: one step up from its role, so selection
 /// reads without the text changing size or width much.
 pub(crate) fn selected_font(base: TextStyle) -> TextStyle {

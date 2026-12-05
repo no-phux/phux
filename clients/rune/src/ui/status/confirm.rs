@@ -6,8 +6,8 @@ use rune::el;
 use rune_kit::{Button, ButtonVariant};
 
 use crate::desk::local_forward::Open;
-use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::layout::OVERLAY;
+use crate::ui::tokens::{GlassSurface, SheetWidth};
 
 use super::*;
 
@@ -214,8 +214,9 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let t = p;
     let card = question_card(desk, t)?;
-    // The card pops in as every other modal does, over a scrim that
-    // fades: siblings in a holder, so each plays its own entrance.
+    // The card pops in as every other modal does, over a scrim: siblings
+    // in a holder that fades as a modal's scrim does (`motion::modal`),
+    // the scrim riding it and the card scaling up inside it.
     let sheet = row()
         .key("confirm-sheet")
         // It arrives as nothing, so the card plays its own entrance.
@@ -240,7 +241,7 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(
         el().key("confirm")
             .cover()
-            .transition(crate::ui::motion::holder(t.motion.pop, t))
+            .transition(crate::ui::motion::modal(t))
             .child(scrim)
             .child(sheet),
     )
@@ -277,9 +278,13 @@ fn question_card(desk: &Desk, t: &Tokens) -> Option<El> {
         );
     Some(
         Surface::new(Tier::Overlay)
-            .edge(Edging::Outline)
+            .edge(Edging::Sheen)
             .radius(t.radius.lg)
-            .ground(Ground::Fill(t.roles.layer.overlay.paint()))
+            .ground(Ground::glass(
+                GlassSurface::Overlay,
+                t.roles.layer.overlay,
+                desk.phone.is_some(),
+            ))
             .dress(card, t),
     )
 }
@@ -366,7 +371,12 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     Some(
         Surface::new(Tier::Floating)
             .radius(t.radius.lg)
-            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .ground(Ground::glass(
+                GlassSurface::Floating,
+                t.roles.layer.raised,
+                desk.phone.is_some(),
+            ))
+            .edge(Edging::Sheen)
             .dress(surface, t),
     )
 }

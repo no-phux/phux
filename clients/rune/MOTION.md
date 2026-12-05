@@ -38,7 +38,8 @@ whoever caused it, so a motion test that passes there can still snap in
 the app. Use `live` for anything about motion.
 
 The live window never runs the app's `setup` or `poll`: they reach this
-machine's server, machines and plugins. Its poll only keeps the clock.
+machine's server, machines and plugins. Its poll only keeps the clock
+and takes down a toast whose time is up, as the app's does.
 
 ## What the gate can't catch
 

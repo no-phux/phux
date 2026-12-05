@@ -41,6 +41,10 @@ impl Scene {
         replica.feed(SCREEN);
         let mut desk = super::window();
         replica.show(&mut desk);
+        // Attached, as a real window's link is once it is up: the
+        // hermetic window never runs the poll that would say so, and its
+        // title bar would read `Connecting…` for ever.
+        desk.connection.status = phux_client_runtime::control::Status::Attached;
         if split {
             let second = ResourceId::local(2);
             desk.connection

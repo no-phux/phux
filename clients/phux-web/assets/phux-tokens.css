@@ -145,6 +145,7 @@
   --phux-glass-blur-overlay: 40px;
   --phux-glass-blur-phone-bar: 30px;
   --phux-glass-blur-composer: 30px;
+  --phux-glass-blur-toast: 28px;
   --phux-glow-blur: 12px;
   --phux-glow-alpha: 0.22;
   --phux-layer-ground: #141619;
@@ -1166,6 +1167,7 @@
     --phux-glass-blur-overlay: 0px;
     --phux-glass-blur-phone-bar: 0px;
     --phux-glass-blur-composer: 0px;
+    --phux-glass-blur-toast: 0px;
   }
 }
 

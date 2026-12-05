@@ -508,12 +508,13 @@ impl Tokens {
     }
 
     /// The one modal entry: entries scale up from `enter_scale` on the pop
-    /// spring, exits fade on its quicker exit.
+    /// spring, exits fade on its quicker exit, both solid soon
+    /// ([`super::motion::solid_soon`]).
     pub(crate) fn enter(&self) -> rune::Transition {
-        rune::Transition::asymmetric(
+        super::motion::solid_soon(rune::Transition::asymmetric(
             rune::Transition::scale(self.motion.enter_scale).springs(self.motion.pop),
             rune::Transition::opacity().springs(self.motion.pop),
-        )
+        ))
     }
 
     /// `c` at opacity `a`, blend-correct (`Kit::alpha`).

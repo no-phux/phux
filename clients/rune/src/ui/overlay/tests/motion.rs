@@ -1,5 +1,5 @@
-//! How the overlays move: toasts that rise over one another and sink
-//! away, the question card that pops over its scrim, the Inbox drawer
+//! How the overlays move: toasts that rise over one another and fade
+//! where they stood, the question card that pops over its scrim, the Inbox drawer
 //! that slides in and back out while its items close up, and the hover
 //! title bar that drops from the top edge. Each is caught mid-flight,
 //! then landed, and lands at once under Reduce Motion.
@@ -38,8 +38,11 @@ fn slot(id: u64) -> String {
     format!("toast-slot-{id}")
 }
 
+/// A new toast rises over the last, which fades where it stood, gone
+/// before the new one has risen: their words never read over each other,
+/// and nothing sinks back the way it came.
 #[test]
-fn a_new_toast_rises_over_the_last_which_sinks_away() {
+fn a_new_toast_rises_over_the_last_which_fades_where_it_stood() {
     let mut rt = window(true, None, false);
     rt.update(|d, _| d.say(NoticeKind::Info, "Copied 3 lines"));
     settle(&mut rt);
@@ -48,13 +51,13 @@ fn a_new_toast_rises_over_the_last_which_sinks_away() {
     rt.update(|d, _| d.say(NoticeKind::Info, "Copied 4 lines"));
     let second = front(&rt);
     assert_ne!(first, second, "a toast of its own");
-    run_frames(&mut rt, 3);
+    run_frames(&mut rt, 1);
     let rising = at(&rt, &slot(second));
     let old = element(&rt, &slot(first), true);
     assert!(partway(old.opacity), "the old one fades: {}", old.opacity);
     assert!(
-        old.rect[1] > rest[1] + 0.5,
-        "and sinks: {:?} from {rest:?}",
+        (old.rect[1] - rest[1]).abs() < 0.5,
+        "where it stood: {:?} at {rest:?}",
         old.rect
     );
     settle(&mut rt);
@@ -63,12 +66,12 @@ fn a_new_toast_rises_over_the_last_which_sinks_away() {
         rising[1] > landed[1] + 0.5,
         "it rises: {rising:?} to {landed:?}"
     );
-    // Dismissed (or expired), it sinks away as itself.
+    // Dismissed (or expired), it fades where it is, as itself.
     rt.update(move |d, _| d.dismiss_toast(second));
-    run_frames(&mut rt, 3);
+    run_frames(&mut rt, 1);
     let going = element(&rt, &slot(second), true);
     assert!(
-        partway(going.opacity) && going.rect[1] > landed[1] + 0.5,
+        partway(going.opacity) && (going.rect[1] - landed[1]).abs() < 0.5,
         "{going:?}"
     );
 }
@@ -93,21 +96,22 @@ fn the_question_pops_in_over_a_scrim_of_its_own_and_fades_away() {
     let mut rt = window(true, None, false);
     settle(&mut rt);
     ask(&mut rt);
-    run_frames(&mut rt, 3);
+    run_frames(&mut rt, 1);
     let card = element(&rt, "confirm-bar", false);
-    let scrim = element(&rt, "confirm-scrim", false);
+    // The scrim rides what holds it, which fades in as every modal does.
+    let holder = element(&rt, "confirm", false);
     assert!(partway(card.scale), "the card grows in: {}", card.scale);
     assert!(
-        partway(scrim.opacity),
+        partway(holder.opacity),
         "the scrim fades in: {}",
-        scrim.opacity
+        holder.opacity
     );
     settle(&mut rt);
     let card = element(&rt, "confirm-bar", false);
     assert!((card.scale - 1.0).abs() < 1e-3 && (card.opacity - 1.0).abs() < 1e-3);
     rt.update(|d, _| d.pending = None);
-    run_frames(&mut rt, 3);
-    let going = element(&rt, "confirm-bar", true);
+    run_frames(&mut rt, 1);
+    let going = element(&rt, "confirm", true);
     assert!(
         partway(going.opacity),
         "it fades on the pop's exit: {}",

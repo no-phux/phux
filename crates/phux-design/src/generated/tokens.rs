@@ -478,6 +478,7 @@ pub struct GlassBlur {
     pub overlay: f32,
     pub phone_bar: f32,
     pub composer: f32,
+    pub toast: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1643,7 +1644,7 @@ pub const MOTION: Motion = Motion {
 pub const MATERIAL: Material = Material {
     default: "solid",
     glass: Glass {
-        r#where: &["sidebar", "titlebar", "floating", "overlay", "phone_bar", "composer"],
+        r#where: &["sidebar", "titlebar", "floating", "overlay", "phone_bar", "composer", "toast"],
         blur: GlassBlur {
             sidebar: 30.0,
             titlebar: 30.0,
@@ -1651,6 +1652,7 @@ pub const MATERIAL: Material = Material {
             overlay: 40.0,
             phone_bar: 30.0,
             composer: 30.0,
+            toast: 28.0,
         },
         tint: GlassTints {
             dark: GlassTint {

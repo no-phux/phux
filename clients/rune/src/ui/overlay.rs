@@ -10,7 +10,7 @@ use phux_client_runtime::publication::GridFrame;
 use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{El, TextStyle, Transition, col, el, row, text, text_input};
-use rune_kit::toast_stack::{ToastEntry, VISIBLE};
+use rune_kit::toast_stack::{PEEK, ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion};
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
@@ -111,13 +111,15 @@ fn notice_text(notice: &Notice, t: &Tokens) -> El {
 }
 
 /// The toasts, bottom left (top on a phone), clear of the live pill, in
-/// the kit's notifications region: the front one alone while the stack is
-/// collapsed, and up to [`VISIBLE`] of them, newest nearest the edge,
-/// while the pointer holds it open (`Desk::toasts`). A phone reads one
-/// notice at a time inside the stage; its content and actions scroll
-/// above the composer. Timers pause while held. The inbox's footer says
-/// the front one instead while the drawer is open. Opaque: the house look
-/// keeps glass off toasts (`material.glass.where`).
+/// the kit's notifications region. Each is liquid glass (`Glass::Toast`)
+/// that leads with a brief headline over one line of detail. Collapsed,
+/// the front one shows with up to two more peeking behind it; the
+/// pointer over the stack, or a click that pins it, opens every one of up
+/// to [`VISIBLE`] at its own height, detail and all, newest nearest the
+/// edge, growing up on the list spring. Timers pause while it is open
+/// (`Desk::toasts`). A phone reads one notice at a time inside the stage;
+/// its content and actions scroll above the composer. The inbox's footer
+/// says the front one instead while the drawer is open.
 pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     if desk.inbox.open {
@@ -129,7 +131,8 @@ pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
         return Some(phone_toast::view(desk, front, t));
     }
     let s = &t.space;
-    let shown: Vec<_> = if toasts.expanded() {
+    let open = toasts.expanded();
+    let shown: Vec<_> = if open {
         toasts.entries().iter().rev().take(VISIBLE).collect()
     } else {
         vec![front]
@@ -139,11 +142,18 @@ pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     // one it replaces and an expired one leaves as itself; the rest close
     // up on the list spring.
     let lines = shown.into_iter().rev().map(|entry| {
+        let front = entry.id == front.id;
+        let card = toast_card(desk, entry, front, open, t);
+        let card = if front && !open {
+            peeked(card, toasts.entries().len() - 1, t)
+        } else {
+            card
+        };
         row()
             .key(format!("toast-slot-{}", entry.id))
             .w_full()
             .transition(super::motion::toast(t))
-            .child(toast_card(desk, entry, entry.id == front.id, t))
+            .child(card)
     });
     let stack = col()
         .key("toast-stack")
@@ -169,10 +179,46 @@ fn toast_hover(desk: &mut Desk, inside: bool, tx: &mut rune::Tx) {
     desk.toast_input(input, tx);
 }
 
-/// One toast: its words (with the machine's dot when it names one), its
-/// offer and its close. The front toast keeps the plain keys
-/// (`toast`, `toast-offer`, `toast-close`); those behind it add their id.
-fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) -> El {
+/// The front toast of a collapsed stack with `behind` more under it: up
+/// to two glass edges peek over its top, each a step higher and narrower,
+/// so the stack reads as a stack before the pointer opens it. They are
+/// glass's tint without a blur of their own; the front one's frosts them.
+fn peeked(card: El, behind: usize, t: &Tokens) -> El {
+    let s = &t.space;
+    let r = t.radius.md;
+    let overlay = t.roles.layer.overlay;
+    let tint = (t.glass(Glass::Toast, overlay)).map_or_else(|| overlay.paint(), |(_, tint)| tint);
+    let peeks = (1..=behind.min(VISIBLE - 1)).rev().map(|k| {
+        let k32 = k as f32;
+        let inset = k32 * s.s3;
+        let peek = el()
+            .key(format!("toast-peek-{k}"))
+            .pin(Some(inset), Some(-k32 * PEEK), Some(inset), None)
+            .h(r * 2.0)
+            .transition(super::motion::fade(t))
+            .inert()
+            .a11y_hidden();
+        Surface::new(Tier::Floating)
+            .radius(r)
+            .ground(Ground::Fill(tint))
+            .edge(Edging::Sheen)
+            .dress(peek, t)
+    });
+    // Sized by the card alone: the peeks hang outside its box.
+    row()
+        .key("toast-front")
+        .shrink()
+        .max_w(EXTENTS.toast_w)
+        .children(peeks)
+        .child(card)
+}
+
+/// One toast: an error's mark, the machine's dot when it names one, its
+/// headline over its detail, its offer and its close. Collapsed, the
+/// detail is one line; open, it wraps whole. A click pins the stack open,
+/// or lets it go. The front toast keeps the plain keys (`toast`,
+/// `toast-offer`, `toast-close`); those behind it add their id.
+fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, t: &Tokens) -> El {
     let notice = &entry.options;
     let id = entry.id;
     let s = &t.space;
@@ -183,26 +229,34 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
             format!("{base}-{id}")
         }
     };
-    let ground = t.roles.layer.overlay.paint();
+    let ground = t.roles.layer.overlay;
     let toast = row()
         .key(key("toast"))
         .on_drag(keep_from_pane)
+        .on_press(|d: &mut Desk| d.pin_toasts())
+        .cursor(rune::Cursor::Pointer)
+        .help(if desk.toasts().pinned() {
+            "Click to let go"
+        } else {
+            "Click to keep open"
+        })
         .shrink()
         .max_w(EXTENTS.toast_w)
         .min_h(s.row_h + s.s2)
         .pl(s.s3)
         .pr(s.s1)
-        .py(s.s1)
+        .py(s.s2)
         .gap(s.s2)
         .items_center()
         .continuous_corners()
         // Its slot moves it; becoming the front swaps only its keys.
         .transition(Transition::none())
-        .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
-        .child(notice_words(notice, t));
+        .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground.paint())))
+        .child(toast_words(notice, open, t));
     let toast = Surface::new(Tier::Floating)
-        .radius(t.radius.md)
-        .ground(Ground::Fill(ground))
+        .radius(t.radius.lg)
+        .ground(Ground::Glass(Glass::Toast, ground))
+        .edge(Edging::Sheen)
         .dress(toast, t);
     let toast = match notice.action {
         Some((label, _)) => toast.child(
@@ -222,6 +276,41 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         t,
         move |d: &mut Desk| d.dismiss_toast(id),
     ))
+}
+
+/// A toast's headline over its detail, an error's mark beside them (never
+/// colour alone). The headline is the voice, so a reader hears the words
+/// instead: the detail carries the announcement, or the headline when the
+/// words are brief enough to be their own.
+fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> El {
+    let r = &t.roles;
+    let headline = text(notice.headline().to_owned())
+        .font(t.ty.label.semibold())
+        .color(r.text.text.paint())
+        .truncate();
+    let words = match notice.detail() {
+        Some(_) => {
+            let detail = notice_text(notice, t).color(r.text.dim.paint());
+            let detail = if open {
+                detail
+            } else {
+                detail.max_lines(1).truncate()
+            };
+            col().min_w(0.0).child(headline.a11y_hidden()).child(detail)
+        }
+        None => col().min_w(0.0).child(headline.role("status")),
+    };
+    let words = words.grow(1.0).min_w(0.0);
+    match notice.kind {
+        NoticeKind::Error => row()
+            .gap(t.space.icon_gap)
+            .items_center()
+            .grow(1.0)
+            .min_w(0.0)
+            .child(badge::mark(t, State::Failed, t.icon.size.md).a11y_hidden())
+            .child(words),
+        NoticeKind::Info | NoticeKind::Tip => words,
+    }
 }
 
 /// Find is keyed under the stage so a live resize can move it without
@@ -312,6 +401,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         Surface::new(Tier::Floating)
             .radius(t.radius.md)
             .ground(Ground::Glass(Glass::Floating, r.layer.overlay))
+            .edge(Edging::Sheen)
             .dress(bar, t),
     )
 }
@@ -441,10 +531,17 @@ pub(super) fn history(
         .key(format!("live-{id}"))
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
-    // Unread, the pill is the accent's own button; read, it rests on the
-    // overlay like any floating surface.
+    // Unread, the pill is the accent's own button; read, it is floating
+    // glass over the history it brings you back from.
     let pill = if unread == 0 {
-        Surface::new(Tier::Floating).ground(Ground::Fill(t.roles.layer.overlay.paint()))
+        let overlay = t.roles.layer.overlay;
+        Surface::new(Tier::Floating)
+            .ground(Ground::glass(
+                Glass::Floating,
+                overlay,
+                desk.phone.is_some(),
+            ))
+            .edge(Edging::Sheen)
     } else {
         Surface::new(Tier::Floating).edge(Edging::Shadow)
     }
