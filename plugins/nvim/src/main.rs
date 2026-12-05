@@ -9,10 +9,11 @@ mod input;
 mod pane;
 mod render;
 mod rpc;
+mod runtime;
 
 use std::fs::OpenOptions;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 
 const USAGE: &str = "usage: phux-nvim [nvim arguments]
@@ -27,7 +28,7 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             Ok(())
         }
-        Some("daemon") if args.len() >= 2 => daemon::run(Path::new(&args[1]), &args[2..]),
+        Some("daemon") if args.len() >= 2 => run_daemon(Path::new(&args[1]), &args[2..]),
         Some("pane") if args.len() == 3 => match args[2].parse() {
             Ok(id) => pane::run(Path::new(&args[1]), id),
             Err(_) => Err(std::io::Error::other("bad pane id")),
@@ -52,6 +53,11 @@ fn leave_plugin_dir() {
     }
 }
 
+fn run_daemon(socket: &Path, args: &[String]) -> std::io::Result<()> {
+    let _runtime = runtime::Runtime::adopt(socket)?;
+    daemon::run(socket, args)
+}
+
 fn launch(args: &[String]) -> std::io::Result<()> {
     if std::env::var_os("PHUX_TERMINAL_ID").is_none() {
         return Err(std::io::Error::other("run this inside a phux pane"));
@@ -63,12 +69,12 @@ fn launch(args: &[String]) -> std::io::Result<()> {
         .status()
         .map_err(|e| std::io::Error::other(format!("can't run nvim: {e}")))?;
     leave_plugin_dir();
-    let base = runtime_dir().join(format!("phux-nvim-{}", std::process::id()));
-    let socket = base.with_extension("sock");
+    let runtime = runtime::Runtime::create()?;
+    let socket = runtime.socket();
     let log = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(base.with_extension("log"))?;
+        .open(runtime.log())?;
     // Its own process group, so the pane's hangup doesn't reach it: closing
     // the launcher's pane must leave the other panes running.
     Command::new(std::env::current_exe()?)
@@ -80,12 +86,6 @@ fn launch(args: &[String]) -> std::io::Result<()> {
         .stdout(Stdio::null())
         .stderr(log)
         .spawn()?;
+    runtime.release();
     pane::run(&socket, 0)
-}
-
-/// Short and private: a Unix socket's path has a small limit.
-fn runtime_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .or_else(|| std::env::var_os("TMPDIR"))
-        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
 }

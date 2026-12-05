@@ -46,6 +46,8 @@ const ROUTES: Record<string, Surface[]> = {
   "distros/**": ["phux"],
   // First-party plugins and runnable CLI examples are native test inputs.
   "plugins/**": ["phux"],
+  // Standalone workspace: native CI runs its real Neovim/two-TUI gate.
+  "plugins/nvim/**": ["phux", "native"],
   "examples/**": ["phux"],
   // Rune's plugin UI tests load the agent board example as shipped.
   "examples/plugins/agent-board/**": ["rune"],
@@ -128,6 +130,7 @@ const ROUTES: Record<string, Surface[]> = {
   ".config/zig-toolchain.json": [...SHARED, ...ZIG, "rune"],
   // The lint lane runs build-features-check against the real graph.
   "just/{gates,test,build}.just": ["phux"],
+  "just/test.just": ["phux", "native"],
   "tools/src/dev/e2e.ts": ["phux"],
   // Compile-free recipes and scripts that guards or release workflows run.
   // The root justfile is imports and `default`.

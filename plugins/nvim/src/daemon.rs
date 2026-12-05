@@ -5,6 +5,7 @@
 //! Everything runs on this one thread, fed by a channel: a reader thread for
 //! Neovim, two threads per pane, and one per `phux spawn`.
 
+mod delivery;
 mod io;
 mod typing;
 
@@ -18,7 +19,7 @@ use std::time::Duration;
 use rmpv::Value;
 
 use crate::grid::{Grids, Kind};
-use crate::input::{Event as Input, Parser};
+use crate::input::Parser;
 use crate::render::{Rect, View};
 use crate::rpc::{Msg, Nvim, handle, read_loop};
 use io::{spawn_acceptor, spawn_pane, spawn_writer};
@@ -80,15 +81,9 @@ struct Daemon {
     socket: PathBuf,
     /// Neovim's current window, as the Lua last said; 0 before setup.
     current: i64,
-    /// A `nvim_set_current_win` of ours not answered yet: reports sent
-    /// before it ran are stale.
-    current_req: Option<u32>,
-    /// Input waiting for `current_req`'s answer.
-    held: Vec<(u32, Vec<Input>)>,
-    /// The pane last typed in. phux's focus is the client's, so a plugin
-    /// can't move it: after `<C-w>l` the keys keep arriving here and must
-    /// keep following Neovim. See [`Daemon::on_input`].
-    typing: Option<u32>,
+    delivery: delivery::Delivery,
+    /// Exactly one delivery RPC may be outstanding.
+    delivery_req: Option<(u32, Option<usize>)>,
     chan_req: u32,
     setup_req: u32,
     ready: bool,
@@ -105,7 +100,6 @@ struct Daemon {
 
 /// Runs until Neovim exits or the last pane goes away.
 pub fn run(socket: &Path, args: &[String]) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
     let (tx, rx) = channel();
     spawn_acceptor(listener, tx.clone());
@@ -132,9 +126,8 @@ pub fn run(socket: &Path, args: &[String]) -> std::io::Result<()> {
         next_pane: 1,
         socket: socket.to_owned(),
         current: 0,
-        current_req: None,
-        held: Vec::new(),
-        typing: None,
+        delivery: delivery::Delivery::default(),
+        delivery_req: None,
         chan_req: 0,
         setup_req: 0,
         ready: false,
@@ -154,9 +147,6 @@ pub fn run(socket: &Path, args: &[String]) -> std::io::Result<()> {
         }
     }
     d.shutdown();
-    let _ = std::fs::remove_file(socket);
-    // a clean end needs no log
-    let _ = std::fs::remove_file(socket.with_extension("log"));
     Ok(())
 }
 
@@ -190,6 +180,9 @@ impl Daemon {
     }
 
     fn shutdown(&mut self) {
+        for pane in self.delivery.cancel() {
+            eprintln!("phux-nvim: refused unfinished input from pane {pane}: editor stopped");
+        }
         for p in &self.panes {
             if let Some(s) = &p.surface {
                 let _ = s.stream.shutdown(Shutdown::Both);
@@ -254,10 +247,7 @@ impl Daemon {
                 self.nvim.flush();
             }
             Msg::Response { id, err, result } => {
-                if Some(id) == self.current_req {
-                    self.current_req = None;
-                    self.release_held();
-                }
+                self.delivery_response(id, err.is_none(), &result);
                 if let Some(e) = err {
                     eprintln!("phux-nvim: neovim: {e}");
                 } else if id == self.chan_req {
@@ -304,11 +294,18 @@ impl Daemon {
                     self.draw();
                 }
             }
-            // from before our own change ran; the report after it is coming
-            "phux_nvim_win" if self.current_req.is_none() => {
+            // Global editor focus is rendering information, never input authority.
+            "phux_nvim_win" => {
                 self.current = win;
                 self.follow_focus();
                 self.draw();
+            }
+            "phux_nvim_fence" => {
+                if params.get(1).and_then(Value::as_bool) == Some(false) {
+                    eprintln!("phux-nvim: closed target; queued input tail refused");
+                }
+                self.delivery.fenced(win);
+                self.pump_delivery();
             }
             "phux_nvim_reopen" => {
                 if self.pane_of_win(win).is_some() {
@@ -555,9 +552,6 @@ impl Daemon {
         };
         let win = self.panes[i].win;
         self.panes.remove(i);
-        if self.typing == Some(id) {
-            self.typing = None;
-        }
         if self.panes.is_empty() {
             self.done = true;
             return;

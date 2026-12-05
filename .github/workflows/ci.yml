@@ -386,6 +386,15 @@ jobs:
           bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
       # `just native-smoke`, without installing just.
       - run: bun tools/main.ts native-smoke
+      - name: Provision pinned Neovim 0.12.6
+        run: |
+          sudo apt-get install -y python3-venv
+          curl -fsSL https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-linux-x86_64.tar.gz -o "$RUNNER_TEMP/nvim.tar.gz"
+          echo "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87  $RUNNER_TEMP/nvim.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - name: Standalone Neovim and two real TUI clients
+        run: bash plugins/nvim/tests/check.sh "${CARGO_TARGET_DIR:-target}/debug/phux"
 
   # Fast-path PRs skip packaging and the second Linux host.
   rune:
