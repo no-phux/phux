@@ -92,7 +92,7 @@ impl Desk {
         let arrangement = effective.map(|(key, doc)| {
             let mut doc = preview.map_or(doc, |preview| {
                 self.connection.divider.reconcile(key, &preview);
-                self.connection.geometry.project(&preview)
+                self.connection.divider.geometry.project(&preview)
             });
             self.choose_slot_tabs(&mut doc, &shown);
             (key, doc)

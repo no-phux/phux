@@ -1,15 +1,17 @@
-//! Uncommitted pointer preview; release and arrow steps commit window-private
-//! geometry. There is no arrangement write, optimistic echo or timeout.
+//! Window-owned divider presentation: durable local ratios and a transient
+//! pointer gesture share one owner. Neither publishes an arrangement write.
 
 use phux_client_core::layout::{ArrangementDoc, ClientGeometry, LayoutNode};
 use phux_client_runtime::Client;
 use phux_protocol::ids::{OperationId, SessionKey};
 
-use super::{MIN_RATIO, SplitPath, with_ratio};
+use super::{MIN_RATIO, SplitPath, geometry::Geometry, with_ratio};
 use crate::desk::Desk;
 
 #[derive(Debug, Default)]
 pub(crate) struct Divider {
+    /// Committed ratios and their identity witness outlive a cancelled drag.
+    pub(super) geometry: Geometry,
     pub(crate) held: Option<(SplitPath, f32)>,
     context: Option<Context>,
     topology: Option<LayoutNode>,
@@ -109,7 +111,7 @@ impl Desk {
         let was_dragging = self.connection.divider.dragging();
         let arrangement = self.effective_arrangement(client);
         let retired = was_dragging && !self.connection.divider.dragging();
-        if retired || !self.connection.geometry.owned() {
+        if retired || !self.connection.divider.geometry.owned() {
             self.connection.divider.forget();
             self.refresh_layout(client);
             self.fit();
@@ -131,7 +133,7 @@ impl Desk {
     }
 
     /// Painting uses the private projection, with a context-qualified gesture
-    /// preview on top. Committed geometry lives beside Connection.layout.
+    /// preview on top. The divider owner retains committed geometry.
     pub(in crate::desk) fn divider_shown(
         &self,
         _client: &Client,
