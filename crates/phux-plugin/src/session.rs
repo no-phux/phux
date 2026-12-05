@@ -50,13 +50,34 @@ pub struct ActionSession {
 impl ActionSession {
     /// Await one effect. A closed stream means no more effects can arrive.
     pub async fn next_request(&mut self) -> Option<EffectRequest> {
-        self.requests.recv().await
+        let mut retirement = self.cancel.subscribe();
+        if self.is_retired() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            _ = retirement.changed() => None,
+            request = self.requests.recv() => if self.is_retired() { None } else { request },
+        }
+    }
+    /// Check immediately before client-side admission, alongside private generation,
+    /// connection epoch and captured-target checks. Retirement never grants authority.
+    #[must_use]
+    pub fn is_retired(&self) -> bool {
+        *self.cancel.borrow() || self.requests.is_closed() || self.replies.is_closed()
     }
     /// Nonblocking bridge for synchronous adapters; poll on their own event loop.
     /// # Errors
     /// Empty means no work yet, disconnected means retired.
     pub fn try_next_request(&mut self) -> Result<EffectRequest, mpsc::error::TryRecvError> {
-        self.requests.try_recv()
+        if self.is_retired() {
+            return Err(mpsc::error::TryRecvError::Disconnected);
+        }
+        let request = self.requests.try_recv()?;
+        if self.is_retired() {
+            return Err(mpsc::error::TryRecvError::Disconnected);
+        }
+        Ok(request)
     }
     /// Reply only after private captured-generation/epoch/target admission.
     /// # Errors
@@ -65,6 +86,9 @@ impl ActionSession {
         &self,
         reply: EffectReply,
     ) -> Result<(), mpsc::error::SendError<EffectReply>> {
+        if self.is_retired() {
+            return Err(mpsc::error::SendError(reply));
+        }
         self.replies.send(reply).await
     }
     /// Nonblocking reply for synchronous adapters.
@@ -74,6 +98,9 @@ impl ActionSession {
         &self,
         reply: EffectReply,
     ) -> Result<(), mpsc::error::TrySendError<EffectReply>> {
+        if self.is_retired() {
+            return Err(mpsc::error::TrySendError::Closed(reply));
+        }
         self.replies.try_send(reply)
     }
     /// Retire work immediately. Late replies cannot revive a session.
@@ -104,6 +131,7 @@ struct Worker {
     requests: mpsc::Sender<EffectRequest>,
     replies: mpsc::Receiver<EffectReply>,
     cancel: watch::Receiver<bool>,
+    retire: watch::Sender<bool>,
     completion: oneshot::Sender<SessionOutput>,
 }
 
@@ -112,6 +140,7 @@ fn channels() -> (ActionSession, Worker) {
     let (replies, reply_rx) = mpsc::channel(1);
     let (cancel, cancel_rx) = watch::channel(false);
     let (completion_tx, completion) = oneshot::channel();
+    let retire = cancel.clone();
     (
         ActionSession {
             requests,
@@ -123,6 +152,7 @@ fn channels() -> (ActionSession, Worker) {
             requests: request_tx,
             replies: reply_rx,
             cancel: cancel_rx,
+            retire,
             completion: completion_tx,
         },
     )
@@ -138,7 +168,7 @@ pub fn start_action_session(
     supported: &[Capability],
 ) -> Result<ActionSession, PluginActionError> {
     let spec = process::SessionSpec::resolve(config_path, request, supported)?;
-    Ok(start_async(spec))
+    start_async(spec)
 }
 
 /// Launch the exact declaration from an already captured catalog, without reloading
@@ -150,9 +180,9 @@ pub fn start_catalog_action_session(
     request: &PluginActionRequest,
     supported: &[Capability],
 ) -> Result<ActionSession, PluginActionError> {
-    Ok(start_async(process::SessionSpec::from_catalog(
+    start_async(process::SessionSpec::from_catalog(
         catalog, request, supported,
-    )?))
+    )?)
 }
 
 /// Exact-catalog synchronous bridge with the same owned channel endpoint.
@@ -168,10 +198,11 @@ pub fn start_catalog_action_session_blocking(
     )?)
 }
 
-fn start_async(spec: process::SessionSpec) -> ActionSession {
+fn start_async(spec: process::SessionSpec) -> Result<ActionSession, PluginActionError> {
+    let runtime = tokio::runtime::Handle::try_current().map_err(std::io::Error::other)?;
     let (session, worker) = channels();
-    tokio::spawn(process::run(spec, worker));
-    session
+    runtime.spawn(process::run(spec, worker));
+    Ok(session)
 }
 
 /// Same channel API on a dedicated owned runtime thread, for Rune/sync embedders.
