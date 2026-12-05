@@ -96,9 +96,14 @@ impl Desk {
         // Output alone can't move anything: no layout pass per keystroke.
         let rearrange = changed || observation.events.iter().any(moves_layout);
         let reshaped = observation.events.iter().any(changes_resources);
+        let marks = self.activities.revision();
         for event in observation.events {
             changed |= self.apply(client, event, tx);
         }
+        // A mark, name or question that changed what a row shows moves as
+        // an arrival does: the state's mark crossfades and its word rolls
+        // in rather than popping. A busy agent's restatements move nothing.
+        let reshaped = reshaped || self.activities.revision() != marks;
         (changed, rearrange, reshaped)
     }
 

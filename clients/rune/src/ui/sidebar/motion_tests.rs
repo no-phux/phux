@@ -304,7 +304,8 @@ fn the_selection_slides_from_row_to_row() {
     show(&mut rt, 1);
     settle(&mut rt);
     let from = at(&rt, element_keys::SIDEBAR_SELECTION).0;
-    let to = at(&rt, &row_slot(3)).0;
+    // The row itself: its slot holds the room below it too.
+    let to = at(&rt, &element_keys::sidebar_row(&ResourceId::local(3))).0;
     show(&mut rt, 3);
     run_frames(&mut rt, 3);
     let sliding = at(&rt, element_keys::SIDEBAR_SELECTION).0;
@@ -326,6 +327,34 @@ fn the_selection_slides_from_row_to_row() {
     assert_eq!(title(&rt, 3), title(&rt, 1));
 }
 
+/// Where row `id`'s title sits in the tree: its identity.
+fn title_path(rt: &Runtime<Desk>, id: u32) -> String {
+    let row = element_keys::sidebar_row(&ResourceId::local(id));
+    (rt.elements().into_iter())
+        .find(|e| e.key.as_deref() == Some("sidebar-resource-title") && e.path.contains(&row))
+        .map_or_else(|| panic!("{row}'s title is drawn"), |e| e.path)
+}
+
+#[test]
+fn the_selection_moving_keeps_every_rows_identity() {
+    let mut rt = listed(true);
+    show(&mut rt, 1);
+    settle(&mut rt);
+    let before = [title_path(&rt, 1), title_path(&rt, 3)];
+    show(&mut rt, 3);
+    run_frames(&mut rt, 2);
+    let leaving: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| e.exiting && e.path.contains("sidebar-row-"))
+        // The pill itself flies to its new row, where it takes its
+        // stand-in's place.
+        .filter(|e| !e.path.contains(element_keys::SIDEBAR_SELECTION))
+        .filter(|e| !e.path.ends_with(crate::ui::rows::NO_SELECTION))
+        .map(|e| e.path)
+        .collect();
+    assert!(leaving.is_empty(), "no row's content remounts: {leaving:?}");
+    assert_eq!([title_path(&rt, 1), title_path(&rt, 3)], before);
+}
+
 #[test]
 fn under_reduce_motion_the_selection_moves_at_once() {
     let mut rt = listed(true);
@@ -334,7 +363,8 @@ fn under_reduce_motion_the_selection_moves_at_once() {
     settle(&mut rt);
     show(&mut rt, 3);
     rt.frame(TICK);
-    let to = at(&rt, &row_slot(3)).0;
+    // The row itself: its slot holds the room below it too.
+    let to = at(&rt, &element_keys::sidebar_row(&ResourceId::local(3))).0;
     let landed = at(&rt, element_keys::SIDEBAR_SELECTION).0;
     assert!((landed[1] - to[1]).abs() < 0.01, "{landed:?} at {to:?}");
 }
@@ -469,4 +499,29 @@ fn under_reduce_motion_the_sessions_step_aside_at_once() {
         (aside - one[1]).abs() < 1.0,
         "in the held one's place at once: {aside}"
     );
+}
+
+/// The sidebar folding away and back as a press moves it: the drawer
+/// narrows, and the sidebar inside keeps its open width and rides the
+/// drawer's edge, so its rows slide whole instead of reflowing.
+#[test]
+fn the_sidebar_slides_whole_with_its_drawer() {
+    use crate::test_support::{GALLERY, SCALE, live, window};
+    let mut rt = live::live(window(), GALLERY, rune::Env::new(true, SCALE));
+    settle(&mut rt);
+    let open = at(&rt, "sidebar-host").0[2];
+    for _ in 0..2 {
+        live::press(&mut rt, crate::keys::Shortcut::ToggleSidebar);
+        run_frames(&mut rt, 4);
+        let mid = at(&rt, "sidebar-host").0[2];
+        assert!(between(mid, 0.0, open), "the drawer moves: {mid}");
+        for _ in 0..12 {
+            let (host, body) = (at(&rt, "sidebar-host").0, at(&rt, "sidebar-body").0);
+            assert!((body[2] - open).abs() < 0.01, "kept open: {body:?}");
+            let edges = (host[0] + host[2], body[0] + body[2]);
+            assert!((edges.0 - edges.1).abs() < 0.5, "on the edge: {edges:?}");
+            run_frames(&mut rt, 1);
+        }
+        settle(&mut rt);
+    }
 }

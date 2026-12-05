@@ -107,9 +107,9 @@ fn motion_gate() {
         sidebar::cells(),
         tabs::cells(),
     ]
-        .into_iter()
-        .flatten()
-        .collect();
+    .into_iter()
+    .flatten()
+    .collect();
     let allow: Vec<_> = [
         chrome::allow(),
         overlays::allow(),
@@ -117,8 +117,8 @@ fn motion_gate() {
         sidebar::allow(),
         tabs::allow(),
     ]
-        .into_iter()
-        .flatten()
-        .collect();
+    .into_iter()
+    .flatten()
+    .collect();
     motion_gate::gate_rows(cells, &allow);
 }

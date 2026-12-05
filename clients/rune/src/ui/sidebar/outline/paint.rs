@@ -259,11 +259,19 @@ impl Painter<'_, '_> {
         let slot = el()
             .key(key.unwrap_or_default())
             .w_full()
+            .pb(t.list.gap)
             .radius(t.radius.sm)
             .fold_glide(motion::fold(t))
+            // What changes along a row in place (a state's word for its
+            // place, a folded session's dot) moves and fades in rather
+            // than snapping while the row's height holds still.
+            .animate_layout()
             .child(e);
+        let slot = motion::list_row(slot, t);
+        let ground = t.roles.layer.sidebar.paint();
         match (self.lift.as_ref()).map_or(Stance::Rest, |lift| lift.stance(grab, owner)) {
-            Stance::Lifted(dy) => motion::lifted(slot, dy, t.roles.layer.sidebar.paint(), t),
+            Stance::Lifted(dy) => motion::lifted(slot, dy, ground, t),
+            Stance::Landing => motion::landing(slot, ground, t),
             Stance::Aside(dy) => motion::aside(slot, dy, t),
             Stance::Rest => motion::aside(slot, 0.0, t),
         }

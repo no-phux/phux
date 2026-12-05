@@ -89,8 +89,8 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
     let selected = desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
     // The rail's selection slides between categories, as the tabs' does,
     // under the row's icon and name.
-    let pill = (!phone && selected)
-        .then(|| super::rows::selection_pill("settings-rail-selection", t.radius.sm, t));
+    let pill = (!phone)
+        .then(|| super::rows::selection_slot(selected, "settings-rail-selection", t.radius.sm, t));
     let item = pressable(category.key(), t)
         .w_full()
         .min_h(if phone { s.s12 + s.s2 } else { s.s12 })

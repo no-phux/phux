@@ -285,16 +285,13 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let header = Heading::Session.shell(session.element_key(), t);
     // Folded over what you are looking at, the session is where you are:
     // the sidebar's one selection slides here.
-    let header = if session.current && folded {
-        header.child(super::rows::selection_pill(
+    let header = header
+        .child(super::rows::selection_slot(
+            session.current && folded,
             element_keys::SIDEBAR_SELECTION,
             t.radius.sm,
             t,
         ))
-    } else {
-        header
-    };
-    let header = header
         .child(session_heading(session, false, t).grow(1.0))
         .children(folded.then(|| attention_dot(session.counts, t)).flatten())
         // A new terminal waits under the pointer, then the fold: Rex's

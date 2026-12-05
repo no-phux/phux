@@ -239,7 +239,11 @@ fn a_held_session_lifts_and_the_ones_it_passes_step_into_its_room() {
     // The next session steps up to where the held one's header stood.
     assert_eq!(lift.stance(None, Some(key(2))), Stance::Aside(-110.0));
     desk.drag_at(grab, Phase::Up, [50.0, 160.0], false);
-    assert!(desk.lift(1.0).is_none(), "a drop sets everything down");
+    let landing = desk.lift(1.0).expect("a drop settles over its neighbours");
+    assert_eq!(landing.stance(None, Some(key(1))), Stance::Landing);
+    assert_eq!(landing.stance(None, Some(key(2))), Stance::Rest);
+    desk.clock += 0.6;
+    assert!(desk.lift(1.0).is_none(), "then sets everything down");
 }
 
 #[test]

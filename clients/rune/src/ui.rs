@@ -287,6 +287,10 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
             0.0
         })
         .clip_rounded(0.0)
+        // The sidebar keeps its open width as the drawer moves and rides
+        // its trailing edge, so it slides out whole and back in, never
+        // squeezed or cut off mid-row; host and body share the spring.
+        .justify_end()
         .token_motion(drawer_spring(desk, t))
         .on_key(|d: &mut Desk, event, tx| {
             if event.key != rune::Key::Escape {
