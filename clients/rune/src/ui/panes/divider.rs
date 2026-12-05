@@ -1,6 +1,6 @@
 //! The gutter between two split cards: a grip to drag or step with arrows.
 use phux_design::tokens::SPACE;
-use rune::{El, Key, Phase, el};
+use rune::{El, Key, el};
 
 use super::{Paint, Tokens};
 use crate::desk::{Desk, SplitPath};
@@ -8,7 +8,7 @@ use crate::ui::Cover;
 
 /// A divider: the clear gutter between two cards, with a neutral grip that
 /// gains contrast under the pointer.
-/// Drag it to move it, live, and the new ratio is written on release; or
+/// Drag it to move it, live, and commit private geometry on release; or
 /// focus it and step it with the arrows along its axis.
 pub(super) fn divider(path: SplitPath, horizontal: bool, ratio: f32, t: &Tokens) -> El {
     let s = &t.space;
@@ -51,20 +51,7 @@ pub(super) fn divider(path: SplitPath, horizontal: bool, ratio: f32, t: &Tokens)
             true
         })
         .on_drag(move |d: &mut Desk, drag, _| {
-            if drag.phase == Phase::Down {
-                // The ratio at the press, kept for the whole gesture.
-                drag.data = ratio;
-            }
-            if drag.cancelled() {
-                return d.cancel_divider();
-            }
-            let span = d.split_span(&path, horizontal).max(1.0);
-            let travel = if horizontal { drag.dx } else { drag.dy };
-            d.drag_divider(
-                path.clone(),
-                drag.data + travel / span,
-                drag.phase == Phase::Up,
-            );
+            d.pointer_divider(path.clone(), horizontal, drag);
         })
         .child(grip().fill(t.roles.border.strong.paint()))
         .child(

@@ -8,6 +8,8 @@ use phux_client_runtime::Client;
 use phux_protocol::wire::frame::{Command, FrameKind};
 
 mod geometry;
+mod ownership;
+mod pointer;
 
 fn root_ratio(tree: &LayoutNode) -> f32 {
     let LayoutNode::Split { ratio, .. } = tree else {

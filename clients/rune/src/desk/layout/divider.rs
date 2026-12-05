@@ -1,6 +1,8 @@
 //! Window-owned divider presentation: durable local ratios and a transient
 //! pointer gesture share one owner. Neither publishes an arrangement write.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use phux_client_core::layout::{ArrangementDoc, ClientGeometry, LayoutNode};
 use phux_client_runtime::Client;
 use phux_protocol::ids::{OperationId, SessionKey};
@@ -15,6 +17,27 @@ pub(crate) struct Divider {
     pub(crate) held: Option<(SplitPath, f32)>,
     context: Option<Context>,
     topology: Option<LayoutNode>,
+    pointer: Option<PointerCapture>,
+}
+
+#[derive(Debug)]
+struct PointerCapture {
+    token: u32,
+    path: SplitPath,
+    ratio: f32,
+}
+
+// Rune retains one f32 scratch value for a pointer capture. Its bits carry
+// this opaque token, never an arithmetic float. Process-unique, non-wrapping
+// tokens prevent an old native callback addressing a replacement Connection.
+static NEXT_POINTER: AtomicU32 = AtomicU32::new(1);
+
+fn pointer_token() -> Option<u32> {
+    NEXT_POINTER
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+            next.checked_add(1)
+        })
+        .ok()
 }
 
 pub(super) type Context = (SessionKey, [u8; 16]);
@@ -38,6 +61,7 @@ impl Divider {
         self.held = None;
         self.context = None;
         self.topology = None;
+        self.pointer = None;
     }
 
     /// A gesture cannot continue against a replacement group/tree, even if
@@ -66,6 +90,54 @@ impl Desk {
         if held && let Some(client) = self.connection.client.clone() {
             self.refresh_layout(&client);
         }
+    }
+
+    /// Native pointer phases carry their originating capture token. A Move
+    /// or Up can never become a new gesture or a standalone keyboard step.
+    pub(crate) fn pointer_divider(
+        &mut self,
+        path: SplitPath,
+        horizontal: bool,
+        drag: &mut rune::Drag,
+    ) {
+        if drag.phase == rune::Phase::Down {
+            drag.data = self.begin_divider_pointer(path).map_or(0.0, f32::from_bits);
+            return;
+        }
+        let Some(capture) = self
+            .connection
+            .divider
+            .pointer
+            .as_ref()
+            .filter(|capture| capture.token == drag.data.to_bits() && capture.path == path)
+        else {
+            return;
+        };
+        if drag.cancelled() {
+            self.cancel_divider();
+            return;
+        }
+        let span = self.split_span(&path, horizontal).max(1.0);
+        let travel = if horizontal { drag.dx } else { drag.dy };
+        let ratio = capture.ratio + travel / span;
+        self.drag_divider(path, ratio, drag.phase == rune::Phase::Up);
+    }
+
+    fn begin_divider_pointer(&mut self, path: SplitPath) -> Option<u32> {
+        self.cancel_divider();
+        let client = self.connection.client.clone()?;
+        let (session, doc) = self.divider_arrangement(&client)?;
+        let group = doc.groups.get(doc.active)?;
+        let tree = group.state.tree.as_ref()?;
+        let ratio = ratio_at(tree, &path)?;
+        let token = pointer_token()?;
+        let divider = &mut self.connection.divider;
+        divider.held = Some((path.clone(), ratio));
+        divider.context = Some((session, group.id));
+        divider.topology = Some(tree.clone());
+        divider.pointer = Some(PointerCapture { token, path, ratio });
+        self.refresh_layout(&client);
+        Some(token)
     }
 
     /// Preview locally while held, commit locally on release/arrow step.
@@ -155,4 +227,18 @@ impl Desk {
         reason = "shared placement outcomes retain their callback interface, but cannot affect private geometry"
     )]
     pub(in crate::desk) const fn divider_answered(&self, _operation: OperationId, _refused: bool) {}
+}
+
+fn ratio_at(tree: &LayoutNode, path: &[bool]) -> Option<f32> {
+    let LayoutNode::Split {
+        ratio, left, right, ..
+    } = tree
+    else {
+        return None;
+    };
+    match path.split_first() {
+        None => Some(*ratio),
+        Some((false, rest)) => ratio_at(left, rest),
+        Some((true, rest)) => ratio_at(right, rest),
+    }
 }
