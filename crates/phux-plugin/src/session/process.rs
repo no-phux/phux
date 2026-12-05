@@ -12,7 +12,9 @@ use tokio::io::{AsyncReadExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 mod framing;
+mod lifecycle;
 use framing::{FrameReader, validate_reply, write_message};
+use lifecycle::lifecycle;
 
 pub(super) struct SessionSpec {
     root: PathBuf,
@@ -195,43 +197,20 @@ async fn run_owned(spec: &SessionSpec, worker: &mut Worker) -> SessionOutput {
     }
 }
 
-async fn lifecycle(
-    spec: &SessionSpec,
-    worker: &mut Worker,
-    diagnostics: &mut String,
-    observed_exit: &mut Option<i32>,
-) -> Result<(Option<i32>, String), (SessionOutcome, String)> {
-    let mut cancel = worker.cancel.clone();
-    if *cancel.borrow() {
-        return Err((
-            SessionOutcome::Cancelled,
-            "invocation owner retired before launch".into(),
-        ));
-    }
-    let mut child = spawn(spec).map_err(|error| (SessionOutcome::Failed, error))?;
-    let group = OwnedGroup::new(&child).map_err(|error| (SessionOutcome::Failed, error))?;
-    let result = tokio::select! {
-        biased;
-        _ = cancel.changed() => Err((SessionOutcome::Cancelled, "invocation owner retired".to_owned())),
-        result = tokio::time::timeout(spec.deadline, execute(spec, worker, diagnostics, &mut child, &group)) => result.map_or_else(
-            |_| Err((SessionOutcome::TimedOut, "stdio-v1 session deadline expired".to_owned())),
-            |result| result.map_err(|error| (SessionOutcome::Failed, error))),
-    };
-    // Cleanup is awaited even after the dialogue future is cancelled or times out.
-    // kill_on_drop is only the final fallback, not the primary reaping mechanism.
-    *observed_exit = stop_child(&mut child, &group).await;
-    group.disarm();
-    result
+struct ChildPipes {
+    stdin: ChildStdin,
+    stdout: ChildStdout,
+    stderr: tokio::process::ChildStderr,
 }
 
-async fn stop_child(child: &mut Child, group: &OwnedGroup) -> Option<i32> {
-    group.kill();
-    let _ = child.kill().await;
-    let code = child.wait().await.ok().and_then(|status| status.code());
-    // A fork racing the first group signal can inherit no pending SIGKILL.
-    // Reap the direct child before the final group signal so it cannot fork again.
-    group.kill();
-    code
+impl ChildPipes {
+    fn take(child: &mut Child) -> Result<Self, String> {
+        Ok(Self {
+            stdin: child.stdin.take().ok_or("missing child stdin")?,
+            stdout: child.stdout.take().ok_or("missing child stdout")?,
+            stderr: child.stderr.take().ok_or("missing child stderr")?,
+        })
+    }
 }
 
 fn spawn(spec: &SessionSpec) -> Result<Child, String> {
@@ -263,12 +242,14 @@ async fn execute(
     spec: &SessionSpec,
     worker: &mut Worker,
     diagnostics: &mut String,
-    child: &mut Child,
+    pipes: ChildPipes,
     group: &OwnedGroup,
-) -> Result<(Option<i32>, String), String> {
-    let mut stdin = child.stdin.take().ok_or("missing child stdin")?;
-    let stdout = child.stdout.take().ok_or("missing child stdout")?;
-    let mut stderr = child.stderr.take().ok_or("missing child stderr")?;
+) -> Result<String, String> {
+    let ChildPipes {
+        mut stdin,
+        stdout,
+        mut stderr,
+    } = pipes;
     let hello = HostMessage::Hello {
         protocol: "stdio-v1",
         context: Box::new(spec.context.clone()),
@@ -285,9 +266,9 @@ async fn execute(
         result
     };
     let main = async {
-        let result = dialogue(spec, worker, child, group, stdin, stdout).await;
+        let result = dialogue(spec, worker, stdin, stdout).await;
         if result.is_err() {
-            let _ = stop_child(child, group).await;
+            group.kill();
         }
         result
     };
@@ -323,18 +304,16 @@ async fn read_diagnostics(
 async fn dialogue(
     spec: &SessionSpec,
     worker: &mut Worker,
-    child: &mut Child,
-    group: &OwnedGroup,
     mut stdin: ChildStdin,
     stdout: ChildStdout,
-) -> Result<(Option<i32>, String), String> {
+) -> Result<String, String> {
     let mut stdout = FrameReader::new(BufReader::new(stdout));
     let mut expected = 1;
     loop {
         match next_child_message(worker, &mut stdout).await? {
             ChildMessage::Complete { message } => {
-                let code = finish_child(child, group, stdin, &mut stdout).await?;
-                return Ok((code, message));
+                finish_dialogue(stdin, &mut stdout).await?;
+                return Ok(message);
             }
             ChildMessage::Request { id, effect } => {
                 validate_request_id(id, expected)?;
@@ -373,24 +352,17 @@ fn validate_request_id(id: u64, expected: u64) -> Result<(), String> {
     Ok(())
 }
 
-async fn finish_child(
-    child: &mut Child,
-    group: &OwnedGroup,
+async fn finish_dialogue(
     stdin: ChildStdin,
     stdout: &mut FrameReader<BufReader<ChildStdout>>,
-) -> Result<Option<i32>, String> {
+) -> Result<(), String> {
     // Tokio Unix shutdown does not close ChildStdin's descriptor. Ownership
     // must end here so children awaiting EOF can exit before we wait/reap.
     drop(stdin);
-    let status = child.wait().await.map_err(|error| error.to_string())?;
-    group.kill();
     if stdout.next().await?.is_some() {
         return Err("unexpected frame after complete".into());
     }
-    if !status.success() {
-        return Err(format!("child exited with {status}"));
-    }
-    Ok(status.code())
+    Ok(())
 }
 
 async fn effect_reply(
@@ -399,6 +371,10 @@ async fn effect_reply(
     request: &EffectRequest,
     stdout: &mut FrameReader<BufReader<ChildStdout>>,
 ) -> Result<EffectReply, String> {
+    let mut retirement = worker.cancel.clone();
+    if *retirement.borrow() {
+        return Err("invocation retired with an effect pending".into());
+    }
     if !spec.capabilities.contains(&request.effect.capability()) {
         return Ok(EffectReply { id: request.id, result: EffectResult::Unsupported { reason: "capability unavailable on invoking client (headless clients cannot borrow another client)".into() } });
     }
@@ -408,6 +384,7 @@ async fn effect_reply(
         .map_err(|error| format!("effect channel unavailable: {error}"))?;
     let reply = tokio::select! {
         biased;
+        _ = retirement.changed() => return Err("invocation retired with an effect pending".into()),
         frame = stdout.next() => { frame?; return Err("child pipelined a frame or exited with an effect pending".into()); },
         reply = worker.replies.recv() => reply.ok_or_else(|| "adapter reply channel retired".to_owned())?,
     };
