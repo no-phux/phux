@@ -24,7 +24,8 @@ fn darwin() -> bool {
 }
 
 /// Compile `files` and run the binary; the compiler and binary run in
-/// `env`, or this process's.
+/// `env`, or this process's. Pass [`apple_environment`]: a Nix shell's
+/// `SDKROOT` and `DEVELOPER_DIR` name an SDK with no Swift library.
 fn execute(files: &[&Path], env: Option<&Env>, timeout: u64) {
     let (_dir, root) = temporary();
     let binary = root.join("check");
@@ -87,7 +88,7 @@ fn pasted_images_obey_the_file_admission_limit() {
             &root,
             &format!("{head}{limit}\n{file_type}\n{methods}{tail}"),
         )],
-        None,
+        Some(&apple_environment().unwrap()),
         30,
     );
 }
@@ -119,7 +120,7 @@ fn failed_saved_host_read_preserves_the_current_computer() {
     let (_dir, root) = temporary();
     execute(
         &[&main_swift(&root, &format!("{head}{methods}{tail}"))],
-        None,
+        Some(&apple_environment().unwrap()),
         30,
     );
 }
