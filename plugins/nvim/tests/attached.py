@@ -218,13 +218,14 @@ class Proof:
         # A bracketed paste split inside a multibyte codepoint must survive the
         # terminal, helper parser, serialized RPC and real Neovim paste handler.
         self.key(a, b"O")
-        paste = "paste-界🦀-left".encode()
+        paste_text = "paste-界\U0001f980-left"
+        paste = paste_text.encode()
         self.key(a, b"\x1b[200~" + paste[:7], .04)
         self.key(a, paste[7:9], .04)
         self.key(a, paste[9:] + b"\x1b[201~", .08)
         self.key(a, b"\x1b")
-        expected["a.txt"].append("paste-界🦀-left")
-        self.wait(lambda: self.contains("a.txt", "paste-界🦀-left"), "split UTF-8 paste reaches only its physical pane")
+        expected["a.txt"].append(paste_text)
+        self.wait(lambda: self.contains("a.txt", paste_text), "split UTF-8 paste reaches only its physical pane")
         # Internal editor movement gives no client-focus authority. Native
         # focus-away/return and immediate typing must hit the physical pane.
         self.key(a, b"\x17")
