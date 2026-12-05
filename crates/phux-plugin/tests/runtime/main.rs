@@ -3,4 +3,9 @@
 #![allow(clippy::expect_used, reason = "integration tests")]
 
 mod action_runtime;
+mod catalog_runtime;
 mod launch_runtime;
+#[cfg(unix)]
+mod session_cleanup;
+#[cfg(unix)]
+mod session_runtime;
