@@ -7,6 +7,8 @@ mod catalog_runtime;
 #[cfg(unix)]
 mod continuation_runtime;
 #[cfg(unix)]
+mod courier_runtime;
+#[cfg(unix)]
 mod exit_runtime;
 mod launch_runtime;
 #[cfg(unix)]
