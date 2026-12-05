@@ -57,6 +57,33 @@ fn profile_panes(
 }
 
 impl Desk {
+    /// Native launch registration uses the real profile planner, not manifest counts.
+    pub(crate) fn extension_launch_issue(&self, id: &ContributionId) -> Option<String> {
+        let Some(snapshot) = self.plugins.actions.snapshot.as_ref() else {
+            return Some("Native catalog is not installed.".into());
+        };
+        let panes = match native_panes(snapshot, id) {
+            Ok(panes) => panes,
+            Err(reason) => return Some(reason),
+        };
+        if panes.is_empty() {
+            return Some(
+                "This profile declares no launchable panes; its actions are in the palette.".into(),
+            );
+        }
+        if panes
+            .iter()
+            .filter(|(_, placement)| *placement == PluginPanePlacement::Overlay)
+            .count()
+            > 1
+        {
+            return Some(
+                "Rune supports one overlay at a time; this profile requests several.".into(),
+            );
+        }
+        None
+    }
+
     pub(crate) fn launch_plugin_contribution(&mut self, id: &ContributionId) {
         let plugin = id.plugin.as_str();
         if self.plugins.dialogue.is_some() {
