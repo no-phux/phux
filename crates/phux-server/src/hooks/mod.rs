@@ -13,6 +13,8 @@
 
 mod catalog;
 mod dispatch;
+mod output;
+mod owned_group;
 mod spec;
 mod worker;
 pub(crate) use dispatch::{HookDispatcher, spawn_hook_dispatcher};

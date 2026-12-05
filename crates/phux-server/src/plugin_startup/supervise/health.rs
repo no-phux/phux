@@ -67,9 +67,14 @@ impl Supervisor {
 }
 
 fn append_retired(entries: &mut Vec<EntryObservation>, retired: &[EntryObservation]) {
-    let room = MAX_ENTRIES.saturating_sub(entries.len());
     let mut bytes: usize = 0;
-    for entry in retired.iter().take(room) {
+    for entry in retired {
+        if entries.len() >= MAX_ENTRIES {
+            break;
+        }
+        if entries.iter().any(|current| same_key(current, entry)) {
+            continue;
+        }
         let Ok(encoded) = serde_json::to_vec(entry) else {
             continue;
         };
@@ -79,6 +84,13 @@ fn append_retired(entries: &mut Vec<EntryObservation>, retired: &[EntryObservati
         }
         entries.push(entry.clone());
     }
+}
+
+/// A current owner (including `CapSkipped`) supersedes a retirement tombstone.
+fn same_key(current: &EntryObservation, retired: &EntryObservation) -> bool {
+    current.plugin_id == retired.plugin_id
+        && current.entry_id == retired.entry_id
+        && current.kind == retired.kind
 }
 
 fn slot_observation(slot: &Slot) -> EntryObservation {
