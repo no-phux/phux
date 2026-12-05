@@ -262,3 +262,78 @@ fn same_root_declaration_under_another_configured_path_is_retained_not_borrowed(
         Some(ContributionState::Active)
     );
 }
+
+#[test]
+fn retained_same_root_manifest_cannot_borrow_new_runtime_declarations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("code");
+    let event = "[[events]]\nid = 'notify'\ntitle = 'Notify'\non = 'pane-exit'\ncommand = ['/bin/sleep', '30']\n";
+    let path = revision(&root, "1.0.0", &format!("{STARTUP}{event}"));
+    let old = root.join("old.toml");
+    std::fs::rename(path, &old).unwrap();
+    let installed = configured(tmp.path(), &[(old.clone(), true)], 1);
+    let path = revision(
+        &root,
+        "2.0.0",
+        &format!("{STARTUP}{event}").replace("'30'", "'60'"),
+    );
+    let new = root.join("new.toml");
+    std::fs::rename(path, &new).unwrap();
+    let current = configured(tmp.path(), &[(new, true)], 2);
+    assert_eq!(
+        installed.manifests[0].plugin_root,
+        current.manifests[0].plugin_root
+    );
+    assert_ne!(installed.manifests[0].startup, current.manifests[0].startup);
+    let active = BTreeSet::new();
+    let active_ui = BTreeSet::new();
+    let frontend = client(&installed, &active, &active_ui);
+    let child = FixtureChild(
+        std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .spawn()
+            .unwrap(),
+    );
+    let pid = i32::try_from(child.0.id()).unwrap();
+    let socket = tmp.path().join("runtime.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let mut server = server_report(&current, &socket);
+    server.entries[0].pid = Some(pid);
+    server.entries.push(EntryObservation {
+        plugin_id: "test.health".into(),
+        entry_id: "notify".into(),
+        kind: "event".into(),
+        plugin_root: current.manifests[0].plugin_root.clone(),
+        status: ActivationStatus::Active,
+        pid: None,
+        retry_after_ms: None,
+        reason: "fixture current hook owner".into(),
+    });
+    let observed = Observation::Current(Box::new(server));
+    let report = project_health(&current, None, Some(&frontend), Some(&observed)).unwrap();
+    let new = &report.plugins[0];
+    assert_eq!(
+        new.runtime[0].activation.value,
+        Some(ActivationStatus::Running)
+    );
+    assert_eq!(new.runtime[0].observed.as_ref().unwrap().pid, Some(pid));
+    assert_eq!(
+        new.runtime[1].activation.value,
+        Some(ActivationStatus::Active)
+    );
+    let old = report
+        .plugins
+        .iter()
+        .find(|row| row.manifest_path == old)
+        .unwrap();
+    assert!(!old.configured);
+    assert_eq!(old.runtime.len(), 2);
+    assert!(
+        old.runtime
+            .iter()
+            .all(|entry| entry.activation.value.is_none() && entry.observed.is_none())
+    );
+    let original = &report.server.value.as_ref().unwrap().entries;
+    assert_eq!(original.len(), 2);
+    assert_eq!(original[0].pid, Some(pid));
+}

@@ -54,22 +54,75 @@ pub(super) async fn run(
     let status = child.wait().await;
     group.disarm(); // no yield or fallible operation after reaping, before disarm
     let exit_code = status?.code();
-    let output = CommandSpecOutput {
+    let stdout = stdout.finish().await;
+    let stderr = stderr.finish().await;
+    let duration_ms = start.elapsed().as_millis();
+    if retired {
+        return Err(io::Error::new(
+            io::ErrorKind::Interrupted,
+            CapturedInterruption {
+                stdout,
+                stderr,
+                duration_ms,
+            },
+        ));
+    }
+    Ok(CommandSpecOutput {
         outcome: if completed {
             PluginActionOutcome::Completed
         } else {
             PluginActionOutcome::TimedOut
         },
         exit_code,
-        stdout: stdout.finish().await,
-        stderr: stderr.finish().await,
-        duration_ms: start.elapsed().as_millis(),
-    };
-    if retired {
-        return Err(io::Error::new(
-            io::ErrorKind::Interrupted,
-            "hook retired by activation replacement",
-        ));
+        stdout,
+        stderr,
+        duration_ms,
+    })
+}
+
+#[derive(Debug)]
+struct CapturedInterruption {
+    stdout: String,
+    stderr: String,
+    duration_ms: u128,
+}
+
+impl std::fmt::Display for CapturedInterruption {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("hook retired by activation replacement")
     }
-    Ok(output)
+}
+impl std::error::Error for CapturedInterruption {}
+
+/// Keep the original `Interrupted` classification, using the common constructor
+/// to normalize captured tails rather than forking its bounded log policy.
+pub(super) fn record(
+    label: &str,
+    plugin: Option<&str>,
+    argv: &[String],
+    result: &io::Result<CommandSpecOutput>,
+) -> phux_plugin::run_log::RunRecord {
+    use phux_plugin::run_log::RunRecord;
+    let mut record = RunRecord::from_hook(label, plugin, argv, result);
+    let captured = result
+        .as_ref()
+        .err()
+        .and_then(io::Error::get_ref)
+        .and_then(|error| error.downcast_ref::<CapturedInterruption>());
+    let Some(captured) = captured else {
+        return record;
+    };
+    let diagnostics = CommandSpecOutput {
+        outcome: PluginActionOutcome::Completed,
+        exit_code: None,
+        stdout: captured.stdout.clone(),
+        stderr: captured.stderr.clone(),
+        duration_ms: captured.duration_ms,
+    };
+    let bounded = RunRecord::from_hook(label, plugin, argv, &Ok(diagnostics));
+    // Never copy an outcome/exit code from the normalization-only temporary.
+    record.stdout = bounded.stdout;
+    record.stderr = bounded.stderr;
+    record.duration_ms = bounded.duration_ms;
+    record
 }
