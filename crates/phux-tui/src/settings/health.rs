@@ -144,15 +144,6 @@ impl NativeHealth {
                 Some(ContributionState::Inactive),
                 "The existing Lua compatibility action dispatcher reserves this action namespace; it is not another package identity",
             ),
-            Contribution::Action(action)
-                if action.protocol == phux_config::plugin::ActionProtocol::Legacy =>
-            {
-                (
-                    ContributionSupport::Partial,
-                    None,
-                    "Native legacy launch row is registered, but the shared legacy runner still resolves mutable config; snapshot-bound legacy execution API is unavailable",
-                )
-            }
             Contribution::Profile(profile) => return self.profile_exception(entry, profile),
             _ if !self.registered.contains(&entry.id) => (
                 ContributionSupport::Supported,

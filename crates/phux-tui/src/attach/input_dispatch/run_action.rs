@@ -99,6 +99,8 @@ pub(super) fn run_action(
         effects: &mut effects,
     });
     ctx.geometry.reconcile(ctx.workspace);
+    ctx.plugin_sessions
+        .observe_legacy_presentation(ctx.workspace, panes);
     if effects.set_metadata && matches!(ctx.drag, Some(super::DragGrab::Divider(_))) {
         *ctx.drag = None;
     }

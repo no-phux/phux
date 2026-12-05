@@ -1,4 +1,4 @@
-//! Plugin handlers: manifest actions run as jobs, manifest panes opened as
+//! Plugin handlers: captured actions run under attach ownership, panes opened as
 //! terminals.
 
 use phux_config::plugin::actions::plugin_action_target;
@@ -14,7 +14,7 @@ use crate::layout::SplitDir;
 
 use super::ActionCall;
 
-/// Hand the effect pass a plugin action run as a background job.
+/// Queue a captured action for the attach-owned native runtime.
 /// The action id is `id` (what a config binding can spell), or the older
 /// `action` from callers that build the args directly.
 pub(in crate::attach) fn plugin_action(
@@ -72,36 +72,30 @@ pub(in crate::attach) fn plugin_action(
         effects.bell = true;
         return;
     };
-    if declaration.protocol == phux_config::plugin::ActionProtocol::StdioV1 {
-        ctx.plugin_sessions.queued = Some(crate::attach::plugin_session::Launch {
-            contribution: phux_plugin::catalog::ContributionId::action(plugin, action_id),
-            generation: ctx.plugin_catalog.generation,
-            cwd: focused
-                .and_then(|id| panes.get(id))
-                .and_then(|slot| slot.cwd.clone()),
-            anchor: focused.cloned(),
-            anchor_group: crate::attach::plugin_session::capture_group(ctx.workspace, focused),
-            replica: focused
-                .and_then(|id| ctx.engine_kernel.published(id))
-                .map(|replica| replica.key().clone()),
-            holder: focused
-                .and_then(|id| panes.get(id))
-                .and_then(|slot| slot.input_holder),
-            request: phux_plugin::PluginActionRequest {
-                plugin_id: plugin.to_owned(),
-                action_id: action_id.to_owned(),
-                timeout: None,
-                cwd: None,
-                context,
-            },
-        });
-    } else {
-        effects.job = Some(plugin_actions::plugin_job(
-            plugin.to_owned(),
-            action_id.to_owned(),
+    let timeout = (declaration.protocol == phux_config::plugin::ActionProtocol::Legacy)
+        .then_some(plugin_actions::PLUGIN_ACTION_TIMEOUT);
+    ctx.plugin_sessions.queued = Some(crate::attach::plugin_session::Launch {
+        contribution: phux_plugin::catalog::ContributionId::action(plugin, action_id),
+        generation: ctx.plugin_catalog.generation,
+        cwd: focused
+            .and_then(|id| panes.get(id))
+            .and_then(|slot| slot.cwd.clone()),
+        anchor: focused.cloned(),
+        anchor_group: crate::attach::plugin_session::capture_group(ctx.workspace, focused),
+        replica: focused
+            .and_then(|id| ctx.engine_kernel.published(id))
+            .map(|replica| replica.key().clone()),
+        holder: focused
+            .and_then(|id| panes.get(id))
+            .and_then(|slot| slot.input_holder),
+        request: phux_plugin::PluginActionRequest {
+            plugin_id: plugin.to_owned(),
+            action_id: action_id.to_owned(),
+            timeout,
+            cwd: None,
             context,
-        ));
-    }
+        },
+    });
 }
 
 /// Open a plugin `[[panes]]` entry as a Terminal via the ordinary spawn:
