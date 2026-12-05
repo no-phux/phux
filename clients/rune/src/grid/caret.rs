@@ -1,10 +1,12 @@
 //! The cursor's shape, and a blinking cursor that fades rather than
-//! flips, as the Mac's text cursor does. A cursor the program asked to
-//! blink is drawn over the grid instead of in it, with the glyph a solid
-//! block shows under it, at the opacity `Desk::blink` publishes: the blink
-//! needs no rebuild, and the fade runs on the tokens' fade curve (a hard
-//! blink under Reduce Motion, `ui::motion::caret`). Only text that blinks
-//! (SGR 5) is the grid's to blink, so only it rebuilds the grid.
+//! flips, as the Mac's text cursor does. The cursor is drawn over the grid
+//! instead of in it, with the glyph a solid block shows under it, so focus
+//! moving (solid to hollow) or the cursor moving rebuilds no grid row. One
+//! the program asked to blink shows at the opacity `Desk::blink`
+//! publishes: the blink needs no rebuild, and the fade runs on the tokens'
+//! fade curve (a hard blink under Reduce Motion, `ui::motion::caret`).
+//! Only text that blinks (SGR 5) is the grid's to blink, so only it
+//! rebuilds the grid.
 
 use phux_client_core::grid::CELL_BLINK;
 use phux_client_runtime::draw::{
@@ -18,7 +20,7 @@ use super::{Bold, Metrics, glyphs, theme};
 use crate::theme::Selection;
 
 /// The cursor's shape on its row.
-pub(super) fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
+fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
     let width = f32::from(cursor.width.max(1)) * m.cell_w;
     let x = f32::from(cursor.col) * m.cell_w;
     let thin = (2.0 / m.scale).max(1.0 / m.scale);
@@ -50,13 +52,13 @@ pub(crate) fn blink_phase(frame: &GridFrame, blink_on: bool) -> bool {
     blink_on || !frame.buffer.cells.iter().any(|c| c.flags & CELL_BLINK != 0)
 }
 
-/// Whether `frame`'s cursor blinks: the grid leaves it to [`caret`].
-pub(super) const fn fades(frame: &GridFrame) -> bool {
+/// Whether `frame`'s cursor blinks, fading with the caret's glow.
+const fn fades(frame: &GridFrame) -> bool {
     frame.cursor.blinking && frame.cursor.visible
 }
 
-/// A blinking cursor over `frame`'s grid at `glow`'s opacity, or `None`
-/// when the cursor is steady (the grid draws it) or hidden.
+/// `frame`'s cursor over its grid, a blinking one at `glow`'s opacity, or
+/// `None` when it is hidden.
 pub(crate) fn caret(
     frame: &GridFrame,
     focused: bool,
@@ -64,9 +66,6 @@ pub(crate) fn caret(
     (selection, bold): (Selection, Bold),
     glow: Binding<f32>,
 ) -> Option<El> {
-    if !fades(frame) {
-        return None;
-    }
     let theme = theme(selection, bold);
     let shown = Visibility {
         focused,
@@ -84,8 +83,12 @@ pub(crate) fn caret(
         // grid's rows do; only the blink fades.
         .instant_changes()
         .transition(rune::Transition::none())
-        .live_opacity(glow)
         .child(cursor_shape(m, &cursor));
+    let row = if fades(frame) {
+        row.live_opacity(glow)
+    } else {
+        row
+    };
     if !cursor.solid {
         return Some(row);
     }

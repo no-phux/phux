@@ -257,7 +257,7 @@ fn drawer_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
 }
 
 /// What the panes and their chrome move on. A focus, a split, a closed
-/// pane or a tab is a selection, quick and still; only while the sidebar
+/// pane or a tab moves on the stage's spring (`motion::stage`); only while the sidebar
 /// docks or leaves, or the tabs' own row opens or closes, do they ride the
 /// drawer spring, so a fold moves the drawer, the gutters and the panes as
 /// one and a pane's far edge never runs past the window or short of it.
@@ -272,7 +272,7 @@ fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
             t.motion.drawer.exit
         }
     } else {
-        t.motion.select.enter
+        motion::stage(t)
     }
 }
 

@@ -73,22 +73,47 @@ pub(crate) fn tuck(t: &Tokens) -> Transition {
     )
 }
 
+/// The spring the stage moves on: a pane moving to its new place (a
+/// split, a close, zoom, a focus, a tab), the one a split brings growing
+/// in beside it, their rims and title rows. The drawer's, so a fold and a
+/// split move the panes alike: long enough that a pane crossing half the
+/// window eases off its place rather than leaping (the select spring's
+/// 0.16 s set off at 50 pt a frame), its bounce too small to pass a point.
+pub(crate) const fn stage(t: &Tokens) -> rune::Spring {
+    t.motion.drawer.enter
+}
+
 /// Grows in from the enter scale and shrinks back to it as it fades, on
-/// the list springs: a desktop pane card a split brings or a close takes.
-/// Its neighbours move into the room it leaves at once (`pop_layout`).
+/// the stage's springs: a desktop pane card a split brings or a close
+/// takes, on the spring its neighbour moves aside on.
 pub(crate) fn pane(t: &Tokens) -> Transition {
     gate(
         t,
-        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
+        Transition::scale(t.motion.enter_scale).springs(t.motion.drawer),
     )
+}
+
+/// A pane's title row, coming in and going as a split, a close or zoom
+/// gives the pane one or takes it: it slides down from the pane's top
+/// edge and back up behind it, on the stage's spring both ways, so the
+/// terminal under it moves with it and never shows through it.
+pub(crate) fn title_row(t: &Tokens) -> Transition {
+    slide(Edge::Top, pair(stage(t), stage(t)), t)
+}
+
+/// The focused pane's edge, faded in and out over the resting one on the
+/// stage's spring as focus comes and goes: it changes width as well as
+/// colour, and a width can't move.
+pub(crate) fn focus_edge(t: &Tokens) -> Transition {
+    fade_on(pair(stage(t), stage(t)), t)
 }
 
 /// A split's container and the sides in it: no entrance of their own, so
 /// a pane growing in (`pane`) or flying in shows at its own opacity. One
-/// a close or zoom takes fades on the list's exit, as every removal does,
-/// with the pane still in it.
+/// a close or zoom takes fades on the stage's exit, as every removal
+/// does, with the pane still in it.
 pub(crate) fn split(t: &Tokens) -> Transition {
-    gate(t, Transition::identity().springs(t.motion.list))
+    gate(t, Transition::identity().springs(t.motion.drawer))
 }
 
 /// A blinking cursor's opacity, fading between its phases on the fade
