@@ -384,7 +384,8 @@ pub(super) fn run_follow(
             let hit =
                 until.is_some_and(|text| String::from_utf8_lossy(&document.bytes).contains(text));
             if until.is_none() || hit {
-                print_document(kind, json, out, &document);
+                // A follow keeps going past one undeliverable document, as before.
+                let _ = print_document(kind, json, out, &document);
             }
             !hit
         });
