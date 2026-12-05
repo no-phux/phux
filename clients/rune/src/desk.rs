@@ -87,7 +87,7 @@ mod worktree;
 pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
 pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
-pub(crate) use reorder::Grab;
+pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::INTERFACE_SIZES;
 pub(crate) use tabs::{Renaming, Tab};

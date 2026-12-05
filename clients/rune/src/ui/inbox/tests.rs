@@ -411,7 +411,8 @@ fn a_screen_reader_hears_an_item_by_who_asks_and_its_state() {
         (&list["role"], &list["name"]),
         (&"list".into(), &"Inbox".into())
     );
-    let item = crate::ui::keyed(&tree, "inbox-item-0").expect("an item");
+    let first = super::item_key(&rt.state.inbox_items()[0]);
+    let item = crate::ui::keyed(&tree, &first).expect("an item");
     assert_eq!(item["role"], "list-item", "{item}");
     assert_eq!(
         item["name"], "Claude — native release verification, needs you",

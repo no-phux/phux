@@ -79,18 +79,41 @@ pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
 }
 
 /// A disclosure: pointing on while what it heads is folded or lies
-/// elsewhere, down while open. One glyph and one ink, the tertiary ink a
-/// system list gives its chevrons, on every surface; each form sizes it
-/// to its own grid.
+/// elsewhere, turned a quarter down while open, on the select spring. One
+/// glyph and one ink, the tertiary ink a system list gives its chevrons,
+/// on every surface; each form sizes it to its own grid.
 pub(in crate::ui) fn disclosure(folded: bool, size: f32, t: &Tokens) -> El {
-    let icon = if folded {
-        &super::icons::CHEVRON_RIGHT
+    let turn = if folded {
+        0.0
     } else {
-        &super::icons::CHEVRON
+        std::f32::consts::FRAC_PI_2
     };
-    rune::icon(icon, size)
+    rune::icon(&super::icons::CHEVRON_RIGHT, size)
+        .key("disclosure")
         .color(t.roles.text.faint.paint())
+        .rotate(turn)
+        .rotate_motion(t.motion.select.enter)
         .a11y_hidden()
+}
+
+/// The selection's fill as a pill under a row's contents, matched by `id`
+/// so it slides from the row selected before to this one on the select
+/// spring, behind their words, rather than one row's fill fading as
+/// another's lights. Call it on the row before its contents, so the pill
+/// paints under them.
+pub(crate) fn sliding_selection(e: El, id: &str, radius: f32, t: &Tokens) -> El {
+    let pill = el()
+        .key(id.to_owned())
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .radius(radius)
+        .fill(t.roles.wash.selected.paint())
+        .matched(id.to_owned())
+        .matched_in_place()
+        .matched_motion(t.motion.select.enter)
+        .transition(super::motion::fade_on(t.motion.select, t))
+        .inert()
+        .a11y_hidden();
+    contrast_cue(e.child(pill), t)
 }
 
 #[cfg(test)]

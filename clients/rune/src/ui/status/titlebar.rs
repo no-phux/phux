@@ -7,7 +7,7 @@ use crate::ui::tokens::layout::TITLEBAR;
 use phux_client_runtime::control::Status;
 use phux_config_core::rune::{TabBar, TitleBar};
 use phux_design::State;
-use rune::{ChromeInsets, Color, El, el, row, text};
+use rune::{ChromeInsets, Color, Edge, El, el, row, text};
 use rune_kit::WindowTitlebar;
 
 use super::{Desk, Paint, Shortcut, Tokens, badge, icons, tabs, tip};
@@ -112,6 +112,9 @@ pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Op
     let t = p;
     let shown = desk.pointer.toolbar || (desk.sidebar_narrow() && desk.sidebar_shown());
     (desk.settings.title_bar == TitleBar::Hover).then(|| {
+        // The strip is where the pointer reveals the band: it takes the
+        // band's height at once, and the band drops into it from the top
+        // edge, fading up, and goes back up the same way.
         el().key("toolbar-reveal")
             .absolute(0.0, 0.0)
             .w_full()
@@ -120,18 +123,22 @@ pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Op
             } else {
                 t.space.icon_gap
             })
+            .frame_motion(rune::Anim::INSTANT)
             .on_hover_change(|d: &mut Desk, over, _| d.pointer.toolbar = over)
             .children(shown.then(|| {
-                band(
-                    desk,
-                    p,
-                    chrome,
-                    if desk.flush() {
-                        t.roles.layer.ground.paint()
-                    } else {
-                        t.roles.layer.sidebar.paint()
-                    },
-                )
+                el().key("toolbar-band")
+                    .w_full()
+                    .transition(crate::ui::motion::slide_fade(Edge::Top, t.motion.pop, t))
+                    .child(band(
+                        desk,
+                        p,
+                        chrome,
+                        if desk.flush() {
+                            t.roles.layer.ground.paint()
+                        } else {
+                            t.roles.layer.sidebar.paint()
+                        },
+                    ))
             }))
     })
 }

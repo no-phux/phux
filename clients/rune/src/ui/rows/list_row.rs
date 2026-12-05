@@ -166,6 +166,8 @@ pub(crate) struct ListRow {
     flush: bool,
     wrapping: bool,
     selected: bool,
+    /// The matched id its selection slides under, where it does.
+    slides: Option<&'static str>,
     disabled: bool,
     press: Option<Press>,
     label: Option<String>,
@@ -193,6 +195,7 @@ impl ListRow {
             flush: false,
             wrapping: false,
             selected: false,
+            slides: None,
             disabled: false,
             press: None,
             label: None,
@@ -301,6 +304,14 @@ impl ListRow {
         self
     }
 
+    /// The selection slides between this list's rows as one pill, matched
+    /// by `id`, and the title keeps its weight, so selecting moves no
+    /// words: the sidebar's rows.
+    pub(crate) const fn slides_selection(mut self, id: &'static str) -> Self {
+        self.slides = Some(id);
+        self
+    }
+
     /// A row that takes no press: it stays in the tree, out of reach.
     pub(crate) const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
@@ -352,7 +363,11 @@ impl ListRow {
     pub(crate) fn build(mut self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
         let base = self.shell(&m);
-        let base = if self.selected { lifted(base, t) } else { base };
+        let base = match (self.selected, self.slides) {
+            (true, Some(id)) => super::sliding_selection(base, id, m.radius, t),
+            (true, None) => lifted(base, t),
+            (false, _) => base,
+        };
         // A mark sits on the title's line over a row of several lines;
         // a one-line row centres it.
         let top = m.lead_top.filter(|_| !self.lines.is_empty());
@@ -388,7 +403,8 @@ impl ListRow {
         let title = std::mem::replace(&mut self.title, Title::new(String::new()));
         let after = self.inline.take();
         let fill = !self.wrapping && after.is_none();
-        let title = title.build(self.selected, self.disabled, fill, m, t);
+        let bold = self.selected && self.slides.is_none();
+        let title = title.build(bold, self.disabled, fill, m, t);
         let title = match after {
             Some(after) => row()
                 .w_full()

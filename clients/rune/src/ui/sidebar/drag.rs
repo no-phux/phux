@@ -7,6 +7,17 @@ use rune::El;
 use super::super::Tokens;
 use crate::desk::{Desk, Grab};
 
+/// One phase of a drag in the sidebar. Its moves and its drop animate:
+/// the rows a held session passes step aside on their spring and a dropped
+/// one settles into its place, while the held one follows the pointer
+/// exactly (`motion::lifted`).
+pub(super) fn dragging(d: &mut Desk, grab: Grab, drag: &rune::Drag, tx: &mut rune::Tx) {
+    d.drag_reorder(grab, drag);
+    if drag.phase != rune::Phase::Down {
+        tx.animated();
+    }
+}
+
 /// Bound sidebar drops to the list's actual scroll viewport, not its footer.
 pub(super) fn region(handle: El) -> El {
     handle.on_layout_tx(|d: &mut Desk, rect, tx| {
@@ -24,7 +35,7 @@ pub(super) fn resource(handle: El, id: &ResourceId, session: SessionKey) -> El {
     resource_target(
         handle
             .help("Open resource · drag to another session, or onto a pane as a tab")
-            .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(grab, drag)),
+            .on_drag(move |d: &mut Desk, drag, tx| dragging(d, grab, drag, tx)),
         &ResourceId::local(id),
         session,
     )
@@ -49,7 +60,7 @@ pub(super) fn reorderable(handle: El, key: Option<SessionKey>, target: bool, t: 
     let Some(key) = key else { return handle };
     let grab = Grab::Session(key);
     let handle = handle
-        .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(grab, drag))
+        .on_drag(move |d: &mut Desk, drag, tx| dragging(d, grab, drag, tx))
         .on_layout_tx(move |d: &mut Desk, rect, tx| {
             d.connection.reorder.laid_out(grab, rect);
             tx.live_only();

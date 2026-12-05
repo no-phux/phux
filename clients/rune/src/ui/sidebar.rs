@@ -166,11 +166,9 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     } else {
         Heading::Session.ink(t)
     };
-    let font = if inline {
-        super::rows::label_font(Heading::Session.font(t), session.current)
-    } else {
-        Heading::Session.font(t)
-    };
+    // Selection slides under the row as a pill; the name keeps its weight
+    // so nothing beside it moves.
+    let font = Heading::Session.font(t);
     let host = session.host.map(|(host, _)| host);
     let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
@@ -229,7 +227,9 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                     }
                     true
                 })
-                .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(Grab::Session(key), drag))
+                .on_drag(move |d: &mut Desk, drag, tx| {
+                    drag::dragging(d, Grab::Session(key), drag, tx);
+                })
                 .on_double_press(move |d: &mut Desk| d.rename_session(key, &label))
         }
         None => heading.label(session.name.to_owned()),
@@ -282,20 +282,21 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     // At rest a session is its label: an open session's rows show their
     // own state, so only a folded one keeps a dot for what waits inside.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
-    let header = Heading::Session
-        .shell(session.element_key(), t)
+    let header = Heading::Session.shell(session.element_key(), t);
+    // Folded over what you are looking at, the session is where you are:
+    // the sidebar's one selection slides here.
+    let header = if session.current && folded {
+        super::rows::sliding_selection(header, element_keys::SIDEBAR_SELECTION, t.radius.sm, t)
+    } else {
+        header
+    };
+    let header = header
         .child(session_heading(session, false, t).grow(1.0))
         .children(folded.then(|| attention_dot(session.counts, t)).flatten())
         // A new terminal waits under the pointer, then the fold: Rex's
         // header. Ending a session is the File menu's and the palette's.
         .child(under_pointer(actions::new_terminal(key, session.name, t)))
         .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)));
-    // Folded over what you are looking at, the session is where you are.
-    let header = if session.current && folded {
-        super::lifted(header, t)
-    } else {
-        header
-    };
     drag::reorderable(header, key, session.target, t)
 }
 
@@ -360,9 +361,13 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         desk,
         model: &model,
         t,
+        lift: desk.lift(t.list.gap),
     }
     .nodes(&model.outline(desk), &mut rows);
-    let list = outline::list(t).children(rows);
+    // Rows grow open and close as folds and arrivals change them.
+    let list = outline::list(t)
+        .growth(super::motion::rows(t))
+        .children(rows);
     let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
@@ -410,6 +415,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         )
 }
 
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 pub(in crate::ui) mod tests;
 #[cfg(test)]

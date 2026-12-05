@@ -14,6 +14,7 @@ use crate::theme::Theme;
 use crate::test_support::SCALE;
 mod find;
 mod help;
+mod motion;
 use crate::test_support::GALLERY;
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
@@ -478,9 +479,9 @@ fn overlays_motion_gate() {
             "ink-overlap",
             "titlebar",
             "drawer/open-close",
-            "the Inbox drawer fades as it slides over the titlebar, which shows \
-             through it for the few frames it is under 85% opaque",
+            "the Inbox drawer fades as it slides in over the titlebar and back \
+             out, which shows through it for the few frames it is under 85% opaque",
         )
-        .max(2)],
+        .max(6)],
     );
 }

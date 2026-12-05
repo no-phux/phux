@@ -216,6 +216,32 @@ fn session_reorder_keeps_the_whole_stored_order_even_over_a_resource_row() {
 }
 
 #[test]
+fn a_dropped_session_takes_its_place_before_the_server_echoes() {
+    let (_client, mut desk) = connected();
+    desk.drag_at(Grab::Session(key(2)), Phase::Up, [50.0, 80.0], false);
+    let order: Vec<_> = (desk.ordered_sessions().iter())
+        .filter_map(|s| s.key)
+        .collect();
+    assert_eq!(order, vec![key(2), key(1)]);
+}
+
+#[test]
+fn a_held_session_lifts_and_the_ones_it_passes_step_into_its_room() {
+    let (_client, mut desk) = connected();
+    let grab = Grab::Session(key(1));
+    desk.drag_at(grab, Phase::Down, [50.0, 50.0], false);
+    desk.drag_at(grab, Phase::Move, [50.0, 160.0], false);
+    let lift = desk.lift(1.0).expect("a drag under way");
+    assert_eq!(lift.stance(Some(grab), Some(key(1))), Stance::Lifted(110.0));
+    // Its rows ride with it.
+    assert_eq!(lift.stance(None, Some(key(1))), Stance::Lifted(110.0));
+    // The next session steps up to where the held one's header stood.
+    assert_eq!(lift.stance(None, Some(key(2))), Stance::Aside(-110.0));
+    desk.drag_at(grab, Phase::Up, [50.0, 160.0], false);
+    assert!(desk.lift(1.0).is_none(), "a drop sets everything down");
+}
+
+#[test]
 fn an_active_tab_dropped_on_a_session_moves_every_member_using_the_batch_contract() {
     let (client, mut desk) = connected();
     let id = [9; 16];

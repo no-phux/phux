@@ -214,7 +214,12 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let t = p;
     let card = question_card(desk, t)?;
+    // The card pops in as every other modal does, over a scrim that
+    // fades: siblings in a holder, so each plays its own entrance.
     let sheet = row()
+        .key("confirm-sheet")
+        // It arrives as nothing, so the card plays its own entrance.
+        .transition(rune::Transition::none())
         .w_full()
         .items_start()
         .justify_center()
@@ -223,15 +228,20 @@ pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
             card.key("confirm-bar")
                 .w_full()
                 .max_w(SheetWidth::Compact.max())
-                .transition(crate::ui::motion::fade(t)),
+                .transition(t.enter()),
         );
+    let scrim = t
+        .frosted_scrim(el().key("confirm-scrim").cover())
+        .transition(crate::ui::motion::fade(t))
+        // The scrim takes the press and the wheel: nothing under a
+        // question is touched until it is answered.
+        .on_drag(keep_from_pane)
+        .on_wheel(|_: &mut Desk, _, _| true);
     Some(
-        t.frosted_scrim(el().key("confirm-scrim").cover())
-            .transition(crate::ui::motion::fade(t))
-            // The scrim takes the press and the wheel: nothing under a
-            // question is touched until it is answered.
-            .on_drag(keep_from_pane)
-            .on_wheel(|_: &mut Desk, _, _| true)
+        el().key("confirm")
+            .cover()
+            .transition(crate::ui::motion::holder(t.motion.pop, t))
+            .child(scrim)
             .child(sheet),
     )
 }

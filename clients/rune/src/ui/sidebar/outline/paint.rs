@@ -2,23 +2,26 @@
 //! session headers, and rows, each acting as its kind.
 
 use phux_client_runtime::outline::{Group, Level, Node};
+use phux_protocol::ids::SessionKey;
 use rune::{El, el, memo, text};
 
 use super::super::heading::{Level as Heading, disclosure};
 use super::super::row::{self, Owner, Row};
 use super::super::{Header, hosts, session_header};
 use super::model::{Listing, Model, Source, Unit};
-use crate::desk::Desk;
+use crate::desk::{Desk, Grab, Lift, Stance};
 use crate::ui::item::Item;
 use crate::ui::state_marks::attention_count;
 use crate::ui::tokens::{Paint, Tokens, Voice};
-use crate::ui::{Pressable, element_keys};
+use crate::ui::{Pressable, element_keys, motion};
 
 /// Draws the outline.
 pub(in crate::ui::sidebar) struct Painter<'a, 'm> {
     pub(in crate::ui::sidebar) desk: &'a Desk,
     pub(in crate::ui::sidebar) model: &'m Model<'a>,
     pub(in crate::ui::sidebar) t: &'a Tokens,
+    /// A drag under way, as the list draws it.
+    pub(in crate::ui::sidebar) lift: Option<Lift>,
 }
 
 impl Painter<'_, '_> {
@@ -44,15 +47,18 @@ impl Painter<'_, '_> {
                 // machine picker; only other machines get a heading.
                 let here = group.host.is_some_and(|h| self.model.hosts[h].here);
                 if !here {
-                    out.push(self.host_heading(group));
+                    out.push(self.slot(self.host_heading(group), None, None));
                 }
                 self.nodes(&group.children, out);
                 if !group.folded && group.children.is_empty() {
-                    out.extend(self.host_note(group));
+                    out.extend(
+                        self.host_note(group)
+                            .map(|note| self.slot(note, None, None)),
+                    );
                 }
             }
             Level::Project | Level::State | Level::Kind => {
-                out.push(self.heading(group));
+                out.push(self.slot(self.heading(group), None, None));
                 self.nodes(&group.children, out);
             }
         }
@@ -87,7 +93,8 @@ impl Painter<'_, '_> {
         };
         let (s, t) = (&self.t.space, self.t);
         Some(
-            el().w_full()
+            el().key(format!("host-note-{}", group.path))
+                .w_full()
                 .pl(crate::ui::tile::word_column(t))
                 .pr(s.s2)
                 .py(s.s0_5)
@@ -157,11 +164,18 @@ impl Painter<'_, '_> {
                 machine,
                 glance,
                 dial,
-            } => vec![
-                // Out of the arrows' reach: one passing it would move the
-                // window to that machine.
-                hosts::glance_row(machine.clone(), &host.name, glance, *dial, t).focusable(false),
-            ],
+            } => {
+                vec![
+                    self.slot(
+                        // Out of the arrows' reach: one passing it would move the
+                        // window to that machine.
+                        hosts::glance_row(machine.clone(), &host.name, glance, *dial, t)
+                            .focusable(false),
+                        None,
+                        None,
+                    ),
+                ]
+            }
             Source::Satellite => {
                 let name = format!("{} · {}", host.name, session.name);
                 let header = Header::satellite(
@@ -172,9 +186,10 @@ impl Painter<'_, '_> {
                     self.shows_any_of(index),
                     group,
                 );
-                let mut out = vec![memo(header.element_key(), (&header, t.version), || {
+                let header = memo(header.element_key(), (&header, t.version), || {
                     session_header(&header, t)
-                })];
+                });
+                let mut out = vec![self.slot(header, None, None)];
                 // A satellite session keeps its `host · session` header over
                 // even one row: the row alone would not say whose it is.
                 if let Some(merged) = group.and_then(|g| g.merged) {
@@ -197,9 +212,11 @@ impl Painter<'_, '_> {
                 if let Some(merged) = merged.filter(|l| !self.split(*l)) {
                     return vec![self.leaf(merged, Some(&header))];
                 }
-                let mut out = vec![memo(header.element_key(), (&header, t.version), || {
+                let key = descriptor.key;
+                let header = memo(header.element_key(), (&header, t.version), || {
                     session_header(&header, t)
-                })];
+                });
+                let mut out = vec![self.slot(header, key.map(Grab::Session), key)];
                 // A split tab keeps its session's header over its row: the
                 // row has no room for the session's name, close and fold.
                 match (group, merged) {
@@ -226,7 +243,30 @@ impl Painter<'_, '_> {
                 Row::for_satellite(desk, satellite, host)
             }
         };
-        row::draw(&row, merged, t)
+        let owner = row.key;
+        let grab = (row.id.local_id())
+            .zip(owner)
+            .map(|(id, key)| Grab::Resource(id, key));
+        self.slot(row::draw(&row, merged, t), grab, owner)
+    }
+
+    /// `e` as one row of the list's growth stack: it folds open and shut
+    /// on its own, and lifts or steps aside while something is dragged.
+    /// `grab` is what dragging it holds, `owner` the session it is of.
+    fn slot(&self, e: El, grab: Option<Grab>, owner: Option<SessionKey>) -> El {
+        let t = self.t;
+        let key = e.key_ref().map(|key| format!("{key}-slot"));
+        let slot = el()
+            .key(key.unwrap_or_default())
+            .w_full()
+            .radius(t.radius.sm)
+            .fold_glide(motion::fold(t))
+            .child(e);
+        match (self.lift.as_ref()).map_or(Stance::Rest, |lift| lift.stance(grab, owner)) {
+            Stance::Lifted(dy) => motion::lifted(slot, dy, t.roles.layer.sidebar.paint(), t),
+            Stance::Aside(dy) => motion::aside(slot, dy, t),
+            Stance::Rest => motion::aside(slot, 0.0, t),
+        }
     }
 
     /// Whether another row of `leaf`'s session shares `item`'s name.

@@ -1,7 +1,5 @@
 //! A sidebar row: one tab with inline members, or a resource no tab holds.
 
-use std::collections::HashMap;
-
 use phux_client_runtime::outline::Density;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::{Color, El, Key, el, memo, row, text};
@@ -11,10 +9,14 @@ use super::super::state_marks::face;
 use super::super::{ListRow, Paint, Rhythm, Tokens, element_keys, tile};
 use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
+
+mod member;
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
 use crate::ui::tokens::Voice;
+pub(super) use member::Member;
+use member::member;
 
 /// The session a row belongs to, for its press, its drag and its colour,
 /// whether or not its header is drawn beside it.
@@ -67,15 +69,6 @@ pub(super) struct Row<'a> {
     pub(super) members: Vec<Member>,
     /// The session's colour, for its quiet mark.
     pub(super) color: Option<u32>,
-}
-
-#[derive(Hash)]
-pub(super) struct Member {
-    pub(super) id: ResourceId,
-    pub(super) name: String,
-    pub(super) caption: String,
-    pub(super) selected: bool,
-    pub(super) mark: Mark,
 }
 
 impl<'a> Row<'a> {
@@ -249,65 +242,6 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Real split members are directly selectable, not a hidden disclosure. The
-/// row owns keyboard focus; Left/Right reach members without another Tab stop.
-fn member(member: &Member, session: &str, t: &Tokens) -> El {
-    let (id, session) = (member.id.clone(), session.to_owned());
-    let word = member.mark.word();
-    let label = if word.is_empty() {
-        member.name.clone()
-    } else {
-        format!("{} · {word}", member.name)
-    };
-    let ink = if member.selected {
-        t.roles.text.text
-    } else {
-        t.roles.text.dim
-    };
-    let base = super::super::pressable(element_keys::sidebar_member(&member.id), t)
-        .min_w(t.space.pointer_min)
-        .min_h(t.space.pointer_min)
-        .max_w(t.space.s16 + t.space.s2)
-        .px(t.space.s0_5)
-        .items_center()
-        .radius(t.radius.sm)
-        .focusable(false)
-        .label(label)
-        .help(format!("Open {}", member.name))
-        .child(
-            text(member.caption.clone())
-                // Selection changes ink and puts down an underline, so it
-                // cannot move a neighbour onto another line.
-                .font(t.ty.caption)
-                .color(ink.paint())
-                // A duplicate caption ends with the pane id.
-                .truncate_middle(),
-        );
-    // Forced colours can give current and neighbouring captions identical ink.
-    // Mark the actual shown member without changing its pitch or hit bounds.
-    let base = if member.selected {
-        base.description_static("Current pane").child(
-            el().key("sidebar-current-member")
-                .pin(
-                    Some(t.space.s0_5),
-                    None,
-                    Some(t.space.s0_5),
-                    Some(t.space.s0_5),
-                )
-                .h(t.space.hairline)
-                .fill(ink.paint())
-                .inert()
-                .a11y_hidden(),
-        )
-    } else {
-        base
-    };
-    base.on_press_tx(move |d: &mut Desk, tx| {
-        d.show(&id.clone(), &session);
-        return_from_sidebar(d, tx);
-    })
-}
-
 /// What stands under a row's name: its session's line where the header
 /// shares it, else its split's members and count. A single has none: its
 /// context shares the name's line (`Row::inline`).
@@ -416,6 +350,7 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         .title_key("sidebar-resource-title")
         .leading(pane.identity(sidebar, t))
         .selected(pane.selected)
+        .slides_selection(element_keys::SIDEBAR_SELECTION)
         .role("treeitem")
         .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
         .description(spoken_detail(pane, &said))
@@ -509,39 +444,6 @@ fn press_target<'a>(desk: &'a Desk, item: &Item<'a>, id: &'a ResourceId) -> &'a 
         .and_then(|tab| desk.tab_focus(tab))
         .filter(|focus| item.holds(focus))
         .unwrap_or(id)
-}
-
-impl Member {
-    /// A split tab's panes as its row's inline members, in its order. Two
-    /// with one caption add their ids. A single pane has none.
-    fn inline(desk: &Desk, item: &Item<'_>) -> Vec<Self> {
-        if item.members().len() < 2 {
-            return Vec::new();
-        }
-        let shown = desk.shown_resource();
-        let mut members: Vec<_> = (item.members().iter())
-            .map(|m| {
-                let p = m.presentation(desk);
-                Self {
-                    id: m.id.clone(),
-                    name: p.name,
-                    caption: p.caption,
-                    selected: shown == Some(&m.id),
-                    mark: desk.activities.mark(&m.id),
-                }
-            })
-            .collect();
-        let mut captions = HashMap::<String, usize>::new();
-        for member in &members {
-            *captions.entry(member.caption.clone()).or_default() += 1;
-        }
-        for member in &mut members {
-            if captions[&member.caption] > 1 {
-                member.caption = format!("{} {}", member.caption, member.id);
-            }
-        }
-        members
-    }
 }
 
 /// What a pane is doing, as every list of panes says it: its agent and its

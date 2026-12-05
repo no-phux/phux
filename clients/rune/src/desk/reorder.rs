@@ -17,7 +17,9 @@ use rune::{Drag, Phase};
 use super::Desk;
 use crate::creature::{self, Stats};
 
+mod lift;
 mod moves;
+pub(crate) use lift::{Lift, Stance};
 
 /// What a drag picked up, or is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,6 +36,11 @@ pub enum Grab {
 pub struct Reorder {
     /// The item held and the one under the pointer, while dragging.
     pub held: Option<(Grab, Grab)>,
+    /// The item held and how far it has followed the pointer down, while
+    /// dragging, over a target or not.
+    lift: Option<(Grab, f32)>,
+    /// Where the pointer pressed the item held.
+    origin: Option<[f32; 2]>,
     /// Where each tab, resource row and session header last laid out.
     rects: HashMap<Grab, [f32; 4]>,
     /// The server's session order, as last heard.
@@ -110,16 +117,25 @@ impl Desk {
         self.drag_at(grab, drag.phase, drag.window_point(), drag.cancelled());
     }
 
-    pub(super) fn drag_at(&mut self, grab: Grab, phase: Phase, point: [f32; 2], cancelled: bool) {
-        self.connection.reorder.held = None;
+    pub(crate) fn drag_at(&mut self, grab: Grab, phase: Phase, point: [f32; 2], cancelled: bool) {
+        let reorder = &mut self.connection.reorder;
+        reorder.held = None;
+        reorder.lift = None;
+        if phase == Phase::Down {
+            reorder.origin = Some(point);
+        }
         if phase == Phase::Down || cancelled {
             return;
         }
         let over = self.drop_target(grab, point);
+        let reorder = &mut self.connection.reorder;
         if phase == Phase::Move {
-            self.connection.reorder.held = over.map(|over| (grab, over));
+            reorder.held = over.map(|over| (grab, over));
+            let dy = reorder.origin.map_or(0.0, |[_, y]| point[1] - y);
+            reorder.lift = Some((grab, dy));
             return;
         }
+        reorder.origin = None;
         match (grab, over) {
             (Grab::Tab(from), Some(Grab::Tab(to))) if from != to => self.move_tab(from, to),
             (Grab::Session(from), Some(Grab::Session(to))) if from != to => {
@@ -289,8 +305,10 @@ impl Desk {
         }
     }
 
-    /// Move a session to where `to` is, writing the whole order back.
-    fn move_session(&self, from: SessionKey, to: SessionKey) {
+    /// Move a session to where `to` is, writing the whole order back. The
+    /// sidebar takes the new order at once, so the dropped session lands
+    /// where it was let go rather than going back until the server echoes.
+    fn move_session(&mut self, from: SessionKey, to: SessionKey) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
@@ -304,6 +322,7 @@ impl Desk {
         };
         let (key, value) = (SESSION_ORDER_KEY.to_owned(), session_order::encode(&keys));
         client.with_control(|control| control.set_metadata(Scope::Global, key, value));
+        self.connection.reorder.order = keys;
     }
 
     /// The one drain of this window's watched Global keys: the session

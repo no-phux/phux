@@ -25,6 +25,12 @@ pub(crate) struct MotionPairs {
     pub(crate) shimmer: f32,
     pub(crate) indeterminate: f32,
     pub(crate) enter_scale: f32,
+    /// What a status mark that needs you grows from as it arrives: small
+    /// enough to catch the eye, gone in one pop.
+    pub(crate) notice_scale: f32,
+    /// What a dragged row grows to as it lifts: the enter scale's step,
+    /// the other way.
+    pub(crate) lift_scale: f32,
     /// Whether these are Reduce Motion's pairs: every spring lands at once,
     /// and views that run their own clocks (the galaxy, the onboarding fox)
     /// hold still.
@@ -57,6 +63,8 @@ impl MotionPairs {
             shimmer: m.r#loop.shimmer.period,
             indeterminate: m.r#loop.indeterminate.period,
             enter_scale: m.enter_scale,
+            notice_scale: 0.6,
+            lift_scale: 2.0 - m.enter_scale,
             reduced: false,
         }
     }
