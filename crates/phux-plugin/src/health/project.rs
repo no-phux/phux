@@ -27,6 +27,9 @@ pub fn project_health(
         plugins: Vec::new(),
         errors: server_errors(server, admitted),
     };
+    report
+        .errors
+        .extend(super::frontend::observation_errors(frontend));
     if let Some(reason) = report
         .frontend
         .value
@@ -56,6 +59,17 @@ fn preflight(
     let retained_rows = frontend.map_or(0, |client| client.catalog.rows.len());
     if configured.rows.len().max(retained_rows) > MAX_HEALTH_ROWS {
         return Err(HealthReportError::Rows);
+    }
+    if frontend.is_some_and(|client| {
+        client
+            .active
+            .len()
+            .max(client.active_ui.len())
+            .max(client.overrides.len())
+            .max(client.ui_overrides.len())
+            > MAX_HEALTH_CONTRIBUTIONS
+    }) {
+        return Err(HealthReportError::Contributions);
     }
     let retained_entries = frontend.map_or(0, |client| declaration_count(client.catalog));
     if declaration_count(configured).max(retained_entries) > MAX_HEALTH_CONTRIBUTIONS {
