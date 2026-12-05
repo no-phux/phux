@@ -211,6 +211,14 @@ extension-examples *args: worktree-claim && (worktree-verify "extension-examples
     python3 examples/plugins/qualify.py {{args}}
 
 
+# Use this checkout's CLI: standalone editor and real client behavior must be
+# qualified together. Includes clean Neovim and two attached TUI PTYs.
+[group('test')]
+[doc('Qualify standalone Neovim routing, packaging, lifecycle and two real TUI clients.')]
+nvim-check phux="target/debug/phux": worktree-claim && (worktree-verify "nvim-check")
+    bash plugins/nvim/tests/check.sh "{{phux}}"
+
+
 # Run the checked-in plugin package through the same discover/validate/run
 # sequence documented in plugins/agent-tools/README.md.
 [group('test')]
