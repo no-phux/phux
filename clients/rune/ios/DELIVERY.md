@@ -6,15 +6,15 @@ iPhone without TestFlight, one command for every step below:
 ```sh
 just phone                      # the newest main whose ci passed
 just phone --rev main           # main as it is now, green or not
-just phone install-watch        # a LaunchAgent: a pass every 15 minutes
-just phone uninstall-watch
+just phone install-watch        # LaunchAgents: the page, and a pass every 15 minutes
+just phone uninstall-watch      # both; the page goes offline
 ```
 
 A watcher pass does nothing until main's newest green commit changes what
 the app is built from; then it builds that commit, publishes it to the
 permanent page and installs it when the phone is reachable and older. A
 phone it cannot reach gets the build on a later pass; the page has it
-meanwhile. Its log and signed builds live in `~/.local/state/phux-phone`
+meanwhile. Its logs, page and signed builds live in `~/.local/state/phux-phone`
 (`PHUX_PHONE_HOME`); a warm worktree there keeps each build incremental.
 Rerun `install-watch` after `phone.sh` changes. The upstream follower no
 longer delivers the phone.
@@ -30,10 +30,8 @@ Its private configuration is `~/.config/phux/phone.json`
   "profile": "/absolute/private/Rune.mobileprovision",
   "identity": "APPLE_DISTRIBUTION_CERTIFICATE_SHA1",
   "keychain": "/absolute/private/login.keychain-db",
-  "hosting_metadata": "/absolute/private/existing-hosting.json",
-  "site_directory": "/absolute/existing-public-root/scheduled",
   "base_url": "https://private.example/rune-preview/scheduled/",
-  "receipt": "/absolute/private/phone-installed.json"
+  "port": 18464
 }
 ```
 
@@ -50,11 +48,10 @@ Check lock state and the configured identity in that exact keychain. A
 process-default system keychain being locked does not mean the selected login
 keychain is locked.
 
-Use owner-only permissions. `hosting_metadata` describes the already running
-private HTTPS host; verify it answers before using it. Do not create another
-daemon or reset shared Tailscale Serve state. `site_directory` must be a
-dedicated child of its document root. Keep previous previews and URLs intact.
-Profiles, signing data, receipts, app containers and logs are never web content.
+Use owner-only permissions. `base_url` is the page's private HTTPS URL,
+which a Tailscale Serve mapping already sends to loopback `port` (default
+18464); `phone.sh` never changes Tailscale Serve. Profiles, signing data,
+receipts, app containers and logs are never web content.
 
 ## Reconcile before building or signing
 
@@ -106,8 +103,8 @@ and authorized local identity/profile/device. All entitlement, expiration,
 signature, platform and device-coverage checks remain mandatory.
 
 Package using a fresh revision-prefixed immutable child URL under `base_url`,
-then publish **only `site/`** at the matching child of `site_directory`.
-Do not republish another preview's root. Verify the HTTPS page/manifest MIME
+then publish **only `site/`** at the matching child of the page's
+`scheduled/` directory; the page keeps the newest three. Verify the HTTPS page/manifest MIME
 types and the **complete** downloaded IPA's SHA-256 against the signed local
 artifact, not just a header or partial download.
 
@@ -129,7 +126,7 @@ xcrun devicectl device info apps --device REGISTERED_PHONE_UDID \
 ```
 
 Require the independent after-query's `version` **and** `bundleVersion` to match
-the signed bundle before writing `receipt`. Record the source revision, both
+the signed bundle before writing `installed.json`. Record the source revision, both
 versions, authorized device, query evidence and signed-artifact digest.
 Installation-command success alone is not verification. Never uninstall to
 update: app data and Keychain pairing must remain intact. Do not re-pair,
@@ -148,22 +145,21 @@ evidence is not launch, OS keyboard/IME, accessibility or physical-feel proof.
 
 ## One permanent download page
 
-The existing private HTTPS host can serve a bookmarkable `/scheduled/` page
-using `cargo xtask ios serve-ota`. Point it at the **public site root**, whose `scheduled/`
-child contains the immutable published build directories, and the HTTPS URL
-already mapped to that root:
+`phone.sh install-watch` also keeps a bookmarkable `/scheduled/` page up as
+the LaunchAgent `sh.phux.rune-phone-site`: `cargo xtask ios serve-ota` over
+`~/.local/state/phux-phone/site`, whose `scheduled/` child holds the
+published build directories, with the HTTPS URL mapped to that root. By hand:
 
 ```sh
 cargo xtask ios serve-ota \
-  --directory /absolute/existing-public-root \
+  --directory ~/.local/state/phux-phone/site \
   --base-url https://private.example/rune-preview/ \
   --port 18464
 ```
 
-Use this handler in the existing host job and keep its loopback port and
-Tailscale HTTPS mapping. Do not start a second persistent server or expose a
-packaging directory, signing profile, delivery receipt or app container.
-Old versioned installation pages, manifests and IPA URLs remain unchanged.
+It serves the site directory only, never a packaging directory, signing
+profile, delivery receipt or app container. A published build directory is
+never rewritten; it is removed once three newer ones exist.
 
 The page reads published children on each request and disables HTML caching.
 It selects the highest numeric marketing version, then numeric build number,

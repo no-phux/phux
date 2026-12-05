@@ -7,6 +7,7 @@
 #   phone.sh --rev REV        that revision, green or not (REV: main, a SHA)
 #   phone.sh watch            one watcher pass: the same, only when main moved
 #   phone.sh install-watch [MINUTES] | uninstall-watch
+#                             the watcher and the page's server, as LaunchAgents
 #
 # Never uninstalls, re-pairs, downgrades or launches the app; a phone it
 # cannot reach keeps the build on the page and gets it on a later pass.
@@ -16,6 +17,10 @@ config="${PHUX_PHONE_CONFIG:-$HOME/.config/phux/phone.json}"
 home="${PHUX_PHONE_HOME:-$HOME/.local/state/phux-phone}"
 repo="${PHUX_PHONE_REPO:-$(command git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)}"
 label=sh.phux.rune-phone
+site_label=sh.phux.rune-phone-site
+# The page's root; each published build is a child of its scheduled/.
+site_root="$home/site"
+site="$site_root/scheduled"
 bundle=sh.phux.rune.ios
 # What the app is built from: a main commit touching none of these makes no
 # new build (its build number alone would differ).
@@ -32,15 +37,17 @@ load_config() {
     [[ -f "$config" ]] || die "no configuration at $config (ios/DELIVERY.md)"
     jq -e '.schema == 1' "$config" >/dev/null || die "$config: schema must be 1"
     jq -e '.enabled == true' "$config" >/dev/null || { log "delivery disabled in $config"; exit 0; }
-    local need="needs device_udid, profile, identity, site_directory and base_url"
+    local need="needs device_udid, profile, identity and base_url"
     udid="$(field device_udid)" || die "$config $need"
     profile="$(field profile)" || die "$config $need"
     identity="$(field identity)" || die "$config $need"
-    site="$(field site_directory)" || die "$config $need"
     base="$(field base_url)" || die "$config $need"
     keychain="$(field keychain || true)"
-    [[ "$base" == https://*/ ]] || die "base_url must be https and end in /"
-    [[ -d "$site" && -f "$profile" ]] || die "site_directory or profile is missing"
+    port="$(jq -r '.port // 18464' "$config")"
+    [[ "$base" == https://*/scheduled/ ]] || die "base_url must be https and end in /scheduled/"
+    [[ "$port" =~ ^[0-9]+$ ]] || die "port must be a number"
+    [[ -f "$profile" ]] || die "profile is missing"
+    mkdir -p "$site"
 }
 
 # The newest main commit whose ci workflow passed on push.
@@ -110,6 +117,9 @@ make_build() {
     echo "$rev" >"$out/rev"
     echo "$rev" >"$home/built"
     log "published $version ($build) at $base"
+    # The page shows the newest; keep two behind it for a phone mid-download.
+    # shellcheck disable=SC2012 # names are hex, versions and timestamps
+    ls -t "$site" | tail -n +4 | while read -r old; do command rm -rf "${site:?}/$old"; done
 }
 
 # Install the signed bundle when the phone is reachable and older.
@@ -151,7 +161,7 @@ deliver() {
             return 0
         fi
         make_build
-        # Keep the newest three signed builds for retries; the page keeps all.
+        # Keep the newest three signed builds for retries.
         # shellcheck disable=SC2012 # names are short hex
         ls -t "$home/out" | tail -n +4 | while read -r old; do command rm -rf "${home:?}/out/$old"; done
     fi
@@ -184,46 +194,71 @@ watch() {
     quiet=1 install
 }
 
-install_watch() {
-    local minutes="${1:-15}" plist="$HOME/Library/LaunchAgents/$label.plist" cmd
-    [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
-    mkdir -p "$home/bin" "$(dirname "$plist")"
-    cp "$0" "$home/bin/phone.sh" && chmod 755 "$home/bin/phone.sh"
-    cmd="exec $(printf '%q' "$home/bin/phone.sh") watch"
+# A LaunchAgent $1 running the rest: kept alive, or every $2 minutes.
+agent() {
+    local name="$1" every="$2" plist="$HOME/Library/LaunchAgents/$1.plist" arg args="" when
+    shift 2
+    for arg in "$@"; do args="$args<string>$arg</string>"; done
+    if [[ "$every" == keep ]]; then
+        when="<key>KeepAlive</key><true/>"
+    else
+        when="<key>StartInterval</key><integer>$((every * 60))</integer>"
+    fi
     cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>$label</string>
-  <key>ProgramArguments</key><array>
-    <string>${SHELL:-/bin/zsh}</string><string>-lic</string><string>$cmd</string>
-  </array>
+  <key>Label</key><string>$name</string>
+  <key>ProgramArguments</key><array>$args</array>
   <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$PATH</string>
     <key>PHUX_PHONE_CONFIG</key><string>$config</string>
     <key>PHUX_PHONE_HOME</key><string>$home</string>
     <key>PHUX_PHONE_REPO</key><string>$repo</string>
   </dict>
-  <key>StartInterval</key><integer>$((minutes * 60))</integer>
+  $when
   <key>RunAtLoad</key><true/>
-  <key>StandardOutPath</key><string>$home/phone.log</string>
-  <key>StandardErrorPath</key><string>$home/phone.log</string>
+  <key>StandardOutPath</key><string>$home/$name.log</string>
+  <key>StandardErrorPath</key><string>$home/$name.log</string>
 </dict></plist>
 EOF
-    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
     launchctl bootstrap "gui/$(id -u)" "$plist"
-    log "watching main every $minutes minutes; log: $home/phone.log"
+}
+
+# The page's server is the repository's serve-ota, built in the warm worktree.
+install_watch() {
+    local minutes="${1:-15}" ota="$home/src/clients/rune/target/debug/xtask"
+    [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
+    load_config
+    mkdir -p "$home/bin"
+    if [[ ! -x "$ota" ]]; then
+        [[ -e "$home/src/.git" ]] || die "no warm worktree yet: run phone.sh once first"
+        (cd "$home/src/clients/rune" && cargo build --locked -q -p xtask) || die "cannot build xtask"
+    fi
+    cp "$ota" "$home/bin/xtask"
+    cp "$0" "$home/bin/phone.sh" && chmod 755 "$home/bin/phone.sh"
+    agent "$site_label" keep "$home/bin/xtask" ios serve-ota --directory "$site_root" \
+        --base-url "${base%scheduled/}" --port "$port"
+    agent "$label" "$minutes" /bin/bash "$home/bin/phone.sh" watch
+    log "serving $base and watching main every $minutes minutes; logs in $home"
+}
+
+uninstall_watch() {
+    local name
+    for name in "$label" "$site_label"; do
+        launchctl bootout "gui/$(id -u)/$name" 2>/dev/null || true
+        command rm -f "$HOME/Library/LaunchAgents/$name.plist"
+    done
+    log "stopped watching and serving; the page is offline"
 }
 
 main() {
     mkdir -p "$home/out"
     case "${1:-}" in
         install-watch) install_watch "${2:-}"; return ;;
-        uninstall-watch)
-            launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
-            command rm -f "$HOME/Library/LaunchAgents/$label.plist"
-            log "stopped watching"
-            return ;;
-        -h | --help) sed -n '2,12p' "$0"; return ;;
+        uninstall-watch) uninstall_watch; return ;;
+        -h | --help) sed -n '2,13p' "$0"; return ;;
     esac
     load_config
     # One delivery at a time: a manual run and the watcher share the phone.
@@ -249,7 +284,7 @@ main() {
             local green
             green="$(newest_green)" || die "cannot read main's ci runs"
             deliver "${green:?no green main in the last 40 runs}" ;;
-        *) sed -n '2,12p' "$0"; exit 2 ;;
+        *) sed -n '2,13p' "$0"; exit 2 ;;
     esac
 }
 
