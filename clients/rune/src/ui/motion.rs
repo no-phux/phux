@@ -323,10 +323,14 @@ fn pulse(t: &Tokens) -> rune::LoopSpec {
 
 /// A dragged row lifted off the list: raised over its neighbours on the
 /// floating tier's shadow, a touch larger, following the pointer `dy`
-/// exactly. Under Reduce Motion it does not grow.
+/// exactly. Under Reduce Motion it does not grow. Its ground is there from
+/// the first frame: one fading in would let what it passes show through.
 pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
     let e = t
-        .elevate_panel(e.fill(ground), super::tokens::Tier::Floating)
+        .elevate_panel(
+            e.fill(ground).motion(rune::Spring::NONE),
+            super::tokens::Tier::Floating,
+        )
         .raise()
         .offset(0.0, dy)
         .offset_motion(rune::Anim::INSTANT);

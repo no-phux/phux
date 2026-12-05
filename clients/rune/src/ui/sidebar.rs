@@ -330,7 +330,10 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
     } else {
         under_pointer(controls)
     };
+    // Keyed: a folded session's attention dot comes and goes before it,
+    // and it must stay put rather than remount through the dot.
     row()
+        .key("session-tools")
         .items_center()
         .children(session.indicators.then(|| {
             text(session.pane_count.to_string())
