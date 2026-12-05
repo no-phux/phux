@@ -190,6 +190,9 @@ final class QualificationProbe {
             guard try exerciseComposer(input, bridge: bridge, report: report) else { return }
             report["composer_through_native"] = true
         }
+        // UIKit can still be resizing the surface as the keyboard arrives.
+        // Publish only a presented frame whose drawable matches the view.
+        guard surfaceAtScale else { return }
         report["input_through_native"] = true
         report["transport"] = connectedEndpoint?.hasPrefix("wss://") == true ? "paired-wss" : "paired-quic"
         report["onboarding_import"] = imported
