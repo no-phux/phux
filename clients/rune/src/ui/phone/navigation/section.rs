@@ -226,7 +226,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
         .color(p.roles.text.text.paint())
         .min_w(0.0)
         .a11y_hidden();
-    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    if p.large_text() {
         title.wrap()
     } else {
         title.truncate()
@@ -237,7 +237,7 @@ pub(super) fn heading_title(title: String, p: &Look) -> El {
 /// the trailing column: at the accessibility sizes, where a column beside
 /// the name would break even a two-word name across lines.
 fn count_under(p: &Look) -> bool {
-    p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale
+    p.large_text()
 }
 
 /// `heading` (a [`heading_body`]) in `frame`, with the attention count for

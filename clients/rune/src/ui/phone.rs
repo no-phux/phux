@@ -442,15 +442,22 @@ fn floating_round(
             .child(glyph(icon, p.icon.size.lg, ink))
             .children(badge.map(|tone| news::dot(p, dot, p.space.s2, tone)));
     }
-    let placeholder = el()
-        .key(key)
-        .size(p.space.touch_min, p.space.touch_min)
-        .radius(p.radius.full)
-        .label(name.to_owned());
     let control = Control {
         badge,
         ..Control::glass(key, name, symbol, p.dark(), ink)
     };
+    glass_capsule(desk, p.space.touch_min, control, p).w(p.space.touch_min)
+}
+
+/// A capsule `height` tall that [`hosted`] gives `control`'s Liquid Glass:
+/// its box carries the control's key and name; the caller sizes its width
+/// and gives it its press.
+pub(super) fn glass_capsule(desk: &Desk, height: f32, control: Control, p: &Tokens) -> El {
+    let placeholder = el()
+        .key(control.key.clone())
+        .h(height)
+        .radius(p.radius.full)
+        .label(control.label.clone());
     hosted(desk, placeholder, control)
 }
 

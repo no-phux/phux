@@ -1,18 +1,83 @@
 //! Phone notices stay inside the terminal stage, never behind the composer.
 use crate::ui::{CloseAt, close_button};
 use phux_design::State;
-use rune::{Edge, El, ScrollSpec, col, el, row, text};
+use rune::{El, ScrollSpec, col, el, row, text};
 use rune_kit::ToastRegion;
 use rune_kit::toast_stack::ToastEntry;
 
-use super::{EXTENTS, named_machine, notice_text, toast_hover};
+use super::{EXTENTS, named_machine, notice_role, notice_text, toast_hover};
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::host_color::dot;
+use crate::mobile::Control;
+use crate::ui::phone::{close_button as glass_close, glass_capsule, native_glass};
 use crate::ui::tokens::{Paint, Tier, Tokens};
 use crate::ui::{badge, pressable};
 
+/// Whether the notice is the system's Liquid Glass: on the native host
+/// where glass may draw, below the large text sizes (where the words need
+/// every line the scrolling card gives them), until a tap opens it.
+fn glassy(desk: &Desk, t: &Tokens) -> bool {
+    native_glass(desk, t) && !t.large_text() && !desk.toasts().pinned()
+}
+
+/// The notice as Liquid Glass `UIKit` draws: its headline over one line
+/// of its words, a glass ✕ beside it and its offer as a glass capsule
+/// below. Glass must own its words, so Rune keeps empty labelled boxes
+/// where they sit. A tap on the words opens the full card, timer held.
+fn glass(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
+    let s = &t.space;
+    let notice = &entry.options;
+    let id = entry.id;
+    let (dark, ink) = (t.dark(), t.roles.text.text.paint());
+    let headline = notice.headline();
+    let detail = notice.detail().map(|_| notice.text.clone());
+    let name = detail
+        .as_ref()
+        .map_or_else(|| headline.to_owned(), |text| format!("{headline}. {text}"));
+    let words = Control {
+        title: Some(headline.to_owned()),
+        subtitle: detail.map(|text| (text, t.roles.text.dim.paint())),
+        leading: true,
+        badge: (notice.kind == NoticeKind::Error).then(|| t.roles.status.failed.paint()),
+        ..Control::glass("toast-glass", &name, "chevron.down", dark, ink)
+    };
+    let words = glass_capsule(desk, s.touch_min + s.s3, words, t)
+        .grow(1.0)
+        .min_w(0.0)
+        .role(notice_role(notice))
+        .on_press(|d: &mut Desk| d.pin_toasts());
+    let close = glass_close(desk, "toast-close", "Dismiss", t)
+        .on_press(move |d: &mut Desk| d.dismiss_toast(id));
+    let offer = notice.action.map(|(label, _)| {
+        let offer = Control {
+            title: Some(label.to_owned()),
+            ..Control::glass("toast-offer", label, "", dark, ink)
+        };
+        glass_capsule(desk, s.touch_min, offer, t)
+            .w_full()
+            .role("button")
+            .on_press(move |d: &mut Desk| d.take_offer_of(id))
+    });
+    toast_column(t)
+        .gap(s.s2)
+        .child(
+            row()
+                .w_full()
+                .gap(s.s2)
+                .items_center()
+                .child(words)
+                .child(close),
+        )
+        .children(offer)
+}
+
 pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let s = &t.space;
+    let card = if glassy(desk, t) {
+        glass(desk, entry, t)
+    } else {
+        card(desk, entry, t)
+    };
     // One readable notice at a time on a phone, even while a touch pauses
     // its timer. Dismiss/offer still advances the same unmodified queue.
     let stack = col()
@@ -28,7 +93,7 @@ pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
                 .shrink()
                 .min_h(0.0)
                 .items_center()
-                .child(card(desk, entry, t)),
+                .child(card),
         );
     // Both vertical pins provide the bound through the shrinking columns.
     // This empty region has no handlers: the terminal below a short toast
@@ -89,7 +154,12 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .scroll_edge_fade(s.s1)
         .scroll_margin(s.s2)
         .preserve_focus_on_press(true)
-        .on_background_press(|_: &mut Desk| {})
+        // A tap on an opened glass toast's words lets it go back to glass.
+        .on_background_press(|d: &mut Desk| {
+            if d.toasts().pinned() {
+                d.pin_toasts();
+            }
+        })
         .on_hover_change(toast_hover)
         .child(body);
     let contents = match notice.action {
@@ -119,17 +189,23 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         .child(el().h(s.s2)),
         None => contents,
     };
-    let card = col()
-        .key("toast")
-        .w_full()
-        .max_w(EXTENTS.toast_w)
+    let card = toast_column(t)
         .min_h(0.0)
         .shrink()
         .radius(t.radius.md)
         .continuous_corners()
         .fill(ground)
         .border(s.hairline, edge.paint())
-        .transition(crate::ui::motion::rise(Edge::Top, t.motion.pop, t))
         .child(contents);
     t.elevate(card, Tier::Floating)
+}
+
+/// A notice's own column, glass or card: its width, and its rise from the
+/// top of the stage.
+fn toast_column(t: &Tokens) -> El {
+    col()
+        .key("toast")
+        .w_full()
+        .max_w(EXTENTS.toast_w)
+        .transition(crate::ui::motion::rise(rune::Edge::Top, t.motion.pop, t))
 }

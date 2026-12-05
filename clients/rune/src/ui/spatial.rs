@@ -295,7 +295,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     // footer would leave too little room for one whole row on the smallest
     // phone: there the arrows open the list and Done ends it, as Sessions'
     // New session does.
-    let pinned = p.type_scale < PHONE.stacked_title_scale;
+    let pinned = !p.large_text();
     let mut directions = directions(pinned, p);
     if !pinned {
         list = list.child(directions);
@@ -425,11 +425,7 @@ fn picker_button(
     action: impl Fn(&mut Desk) + Clone + 'static,
 ) -> El {
     let pressed = action.clone();
-    let lines = if p.type_scale >= PHONE.stacked_title_scale {
-        1
-    } else {
-        2
-    };
+    let lines = if p.large_text() { 1 } else { 2 };
     touchable(
         el().key(key.to_owned())
             .min_h(p.space.touch_min)
