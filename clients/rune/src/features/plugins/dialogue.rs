@@ -116,6 +116,12 @@ pub(crate) struct NativePlan {
     pub(crate) result: Option<EffectResult>,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct UnresolvedCreation {
+    pub(crate) request: u32,
+    pub(crate) outcome: phux_client_runtime::control::TerminalCreationOutcome,
+}
+
 pub(crate) struct Dialogue {
     pub(crate) serial: u64,
     pub(crate) scope: Scope,
@@ -123,6 +129,7 @@ pub(crate) struct Dialogue {
     pub(crate) session: Option<ActionSession>,
     pub(crate) prompt: Option<Prompt>,
     pub(crate) waiting: Option<Waiting>,
+    pub(crate) unresolved: Vec<UnresolvedCreation>,
     pub(crate) owned: Vec<OwnedPane>,
     pub(crate) next_handle: u64,
     pub(crate) native: Option<NativePlan>,

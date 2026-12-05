@@ -149,6 +149,10 @@ impl Desk {
                 self.generation += 1;
                 true
             }
+            Event::TerminalCreation {
+                request_id,
+                outcome,
+            } => self.creation(client, request_id, outcome),
             Event::TerminalSpawned {
                 request_id,
                 terminal_id,
