@@ -106,10 +106,12 @@ impl OrganizationReplica {
         }
         self.authority = Some(first.authority);
         if let OrgFilter::Session(key) = filter {
+            let previous = self.session(&key).and_then(|session| session.arrangement);
             self.sessions.retain(|s| s.key != key);
             self.sessions.extend(sessions);
             self.forget_members(key);
             self.resources.extend(resources);
+            self.retire_superseded_arrangement(previous);
         } else {
             self.intake = first.intake();
             self.snapshot_revision = first.snapshot_revision;
@@ -121,7 +123,6 @@ impl OrganizationReplica {
                 self.sessions.iter().filter_map(|s| s.arrangement).collect();
             self.retain_arrangements(&known);
         }
-        self.retire_unreferenced_arrangements();
         for resource in &self.resources {
             if let Some(live) = &resource.live {
                 self.handles.insert(resource.key, live.clone());
