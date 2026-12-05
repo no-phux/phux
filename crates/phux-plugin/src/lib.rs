@@ -2,6 +2,7 @@
 
 mod action_context;
 mod action_process;
+pub mod activation;
 pub mod invocation;
 pub use invocation::{InvocationEntry, InvocationLease, InvocationReceipt, InvocationStore};
 pub mod legacy;
