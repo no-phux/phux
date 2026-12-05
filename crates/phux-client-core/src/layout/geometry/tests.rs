@@ -264,6 +264,60 @@ fn topology_mutations_reject_stale_trees_and_invalidate_only_affected_group() {
 }
 
 #[test]
+fn reconcile_each_topology_fold_prevents_roundtrip_resurrection() {
+    let mut shared = shared();
+    let original = shared.clone();
+    let mut geometry = ClientGeometry::default();
+    geometry
+        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
+        .unwrap();
+    apply_mutation(
+        &mut shared,
+        &LayoutMutation::Split {
+            target: id(1),
+            new_pane: id(6),
+            dir: SplitDir::Vertical,
+            ratio: 0.5,
+        },
+    )
+    .unwrap();
+    geometry.reconcile(&shared);
+    apply_mutation(&mut shared, &LayoutMutation::Close { target: id(6) }).unwrap();
+    geometry.reconcile(&shared);
+    assert_eq!(tree(&shared, 1), tree(&original, 1));
+    assert!(matches!(geometry.project(&shared), Cow::Borrowed(_)));
+}
+
+#[test]
+fn recording_after_missed_reconcile_starts_from_current_topology_defaults() {
+    let mut shared = shared();
+    let mut geometry = ClientGeometry::default();
+    geometry
+        .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
+        .unwrap();
+    apply_mutation(
+        &mut shared,
+        &LayoutMutation::Split {
+            target: id(1),
+            new_pane: id(6),
+            dir: SplitDir::Vertical,
+            ratio: 0.5,
+        },
+    )
+    .unwrap();
+    // Its old root override is incompatible, even though a root split remains.
+    let candidate = resized(&geometry.project(&shared), 1, &[false], 0.8);
+    assert!(geometry.record(&shared, [1; 16], &candidate).unwrap());
+    assert_eq!(tree(&geometry.project(&shared), 1), &candidate);
+    shared.groups[0].state.tree = Some(resized(&shared, 1, &[], 0.6));
+    geometry.reconcile(&shared);
+    assert_eq!(
+        tree(&geometry.project(&shared), 1),
+        &resized(&shared, 1, &[false], 0.8)
+    );
+}
+
+#[test]
 fn cross_group_move_invalidates_both_affected_groups() {
     let mut shared = shared();
     let mut geometry = ClientGeometry::default();

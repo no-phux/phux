@@ -89,6 +89,8 @@ impl ClientGeometry {
 
     /// Record ratio-only edits to the CURRENT projected tree of `group`.
     ///
+    /// Derive `resized_tree` from `project(shared)` at commit time, not a copy
+    /// retained across shared folds: this interface has no revision token.
     /// Returns whether effective ratios changed. Unmodified ratios keep using
     /// shared defaults; reverting to the current default removes an override.
     /// Finite banked endpoints `0` and `1` are valid; callers retain native
