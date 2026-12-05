@@ -242,11 +242,24 @@ impl Supervisor {
         self.note_skips(&catalog.skipped_cap);
         self.catalog.clone_from(&catalog.admitted);
         let desired = catalog.admitted;
+        self.retire_changed(&desired).await;
+        if self.paused || self.root.is_cancelled() || self.blocked {
+            return;
+        }
+        for spec in desired {
+            if self.slots.iter().any(|slot| slot.spec == spec) {
+                continue;
+            }
+            self.start_fresh(spec);
+        }
+    }
+
+    async fn retire_changed(&mut self, desired: &[StartupSpec]) {
         let mut retiring = Vec::new();
         let mut keep = Vec::new();
         let mut stopped = Vec::new();
         for slot in self.slots.drain(..) {
-            if desired.iter().any(|spec| spec.key() == slot.spec.key()) {
+            if desired.contains(&slot.spec) {
                 keep.push(slot);
             } else if let Some(child) = slot.child {
                 stopped.push(slot.spec);
@@ -259,18 +272,7 @@ impl Supervisor {
         for spec in &stopped {
             self.lifecycle(spec, "stopped");
         }
-        if !retiring.is_empty() {
-            stop_children(&mut retiring).await;
-        }
-        if self.paused || self.root.is_cancelled() || self.blocked {
-            return;
-        }
-        for spec in desired {
-            if self.slots.iter().any(|slot| slot.spec.key() == spec.key()) {
-                continue;
-            }
-            self.start_fresh(spec);
-        }
+        stop_children(&mut retiring).await;
     }
 
     fn note_skips(&mut self, skipped: &[StartupSpec]) {

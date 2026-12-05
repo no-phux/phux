@@ -31,7 +31,8 @@ pub struct StartupSpec {
 }
 
 impl StartupSpec {
-    /// Identity used to reconcile: plugin, startup id, and manifest bytes.
+    /// Identity used for cap-skip logging: plugin, startup id, and manifest bytes.
+    /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
     pub fn key(&self) -> StartupKey {
         StartupKey {
@@ -42,7 +43,7 @@ impl StartupSpec {
     }
 }
 
-/// Reconcile identity. Equal keys are the same sidecar and are not restarted.
+/// Identity used to deduplicate cap-skip logs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StartupKey {
     /// Manifest `id`.
@@ -95,6 +96,24 @@ pub(crate) fn catalog_from_plugins(
         push_manifest(&mut catalog, &manifest, hash);
     }
     catalog
+}
+
+/// Prepare a complete replacement. Any invalid enabled manifest rejects the
+/// generation instead of silently retiring its previously running sidecars.
+pub(super) fn prepare_catalog(
+    config_path: &Path,
+    plugins: &[PluginConfigEntry],
+) -> Result<StartupCatalog, String> {
+    let mut catalog = StartupCatalog::default();
+    for entry in plugins.iter().filter(|entry| entry.enabled) {
+        let path = plugin::resolve_manifest_path(&entry.manifest, config_path);
+        let manifest = plugin::load_plugin_manifest(&path)
+            .map_err(|err| format!("{}: {err}", path.display()))?;
+        let bytes = std::fs::read(&manifest.manifest_path)
+            .map_err(|err| format!("{}: {err}", manifest.manifest_path.display()))?;
+        push_manifest(&mut catalog, &manifest, hash_bytes(&bytes));
+    }
+    Ok(catalog)
 }
 
 fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: u64) {
@@ -246,6 +265,17 @@ mod tests {
             .collect();
         assert_eq!(ids, ["both", "manifest-only"]);
         assert!(catalog.skipped_cap.is_empty());
+    }
+
+    #[test]
+    fn invalid_enabled_manifest_rejects_replacement_but_disabled_does_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let valid = write_plugin(&tmp.path().join("valid"), "plug.valid", &startup("web", ""));
+        let mut broken = write_plugin(&tmp.path().join("broken"), "plug.broken", "invalid = [");
+        assert!(prepare_catalog(tmp.path(), &[valid.clone(), broken.clone()]).is_err());
+        broken.enabled = false;
+        let prepared = prepare_catalog(tmp.path(), &[valid, broken]).unwrap();
+        assert_eq!(prepared.admitted.len(), 1);
     }
 
     #[test]

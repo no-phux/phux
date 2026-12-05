@@ -51,6 +51,67 @@ fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {
 }
 
 #[test]
+fn failed_reload_keeps_running_process() {
+    crate::test_support::block_on_local(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = CancellationToken::new();
+        let mut supervisor = supervisor(&root, tmp.path());
+        supervisor.start_fresh(crate::plugin_startup::StartupSpec {
+            plugin_id: "plug".into(),
+            plugin_name: "Plug".into(),
+            plugin_version: "0.1.0".into(),
+            startup_id: "web".into(),
+            command: vec!["/bin/sleep".into(), "30".into()],
+            plugin_root: tmp.path().to_path_buf(),
+            manifest_hash: 1,
+        });
+        let pid = supervisor.slots[0].child.as_ref().unwrap().pid();
+        supervisor.reload = Some(super::PluginStartupSource::new(|| {
+            Err("bad manifest".into())
+        }));
+        supervisor.reload().await;
+        assert_eq!(supervisor.slots[0].child.as_ref().unwrap().pid(), pid);
+        supervisor.stop_all().await;
+    });
+}
+
+#[test]
+fn replacement_with_identical_manifest_in_new_root_retires_old_process() {
+    crate::test_support::block_on_local(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let root = CancellationToken::new();
+        let mut supervisor = supervisor(&root, tmp.path());
+        let spec = crate::plugin_startup::StartupSpec {
+            plugin_id: "plug".into(),
+            plugin_name: "Plug".into(),
+            plugin_version: "0.1.0".into(),
+            startup_id: "web".into(),
+            command: vec!["/bin/sleep".into(), "30".into()],
+            plugin_root: first,
+            manifest_hash: 1,
+        };
+        let catalog = |spec| super::StartupCatalog {
+            admitted: vec![spec],
+            skipped_cap: Vec::new(),
+        };
+        supervisor.apply(catalog(spec.clone())).await;
+        let old_pid = supervisor.slots[0].child.as_ref().unwrap().pid().unwrap();
+        let mut replacement = spec;
+        replacement.plugin_root = second.clone();
+        supervisor.apply(catalog(replacement)).await;
+        let child = supervisor.slots[0].child.as_ref().unwrap();
+        assert_ne!(child.pid(), Some(old_pid));
+        assert_eq!(supervisor.slots[0].spec.plugin_root, second);
+        assert!(!crate::plugin_startup::reap::process_exists(old_pid));
+        supervisor.stop_all().await;
+    });
+}
+
+#[test]
 fn empty_catalog_arms_no_timer() {
     crate::test_support::block_on_local(async {
         tokio::time::pause();
