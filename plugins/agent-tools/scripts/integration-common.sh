@@ -3,7 +3,7 @@
 set -eu
 
 agent_tools_root=${PHUX_PLUGIN_ROOT:-$(CDPATH=; cd -- "$(dirname -- "$0")/.." && pwd)}
-agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-"$agent_tools_root/state/integrations"}
+agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-"${PHUX_PLUGIN_STATE:-"$agent_tools_root/state"}/integrations"}
 agent_tools_default_packages=${AGENT_TOOLS_PACKAGES:-${AGENT_TOOLS_PACKAGE:-"codex claude-code"}}
 
 top_key() {

@@ -49,7 +49,7 @@ fn ensure_directory(target: &Path) -> Result<(), String> {
 fn copy_file(source: &Path, target: &Path) -> Result<(), String> {
     if target.exists() {
         let meta = std::fs::symlink_metadata(target).map_err(|err| err.to_string())?;
-        if meta.is_file() && std::fs::read(source).ok() == std::fs::read(target).ok() {
+        if meta.is_file() && files_identical(source, target)? {
             return Ok(());
         }
         return Err(format!(
@@ -71,7 +71,6 @@ fn copy_file(source: &Path, target: &Path) -> Result<(), String> {
 }
 
 fn copy_and_link(source: &Path, target: &Path, temporary: &Path) -> Result<(), String> {
-    use std::io::Write as _;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -83,8 +82,8 @@ fn copy_and_link(source: &Path, target: &Path, temporary: &Path) -> Result<(), S
         file.set_permissions(std::fs::Permissions::from_mode(0o600))
             .map_err(|err| err.to_string())?;
     }
-    let bytes = std::fs::read(source).map_err(|err| err.to_string())?;
-    file.write_all(&bytes).map_err(|err| err.to_string())?;
+    let mut input = std::fs::File::open(source).map_err(|err| err.to_string())?;
+    std::io::copy(&mut input, &mut file).map_err(|err| err.to_string())?;
     file.sync_all().map_err(|err| err.to_string())?;
     std::fs::hard_link(temporary, target).map_err(|err| {
         format!(
@@ -93,6 +92,31 @@ fn copy_and_link(source: &Path, target: &Path, temporary: &Path) -> Result<(), S
             target.display()
         )
     })
+}
+
+fn files_identical(source: &Path, target: &Path) -> Result<bool, String> {
+    use std::io::Read as _;
+    let mut left = std::fs::File::open(source).map_err(|err| err.to_string())?;
+    let mut right = std::fs::File::open(target).map_err(|err| err.to_string())?;
+    if left.metadata().map_err(|err| err.to_string())?.len()
+        != right.metadata().map_err(|err| err.to_string())?.len()
+    {
+        return Ok(false);
+    }
+    let mut a = [0_u8; 8192];
+    let mut b = [0_u8; 8192];
+    loop {
+        let count = left.read(&mut a).map_err(|err| err.to_string())?;
+        if count == 0 {
+            return Ok(true);
+        }
+        right
+            .read_exact(&mut b[..count])
+            .map_err(|err| err.to_string())?;
+        if a[..count] != b[..count] {
+            return Ok(false);
+        }
+    }
 }
 
 #[cfg(test)]

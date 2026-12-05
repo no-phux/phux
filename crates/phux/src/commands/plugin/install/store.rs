@@ -26,6 +26,7 @@ pub(super) fn publish(
         return Ok((target, digest));
     }
     promote_revision(plugins, root, staging, &target)?;
+    verify(&target, &digest)?;
     Ok((target, digest))
 }
 
@@ -39,10 +40,21 @@ fn promote_revision(
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     sync_tree(root)?;
     promote(staging.path(), root, target)?;
-    sync_path(parent)?;
-    sync_path(plugins)?;
+    sync_revision_parents(parent, plugins)?;
     staging.disarm();
     Ok(())
+}
+
+fn sync_revision_parents(parent: &Path, plugins: &Path) -> Result<(), String> {
+    let mut current = Some(parent);
+    while let Some(path) = current {
+        sync_path(path)?;
+        if path == plugins {
+            return Ok(());
+        }
+        current = path.parent();
+    }
+    Err("revision was not under the managed store".to_owned())
 }
 
 fn sync_tree(root: &Path) -> Result<(), String> {
