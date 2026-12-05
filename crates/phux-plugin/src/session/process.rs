@@ -21,12 +21,12 @@ pub(super) struct SessionSpec {
     action_id: String,
     context: ActionContext,
     capabilities: Vec<Capability>,
-    invocation: std::sync::Arc<tempfile::TempDir>,
+    invocation: crate::InvocationLease,
     deadline: Duration,
 }
 
 impl SessionSpec {
-    pub(super) fn invocation(&self) -> std::sync::Arc<tempfile::TempDir> {
+    pub(super) fn invocation(&self) -> crate::InvocationLease {
         self.invocation.clone()
     }
 
@@ -81,26 +81,8 @@ impl SessionSpec {
     }
 }
 
-fn create_invocation(
-    root: &Path,
-    state: &Path,
-) -> std::io::Result<std::sync::Arc<tempfile::TempDir>> {
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("phux-invocation-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        builder.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let directory = builder.tempdir()?;
-    let path = directory.path().canonicalize()?;
-    if path.starts_with(root.canonicalize()?) || path.starts_with(state.canonicalize()?) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "invocation temporary directory must be outside package and persistent state",
-        ));
-    }
-    Ok(std::sync::Arc::new(directory))
+fn create_invocation(root: &Path, state: &Path) -> std::io::Result<crate::InvocationLease> {
+    crate::InvocationLease::create(root, state)
 }
 
 pub(super) async fn run(spec: SessionSpec, mut worker: Worker) {
