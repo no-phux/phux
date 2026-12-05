@@ -33,7 +33,7 @@ pub(crate) fn scrim(base: El, label: &str, close: Option<fn(&mut Desk)>, t: &Tok
     let base = base
         .cover()
         .fill(t.roles.layer.scrim.paint())
-        .transition(super::motion::fade(t))
+        .transition(super::motion::modal(t))
         .label(label.to_owned());
     modal(base, close)
 }

@@ -27,6 +27,54 @@ pub(crate) fn fade(t: &Tokens) -> Transition {
     gate(t, Transition::opacity())
 }
 
+/// The share of an entrance's presence its fade runs over, from its start.
+const SOLID_IN: (f32, f32) = (0.0, 0.3);
+/// The share of an exit's presence its fade runs over, from its start.
+const SOLID_OUT: (f32, f32) = (0.6, 1.0);
+
+/// `transition` with its fade run over only the near end of its presence,
+/// as Spotlight's and a sheet's are: solid within a few frames of arriving
+/// while its scale carries on, gone within a few of leaving, so the
+/// terminal under a panel never reads through the panel's words.
+pub(crate) const fn solid_soon(mut transition: Transition) -> Transition {
+    transition.insertion.opacity_window = SOLID_IN;
+    transition.removal.opacity_window = SOLID_OUT;
+    transition
+}
+
+/// What holds a modal: its scrim, or the holder of its scrim and card. It
+/// fades on the pop spring, solid as soon as the panel it carries
+/// ([`solid_soon`]), so the two arrive and leave as one.
+pub(crate) fn modal(t: &Tokens) -> Transition {
+    gate(t, solid_soon(Transition::opacity().springs(t.motion.pop)))
+}
+
+/// What a person's typing replaces: it lands at once with each key, as a
+/// search's results and their count do (`El::instant_changes`), and says
+/// so to the motion checks, which read its steps, swaps and a row gone
+/// for one key and back with the next as typing's, not as jumps or blinks.
+pub(crate) fn typed(e: El) -> El {
+    e.instant_changes()
+        .motion_intent(rune::MotionIntent::TYPING | rune::MotionIntent::PULSE)
+}
+
+/// One thing replacing another in place on `springs`, fading through: the
+/// one leaving is gone by halfway, the one coming shows from halfway, so
+/// their words never read over each other. Settings' categories.
+pub(crate) fn swap(springs: SpringPair, t: &Tokens) -> Transition {
+    let mut swap = Transition::opacity().springs(springs);
+    swap.insertion.opacity_window = (0.5, 1.0);
+    swap.removal.opacity_window = (0.5, 1.0);
+    gate(t, swap)
+}
+
+/// A hit area that takes its size at once, as the pointer needs it, and
+/// says so to the motion checks (`MotionIntent::STEP`).
+pub(crate) fn steps(e: El) -> El {
+    e.frame_motion(rune::Anim::INSTANT)
+        .motion_intent(rune::MotionIntent::STEP)
+}
+
 /// A fade in and out on `springs`, a pair of the tokens'.
 pub(crate) fn fade_on(springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, Transition::opacity().springs(springs))
@@ -140,16 +188,20 @@ pub(crate) fn slide_fade(edge: Edge, springs: SpringPair, t: &Tokens) -> Transit
     )
 }
 
-/// A toast: it rises from the bottom edge on the pop spring, over any
-/// it replaces, and leaves fading as it sinks a step, on the pop's exit.
+/// A toast: it rises from the bottom edge on the pop spring, solid early
+/// in its rise, over any it replaces; one leaving fades where it is, gone
+/// early in the pop's exit ([`solid_soon`]), so two toasts' words never
+/// read over each other and nothing sinks back the way it came.
 pub(crate) fn toast(t: &Tokens) -> Transition {
     gate(
         t,
-        Transition::asymmetric(
-            Transition::move_edge(Edge::Bottom),
-            Transition::offset(0.0, t.space.s4).combined(Transition::opacity()),
-        )
-        .springs(t.motion.pop),
+        solid_soon(
+            Transition::asymmetric(
+                Transition::move_edge(Edge::Bottom).combined(Transition::opacity()),
+                Transition::opacity(),
+            )
+            .springs(t.motion.pop),
+        ),
     )
 }
 
@@ -276,6 +328,8 @@ mod tests {
             ("page", page(1.0, t)),
             ("slide_fade", slide_fade(Edge::Top, m.pop, t)),
             ("holder", holder(m.pop, t)),
+            ("modal", modal(t)),
+            ("swap", swap(m.select, t)),
             ("toast", toast(t)),
             ("enter", t.enter()),
             ("sheet", crate::ui::phone::motion::sheet(t)),

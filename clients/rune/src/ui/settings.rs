@@ -89,8 +89,8 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
     let selected = desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
     // The rail's selection slides between categories, as the tabs' does,
     // under the row's icon and name.
-    let pill = (!phone && selected)
-        .then(|| super::rows::selection_pill("settings-rail-selection", t.radius.sm, t));
+    let pill = (!phone)
+        .then(|| super::rows::selection_slot("settings-rail-selection", selected, t.radius.sm, t));
     let item = pressable(category.key(), t)
         .w_full()
         .min_h(if phone { s.s12 + s.s2 } else { s.s12 })
@@ -271,13 +271,14 @@ fn overflow_fade(t: &Tokens) -> rune::ScrollFade {
 }
 
 /// The scroller: each category's is its own, keyed apart, so a category
-/// opens at its top. On a desktop a switch is a short crossfade; on a
+/// opens at its top. On a desktop a switch is a short fade through, the
+/// last gone before the next shows (`motion::swap`); on a
 /// phone the list comes back where it was left, and a level going in
 /// slides over the one it leaves.
 fn scroller(desk: &Desk, t: &Tokens) -> El {
     let content = content(desk, t).key(desk.settings_scroller());
     if desk.phone.is_none() {
-        return content.transition(super::motion::fade_on(t.motion.select, t));
+        return content.transition(super::motion::swap(t.motion.select, t));
     }
     let deeper = desk.settings_ui.category.is_some();
     let content = content.transition(super::phone::motion::level(deeper, t));

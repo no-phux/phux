@@ -325,7 +325,7 @@ impl Desk {
 
     /// Take down the toasts whose time is up, and wake for the next one.
     /// "Uploading" stays for as long as that's true.
-    pub(super) fn expire_notice(&mut self, tx: &mut Tx) -> bool {
+    pub(crate) fn expire_notice(&mut self, tx: &mut Tx) -> bool {
         let released = self.hold_for_uploads();
         let now = self.clock;
         let effects = self.toasts.stack.step(ToastEvent::Tick { now });

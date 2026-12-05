@@ -1,7 +1,7 @@
 //! The overlays and modal surfaces on tokens (Lane C): painted
 //! through Rune's real renderer over a populated window, walked from the
-//! keyboard, and recorded by the motion gate. Each frame is
-//! `gallery/overlay-NAME` (`test_support::snap`).
+//! keyboard; their motion is the gate's (`motion_gate/overlays.rs`). Each
+//! frame is `gallery/overlay-NAME` (`test_support::snap`).
 
 use crate::num;
 use rune::{Env, Key, KeyEvent, Mods, PointerPress, Runtime};
@@ -437,51 +437,4 @@ fn phone_toast_actions_are_separate_full_touch_targets() {
     for [x, _, width, _] in [offer, dismiss] {
         assert!(x >= 0.0 && x + width <= rt.viewport.0);
     }
-}
-
-/// The motion gate over the menu, the drawer and the toast: each opens and
-/// closes without a jump, a flicker or a spring that never settles.
-#[test]
-fn overlays_motion_gate() {
-    use rune::motion_gate::{self, Job, Run};
-
-    fn cell(open: fn(&mut Desk), close: fn(&mut Desk)) -> Job {
-        Box::new(move || {
-            let mut r = Run::new(window(true, None, true), 120.0);
-            r.idle(0.5);
-            r.step();
-            r.act("open", |rt| rt.update(|d, _| open(d)));
-            r.play(1.0);
-            r.act("close", |rt| rt.update(|d, _| close(d)));
-            r.play(1.0);
-            r.rec
-        })
-    }
-    fn menu_open(d: &mut Desk) {
-        d.pointer.menu = Some(PointerPress { x: 420.0, y: 260.0 });
-    }
-    fn toast_open(d: &mut Desk) {
-        d.say(NoticeKind::Info, "Copied 3 lines");
-    }
-    motion_gate::gate_rows(
-        vec![
-            ("menu/open-close".into(), cell(menu_open, Desk::close_menu)),
-            (
-                "drawer/open-close".into(),
-                cell(Desk::toggle_inbox, Desk::close_inbox),
-            ),
-            (
-                "toast/in-out".into(),
-                cell(toast_open, Desk::dismiss_notice),
-            ),
-        ],
-        &[motion_gate::AllowRow::new(
-            "ink-overlap",
-            "titlebar",
-            "drawer/open-close",
-            "the Inbox drawer fades as it slides in over the titlebar and back \
-             out, which shows through it for the few frames it is under 85% opaque",
-        )
-        .max(6)],
-    );
 }

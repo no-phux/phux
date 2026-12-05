@@ -17,12 +17,16 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
     // Never the app's own `setup` and `poll`: they reach out to this
     // machine (its server, its machines, its plugins), and a test sees
     // only its fixture. The poll keeps the app's clock, which the windows
-    // a motion keeps (a sidebar moving, a connection settling) read.
+    // a motion keeps (a sidebar moving, a connection settling) read, and
+    // takes down a toast whose time is up as `poll` does, moving as it
+    // asks.
     let spec = rune::AppSpec {
         setup: None,
-        poll: Some(|desk: &mut Desk, clock, _| {
+        poll: Some(|desk: &mut Desk, clock, tx| {
             desk.set_clock(clock);
-            false
+            let gone = desk.expire_notice(tx);
+            desk.animate_arrivals(gone, false, tx);
+            gone
         }),
         ..crate::app_spec(size, size)
     };
