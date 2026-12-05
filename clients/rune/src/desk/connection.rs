@@ -107,9 +107,7 @@ pub struct Connection {
     /// Retained views of panes besides the focused one.
     pub others: HashMap<ResourceId, Option<ViewId>>,
     pub zoomed: Option<ResourceId>,
-    /// Committed, window-private split ratios, never shared topology.
-    pub(super) geometry: super::layout::geometry::Geometry,
-    /// A divider's uncommitted pointer preview.
+    /// This window's committed divider geometry and uncommitted gesture.
     pub(super) divider: super::layout::divider::Divider,
     /// Spawns waiting for their original session's arrangement.
     pub(super) unplaced_splits: Vec<splits::Unplaced>,
@@ -187,7 +185,6 @@ impl Default for Connection {
             layout: None,
             others: HashMap::new(),
             zoomed: None,
-            geometry: super::layout::geometry::Geometry::default(),
             divider: super::layout::divider::Divider::default(),
             unplaced_splits: Vec::new(),
             layout_ops: HashSet::new(),

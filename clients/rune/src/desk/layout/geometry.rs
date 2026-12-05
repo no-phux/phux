@@ -13,7 +13,7 @@ use phux_protocol::ids::{ArrangementKey, SessionId, SessionKey};
 use crate::desk::Desk;
 
 #[derive(Debug, Default)]
-pub(in crate::desk) struct Geometry {
+pub(super) struct Geometry {
     owner: Option<Owner>,
     ratios: ClientGeometry,
 }
@@ -85,6 +85,7 @@ impl Desk {
     ) {
         let reset = self
             .connection
+            .divider
             .geometry
             .reconcile(owner, canonical.map(|(_, doc)| doc));
         if reset {
@@ -115,7 +116,7 @@ impl Desk {
         client: &Client,
     ) -> Option<(SessionKey, ArrangementDoc)> {
         let (session, doc) = self.arrangement(client)?;
-        Some((session, self.connection.geometry.project(&doc)))
+        Some((session, self.connection.divider.geometry.project(&doc)))
     }
 
     /// Commit ratios to this window, not to an arrangement operation/receipt.
@@ -130,6 +131,7 @@ impl Desk {
             .ok_or_else(|| "The current arrangement is unavailable".to_owned())?;
         let owner = self
             .connection
+            .divider
             .geometry
             .owner
             .clone()
@@ -140,6 +142,7 @@ impl Desk {
             .ok_or_else(|| "The geometry session changed".to_owned())?;
         if !self
             .connection
+            .divider
             .geometry
             .owner
             .as_ref()
@@ -149,6 +152,7 @@ impl Desk {
         }
         let changed = self
             .connection
+            .divider
             .geometry
             .ratios
             .record(&canonical, group, resized_tree)
