@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# Put a main build of Phux Rune on the registered iPhone (ios/DELIVERY.md):
+# build it, sign it, publish it to the permanent /scheduled/ page and install
+# it in place over the phone's existing pairing. Bash 3.2: launchd runs it.
+#
+#   phone.sh                  newest main whose ci passed
+#   phone.sh --rev REV        that revision, green or not (REV: main, a SHA)
+#   phone.sh watch            one watcher pass: the same, only when main moved
+#   phone.sh install-watch [MINUTES] | uninstall-watch
+#
+# Never uninstalls, re-pairs, downgrades or launches the app; a phone it
+# cannot reach keeps the build on the page and gets it on a later pass.
+set -euo pipefail
+
+config="${PHUX_PHONE_CONFIG:-$HOME/.config/phux/phone.json}"
+home="${PHUX_PHONE_HOME:-$HOME/.local/state/phux-phone}"
+repo="${PHUX_PHONE_REPO:-$(command git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)}"
+label=sh.phux.rune-phone
+bundle=sh.phux.rune.ios
+# What the app is built from: a main commit touching none of these makes no
+# new build (its build number alone would differ).
+sources=(clients/rune crates Cargo.toml Cargo.lock rust-toolchain.toml)
+
+log() { printf '%s phone: %s\n' "$(date '+%Y-%m-%dT%H:%M:%S%z')" "$*"; }
+die() { log "$*"; exit 1; }
+git() { command git -C "$repo" "$@"; }
+
+# A field of the private configuration, read as data (never sourced).
+field() { jq -er --arg k "$1" '.[$k] | select(type == "string" and . != "")' "$config"; }
+
+load_config() {
+    [[ -f "$config" ]] || die "no configuration at $config (ios/DELIVERY.md)"
+    jq -e '.schema == 1' "$config" >/dev/null || die "$config: schema must be 1"
+    jq -e '.enabled == true' "$config" >/dev/null || { log "delivery disabled in $config"; exit 0; }
+    local need="needs device_udid, profile, identity, site_directory and base_url"
+    udid="$(field device_udid)" || die "$config $need"
+    profile="$(field profile)" || die "$config $need"
+    identity="$(field identity)" || die "$config $need"
+    site="$(field site_directory)" || die "$config $need"
+    base="$(field base_url)" || die "$config $need"
+    keychain="$(field keychain || true)"
+    [[ "$base" == https://*/ ]] || die "base_url must be https and end in /"
+    [[ -d "$site" && -f "$profile" ]] || die "site_directory or profile is missing"
+}
+
+# The newest main commit whose ci workflow passed on push.
+newest_green() {
+    local slug
+    slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
+    gh run list -R "$slug" --workflow ci.yml --branch main --event push -L 40 \
+        --json headSha,conclusion --jq '[.[] | select(.conclusion == "success")][0].headSha // empty'
+}
+
+# "VERSION BUILD" installed on the phone; empty when it cannot be reached.
+installed() {
+    local out="$home/apps.json"
+    rm -f "$out"
+    xcrun devicectl device info apps --device "$udid" --bundle-id "$bundle" \
+        --include-all-apps --timeout 30 --json-output "$out" >/dev/null 2>&1 || return 0
+    jq -r '.result.apps[0] // empty | "\(.version) \(.bundleVersion)"' "$out"
+}
+
+# Whether build number $1 is newer than $2 (numeric, dotted).
+newer() {
+    [[ "$1" != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]
+}
+
+# The source-derived build number (ios/DELIVERY.md): rises along main.
+build_number() {
+    local n
+    n="$(git rev-list --count "$1")"
+    echo "$((1 + n / 10000)).$(((n / 100) % 100)).$((n % 100))"
+}
+
+# The Rune crate's version at $1: the app's marketing version.
+marketing() {
+    local v
+    v="$(git show "$1:clients/rune/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)"
+    [[ -n "$v" ]] || die "no Rune version at $1"
+    echo "$v"
+}
+
+# Build, sign and publish $rev; leaves the signed bundle in $out.
+make_build() {
+    local src="$home/src" stage child ipa sum served
+    if [[ -e "$src/.git" ]]; then
+        command git -C "$src" checkout -q --detach --force "$rev"
+    else
+        git worktree prune
+        git worktree add -q --detach "$src" "$rev"
+    fi
+    command rm -rf "$out" && mkdir -p "$out"
+    log "building $short $version ($build)"
+    (cd "$src/clients/rune" && cargo xtask ios build --target device --release \
+        --build-number "$build" --out "$out/build") >"$out/build.log" 2>&1 ||
+        die "build failed: $out/build.log"
+    child="$short-$version-$build-$(date -u +%Y%m%dT%H%M%SZ)"
+    (cd "$src/clients/rune" && cargo xtask ios package-ota --app "$out/build/Phux Rune.app" \
+        --profile "$profile" --identity "$identity" ${keychain:+--keychain "$keychain"} \
+        --device-udid "$udid" --base-url "$base$child/" --out "$out/ota") >"$out/package.log" 2>&1 ||
+        die "signing failed: $out/package.log"
+    # Publish whole or not at all: the page never sees a partial build.
+    stage="$site/.$child.partial"
+    command rm -rf "$stage"
+    cp -R "$out/ota/site" "$stage" && chmod -R go+rX "$stage" && mv "$stage" "$site/$child"
+    ipa="$out/ota/site/PhuxRune.ipa"
+    sum="$(shasum -a 256 "$ipa" | cut -d' ' -f1)"
+    served="$(curl -fsS --max-time 300 "$base$child/PhuxRune.ipa" | shasum -a 256 | cut -d' ' -f1)" || true
+    [[ "$served" == "$sum" ]] || die "published $base$child/ but its IPA does not download intact"
+    echo "$rev" >"$out/rev"
+    echo "$rev" >"$home/built"
+    log "published $version ($build) at $base"
+}
+
+# Install the signed bundle when the phone is reachable and older.
+install() {
+    local now after
+    now="$(installed)"
+    if [[ -z "$now" ]]; then
+        [[ -n "${quiet:-}" ]] || log "phone not reachable; $version ($build) waits on the page: $base"
+        return 0
+    fi
+    if ! newer "$build" "${now#* }"; then
+        [[ -n "${quiet:-}" ]] || log "phone already has ${now% *} (${now#* })"
+        return 0
+    fi
+    log "installing $version ($build) over ${now% *} (${now#* })"
+    xcrun devicectl device install app --device "$udid" "$out/ota/Payload/Phux Rune.app" \
+        --timeout 120 >"$out/install.log" 2>&1 || {
+        log "install did not finish ($out/install.log); the page has it: $base"
+        return 0
+    }
+    after="$(installed)"
+    [[ "$after" == "$version $build" ]] || die "installed, but the phone reports '${after:-nothing}'"
+    jq -n --arg rev "$rev" --arg v "$version" --arg b "$build" --arg at "$(date -u +%FT%TZ)" \
+        '{schema: 1, source: $rev, version: $v, build: $b, verified_at: $at}' >"$home/installed.json"
+    log "phone now runs $version ($build), $short"
+}
+
+deliver() {
+    rev="$(git rev-parse --verify "$1^{commit}")"
+    short="${rev:0:12}"
+    version="$(marketing "$rev")"
+    build="$(build_number "$rev")"
+    out="$home/out/$short"
+    if [[ "$(cat "$out/rev" 2>/dev/null)" != "$rev" ]]; then
+        local now
+        now="$(installed)"
+        if [[ -n "$now" ]] && ! newer "$build" "${now#* }"; then
+            log "phone already has ${now% *} (${now#* }); nothing to build for $short"
+            return 0
+        fi
+        make_build
+        # Keep the newest three signed builds for retries; the page keeps all.
+        # shellcheck disable=SC2012 # names are short hex
+        ls -t "$home/out" | tail -n +4 | while read -r old; do command rm -rf "${home:?}/out/$old"; done
+    fi
+    install
+    echo "$rev" >"$home/delivered"
+}
+
+watch() {
+    local green last built
+    git fetch -q origin main
+    green="$(newest_green)" || die "cannot read main's ci runs"
+    [[ -n "$green" ]] || { log "no green main in the last 40 runs"; return 0; }
+    last="$(cat "$home/delivered" 2>/dev/null || true)"
+    # Only forward: a manual --rev may already have delivered past green.
+    if [[ -z "$last" ]] || ! git merge-base --is-ancestor "$green" "$last"; then
+        if [[ -z "$last" ]] || ! git merge-base --is-ancestor "$last" "$green" ||
+            ! git diff --quiet "$last" "$green" -- "${sources[@]}"; then
+            deliver "$green"
+            return 0
+        fi
+        echo "$green" >"$home/delivered"
+    fi
+    # Nothing new to build: install the last build once the phone is back.
+    built="$(cat "$home/built" 2>/dev/null || true)"
+    [[ -n "$built" ]] || return 0
+    rev="$built" short="${built:0:12}" out="$home/out/${built:0:12}"
+    [[ -f "$out/rev" ]] || return 0
+    version="$(marketing "$rev")"
+    build="$(build_number "$rev")"
+    quiet=1 install
+}
+
+install_watch() {
+    local minutes="${1:-15}" plist="$HOME/Library/LaunchAgents/$label.plist" cmd
+    [[ "$minutes" =~ ^[0-9]+$ ]] || die "MINUTES must be a number"
+    mkdir -p "$home/bin" "$(dirname "$plist")"
+    cp "$0" "$home/bin/phone.sh" && chmod 755 "$home/bin/phone.sh"
+    cmd="exec $(printf '%q' "$home/bin/phone.sh") watch"
+    cat >"$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>$label</string>
+  <key>ProgramArguments</key><array>
+    <string>${SHELL:-/bin/zsh}</string><string>-lic</string><string>$cmd</string>
+  </array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PHUX_PHONE_CONFIG</key><string>$config</string>
+    <key>PHUX_PHONE_HOME</key><string>$home</string>
+    <key>PHUX_PHONE_REPO</key><string>$repo</string>
+  </dict>
+  <key>StartInterval</key><integer>$((minutes * 60))</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardOutPath</key><string>$home/phone.log</string>
+  <key>StandardErrorPath</key><string>$home/phone.log</string>
+</dict></plist>
+EOF
+    launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+    launchctl bootstrap "gui/$(id -u)" "$plist"
+    log "watching main every $minutes minutes; log: $home/phone.log"
+}
+
+main() {
+    mkdir -p "$home/out"
+    case "${1:-}" in
+        install-watch) install_watch "${2:-}"; return ;;
+        uninstall-watch)
+            launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
+            command rm -f "$HOME/Library/LaunchAgents/$label.plist"
+            log "stopped watching"
+            return ;;
+        -h | --help) sed -n '2,12p' "$0"; return ;;
+    esac
+    load_config
+    # One delivery at a time: a manual run and the watcher share the phone.
+    local lock="$home/lock"
+    if ! mkdir "$lock" 2>/dev/null; then
+        if kill -0 "$(cat "$lock/pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+            log "another delivery is running"
+            return 0
+        fi
+        command rm -rf "$lock" && mkdir "$lock"
+    fi
+    echo $$ >"$lock/pid"
+    trap 'command rm -rf "$home/lock"' EXIT
+    case "${1:-}" in
+        watch) watch ;;
+        --rev)
+            git fetch -q origin main
+            local want="${2:?--rev needs a revision}"
+            [[ "$want" == main ]] && want=origin/main
+            deliver "$want" ;;
+        "")
+            git fetch -q origin main
+            local green
+            green="$(newest_green)" || die "cannot read main's ci runs"
+            deliver "${green:?no green main in the last 40 runs}" ;;
+        *) sed -n '2,12p' "$0"; exit 2 ;;
+    esac
+}
+
+main "$@"

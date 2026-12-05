@@ -104,32 +104,11 @@ Typing into the live run steers that run. An order that should last, such as
 
 ## Scheduled iPhone updates
 
-Phone installation is a separate opt-in from desktop releases. With an
-explicit installation order in `STEERING.md`, the agent reconciles the phone
-after merged Rune changes **and on quiet ticks with an update pending**.
-It uses the existing signed ad-hoc distribution path, not TestFlight.
-[Native delivery](../ios/README.md#scheduled-phone-updates)
-documents the private `PHONE.json` schema, source/build identity and commands.
-
-The agent attempts an in-place install through the already paired device
-and independently checks the installed marketing/build versions. It never
-uninstalls, resets pairing, clears credentials or launches the user's app.
-A signed OTA page remains a fallback when direct device access is unavailable;
-opening its install link and any Apple prompts still require on-phone approval.
-Locked signing access or an unavailable phone is reported as pending, not success.
-The existing production Phux binary/server and shared Tailscale hosting are
-not replaced or reset to deliver an update.
-
-Every tick's private closing summary includes the **same existing permanent
-tailnet `/scheduled/` install page**, even after a verified device install.
-Verify it answers and discovers the latest qualified, signed, fully published
-phone build through the existing host; if publication is blocked, retain the
-last verified qualified build and say exactly what is pending. Immutable
-per-build URLs remain internal evidence/fallbacks, not replacement bookmarks.
-Do not change hosting or start a second daemon. Never put private tailnet
-links or signing/device configuration into a public PR. Page availability,
-signed publication and independently queried installation are separate facts.
-See [One permanent download page](../ios/DELIVERY.md#one-permanent-download-page).
+The follower does not build, sign, publish or install phone builds:
+[`ios/phone.sh`](../ios/phone.sh)'s watcher puts each green main on the phone
+within minutes and keeps the permanent `/scheduled/` page current
+([Native delivery](../ios/DELIVERY.md)). A tick's closing summary links that
+page.
 
 ## Steering from another tailnet
 
