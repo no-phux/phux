@@ -29,6 +29,8 @@ impl super::super::SessionLoop {
             defer_paint,
         };
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;
+        self.plugin_sessions
+            .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
         if outcome.layout_replaced
             && matches!(
                 self.drag,
@@ -86,6 +88,7 @@ impl super::super::SessionLoop {
         outcome: &mut FrameOutcome,
     ) {
         if let Some(terminal_id) = terminal_id {
+            self.plugin_sessions.cancel_closed_legacy(&terminal_id);
             self.review.forget(&terminal_id);
             self.delivery_fence_paint_pending.remove(&terminal_id);
             if let Some(journal) = self.input_replay.as_ref() {

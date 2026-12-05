@@ -10,6 +10,7 @@ use phux_protocol::wire::frame::LiveTarget;
 use std::collections::BTreeMap;
 
 pub(super) mod dialog;
+pub(in crate::attach) mod legacy;
 mod owner;
 pub(in crate::attach) mod paths;
 pub(in crate::attach) mod retirement;
@@ -35,6 +36,7 @@ pub(in crate::attach) struct Sessions {
     pub profiles: std::collections::VecDeque<super::plugin_profiles::Open>,
     pub poll_at: Option<tokio::time::Instant>,
     pub active: Option<Invocation>,
+    pub legacy: Vec<legacy::LegacyInvocation>,
 }
 
 pub(in crate::attach) struct Launch {
@@ -88,7 +90,30 @@ pub(in crate::attach) struct OwnedPane {
 
 impl Sessions {
     pub(in crate::attach) fn busy(&self) -> bool {
-        self.queued.is_some() || self.active.is_some() || !self.profiles.is_empty()
+        self.queued.is_some()
+            || self.active.is_some()
+            || !self.legacy.is_empty()
+            || !self.profiles.is_empty()
+    }
+
+    pub(in crate::attach) fn observe_legacy_presentation(
+        &mut self,
+        workspace: &crate::layout::ArrangementDoc,
+        panes: &std::collections::HashMap<ResourceId, super::pane_state::PaneSlot>,
+    ) {
+        for invocation in &mut self.legacy {
+            if !invocation.presentation_exists(workspace, panes) {
+                invocation.cancel();
+            }
+        }
+    }
+
+    pub(in crate::attach) fn cancel_closed_legacy(&mut self, terminal: &ResourceId) {
+        for invocation in &mut self.legacy {
+            if invocation.launch.anchor.as_ref() == Some(terminal) {
+                invocation.cancel();
+            }
+        }
     }
 
     pub(in crate::attach) fn observe_reports(

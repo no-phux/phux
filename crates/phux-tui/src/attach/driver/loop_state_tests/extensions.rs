@@ -19,6 +19,8 @@ mod geometry;
 mod health;
 #[path = "extensions/input.rs"]
 mod input;
+#[path = "extensions/legacy.rs"]
+mod legacy;
 #[path = "extensions/lua.rs"]
 mod lua;
 #[path = "extensions/path_routing.rs"]

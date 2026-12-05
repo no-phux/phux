@@ -99,6 +99,8 @@ impl super::SessionLoop {
         }
         let focused_before = self.mirror.focused_resource.clone();
         let mut outcome = self.mirror.adopt_layout(document, initial);
+        self.plugin_sessions
+            .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
         self.settle_layout_outcome(&mut outcome);
         self.record_frame_focus(focused_before);
         self.fold_frame_outcome(conn, out, sidebar, outcome, prev_rects.as_ref(), repaint)

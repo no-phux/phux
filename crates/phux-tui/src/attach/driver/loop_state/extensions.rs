@@ -20,6 +20,12 @@ impl super::SessionLoop {
         self.retire_lua();
         self.plugin_sessions.queued = None;
         self.plugin_sessions.profiles.clear();
+        for invocation in &mut self.plugin_sessions.legacy {
+            invocation.cancel();
+        }
+        for mut invocation in std::mem::take(&mut self.plugin_sessions.legacy) {
+            invocation.shutdown().await;
+        }
         if let Some(mut invocation) = self.plugin_sessions.active.take() {
             invocation.retire_dialog();
             self.overlays.dismiss_expired();

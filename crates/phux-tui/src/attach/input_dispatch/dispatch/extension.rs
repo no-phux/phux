@@ -5,6 +5,7 @@ use crate::attach::plugin_session::{self, Invocation, Pending, refused, success}
 use phux_plugin::wire::{Effect, EffectResult, EffectValue};
 
 mod facts;
+mod legacy;
 mod panes;
 mod paste;
 mod reads;
@@ -14,16 +15,10 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let mut sessions = std::mem::take(self.ctx.plugin_sessions);
         let mut changed = self.poll_profile(&mut sessions).await?;
         if let Some(launch) = sessions.queued.take() {
-            if let Some(mut old) = sessions.active.take() {
-                changed |= self.remove_owned_views(&mut old);
-                old.shutdown().await;
-            }
-            match self.start_extension(launch) {
-                Ok(invocation) => sessions.active = Some(invocation),
-                Err(reason) => self.extension_notice("Plugin action refused", &reason),
-            }
+            changed |= self.start_captured_action(&mut sessions, launch).await;
         }
         changed |= self.poll_active_extension(&mut sessions).await?;
+        changed |= self.poll_legacy_action(&mut sessions).await;
         *self.ctx.plugin_sessions = sessions;
         changed |= self.ctx.overlays.dismiss_expired();
         Ok(changed)
