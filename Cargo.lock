@@ -2962,6 +2962,7 @@ dependencies = [
 name = "phux-plugin"
 version = "0.176.1"
 dependencies = [
+ "nix 0.31.3",
  "phux-config",
  "phux-frozen",
  "serde",
