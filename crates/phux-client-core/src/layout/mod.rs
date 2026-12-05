@@ -206,7 +206,7 @@ mod ops;
 mod slots;
 
 pub use arrangement::ArrangementDoc;
-pub use geometry::{ClientGeometry, GeometryError};
+pub use geometry::{ClientGeometry, GeometryError, TopologyClock, TopologySnapshot, TopologyToken};
 pub use mutation::{LayoutMutation, MutationError, adopt_unarranged_groups, apply_mutation};
 pub use ops::{contains, focus_direction, kill_pane, leaves, set_ratio_at, split_at};
 use ops::{repair_focus, shifted_index};
