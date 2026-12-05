@@ -126,14 +126,15 @@ class Native:
         except BaseException:
             self.log.close()
             raise
-        self.started = time.monotonic()
-        self.finished = False
-        provenance = {"pid": self.child.pid, "argv": command, "environment": environment,
-                      "binary_sha256": digest(binary), "script_sha256": digest(script),
-                      "native_input": "in-process Rune dispatch on ordinary native event loop",
-                      "os_input_clipboard_ax_transport_tested": False,
-                      "runtime_focus_scripted_not_os_activation": any("focus" in event for event in events)}
         try:
+            # __enter__ has not run: every failure after spawn must reap this exact child.
+            self.started = time.monotonic()
+            self.finished = False
+            provenance = {"pid": self.child.pid, "argv": command, "environment": environment,
+                          "binary_sha256": digest(binary), "script_sha256": digest(script),
+                          "native_input": "in-process Rune dispatch on ordinary native event loop",
+                          "os_input_clipboard_ax_transport_tested": False,
+                          "runtime_focus_scripted_not_os_activation": any("focus" in event for event in events)}
             (private.output / (name + "-process.json")).write_text(json.dumps(provenance, indent=2))
         except BaseException:
             self.close()
@@ -179,8 +180,10 @@ class Native:
         assert png_pixels(self.directory / (name + ".png")) == (pixels["width"], pixels["height"])
 
     def close(self):
-        stop(self.child)
-        self.log.close()
+        try:
+            stop(self.child)
+        finally:
+            self.log.close()
 
     def __enter__(self):
         return self

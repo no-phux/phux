@@ -6,12 +6,12 @@ import tempfile
 import types
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zlib
 
 import external_platform_native as driver
 from external_platform_native_support import Native, decode_row, png_pixels, predictor
-from external_platform_support import clean_environment
+from external_platform_support import clean_environment, stop
 
 HERE = Path(__file__).resolve().parent
 
@@ -64,6 +64,29 @@ class NativeContracts(unittest.TestCase):
             self.assertEqual(env["RUNE_OPEN_INACTIVE"], "1")
             self.assertEqual(env["PHUX_RUNE_QUALIFICATION"], str(output / "owned-plan.json"))
             self.assertEqual(json.loads((output / "owned-process.json").read_text())["pid"], 1234)
+
+    def test_post_spawn_digest_failure_reaps_exact_child_and_closes_log(self):
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            output = root / "evidence"
+            output.mkdir()
+            private = types.SimpleNamespace(root=root, output=output, env=clean_environment(root),
+                                            route=root / "s", phux=root / "dev-phux")
+            child = Mock(pid=1234)
+            child.poll.return_value = None
+            child.wait.return_value = 0
+            with patch("external_platform_native_support.subprocess.Popen", return_value=child) as popen, \
+                 patch("external_platform_native_support.digest", side_effect=PermissionError("unreadable binary")), \
+                 patch("external_platform_native_support.stop", wraps=stop) as stopped:
+                with self.assertRaisesRegex(PermissionError, "unreadable binary"):
+                    Native(private, root / "dev-rune", "unreadable", [], [("drawn", 1)], 2)
+            popen.assert_called_once()
+            stopped.assert_called_once_with(child)
+            child.terminate.assert_called_once_with()
+            child.wait.assert_called_once_with(timeout=5)
+            child.kill.assert_not_called()
+            self.assertTrue(popen.call_args.kwargs["stdout"].closed)
+            self.assertIs(popen.call_args.kwargs["stdout"], popen.call_args.kwargs["stderr"])
 
     def test_native_script_uses_user_keys_clicks_and_not_unsupported_orchestration(self):
         events = json.loads((HERE / "external_platform_native.json").read_text())
