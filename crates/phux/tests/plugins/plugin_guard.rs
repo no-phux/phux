@@ -26,7 +26,7 @@ fn write_plugin(dir: &Path, id: &str, version: &str, build: bool) {
 }
 
 fn installed_manifest(home: &TestHome, id: &str) -> String {
-    std::fs::read_to_string(home.plugins_dir().join(id).join("phux-plugin.toml")).unwrap()
+    std::fs::read_to_string(home.installed_dir(id).join("phux-plugin.toml")).unwrap()
 }
 
 fn head(repo: &Path) -> String {
@@ -73,8 +73,7 @@ fn remote_build_requires_yes_off_a_terminal() {
     let (code, _, stderr) = home.run(&["plugin", "install", &url, "--yes"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(
-        home.plugins_dir()
-            .join("example.remote-build")
+        home.installed_dir("example.remote-build")
             .join("build-out.txt")
             .is_file()
     );
@@ -195,7 +194,7 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
 
     let (code, _, stderr) = home.run(&["plugin", "install", &url, "--yes"]);
     assert_eq!(code, 0, "{stderr}");
-    let installed = home.plugins_dir().join("evil");
+    let installed = home.installed_dir("evil");
     assert!(installed.join("approved.txt").is_file());
 
     manifest_with_build(&repo, "evil", "0.2.0", "echo B > slipped.txt");
@@ -211,7 +210,11 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
 
     let (code, _, stderr) = home.run(&["plugin", "update", "evil", "--yes"]);
     assert_eq!(code, 0, "{stderr}");
-    assert!(installed.join("slipped.txt").is_file());
+    assert!(home.installed_dir("evil").join("slipped.txt").is_file());
+    assert!(
+        installed.join("approved.txt").is_file(),
+        "previous code stays intact"
+    );
 
     manifest_with_build(&repo, "evil", "0.2.1", "echo B > slipped.txt");
     commit_all(&repo, "same steps");
