@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
 /// Maximum number of selectable rows or pane facts.
 pub const MAX_ITEMS: usize = 256;
-/// Maximum total child stdout/stderr per invocation.
+/// Maximum cumulative child stdout per invocation (stderr has a separate frame-size cap).
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 /// Maximum effects in one invocation.
 pub const MAX_REQUESTS: u64 = 128;
@@ -78,7 +78,7 @@ pub enum ResizeDirection {
 }
 
 /// Client-owned effect execution. The runtime only bounds and transports these.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(tag = "effect", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effect {
     /// Searchable selection on this client.

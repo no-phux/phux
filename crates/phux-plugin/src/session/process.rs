@@ -113,16 +113,17 @@ impl OwnedGroup {
         }
     }
     fn kill(&self) {
-        if !self
-            .active
-            .swap(false, std::sync::atomic::Ordering::Relaxed)
-        {
+        if !self.active.load(std::sync::atomic::Ordering::Relaxed) {
             return;
         }
         #[cfg(unix)]
         {
             let _ = nix::sys::signal::killpg(self.pid, nix::sys::signal::Signal::SIGKILL);
         }
+    }
+    fn disarm(&self) {
+        self.active
+            .store(false, std::sync::atomic::Ordering::Relaxed);
     }
 }
 impl Drop for OwnedGroup {
@@ -134,6 +135,7 @@ impl Drop for OwnedGroup {
 pub(super) async fn run(spec: SessionSpec, mut worker: Worker) {
     let start = std::time::Instant::now();
     let output = run_owned(&spec, &mut worker).await;
+    let _ = worker.retire.send(true);
     let record = crate::run_log::RunRecord::from_session(
         &spec.plugin_id,
         &spec.action_id,
@@ -188,12 +190,19 @@ async fn lifecycle(
     };
     // Cleanup is awaited even after the dialogue future is cancelled or times out.
     // kill_on_drop is only the final fallback, not the primary reaping mechanism.
+    *observed_exit = stop_child(&mut child, &group).await;
+    group.disarm();
+    result
+}
+
+async fn stop_child(child: &mut Child, group: &OwnedGroup) -> Option<i32> {
     group.kill();
     let _ = child.kill().await;
-    if let Ok(status) = child.wait().await {
-        *observed_exit = status.code();
-    }
-    result
+    let code = child.wait().await.ok().and_then(|status| status.code());
+    // A fork racing the first group signal can inherit no pending SIGKILL.
+    // Reap the direct child before the final group signal so it cannot fork again.
+    group.kill();
+    code
 }
 
 fn spawn(spec: &SessionSpec) -> Result<Child, String> {
@@ -238,28 +247,46 @@ async fn execute(
     };
     write_message(&mut stdin, &hello).await?;
     let stderr_read = async {
-        let mut bytes = [0; 4096];
-        let mut total = 0;
-        loop {
-            let count = stderr
-                .read(&mut bytes)
-                .await
-                .map_err(|error| error.to_string())?;
-            if count == 0 {
-                return Ok(());
-            }
-            total += count;
-            if total > MAX_FRAME_BYTES {
-                return Err("stderr exceeds diagnostic limit".to_owned());
-            }
-            diagnostics.push_str(&String::from_utf8_lossy(&bytes[..count]));
+        let result = read_diagnostics(&mut stderr, diagnostics).await;
+        if result.is_err() {
+            group.kill();
         }
+        result
     };
-    let (result, ()) = tokio::try_join!(
-        dialogue(spec, worker, child, group, stdin, stdout),
-        stderr_read
-    )?;
-    Ok(result)
+    let main = async {
+        let result = dialogue(spec, worker, child, group, stdin, stdout).await;
+        if result.is_err() {
+            let _ = stop_child(child, group).await;
+        }
+        result
+    };
+    // A dialogue failure must still drain the child's already-written diagnostics.
+    // Either failure kills the owned group, closing both pipes without a hang.
+    let (result, stderr_result) = tokio::join!(main, stderr_read);
+    stderr_result?;
+    result
+}
+
+async fn read_diagnostics(
+    stderr: &mut tokio::process::ChildStderr,
+    diagnostics: &mut String,
+) -> Result<(), String> {
+    let mut bytes = [0; 4096];
+    let mut total = 0;
+    loop {
+        let count = stderr
+            .read(&mut bytes)
+            .await
+            .map_err(|error| error.to_string())?;
+        if count == 0 {
+            return Ok(());
+        }
+        total += count;
+        if total > MAX_FRAME_BYTES {
+            return Err("stderr exceeds diagnostic limit".to_owned());
+        }
+        diagnostics.push_str(&String::from_utf8_lossy(&bytes[..count]));
+    }
 }
 
 async fn dialogue(
