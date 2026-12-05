@@ -190,7 +190,7 @@ pub(in crate::ui) fn attention_dot(counts: Counts, t: &Tokens) -> Option<El> {
     let dot = rune::el()
         .key(format!("{state:?}"))
         .size(size, size)
-        .radius(t.radius.full)
+        .radius(size / 2.0)
         .fill(t.status.state(state).tone.ink);
     let holder = rune::el()
         .key("session-attention-dot")

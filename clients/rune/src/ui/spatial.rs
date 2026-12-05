@@ -254,6 +254,7 @@ fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
         .size(w, h)
         .fill(ground)
         .clip_rounded(p.radius.sm)
+        .continuous_corners()
         .paint_order(1)
         .transition(super::motion::fade_on(p.motion.press, p))
         .inert()

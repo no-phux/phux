@@ -30,7 +30,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
         .a11y_hidden();
     let mark = el()
         .size(p.icon.size.sm, p.icon.size.sm)
-        .radius(p.radius.full)
+        .radius(p.icon.size.sm / 2.0)
         .fill(p.status.state(state).tone.ink)
         .a11y_hidden();
     let destination = control("phone-session-connections", &label, p, |d, tx| {
@@ -39,7 +39,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
     .w_full()
     .gap(p.space.s2)
     .px(grid::inset(p))
-    .py(p.space.s2 + p.space.s0_5);
+    .py(p.space.s1);
     if p.large_text() {
         // The destination word gets the full measure at accessibility sizes;
         // the status and disclosure remain together below it, not beside it.

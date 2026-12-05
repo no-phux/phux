@@ -14,7 +14,8 @@ mod developer;
 mod ergonomics;
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
-    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS, SESSION_INDICATORS,
+    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
+    SESSION_INDICATORS, SQUARE_CORNERS,
 };
 
 /// One Settings row, whole: where it lives, what it says, what search
@@ -451,7 +452,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 27] = [
+static SPECS: [&Spec; 28] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -459,6 +460,7 @@ static SPECS: [&Spec; 27] = [
     &DENSITY,
     &SESSION_ACTIONS,
     &SESSION_INDICATORS,
+    &SQUARE_CORNERS,
     &INTERFACE_SIZE,
     &TEXT_SIZE,
     &FONT,

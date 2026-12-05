@@ -139,7 +139,16 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     assert_eq!(dock["label"], "New session");
     assert_eq!(dock["symbol"], "plus");
     assert_eq!(dock["enabled"], true);
+    assert_eq!(dock["square"], false);
     assert_eq!(element(&rt, "phone-session-new").fill.a, 0.0);
+    rt.update(|d, tx| {
+        d.toggle_square_phone_corners();
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    let square = control(&rt, "phone-session-new");
+    assert_eq!(square["square"], true);
+    assert_eq!(square["rect"], dock["rect"]);
     // Done is the page's glass checkmark, and closes it.
     let done = control(&rt, "phone-navigation-close");
     assert_eq!(done["label"], "Done");

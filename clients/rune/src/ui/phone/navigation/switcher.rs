@@ -4,7 +4,7 @@ use rune::{El, col, el, row, text};
 use super::{Desk, Look, Paint, Voice, icons};
 use crate::ui::Cover;
 use crate::ui::phone::{
-    close_button, floating_round, glyph, hosted, round_target, sheet, surface, touchable,
+    close_button, glyph, hosted, inline_button, round_target, sheet, surface, touchable,
 };
 
 pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
@@ -12,13 +12,11 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
     let r = &p.roles;
     // Where you are leads, as every sheet's title does; its close ends the
     // row, as every sheet's does, beside the way to the whole list.
-    let all = floating_round(
+    let all = inline_button(
         desk,
         "phone-switcher-list",
         "All sessions",
         &icons::SIDEBAR,
-        "list.bullet",
-        None,
         p,
     )
     .on_press(|d: &mut Desk| {
@@ -80,6 +78,7 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
         .padding(s.s4)
         .radius(radius)
         .clip_rounded(radius)
+        .continuous_corners()
         // Follows a finger one to one, and settles on the page spring.
         .live_offset(page.slide.shift.smooth(p.motion.page.enter))
         .label("Open previewed session")
@@ -143,9 +142,7 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
             } else {
                 r.border.base
             };
-            el().size(s.s2, s.s2)
-                .radius(p.radius.full)
-                .fill(fill.paint())
+            el().size(s.s2, s.s2).radius(s.s1).fill(fill.paint())
         }))
     } else {
         text(format!("{} / {count}", index + 1))
@@ -165,7 +162,7 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
         .on_press(Desk::confirm_phone_switcher)
         .child(
             text(name.to_owned())
-                .font(p.phone.lead.semibold())
+                .font(p.phone.body.semibold())
                 .truncate()
                 .min_w(0.0)
                 .color(r.text.text.paint()),
@@ -227,7 +224,7 @@ fn step(
         p.roles.text.faint
     };
     let button = round_target(key, label, p)
-        .child(glyph(icon, p.icon.size.lg, ink.paint()))
+        .child(glyph(icon, p.icon.grid, ink.paint()))
         .disabled(!enabled)
         .on_press(move |d: &mut Desk| d.step_phone_switcher(direction));
     hosted(

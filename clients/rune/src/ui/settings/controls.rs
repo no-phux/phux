@@ -16,9 +16,14 @@ use crate::ui::{Level, ListRow, Rhythm, Rule, grown, heading, pressable};
 /// Rows share the page surface, with inset rules between neighbors.
 pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
     let mut group = col().w_full();
+    let rule = if t.touch() && !t.increased_contrast && !t.forced {
+        Rule::Muted
+    } else {
+        Rule::Strong
+    };
     for (index, item) in rows.into_iter().enumerate() {
         if index > 0 {
-            group = group.child(Rule::Strong.inset(t.space.s4, t));
+            group = group.child(rule.inset(t.space.s4, t));
         }
         group = group.child(item);
     }
@@ -46,15 +51,10 @@ where
     K: Into<String>,
     P: Fn(&mut Desk) + 'static,
 {
-    let size = if t.touch() {
-        ControlSize::Small
-    } else {
-        ControlSize::Mini
-    };
     let track = Switch::new(toggle.on)
         .label(toggle.title)
         .hide_label()
-        .control_size(size)
+        .control_size(ControlSize::Mini)
         .disabled(!toggle.enabled)
         .build(t.controls(!toggle.enabled))
         .focusable(false)
@@ -144,8 +144,8 @@ struct Stepper {
     limit: fn(&mut Desk, bool),
 }
 
-/// A stepper: − value + joined in one capsule on the control outline, its
-/// value in `tnum`. Pointer-sized at a desk, touch-sized on a phone.
+/// A stepper: − value +, with tabular figures. The phone uses flat buttons
+/// with their own touch targets; desktop keeps the shared control outline.
 fn stepper(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
     let phone = t.touch();
@@ -205,10 +205,6 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
     );
     let controls = row()
         .items_center()
-        .px(s.hairline)
-        .py(s.hairline)
-        .radius(t.radius.full)
-        .border(s.hairline, t.roles.border.control.paint())
         .child(button(
             "−",
             format!("Smaller {lower}").replace(" size", ""),
@@ -222,12 +218,20 @@ fn stepper(t: &Tokens, spec: &Stepper) -> El {
             format!("{}-bigger", spec.key),
             1,
         ));
+    let controls = if phone && !t.increased_contrast && !t.forced {
+        controls
+    } else {
+        controls
+            .padding(s.hairline)
+            .radius(t.radius.full)
+            .border(s.hairline, t.roles.border.control.paint())
+    };
     let row = row()
         .key(format!("{}-size", spec.key))
         .w_full()
         .min_h(s.touch_min)
         .px(s.s4)
-        .py(s.s2)
+        .py(if phone { s.s1 } else { s.s2 })
         .gap(s.s1)
         .items_center()
         .label(spec.title)

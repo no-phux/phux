@@ -8,7 +8,6 @@ use rune::{El, Span, TextStyle, col, el, rich, row, text};
 use super::{inset_ring, label_font, lifted};
 use crate::desk::Desk;
 use crate::ui::controls::Pressable;
-use crate::ui::tokens::layout::SETTINGS_LINK;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// What kind of list a row stands in. Each is one row of sizes and type
@@ -98,7 +97,7 @@ impl Rhythm {
             },
             Self::Form | Self::TouchForm => Metrics {
                 min_h: s.touch_min,
-                py: s.s3,
+                py: if self == Self::TouchForm { s.s2 } else { s.s3 },
                 pl: s.s4,
                 pr: s.s4,
                 gap: s.s3,
@@ -483,9 +482,8 @@ impl ListRow {
     }
 }
 
-/// The title, with `aside` beside it and the chevron after, where there
-/// are. A scaled preferred width takes part in wrapping; a zero-basis grow
-/// would squeeze an enlarged title beside its value.
+/// The title fits its text before the value wraps alongside or below it.
+/// A zero-basis grow would squeeze a long title beside its value.
 fn title_line(title: El, aside: Option<El>, chevron: Option<El>, t: &Tokens) -> El {
     let line = match aside {
         Some(aside) => row()
@@ -494,12 +492,7 @@ fn title_line(title: El, aside: Option<El>, chevron: Option<El>, t: &Tokens) -> 
             .flex_wrap()
             .justify_between()
             .items_center()
-            .child(
-                title
-                    .w(SETTINGS_LINK.phone_title_min * t.type_scale)
-                    .min_w(0.0)
-                    .shrink(),
-            )
+            .child(title.w_fit().shrink())
             .child(aside.min_w(0.0).shrink().a11y_hidden()),
         None => title,
     };
