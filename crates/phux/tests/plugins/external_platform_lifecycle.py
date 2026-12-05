@@ -53,14 +53,18 @@ def update_retains_state(private):
     after = row(private, PICKER)
     assert after["version"] == "0.1.1", after
     assert marker.read_text() == '{"filter":"durable","selected":7}'
-    assert after["plugin_root"] != before["plugin_root"], "updates must publish a new immutable revision"
-    assert Path(before["plugin_root"]).is_dir(), "running old revisions must remain intact"
     # A rejected replacement must not erase the current package or persistent data.
     valid = source.read_text()
     source.write_text("invalid = [\n")
     private.run("plugin", "update", PICKER, "--json", success=False)
     assert row(private, PICKER)["plugin_root"] == after["plugin_root"]
     source.write_text(valid)
+    assert marker.read_text() == '{"filter":"durable","selected":7}'
+    (private.output / "update.json").write_text(json.dumps({"before": before["plugin_root"],
+        "after": after["plugin_root"], "version_updated": True, "state_retained": True,
+        "malformed_replacement_refused": True}, indent=2))
+    assert after["plugin_root"] != before["plugin_root"], "updates must publish a new immutable revision"
+    assert Path(before["plugin_root"]).is_dir(), "running old revisions must remain intact"
     return marker
 
 
