@@ -21,9 +21,8 @@ pub(super) fn update(
         let (manifest, updated) = publish_staged(&plugins, &source, &mut staged)?;
         let directory = manifest.plugin_root.clone();
         lock.plugins[index] = updated;
-        let (doc, _, before) =
-            registry::prepare_managed_entry(manifest, None, Some(&previous), false)?;
-        publication::publish(&plugins, doc, &lock, before, before_lock)?;
+        let (doc, _) = registry::prepare_managed_entry(manifest, None, Some(&previous), false)?;
+        publication::publish(&plugins, doc, &lock, before_lock)?;
         reports.push(serde_json::json!({"id": entry.id, "version": staged.manifest.version, "rev": staged.resolved_rev, "dir": directory}));
     }
     Ok(report("updated", &reports, json))

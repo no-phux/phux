@@ -224,10 +224,9 @@ pub(super) fn prepare_managed_entry(
     enabled: Option<bool>,
     previous: Option<&Path>,
     register_missing: bool,
-) -> Result<(ConfigDocument, RegistryEntry, String), String> {
+) -> Result<(ConfigDocument, RegistryEntry), String> {
     let config = config_loader::config_path();
     let mut doc = open_config(&config)?;
-    let before = doc.to_string();
     let stored = manifest_path_for_config(&manifest.manifest_path, &config);
     let enabled = cutover_pointer(
         &mut doc,
@@ -246,7 +245,7 @@ pub(super) fn prepare_managed_entry(
         enabled,
         manifest,
     };
-    Ok((doc, entry, before))
+    Ok((doc, entry))
 }
 
 fn cutover_pointer(
