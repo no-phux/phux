@@ -245,7 +245,13 @@ impl Desk {
                 && control.connection_epoch() == self.connection.popup.origin_epoch
                 && control.server().map(|server| server.id.as_slice())
                     == self.connection.popup.server.as_deref())
-            .then(|| control.submit_spawn(request))
+            .then(|| {
+                if self.connection.popup.declared.is_some() {
+                    control.submit_spawn_once(request)
+                } else {
+                    control.submit_spawn(request)
+                }
+            })
         });
         let Some(submission) = submission else {
             self.close_popup(&client, false);
