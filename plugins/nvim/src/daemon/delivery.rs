@@ -1,47 +1,60 @@
-//! One physical-pane batch at a time. RPC input acknowledgement is NOT a
-//! processing fence: only Neovim consuming our <Ignore> marker releases it.
+//! Serialized physical targets. A generation-tagged Neovim SafeState is the
+//! processing fence; no synthetic key may terminate a user's mapping prefix.
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
+use super::budget::Permit;
 use crate::input::Event;
+
+pub(super) const PROGRESS_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Batch {
     pub pane: u32,
     pub win: Option<i64>,
     pub events: VecDeque<Event>,
+    pub _permits: Vec<Permit>,
 }
 
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
-    Mode,
     Select(i64),
     Send(u32, Event),
-    Fence,
+    Fence(u64),
     Refused(u32, &'static str),
+    Stop(&'static str),
 }
 
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 enum Stage {
     #[default]
     Start,
-    Mode,
     Select,
     Selected,
     Send,
     Sent,
-    Fence,
-    Fencing {
-        ack: bool,
-        seen: bool,
-    },
+    Arm,
+    Arming,
+    Waiting,
 }
 
 #[derive(Default)]
 pub(super) struct Delivery {
     pending: VecDeque<Batch>,
     active: Option<Batch>,
+    /// Keep reservations for already submitted continuations until SafeState.
+    retired: Vec<Batch>,
     stage: Stage,
-    /// Owner observed at the processing fence, never a WinEnter guess.
-    owner: i64,
+    /// Fixed for the whole editing unit, never renewed by continuations.
+    started: Option<Instant>,
+    /// Bind fast mode replies to the active transaction's incarnation.
+    group: u64,
+    /// Submission serial versus the serial covered by the current arm. A late
+    /// SafeState is insufficient if more owning input was submitted after arm.
+    input_epoch: u64,
+    armed_epoch: u64,
+    /// Correlates the Lua SafeState notification with its specific arm RPC.
+    sequence: u64,
+    seen: bool,
 }
 
 impl Delivery {
@@ -49,13 +62,25 @@ impl Delivery {
         self.pending.push_back(batch);
     }
 
-    pub fn cancel(&mut self) -> impl Iterator<Item = u32> + '_ {
+    pub fn expired(&self, now: Instant) -> bool {
+        self.started
+            .is_some_and(|start| now.duration_since(start) >= PROGRESS_TIMEOUT)
+    }
+
+    pub fn group(&self) -> u64 {
+        self.group
+    }
+
+    pub fn cancel(&mut self) -> Vec<u32> {
         self.stage = Stage::Start;
+        self.started = None;
         self.active
             .take()
             .into_iter()
             .chain(self.pending.drain(..))
+            .chain(self.retired.drain(..))
             .map(|b| b.pane)
+            .collect()
     }
 
     pub fn target(&self) -> Option<(u32, i64)> {
@@ -66,18 +91,9 @@ impl Delivery {
     pub fn next(&mut self) -> Option<Action> {
         match self.stage {
             Stage::Start => self.start(),
-            Stage::Select => {
-                self.stage = Stage::Selected;
-                Some(Action::Select(self.active.as_ref()?.win?))
-            }
+            Stage::Select => self.select(),
             Stage::Send => self.send(),
-            Stage::Fence => {
-                self.stage = Stage::Fencing {
-                    ack: false,
-                    seen: false,
-                };
-                Some(Action::Fence)
-            }
+            Stage::Arm => Some(self.arm()),
             _ => None,
         }
     }
@@ -86,33 +102,53 @@ impl Delivery {
         self.active = self.pending.pop_front();
         let batch = self.active.as_ref()?;
         if batch.win.is_none() {
-            return self.refuse("no live window at input admission");
+            return self.refuse("no live window at admission");
         }
-        self.stage = Stage::Mode;
-        Some(Action::Mode)
+        self.started = Some(Instant::now());
+        self.group += 1;
+        self.select()
+    }
+
+    fn select(&mut self) -> Option<Action> {
+        if self.active.as_ref()?.events.is_empty() {
+            self.finish_active();
+            return self.start();
+        }
+        self.stage = Stage::Selected;
+        Some(Action::Select(self.active.as_ref()?.win?))
+    }
+
+    fn finish_active(&mut self) {
+        self.active = None;
+        self.retired.clear();
+        self.started = None;
+        self.stage = Stage::Start;
     }
 
     fn send(&mut self) -> Option<Action> {
         let batch = self.active.as_mut()?;
-        if let Some(event) = batch.events.pop_front() {
-            self.stage = Stage::Sent;
-            return Some(Action::Send(batch.pane, event));
-        }
-        self.active = None;
-        self.stage = Stage::Start;
-        self.next()
+        let event = batch.events.pop_front()?;
+        self.input_epoch += 1;
+        self.stage = Stage::Sent;
+        Some(Action::Send(batch.pane, event))
     }
 
-    /// Called only for the one outstanding request, including errors.
-    pub fn response(&mut self, ok: bool, blocking: bool) -> Option<Action> {
+    fn arm(&mut self) -> Action {
+        self.sequence += 1;
+        self.armed_epoch = self.input_epoch;
+        self.seen = false;
+        self.stage = Stage::Arming;
+        Action::Fence(self.sequence)
+    }
+
+    pub fn response(&mut self, ok: bool) -> Option<Action> {
         if !ok {
             return self.failed_response();
         }
         match self.stage {
-            Stage::Mode => return self.mode(blocking),
             Stage::Selected => self.stage = Stage::Send,
-            Stage::Sent => self.stage = Stage::Fence,
-            Stage::Fencing { ref mut ack, .. } => *ack = true,
+            Stage::Sent => self.stage = Stage::Arm,
+            Stage::Arming => self.stage = Stage::Waiting,
             _ => return None,
         }
         self.finish_fence();
@@ -120,12 +156,13 @@ impl Delivery {
     }
 
     fn failed_response(&mut self) -> Option<Action> {
-        if matches!(self.stage, Stage::Sent) {
-            // Paste/mouse handlers may have side effects before failing. Fence
-            // those too, refusing the rest of this batch before any new target.
+        if self.stage == Stage::Arming {
+            return Some(Action::Stop("processing fence failed"));
+        }
+        if self.stage == Stage::Sent {
             let batch = self.active.as_mut()?;
             batch.events.clear();
-            self.stage = Stage::Fence;
+            self.stage = Stage::Arm;
             return Some(Action::Refused(
                 batch.pane,
                 "input handler failed; batch remainder refused",
@@ -134,169 +171,98 @@ impl Delivery {
         self.refuse("Neovim rejected targeted delivery")
     }
 
-    fn mode(&mut self, blocking: bool) -> Option<Action> {
-        if !blocking {
-            self.stage = Stage::Select;
-            return None;
+    pub fn fenced(&mut self, sequence: u64) {
+        if sequence != self.sequence {
+            return;
         }
-        // A half-entered command such as CTRL-W cannot run a deferred window
-        // selection. Its own pane may complete it; other panes are refused,
-        // not delivered to global current and not allowed to deadlock it.
-        if self.active.as_ref()?.win != Some(self.owner) {
-            return self.refuse("another pane has an incomplete blocking command");
-        }
-        self.stage = Stage::Send;
-        None
-    }
-
-    pub fn fenced(&mut self, owner: i64) {
-        if let Stage::Fencing { ref mut seen, .. } = self.stage {
-            *seen = true;
-            self.owner = owner;
+        if matches!(self.stage, Stage::Arming | Stage::Waiting) {
+            self.seen = true;
             self.finish_fence();
         }
     }
 
     fn finish_fence(&mut self) {
-        if matches!(
-            self.stage,
-            Stage::Fencing {
-                ack: true,
-                seen: true
-            }
-        ) {
-            self.stage = Stage::Send;
+        if self.stage != Stage::Waiting {
+            return;
+        }
+        if self.input_epoch != self.armed_epoch {
+            self.stage = Stage::Arm;
+        } else if self.seen {
+            self.stage = Stage::Select;
         }
     }
 
+    pub fn awaiting_fence(&self) -> bool {
+        matches!(self.stage, Stage::Arm | Stage::Arming | Stage::Waiting)
+    }
+
+    /// Only a fast mode probe proving a blocking prefix/operator/completion may
+    /// call this. Peers stay queued; owner keys may complete the unfinished unit.
+    pub fn continuation(&mut self) -> Option<(u32, String)> {
+        if !self.awaiting_fence() || !self.has_continuation() {
+            return None;
+        }
+        let pane = self.active.as_ref()?.pane;
+        let key = self.continuation_key()?;
+        self.input_epoch += 1; // invalidate EVERY older SafeState, even in flight
+        self.finish_fence();
+        Some((pane, key))
+    }
+
+    pub fn has_continuation(&self) -> bool {
+        let Some(active) = &self.active else {
+            return false;
+        };
+        if !active.events.is_empty() {
+            return key_front(active).is_some();
+        }
+        self.owned_pending_index()
+            .and_then(|index| key_front(&self.pending[index]))
+            .is_some()
+    }
+
+    fn owned_pending_index(&self) -> Option<usize> {
+        let (pane, win) = self.target()?;
+        self.pending
+            .iter()
+            .position(|batch| batch.pane == pane && batch.win == Some(win))
+    }
+
+    fn continuation_key(&mut self) -> Option<String> {
+        if !self.active.as_ref()?.events.is_empty() {
+            return pop_key(self.active.as_mut()?);
+        }
+        let index = self.owned_pending_index()?;
+        let batch = self.pending.get_mut(index)?;
+        let key = pop_key(batch)?;
+        if batch.events.is_empty() {
+            self.retired.push(self.pending.remove(index)?);
+        }
+        // A non-key tail stays at its ORIGINAL queue position, behind peers.
+        Some(key)
+    }
+
     pub fn refuse(&mut self, why: &'static str) -> Option<Action> {
-        let pane = self.active.take()?.pane;
-        self.stage = Stage::Start;
+        let pane = self.active.as_ref()?.pane;
+        self.finish_active();
         Some(Action::Refused(pane, why))
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn batch(pane: u32) -> Batch {
-        Batch {
-            pane,
-            win: Some(i64::from(pane)),
-            events: [Event::Key(format!("{pane}"))].into(),
-        }
-    }
-
-    fn select(q: &mut Delivery, pane: u32) {
-        assert_eq!(q.next(), Some(Action::Mode));
-        assert_eq!(q.next(), None); // delayed mode/selection cannot drain B
-        q.response(true, false);
-        assert_eq!(q.next(), Some(Action::Select(i64::from(pane))));
-        assert_eq!(q.next(), None);
-        q.response(true, false);
-        assert_eq!(
-            q.next(),
-            Some(Action::Send(pane, Event::Key(format!("{pane}"))))
-        );
-    }
-
-    #[test]
-    fn delayed_selection_and_queued_input_are_not_processing_fences() {
-        let mut q = Delivery::default();
-        for p in [1, 2, 1] {
-            q.push(batch(p));
-        }
-        for p in [1, 2, 1] {
-            select(&mut q, p);
-            q.response(true, false); // nvim_input only queued
-            assert_eq!(q.next(), Some(Action::Fence));
-            q.response(true, false); // marker only queued too
-            assert_eq!(q.next(), None);
-            q.fenced(i64::from(p)); // Neovim actually consumed the marker
-        }
-        assert_eq!(q.next(), None);
-    }
-
-    #[test]
-    fn marker_before_response_and_failed_selection() {
-        let mut q = Delivery::default();
-        q.push(batch(1));
-        q.push(batch(2));
-        select(&mut q, 1);
-        q.response(true, false);
-        assert_eq!(q.next(), Some(Action::Fence));
-        q.fenced(1);
-        assert_eq!(q.next(), None);
-        q.response(true, false);
-        assert_eq!(q.next(), Some(Action::Mode));
-        q.response(true, false);
-        assert_eq!(q.next(), Some(Action::Select(2)));
-        assert_eq!(
-            q.response(false, false),
-            Some(Action::Refused(2, "Neovim rejected targeted delivery"))
-        );
-        assert_eq!(q.next(), None);
-    }
-
-    #[test]
-    fn blocking_command_refuses_other_panes_but_its_pane_can_complete_it() {
-        let mut q = Delivery {
-            owner: 1,
-            ..Delivery::default()
-        };
-        q.push(batch(2));
-        q.push(batch(1));
-        assert_eq!(q.next(), Some(Action::Mode));
-        assert!(matches!(
-            q.response(true, true),
-            Some(Action::Refused(2, _))
-        ));
-        assert_eq!(q.next(), Some(Action::Mode));
-        q.response(true, true);
-        assert!(matches!(q.next(), Some(Action::Send(1, _))));
-    }
-
-    #[test]
-    fn failed_handler_still_needs_a_processing_fence() {
-        let mut q = Delivery::default();
-        q.push(batch(1));
-        q.push(batch(2));
-        select(&mut q, 1);
-        assert!(matches!(
-            q.response(false, false),
-            Some(Action::Refused(1, _))
-        ));
-        assert_eq!(q.next(), Some(Action::Fence));
-        q.response(true, false);
-        assert_eq!(q.next(), None);
-        q.fenced(1);
-        select(&mut q, 2);
-    }
-
-    #[test]
-    fn closed_target_after_queued_input_does_not_release_other_input() {
-        let mut q = Delivery::default();
-        q.push(batch(1));
-        q.push(batch(2));
-        select(&mut q, 1);
-        q.response(true, false);
-        assert_eq!(q.next(), Some(Action::Fence));
-        // The daemon must send this fence even if pane 1 has now closed.
-        q.response(true, false);
-        assert_eq!(q.next(), None);
-        q.fenced(0);
-        select(&mut q, 2);
-    }
-
-    #[test]
-    fn absent_target_never_falls_through() {
-        let mut q = Delivery::default();
-        q.push(Batch {
-            win: None,
-            ..batch(1)
-        });
-        assert!(matches!(q.next(), Some(Action::Refused(1, _))));
-        assert_eq!(q.next(), None);
+fn key_front(batch: &Batch) -> Option<&String> {
+    match batch.events.front()? {
+        Event::Key(key) => Some(key),
+        _ => None,
     }
 }
+
+fn pop_key(batch: &mut Batch) -> Option<String> {
+    key_front(batch)?;
+    match batch.events.pop_front()? {
+        Event::Key(key) => Some(key),
+        _ => unreachable!(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

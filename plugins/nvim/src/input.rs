@@ -40,6 +40,10 @@ pub struct Parser {
 }
 
 impl Parser {
+    pub fn has_pending(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();

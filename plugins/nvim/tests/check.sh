@@ -14,6 +14,7 @@ export PHUX_NVIM_BIN=$here/bin/phux-nvim
 python3 -m venv "$work/venv"
 "$work/venv/bin/pip" --disable-pip-version-check -q install -r "$here/tests/requirements.txt"
 "$work/venv/bin/python" "$here/tests/fence.py"
+"$work/venv/bin/python" "$here/tests/daemon.py"
 bash "$here/tests/e2e.sh" "$phux"
 "$work/venv/bin/python" "$here/tests/lifecycle.py" "$phux"
 "$work/venv/bin/python" "$here/tests/attached.py" "$phux"

@@ -1,7 +1,10 @@
 //! Neovim's msgpack-RPC over `nvim --embed`'s stdio.
 
+mod pipe;
+
 use std::io::{self, BufReader, BufWriter, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::time::Duration;
 
 use rmpv::Value;
 
@@ -25,8 +28,9 @@ pub enum Msg {
 /// Writes requests; replies arrive through [`read_loop`].
 pub struct Nvim {
     pub child: Child,
-    stdin: BufWriter<ChildStdin>,
+    stdin: BufWriter<pipe::Pipe<ChildStdin>>,
     next_id: u32,
+    failed: bool,
 }
 
 impl Nvim {
@@ -38,25 +42,34 @@ impl Nvim {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;
-        let stdin = BufWriter::new(child.stdin.take().expect("piped"));
+        let stdin =
+            match pipe::Pipe::new(child.stdin.take().expect("piped"), Duration::from_secs(1)) {
+                Ok(pipe) => BufWriter::new(pipe),
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+            };
         let stdout = child.stdout.take().expect("piped");
         Ok((
             Self {
                 child,
                 stdin,
                 next_id: 1,
+                failed: false,
             },
             stdout,
         ))
     }
 
-    /// Queues a request and returns its id. A dead Neovim surfaces as EOF on
-    /// the reader, so a failed write has nothing further to report.
+    /// Queues a request. Failed/timed-out pipe writes are latched so the
+    /// daemon's progress loop can refuse pending input and stop its own child.
     pub fn request(&mut self, method: &str, args: Vec<Value>) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         let msg = Value::Array(vec![0.into(), id.into(), method.into(), Value::Array(args)]);
-        let _ = rmpv::encode::write_value(&mut self.stdin, &msg);
+        self.send(&msg);
         id
     }
 
@@ -73,11 +86,23 @@ impl Nvim {
             "phux-nvim serves no requests".into(),
             Value::Nil,
         ]);
-        let _ = rmpv::encode::write_value(&mut self.stdin, &msg);
+        self.send(&msg);
+    }
+
+    fn send(&mut self, msg: &Value) {
+        if !self.failed {
+            self.failed = rmpv::encode::write_value(&mut self.stdin, msg).is_err();
+        }
+    }
+
+    pub fn healthy(&self) -> bool {
+        !self.failed
     }
 
     pub fn flush(&mut self) {
-        let _ = self.stdin.flush();
+        if !self.failed {
+            self.failed = self.stdin.flush().is_err();
+        }
     }
 }
 
