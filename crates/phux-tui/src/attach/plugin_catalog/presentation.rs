@@ -1,4 +1,4 @@
-//! Reachable native extension diagnostics over the common HealthReport, not a
+//! Reachable native extension diagnostics over the common `HealthReport`, not a
 //! second health model. Every configured/retained row remains searchable.
 use crate::attach::{connection::Connection, input_dispatch::DispatchCtx};
 use crate::render::overlay::SelectItem;
@@ -40,7 +40,7 @@ pub(in crate::attach) fn diagnostic_items(report: &HealthReport) -> Vec<SelectIt
         plugin_lines(&mut lines, plugin);
     }
     let mut items = vec![complete_report_item(report)];
-    items.extend(lines.into_iter().map(fact_item));
+    items.extend(lines.iter().map(|fact| fact_item(fact)));
     items
 }
 fn complete_report_item(report: &HealthReport) -> SelectItem {
@@ -52,7 +52,7 @@ fn complete_report_item(report: &HealthReport) -> SelectItem {
                 std::collections::BTreeMap::from([("text".into(), toml::Value::String(json))]),
             ),
         ),
-        Err(error) => fact_item(format!(
+        Err(error) => fact_item(&format!(
             "Shared health report encoding unavailable: {error}"
         )),
     }
@@ -201,8 +201,8 @@ fn value<T: std::fmt::Debug>(fact: &HealthFact<T>) -> String {
         .as_ref()
         .map_or_else(|| "Unknown".into(), |value| format!("{value:?}"))
 }
-fn fact_item(fact: String) -> SelectItem {
-    let text = crate::attach::plugin_session::dialog::display_text(&fact, 2048);
+fn fact_item(fact: &str) -> SelectItem {
+    let text = crate::attach::plugin_session::dialog::display_text(fact, 2048);
     let action = crate::attach::resolved(
         "copy-text",
         std::collections::BTreeMap::from([("text".into(), toml::Value::String(text.clone()))]),

@@ -116,7 +116,7 @@ impl super::SessionLoop {
     /// Hidden tabs and zoomed-away panes must not keep host hover capture on.
     pub(super) fn application_wants_hover(&self, sidebar: Option<SidebarReservation>) -> bool {
         let visible = super::view_rects(
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.viewport_dims,

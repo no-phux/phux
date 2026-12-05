@@ -1,5 +1,5 @@
 /// A session showing one pane with a kitty image, painted once.
-async fn kitty_image_loop() -> (SessionLoop, Connection, Connection, Vec<u8>, ResourceId) {
+async fn kitty_image_loop() -> (OwnedLoop, Connection, Connection, Vec<u8>, ResourceId) {
     let (mut state, client, server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
     state.viewport_dims = (20, 6);

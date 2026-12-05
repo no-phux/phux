@@ -19,7 +19,7 @@ async fn fold_into(
 /// drain owes a peer-chrome refresh.
 fn fold(
     outcome: FrameOutcome,
-) -> std::pin::Pin<Box<impl Future<Output = (RepaintAccumulator, SessionLoop)>>> {
+) -> std::pin::Pin<Box<impl Future<Output = (RepaintAccumulator, OwnedLoop)>>> {
     Box::pin(async move {
         let (mut state, mut client, _server, _) =
             bootstrapped_loop_with(ServerFeatureSet::new()).await;

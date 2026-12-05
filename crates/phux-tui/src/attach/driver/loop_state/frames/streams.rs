@@ -22,6 +22,8 @@ impl super::super::SessionLoop {
     /// command drops the stream it would have bound.
     fn retire_attach_generation(&mut self, frame: &FrameKind) {
         if matches!(frame, FrameKind::Attached { .. }) {
+            self.mirror.geometry.clear();
+            self.drag = None;
             self.retire_lua();
             self.plugin_sessions = crate::attach::plugin_session::Sessions::default();
             self.overlays.dismiss_expired();

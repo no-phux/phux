@@ -6,8 +6,8 @@ use crate::attach::input_dispatch::effects::broadcast_layout;
 
 use super::super::{
     AttachError, ContextMenu, DispatchCtx, DividerGrab, DragGrab, EventEnv, MouseAction,
-    MouseEvent, SidebarHit, StageOutcome, WindowStrip, actions, chrome_drag, content_rect,
-    hit_test, sidebar_click_action,
+    MouseEvent, SidebarHit, StageOutcome, WindowStrip, chrome_drag, content_rect, hit_test,
+    sidebar_click_action,
 };
 use super::{is_left_press, is_right_press, quantize_cell};
 
@@ -50,16 +50,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     /// End a drag whose release will never arrive (the outer terminal lost
-    /// focus), so the next press is not eaten. A divider keeps and publishes
-    /// its ratio; a window drag is cancelled. True when a marker must erase.
+    /// focus), so the next press is not eaten. A divider keeps its private
+    /// ratio; a window drag is cancelled. True when a marker must erase.
     pub(in crate::attach::input_dispatch::dispatch) fn abandon_chrome_drag(&mut self) -> bool {
         let Some(grab) = self.ctx.drag.take() else {
             return false;
         };
         tracing::debug!(?grab, "chrome drag: abandoned on focus loss");
-        if matches!(grab, DragGrab::Divider(_)) {
-            broadcast_layout(self.ctx);
-        }
         matches!(grab, DragGrab::Window(_))
     }
 
@@ -205,7 +202,14 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             tracing::trace!(x = mouse.x, y = mouse.y, "dropping mouse on divider");
             return false;
         }
-        let grab = DividerGrab { node_path, axis };
+        let Some(group) = self.ctx.workspace.groups.get(self.ctx.workspace.active) else {
+            return false;
+        };
+        let grab = DividerGrab {
+            group: group.id,
+            node_path,
+            axis,
+        };
         let layout_changed = drag_resize(self.ctx, mouse, &grab);
         *self.ctx.drag = Some(DragGrab::Divider(grab));
         tracing::debug!("divider drag: grabbed");
@@ -213,7 +217,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 }
 
-/// Apply one drag step through [`actions::apply_divider_resize`] (the same
+/// Apply one drag step through the native divider helper (the same
 /// floor math as keyboard resize); true iff the layout changed. A floor hit
 /// or stale grab leaves the divider where it is.
 pub(in crate::attach::input_dispatch) fn drag_resize(
@@ -221,31 +225,12 @@ pub(in crate::attach::input_dispatch) fn drag_resize(
     mouse: &MouseEvent,
     grab: &DividerGrab,
 ) -> bool {
-    // Snapshot the geometry that feeds the resize before borrowing the
-    // workspace mutably for the active window.
-    let viewport = ctx.viewport;
-    let bar = ctx.bar;
-    let sidebar = ctx.sidebar;
-    let Some(ls) = ctx.workspace.active_group_mut() else {
-        return false;
-    };
-    let pointer = (quantize_cell(mouse.x), quantize_cell(mouse.y));
-    match actions::apply_divider_resize(
-        ls,
-        &grab.node_path,
-        grab.axis,
-        pointer,
-        viewport,
-        bar,
-        sidebar,
-    ) {
-        Ok(Some(new_state)) => {
-            *ls = new_state;
-            true
-        }
-        // Min-cell floor or stale grab — keep the divider where it is.
-        Ok(None) | Err(_) => false,
-    }
+    crate::attach::input_dispatch::local_geometry::drag(
+        ctx,
+        grab,
+        quantize_cell(mouse.x),
+        quantize_cell(mouse.y),
+    )
 }
 
 /// Whether an outer-viewport cell lies within the sidebar

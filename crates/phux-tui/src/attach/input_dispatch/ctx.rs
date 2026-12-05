@@ -39,6 +39,8 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-side multi-window mirror; pane actions operate on the active
     /// window.
     pub workspace: &'a mut ArrangementDoc,
+    /// Attach-owned ratio overlays, separate from every shared topology edit.
+    pub geometry: &'a mut crate::layout::ClientGeometry,
     /// The initial arrangement read settled.
     pub layout_read_complete: bool,
     /// An unloaded arrangement link: a held hidden-view action sets this to
@@ -244,6 +246,8 @@ impl DragGrab {
 /// still re-tunes the right split.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) struct DividerGrab {
+    /// Stable original presentation, never a later active window.
+    pub group: [u8; 16],
     /// Path to the grabbed [`crate::layout::LayoutNode::Split`].
     pub node_path: crate::layout::NodePath,
     /// The grabbed split's axis (drives x vs y of the pointer).

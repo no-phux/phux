@@ -150,7 +150,7 @@ async fn a_switch_keeps_needs_you_marks_both_ways() {
 
 /// A loop over one published 80x22 pane, with the shipped chrome, whose
 /// layout read already settled: the view a held switch is waiting for.
-async fn published_single_pane_loop() -> (SessionLoop, Connection, Connection, ResourceId) {
+async fn published_single_pane_loop() -> (OwnedLoop, Connection, Connection, ResourceId) {
     let (mut state, client, server, _out) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
     use_shipped_settings(&mut state);
     state.viewport_dims = (80, 24);

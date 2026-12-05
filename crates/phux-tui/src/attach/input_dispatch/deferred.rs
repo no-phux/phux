@@ -23,6 +23,7 @@ pub(in crate::attach) enum DeferredArrangementEdit {
 pub(in crate::attach) fn apply_deferred_arrangement_edits(
     edits: &mut Vec<DeferredArrangementEdit>,
     workspace: &mut ArrangementDoc,
+    geometry: &mut crate::layout::ClientGeometry,
     members: &HashSet<ResourceId>,
     panes: &HashMap<ResourceId, PaneSlot>,
     zoomed: &mut Option<ResourceId>,
@@ -39,6 +40,7 @@ pub(in crate::attach) fn apply_deferred_arrangement_edits(
                 apply_reopen_views(workspace, members, panes, focused)
             }
         };
+        geometry.reconcile(workspace);
     }
     changed
 }
@@ -123,6 +125,7 @@ mod tests {
         let changed = apply_deferred_arrangement_edits(
             &mut edits,
             &mut workspace,
+            &mut crate::layout::ClientGeometry::default(),
             &HashSet::new(),
             &HashMap::new(),
             &mut zoomed,

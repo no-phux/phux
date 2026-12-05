@@ -63,7 +63,7 @@ impl super::SessionLoop {
             return false;
         }
         view_rects(
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.viewport_dims,

@@ -100,10 +100,8 @@ impl super::super::SessionLoop {
         &self,
         sidebar: Option<SidebarReservation>,
     ) -> Option<HashMap<ResourceId, crate::layout::Rect>> {
-        let ls = self
-            .mirror
-            .workspace
-            .render_group(self.mirror.zoomed.as_ref())?;
+        let projected = self.mirror.geometry.project(&self.mirror.workspace);
+        let ls = projected.render_group(self.mirror.zoomed.as_ref())?;
         ls.tree.as_ref().map(|_| {
             crate::attach::multi_pane::compute_layout_in(
                 ls.as_ref(),

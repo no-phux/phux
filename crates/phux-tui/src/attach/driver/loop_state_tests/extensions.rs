@@ -13,6 +13,8 @@ use phux_server_testkit::{
 mod completion;
 #[path = "extensions/courier.rs"]
 mod courier;
+#[path = "extensions/geometry.rs"]
+mod geometry;
 #[path = "extensions/health.rs"]
 mod health;
 #[path = "extensions/input.rs"]
@@ -212,7 +214,7 @@ async fn seed_at(
 }
 
 async fn open(socket: &std::path::Path) -> (SessionLoop, Connection, Vec<u8>) {
-    open_target(socket, "portable").await
+    Box::pin(open_target(socket, "portable")).await
 }
 
 async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Connection, Vec<u8>) {

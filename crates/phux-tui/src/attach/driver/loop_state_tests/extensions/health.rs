@@ -2,6 +2,9 @@
 //! fake dispatcher or manufactured package/server activation observations.
 use super::*;
 use base64::Engine as _;
+use std::fmt::Write as _;
+#[path = "health_registration.rs"]
+mod registration;
 use phux_plugin::{
     catalog::{CatalogStatus, ContributionKind},
     health::{ContributionState, ContributionSupport, HealthReport},
@@ -39,7 +42,6 @@ panes = [{id = "role", pane = "board", role = "helper"}]
 "#,
     );
     for index in 0..5 {
-        use std::fmt::Write as _;
         writeln!(manifest, "[[sidebar]]\nid = \"side{index}\"\ntitle = \"Native section {index}\"\nformat = \"{{title}}\"\n").unwrap();
     }
     let name = format!(
@@ -53,9 +55,7 @@ panes = [{id = "role", pane = "board", role = "helper"}]
             .unwrap()
             .to_ascii_lowercase()
     );
-    manifest.push_str(&format!(
-        "[[themes]]\nname = \"{name}\"\npath = \"theme\"\n"
-    ));
+    writeln!(manifest, "[[themes]]\nname = \"{name}\"\npath = \"theme\"").unwrap();
     std::fs::create_dir(package.dir.path().join("theme")).unwrap();
     std::fs::write(
         package.dir.path().join("theme/colors.toml"),
@@ -128,6 +128,14 @@ fn registered(report: &HealthReport, kind: ContributionKind) -> usize {
         .count()
 }
 
+/// Real child launch from the retained declaration while disk stays invalid.
+async fn prove_retained_child(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u8>) {
+    key(state, client, out, "C-M-f").await;
+    drive(state, client, out, |state| state.overlays.asking()).await;
+    key(state, client, out, "Escape").await;
+    drive(state, client, out, |state| !state.plugin_sessions.busy()).await;
+}
+
 #[test]
 fn portable_real_native_health_reports_registrations_rejection_and_independent_callers() {
     phux_server_testkit::run_local(async {
@@ -146,55 +154,7 @@ fn portable_real_native_health_reports_registrations_rejection_and_independent_c
         package.install(&mut second);
         let generation = first.settings.catalog.generation;
         let report = copy_report(&mut first, &mut first_client, &mut first_out, true).await;
-        assert_eq!(
-            report.frontend.value.as_ref().unwrap().generation,
-            generation
-        );
-        assert!(
-            report
-                .frontend
-                .value
-                .as_ref()
-                .unwrap()
-                .matches_configured_source
-        );
-        assert_eq!(
-            report.plugins.len(),
-            1,
-            "Lua compatibility is not another package identity"
-        );
-        let plugin = &report.plugins[0];
-        assert!(plugin.package.value.is_none() && report.server.value.is_none());
-        assert_eq!(registered(&report, ContributionKind::Action), 1);
-        assert_eq!(registered(&report, ContributionKind::Pane), 1);
-        assert_eq!(registered(&report, ContributionKind::Widget), 1);
-        assert_eq!(registered(&report, ContributionKind::Theme), 1);
-        assert_eq!(
-            registered(&report, ContributionKind::Sidebar),
-            4,
-            "actual native cap, not all catalog entries"
-        );
-        assert_eq!(registered(&report, ContributionKind::Agent), 0);
-        assert_eq!(registered(&report, ContributionKind::Link), 0);
-        assert!(
-            plugin
-                .contributions
-                .iter()
-                .any(|entry| entry.id.kind == ContributionKind::Profile
-                    && entry.supported.value == Some(ContributionSupport::Partial))
-        );
-        assert_eq!(
-            plugin.ui[0].supported.value,
-            Some(ContributionSupport::Unsupported)
-        );
-        assert_eq!(
-            plugin.ui[0].supported.reason,
-            "TUI has no confined JavaScript tier"
-        );
-        assert_eq!(
-            plugin.ui[0].activation.value,
-            Some(ContributionState::Inactive)
-        );
+        registration::assert_installed(&report, generation);
 
         std::fs::write(&manifest, "invalid = [manifest").unwrap();
         assert!(!native_reload(&mut first, &package.config));
@@ -210,18 +170,7 @@ fn portable_real_native_health_reports_registrations_rejection_and_independent_c
             rejected.plugins[0].frontend_version.value.as_deref(),
             Some("0.1.0")
         );
-        // This is a real stdio child launched from the retained declaration,
-        // while its on-disk manifest remains invalid.
-        key(&mut first, &mut first_client, &mut first_out, "C-M-f").await;
-        drive(&mut first, &mut first_client, &mut first_out, |state| {
-            state.overlays.asking()
-        })
-        .await;
-        key(&mut first, &mut first_client, &mut first_out, "Escape").await;
-        drive(&mut first, &mut first_client, &mut first_out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        prove_retained_child(&mut first, &mut first_client, &mut first_out).await;
         let independent =
             copy_report(&mut second, &mut second_client, &mut second_out, false).await;
         assert!(

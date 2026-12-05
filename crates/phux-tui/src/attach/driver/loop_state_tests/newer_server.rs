@@ -15,7 +15,7 @@ fn newer_server_raw(type_byte: u8, fields: &[(u8, &[u8])]) -> Vec<u8> {
 }
 
 /// A bootstrapped attach loop whose server end is a raw socket.
-async fn newer_server_loop() -> (SessionLoop, Connection, tokio::net::UnixStream, Vec<u8>) {
+async fn newer_server_loop() -> (OwnedLoop, Connection, tokio::net::UnixStream, Vec<u8>) {
     let LoopRig {
         state,
         client,

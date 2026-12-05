@@ -55,15 +55,8 @@ pub(super) fn release(
     mouse: &MouseEvent,
 ) -> DragCommit {
     match grab {
-        // The divider re-tuned the layout on every motion; the release only
-        // publishes the final ratio.
-        DragGrab::Divider(_) => DragCommit {
-            layout_changed: false,
-            broadcast: true,
-            focus: None,
-        },
-        // Width is client-local presentation; motion already applied it.
-        DragGrab::SidebarEdge => DragCommit::default(),
+        // Motion already applied private ratios/width. Publish nothing.
+        DragGrab::Divider(_) | DragGrab::SidebarEdge => DragCommit::default(),
         DragGrab::Window(window) => {
             let moved = drop_window(ctx, *window, mouse);
             DragCommit {
@@ -126,17 +119,21 @@ fn join_slot(
 ) -> Option<ResourceId> {
     use crate::attach::multi_pane::{RouteDecision, route_mouse_event};
     let content = content_rect(ctx.viewport, ctx.bar, ctx.sidebar);
-    let target = match route_mouse_event(
-        &*ctx.workspace.render_group(ctx.zoomed.as_ref())?,
-        content,
-        ctx.viewport,
-        mouse,
-    ) {
-        RouteDecision::Pane { target, .. } if target != *pane => target,
-        _ => return None,
+    let target = {
+        let projected = ctx.geometry.project(ctx.workspace);
+        match route_mouse_event(
+            &*projected.render_group(ctx.zoomed.as_ref())?,
+            content,
+            ctx.viewport,
+            mouse,
+        ) {
+            RouteDecision::Pane { target, .. } if target != *pane => target,
+            _ => return None,
+        }
     };
     match ctx.workspace.add_tab(pane, &target) {
         Ok(()) => {
+            ctx.geometry.reconcile(ctx.workspace);
             tracing::debug!(?pane, ?target, "pane drag: joined slot");
             Some(target)
         }

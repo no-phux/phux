@@ -43,6 +43,7 @@ async fn hidden_view_actions_wait_for_the_layout_read_fence() {
     let changed = super::deferred::apply_deferred_arrangement_edits(
         &mut env.fx.deferred_arrangement_edits,
         &mut env.fx.workspace,
+        &mut env.fx.geometry,
         &env.fx.session_members,
         &env.panes,
         &mut env.fx.zoomed,
@@ -69,6 +70,7 @@ async fn hidden_view_actions_wait_for_the_layout_read_fence() {
     let changed = super::deferred::apply_deferred_arrangement_edits(
         &mut env.fx.deferred_arrangement_edits,
         &mut env.fx.workspace,
+        &mut env.fx.geometry,
         &env.fx.session_members,
         &env.panes,
         &mut env.fx.zoomed,

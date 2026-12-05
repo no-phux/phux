@@ -9,6 +9,7 @@ mod ctx;
 mod deferred;
 mod dispatch;
 mod effects;
+mod local_geometry;
 // The handler modules the action registry's rows name.
 pub(super) mod organize;
 mod pickers;

@@ -32,6 +32,12 @@ pub(in crate::attach) struct ArrangementLink {
     loaded: bool,
     /// Last read's key-space data, from the same cut as the presented layout.
     action_placement: Option<ActionPlacement>,
+    /// Last successful identity survives failed reads, without granting authority.
+    identity: Option<(
+        phux_protocol::ids::AuthorityId,
+        phux_protocol::ids::ArrangementKey,
+    )>,
+    geometry_reset_owed: bool,
     /// Loop tests: a record held here instead of on a server.
     #[cfg(test)]
     memory: Option<Memory>,
@@ -55,6 +61,15 @@ pub(in crate::attach) struct ActionPlacement {
 }
 
 impl ActionPlacement {
+    /// Cached presentation identity, never a grant of execution authority.
+    pub(in crate::attach) fn matches_arrangement(
+        &self,
+        target: &phux_plugin::ActionTarget,
+    ) -> bool {
+        target.authority.as_deref() == Some(self.authority.to_string().as_str())
+            && target.arrangement.as_deref() == Some(self.stored.key.to_string().as_str())
+    }
+
     pub(in crate::attach) fn capture(
         &self,
         target: &mut phux_plugin::ActionTarget,
@@ -141,6 +156,8 @@ impl ArrangementLink {
             next_request_id: 1,
             loaded: false,
             action_placement: None,
+            identity: None,
+            geometry_reset_owed: false,
             #[cfg(test)]
             memory: None,
         }
@@ -165,6 +182,11 @@ impl ArrangementLink {
     /// this client has not seen, so nothing may be written until it has.
     pub(in crate::attach) const fn loaded(&self) -> bool {
         self.loaded
+    }
+
+    /// Consume a proven arrangement identity change, not an I/O failure.
+    pub(in crate::attach) fn take_geometry_reset(&mut self) -> bool {
+        std::mem::take(&mut self.geometry_reset_owed)
     }
 
     /// The session this link edits.
@@ -214,6 +236,9 @@ impl ArrangementLink {
                 members,
                 ..
             }) => {
+                let identity = Some((authority, stored.key));
+                self.geometry_reset_owed |= self.identity != identity;
+                self.identity = identity;
                 self.action_placement = Some(ActionPlacement {
                     server,
                     authority,
@@ -222,7 +247,10 @@ impl ArrangementLink {
                 });
                 Some(document)
             }
-            Err(LayoutOpsError::MissingLayout) => None,
+            Err(LayoutOpsError::MissingLayout) => {
+                self.geometry_reset_owed |= self.identity.take().is_some();
+                None
+            }
             Err(err) => return Err(self.settle(err)),
         };
         self.loaded = true;

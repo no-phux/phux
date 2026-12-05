@@ -76,7 +76,7 @@ impl super::super::SessionLoop {
         // Pre-dispatch view, so zoom and sidebar toggles, and a resized or
         // rearranged window, can reflow PTYs.
         let rects = view_rects(
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.viewport_dims,

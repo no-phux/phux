@@ -84,7 +84,7 @@ impl super::SessionLoop {
         emit_bootstrap_workspace_reflow(
             conn,
             self.mirror.surface_leaves(),
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.resize_cell_px,
@@ -302,6 +302,8 @@ impl super::SessionLoop {
     }
 
     pub(in crate::attach::driver) fn set_control_dial(&mut self, dial: crate::attach::Dial) {
+        self.mirror.geometry.clear();
+        self.drag = None;
         self.control_dial = Some(Box::new(dial));
     }
 
