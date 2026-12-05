@@ -93,8 +93,8 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
         .then(|| super::rows::selection_pill("settings-rail-selection", t.radius.sm, t));
     let item = pressable(category.key(), t)
         .w_full()
-        .min_h(if phone { s.s12 + s.s2 } else { s.s12 })
-        .py(if phone { s.s2 } else { 0.0 })
+        .min_h(if phone { s.touch_min } else { s.s12 })
+        .py(if phone { s.s1 } else { 0.0 })
         .px(if phone { s.s4 } else { s.s3 })
         .gap(s.s3)
         .items_center()
@@ -109,11 +109,7 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
     if phone {
         return item
             .a11y_value(entries::category_value(category, desk))
-            .child(
-                rune::icon(&icons::CHEVRON_RIGHT, t.icon.size.md)
-                    .color(t.roles.text.dim.paint())
-                    .a11y_hidden(),
-            );
+            .child(super::rows::disclosure(true, t.icon.size.sm, t));
     }
     item.focus_selected(selected)
 }
@@ -168,7 +164,7 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
     ];
     col()
         .w_full()
-        .gap(t.space.section)
+        .gap(t.space.s4)
         .children(groups.into_iter().map(|group| {
             controls::rows(
                 group
@@ -191,7 +187,7 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
         return categories(desk, t);
     }
     let groups = entries::matching(desk);
-    let mut body = col().w_full().gap(s.section);
+    let mut body = col().w_full().gap(if t.touch() { s.s4 } else { s.section });
     if groups.is_empty() {
         return no_results(t);
     }
@@ -203,12 +199,13 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
             .into_iter()
             .map(|entry| entry.view(desk, t))
             .collect();
+        let in_header = !searching && t.touch() && desk.settings_ui.category == Some(category);
         let title = heading(Level::Section, category.name(), t.touch(), t);
         body = body.child(
             col()
                 .w_full()
                 .gap(s.s1)
-                .children(show_group.then(|| title.wrap().px(s.s4)))
+                .children((show_group && !in_header).then(|| title.wrap().px(s.s4)))
                 .child(controls::rows(rows, t)),
         );
         if category == Category::Appearance && !searching {
@@ -235,20 +232,26 @@ fn no_results(t: &Tokens) -> El {
 /// left edge goes back, or at the top level closes.
 fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let back = desk.settings_ui.category.is_some();
+    let category = desk.settings_ui.category;
     let close = super::phone::close_button(desk, "settings-close", "Close", t)
         .focusable(true)
         .on_press(Desk::close_settings);
     row()
         .w_full()
-        .h(s.s16)
-        .px(s.s4)
-        .gap(s.s3)
+        .min_h(s.touch_min + s.s1)
+        .px(super::tokens::phone::page_margin())
+        .gap(s.s2)
         .items_center()
-        .child(if back {
-            super::phone::back_button(desk, "settings-back", "Back to Settings", t)
-                .focusable(true)
-                .on_press(Desk::settings_back)
+        .child(if category.is_some() {
+            super::phone::inline_button(
+                desk,
+                "settings-back",
+                "Back to Settings",
+                &icons::CHEVRON_LEFT,
+                t,
+            )
+            .focusable(true)
+            .on_press(Desk::settings_back)
         } else {
             el().size(s.touch_min, s.touch_min)
         })
@@ -256,7 +259,7 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
         // text sizes the close keeps its place on the trailing margin.
         .child(
             el().grow(1.0).min_w(0.0).center().child(
-                heading(Level::Title, "Settings", true, t)
+                heading(Level::Title, category.map_or("Settings", Category::name), true, t)
                     .min_w(0.0)
                     .truncate(),
             ),
@@ -293,6 +296,17 @@ fn scroller(desk: &Desk, t: &Tokens) -> El {
 
 fn content(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
+    let body = col().w_full().padding(s.s4).gap(s.s4)
+        // A search must never conceal an update failure or protocol warning.
+        .children(updates::warnings(desk, t))
+        .child(detail(desk, t));
+    let body = if t.touch() {
+        body.max_w(phux_design::tokens::LAYOUT.content_max.phone_column)
+            .self_center()
+            .pt(s.s2)
+    } else {
+        body
+    };
     col()
         .w_full()
         .grow(1.0)
@@ -303,12 +317,7 @@ fn content(desk: &Desk, t: &Tokens) -> El {
         })
         .scroll_fade(overflow_fade(t))
         .scroll_margin(s.s6)
-        .child(
-            col().w_full().padding(s.s4).gap(s.s4)
-            // A search must never conceal an update failure or protocol warning.
-            .children(updates::warnings(desk, t))
-            .child(detail(desk, t)),
-        )
+        .child(body)
 }
 
 /// A phone's Settings is a level in from the terminal: the page comes
@@ -320,11 +329,7 @@ fn content(desk: &Desk, t: &Tokens) -> El {
 /// it replaces fades where it stood.
 fn phone(desk: &Desk, t: &Tokens) -> El {
     let ground = t.roles.layer.raised.paint();
-    let search_inset = if large_phone_text(t) {
-        t.space.s2
-    } else {
-        t.space.s3
-    };
+    let column = phux_design::tokens::LAYOUT.content_max.phone_column;
     col()
         .key("settings-scrim")
         // Over the stage and up over the top bar's slot, which holds the
@@ -350,12 +355,15 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                 .clip_rounded(0.0)
                 .fill(ground)
                 .transition(super::phone::motion::level(true, t))
-                .child(phone_heading(desk, t))
+                .child(phone_heading(desk, t).max_w(column).self_center())
                 .child(scroller(desk, t))
                 .child(
                     el().w_full()
+                        .max_w(column)
+                        .self_center()
                         .px(t.space.s4)
-                        .py(search_inset)
+                        .pt(t.space.s1)
+                        .pb(t.space.s2)
                         .child(search(desk, t)),
                 ),
             crate::desk::phone::dismiss::Away::Settings,

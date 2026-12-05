@@ -108,7 +108,11 @@ fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
     let s = &p.space;
     let heading = text(title)
         .key("phone-navigation-heading")
-        .font(p.phone.title.semibold())
+        .font(if p.large_text() {
+            p.phone.title.semibold()
+        } else {
+            p.phone.lead.semibold()
+        })
         .color(p.roles.text.text.paint())
         .role("heading")
         .wrap()
@@ -321,7 +325,7 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
                 .scroll_margin(s.s2)
                 .child(list.px(margin).py(s.s2)),
         )
-        .child(el().w_full().px(margin).pt(s.s2).child(footer))
+        .child(row().w_full().px(margin).pt(s.s1).center().child(footer))
 }
 
 /// The session search: the magnifier in the rows' leading column, the
@@ -382,7 +386,7 @@ fn search(phone: &Phone, p: &Look) -> El {
                 .center()
                 .preserve_focus_on_press(true)
                 .child(
-                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
+                    rune::icon(&icons::CLOSE, p.icon.grid)
                         .color(dim)
                         .a11y_hidden(),
                 )

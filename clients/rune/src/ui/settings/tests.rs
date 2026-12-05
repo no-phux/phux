@@ -127,9 +127,10 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     assert!(super::primary(&t).size > t.ty.body.size);
     for category in Category::ALL {
         let [x, _, width, height] = rect(&rt, category.key());
-        assert!(height >= 56.0, "{}", category.name());
+        assert!(height >= 44.0, "{}", category.name());
         assert!(x >= 0.0 && x + width <= 320.0);
     }
+    assert_eq!(rect(&rt, Category::About.key())[3], 44.0);
     for item in rt.elements().into_iter().filter(|el| el.text.is_some()) {
         assert!(
             item.rect[0] >= 0.0 && item.rect[0] + item.rect[2] <= 320.5,

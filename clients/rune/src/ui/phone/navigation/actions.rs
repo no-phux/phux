@@ -1,7 +1,7 @@
 //! Terminal actions: grouped touch lists with an icon per row.
 use crate::ui::tokens::Voice;
 use phux_design::State;
-use rune::{El, col, el, text};
+use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, control, grid};
 use crate::keys::{self, Shortcut};
@@ -29,7 +29,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         .w_full()
         .px(grid::margin())
         .pt(s.s2)
-        .pb(s.s6)
+        .pb(s.s3)
         .gap(grid::block_gap(p));
     for (index, group) in GROUPS.iter().enumerate() {
         let mut rows = if index == 0 {
@@ -54,7 +54,14 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     } else {
         (
             list,
-            Some(el().w_full().px(grid::margin()).pt(s.s2).child(close)),
+            Some(
+                row()
+                    .w_full()
+                    .px(grid::margin())
+                    .pt(s.s1)
+                    .center()
+                    .child(close),
+            ),
         )
     };
     let scroller = col()

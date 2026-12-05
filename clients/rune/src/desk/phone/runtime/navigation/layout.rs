@@ -28,6 +28,11 @@ fn long_names_and_attention_fit_without_displacing_the_pane_column() {
         }
         let first = element(&rt, "phone-session-pane-@1");
         let next = element(&rt, "phone-session-pane-@2");
+        for key in ["phone-session-add-1", "phone-session-more-1"] {
+            let action = element(&rt, key);
+            assert_eq!(&action.rect[2..], &[44.0, 44.0], "{key}");
+            assert_eq!(action.fill.a, 0.0, "{key} does not need a raised face");
+        }
         assert_eq!(first.rect[0], next.rect[0]);
         assert_eq!(first.rect[2], next.rect[2]);
         assert!(first.item_selected);

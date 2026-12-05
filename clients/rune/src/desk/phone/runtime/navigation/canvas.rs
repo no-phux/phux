@@ -29,7 +29,8 @@ fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
                     "{key}: {rect:?} vs {search:?}"
                 );
             }
-            assert!((footer[0] - search[0]).abs() < 0.5 && (footer[2] - search[2]).abs() < 0.5);
+            assert!(footer[2] < search[2]);
+            assert!((mid_x(footer) - mid_x(search)).abs() < 0.5);
             assert!(list[1] + list[3] <= footer[1], "list and footer overlap");
             assert!(
                 pane.rect[0] > title.rect[0] + phux_design::tokens::SPACE.s4,
@@ -61,7 +62,7 @@ fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
             let next = element(&rt, "phone-session-2");
             assert!(
                 next.rect[1] - (final_pane.rect[1] + final_pane.rect[3])
-                    >= phux_design::tokens::SPACE.s5 - 0.5
+                    >= phux_design::tokens::SPACE.s4 - 0.5
             );
         }
     }
