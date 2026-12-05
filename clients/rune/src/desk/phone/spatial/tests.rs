@@ -493,8 +493,9 @@ fn dead_views_are_recreated_and_closed_terminal_focus_uses_full_group() {
 }
 
 #[test]
-fn a_cancelled_divider_drag_puts_its_ratio_back_and_writes_nothing() {
-    let (_client, mut rt) = fixture(false);
+fn a_divider_drag_cancels_preview_or_commits_only_private_geometry() {
+    let (client, mut rt) = fixture(false);
+    let canonical = rt.state.arrangement(&client).unwrap().1;
     let ratio = |rt: &rune::Runtime<Desk>| match rt.state.connection.layout.as_ref() {
         Some(&LayoutNode::Split { ratio, .. }) => ratio,
         other => panic!("not a split: {other:?}"),
@@ -512,10 +513,16 @@ fn a_cancelled_divider_drag_puts_its_ratio_back_and_writes_nothing() {
         rt.pointer_up(x + 60.0, y);
         settle_springs(&mut rt);
         assert!(!rt.state.connection.divider.dragging());
-        let wrote = rt.state.connection.layout_ops.len() > writes;
-        assert_eq!(wrote, !cancel, "only a finished drag writes");
+        assert_eq!(
+            rt.state.connection.layout_ops.len(),
+            writes,
+            "neither a cancelled nor a committed local drag publishes a shared write"
+        );
+        assert_eq!(rt.state.arrangement(&client).unwrap().1, canonical);
         if cancel {
             assert_eq!(ratio(&rt), 0.25, "a cancel restores the ratio");
+        } else {
+            assert!(ratio(&rt) > 0.25, "release retains the private ratio");
         }
     }
 }
