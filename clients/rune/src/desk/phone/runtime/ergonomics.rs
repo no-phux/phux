@@ -83,11 +83,26 @@ fn the_native_accessory_disappears_on_dismiss_and_returns_through_the_actions_me
     assert!(element(&rt, "phone-spatial-stage").rect[3] >= before);
     assert!(crate::mobile::press(&mut rt, "phone-more"));
     settle_ticks(&mut rt);
-    assert!(rt.accessibility_action("phone-show-keyboard", rune::accesskit::Action::Click, None));
+    assert!(crate::mobile::press(&mut rt, "phone-show-keyboard"));
     settle_ticks(&mut rt);
     assert!(rt.state.phone_keyboard_visible());
     assert!(rt.find("phone-accessory").is_some());
     assert!(rt.state.phone_page().is_none());
+
+    assert!(crate::mobile::press(&mut rt, "phone-keyboard-toggle"));
+    settle_ticks(&mut rt);
+    let [x, y, w, h] = element(&rt, "phone-spatial-stage").rect;
+    let (x, y) = (x + w / 2.0, y + h / 2.0);
+    crate::mobile::touch(&mut rt, u64::MAX, rune::TouchPhase::Started, x, y, 1.0);
+    crate::mobile::touch(&mut rt, u64::MAX, rune::TouchPhase::Ended, x, y, 1.01);
+    settle_ticks(&mut rt);
+    assert!(
+        rt.state.phone_keyboard_visible(),
+        "a canvas tap restores input"
+    );
+    let input = crate::desk::native_input::Bridge::default().snapshot(&rt);
+    assert_eq!(input.kind, "terminal");
+    assert!(input.wanted, "UIKit is asked to open the terminal keyboard");
 }
 
 #[test]

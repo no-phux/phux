@@ -35,7 +35,7 @@ final class QualificationProbe {
     private var foregroundMarker = ""
     private var foregroundInputSent = false
     private var composerCloseQueued = false
-    private var terminalTapQueued = false
+    var keyboardControl: String? = "phone-more"
     private var inputContracts: [String] = []
     private var imported = false
     private var keyID: String?
@@ -285,11 +285,9 @@ final class QualificationProbe {
     }
 
     private func injectInput(_ report: [String: Any], input: RuneInput, bridge: NativeBridge) {
-        if !progress.injected, !terminalTapQueued, report["input_ready"] as? Bool == true,
-           report["session"] as? String == session, input.context == nil,
-           let surface, !surface.bounds.isEmpty {
-            terminalTapQueued = true
-            Self.tapCanvas(surface, bridge: bridge)
+        if !progress.injected, report["input_ready"] as? Bool == true,
+           report["session"] as? String == session, input.context == nil {
+            openKeyboard()
             return
         }
         let shown = report["connected"] as? Bool == true &&

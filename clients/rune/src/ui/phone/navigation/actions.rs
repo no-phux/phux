@@ -101,16 +101,17 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
         if desk.keyboard().is_some_and(|(_, view)| view.is_some())
             && desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
         {
-            rows.push(canvas_action(
-                "phone-show-keyboard",
-                "Show keyboard",
-                &icons::KEYBOARD_SHOW,
-                p,
-                |d, tx| {
-                    d.close_phone_navigation();
-                    d.toggle_keyboard(tx);
-                    tx.blur();
-                },
+            let key = "phone-show-keyboard";
+            let label = "Show keyboard";
+            let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
+                d.close_phone_navigation();
+                d.toggle_keyboard(tx);
+                tx.blur();
+            });
+            rows.push(crate::ui::phone::hosted(
+                desk,
+                keyboard,
+                crate::mobile::Control::painted(key, label, true),
             ));
             if desk.composer_terminal_owner().is_some() {
                 rows.push(canvas_action(

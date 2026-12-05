@@ -1,13 +1,14 @@
 import UIKit
 
 extension QualificationProbe {
-    /// Open keyboard input by using the same canvas touch path as a thumb tap.
-    static func tapCanvas(_ surface: RuneView, bridge: NativeBridge) {
-        let point = CGPoint(x: surface.bounds.midX, y: surface.bounds.midY)
-        let now = ProcessInfo.processInfo.systemUptime
-        bridge.touch(UInt64.max, phase: 0, point: point, seconds: now)
-        bridge.touch(UInt64.max, phase: 2, point: point, seconds: now + 0.01)
-        surface.wake()
+    /// Open input through the visible UIKit controls on the resting canvas.
+    func openKeyboard() {
+        guard let control = keyboardControl else { return }
+        switch surface?.tapNativeControl(control) ?? .unavailable {
+        case .queued: keyboardControl = control == "phone-more" ? "phone-show-keyboard" : nil
+        case .unavailable: break
+        case .rejected: failure("Rune rejected the control that opens terminal input.")
+        }
     }
 
     static func markerCommand(_ marker: String) -> String {
