@@ -30,6 +30,21 @@ fn native_timer_cancels_without_waiting_for_the_schedule_deadline() {
 }
 
 #[test]
+fn native_evidence_errors_are_bounded_across_clones() -> Result<(), String> {
+    let root = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let (tx, rx) = mpsc::channel();
+    let output = Output::new(root.path().to_path_buf(), tx);
+    for _ in 0..100 {
+        output.clone().error("simulated write failure");
+    }
+    assert_eq!(rx.try_iter().count(), 64);
+    let log =
+        std::fs::read_to_string(root.path().join("errors.jsonl")).map_err(|e| e.to_string())?;
+    assert_eq!(log.lines().count(), 64);
+    Ok(())
+}
+
+#[test]
 fn native_evidence_write_errors_and_missing_frames_are_failures() -> Result<(), String> {
     let root = tempfile::tempdir().map_err(|e| e.to_string())?;
     let plan = Plan {
@@ -43,10 +58,7 @@ fn native_evidence_write_errors_and_missing_frames_are_failures() -> Result<(), 
         resizes: vec![],
     };
     let (errors_tx, errors) = mpsc::channel();
-    let output = Output {
-        dir: plan.output.clone(),
-        errors: errors_tx,
-    };
+    let output = Output::new(plan.output.clone(), errors_tx);
     output.pixels("phase", Err(rune::CaptureError::UnsupportedSurface));
     let (stop, _rx) = mpsc::channel();
     let mut guard = Guard {

@@ -64,11 +64,11 @@ mod archived_relaunch;
 pub(crate) mod phone;
 pub(crate) mod popup;
 pub(crate) mod presence;
+#[cfg(feature = "native-qualification")]
+mod qualification;
 pub(crate) mod questions;
 pub(crate) mod quick;
 mod quick_look;
-#[cfg(feature = "native-qualification")]
-mod qualification;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;
