@@ -316,6 +316,12 @@ impl Supervisor {
         } else {
             hooks.clone()
         };
+        // Initial seed hooks already use this exact prepared source. Thereafter
+        // every accepted generation retires old hook continuations, even if the
+        // hook declaration itself is unchanged.
+        if self.catalog.hooks.is_none() && owner.matches(&replacement, &self.state_dir) {
+            return;
+        }
         owner.replace(replacement, &self.state_dir).await;
     }
 

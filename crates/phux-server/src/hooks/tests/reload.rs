@@ -72,6 +72,26 @@ fn replacement_cancels_owned_process_and_future_events_use_only_new_hook() {
 }
 
 #[test]
+fn unchanged_hook_declarations_do_not_revive_previous_generation_events() {
+    crate::test_support::block_on_local(async {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = catalog(tmp.path(), "same", "touch called");
+        let owner = spawn_hook_dispatcher(
+            source.clone(),
+            None,
+            Some(tmp.path().join("plugin-runs.jsonl")),
+        );
+        owner.fire(HookEvent::new(PANE_EXIT, []));
+        owner.replace(source, tmp.path()).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!tmp.path().join("called").exists());
+        owner.fire(HookEvent::new(PANE_EXIT, []));
+        wait_for(&tmp.path().join("called")).await;
+        owner.replace(HookCatalog::default(), tmp.path()).await;
+    });
+}
+
+#[test]
 fn event_queued_before_replacement_cannot_launch_through_new_catalog() {
     crate::test_support::block_on_local(async {
         let tmp = tempfile::tempdir().unwrap();
