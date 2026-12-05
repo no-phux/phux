@@ -135,6 +135,7 @@ pub(crate) fn capability_words(capability: &str) -> &'static str {
         "actions.run" => {
             "Run its own actions, which are programs, when you press something it drew"
         }
+        "storage" => "Keep up to 64 KB of its own data in Rune's preferences",
         _ => "Something this version of phux doesn't know",
     }
 }

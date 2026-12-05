@@ -288,6 +288,27 @@ fn validate_checks_the_ui_table() {
     }
 }
 
+/// The plugin UI docs' worked example validates as shipped.
+#[test]
+fn validate_accepts_the_agent_board_example() {
+    let tmp = TempDir::new().expect("tempdir");
+    let xdg = tmp.path().join("xdg");
+    // Read at run time: a compiled-in checkout path defeats the build cache.
+    let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo test sets CARGO_MANIFEST_DIR");
+    let example = std::path::Path::new(&root)
+        .join("../../examples/plugins/agent-board")
+        .canonicalize()
+        .expect("the agent board example");
+    let example = example.to_string_lossy();
+    let (code, stdout, stderr) = run_with_xdg(&["plugin", "validate", &example], &xdg);
+    assert_eq!(code, 0, "stderr={stderr}");
+    assert!(
+        stdout.contains("valid com.phux.demo.agent-board"),
+        "stdout={stdout}"
+    );
+    assert!(!stdout.contains("is newer"), "stdout={stdout}");
+}
+
 #[test]
 #[cfg(unix)]
 fn lifecycle_refuses_to_overwrite_symlinked_config() {

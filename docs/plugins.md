@@ -209,8 +209,8 @@ on.
 ```toml
 [ui]
 entry = "ui.js"                  # a .js file under the plugin folder
-contract = "0.1"                 # the major must match; a newer minor loads
-capabilities = ["panes.read", "panes.focus", "actions.run"]
+contract = "0.2"                 # the major must match; a newer minor loads
+capabilities = ["panes.read", "panes.focus", "actions.run", "storage"]
 ```
 
 | Capability | What the scripts get |
@@ -218,13 +218,23 @@ capabilities = ["panes.read", "panes.focus", "actions.run"]
 | `panes.read` | the facts a `[[sidebar]]` format reads: each pane's title, folder, tab, agent and its state |
 | `panes.focus` | show a pane, only when you press something the plugin drew |
 | `actions.run` | run one of this plugin's own `[[actions]]`, only when you press |
+| `storage` | a small store of its own (up to 64 KiB) in Phux Rune's preferences |
+
+The contract is `MAJOR.MINOR`. A minor adds to the surface and removes
+nothing, so scripts written for an older minor run unchanged; a manifest
+asking for a newer minor than the app's loads, and what that minor added
+is absent (`phux plugin validate` says so). A new major is refused. 0.2
+added `storage` and panels; an older phux refuses a manifest that asks for
+`storage`, as it doesn't know the capability.
 
 `phux plugin validate` checks that the entry is a regular `.js` file inside
 the folder, the contract parses and its major is this phux's, and every
 capability is known. The terminal UI, the phone and the iOS app ignore
 `[ui]`. Writing the scripts, the prompt that turns a plugin on, and the
 security model are in
-[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md).
+[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md), and
+[examples/plugins/agent-board](../examples/plugins/agent-board/README.md)
+is a working plugin to copy.
 
 ## Startup sidecars
 

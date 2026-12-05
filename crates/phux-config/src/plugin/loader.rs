@@ -65,7 +65,8 @@ struct RawPluginManifestUi {
     entry: String,
     /// The contract version the scripts target (`MAJOR.MINOR`, such as `"0.1"`).
     contract: String,
-    /// What the scripts may use: `panes.read`, `panes.focus`, `actions.run`.
+    /// What the scripts may use: `panes.read`, `panes.focus`, `actions.run`,
+    /// `storage`.
     #[serde(default)]
     capabilities: Vec<String>,
 }

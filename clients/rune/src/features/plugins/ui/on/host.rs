@@ -7,15 +7,17 @@
 //! - `require("@phux/ui")`: Rune's `@rune/ui` elements (`@opencode/ui` and
 //!   `@opencode/plugin` name the same two modules).
 //! - `ctx.AddSidebarSection`, `ctx.AddStatusItem`, `ctx.AddCommand`,
-//!   `ctx.BindHotState`, `ctx.GetService`.
-//! - `Panes` (`panes.read`: `List`; `panes.focus`: `Focus`) and `Actions`
-//!   (`actions.run`: `List`, `Run`), each only with its capability granted.
+//!   `ctx.AddPanel`, `ctx.OpenPanel`, `ctx.ClosePanel`, `ctx.BindHotState`,
+//!   `ctx.GetService`.
+//! - `Panes` (`panes.read`: `List`; `panes.focus`: `Focus`), `Actions`
+//!   (`actions.run`: `List`, `Run`) and `Storage` (`storage`: the plugin's
+//!   own store), each only with its capability granted (`services`).
 //!
-//! `Focus` and `Run` ask the window to act, and only while an entry the
-//! person caused runs: a pointer press or a key on something the plugin
-//! drew, or one of its palette commands. A timer, a render, a hover and
-//! setup are refused. The window applies the ask after the entry returns,
-//! the last `Focus` winning and one `Run` at most.
+//! `Focus`, `Run` and `OpenPanel` ask the window to act, and only while an
+//! entry the person caused runs: a pointer press or a key on something the
+//! plugin drew, or one of its palette commands. A timer, a render, a hover
+//! and setup are refused. The window applies the ask after the entry
+//! returns, the last `Focus` winning and one `Run` at most.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -26,6 +28,8 @@ use rune::Color;
 use rune_psychoscript::{Data, HostCtx, JsError, JsFn, JsResult, LogLevel, ScriptOptions, Val};
 
 use super::load::Action;
+use super::services::{actions_service, panes_service};
+use super::storage::{self, Store};
 use crate::desk::Desk;
 
 /// The contract this window implements (`[ui] contract`).
@@ -41,8 +45,12 @@ pub(crate) const MAX_SECTIONS: usize = 4;
 pub(crate) const MAX_STATUS: usize = 2;
 /// Most palette commands one plugin adds.
 pub(crate) const MAX_COMMANDS: usize = 16;
+/// Most panels one plugin adds.
+pub(crate) const MAX_PANELS: usize = 1;
 /// Most log lines kept per plugin.
-const MAX_LOG: usize = 64;
+pub(crate) const MAX_LOG: usize = 64;
+/// Longest log line kept, in characters; the rest is cut.
+pub(crate) const MAX_LOG_LINE: usize = 1000;
 
 pub(crate) struct Section {
     pub(crate) id: String,
@@ -52,6 +60,12 @@ pub(crate) struct Section {
 
 pub(crate) struct Status {
     pub(crate) id: String,
+    pub(crate) render: JsFn,
+}
+
+pub(crate) struct Panel {
+    pub(crate) id: String,
+    pub(crate) title: String,
     pub(crate) render: JsFn,
 }
 
@@ -78,7 +92,7 @@ pub(crate) struct PaneFact {
 }
 
 impl PaneFact {
-    fn data(&self) -> Data {
+    pub(super) fn data(&self) -> Data {
         let text = |value: &Option<String>| value.clone().map_or(Data::Nil, Data::String);
         let fields = [
             ("id", Data::String(self.id.to_string())),
@@ -111,6 +125,7 @@ impl PaneFact {
 pub(crate) enum Request {
     Focus(ResourceId, String),
     Run(Action),
+    OpenPanel,
 }
 
 /// The host state one plugin's bindings share.
@@ -118,10 +133,16 @@ pub(crate) enum Request {
 pub(crate) struct Reg {
     pub(crate) plugin: String,
     grants: Vec<String>,
-    actions: Vec<Action>,
+    pub(crate) actions: Vec<Action>,
+    /// The window's store, when `storage` is granted.
+    store: Option<Rc<RefCell<Store>>>,
     pub(crate) sections: RefCell<Vec<Section>>,
     pub(crate) statuses: RefCell<Vec<Status>>,
     pub(crate) commands: RefCell<Vec<Command>>,
+    pub(crate) panel: RefCell<Option<Panel>>,
+    /// Whether its panel shows: set by a gesture's `OpenPanel` once the
+    /// entry returns, cleared by `ClosePanel`, Escape or the close.
+    pub(crate) panel_open: Cell<bool>,
     hot: RefCell<Option<(JsFn, JsFn)>>,
     /// The facts `Panes.List()` reads: copied in each poll, never borrowed.
     pub(crate) panes: RefCell<Vec<PaneFact>>,
@@ -130,7 +151,7 @@ pub(crate) struct Reg {
     /// The window's colours under the names `@rune/ui` props use.
     pub(crate) ink: RefCell<Vec<(&'static str, Color)>>,
     /// True only while an entry the person caused runs.
-    gesture: Cell<bool>,
+    pub(crate) gesture: Cell<bool>,
     requests: RefCell<Vec<Request>>,
     pub(crate) log: RefCell<Vec<(LogLevel, String)>>,
     /// Why the plugin stopped: an entry ran past its time or memory.
@@ -138,16 +159,28 @@ pub(crate) struct Reg {
 }
 
 impl Reg {
-    pub(crate) fn new(plugin: &str, grants: &[String], actions: &[Action]) -> Rc<Self> {
+    /// `plugin`'s host state; `store` is kept only when `storage` is
+    /// granted.
+    pub(crate) fn new(
+        plugin: &str,
+        grants: &[String],
+        actions: &[Action],
+        store: &Rc<RefCell<Store>>,
+    ) -> Rc<Self> {
+        let store = grants
+            .iter()
+            .any(|grant| grant == "storage")
+            .then(|| store.clone());
         Rc::new(Self {
             plugin: plugin.to_owned(),
             grants: grants.to_vec(),
             actions: actions.to_vec(),
+            store,
             ..Self::default()
         })
     }
 
-    fn granted(&self, capability: &str) -> bool {
+    pub(crate) fn granted(&self, capability: &str) -> bool {
         self.grants.iter().any(|grant| grant == capability)
     }
 
@@ -171,14 +204,14 @@ impl Reg {
         self.requests.borrow_mut().clear();
     }
 
-    fn ask(&self, request: Request) -> Result<(), &'static str> {
+    pub(crate) fn ask(&self, request: Request) -> Result<(), &'static str> {
         let mut requests = self.requests.borrow_mut();
         match &request {
             Request::Focus(..) => requests.retain(|r| !matches!(r, Request::Focus(..))),
             Request::Run(_) if requests.iter().any(|r| matches!(r, Request::Run(_))) => {
                 return Err("one action runs per press");
             }
-            Request::Run(_) => {}
+            Request::Run(_) | Request::OpenPanel => {}
         }
         requests.push(request);
         Ok(())
@@ -192,7 +225,15 @@ impl Reg {
         if log.len() == MAX_LOG {
             log.remove(0);
         }
-        log.push((level, line.to_owned()));
+        log.push((level, clip(line)));
+    }
+}
+
+/// `line`, cut to [`MAX_LOG_LINE`] characters.
+fn clip(line: &str) -> String {
+    match line.char_indices().nth(MAX_LOG_LINE) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_owned(),
     }
 }
 
@@ -216,6 +257,7 @@ pub(crate) fn apply(desk: &mut Desk, plugin: &str, asked: Vec<Request>) {
     for request in asked {
         match request {
             Request::Focus(id, session) => desk.show(&id, &session),
+            Request::OpenPanel => super::panel::open(desk, plugin),
             Request::Run(action) => desk.run_plugin_action_as(
                 phux_plugin::ConfiguredAction {
                     plugin: plugin.to_owned(),
@@ -319,6 +361,7 @@ fn start(ctx: &mut HostCtx<'_>, module: Val, reg: &Rc<Reg>) -> JsResult<()> {
     reg.sections.borrow_mut().clear();
     reg.statuses.borrow_mut().clear();
     reg.commands.borrow_mut().clear();
+    *reg.panel.borrow_mut() = None;
     *reg.hot.borrow_mut() = None;
     let setup = ctx
         .obj_get_str(module, "__setup")
@@ -334,7 +377,7 @@ fn start(ctx: &mut HostCtx<'_>, module: Val, reg: &Rc<Reg>) -> JsResult<()> {
 }
 
 /// `{ id, title?, <fn> }` from a contribution's spec.
-fn spec(
+pub(super) fn spec(
     ctx: &mut HostCtx<'_>,
     spec: Val,
     call: &str,
@@ -391,6 +434,7 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
         Ok(Val::UNDEFINED)
     });
     ctx.obj_set_str(obj, "AddCommand", add);
+    super::panel::bind(ctx, obj, reg);
 
     let r = reg.clone();
     let bind = ctx.new_local_fn("BindHotState", move |ctx, args| {
@@ -410,6 +454,12 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
                 Ok(panes_service(ctx, &r))
             }
             "Actions" if r.granted("actions.run") => Ok(actions_service(ctx, &r)),
+            "Storage" => match &r.store {
+                Some(store) => Ok(storage::service(ctx, &r.plugin, store)),
+                None => {
+                    Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities"))
+                }
+            },
             "Panes" => Err(ctx.error(
                 "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
             )),
@@ -420,82 +470,5 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
         }
     });
     ctx.obj_set_str(obj, "GetService", get);
-    obj
-}
-
-fn panes_service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
-    let obj = ctx.new_object(2);
-    let r = reg.clone();
-    let list = ctx.new_local_fn("List", move |ctx, _| {
-        if !r.granted("panes.read") {
-            return Err(
-                ctx.error("Panes.List is not granted: add \"panes.read\" to [ui] capabilities")
-            );
-        }
-        let items = r.panes.borrow().iter().map(PaneFact::data).collect();
-        Ok(Data::List(items).to_val(ctx))
-    });
-    ctx.obj_set_str(obj, "List", list);
-    let r = reg.clone();
-    let focus = ctx.new_local_fn("Focus", move |ctx, args| {
-        if !r.granted("panes.focus") {
-            return Err(
-                ctx.error("Panes.Focus is not granted: add \"panes.focus\" to [ui] capabilities")
-            );
-        }
-        if !r.gesture.get() {
-            return Err(ctx.error("Panes.Focus runs only from a press"));
-        }
-        let wanted = ctx.as_str(args.get(0)).unwrap_or_default();
-        // Only a pane of the selected session the window lists.
-        let pane = r
-            .panes
-            .borrow()
-            .iter()
-            .find(|p| p.id.to_string() == wanted)
-            .cloned();
-        let Some(pane) = pane else {
-            return Err(ctx.error(&format!("no pane {wanted} in this session")));
-        };
-        r.ask(Request::Focus(pane.id, pane.session))
-            .map_err(|why| ctx.error(why))?;
-        Ok(Val::UNDEFINED)
-    });
-    ctx.obj_set_str(obj, "Focus", focus);
-    obj
-}
-
-fn actions_service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
-    let obj = ctx.new_object(2);
-    let r = reg.clone();
-    let list = ctx.new_local_fn("List", move |ctx, _| {
-        let items = (r.actions.iter())
-            .map(|action| {
-                Data::Map(
-                    [("id", &action.id), ("title", &action.title)]
-                        .into_iter()
-                        .map(|(k, v)| (k.to_owned(), Data::String(v.clone())))
-                        .collect(),
-                )
-            })
-            .collect();
-        Ok(Data::List(items).to_val(ctx))
-    });
-    ctx.obj_set_str(obj, "List", list);
-    let r = reg.clone();
-    let run = ctx.new_local_fn("Run", move |ctx, args| {
-        if !r.gesture.get() {
-            return Err(ctx.error("Actions.Run runs only from a press"));
-        }
-        let wanted = ctx.as_str(args.get(0)).unwrap_or_default();
-        // Only this plugin's own [[actions]]: the id names nothing else.
-        let action = r.actions.iter().find(|action| action.id == wanted).cloned();
-        let Some(action) = action else {
-            return Err(ctx.error(&format!("{} has no action {wanted}", r.plugin)));
-        };
-        r.ask(Request::Run(action)).map_err(|why| ctx.error(why))?;
-        Ok(Val::UNDEFINED)
-    });
-    ctx.obj_set_str(obj, "Run", run);
     obj
 }

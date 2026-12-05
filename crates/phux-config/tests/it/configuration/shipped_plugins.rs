@@ -18,6 +18,21 @@ fn theme_example_loads() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+#[test]
+fn agent_board_example_loads_with_its_ui_table() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = repo_manifest("examples/plugins/agent-board/phux-plugin.toml")?;
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    let ui = loaded.ui.as_ref().ok_or("no [ui] table")?;
+    assert_eq!(ui.entry, "ui.js");
+    assert_eq!(ui.contract, plugin::UI_CONTRACT);
+    assert_eq!(
+        ui.capabilities,
+        ["panes.read", "panes.focus", "actions.run"]
+    );
+    assert_eq!(loaded.actions[0].id, "inspect");
+    Ok(())
+}
+
 /// Every first-party plugin's hooks listen for events the server fires.
 #[test]
 fn first_party_plugins_hook_real_server_events() -> Result<(), Box<dyn std::error::Error>> {

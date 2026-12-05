@@ -24,13 +24,13 @@ use crate::ui::{Paint, Sheet, SidebarHeading, Size, Tokens, button};
 /// sections and plugin UI sections together.
 pub(crate) const MAX_BAND: usize = 4;
 /// Tallest one plugin section draws; more is clipped.
-pub(crate) const SECTION_MAX_H: f32 = PLUGIN_UI.section_max_h;
+pub(crate) const SECTION_MAX_H: f32 = PLUGIN_UI.section;
 /// Tallest a status item draws: the title bar's controls' height.
-pub(crate) const STATUS_MAX_H: f32 = PLUGIN_UI.status_max_h;
+pub(crate) const STATUS_MAX_H: f32 = PLUGIN_UI.status;
 
 /// Copy the window's colours, under the names `@rune/ui` props use, into
 /// each VM, so a plugin's `"text-secondary"` is this theme's.
-fn ink(running: &Running, t: &Tokens) {
+pub(super) fn ink(running: &Running, t: &Tokens) {
     let r = &t.roles;
     let ink = vec![
         ("bg", r.layer.sidebar.paint()),
@@ -56,7 +56,7 @@ fn ink(running: &Running, t: &Tokens) {
 
 /// The memo version a render redoes on: the VM's, the facts' and the
 /// theme's.
-fn version(running: &Running, t: &Tokens) -> u64 {
+pub(super) fn version(running: &Running, t: &Tokens) -> u64 {
     running.script.version() ^ (running.reg.facts.get() << 32) ^ t.version.rotate_left(17)
 }
 
