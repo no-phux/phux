@@ -1,6 +1,7 @@
 //! Shared plugin runtime surface for CLI and agent consumers.
 
 mod action_context;
+pub mod activation;
 pub mod catalog;
 mod catalog_diagnostics;
 mod catalog_identity;
