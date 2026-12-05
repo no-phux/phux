@@ -17,8 +17,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use phux_config::WidgetSpec;
-use phux_config::loader as config_loader;
-use phux_config::plugin::{self, PluginManifest, PluginWidgetSlot};
+use phux_config::plugin::{PluginManifest, PluginWidgetSlot};
 use phux_config::widget::kinds::{exec, text};
 use phux_config::widget::{CellStyle, split_universal, validate};
 use tokio::io::AsyncReadExt as _;
@@ -312,16 +311,18 @@ pub struct ConfiguredSurfaces {
 ///
 /// When the config can't be loaded; a broken manifest is skipped.
 pub fn configured_surfaces(config_path: &Path) -> Result<ConfiguredSurfaces, PluginActionError> {
-    let cfg = config_loader::load_from(config_path)?;
-    let manifests = plugin::load_enabled_manifests(config_path, &cfg.plugins);
-    let manifests: Vec<PluginManifest> = manifests
-        .into_iter()
-        .filter(|manifest| plugin::platforms_allow(manifest.platforms.as_deref()))
-        .collect();
-    Ok(ConfiguredSurfaces {
-        sidebar: crate::sidebar::specs_from_manifests(&manifests),
-        widgets: widgets_from_manifests(&manifests),
-    })
+    Ok(surfaces_from_catalog(
+        &crate::catalog::CatalogSnapshot::load(config_path, 0)?,
+    ))
+}
+
+/// Sidebar/widgets from the exact same admitted snapshot as actions and links.
+#[must_use]
+pub fn surfaces_from_catalog(catalog: &crate::catalog::CatalogSnapshot) -> ConfiguredSurfaces {
+    ConfiguredSurfaces {
+        sidebar: crate::sidebar::specs_from_manifests(&catalog.manifests),
+        widgets: widgets_from_manifests(&catalog.manifests),
+    }
 }
 
 /// One character of an output line and its SGR style; `None` is plain.

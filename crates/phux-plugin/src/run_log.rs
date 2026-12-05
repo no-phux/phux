@@ -324,12 +324,32 @@ fn append_bounded(
         .read(true)
         .append(true)
         .open(path)?;
-    file.lock()?;
+    lock_writer(&file)?;
     file.write_all(line.as_bytes())?;
     if file.metadata()?.len() > compact_at {
         compact(&mut file, capacity)?;
     }
     Ok(())
+}
+
+// A wedged logger must not outlive an invocation's bounded child lifecycle.
+fn lock_writer(file: &File) -> io::Result<()> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "plugin run log is busy",
+                ));
+            }
+            Err(std::fs::TryLockError::Error(error)) => return Err(error),
+        }
+    }
 }
 
 /// Rewrite the locked `file` in place with only its newest `capacity` lines.

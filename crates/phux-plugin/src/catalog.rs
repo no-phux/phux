@@ -1,5 +1,5 @@
 //! One deterministic normalized catalog for frontend adapters.
-use crate::catalog_diagnostics::report_entry_platforms;
+use crate::catalog_diagnostics::{report_entry_platforms, validate_contributions};
 use phux_config::plugin::{self, PluginConfigEntry, PluginManifest, platforms_allow};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +63,10 @@ pub struct CatalogRow {
     pub status: CatalogStatus,
     /// Precise invalid/conflict/unsupported reason.
     pub diagnostics: Vec<String>,
+    /// Invalid presentation declarations omitted from entries/manifests. These
+    /// reject a replacement generation without hiding other valid declarations.
+    #[serde(default)]
+    pub invalid_contributions: Vec<String>,
 }
 
 /// Availability, distinct from runtime activation/health.
@@ -164,7 +168,9 @@ impl CatalogSnapshot {
     #[must_use]
     pub fn has_errors(&self) -> bool {
         self.rows.iter().any(|row| {
-            row.enabled && matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
+            row.enabled
+                && (matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
+                    || !row.invalid_contributions.is_empty())
         })
     }
 
@@ -287,8 +293,9 @@ fn load_row(config: &Path, entry: &PluginConfigEntry) -> (CatalogRow, Option<Plu
         enabled: entry.enabled,
         status: CatalogStatus::Invalid,
         diagnostics: Vec::new(),
+        invalid_contributions: Vec::new(),
     };
-    let manifest = match plugin::load_plugin_manifest(&path) {
+    let mut manifest = match plugin::load_plugin_manifest(&path) {
         Ok(manifest) => manifest,
         Err(error) => {
             row.diagnostics.push(error.to_string());
@@ -297,6 +304,7 @@ fn load_row(config: &Path, entry: &PluginConfigEntry) -> (CatalogRow, Option<Plu
     };
     row.plugin_id = Some(manifest.id.clone());
     report_entry_platforms(&manifest, &mut row.diagnostics);
+    validate_contributions(&mut manifest, &mut row);
     row.status = if !entry.enabled {
         CatalogStatus::Disabled
     } else if !platforms_allow(manifest.platforms.as_deref()) {
