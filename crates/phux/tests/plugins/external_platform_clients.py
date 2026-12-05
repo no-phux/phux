@@ -65,6 +65,18 @@ def contains(logs, marker):
     return [pane for pane, path in logs.items() if marker in path.read_bytes()]
 
 
+def running_resources(private):
+    inventory = private.json("ls", "--json")
+    return {item["id"] for item in inventory["resources"] if item["lifecycle"] == "running"}
+
+
+def retired_owned_processes(private, baseline):
+    until(lambda: running_resources(private), lambda current: current <= baseline,
+          "owned pane processes retired without killing unrelated resources")
+    # Original sink processes must still be addressable and running.
+    assert baseline <= running_resources(private), "qualification lost an unrelated execution"
+
+
 def preferences(private):
     try:
         return json.loads((private.plugin_state(SIDECAR) / "preferences.json").read_text())
@@ -176,9 +188,12 @@ def tui(private):
         with Terminal(private, "watcher") as watcher, Terminal(private, "tui") as client:
             baseline = begin_watcher(private, watcher, logs)
             client.wait("READY-")
+            resources = running_resources(private)
             receipt = tui_probe(private, client)
             verify_input(private, logs, watcher, baseline, receipt)
+            retired_owned_processes(private, resources)
             tui_sidecar(private, client)
+            retired_owned_processes(private, resources)
             tui_picker(private, client, logs)
             tui_retirement(private, client)
 
@@ -209,14 +224,17 @@ def rune(private, binary):
         logs = fixtures(private)
         with Terminal(private, "rune-watcher") as watcher:
             baseline = begin_watcher(private, watcher, logs)
+            resources = running_resources(private)
             tree = rune_launch(private, binary, "external_platform_rune.json", "rune-overlay", 8)
             assert "Close owned qualification pane" in tree, "owned overlay/picker was not drawn"
             # The first rendered client exits with an open owned pane. Its session
             # must retire; the second starts a fresh capture, never resumes that child.
             assert not private.receipt().get("completed"), "overlay frame should precede completion"
+            retired_owned_processes(private, resources)
             rune_launch(private, binary, "external_platform_rune.json", "rune-complete", 26)
             receipt = complete_receipt(private)
             verify_input(private, logs, watcher, baseline, receipt)
+            retired_owned_processes(private, resources)
             settings = preferences(private)
             assert settings.get("counts", {}).get("opened", 0) >= 2, settings
             assert settings.get("counts", {}).get("focused", 0) >= 1, settings

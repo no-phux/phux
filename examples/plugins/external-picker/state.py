@@ -60,4 +60,3 @@ def preferences(root, counter=None, filter_text=None):
             value["filter"] = filter_text[:128]
         publish(root, "preferences.json", value)
         return value
-
