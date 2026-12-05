@@ -10,6 +10,7 @@ use crate::test_support::drive::rect;
 mod a11y;
 mod editing;
 mod modes;
+mod motion;
 mod overflow;
 mod pair;
 mod quick;

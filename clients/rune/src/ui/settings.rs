@@ -87,7 +87,11 @@ fn category_icon(category: Category, t: &Tokens) -> El {
 fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
     let s = &t.space;
     let selected = desk.settings_ui.category.unwrap_or(Category::Appearance) == category;
-    let mut item = pressable(category.key(), t)
+    // The rail's selection slides between categories, as the tabs' does,
+    // under the row's icon and name.
+    let pill = (!phone && selected)
+        .then(|| super::rows::selection_pill("settings-rail-selection", t.radius.sm, t));
+    let item = pressable(category.key(), t)
         .w_full()
         .min_h(if phone { s.s12 + s.s2 } else { s.s12 })
         .py(if phone { s.s2 } else { 0.0 })
@@ -99,20 +103,19 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
         .role("button")
         .label(category.name())
         .on_press(move |d: &mut Desk| d.settings_category(category))
+        .children(pill)
         .child(category_icon(category, t))
         .child(category_copy(category, desk, t, phone));
     if phone {
-        item = item
+        return item
             .a11y_value(entries::category_value(category, desk))
             .child(
                 rune::icon(&icons::CHEVRON_RIGHT, t.icon.size.md)
                     .color(t.roles.text.dim.paint())
                     .a11y_hidden(),
             );
-    } else if selected {
-        item = super::lifted(item, t).focus_selected(true);
     }
-    item
+    item.focus_selected(selected)
 }
 
 fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
@@ -267,13 +270,14 @@ fn overflow_fade(t: &Tokens) -> rune::ScrollFade {
     rune::ScrollFade::strength(t.space.s4).with_end(rune::ScrollFade::strength(t.space.s6).linear())
 }
 
-/// The scroller: on a phone each level is its own, keyed apart, so a
-/// category opens at its top, the list comes back where it was left, and
-/// a level going in slides over the one it leaves.
+/// The scroller: each category's is its own, keyed apart, so a category
+/// opens at its top. On a desktop a switch is a short crossfade; on a
+/// phone the list comes back where it was left, and a level going in
+/// slides over the one it leaves.
 fn scroller(desk: &Desk, t: &Tokens) -> El {
     let content = content(desk, t).key(desk.settings_scroller());
     if desk.phone.is_none() {
-        return content;
+        return content.transition(super::motion::fade_on(t.motion.select, t));
     }
     let deeper = desk.settings_ui.category.is_some();
     let content = content.transition(super::phone::motion::level(deeper, t));

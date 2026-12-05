@@ -40,13 +40,14 @@ fn overflowing_settings_fade_only_the_hidden_edges_in_both_forms() {
             d.settings_ui.query = rune::TextEdit::new("a");
         });
         settle_frames(&mut rt, 2, 1.0);
-        assert_edges(&rt, "settings-content", 0.0, -24.0);
-        wheel(&mut rt, "settings-content", -60.0);
-        assert_edges(&rt, "settings-content", 16.0, -24.0);
-        wheel(&mut rt, "settings-content", -100_000.0);
-        assert_edges(&rt, "settings-content", 16.0, 0.0);
-        wheel(&mut rt, "settings-content", 100_000.0);
-        assert_edges(&rt, "settings-content", 0.0, -24.0);
+        let content = rt.state.settings_scroller();
+        assert_edges(&rt, content, 0.0, -24.0);
+        wheel(&mut rt, content, -60.0);
+        assert_edges(&rt, content, 16.0, -24.0);
+        wheel(&mut rt, content, -100_000.0);
+        assert_edges(&rt, content, 16.0, 0.0);
+        wheel(&mut rt, content, 100_000.0);
+        assert_edges(&rt, content, 0.0, -24.0);
     }
 }
 
@@ -95,14 +96,14 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
             };
             visited.insert(key.clone());
             let [_, y, _, h] = rect(&rt, &key);
-            let [_, top, _, height] = rect(&rt, "settings-content");
+            let [_, top, _, height] = rect(&rt, rt.state.settings_scroller());
             assert!(
                 y >= top && y + h <= top + height + 0.5,
                 "{key} phone={phone} fully visible: y={y} h={h}, viewport={top}+{height}"
             );
             // At an end, the matching mask is hard. Else the control's
             // whole row, not just its text, stops outside the fade.
-            for fade in fades(&rt, "settings-content") {
+            for fade in fades(&rt, rt.state.settings_scroller()) {
                 assert!(fade[1] == 0.0 || y >= top + 16.0 - 0.5, "{key} clear above");
                 assert!(
                     fade[3] == 0.0 || y + h <= top + height - 24.0 + 0.5,
@@ -131,7 +132,7 @@ fn minimum_desktop_category_rail_has_directional_overflow_cues() {
 /// Where the content stands: scrolled (a top fade) or not, and whether more
 /// waits below.
 fn edges(rt: &Runtime<Desk>) -> (bool, bool) {
-    let masks = fades(rt, "settings-content");
+    let masks = fades(rt, rt.state.settings_scroller());
     (
         masks.iter().any(|f| f[1] > 0.5),
         masks.iter().any(|f| f[3] < -0.5),
@@ -147,7 +148,8 @@ fn a_changed_search_starts_at_its_first_result_in_both_forms() {
         rt.key(crate::keys::plain(rune::Key::Text("a".into())));
         settle_frames(&mut rt, 2, 1.0);
         let scroll_down = |rt: &mut Runtime<Desk>| {
-            wheel(rt, "settings-content", -60.0);
+            let content = rt.state.settings_scroller();
+            wheel(rt, content, -60.0);
             assert!(edges(rt).0, "scrolled into the results");
         };
         scroll_down(&mut rt);

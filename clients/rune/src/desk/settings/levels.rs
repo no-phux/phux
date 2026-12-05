@@ -78,12 +78,14 @@ impl Desk {
         self.settings_ui.query.focused = false;
     }
 
-    /// The scroller Settings shows: a phone's level's own, else the one
-    /// the desktop's panel keeps for every category.
+    /// The scroller Settings shows: each category's own (the desktop's
+    /// opens on Appearance), so a switch crossfades to a page that starts
+    /// at its top; a phone's top level keeps the list's.
     pub const fn settings_scroller(&self) -> &'static str {
-        match self.settings_ui.category {
-            Some(category) if self.phone.is_some() => category.scroller(),
-            _ => "settings-content",
+        match (self.settings_ui.category, self.phone.is_some()) {
+            (Some(category), _) => category.scroller(),
+            (None, true) => "settings-content",
+            (None, false) => Category::Appearance.scroller(),
         }
     }
 
