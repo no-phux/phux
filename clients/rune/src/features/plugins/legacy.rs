@@ -15,6 +15,42 @@ pub(crate) struct Job {
     pub(crate) cancel: Arc<AtomicBool>,
 }
 
+impl super::Actions {
+    /// The feature owns its admitted catalog, runner/log policy and lifetime
+    /// records. Desk supplies only the private caller fence and window wake.
+    pub(crate) fn start_legacy(
+        &mut self,
+        request: phux_plugin::PluginActionRequest,
+        fence: crate::features::CallerFence,
+        waker: Option<rune::Waker>,
+    ) -> Result<(), String> {
+        let catalog = self.snapshot.clone().ok_or("No admitted native catalog.")?;
+        let generation = catalog.generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let retiring = cancel.clone();
+        let log = self.log.clone();
+        let starting = super::worker(waker, move || {
+            if retiring.load(Ordering::Acquire) {
+                return Err("Legacy startup retired before handoff.".into());
+            }
+            let action = phux_plugin::start_catalog_legacy_action_blocking(&catalog, &request, log)
+                .map_err(|error| error.to_string())?;
+            if retiring.load(Ordering::Acquire) {
+                action.cancel();
+            }
+            Ok(action)
+        })?;
+        self.running = Some(Job {
+            generation,
+            fence,
+            starting: Some(starting),
+            action: None,
+            cancel,
+        });
+        Ok(())
+    }
+}
+
 impl Job {
     pub(crate) fn cancel(&self) {
         self.cancel.store(true, Ordering::Release);

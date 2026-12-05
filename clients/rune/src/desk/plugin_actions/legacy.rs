@@ -1,47 +1,19 @@
 //! Captured, pollable legacy actions; process/env/log policy belongs to producer.
 use crate::desk::{Desk, NoticeKind};
-use crate::features::plugins::legacy::Job;
 use phux_plugin::{PluginActionOutcome, PluginActionOutput, PluginActionRequest};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
 
 impl Desk {
     pub(super) fn start_plugin_legacy(&mut self, request: PluginActionRequest) {
         if !self.plugin_retirement_capacity() {
             return;
         }
-        let Some(catalog) = self.plugins.actions.snapshot.clone() else {
-            return;
-        };
-        let generation = catalog.generation;
         let fence = self.extension_lifetime_fence();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let retiring = cancel.clone();
-        let log = self.plugins.actions.log.clone();
-        let starting = super::worker(self.waker.clone(), move || {
-            if retiring.load(Ordering::Acquire) {
-                return Err("Legacy startup retired before handoff.".into());
-            }
-            let action = phux_plugin::start_catalog_legacy_action_blocking(&catalog, &request, log)
-                .map_err(|error| error.to_string())?;
-            if retiring.load(Ordering::Acquire) {
-                action.cancel();
-            }
-            Ok(action)
-        });
-        match starting {
-            Ok(starting) => {
-                self.plugins.actions.running = Some(Job {
-                    generation,
-                    fence,
-                    starting: Some(starting),
-                    action: None,
-                    cancel,
-                });
-            }
-            Err(reason) => self.say(NoticeKind::Error, reason),
+        if let Err(reason) = self
+            .plugins
+            .actions
+            .start_legacy(request, fence, self.waker.clone())
+        {
+            self.say(NoticeKind::Error, reason);
         }
     }
 
