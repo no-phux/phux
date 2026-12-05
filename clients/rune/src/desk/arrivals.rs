@@ -90,6 +90,33 @@ mod tests {
         assert!(say("blocked"), "it needs you");
         assert!(!say("blocked"), "it says so again");
     }
+
+    /// A line typed in a plain shell runs and finishes a command: no news,
+    /// so typing never sets the window's springs going.
+    #[test]
+    fn a_shell_command_is_no_arrival() {
+        use phux_client_runtime::control::Event;
+        let replica = crate::test_support::terminal::Replica::new(80, 24, 1);
+        let client = &replica.client;
+        let mut desk = replica.window();
+        let mut tx = rune::Tx::default();
+        let _ = client.take_activity();
+        let terminal_id = phux_protocol::ids::ResourceId::local(1);
+        for event in [
+            Event::CommandStarted {
+                terminal_id: terminal_id.clone(),
+            },
+            Event::CommandFinished {
+                terminal_id,
+                exit_code: Some(0),
+            },
+        ] {
+            let mut observation = client.take_activity();
+            observation.events = vec![event];
+            let observed = desk.observe(client, observation, &mut tx);
+            assert!(!observed.reshaped, "{observed:?}");
+        }
+    }
     use crate::test_support::drive::TICK;
     use rune::{El, Runtime, col};
 
