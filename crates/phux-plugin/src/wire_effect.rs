@@ -17,6 +17,10 @@ enum EffectInput {
         initial: String,
     },
     ReadPanes {},
+    ReadScreen {},
+    ListPaths {
+        query: String,
+    },
     FocusPane {
         pane: String,
     },
@@ -48,6 +52,8 @@ impl<'de> Deserialize<'de> for Effect {
             EffectInput::Pick { title, items } => Self::Pick { title, items },
             EffectInput::Input { title, initial } => Self::Input { title, initial },
             EffectInput::ReadPanes {} => Self::ReadPanes,
+            EffectInput::ReadScreen {} => Self::ReadScreen,
+            EffectInput::ListPaths { query } => Self::ListPaths { query },
             EffectInput::FocusPane { pane } => Self::FocusPane { pane },
             EffectInput::ResizePane { direction, amount } => Self::ResizePane { direction, amount },
             EffectInput::OpenPane { pane, placement } => Self::OpenPane { pane, placement },
