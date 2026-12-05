@@ -89,6 +89,13 @@ impl HookDispatcher {
         }
     }
 
+    pub(crate) fn matches(&self, catalog: &HookCatalog, state_dir: &Path) -> bool {
+        self.owner.as_ref().is_some_and(|owner| {
+            let owner = lock_owner(owner);
+            owner.catalog == *catalog && owner.state_dir == state_dir && !owner.retiring
+        })
+    }
+
     /// Retire old processes and queued continuations, then swap the one catalog.
     /// Events arriving during retirement cannot launch against the old source.
     pub(crate) async fn replace(&self, catalog: HookCatalog, state_dir: &Path) {
@@ -97,9 +104,6 @@ impl HookDispatcher {
         };
         let tasks = {
             let mut owner = lock_owner(owner);
-            if owner.catalog == catalog && owner.state_dir == state_dir {
-                return;
-            }
             owner.cancel.cancel();
             owner.generation = owner.generation.saturating_add(1);
             owner.retiring = true;
