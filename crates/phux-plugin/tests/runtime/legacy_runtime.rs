@@ -19,7 +19,7 @@ fn package(root: &Path, name: &str, script: &str) -> PathBuf {
     path.canonicalize().expect("canonical root")
 }
 
-fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, CatalogSnapshot) {
+pub(super) fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, CatalogSnapshot) {
     let directory = tempfile::tempdir().expect("fixture");
     let a = package(directory.path(), "a", script);
     let config = directory.path().join("config.toml");
@@ -35,7 +35,7 @@ fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, CatalogSnapshot) {
     (directory, config, snapshot)
 }
 
-fn request() -> PluginActionRequest {
+pub(super) fn request() -> PluginActionRequest {
     let mut request = super::session_runtime::request();
     request.plugin_id = "test.legacy".into();
     request.action_id = "run".into();
@@ -48,7 +48,7 @@ async fn finish(action: &mut LegacyAction) -> Result<PluginActionOutput, PluginA
         .expect("bounded owned cleanup")
 }
 
-fn stopped(pids: &str) -> bool {
+pub(super) fn stopped(pids: &str) -> bool {
     pids.split_whitespace().enumerate().all(|(index, pid)| {
         let output = std::process::Command::new("ps")
             .args(["-p", pid, "-o", "stat="])
@@ -59,7 +59,7 @@ fn stopped(pids: &str) -> bool {
     })
 }
 
-async fn wait_file(path: &Path) {
+pub(super) async fn wait_file(path: &Path) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while !path.exists() {
         assert!(tokio::time::Instant::now() < deadline);
@@ -178,7 +178,7 @@ async fn captured_identity_and_projected_availability_are_validated() {
     ));
 }
 
-const WAITING: &str = "sleep 30 & descendant=$!; printf '%s %s' \"$$\" \"$descendant\" > owned.pids; printf ready > ready; wait";
+pub(super) const WAITING: &str = "sleep 30 & descendant=$!; printf '%s %s' \"$$\" \"$descendant\" > owned.pids; printf ready > ready; wait";
 
 #[test]
 fn sync_pollable_legacy_cancel_reaps_direct_child_and_owned_descendant() {
@@ -222,17 +222,30 @@ fn sync_pollable_legacy_cancel_reaps_direct_child_and_owned_descendant() {
 async fn dropping_legacy_endpoint_cancels_without_a_runaway_reaper() {
     let (directory, _config, admitted) = fixture(WAITING);
     let root = admitted.manifests[0].plugin_root.clone();
-    let action = phux_plugin::start_catalog_legacy_action(
-        &admitted,
-        &request(),
-        directory.path().join("drop.jsonl"),
-    )
-    .expect("start");
+    let log = directory.path().join("drop.jsonl");
+    let action = phux_plugin::start_catalog_legacy_action(&admitted, &request(), log.clone())
+        .expect("start");
     wait_file(&root.join("ready")).await;
     let pids = std::fs::read_to_string(root.join("owned.pids")).expect("owned PIDs");
     drop(action);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     while !stopped(&pids) {
+        assert!(tokio::time::Instant::now() < deadline);
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    loop {
+        let records = phux_plugin::run_log::read(&log).expect("drop log");
+        if !records.is_empty() {
+            assert_eq!(records.len(), 1);
+            assert!(
+                records[0]
+                    .error
+                    .as_ref()
+                    .expect("cancelled record")
+                    .contains("cancelled")
+            );
+            break;
+        }
         assert!(tokio::time::Instant::now() < deadline);
         tokio::time::sleep(Duration::from_millis(5)).await;
     }

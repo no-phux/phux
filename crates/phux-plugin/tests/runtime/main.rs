@@ -10,6 +10,8 @@ mod continuation_runtime;
 mod exit_runtime;
 mod launch_runtime;
 #[cfg(unix)]
+mod legacy_edges;
+#[cfg(unix)]
 mod legacy_runtime;
 #[cfg(unix)]
 mod session_bounds;

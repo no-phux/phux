@@ -112,6 +112,16 @@ impl RunRecord {
         record
     }
 
+    pub(crate) fn action_failure(request: &PluginActionRequest, error: &PluginActionError) -> Self {
+        let mut record = Self::empty(
+            RunKind::Action,
+            Some(request.plugin_id.clone()),
+            request.action_id.clone(),
+        );
+        record.error = Some(error.to_string());
+        record
+    }
+
     /// Record a stdio-v1 dialogue without adding enum values old log readers cannot parse.
     #[must_use]
     pub fn from_session(

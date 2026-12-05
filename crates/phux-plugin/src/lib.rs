@@ -316,9 +316,19 @@ async fn run_with_log(
     request: &PluginActionRequest,
     log_path: PathBuf,
 ) -> Result<PluginActionOutput, PluginActionError> {
-    let result = run_configured_action(config_path, request).await;
-    run_log::record_async(log_path, run_log::RunRecord::from_action(request, &result)).await;
-    result
+    let catalog = match catalog::CatalogSnapshot::load(config_path, 0) {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            let error = PluginActionError::from(error);
+            run_log::record_async(
+                log_path,
+                run_log::RunRecord::action_failure(request, &error),
+            )
+            .await;
+            return Err(error);
+        }
+    };
+    legacy::run_with_log(&catalog, request, log_path).await
 }
 
 /// One locally installed action suitable for presentation in a client.
