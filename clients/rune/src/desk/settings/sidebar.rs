@@ -18,8 +18,18 @@ impl Desk {
 
     /// The saved preference, which a wide enough window shows.
     pub fn set_sidebar_open(&mut self, open: bool) {
+        if open != self.sidebar_open {
+            self.views.moved = self.clock;
+        }
         self.sidebar_open = open;
         let _ = self.prefs.set("sidebar_open", &self.sidebar_open);
+    }
+
+    /// Whether the sidebar docked or left a moment ago: the panes then
+    /// move on its drawer spring, not their own quicker one, so the fold
+    /// carries the drawer, the gutters and the panes as one.
+    pub fn sidebar_moving(&self) -> bool {
+        self.clock - self.views.moved < 0.5
     }
 
     /// Whether the window is too narrow for the sidebar beside a usable
@@ -111,5 +121,27 @@ impl Desk {
         {
             waker();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_panes_ride_the_drawer_only_while_the_sidebar_moves() {
+        let mut desk = crate::test_support::window();
+        desk.clock = 10.0;
+        assert!(
+            !desk.sidebar_moving(),
+            "a focus or a split moves on its own"
+        );
+        desk.set_sidebar_open(!desk.sidebar_open);
+        assert!(desk.sidebar_moving(), "the fold carries the panes");
+        desk.clock = 10.6;
+        assert!(!desk.sidebar_moving(), "and lets them go once it lands");
+        desk.set_sidebar_open(desk.sidebar_open);
+        assert!(
+            !desk.sidebar_moving(),
+            "asking for what is so moves nothing"
+        );
     }
 }

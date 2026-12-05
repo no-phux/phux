@@ -492,12 +492,12 @@ impl Tokens {
         (outer - inset).max(self.radius.xs)
     }
 
-    /// The one modal entry: exits fade; entries scale up from
-    /// `enter_scale` on the pop spring.
+    /// The one modal entry: entries scale up from `enter_scale` on the pop
+    /// spring, exits fade on its quicker exit.
     pub(crate) fn enter(&self) -> rune::Transition {
         rune::Transition::asymmetric(
             rune::Transition::scale(self.motion.enter_scale).springs(self.motion.pop),
-            rune::Transition::opacity(),
+            rune::Transition::opacity().springs(self.motion.pop),
         )
     }
 

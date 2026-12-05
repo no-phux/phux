@@ -36,6 +36,8 @@ pub struct Views {
     /// config.toml's modification time when last read, and when looked at.
     stamp: Option<SystemTime>,
     checked: f64,
+    /// When (app clock) the sidebar last docked beside the panes or left.
+    pub(super) moved: f64,
 }
 
 impl Views {
@@ -49,6 +51,7 @@ impl Views {
             folds: prefs.get(FOLDS).unwrap_or_default(),
             stamp: stamp(),
             checked: 0.0,
+            moved: f64::NEG_INFINITY,
         }
     }
 

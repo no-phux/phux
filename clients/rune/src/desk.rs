@@ -19,6 +19,7 @@ use crate::launch::Resolved;
 
 pub(crate) mod accessibility;
 mod agent_forward;
+mod arrivals;
 mod attach;
 pub(crate) mod bare;
 mod changes;
@@ -435,14 +436,17 @@ impl Desk {
             | self.follow_host_theme()
             | self.pump_onboarding(tx)
             | self.follow_accessibility()
-            | self.expire_notice(tx)
             | self.phone_return(tx)
             | self.settle_switcher();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
+        let mut arrived = self.expire_notice(tx);
+        let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
+            self.animate_arrivals(arrived, tx);
             return updated | self.tend_link(tx);
         };
+        let epoch = self.connection.view_epoch;
         let (news, moved) = self.observe(&client, client.take_activity(), tx);
         let mut changed = updated | news | self.take_globals(&client);
         let held = self.connection.reveal.is_some();
@@ -465,8 +469,11 @@ impl Desk {
         self.title(tx);
         self.handoff();
         if rearrange || opened || self.layout_is_stale() {
-            changed |= self.refresh_layout(&client);
+            let laid_out = self.refresh_layout(&client);
+            changed |= laid_out;
+            arrived |= laid_out;
         }
+        arrived |= moved;
         self.remember_place(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);
@@ -479,8 +486,11 @@ impl Desk {
         changed |= self.pump_agent(&client);
         changed |= self.take_paths(&client) | self.take_screens();
         changed |= self.take_changes(&client);
-        changed |= self.sync_alerts();
-        changed |= self.tick_inbox(tx);
+        let alerts = self.sync_alerts() | self.tick_inbox(tx);
+        changed |= alerts;
+        arrived |= alerts;
+        let first_picture = self.connection.view_epoch != epoch;
+        self.animate_arrivals(arrived && !first_picture, tx);
         changed |= self.tick_open_url(tx);
         changed |= self.tick_galaxy(tx);
         // After `open_wanted`, so a pane just shown is followed this poll.

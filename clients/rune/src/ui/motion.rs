@@ -36,26 +36,26 @@ pub(crate) fn slide(edge: Edge, springs: SpringPair, t: &Tokens) -> Transition {
     gate(t, Transition::move_edge(edge).springs(springs))
 }
 
-/// Slides in from `edge` on `springs` and fades out where it is: a toast,
-/// a drawer.
+/// Slides in from `edge` on `springs` and fades out where it is on their
+/// exit: a toast, a drawer.
 pub(crate) fn rise(edge: Edge, springs: SpringPair, t: &Tokens) -> Transition {
     gate(
         t,
         Transition::asymmetric(
             Transition::move_edge(edge).springs(springs),
-            Transition::opacity(),
+            Transition::opacity().springs(springs),
         ),
     )
 }
 
-/// Grows in from the enter scale on the list spring and fades out: a pane
-/// card arriving among its siblings.
+/// Grows in from the enter scale on the list spring and fades out on its
+/// exit: a pane card arriving among its siblings.
 pub(crate) fn grow(t: &Tokens) -> Transition {
     gate(
         t,
         Transition::asymmetric(
             Transition::scale(t.motion.enter_scale).springs(t.motion.list),
-            Transition::opacity(),
+            Transition::opacity().springs(t.motion.list),
         ),
     )
 }

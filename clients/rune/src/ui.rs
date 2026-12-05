@@ -190,11 +190,8 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                 } else {
                     rune::Color::TRANSPARENT
                 })
-                // On the drawer's spring, as the sidebar is: a fold moves
-                // the drawer, the gutters and the panes as one, so the
-                // pane's far edge never runs past the window or short of it.
-                .token_motion(t.motion.drawer.enter)
-                 .children(status::top(desk, p, chrome))
+                .token_motion(stage_spring(desk, &t))
+                .children(status::top(desk, p, chrome))
                 .child(
                     col()
                         .grow(1.0)
@@ -243,6 +240,29 @@ fn desktop_chrome(desk: &Desk, cx: &Cx<Desk>) -> rune::ChromeInsets {
     chrome
 }
 
+/// The sidebar's spring: the drawer's, settling without a bounce as it
+/// folds away.
+fn drawer_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
+    if desk.sidebar_shown() {
+        t.motion.drawer.enter
+    } else {
+        t.motion.drawer.exit
+    }
+}
+
+/// What the panes and their chrome move on. A focus, a split, a closed
+/// pane or a tab is a selection, quick and still; only while the sidebar
+/// docks or leaves do they ride its drawer spring, so a fold moves the
+/// drawer, the gutters and the panes as one and a pane's far edge never
+/// runs past the window or short of it.
+fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
+    if desk.sidebar_moving() {
+        drawer_spring(desk, t)
+    } else {
+        t.motion.select.enter
+    }
+}
+
 fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
     let s = &t.space;
     let band = s.titlebar_h.max(chrome.height);
@@ -254,7 +274,7 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
             0.0
         })
         .clip_rounded(0.0)
-        .motion(t.motion.drawer.enter)
+        .token_motion(drawer_spring(desk, t))
         .on_key(|d: &mut Desk, event, tx| {
             if event.key != rune::Key::Escape {
                 return false;

@@ -235,7 +235,7 @@ fn the_fold_moves_the_drawer_and_the_pane_together() {
     let width = |rt: &Runtime<Desk>, key: &str| rt.presented(key).expect(key).0[2];
     let open = (width(&rt, "sidebar-host"), width(&rt, &pane));
     for shown in [false, true] {
-        rt.update(move |d, _| d.sidebar_open = shown);
+        rt.update(move |d, _| d.set_sidebar_open(shown));
         let mut seen = Vec::new();
         // `frame` takes the step since the last frame.
         for _ in 0..90 {
