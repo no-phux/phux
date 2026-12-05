@@ -10,9 +10,19 @@ use phux_plugin::{ActionContext, ActionSource, ActionTarget, ConfiguredAction};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 
-use crate::features::plugins::{Catalog, receive, worker};
+use crate::features::plugins::{
+    Catalog, catalog as contributions,
+    dialogue::{Dialogue, NativePlan, OwnedPane, Prompt, Scope, Waiting},
+    receive, worker,
+};
 
 use super::{Desk, NoticeKind};
+
+mod effects;
+mod native;
+mod ownership;
+mod presentation;
+mod session;
 
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
@@ -20,12 +30,14 @@ impl Desk {
             return;
         }
         let path = self.plugins.actions.config.clone();
+        let generation = self
+            .plugins
+            .actions
+            .snapshot
+            .as_ref()
+            .map_or(1, |s| s.generation + 1);
         match worker(self.waker.clone(), move || {
-            let actions = phux_plugin::configured_actions(&path);
-            let links = phux_plugin::configured_links(&path);
-            actions
-                .and_then(|a| Ok((a, links?)))
-                .map_err(|error| error.to_string())
+            contributions::Loaded::read(&path, generation)
         }) {
             Ok(receiver) => self.plugins.actions.loading = Some(receiver),
             Err(why) => self.say(NoticeKind::Error, why),
@@ -33,7 +45,13 @@ impl Desk {
     }
 
     /// Run an action the palette picked.
-    pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction) {
+    pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction, generation: u64) {
+        if self.plugins.actions.snapshot.as_ref().map(|s| s.generation) != Some(generation) {
+            return self.say(
+                NoticeKind::Info,
+                "Plugin palette row retired; choose from the current catalog.",
+            );
+        }
         self.run_plugin_action_as(action, ActionSource::RunePalette);
     }
 
@@ -41,9 +59,22 @@ impl Desk {
     /// context captured now; `source` says what asked (the palette, or a
     /// plugin's own UI from a press).
     pub(crate) fn run_plugin_action_as(&mut self, action: ConfiguredAction, source: ActionSource) {
-        if self.plugins.actions.running.is_some() {
+        if self.plugins.actions.running.is_some() || self.plugins.dialogue.is_some() {
             return self.say(NoticeKind::Info, "A plugin action is already running.");
         }
+        let Some((_, declaration)) = self
+            .plugins
+            .actions
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.action(&action.plugin, &action.id))
+        else {
+            return self.say(
+                NoticeKind::Error,
+                "Plugin action is no longer in the active catalog.",
+            );
+        };
+        let protocol = declaration.protocol;
         let request = phux_plugin::PluginActionRequest {
             plugin_id: action.plugin,
             action_id: action.id,
@@ -51,6 +82,9 @@ impl Desk {
             timeout: Some(Duration::from_secs(30)),
             context: self.capture_plugin_context(source),
         };
+        if protocol == phux_config::plugin::ActionProtocol::StdioV1 {
+            return self.start_plugin_dialogue(request);
+        }
         let path = self.plugins.actions.config.clone();
         let log = self.plugins.actions.log.clone();
         match worker(self.waker.clone(), move || {
@@ -78,18 +112,22 @@ impl Desk {
     /// when config.toml changes, and what the widgets printed. True when
     /// anything on screen changed. A hidden window, the phone and the
     /// embedded iOS host run no plugin surfaces.
-    pub(super) fn pump_plugins(&mut self, tx: &rune::Tx) -> bool {
+    pub(super) fn pump_plugins(&mut self, tx: &mut rune::Tx) -> bool {
+        let native_desktop = self.native.is_none() && self.phone.is_none();
+        if !cfg!(test) && native_desktop && self.clock - self.plugins.actions.checked >= 1.0 {
+            self.plugins.actions.checked = self.clock;
+            self.refresh_plugin_actions();
+        }
+        if !cfg!(test) && native_desktop {
+            tx.wake_after(Duration::from_secs(1));
+        }
         let actions = self.pump_plugin_actions();
-        let wanted =
-            !cfg!(test) && self.native.is_none() && self.phone.is_none() && tx.window_visible();
-        if wanted
-            && self.plugins.surfaces.due(self.clock)
-            && let Err(why) = self.plugins.surfaces.load(self.waker.clone())
-        {
-            self.say(NoticeKind::Error, why);
+        let dialogue = self.pump_plugin_dialogue();
+        if self.plugins.dialogue.is_some() {
+            tx.wake_after(Duration::from_millis(16));
         }
         let exits = self.plugins.surfaces.exits_moved(self.activities.exits());
-        actions | exits | self.plugins.surfaces.pump(self.waker.as_ref())
+        actions | dialogue | exits | self.plugins.surfaces.pump()
     }
 
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
@@ -116,24 +154,60 @@ impl Desk {
                     .map(|hit| hit.item.target.clone())
             })
             .flatten();
-        (self.plugins.actions.catalog, self.plugins.actions.links) = match result {
-            Ok(catalog) => catalog,
-            // Every ⌘ press reloads; only the palette reports a bad config.
-            Err(why) => {
-                if self.palette_open {
-                    self.say(NoticeKind::Error, why);
-                }
-                Default::default()
-            }
+        let Some(loaded) = self.admit_plugin_catalog(result) else {
+            return;
         };
+        self.retire_plugin_dialogue("Plugin catalog replaced.");
+        self.plugins.actions.catalog = contributions::actions(&loaded.snapshot);
+        self.plugins.actions.links = contributions::links(&loaded.snapshot);
+        self.plugins.surfaces.install(
+            contributions::surfaces(&loaded.snapshot),
+            self.waker.clone(),
+        );
+        for note in contributions::diagnostics(&loaded.snapshot) {
+            self.plugins.actions.note(note);
+        }
+        self.features.keys = loaded.keys;
+        self.plugins.actions.snapshot = Some(loaded.snapshot);
         self.rehover();
         if let Some(picked) = picked {
             self.palette_picked = self
                 .palette_hits()
                 .iter()
-                .position(|hit| hit.item.target == picked)
+                .position(|hit| same_target(&hit.item.target, &picked))
                 .unwrap_or_default();
         }
+    }
+
+    fn admit_plugin_catalog(&mut self, result: Catalog) -> Option<contributions::Loaded> {
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                self.plugins.actions.note(why.clone());
+                self.say(NoticeKind::Error, why);
+                return None;
+            }
+        };
+        let unchanged = self.plugins.actions.snapshot.as_ref().is_some_and(|old| {
+            old.entries == loaded.snapshot.entries
+                && old.rows == loaded.snapshot.rows
+                && old.manifests == loaded.snapshot.manifests
+        });
+        if unchanged && self.features.keys == loaded.keys {
+            self.plugins.actions.rejected = None;
+            return None;
+        }
+        if self.plugins.actions.snapshot.is_some()
+            && loaded.snapshot.rows.iter().any(|row| {
+                row.enabled && row.status == phux_plugin::catalog::CatalogStatus::Invalid
+            })
+        {
+            self.plugins.actions.rejected = Some(loaded.snapshot);
+            self.say(NoticeKind::Error, "Plugin catalog replacement rejected; previous generation retained. Open Extension Diagnostics for exact paths and reasons.");
+            return None;
+        }
+        self.plugins.actions.rejected = None;
+        Some(loaded)
     }
 
     /// Only coherent observations from this client incarnation are admitted.
@@ -172,7 +246,18 @@ impl Desk {
 }
 
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod tests;
+
+fn same_target(left: &crate::palette::Target, right: &crate::palette::Target) -> bool {
+    match (left, right) {
+        (crate::palette::Target::Extension(a, _), crate::palette::Target::Extension(b, _)) => {
+            a.plugin == b.plugin && a.id == b.id
+        }
+        _ => left == right,
+    }
+}
 
 fn capture_target(
     control: &ControlPlane,

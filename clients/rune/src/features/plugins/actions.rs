@@ -11,7 +11,7 @@ use phux_plugin::{ConfiguredAction, ConfiguredLink};
 use crate::palette::{Item, Target};
 
 /// The catalog a load answers with: actions and link handlers.
-pub(crate) type Catalog = Result<(Vec<ConfiguredAction>, Vec<ConfiguredLink>), String>;
+pub(crate) type Catalog = Result<super::catalog::Loaded, String>;
 /// How an action run ended.
 pub(crate) type Finished = Result<(), String>;
 
@@ -23,6 +23,10 @@ pub(crate) struct Actions {
     pub(crate) links: Vec<ConfiguredLink>,
     pub(crate) loading: Option<Receiver<Catalog>>,
     pub(crate) running: Option<Receiver<Finished>>,
+    pub(crate) snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
+    pub(crate) checked: f64,
+    pub(crate) rejected: Option<phux_plugin::catalog::CatalogSnapshot>,
+    pub(crate) notes: std::collections::VecDeque<String>,
 }
 
 impl Default for Actions {
@@ -34,17 +38,57 @@ impl Default for Actions {
             links: Vec::new(),
             loading: None,
             running: None,
+            snapshot: None,
+            checked: -10.0,
+            rejected: None,
+            notes: std::collections::VecDeque::new(),
         }
     }
 }
 
 impl Actions {
-    pub(crate) fn items(&self) -> impl Iterator<Item = Item> + '_ {
+    pub(crate) fn note(&mut self, text: String) {
+        while self.notes.len() >= 16 {
+            self.notes.pop_front();
+        }
+        self.notes.push_back(text.chars().take(4096).collect());
+    }
+
+    pub(crate) fn diagnostics(&self) -> String {
+        let rows = self
+            .rejected
+            .as_ref()
+            .or(self.snapshot.as_ref())
+            .into_iter()
+            .flat_map(|s| &s.rows);
+        let catalog = rows.flat_map(|row| {
+            row.diagnostics
+                .iter()
+                .map(|why| format!("{}: {why}", row.manifest_path.display()))
+        });
+        catalog
+            .chain(self.notes.iter().cloned())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    pub(crate) fn items<'a>(
+        &'a self,
+        keys: &'a crate::keys::Keymap,
+    ) -> impl Iterator<Item = Item> + 'a {
         self.catalog.iter().map(|action| Item {
             title: action.title.clone(),
-            detail: action.plugin.clone(),
+            detail: format!(
+                "{} {}",
+                action.plugin,
+                keys.plugin_hint(&action.plugin, &action.id)
+            )
+            .trim_end()
+            .to_owned(),
             kind: "action",
-            target: Target::Extension(action.clone()),
+            target: Target::Extension(
+                action.clone(),
+                self.snapshot.as_ref().map_or(0, |s| s.generation),
+            ),
         })
     }
 }

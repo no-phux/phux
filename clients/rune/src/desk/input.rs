@@ -16,6 +16,7 @@ pub(super) mod focus;
 mod modal;
 pub(super) mod selection;
 mod shortcuts;
+mod window_keys;
 pub(super) use modal::Modal;
 
 /// What the window says while keys can't reach the terminal; the next key
@@ -76,49 +77,24 @@ impl Desk {
         if self.pane_number_key(event) {
             return true;
         }
-        let action = keys::shortcut(&event.key, event.mods, tx.physical_key());
+        let chord = keys::event_chord(&event.key, event.mods, tx.physical_key());
+        let action = chord.and_then(|chord| self.features.keys.action(chord));
         if let Some(modal) = self.modal() {
             self.modal_key(modal, event, action, tx);
             return true;
         }
-        if event.key == rune::Key::Escape && std::mem::take(&mut self.sidebar_peek) {
-            tx.blur();
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some((plugin, id)) = chord
+            .and_then(|chord| self.features.keys.plugin(chord))
+            .cloned()
+        {
+            self.invoke_plugin_key(&plugin, &id);
             return true;
         }
-        if self.active_composer().is_some() && action.is_none() {
-            // Rune and UIKit route to the bound editor. Unhandled keys
-            // must not escape to the PTY, even between focus commits.
-            if event.key == rune::Key::Escape {
-                self.close_composer(tx);
-            }
-            return true;
+        if let Some(taken) = self.held_control_key(event, action, tx) {
+            return taken;
         }
-        // A focused control owns its keys, including ones it did not handle.
-        // Explicit app chords still work, but typing must not leak to the pane.
-        if tx.focused().is_some() && action.is_none() {
-            if event.key == rune::Key::Escape {
-                tx.blur();
-                return true;
-            }
-            return false;
-        }
-        if action == Some(Shortcut::ClearSelection) && self.clear_copy_selection() {
-            return true;
-        }
-        if self.copy_mode_key(event, tx) {
-            return true;
-        }
-        if self.native_text_shortcut(event) {
-            return false;
-        }
-        if let Some(action) = action {
-            self.shortcut(action, tx);
-            return true;
-        }
-        if self.document_key(event) {
-            return true;
-        }
-        self.type_key(event, tx)
+        self.command_or_terminal_key(event, action, tx)
     }
 
     /// A key while `modal` has the keyboard: never terminal input.

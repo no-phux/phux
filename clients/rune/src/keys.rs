@@ -10,7 +10,7 @@ use rune::{Key, Mods, PhysicalKeyCode};
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
-pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
+pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, Keymap, bind, command};
 use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
@@ -316,11 +316,20 @@ pub(crate) fn us_char(code: PhysicalKeyCode) -> Option<char> {
 /// The app's action for a press, if it is exactly a chord in the table.
 /// `physical` names the key itself, so a shifted chord (Ctrl-Shift-minus
 /// arrives as `_`) and other layouts still match.
+#[cfg(test)]
 pub(crate) fn shortcut(
     key: &Key,
     mods: Mods,
     physical: Option<PhysicalKeyCode>,
 ) -> Option<Shortcut> {
+    commands::action_of(event_chord(key, mods, physical)?)
+}
+
+pub(crate) fn event_chord(
+    key: &Key,
+    mods: Mods,
+    physical: Option<PhysicalKeyCode>,
+) -> Option<Chord> {
     let cap = match key {
         // An Option chord types a character on macOS (⌥; is …): the key
         // under it is the chord.
@@ -329,7 +338,7 @@ pub(crate) fn shortcut(
         }
         _ => cap(key, physical)?,
     };
-    commands::action_of(Chord {
+    Some(Chord {
         cap,
         // Rune's `cmd` is Ctrl off macOS, which the table names as Ctrl.
         command: if cfg!(any(target_os = "macos", target_os = "ios")) {

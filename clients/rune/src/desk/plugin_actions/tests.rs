@@ -53,12 +53,25 @@ fn refreshing_the_catalog_preserves_a_nondefault_keyboard_pick_by_id() {
     desk.palette_picked = 1;
     assert_eq!(
         desk.palette_hits()[1].item.target,
-        Target::Extension(selected.clone())
+        Target::Extension(selected.clone(), 0)
     );
-    desk.install_action_catalog(Ok((vec![selected.clone(), first], Vec::new())));
+    let entries = [first, item("inserted", "Test catalog amber"), selected.clone()].into_iter().map(|action| phux_plugin::catalog::CatalogEntry {
+        id: phux_plugin::catalog::ContributionId { plugin: action.plugin, local: action.id.clone() },
+        plugin_root: std::path::PathBuf::new(),
+        contribution: phux_plugin::catalog::Contribution::Action(serde_json::from_value(serde_json::json!({"id":action.id,"title":action.title,"contexts":[],"command":["true"]})).unwrap()),
+    }).collect();
+    desk.install_action_catalog(Ok(contributions::Loaded {
+        snapshot: phux_plugin::catalog::CatalogSnapshot {
+            generation: 1,
+            rows: Vec::new(),
+            entries,
+            manifests: Vec::new(),
+        },
+        keys: crate::keys::Keymap::default(),
+    }));
     assert_eq!(
         desk.palette_hits()[desk.palette_picked].item.target,
-        Target::Extension(selected)
+        Target::Extension(selected, 1)
     );
 }
 
@@ -94,7 +107,7 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     assert!(desk.pump_plugin_actions());
     desk.palette_query.text = "Plugin Context Evidence".into();
     let hits = desk.palette_hits();
-    assert!(matches!(&hits[0].item.target, Target::Extension(action) if action.id == "context"));
+    assert!(matches!(&hits[0].item.target, Target::Extension(action, _) if action.id == "context"));
     let drawn = hits[0].item.target.clone();
     desk.palette_run_target(drawn, &mut rune::Tx::default());
     assert!(!desk.palette_open);
