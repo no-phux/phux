@@ -24,6 +24,25 @@ def step(dialogue, receipt, capability, effect, kind):
     return value
 
 
+def paste_once(dialogue, receipt, text):
+    """Only this raw-sink probe can continue independent UI after unknown delivery."""
+    effect = {"effect": "paste", "text": shlex.quote(text)}
+    failure = None
+    try:
+        value = dialogue.request("panes.paste", effect, "pasted")
+        result = {"status": "success", "value": value}
+    except Stopped as error:
+        result = error.result  # Genuine host outcome, never a synthesized success.
+        value = None
+        failure = error
+    receipt["paste_result"] = result
+    receipt["effects"].append({"effect": effect, "value": value, "result": result})
+    save(dialogue, receipt)
+    if failure is not None and failure.status != "unknown_delivery":
+        raise failure
+    return result
+
+
 def run(dialogue, receipt):
     facts = step(dialogue, receipt, "panes.read", {"effect": "read_panes"}, "panes")
     write_snapshot(dialogue.invocation, dialogue.context, facts)
@@ -48,15 +67,16 @@ def run(dialogue, receipt):
     step(dialogue, receipt, "panes.resize", {"effect": "resize_pane", "direction": "right", "amount": 1}, "resized")
     opened = step(dialogue, receipt, "panes.open", {"effect": "open_pane", "pane": "context",
                   "placement": "overlay"}, "opened")
-    step(dialogue, receipt, "panes.paste", {"effect": "paste", "text": shlex.quote(text)}, "pasted")
-    step(dialogue, receipt, "client.notify", {"effect": "notify", "message": "Qualification paste acknowledged",
-                                             "error": False}, "notified")
+    pasted = paste_once(dialogue, receipt, text)
+    notice = ("Qualification paste acknowledged" if pasted["status"] == "success" else
+              "Raw paste sent once; host delivery unknown. Sink observation is independent, not an ACK.")
+    step(dialogue, receipt, "client.notify", {"effect": "notify", "message": notice, "error": False}, "notified")
     step(dialogue, receipt, "client.pick", {"effect": "pick", "title": "Close owned qualification pane",
                   "items": [{"id": "close", "label": "Close owned qualification pane"}]}, "pick")
     step(dialogue, receipt, "panes.close", {"effect": "close_pane", "handle": opened["handle"]}, "closed")
     receipt["completed"] = True
     save(dialogue, receipt)
-    dialogue.complete("Qualification effects acknowledged")
+    dialogue.complete("Qualification finished; host paste status: " + pasted["status"])
 
 
 def main():

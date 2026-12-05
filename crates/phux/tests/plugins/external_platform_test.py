@@ -7,6 +7,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+import external_platform_clients as clients
+from external_platform_support import Private, until
 
 HERE = Path(__file__).resolve().parent
 PACKAGE = HERE.parents[3] / "examples/plugins/agent-sidecar"
@@ -77,6 +81,57 @@ class FixtureTest(unittest.TestCase):
         self.effect(child, "pick", {"kind": "pick", "id": "other"})
         return child
 
+    def opened_probe(self):
+        child = self.initial_probe()
+        self.effect(child, "focus_pane", {"kind": "focused"})
+        self.effect(child, "read_screen", {"kind": "screen", "text": "CAPTURED-SCREEN-SEED", "truncated": False})
+        self.effect(child, "list_paths", {"kind": "paths", "paths": ["/original/picked 'file.txt"], "truncated": False})
+        self.effect(child, "resize_pane", {"kind": "resized"})
+        self.effect(child, "open_pane", {"kind": "opened", "handle": "only-owned"})
+        return child
+
+    def finish_probe(self, child):
+        notice = self.effect(child, "notify", {"kind": "notified"})
+        self.effect(child, "pick", {"kind": "pick", "id": "close"})
+        close = self.effect(child, "close_pane", {"kind": "closed"})
+        self.assertEqual(close["handle"], "only-owned")
+        self.assertEqual(child.wait(timeout=5), 0, child.stderr.read())
+        completion = json.loads(child.stdout.readline())
+        self.assertEqual(completion["type"], "complete")
+        self.assertEqual(child.stdout.read(), b"")
+        return notice, completion
+
+    def test_probe_raw_unknown_is_recorded_once_and_only_owned_ui_continues(self):
+        child = self.opened_probe()
+        paste = self.request(child, "paste")
+        self.assertEqual(paste["text"], "PORTABLE_PASTE")
+        result = {"status": "unknown_delivery", "reason": "opaque reason without ACK wording\nsecond line"}
+        self.reply(child, result)
+        notice, completion = self.finish_probe(child)
+        self.assertIn("unknown", notice["message"])
+        self.assertNotIn("acknowledged", notice["message"])
+        self.assertIn("unknown_delivery", completion["message"])
+        receipt = json.loads((self.state / "qualification.json").read_text())
+        self.assertTrue(receipt["completed"])
+        self.assertEqual(receipt["paste_result"], result)
+        pastes = [item for item in receipt["effects"] if item["effect"]["effect"] == "paste"]
+        self.assertEqual(len(pastes), 1)
+        self.assertEqual(pastes[0]["result"], result)
+        self.assertIsNone(pastes[0]["value"])
+
+    def test_probe_other_paste_failures_abort_without_retry_notify_or_close(self):
+        for status in ("refused", "cancelled", "unsupported", "stale", "protocol_failure"):
+            self.next_id = 1
+            child = self.opened_probe()
+            self.request(child, "paste")
+            result = {"status": status, "reason": "typed input rejection"}
+            self.reply(child, result)
+            self.assertEqual(child.wait(timeout=5), 1)
+            self.assertEqual(child.stdout.read(), b"")
+            receipt = json.loads((self.state / "qualification.json").read_text())
+            self.assertFalse(receipt["completed"])
+            self.assertEqual(receipt["paste_result"], result)
+
     def test_probe_new_reads_and_courier_are_in_the_actual_child_path(self):
         child = self.initial_probe()
         self.effect(child, "focus_pane", {"kind": "focused"})
@@ -89,16 +144,71 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual((data["session"], data["captured"]), ("work", "@1"))
         paste = self.effect(child, "paste", {"kind": "pasted"})
         self.assertEqual(paste["text"], "PORTABLE_PASTE")
-        self.effect(child, "notify", {"kind": "notified"})
-        self.effect(child, "pick", {"kind": "pick", "id": "close"})
-        close = self.effect(child, "close_pane", {"kind": "closed"})
-        self.assertEqual(close["handle"], "only-owned")
-        self.assertEqual(child.wait(timeout=5), 0, child.stderr.read())
-        self.assertEqual(json.loads(child.stdout.readline())["type"], "complete")
+        notice, completion = self.finish_probe(child)
+        self.assertIn("acknowledged", notice["message"])
+        self.assertIn("success", completion["message"])
         receipt = json.loads((self.state / "qualification.json").read_text())
         self.assertTrue(receipt["completed"])
+        self.assertEqual(receipt["paste_result"], {"status": "success", "value": {"kind": "pasted"}})
         self.assertEqual(receipt["invocation_path"], str(self.invocation))
         self.assertFalse((self.state / "context.json").exists())
+
+    def test_unknown_notify_still_aborts_after_raw_unknown_paste(self):
+        child = self.opened_probe()
+        self.request(child, "paste")
+        self.reply(child, {"status": "unknown_delivery", "reason": "raw input has no receipt"})
+        self.request(child, "notify")
+        self.reply(child, {"status": "unknown_delivery", "reason": "not admitted for non-paste effects"})
+        self.assertEqual(child.wait(timeout=5), 1)
+        self.assertEqual(child.stdout.read(), b"")
+        receipt = json.loads((self.state / "qualification.json").read_text())
+        self.assertFalse(receipt["completed"])
+
+    def test_exact_sink_witness_never_promotes_unknown_host_result(self):
+        for copies in (1, 2):
+            logs = {"@1": self.root / "seed.input", "@2": self.root / "peer.input"}
+            logs["@1"].write_bytes(clients.WATCH_BEFORE + clients.PASTE.encode() * copies)
+            logs["@2"].write_bytes(clients.FOCUS)
+            output = self.root / ("observation-" + str(copies))
+            output.mkdir()
+            private = SimpleNamespace(root=self.root, output=output)
+            result = {"status": "unknown_delivery", "reason": "still unknown"}
+            receipt = {"captured": "@1", "selected": "@2", "paste_result": result,
+                       "tui_sink_before": {"seed.input": clients.WATCH_BEFORE.hex(), "peer.input": ""},
+                       "effects": [{"effect": {"effect": "read_screen"}, "value": {"kind": "screen",
+                                    "text": "CAPTURED-SCREEN-SEED", "truncated": False}},
+                                   {"effect": {"effect": "list_paths"}, "value": {"kind": "paths",
+                                    "paths": [str(self.root / "seed-cwd" / "picked 'file.txt")], "truncated": False}}]}
+            def append_watcher(data):
+                with logs["@1"].open("ab") as stream:
+                    stream.write(data)
+            watcher = SimpleNamespace(send=append_watcher)
+            def bounded(read, predicate, description):
+                return until(read, predicate, description, seconds=0.02)
+            with patch.object(clients, "until", bounded):
+                if copies == 2:
+                    with self.assertRaises(AssertionError):
+                        clients.verify_input(private, logs, watcher, ["@1"], receipt)
+                else:
+                    clients.verify_input(private, logs, watcher, ["@1"], receipt)
+                    observed = json.loads((output / "sink-observation.json").read_text())
+                    self.assertEqual(observed["host_paste_result"], result)
+            self.assertEqual(receipt["paste_result"], result)
+
+    def test_failure_evidence_is_bounded_and_does_not_follow_symlinks(self):
+        source = self.root / "known-fixture.json"
+        destination = self.root / "evidence.json"
+        source.write_bytes(b"{}")
+        Private.save_evidence(source, destination, 4)
+        self.assertEqual(destination.read_bytes(), b"{}")
+        destination.unlink()
+        source.write_bytes(b"oversize")
+        Private.save_evidence(source, destination, 4)
+        self.assertFalse(destination.exists())
+        link = self.root / "untrusted-link.json"
+        link.symlink_to(source)
+        Private.save_evidence(link, destination, 32)
+        self.assertFalse(destination.exists())
 
     def test_stale_focus_cannot_continue_to_reads_or_paste(self):
         child = self.initial_probe()
