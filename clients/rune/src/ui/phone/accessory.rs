@@ -228,8 +228,7 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     // Moving the pad into the strip leaves enough room to reveal every
     // field key, even on a small phone at the largest text size. Its
     // immediate drag capture still owns arrows rather than strip scrolling.
-    let scrolling_pad =
-        native_field || p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
+    let scrolling_pad = native_field || p.large_text();
     // Only a native host has photos and files to attach, and only a
     // terminal takes them. It ends the strip beside Paste, so the pinned
     // pair keeps room for Return on the narrowest phone.

@@ -84,27 +84,40 @@ fn named_machine<'a>(desk: &'a Desk, text: &str) -> Option<&'a str> {
 /// A notice's words, wrapping; read when it comes, an error at once. An
 /// error carries the failed mark beside its words, never colour alone.
 pub(super) fn notice_words(notice: &Notice, t: &Tokens) -> El {
-    let words = notice_text(notice, t).grow(1.0).min_w(0.0);
+    marked(notice, notice_text(notice, t), t.icon.size.sm, t)
+}
+
+/// `words`, growing, with an error's failed mark of `size` beside them.
+fn marked(notice: &Notice, words: El, size: f32, t: &Tokens) -> El {
+    let words = words.grow(1.0).min_w(0.0);
     match notice.kind {
         NoticeKind::Error => row()
             .gap(t.space.icon_gap)
             .items_center()
             .grow(1.0)
             .min_w(0.0)
-            .child(badge::mark(t, State::Failed, t.icon.size.sm).a11y_hidden())
+            .child(badge::mark(t, State::Failed, size).a11y_hidden())
             .child(words),
         NoticeKind::Info | NoticeKind::Tip => words,
     }
 }
 
+/// How a notice is announced: an error at once, the rest when quiet.
+const fn notice_role(notice: &Notice) -> &'static str {
+    match notice.kind {
+        NoticeKind::Error => "alert",
+        NoticeKind::Info | NoticeKind::Tip => "status",
+    }
+}
+
 /// The full announcement, shared by the desktop/inbox and scrolling phone.
 fn notice_text(notice: &Notice, t: &Tokens) -> El {
-    let (role, ink) = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => ("status", t.roles.text.dim),
-        NoticeKind::Error => ("alert", t.roles.text.text),
+    let ink = match notice.kind {
+        NoticeKind::Info | NoticeKind::Tip => t.roles.text.dim,
+        NoticeKind::Error => t.roles.text.text,
     };
     text(notice.text.clone())
-        .role(role)
+        .role(notice_role(notice))
         .font(t.ty.caption)
         .color(ink.paint())
         .wrap()
@@ -300,17 +313,7 @@ fn toast_words(notice: &Notice, open: bool, t: &Tokens) -> El {
         }
         None => col().min_w(0.0).child(headline.role("status")),
     };
-    let words = words.grow(1.0).min_w(0.0);
-    match notice.kind {
-        NoticeKind::Error => row()
-            .gap(t.space.icon_gap)
-            .items_center()
-            .grow(1.0)
-            .min_w(0.0)
-            .child(badge::mark(t, State::Failed, t.icon.size.md).a11y_hidden())
-            .child(words),
-        NoticeKind::Info | NoticeKind::Tip => words,
-    }
+    marked(notice, words, t.icon.size.md, t)
 }
 
 /// Find is keyed under the stage so a live resize can move it without

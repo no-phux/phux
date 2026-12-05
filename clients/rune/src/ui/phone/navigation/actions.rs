@@ -47,7 +47,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     // As on Sessions, accessibility-sized controls scroll together instead
     // of pinning a tall footer over a viewport smaller than one complete row.
     // The shared header's Close remains outside the list.
-    let (list, foot) = if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    let (list, foot) = if p.large_text() {
         (list.child(close), None)
     } else {
         (

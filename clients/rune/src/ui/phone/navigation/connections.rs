@@ -40,7 +40,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
     .gap(p.space.s2)
     .px(grid::inset(p))
     .py(p.space.s2 + p.space.s0_5);
-    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+    if p.large_text() {
         // The destination word gets the full measure at accessibility sizes;
         // the status and disclosure remain together below it, not beside it.
         return card(
