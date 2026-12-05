@@ -3524,6 +3524,7 @@ name = "phux-config"
 version = "0.176.1"
 dependencies = [
  "jiff",
+ "nix",
  "phux-config-core",
  "phux-protocol",
  "schemars",
