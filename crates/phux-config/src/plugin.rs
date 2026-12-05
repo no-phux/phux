@@ -1,7 +1,9 @@
 //! Declarative plugin manifest parsing for phux config consumers.
 
 pub mod actions;
+mod invocation;
 mod lint;
+pub use invocation::{ActionProtocol, Capability};
 mod loader;
 mod profile;
 mod ui;
@@ -242,6 +244,15 @@ pub struct PluginManifestAction {
     /// TUI's prefix table; on any conflict the user's binding wins.
     #[serde(default)]
     pub keys: Option<String>,
+    /// Portable modifier chord, independent of legacy prefix keys.
+    #[serde(default)]
+    pub shortcut: Option<String>,
+    /// Explicit invocation transport; legacy when omitted.
+    #[serde(default)]
+    pub protocol: ActionProtocol,
+    /// Requested stdio capabilities; actual support is negotiated in hello.
+    #[serde(default)]
+    pub capabilities: Vec<Capability>,
 }
 
 /// Event hook entrypoint declared in a plugin manifest.
