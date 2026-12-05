@@ -105,6 +105,10 @@ def complete_receipt(private):
 def verify_input(private, logs, watcher, baseline, receipt):
     captured, selected = receipt["captured"], receipt["selected"]
     assert captured != selected, receipt
+    result = receipt["paste_result"]
+    assert result["status"] in ("success", "unknown_delivery"), result
+    if result["status"] == "success":
+        assert result["value"] == {"kind": "pasted"}, result
     verify_reads(private, logs, receipt)
     until(lambda: contains(logs, PASTE.encode()), lambda value: value == [captured],
           "paste reaches original captured execution after local focus changed")
@@ -113,8 +117,20 @@ def verify_input(private, logs, watcher, baseline, receipt):
     watcher.send(WATCH_AFTER)
     until(lambda: contains(logs, WATCH_AFTER), lambda value: value == baseline,
           "watcher's independent local focus unchanged")
+    if "tui_sink_before" in receipt:
+        expected = {pane: bytes.fromhex(receipt["tui_sink_before"][path.name]) for pane, path in logs.items()}
+        expected[captured] += shlex.quote(PASTE).encode()
+        expected[selected] += FOCUS
+        expected[baseline[0]] += WATCH_AFTER
+        until(lambda: {pane: path.read_bytes() for pane, path in logs.items()}, lambda value: value == expected,
+              "exact TUI sink streams: one original-target paste, local focus and watcher input only")
     for pane, path in logs.items():
+        data = path.read_bytes()
+        assert data.count(shlex.quote(PASTE).encode()) == int(pane == captured), "paste repeated or wrong sink"
         shutil.copyfile(path, private.output / (pane[1:] + ".input"))
+    (private.output / "sink-observation.json").write_text(json.dumps({"host_paste_result": result,
+        "captured": captured, "selected": selected, "paste_copies": 1,
+        "evidence": "independent sink bytes, not a host delivery acknowledgement"}, indent=2))
 
 
 def verify_reads(private, logs, receipt):
@@ -167,6 +183,7 @@ def tui_probe(private, client, resources):
     client.wait("Qualification input")
     client.send(b"\x1b")
     until(private.receipt, lambda value: "cancelled" in value.get("error", ""), "input cancellation")
+    before = {name: (private.root / name).read_bytes().hex() for name in ("seed.input", "peer.input")}
     client.send(b"\x1b[17~")
     client.wait("Qualification input")
     client.send(PASTE.encode() + b"\r")
@@ -177,6 +194,7 @@ def tui_probe(private, client, resources):
     capture_panel(private, resources, "tui-panel")
     client.send(b"\r")
     receipt = complete_receipt(private)
+    receipt["tui_sink_before"] = before
     client.send(FOCUS)
     return receipt
 
