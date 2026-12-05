@@ -5,8 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use phux_config::loader as config_loader;
-use phux_config::plugin::{self, PluginLinkRunOn, PluginManifestLinkHandler, platforms_allow};
+use phux_config::plugin::{PluginLinkRunOn, PluginManifestLinkHandler};
 
 use crate::PluginActionError;
 
@@ -58,24 +57,29 @@ const PLACEHOLDERS: [&str; 6] = ["{url}", "{path}", "{line}", "{pane}", "{host}"
 ///
 /// When the config can't be loaded; a broken manifest is skipped.
 pub fn configured_links(config_path: &Path) -> Result<Vec<ConfiguredLink>, PluginActionError> {
-    let cfg = config_loader::load_from(config_path)?;
-    let manifests = plugin::load_enabled_manifests(config_path, &cfg.plugins);
-    Ok(manifests
-        .into_iter()
-        .filter(|manifest| platforms_allow(manifest.platforms.as_deref()))
-        .flat_map(|manifest| {
-            let (id, root) = (manifest.id, manifest.plugin_root);
-            manifest
-                .links
-                .into_iter()
-                .filter(|handler| platforms_allow(handler.platforms.as_deref()))
-                .map(move |handler| ConfiguredLink {
-                    plugin: id.clone(),
-                    plugin_root: root.clone(),
-                    handler,
-                })
+    Ok(links_from_catalog(&crate::catalog::CatalogSnapshot::load(
+        config_path,
+        0,
+    )?))
+}
+
+/// Link handlers from the same admitted generation as actions and surfaces.
+#[must_use]
+pub fn links_from_catalog(catalog: &crate::catalog::CatalogSnapshot) -> Vec<ConfiguredLink> {
+    catalog
+        .entries
+        .iter()
+        .filter_map(|entry| {
+            let crate::catalog::Contribution::Link(handler) = &entry.contribution else {
+                return None;
+            };
+            Some(ConfiguredLink {
+                plugin: entry.id.plugin.clone(),
+                plugin_root: entry.plugin_root.clone(),
+                handler: handler.clone(),
+            })
         })
-        .collect())
+        .collect()
 }
 
 /// The first handler that takes `url`, or `None` for the default open.

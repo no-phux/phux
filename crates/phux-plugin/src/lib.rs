@@ -6,6 +6,7 @@ mod catalog_diagnostics;
 pub mod paths;
 pub mod session;
 pub mod wire;
+mod wire_effect;
 pub use session::{
     ActionSession, SessionOutcome, SessionOutput, start_action_session,
     start_action_session_blocking, start_catalog_action_session,
@@ -33,7 +34,9 @@ pub use launch::{
     executable_path, integration_for_kind, kind_matches, list_launchable, resolve_launch,
     resolve_launch_for_kind,
 };
-pub use links::{ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for};
+pub use links::{
+    ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for, links_from_catalog,
+};
 
 /// One child-process execution request, shared by plugin actions, hooks,
 /// and `exec` widgets. Always a child process, with `kill_on_drop` set.

@@ -1,12 +1,17 @@
 use phux_config::plugin::{ActionProtocol, PluginConfigEntry};
 use phux_plugin::catalog::{CatalogSnapshot, CatalogStatus, Contribution};
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 fn manifest(root: &Path, folder: &str, id: &str, declarations: &str) -> PathBuf {
     let directory = root.join(folder);
     std::fs::create_dir_all(directory.join("theme")).expect("theme directory");
-    std::fs::write(directory.join("theme/colors.toml"), "").expect("theme marker");
+    let mut colors = String::new();
+    for index in 0..16 {
+        writeln!(colors, "color{index} = '#112233'").expect("color fixture");
+    }
+    std::fs::write(directory.join("theme/colors.toml"), colors).expect("theme palette");
     let path = directory.join("phux-plugin.toml");
     std::fs::write(&path, format!("id = {id:?}\nname = 'Test'\nversion = '0.1.0'\nmin_phux_version = '0.0.2'\n{declarations}")).expect("manifest");
     path
@@ -55,7 +60,7 @@ format = "{{window}}"
 [[widgets]]
 id = "notice"
 kind = "text"
-text = "Ready"
+value = "Ready"
 [[themes]]
 name = "test-theme"
 path = "theme"
@@ -108,6 +113,12 @@ capabilities = ["panes.read"]
     assert_eq!(action.protocol, ActionProtocol::StdioV1);
     assert_eq!(action.keys.as_deref(), Some("g f"));
     assert_eq!(action.shortcut.as_deref(), Some("ctrl+alt+f"));
+    let links = phux_plugin::links_from_catalog(&catalog);
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].plugin, "test.all");
+    let surfaces = phux_plugin::widgets::surfaces_from_catalog(&catalog);
+    assert_eq!(surfaces.sidebar.len(), 1);
+    assert_eq!(surfaces.widgets.len(), 1);
 }
 
 #[test]
@@ -236,6 +247,54 @@ fn unknown_protocol_capability_duplicate_capability_and_invalid_shortcut_are_rej
             "accepted {invalid}"
         );
     }
+}
+
+#[test]
+fn invalid_widget_and_theme_entries_are_diagnosed_not_advertised_as_live_contributions() {
+    let directory = tempfile::tempdir().expect("temp");
+    let declarations = format!(
+        "{ACTION}\n[[widgets]]\nid = 'broken'\nkind = 'text'\ntext = 'wrong option'\n[[themes]]\nname = 'broken-theme'\npath = 'theme'\n"
+    );
+    let path = manifest(
+        directory.path(),
+        "invalid-presentation",
+        "test.invalid",
+        &declarations,
+    );
+    std::fs::write(
+        path.parent().expect("root").join("theme/colors.toml"),
+        "background = '#112233'\n",
+    )
+    .expect("incomplete palette");
+    let catalog =
+        CatalogSnapshot::from_entries(&directory.path().join("config.toml"), &[entry(path)], 8);
+    assert!(
+        catalog.has_errors(),
+        "invalid replacement must retain working generation"
+    );
+    assert_eq!(catalog.rows[0].invalid_contributions.len(), 2);
+    assert!(
+        catalog.rows[0]
+            .diagnostics
+            .iter()
+            .any(|message| message.contains("invalid widget"))
+    );
+    assert!(
+        catalog.rows[0]
+            .diagnostics
+            .iter()
+            .any(|message| message.contains("invalid theme"))
+    );
+    assert_eq!(
+        catalog.entries.len(),
+        1,
+        "only the valid action is normalized"
+    );
+    assert!(
+        phux_plugin::widgets::surfaces_from_catalog(&catalog)
+            .widgets
+            .is_empty()
+    );
 }
 
 #[test]
