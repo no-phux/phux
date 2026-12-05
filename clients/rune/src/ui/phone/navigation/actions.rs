@@ -105,14 +105,16 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 },
             ));
         }
-        if desk.keyboard().is_some_and(|(_, view)| view.is_some())
-            && desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
-        {
+        if desk.keyboard().is_some_and(|(_, view)| view.is_some()) {
             let key = "phone-show-keyboard";
             let label = "Show keyboard";
             let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
                 d.close_phone_navigation();
-                d.toggle_keyboard(tx);
+                // UIKit can hide its keyboard while Rune still wants it.
+                // An explicit request must show it, not toggle that intent off.
+                if let Some(phone) = &mut d.phone {
+                    phone.keyboard = true;
+                }
                 tx.blur();
             });
             rows.push(crate::ui::phone::hosted(
@@ -120,7 +122,9 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 keyboard,
                 crate::mobile::Control::painted(key, label, true),
             ));
-            if desk.composer_terminal_owner().is_some() {
+            if desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
+                && desk.composer_terminal_owner().is_some()
+            {
                 rows.push(canvas_action(
                     "phone-show-composer",
                     "Show composer",
