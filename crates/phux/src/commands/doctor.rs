@@ -350,11 +350,19 @@ fn check_environment(unknown: &[String]) -> Check {
 }
 
 fn check_plugins() -> Check {
-    match valid_manifest_count() {
+    plugin_manifest_check(valid_manifest_count())
+}
+
+fn plugin_manifest_check(result: Result<usize, String>) -> Check {
+    match result {
         Ok(0) => Check::pass("plugins", "none configured"),
-        Ok(n) => Check::pass(
+        Ok(n) => Check::warn(
             "plugins",
-            format!("{} valid", count(n, "manifest", "manifests")),
+            format!(
+                "{} valid; runtime activation unknown",
+                count(n, "manifest", "manifests")
+            ),
+            "manifest validation does not establish whether the server activated a plugin",
         ),
         Err(err) => Check::fail(
             "plugins",

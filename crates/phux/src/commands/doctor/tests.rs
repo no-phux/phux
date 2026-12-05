@@ -1,6 +1,18 @@
 use super::*;
 
 #[test]
+fn valid_manifest_is_not_evidence_of_runtime_activation() {
+    let check = plugin_manifest_check(Ok(1));
+    assert_eq!(check.status, Status::Warn);
+    assert!(check.detail.contains("runtime activation unknown"));
+    assert_eq!(plugin_manifest_check(Ok(0)).status, Status::Pass);
+    assert_eq!(
+        plugin_manifest_check(Err("broken".into())).status,
+        Status::Fail
+    );
+}
+
+#[test]
 fn an_over_long_socket_path_fails_with_a_hint() {
     let long = PathBuf::from(format!("/tmp/{}/phux.sock", "x".repeat(200)));
     let check = check_socket_path(&long);
