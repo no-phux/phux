@@ -2,8 +2,10 @@ mod install;
 mod json;
 mod lock;
 mod log;
+mod publication;
 mod registry;
 mod scaffold;
+pub(super) mod state;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -19,6 +21,18 @@ use registry::{
 };
 
 pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
+    let _writer = match mutation_json(action) {
+        Some(json) => match publication::begin(matches!(
+            action,
+            PluginAction::Install { .. }
+                | PluginAction::Update { .. }
+                | PluginAction::Restore { .. }
+        )) {
+            Ok(writer) => Some(writer),
+            Err(err) => return fail(json, &err),
+        },
+        None => None,
+    };
     match action {
         PluginAction::List { json } => run_list(*json),
         PluginAction::Link {
@@ -48,6 +62,9 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
             yes,
             json,
         } => install::run_update(name.as_deref(), *latest, *yes, *json),
+        PluginAction::Restore { name, yes, json } => {
+            install::run_restore(name.as_deref(), *yes, *json)
+        }
         PluginAction::Unlink { id, json } => run_unlink(id, *json),
         PluginAction::Enable { id, json } => run_set_enabled(id, true, *json),
         PluginAction::Disable { id, json } => run_set_enabled(id, false, *json),
@@ -58,6 +75,19 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
             json,
             startup,
         } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+    }
+}
+
+const fn mutation_json(action: &PluginAction) -> Option<bool> {
+    match action {
+        PluginAction::Install { json, .. }
+        | PluginAction::Update { json, .. }
+        | PluginAction::Restore { json, .. }
+        | PluginAction::Link { json, .. }
+        | PluginAction::Unlink { json, .. }
+        | PluginAction::Enable { json, .. }
+        | PluginAction::Disable { json, .. } => Some(*json),
+        _ => None,
     }
 }
 

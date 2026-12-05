@@ -269,9 +269,10 @@ pub(crate) enum PluginAction {
     ///
     /// Re-fetches each source recorded in `plugins.lock` (all of them, or
     /// just NAME), reruns its `[[build]]` steps, revalidates the manifest,
-    /// and swaps the managed copy. A branch update must descend from the
-    /// recorded commit and a commit pinned with `--rev` stays, unless
-    /// `--latest`. `config.toml` is untouched.
+    /// and publishes a new immutable revision. A branch update must descend
+    /// from the recorded commit and a commit pinned with `--rev` stays,
+    /// unless `--latest`. Config and lock point at the exact new revision;
+    /// previous trees are retained, including unknown package-local user data.
     Update {
         /// Plugin id to update. Omit to update every installed plugin.
         name: Option<String>,
@@ -281,6 +282,25 @@ pub(crate) enum PluginAction {
         latest: bool,
 
         /// Run changed remote `[[build]]` steps without a confirmation prompt.
+        #[usage(long)]
+        yes: bool,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Restore exact locked package content and config pointers
+    ///
+    /// Uses a retained immutable snapshot offline, or refetches and rebuilds
+    /// only when source and built content match the locked digests. Never
+    /// substitutes latest. A v1 lock adopts the retained legacy install;
+    /// without it exact content is unavailable and restore refuses.
+    Restore {
+        /// Plugin id. Omit to restore every locked plugin.
+        name: Option<String>,
+
+        /// Approve remote build steps if reconstruction needs them.
         #[usage(long)]
         yes: bool,
 

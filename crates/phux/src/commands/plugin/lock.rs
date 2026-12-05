@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 /// Lockfile name inside the managed plugins directory.
 pub(super) const LOCKFILE_NAME: &str = "plugins.lock";
 
-const LOCKFILE_VERSION: u16 = 1;
+const LOCKFILE_VERSION: u16 = 2;
 
 /// The whole `plugins.lock` document.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +61,15 @@ pub(super) struct PluginLockEntry {
     /// install predates this field (an update then asks again).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) build_steps: Option<String>,
+    /// Source tree digest before builds, distinct from nondeterministic output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source_digest: Option<String>,
+    /// Exact installed tree digest, including build output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) content_digest: Option<String>,
+    /// Immutable revision path relative to the managed directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) directory: Option<String>,
 }
 
 /// SHA-256 of approved `[[build]]` steps. `None` when there are none.
@@ -163,18 +172,17 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
 
 /// Write the lockfile (entries sorted by id for stable diffs).
 ///
-/// No advisory lock: `fs2` and `fd-lock` are not dependencies of this
-/// workspace, so two concurrent installs can lose one lockfile write.
+/// The package writer holds the store lock through config and lock publication.
 pub(super) fn write_lockfile(plugins_dir: &Path, lock: &PluginLockFile) -> Result<(), String> {
     let mut lock = lock.clone();
+    lock.version = LOCKFILE_VERSION;
     lock.plugins.sort_by(|a, b| a.id.cmp(&b.id));
     let rendered = toml::to_string_pretty(&lock)
         .map_err(|err| format!("could not render {LOCKFILE_NAME}: {err}"))?;
     std::fs::create_dir_all(plugins_dir)
         .map_err(|err| format!("could not create {}: {err}", plugins_dir.display()))?;
     let path = lockfile_path(plugins_dir);
-    std::fs::write(&path, rendered)
-        .map_err(|err| format!("could not write {}: {err}", path.display()))
+    super::publication::atomic_write(&path, &rendered)
 }
 
 /// Insert or replace the entry with `entry.id`.
@@ -203,6 +211,9 @@ mod tests {
                     subdir: Some("plugins/demo".to_owned()),
                     rev: Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
                     build_steps: Some("abc".to_owned()),
+                    source_digest: None,
+                    content_digest: None,
+                    directory: None,
                 },
                 PluginLockEntry {
                     id: "example.dir-plugin".to_owned(),
@@ -212,6 +223,9 @@ mod tests {
                     subdir: None,
                     rev: None,
                     build_steps: None,
+                    source_digest: None,
+                    content_digest: None,
+                    directory: None,
                 },
             ],
         }
@@ -226,7 +240,7 @@ mod tests {
         let read = read_lockfile(dir.path()).unwrap();
 
         assert_eq!(read, PluginLockFile::default());
-        assert_eq!(read.version, 1);
+        assert_eq!(read.version, 2);
         assert!(read.plugins.is_empty());
     }
 
@@ -245,6 +259,9 @@ mod tests {
                 subdir: Some("plugins/demo".to_owned()),
                 rev: Some("fedcba9876543210fedcba9876543210fedcba98".to_owned()),
                 build_steps: Some("abc".to_owned()),
+                source_digest: None,
+                content_digest: None,
+                directory: None,
             },
         );
 

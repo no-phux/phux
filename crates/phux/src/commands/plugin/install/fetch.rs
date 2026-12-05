@@ -162,53 +162,6 @@ pub(super) fn promote(staging: &Path, plugin_root: &Path, final_dir: &Path) -> R
     Ok(())
 }
 
-/// Replace an existing install with the freshly fetched tree, keeping a
-/// backup alongside so a failed swap restores the previous version.
-pub(super) fn swap_install_dir(
-    plugins_dir: &Path,
-    staging: &Path,
-    plugin_root: &Path,
-    final_dir: &Path,
-) -> Result<(), String> {
-    let backup = plugins_dir.join(format!(".backup-{}-{}", std::process::id(), temp_nonce()));
-    let had_previous = final_dir.exists();
-    if had_previous {
-        std::fs::rename(final_dir, &backup).map_err(|err| {
-            format!(
-                "could not set aside {}: {err} (previous install left untouched)",
-                final_dir.display()
-            )
-        })?;
-    }
-    if let Err(err) = std::fs::rename(plugin_root, final_dir) {
-        let restore = if had_previous {
-            match std::fs::rename(&backup, final_dir) {
-                Ok(()) => " (previous install restored)".to_owned(),
-                Err(restore_err) => {
-                    format!(
-                        " (previous install stranded at {}: {restore_err})",
-                        backup.display()
-                    )
-                }
-            }
-        } else {
-            String::new()
-        };
-        return Err(format!(
-            "could not move {} to {}: {err}{restore}",
-            plugin_root.display(),
-            final_dir.display()
-        ));
-    }
-    if had_previous {
-        let _ = std::fs::remove_dir_all(&backup);
-    }
-    if plugin_root != staging {
-        let _ = std::fs::remove_dir_all(staging);
-    }
-    Ok(())
-}
-
 /// Staging directory that removes itself on drop unless disarmed, so an
 /// aborted install/update never strands a half-fetched tree.
 pub(super) struct StagingGuard {
@@ -267,19 +220,28 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
         if entry.file_name() == ".git" {
             continue;
         }
-        let from = entry.path();
-        let file_type = entry
-            .file_type()
-            .map_err(|err| format!("could not inspect {}: {err}", from.display()))?;
-        reject_symlink(&from, file_type)?;
-        let to = dst.join(entry.file_name());
-        if file_type.is_dir() {
-            copy_tree(&from, &to)?;
-        } else {
-            std::fs::copy(&from, &to)
-                .map_err(|err| format!("could not copy {}: {err}", from.display()))?;
-        }
+        copy_entry(&entry, dst)?;
     }
+    Ok(())
+}
+
+fn copy_entry(entry: &std::fs::DirEntry, destination: &Path) -> Result<(), String> {
+    let from = entry.path();
+    let kind = entry
+        .file_type()
+        .map_err(|err| format!("could not inspect {}: {err}", from.display()))?;
+    reject_symlink(&from, kind)?;
+    let to = destination.join(entry.file_name());
+    if kind.is_dir() {
+        return copy_tree(&from, &to);
+    }
+    if !kind.is_file() {
+        return Err(format!(
+            "{} is not a regular file or directory",
+            from.display()
+        ));
+    }
+    std::fs::copy(&from, &to).map_err(|err| format!("could not copy {}: {err}", from.display()))?;
     Ok(())
 }
 

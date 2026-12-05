@@ -55,6 +55,7 @@ impl TestHome {
         let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
         cmd.env("XDG_CONFIG_HOME", &self.xdg_config)
             .env("XDG_DATA_HOME", &self.xdg_data)
+            .env("XDG_STATE_HOME", self.scratch.join("state"))
             .env("GIT_TERMINAL_PROMPT", "0")
             .current_dir(&self.scratch)
             .args(args);
@@ -64,6 +65,19 @@ impl TestHome {
 
     pub fn plugins_dir(&self) -> PathBuf {
         self.xdg_data.join("phux").join("plugins")
+    }
+
+    pub fn installed_dir(&self, id: &str) -> PathBuf {
+        let lock: toml::Value =
+            toml::from_str(&std::fs::read_to_string(self.lockfile()).unwrap()).unwrap();
+        let entry = lock["plugin"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"].as_str() == Some(id))
+            .unwrap();
+        self.plugins_dir()
+            .join(entry["directory"].as_str().unwrap())
     }
 
     pub fn config_toml(&self) -> PathBuf {

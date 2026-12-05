@@ -53,7 +53,7 @@ fn install_git_subdir_records_rev_and_updates() {
     assert!(value["installed"]["note"].is_null());
     let rev = value["installed"]["rev"].as_str().expect("resolved rev");
     assert_eq!(rev.len(), 40, "{rev}");
-    let installed = home.plugins_dir().join("example.subdir");
+    let installed = home.installed_dir("example.subdir");
     assert!(installed.join("payload.txt").is_file());
     assert!(!installed.join(".git").exists());
     let lock = std::fs::read_to_string(home.lockfile()).unwrap();
