@@ -8,7 +8,31 @@ use super::args::bare_action;
 use super::test_support::{act, fx, tid};
 
 fn starts_a_job(action: &phux_config::keybind::ResolvedAction) -> bool {
-    let effects = fx(ArrangementDoc::single(tid(1))).run(action);
+    let temp = tempfile::tempdir().unwrap();
+    let manifest = temp.path().join("phux-plugin.toml");
+    std::fs::write(
+        &manifest,
+        r#"id = "com.example.tools"
+name = "Tools"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+[[actions]]
+id = "summarize"
+title = "Summarize"
+command = ["true"]
+"#,
+    )
+    .unwrap();
+    let mut fixture = fx(ArrangementDoc::single(tid(1)));
+    fixture.plugin_catalog = phux_plugin::catalog::CatalogSnapshot::from_entries(
+        &temp.path().join("config.toml"),
+        &[phux_config::plugin::PluginConfigEntry {
+            manifest,
+            enabled: true,
+        }],
+        1,
+    );
+    let effects = fixture.run(action);
     let started = effects.job.as_ref().map(Job::kind) == Some(JobKind::PluginAction);
     assert_eq!(started, !effects.bell, "a run that starts nothing bells");
     started

@@ -1,0 +1,271 @@
+//! Portable action polling on the real attach event path. Channels carry data;
+//! this stack frame alone borrows the live client and validates admission.
+use super::{AttachError, EventEnv};
+use crate::attach::plugin_session::{self, Invocation, Pending, refused, success};
+use phux_plugin::wire::{Effect, EffectResult, EffectValue};
+
+mod facts;
+mod panes;
+mod paste;
+
+impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
+    pub(super) async fn poll_extensions(&mut self) -> Result<bool, AttachError> {
+        let mut sessions = std::mem::take(self.ctx.plugin_sessions);
+        let mut changed = self.poll_profile(&mut sessions).await?;
+        if let Some(launch) = sessions.queued.take() {
+            if let Some(mut old) = sessions.active.take() {
+                changed |= self.remove_owned_views(&mut old);
+                old.shutdown().await;
+            }
+            match self.start_extension(launch, &sessions.config_path) {
+                Ok(invocation) => sessions.active = Some(invocation),
+                Err(reason) => self.extension_notice("Plugin action refused", &reason),
+            }
+        }
+        changed |= self.poll_active_extension(&mut sessions).await?;
+        *self.ctx.plugin_sessions = sessions;
+        changed |= self.ctx.overlays.dismiss_expired();
+        Ok(changed)
+    }
+
+    async fn poll_active_extension(
+        &mut self,
+        sessions: &mut plugin_session::Sessions,
+    ) -> Result<bool, AttachError> {
+        let Some(mut invocation) = sessions.active.take() else {
+            return Ok(false);
+        };
+        let mut changed = false;
+        if self.extension_current(&invocation) {
+            let (keep, updated) = self.poll_invocation(&mut invocation).await?;
+            changed |= updated;
+            if keep {
+                sessions.active = Some(invocation);
+                return Ok(changed);
+            }
+        } else {
+            tracing::info!(anchor = ?invocation.anchor, "portable invocation retired after attach/catalog/target replacement");
+        }
+        changed |= self.remove_owned_views(&mut invocation);
+        invocation.shutdown().await;
+        Ok(changed)
+    }
+
+    fn extension_current(&self, invocation: &Invocation) -> bool {
+        if *self.ctx.detach_pending
+            || self.ctx.switch_request.is_some()
+            || self.ctx.host_switch_request.is_some()
+        {
+            return false;
+        }
+        if !self.extension_anchor_visible(invocation) {
+            return false;
+        }
+        invocation.locally_current(
+            self.ctx.plugin_catalog.generation,
+            self.conn.server_id(),
+            self.ctx.engine_kernel,
+        )
+    }
+
+    fn start_extension(
+        &self,
+        launch: plugin_session::Launch,
+        path: &std::path::Path,
+    ) -> Result<Invocation, String> {
+        let current = phux_plugin::catalog::CatalogSnapshot::load(path, launch.generation)
+            .map_err(|e| e.to_string())?;
+        if &current != self.ctx.plugin_catalog {
+            return Err("catalog changed on disk; reload before invoking".into());
+        }
+        let server = self
+            .conn
+            .server_id()
+            .ok_or("no negotiated connection incarnation")?
+            .to_vec();
+        let session = phux_plugin::session::start_action_session(
+            path,
+            &launch.request,
+            plugin_session::CAPABILITIES,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(Invocation {
+            session,
+            plugin: launch.request.plugin_id,
+            completion_seen: false,
+            pending_binds: std::collections::HashMap::new(),
+            context: launch.request.context,
+            generation: launch.generation,
+            server,
+            anchor: launch.anchor,
+            anchor_group: launch.anchor_group,
+            replica: launch.replica,
+            holder: launch.holder,
+            pending: None,
+            owned: std::collections::BTreeMap::new(),
+            control: None,
+            next_handle: 1,
+        })
+    }
+
+    async fn poll_invocation(
+        &mut self,
+        invocation: &mut Invocation,
+    ) -> Result<(bool, bool), AttachError> {
+        match invocation.session.try_finish() {
+            Ok(output) => {
+                invocation.completion_seen = true;
+                if output.outcome != phux_plugin::session::SessionOutcome::Completed {
+                    self.extension_notice("Plugin action ended", &output.diagnostics);
+                }
+                return Ok((false, true));
+            }
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
+                invocation.completion_seen = true;
+                return Ok((false, true));
+            }
+            Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
+        }
+        if invocation.pending.is_some() {
+            return self.poll_extension_answer(invocation).await;
+        }
+        let Ok(request) = invocation.session.try_next_request() else {
+            return Ok((true, false));
+        };
+        let facts = match self.extension_facts(invocation).await {
+            Ok(facts) => facts,
+            Err(result) => {
+                invocation.reply(request.id, result);
+                return Ok((false, true));
+            }
+        };
+        self.apply_extension_request(invocation, request, &facts)
+            .await
+    }
+
+    async fn poll_extension_answer(
+        &self,
+        invocation: &mut Invocation,
+    ) -> Result<(bool, bool), AttachError> {
+        let Some(Pending::Dialog { id, answer }) = invocation.pending.as_ref() else {
+            return Ok((true, false));
+        };
+        let Some(result) = answer.take() else {
+            return Ok((true, false));
+        };
+        let id = *id;
+        let admission = self.extension_facts(invocation).await;
+        invocation.retire_dialog();
+        match admission {
+            Ok(_) => {
+                invocation.reply(id, result);
+                Ok((true, true))
+            }
+            Err(result) => {
+                invocation.reply(id, result);
+                Ok((false, true))
+            }
+        }
+    }
+
+    async fn apply_extension_request(
+        &mut self,
+        invocation: &mut Invocation,
+        request: phux_plugin::wire::EffectRequest,
+        facts: &facts::Facts,
+    ) -> Result<(bool, bool), AttachError> {
+        let result = match &request.effect {
+            Effect::Pick { .. } | Effect::Input { .. } => {
+                if self.ctx.overlays.asking() {
+                    refused("another question is already open")
+                } else {
+                    if let Some((overlay, answer)) =
+                        plugin_session::dialog::overlay(&request.effect, self.ctx.theme)
+                    {
+                        self.ctx.overlays.push(overlay);
+                        invocation.pending = Some(Pending::Dialog {
+                            id: request.id,
+                            answer,
+                        });
+                    }
+                    return Ok((true, true));
+                }
+            }
+            Effect::ReadPanes => success(self.pane_facts(invocation, facts)),
+            Effect::Notify { message, error } => {
+                let title = if *error { "Plugin error" } else { "Plugin" };
+                self.extension_notice(title, message);
+                success(EffectValue::Notified)
+            }
+            Effect::Paste { text } => {
+                return self.extension_paste(invocation, request.id, text).await;
+            }
+            _ => {
+                self.extension_pane_effect(invocation, &request.effect, facts)
+                    .await
+            }
+        };
+        invocation.reply(request.id, result);
+        Ok((true, true))
+    }
+
+    pub(super) async fn close_extension_float(
+        &mut self,
+        id: &phux_protocol::ResourceId,
+    ) -> Option<bool> {
+        let handle = self
+            .ctx
+            .plugin_sessions
+            .active
+            .as_ref()?
+            .owned
+            .iter()
+            .find(|(_, pane)| &pane.target.resource == id)?
+            .0
+            .clone();
+        let mut invocation = self.ctx.plugin_sessions.active.take()?;
+        let result = self.extension_close(&mut invocation, &handle).await;
+        let closed = matches!(result, EffectResult::Success { .. });
+        if !closed {
+            self.extension_notice("Plugin pane not closed", &format!("{result:?}"));
+        }
+        self.ctx.plugin_sessions.active = Some(invocation);
+        Some(closed)
+    }
+
+    async fn poll_profile(
+        &mut self,
+        sessions: &mut plugin_session::Sessions,
+    ) -> Result<bool, AttachError> {
+        let Some(open) = sessions.profiles.pop_front() else {
+            return Ok(false);
+        };
+        if open.generation != self.ctx.plugin_catalog.generation
+            || !self.extension_visible(&open.anchor)
+        {
+            sessions.profiles.clear();
+            return Ok(false);
+        }
+        let effects = super::run_action(&open.action, self.ctx, Some(&open.anchor), self.panes);
+        super::apply_action_effects(
+            effects,
+            self.out,
+            self.conn,
+            self.ctx,
+            self.focused_resource,
+            self.predict,
+            self.panes,
+        )
+        .await
+    }
+
+    fn extension_notice(&mut self, title: &str, message: &str) {
+        self.ctx
+            .overlays
+            .push(Box::new(crate::render::overlay::ToastOverlay::passthrough(
+                title,
+                vec![plugin_session::dialog::display_text(message, 4096)],
+                self.ctx.theme,
+            )));
+    }
+}

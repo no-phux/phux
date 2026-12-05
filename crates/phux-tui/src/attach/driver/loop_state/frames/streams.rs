@@ -22,6 +22,8 @@ impl super::super::SessionLoop {
     /// command drops the stream it would have bound.
     fn retire_attach_generation(&mut self, frame: &FrameKind) {
         if matches!(frame, FrameKind::Attached { .. }) {
+            self.plugin_sessions = crate::attach::plugin_session::Sessions::default();
+            self.overlays.dismiss_expired();
             self.pending_attach_ready = None;
             // A new aggregate generation: retired replies must not bind
             // streams or fold leaves.
@@ -47,8 +49,14 @@ impl super::super::SessionLoop {
         frame: &FrameKind,
     ) -> Result<bool, AttachError> {
         if let FrameKind::CommandResult { request_id, result } = frame
-            && let Some(terminal_id) = self.pending_stream_binds.remove(request_id)
+            && let Some(terminal_id) = self.pending_stream_binds.remove(request_id).or_else(|| {
+                self.plugin_sessions
+                    .active
+                    .as_mut()
+                    .and_then(|invocation| invocation.pending_binds.remove(request_id))
+            })
         {
+            self.retire_refused_plugin_attach(&terminal_id, result);
             // A document (named by the graph, or by the bootstrap an older
             // server sends before this reply) streams on the control lane
             // and binds nothing.
@@ -65,6 +73,26 @@ impl super::super::SessionLoop {
             return Ok(true);
         }
         Ok(false)
+    }
+
+    fn retire_refused_plugin_attach(
+        &self,
+        terminal: &phux_protocol::ResourceId,
+        result: &phux_protocol::wire::frame::CommandResult,
+    ) {
+        if matches!(result, phux_protocol::wire::frame::CommandResult::Ok) {
+            return;
+        }
+        let Some(invocation) = self.plugin_sessions.active.as_ref() else {
+            return;
+        };
+        if invocation
+            .owned
+            .values()
+            .any(|pane| &pane.target.resource == terminal)
+        {
+            invocation.session.cancel();
+        }
     }
 
     /// Bind streams opened by an attach or a local spawn, or report that

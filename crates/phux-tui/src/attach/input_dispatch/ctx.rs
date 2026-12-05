@@ -129,6 +129,10 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-local attention excursion: the first `next-attention` saves an
     /// origin that `return-from-attention` consumes.
     pub attention_navigation: &'a mut AttentionNavigation,
+    /// Attach-owned portable dialogue, never a process-wide job.
+    pub plugin_sessions: &'a mut crate::attach::plugin_session::Sessions,
+    /// Effective catalog paired with the keys and palette rows.
+    pub plugin_catalog: &'a phux_plugin::catalog::CatalogSnapshot,
     /// Enabled plugins' manifest `[[actions]]`, listed in the palette.
     pub plugin_actions: &'a [PluginActionEntry],
     /// Origin of the synchronous action currently being dispatched.
