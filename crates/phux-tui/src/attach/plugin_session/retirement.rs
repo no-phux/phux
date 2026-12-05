@@ -56,10 +56,13 @@ pub(super) async fn retire_all(
     .await;
     match retired {
         Ok(Ok(())) => {}
-        outcome => tracing::warn!(
-            ?outcome,
-            "owned plugin execution retirement unconfirmed; reconcile without retrying by handle"
-        ),
+        outcome => {
+            let targets: Vec<_> = owned
+                .values()
+                .map(|pane| (&pane.target, pane.resource))
+                .collect();
+            tracing::warn!(?outcome, ?targets, incarnation = ?server, "owned plugin execution retirement unconfirmed; reconcile exact executions without retrying by handle");
+        }
     }
 }
 

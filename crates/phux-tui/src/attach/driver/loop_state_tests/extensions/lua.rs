@@ -12,6 +12,12 @@ fn lua_package() -> Package {
         r#"
 rex.bind("ctrl+alt+l", "pane.focus_next")
 rex.bind("ctrl+alt+k", "client.palette.toggle")
+rex.action{ name = "native_view", title = "Native view", run = function()
+  local view, err = rex.session.view{}
+  assert(view ~= nil, tostring(err))
+  rex.ui.input{ title = "Live native host" }
+end }
+rex.bind("ctrl+alt+v", "native_view")
 rex.action{ name = "hold_owner", title = "Hold owner", run = function()
   rex.ui.input{ title = "Old owner held" }
   rex.client.queue("client.palette.toggle")
@@ -19,7 +25,7 @@ end }
 rex.bind("ctrl+alt+p", "hold_owner")
 rex.action{ name = "foreign", title = "Foreign", run = function()
   local result, err = rex.session.focus_next_pane{ session_id = "session:foreign" }
-  assert(result == nil and err.code == "stale")
+  assert(result == nil and tostring(err):find("code=stale", 1, true))
   rex.ui.input{ title = "Foreign scope refused" }
 end }
 rex.bind("ctrl+alt+x", "foreign")
@@ -51,6 +57,13 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
             Some(a.clone()),
             "Lua affects only its invoking client"
         );
+        key(&mut state, &mut client, &mut out, "C-M-v").await;
+        drive(&mut state, &mut client, &mut out, |state| {
+            state.overlays.asking()
+        })
+        .await;
+        assert!(String::from_utf8_lossy(&out).contains("Live native host"));
+        key(&mut state, &mut client, &mut out, "Escape").await;
         key(&mut state, &mut client, &mut out, "C-M-x").await;
         drive(&mut state, &mut client, &mut out, |state| {
             state.overlays.asking()
@@ -77,7 +90,7 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
         })
         .await;
         assert!(
-            !state.overlays.palette_visible(),
+            !state.overlays.is_active(),
             "cancelled old-worker continuation cannot open a fresh caller's palette"
         );
         key(&mut state, &mut client, &mut out, "C-M-p").await;
@@ -86,29 +99,25 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
         })
         .await;
         let old = state.lua.owner.token();
-        let attach = crate::attach::driver::session_io::send_attach(
-            &mut client,
-            AttachTarget::ByName("foreign".into()),
-        )
-        .await
-        .unwrap();
-        let attached = crate::attach::driver::session_io::wait_for_attached(&mut client, attach)
-            .await
-            .unwrap();
-        state
-            .on_server_frame(&mut client, &mut out, None, Ok(attached))
-            .await
-            .unwrap();
+        // Real reconnect/session-switch lifetime: the old attach retires and
+        // its connection closes BEFORE a fresh attach selects another session.
+        // A second ATTACH on an already attached connection is correctly refused.
+        state.retire_extensions().await;
         assert!(!old.load(std::sync::atomic::Ordering::Acquire) && !state.overlays.asking());
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.layout_read_complete && state.mirror.focused_resource == Some(foreign.clone())
-        })
-        .await;
+        drop((state, client));
+        let (mut state, mut client, mut out) = Box::pin(open_target(&socket, "foreign")).await;
+        package.install(&mut state);
+        assert_eq!(state.mirror.focused_resource, Some(foreign));
+        assert!(!state.overlays.is_active());
         key(&mut state, &mut client, &mut out, "C-M-k").await;
         drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.palette_visible()
+            state.overlays.is_active()
         })
         .await;
+        assert!(
+            String::from_utf8_lossy(&out).contains("Commands"),
+            "current owner opened the native palette"
+        );
         state.retire_extensions().await;
         drop((state, client, observer, observer_client));
         join_after_shutdown(shutdown, server).await;

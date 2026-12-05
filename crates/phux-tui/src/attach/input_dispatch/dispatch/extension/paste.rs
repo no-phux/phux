@@ -11,6 +11,30 @@ use phux_protocol::{
 };
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
+    pub(super) async fn poll_extension_paste_receipt(
+        &self,
+        invocation: &mut Invocation,
+    ) -> Result<(bool, bool), super::AttachError> {
+        let Some(Pending::Paste { id, result, .. }) = invocation.pending.as_mut() else {
+            return Ok((true, false));
+        };
+        let Some(result) = result.take() else {
+            return Ok((true, false));
+        };
+        let id = *id;
+        invocation.pending = None;
+        match self.extension_facts(invocation).await {
+            Ok(_) => {
+                invocation.reply(id, result);
+                Ok((true, true))
+            }
+            Err(stale) => {
+                invocation.reply(id, stale);
+                Ok((false, true))
+            }
+        }
+    }
+
     pub(super) async fn extension_paste(
         &mut self,
         invocation: &mut Invocation,
@@ -145,6 +169,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         invocation.pending = Some(Pending::Paste {
             id,
             operation: operation_id_hex(&operation),
+            result: None,
         });
         if let Err(error) = super::super::send_replay_frames(self.conn, journal, &frames).await {
             invocation.pending = None;
