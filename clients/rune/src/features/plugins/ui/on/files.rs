@@ -67,31 +67,7 @@ fn walk(root: &Path) -> Result<(Vec<Found>, Stamp), String> {
                 ));
             }
             let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') {
-                continue;
-            }
-            // The entry's own type: a symlink reads as one, never as its target.
-            let Ok(kind) = entry.file_type() else {
-                continue;
-            };
-            let at = entry.path();
-            if kind.is_dir() {
-                if depth < MAX_DEPTH {
-                    stack.push((at, depth + 1));
-                }
-            } else if kind.is_file() && is_script(&name) {
-                let meta = entry
-                    .metadata()
-                    .map_err(|error| format!("{}: {error}", at.display()))?;
-                let path = relative(root, &at)?;
-                stamp.push((path.clone(), meta.len(), meta.modified().ok()));
-                found.push(Found {
-                    path,
-                    at,
-                    len: meta.len(),
-                });
-            }
+            visit(root, entry, depth, &mut stack, &mut found, &mut stamp)?;
         }
     }
     if found.len() > MAX_FILES {
@@ -103,6 +79,47 @@ fn walk(root: &Path) -> Result<(Vec<Found>, Stamp), String> {
     found.sort_by(|a, b| a.path.cmp(&b.path));
     stamp.sort();
     Ok((found, Stamp(stamp)))
+}
+
+/// Classify one directory entry without following a symlink. The caller counts
+/// every entry, including those skipped here, before visiting it.
+fn visit(
+    root: &Path,
+    entry: std::fs::DirEntry,
+    depth: usize,
+    stack: &mut Vec<(PathBuf, usize)>,
+    found: &mut Vec<Found>,
+    stamp: &mut Vec<(String, u64, Option<SystemTime>)>,
+) -> Result<(), String> {
+    let name = entry.file_name().to_string_lossy().into_owned();
+    if name.starts_with('.') {
+        return Ok(());
+    }
+    // The entry's own type: a symlink reads as one, never as its target.
+    let Ok(kind) = entry.file_type() else {
+        return Ok(());
+    };
+    let at = entry.path();
+    if kind.is_dir() {
+        if depth < MAX_DEPTH {
+            stack.push((at, depth + 1));
+        }
+        return Ok(());
+    }
+    if !kind.is_file() || !is_script(&name) {
+        return Ok(());
+    }
+    let meta = entry
+        .metadata()
+        .map_err(|error| format!("{}: {error}", at.display()))?;
+    let path = relative(root, &at)?;
+    stamp.push((path.clone(), meta.len(), meta.modified().ok()));
+    found.push(Found {
+        path,
+        at,
+        len: meta.len(),
+    });
+    Ok(())
 }
 
 fn relative(root: &Path, at: &Path) -> Result<String, String> {

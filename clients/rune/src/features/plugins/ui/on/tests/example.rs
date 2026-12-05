@@ -27,15 +27,13 @@ fn the_agent_board_example_runs_end_to_end() {
     let (dir, config) = example_config();
     let mut rt = plugins_window(true, GALLERY);
     rt.on_key = Some(Desk::key);
-    let loader_config = config.clone();
     rt.update(|d, _| {
         d.labs.flags.insert(PLUGIN_UI.to_owned(), true);
-        let mut ui = PluginUi::with_trust(trust(None));
-        ui.loader = Some(super::super::Loader::start(loader_config, None).expect("loader"));
-        d.features.plugin_ui = ui;
+        d.features.plugin_ui = PluginUi::with_trust(trust(None));
         d.plugins.actions.config = config.clone();
         d.plugins.actions.log = dir.path().join("actions.log");
     });
+    admit_native_source(&mut rt, &config);
     reload::poll_until(&mut rt, "the prompt", |rt| {
         rt.find("plugin-ui-prompt").is_some()
     });
