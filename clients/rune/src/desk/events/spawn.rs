@@ -3,6 +3,25 @@
 use super::{Client, Desk, NoticeKind, ResourceId};
 
 impl Desk {
+    pub(super) fn creation(
+        &mut self,
+        client: &Client,
+        request: u32,
+        outcome: phux_client_runtime::control::TerminalCreationOutcome,
+    ) -> bool {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if self.plugin_creation(client, request, &outcome) {
+            return true;
+        }
+        self.apply_connection(
+            client,
+            phux_client_runtime::control::Event::TerminalCreation {
+                request_id: request,
+                outcome,
+            },
+        )
+    }
+
     pub(super) fn spawned(
         &mut self,
         client: &Client,
@@ -10,10 +29,6 @@ impl Desk {
         id: Option<ResourceId>,
         error: Option<String>,
     ) -> bool {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        if self.plugin_spawned(client, request, id.as_ref(), error.as_deref()) {
-            return true;
-        }
         if self.popup_spawned(client, request, id.as_ref(), error.as_deref()) {
             return true;
         }

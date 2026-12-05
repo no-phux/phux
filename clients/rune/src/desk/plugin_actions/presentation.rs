@@ -32,7 +32,7 @@ impl Desk {
         };
         let submission = client.with_control(|control| {
             super::session::matches_dialogue_control(d, control)
-                .then(|| control.submit_spawn(request))
+                .then(|| control.submit_spawn_once(request))
         });
         match submission.and_then(|submission| self.accept_spawn(submission)) {
             Some(spawn) => {
@@ -162,9 +162,6 @@ impl Desk {
         resource: Option<&ResourceId>,
         error: Option<&str>,
     ) -> bool {
-        if self.retire_plugin_spawn_answer(client, spawn_id) {
-            return true;
-        }
         let Some(mut d) = self.plugins.dialogue.take() else {
             return false;
         };
@@ -346,6 +343,9 @@ impl Desk {
     ) -> bool {
         if self.retire_plugin_layout_answer(client, operation, outcome) {
             return true;
+        }
+        if !self.connection.owns_client(client) {
+            return false;
         }
         let Some(mut d) = self.plugins.dialogue.take() else {
             return false;

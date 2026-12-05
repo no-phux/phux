@@ -184,6 +184,7 @@ impl Desk {
                     session: None,
                     prompt: None,
                     waiting: None,
+                    unresolved: Vec::new(),
                     owned: Vec::new(),
                     next_handle: 0,
                     native: None,

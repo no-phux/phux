@@ -12,7 +12,7 @@ use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 
 use crate::features::plugins::{
     Catalog, catalog as contributions,
-    dialogue::{Dialogue, NativePlan, OwnedPane, Prompt, Scope, Waiting},
+    dialogue::{Dialogue, NativePlan, OwnedPane, Prompt, Scope, UnresolvedCreation, Waiting},
     receive,
     retirement::{MAX_RETIREMENTS, Pending as RetiredPending, Retirement},
     worker,
@@ -20,6 +20,7 @@ use crate::features::plugins::{
 
 use super::{Desk, NoticeKind};
 
+mod creation;
 mod effects;
 mod legacy;
 mod native;

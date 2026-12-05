@@ -43,6 +43,7 @@ pub(crate) struct Retirement {
     pub(crate) completed: bool,
     pub(crate) panes: Vec<OwnedPane>,
     pub(crate) pending: Option<Pending>,
+    pub(crate) unresolved: Vec<super::dialogue::UnresolvedCreation>,
     pub(crate) cleanup: Option<OperationId>,
     pub(crate) blocked: bool,
     pub(crate) requested_arrangement: bool,

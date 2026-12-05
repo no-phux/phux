@@ -16,7 +16,8 @@ impl Desk {
             .then(|| self.connection.popup.pending_request())
             .flatten();
         let pending = take_pending(d, popup_request);
-        if d.session.is_none() && d.owned.is_empty() && pending.is_none() {
+        if d.session.is_none() && d.owned.is_empty() && pending.is_none() && d.unresolved.is_empty()
+        {
             return;
         }
         if let Some(session) = &d.session {
@@ -34,6 +35,7 @@ impl Desk {
             session,
             panes,
             pending,
+            unresolved: std::mem::take(&mut d.unresolved),
             cleanup: None,
             blocked: false,
             requested_arrangement: false,
@@ -108,7 +110,7 @@ impl Desk {
     }
 
     fn advance_retirement(&mut self, r: &mut Retirement) -> bool {
-        if r.blocked || r.pending.is_some() || r.cleanup.is_some() {
+        if r.blocked || r.pending.is_some() || r.cleanup.is_some() || !r.unresolved.is_empty() {
             self.warn_retirement(r);
             return false;
         }
@@ -209,7 +211,12 @@ impl Desk {
         });
     }
 
-    pub(super) fn retire_plugin_spawn_answer(&mut self, client: &Client, request: u32) -> bool {
+    pub(super) fn retire_plugin_spawn_answer(
+        &mut self,
+        client: &Client,
+        request: u32,
+        outcome: &phux_client_runtime::control::TerminalCreationOutcome,
+    ) -> bool {
         let Some(r) = self.plugins.retiring.iter_mut().find(|r| {
             owns_client(&r.scope, client)
                 && matches!(r.pending, Some(RetiredPending::Spawn(id)) if id == request)
@@ -217,6 +224,16 @@ impl Desk {
             return false;
         };
         r.pending = None;
+        if !matches!(
+            outcome,
+            phux_client_runtime::control::TerminalCreationOutcome::Refused { .. }
+        ) {
+            r.unresolved.push(super::UnresolvedCreation {
+                request,
+                outcome: outcome.clone(),
+            });
+            self.plugins.actions.note("Retired native creation has no immutable execution witness; courier remains pinned. No numeric-handle cleanup was attempted.".into());
+        }
         self.connection.spawn_servers.remove(&request);
         true
     }
