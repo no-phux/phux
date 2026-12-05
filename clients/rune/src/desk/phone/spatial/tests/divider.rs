@@ -1,141 +1,13 @@
-//! A divider's ratio ahead of the server: an arrow step moves the panes at
-//! once and on the stage's spring, a released drag stays where it was
-//! dropped, and the replica's ratio takes over once it has the write.
+//! Native divider commits are private to a Desk, not optimistic server writes.
 
-use super::fixture::{fixture, install, poll, settle_springs};
+use super::fixture::{fixture, install, outbound, poll, settle_springs, stored};
 use super::*;
 use crate::test_support::drive::TICK;
+use phux_client_core::layout::ArrangementDoc;
+use phux_client_runtime::Client;
+use phux_protocol::wire::frame::{Command, FrameKind};
 
-fn ratio(rt: &rune::Runtime<Desk>) -> f32 {
-    match rt.state.connection.layout.as_ref() {
-        Some(&LayoutNode::Split { ratio, .. }) => ratio,
-        other => panic!("not a split: {other:?}"),
-    }
-}
-
-/// The stored arrangement, its tabs the same, with its root divider at
-/// `ratio`.
-fn at(
-    client: &phux_client_runtime::Client,
-    ratio: f32,
-) -> phux_client_core::layout::ArrangementDoc {
-    let mut changed = super::fixture::stored(client);
-    let Some(LayoutNode::Split { ratio: r, .. }) = changed.groups[0].state.tree.as_mut() else {
-        panic!("split")
-    };
-    *r = ratio;
-    changed
-}
-
-fn gutter(rt: &rune::Runtime<Desk>) -> f32 {
-    rt.presented("divider-[]").expect("the divider").0[0]
-}
-
-#[test]
-fn an_arrow_step_moves_at_once_and_holds_until_the_server_has_it() {
-    let (client, mut rt) = fixture(false);
-    // Room for the step: the fixture's phone-sized window holds every
-    // pane at its floor.
-    rt.set_viewport((1280.0, 720.0), 2.0);
-    settle_springs(&mut rt);
-    let from = gutter(&rt);
-    // What the divider's arrow key does.
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
-    assert!((ratio(&rt) - 0.3).abs() < 1e-6, "shown before any echo");
-    rt.frame(TICK);
-    rt.frame(TICK * 3.0);
-    let moving = gutter(&rt);
-    settle_springs(&mut rt);
-    let to = gutter(&rt);
-    assert!(to > from + 1.0, "the step moves the gutter: {from} to {to}");
-    assert!(
-        moving > from + 0.5 && moving < to - 0.5,
-        "on a spring: {moving}"
-    );
-    poll(&mut rt);
-    assert!(
-        (ratio(&rt) - 0.3).abs() < 1e-6,
-        "a poll before the echo keeps it"
-    );
-    assert!(rt.state.connection.divider.ahead());
-    install(&client, &at(&client, 0.3), 2);
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.3).abs() < 1e-6);
-    assert!(!rt.state.connection.divider.ahead(), "the replica has it");
-    // Another client's ratio shows from then on.
-    install(&client, &at(&client, 0.6), 3);
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.6).abs() < 1e-6);
-}
-
-#[test]
-fn a_dropped_divider_stays_put_until_the_echo_and_a_refusal_puts_it_back() {
-    let (_client, mut rt) = fixture(false);
-    let (x, y) = rt.find("divider-[]").unwrap();
-    rt.pointer_down(x, y);
-    rt.pointer_move(x + 60.0, y);
-    rt.frame(TICK);
-    let dragged = ratio(&rt);
-    assert!(dragged > 0.25, "the drag previews");
-    rt.pointer_up(x + 60.0, y);
-    rt.frame(TICK);
-    assert!(
-        (ratio(&rt) - dragged).abs() < 1e-6,
-        "no snap back on release"
-    );
-    poll(&mut rt);
-    assert!((ratio(&rt) - dragged).abs() < 1e-6, "nor on the next poll");
-    let operation = *rt
-        .state
-        .connection
-        .layout_ops
-        .iter()
-        .next()
-        .expect("the write");
-    rt.update(move |d, _| d.divider_answered(operation, true));
-    poll(&mut rt);
-    assert!(
-        (ratio(&rt) - 0.25).abs() < 1e-6,
-        "a refused write shows the server's ratio again"
-    );
-}
-
-#[test]
-fn an_accepted_write_gives_way_once_the_replica_moves_on() {
-    let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
-    let operation = *rt
-        .state
-        .connection
-        .layout_ops
-        .iter()
-        .next()
-        .expect("the write");
-    rt.update(move |d, _| d.divider_answered(operation, false));
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.3).abs() < 1e-6, "answered, not yet heard");
-    // The server kept a ratio of its own (rounded, or another write won).
-    install(&client, &at(&client, 0.35), 2);
-    poll(&mut rt);
-    assert!(
-        (ratio(&rt) - 0.35).abs() < 1e-6,
-        "the replica's ratio shows"
-    );
-    assert!(!rt.state.connection.divider.ahead());
-}
-
-/// The stored arrangement's tree, and the session and tab it shows.
-fn stored_tree(
-    client: &phux_client_runtime::Client,
-) -> (LayoutNode, (phux_protocol::ids::SessionKey, [u8; 16])) {
-    let doc = super::fixture::stored(client);
-    let session = phux_protocol::ids::SessionKey::new([1; 16]).expect("a key");
-    let group = &doc.groups[0];
-    (
-        group.state.tree.clone().expect("a tree"),
-        (session, group.id),
-    )
-}
+mod geometry;
 
 fn root_ratio(tree: &LayoutNode) -> f32 {
     let LayoutNode::Split { ratio, .. } = tree else {
@@ -144,67 +16,216 @@ fn root_ratio(tree: &LayoutNode) -> f32 {
     *ratio
 }
 
+fn ratio(rt: &rune::Runtime<Desk>) -> f32 {
+    root_ratio(rt.state.connection.layout.as_ref().expect("layout"))
+}
+
+fn at(client: &Client, ratio: f32) -> ArrangementDoc {
+    let mut changed = stored(client);
+    let Some(LayoutNode::Split { ratio: r, .. }) = changed.groups[0].state.tree.as_mut() else {
+        panic!("split")
+    };
+    *r = ratio;
+    changed
+}
+
+fn no_write(client: &Client, rt: &rune::Runtime<Desk>) {
+    assert!(
+        rt.state.connection.layout_ops.is_empty(),
+        "no operation/receipt"
+    );
+    assert!(!rt.state.splits_waiting(), "no optimistic echo polling");
+    for frame in outbound(client) {
+        assert!(
+            !matches!(
+                frame,
+                FrameKind::Command {
+                    command: Command::ArrangementReplace { .. },
+                    ..
+                }
+            ),
+            "local resize sent {frame:?}"
+        );
+    }
+}
+
+fn gutter(rt: &rune::Runtime<Desk>) -> f32 {
+    rt.presented("divider-[]").expect("the divider").0[0]
+}
+
 #[test]
-fn a_written_ratio_shows_only_on_the_tab_it_was_written_to() {
+fn an_arrow_step_moves_on_the_spring_and_survives_shared_ratio_updates() {
     let (client, mut rt) = fixture(false);
+    rt.set_viewport((1280.0, 720.0), 2.0);
+    settle_springs(&mut rt);
+    let from = gutter(&rt);
     rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
     assert!((ratio(&rt) - 0.3).abs() < 1e-6);
-    let (tree, (session, group)) = stored_tree(&client);
-    let other = rt
-        .state
-        .divider_shown(&client, tree.clone(), Some((session, [9; 16])));
+    rt.frame(TICK);
+    rt.frame(TICK * 3.0);
+    let moving = gutter(&rt);
+    settle_springs(&mut rt);
+    let to = gutter(&rt);
+    assert!(to > from + 1.0, "gutter: {from} to {to}");
+    assert!(moving > from + 0.5 && moving < to - 0.5, "spring: {moving}");
+    no_write(&client, &rt);
+    install(&client, &at(&client, 0.6), 2);
+    poll(&mut rt);
     assert!(
-        (root_ratio(&other) - 0.25).abs() < 1e-6,
-        "another tab with a split there keeps its own ratio"
+        (ratio(&rt) - 0.3).abs() < 1e-6,
+        "no echo or timeout ownership"
     );
-    assert!(rt.state.connection.divider.ahead(), "kept for its own tab");
-    let own = rt
-        .state
-        .divider_shown(&client, tree, Some((session, group)));
     assert!(
-        (root_ratio(&own) - 0.3).abs() < 1e-6,
-        "its own tab shows it"
+        (root_ratio(stored(&client).groups[0].state.tree.as_ref().unwrap()) - 0.6).abs() < 1e-6
     );
+    no_write(&client, &rt);
 }
 
 #[test]
-fn a_cancelled_write_lets_go_of_its_ratio() {
+fn a_dropped_divider_stays_private_and_shared_receipts_cannot_revert_it() {
     let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
-    assert!(rt.state.connection.divider.ahead());
-    // The connection closes: its placements, the divider's write among
-    // them, are cancelled, and their receipts never come.
-    let mut observation = client.take_activity();
-    observation.status = phux_client_runtime::control::Status::Closed;
-    let observer = std::sync::Arc::clone(&client);
-    rt.update(move |d, tx| {
-        d.observe(&observer, observation, tx);
-    });
-    assert!(!rt.state.connection.divider.ahead());
+    let (x, y) = rt.find("divider-[]").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_move(x + 60.0, y);
+    rt.frame(TICK);
+    let dragged = ratio(&rt);
+    assert!(dragged > 0.25, "the drag previews");
+    rt.pointer_up(x + 60.0, y);
+    rt.frame(TICK);
+    poll(&mut rt);
+    assert!(
+        (ratio(&rt) - dragged).abs() < 1e-6,
+        "no snap back on release/poll"
+    );
+    assert!(
+        (root_ratio(stored(&client).groups[0].state.tree.as_ref().unwrap()) - 0.25).abs() < 1e-6
+    );
+    no_write(&client, &rt);
 }
 
 #[test]
-fn a_new_connection_lets_go_of_a_ratio_written_on_the_old() {
+fn two_windows_on_one_arrangement_resize_independently_in_both_orders() {
+    let (client, mut a) = fixture(false);
+    let (peer, mut b) = fixture(false);
+    install(&peer, &stored(&client), 2);
+    poll(&mut b);
+    for rt in [&mut a, &mut b] {
+        rt.set_viewport((1280.0, 720.0), 2.0);
+        settle_springs(rt);
+    }
+    let before_b = gutter(&b);
+    a.update(|d, _| d.drag_divider(Vec::new(), 0.35, true));
+    settle_springs(&mut a);
+    poll(&mut b);
+    assert!((ratio(&a) - 0.35).abs() < 1e-6);
+    assert!((ratio(&b) - 0.25).abs() < 1e-6);
+    assert!((gutter(&b) - before_b).abs() < 0.1);
+    let after_a = gutter(&a);
+    b.update(|d, _| d.drag_divider(Vec::new(), 0.65, true));
+    settle_springs(&mut b);
+    poll(&mut a);
+    assert!((ratio(&b) - 0.65).abs() < 1e-6);
+    assert!((ratio(&a) - 0.35).abs() < 1e-6);
+    assert!((gutter(&a) - after_a).abs() < 0.1);
+    no_write(&client, &a);
+    no_write(&peer, &b);
+    assert_eq!(stored(&client), stored(&peer));
+}
+
+#[test]
+fn focus_zoom_viewport_and_group_metadata_keep_private_geometry() {
     let (client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
-    let (tree, context) = stored_tree(&client);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    rt.update(|d, _| d.focus_pane(&id(2)));
+    poll(&mut rt);
+    rt.update(|d, _| d.toggle_zoom());
+    rt.update(|d, _| d.toggle_zoom());
+    rt.set_viewport((1280.0, 720.0), 2.0);
+    let mut doc = stored(&client);
+    doc.groups[0].name = "renamed".into();
+    doc.groups.swap(0, 1);
+    doc.active = 1;
+    install(&client, &doc, 2);
+    poll(&mut rt);
+    assert!((ratio(&rt) - 0.4).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
+fn changed_topology_invalidates_only_its_group_and_does_not_reappear() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let original = stored(&client);
+    let mut doc = original.clone();
+    doc.groups[0].state.tree =
+        phux_client_core::layout::kill_pane(doc.groups[0].state.tree.as_ref().unwrap(), &id(2))
+            .unwrap();
+    install(&client, &doc, 2);
+    poll(&mut rt);
+    assert!((ratio(&rt) - 0.25).abs() < 1e-6);
+    install(&client, &original, 3);
+    poll(&mut rt);
+    assert!(
+        (ratio(&rt) - 0.25).abs() < 1e-6,
+        "old witness cannot revive"
+    );
+    no_write(&client, &rt);
+}
+
+#[test]
+fn a_reconnect_clears_committed_geometry_and_held_preview() {
+    let (client, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.6, false));
     client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
-    let shown = rt.state.divider_shown(&client, tree, Some(context));
-    assert!((root_ratio(&shown) - 0.25).abs() < 1e-6);
-    assert!(!rt.state.connection.divider.ahead());
+    rt.update(|d, _| {
+        d.refresh_layout(&client);
+    });
+    assert_eq!(
+        rt.state.connection.layout,
+        Some(LayoutNode::Leaf(id(1))),
+        "no stale group while detached"
+    );
+    assert!(!rt.state.connection.divider.dragging());
 }
 
 #[test]
-fn a_write_never_heard_of_gives_way_in_time() {
-    let (_client, mut rt) = fixture(false);
-    rt.update(|d, _| d.drag_divider(Vec::new(), 0.3, true));
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.3).abs() < 1e-6, "waiting");
-    rt.state
-        .connection
-        .divider
-        .age(std::time::Duration::from_secs(4));
-    poll(&mut rt);
-    assert!((ratio(&rt) - 0.25).abs() < 1e-6, "the replica's ratio");
-    assert!(!rt.state.connection.divider.ahead());
+fn a_replacement_client_with_identical_ids_cannot_inherit_geometry() {
+    let (old, mut rt) = fixture(false);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (replacement, _peer) = fixture(false);
+    install(&replacement, &stored(&old), 2);
+    rt.state.connection.client = Some(replacement.clone());
+    rt.update(|d, _| {
+        d.refresh_layout(&replacement);
+    });
+    assert!((ratio(&rt) - 0.25).abs() < 1e-6);
+}
+
+#[test]
+fn canonical_edits_after_private_resize_cannot_leak_the_ratio() {
+    let (client, mut rt) = fixture(false);
+    let before = stored(&client);
+    rt.update(|d, _| d.drag_divider(Vec::new(), 0.4, true));
+    let (_, canonical) = rt.state.arrangement(&client).unwrap();
+    assert_eq!(canonical.groups[0].state.tree, before.groups[0].state.tree);
+    let tree = canonical.groups[0].state.tree.as_ref().unwrap();
+    let closed = phux_client_core::layout::kill_pane(tree, &id(2))
+        .unwrap()
+        .unwrap();
+    assert!((root_ratio(&closed) - 0.25).abs() < 1e-6);
+    let split = phux_client_core::layout::split_at(tree, &id(1), &id(6), SplitDir::Horizontal, 0.5)
+        .unwrap();
+    assert!((root_ratio(&split) - 0.25).abs() < 1e-6);
+    no_write(&client, &rt);
+}
+
+#[test]
+fn native_divider_keeps_its_bounds_and_rejects_nonfinite_input() {
+    let (client, mut rt) = fixture(false);
+    for (input, expected) in [(0.0, 0.1), (1.0, 0.9), (f32::NAN, 0.9)] {
+        rt.update(|d, _| d.drag_divider(Vec::new(), input, true));
+        assert!((ratio(&rt) - expected).abs() < 1e-6);
+    }
+    no_write(&client, &rt);
 }
