@@ -11,6 +11,18 @@ use super::{Desk, NoticeKind};
 mod receipts;
 pub(super) use receipts::Receipts;
 
+/// What one observed batch did to the window.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Observed {
+    /// Something the view reads changed.
+    pub changed: bool,
+    /// The arrangement may have moved: not output alone.
+    pub rearrange: bool,
+    /// The server's shape changed (a terminal, a session, the topology),
+    /// not just what prints: news that moves on its springs.
+    pub reshaped: bool,
+}
+
 impl Desk {
     /// What an observation says about the connection itself. The topology
     /// is only sampled when the batch can have changed it.
@@ -65,9 +77,9 @@ impl Desk {
         client: &Client,
         mut observation: Observation,
         tx: &mut Tx,
-    ) -> (bool, bool, bool) {
+    ) -> Observed {
         if !self.connection.owns_client(client) {
-            return (false, false, false);
+            return Observed::default();
         }
         // Qualify this observation's handles without sampling a newer HELLO
         // for an old batch. The epoch and identity are read under one lock.
@@ -76,7 +88,7 @@ impl Desk {
                 .then(|| control.server().map(|server| server.id.clone()))
         });
         let Some(scope) = scope else {
-            return (false, false, false);
+            return Observed::default();
         };
         let mut changed = false;
         if observation.topology.is_some()
@@ -99,7 +111,11 @@ impl Desk {
         for event in observation.events {
             changed |= self.apply(client, event, tx);
         }
-        (changed, rearrange, reshaped)
+        Observed {
+            changed,
+            rearrange,
+            reshaped,
+        }
     }
 
     pub(super) fn apply(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
