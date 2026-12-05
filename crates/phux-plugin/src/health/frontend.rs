@@ -43,7 +43,7 @@ pub(super) fn populate(
         for id in &row.unavailable_contributions {
             plugin
                 .contributions
-                .push(unavailable_entry(id, row, configured));
+                .push(unavailable_entry(id, row, configured, client));
         }
         plugin.ui = current_ui(row, configured, client);
     }
@@ -143,6 +143,12 @@ fn entry_support(
         );
     }
     let (mut support, mut reason) = if let Some(fact) = overrides.first() {
+        if fact.reason.trim().is_empty() {
+            return (
+                None,
+                "frontend per-entry support observation lacks a precise reason".into(),
+            );
+        }
         (fact.support, fact.reason.clone())
     } else if client.supported_kinds.contains(&entry.id.kind) {
         (
@@ -189,15 +195,21 @@ fn entry_activation(
         );
     }
     let registered = client.active.contains(&entry.id);
-    if support == Some(ContributionSupport::Unsupported) && registered {
+    if registered && (support.is_none() || support == Some(ContributionSupport::Unsupported)) {
         return HealthFact::unknown(
             evidence,
             generation,
-            "frontend supplied contradictory unsupported and registered facts",
+            "frontend support and registration facts are contradictory or incomplete",
         );
     }
     if let Some(state) = fact.and_then(|fact| fact.state) {
-        return exception_activation(state, registered, fact, evidence, generation);
+        return exception_activation(
+            state,
+            registered,
+            fact.map_or("native owner exception", |fact| fact.reason.as_str()),
+            evidence,
+            generation,
+        );
     }
     let state = if registered {
         ContributionState::Active
@@ -219,7 +231,7 @@ fn entry_activation(
 fn exception_activation(
     state: ContributionState,
     registered: bool,
-    fact: Option<&ContributionOverride>,
+    reason: &str,
     evidence: HealthSource,
     generation: Option<u64>,
 ) -> HealthFact<ContributionState> {
@@ -232,18 +244,19 @@ fn exception_activation(
             "frontend registration and per-entry exception contradict one another",
         );
     }
-    HealthFact::known(
-        state,
-        evidence,
-        generation,
-        fact.map_or("native owner exception", |fact| &fact.reason),
-    )
+    let reason = if reason.trim().is_empty() {
+        "native owner reported this state without a diagnostic"
+    } else {
+        reason
+    };
+    HealthFact::known(state, evidence, generation, reason)
 }
 
 fn unavailable_entry(
     id: &ContributionId,
     row: &CatalogRow,
     configured: &CatalogSnapshot,
+    client: Option<&FrontendObservation<'_>>,
 ) -> ContributionHealth {
     let reason = exclusion_reason(id, row);
     let root = configured
@@ -261,13 +274,35 @@ fn unavailable_entry(
             Some(configured.generation),
             &reason,
         ),
-        activation: HealthFact::known(
-            ContributionState::Inactive,
-            HealthSource::Catalog,
-            Some(configured.generation),
-            &reason,
-        ),
+        activation: unavailable_activation(id, configured, client),
     }
+}
+
+fn unavailable_activation(
+    id: &ContributionId,
+    configured: &CatalogSnapshot,
+    client: Option<&FrontendObservation<'_>>,
+) -> HealthFact<ContributionState> {
+    let Some(client) = client else {
+        return HealthFact::unknown(
+            unavailable("frontend"),
+            None,
+            "catalog exclusion does not prove another frontend retired an older registration",
+        );
+    };
+    if !activation::same_source(configured, client.catalog) || client.active.contains(id) {
+        return HealthFact::unknown(
+            source(client),
+            Some(client.catalog.generation),
+            "excluded current declaration has no matching native observation; actual retained registrations are separate",
+        );
+    }
+    HealthFact::known(
+        ContributionState::Inactive,
+        source(client),
+        Some(client.catalog.generation),
+        "excluded declaration absent from this caller's complete native registration set",
+    )
 }
 
 fn exclusion_reason(id: &ContributionId, row: &CatalogRow) -> String {
@@ -407,45 +442,123 @@ fn ui_facts(
             ),
         );
     };
+    let overrides: Vec<_> = client
+        .ui_overrides
+        .iter()
+        .filter(|fact| fact.plugin_id == manifest.id)
+        .take(2)
+        .collect();
+    let (support, reason) = script_support(client, &overrides);
+    let supported = support.map_or_else(
+        || HealthFact::unknown(source(client), Some(client.catalog.generation), &reason),
+        |support| {
+            HealthFact::known(
+                support,
+                source(client),
+                Some(client.catalog.generation),
+                &reason,
+            )
+        },
+    );
+    let active = ui_activation(
+        manifest,
+        client,
+        support,
+        overrides.first().copied(),
+        overrides.len() > 1,
+    );
+    (supported, active)
+}
+
+fn script_support(
+    client: &FrontendObservation<'_>,
+    overrides: &[&UiOverride],
+) -> (Option<ContributionSupport>, String) {
+    if overrides.len() > 1 {
+        return (None, "ambiguous per-plugin script observations".into());
+    }
+    if let Some(fact) = overrides.first() {
+        if fact.reason.trim().is_empty() {
+            return (
+                None,
+                "script support observation lacks a precise reason".into(),
+            );
+        }
+        return (Some(fact.support), fact.reason.clone());
+    }
+    if client.ui.reason.trim().is_empty() {
+        return (
+            None,
+            "calling frontend supplied no confined script support reason".into(),
+        );
+    }
     let support = if client.ui.supported {
         ContributionSupport::Supported
     } else {
         ContributionSupport::Unsupported
     };
-    let registered = client.active_ui.contains(&manifest.id);
+    (Some(support), client.ui.reason.clone())
+}
+
+fn ui_activation(
+    manifest: &phux_config::plugin::PluginManifest,
+    client: &FrontendObservation<'_>,
+    support: Option<ContributionSupport>,
+    fact: Option<&UiOverride>,
+    ambiguous: bool,
+) -> HealthFact<ContributionState> {
+    let evidence = source(client);
+    let generation = Some(client.catalog.generation);
+    if ambiguous {
+        return HealthFact::unknown(
+            evidence,
+            generation,
+            "ambiguous script instance observations",
+        );
+    }
     let installed = client.catalog.manifests.iter().any(|actual| {
         actual.id == manifest.id
             && actual.plugin_root == manifest.plugin_root
             && actual.ui == manifest.ui
     });
-    let supported = HealthFact::known(
-        support,
-        source(client),
-        Some(client.catalog.generation),
-        &client.ui.reason,
-    );
-    let active = if registered && !client.ui.supported {
-        HealthFact::unknown(
-            source(client),
-            Some(client.catalog.generation),
-            "frontend supplied contradictory script support and registration facts",
-        )
-    } else {
-        let state = if installed && registered {
-            ContributionState::Active
-        } else {
-            ContributionState::Inactive
-        };
-        HealthFact::known(
+    if !installed {
+        return HealthFact::known(
+            ContributionState::Inactive,
+            evidence,
+            generation,
+            "this exact script declaration is not in the calling frontend's installed catalog",
+        );
+    }
+    let registered = client.active_ui.contains(&manifest.id);
+    if registered && (support.is_none() || support == Some(ContributionSupport::Unsupported)) {
+        return HealthFact::unknown(
+            evidence,
+            generation,
+            "frontend script support and registration facts are contradictory or incomplete",
+        );
+    }
+    if let Some(state) = fact.and_then(|fact| fact.state) {
+        return exception_activation(
             state,
-            source(client),
-            Some(client.catalog.generation),
-            if installed && registered {
-                "confined script tier actually instantiated in this calling frontend"
-            } else {
-                "this exact script declaration is not instantiated in the calling frontend"
-            },
-        )
+            registered,
+            fact.map_or("script owner exception", |fact| fact.reason.as_str()),
+            evidence,
+            generation,
+        );
+    }
+    let state = if registered {
+        ContributionState::Active
+    } else {
+        ContributionState::Inactive
     };
-    (supported, active)
+    HealthFact::known(
+        state,
+        evidence,
+        generation,
+        if registered {
+            "confined script tier actually instantiated in this calling frontend"
+        } else {
+            "this exact script declaration is not instantiated in the calling frontend"
+        },
+    )
 }

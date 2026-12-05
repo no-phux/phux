@@ -5,6 +5,7 @@ use crate::activation::{self, ActivationReport, Observation};
 use crate::catalog::CatalogRow;
 
 /// Project actual owner observations without loading manifests, locks or processes.
+///
 /// Missing observers remain independently unknown. Retained frontend registrations
 /// remain visible even when a newer configured generation was rejected.
 /// # Errors
@@ -26,6 +27,16 @@ pub fn project_health(
         plugins: Vec::new(),
         errors: server_errors(server, admitted),
     };
+    if let Some(reason) = report
+        .frontend
+        .value
+        .as_ref()
+        .and_then(|client| client.rejected.as_ref())
+    {
+        report.errors.push(bounded(&format!(
+            "calling frontend rejected replacement: {reason}"
+        )));
+    }
     for row in &configured.rows {
         let mut plugin = project_row(row, true, configured, packages, frontend, admitted);
         super::frontend::populate(&mut plugin, row, configured, frontend);
@@ -46,25 +57,34 @@ fn preflight(
     if configured.rows.len().max(retained_rows) > MAX_HEALTH_ROWS {
         return Err(HealthReportError::Rows);
     }
-    let retained_entries = frontend.map_or(0, |client| client.catalog.entries.len());
-    let unavailable = configured
-        .rows
-        .iter()
-        .map(|row| row.unavailable_contributions.len())
-        .sum::<usize>();
-    if configured
-        .entries
-        .len()
-        .saturating_add(unavailable)
-        .max(retained_entries)
-        > MAX_HEALTH_CONTRIBUTIONS
-    {
+    let retained_entries = frontend.map_or(0, |client| declaration_count(client.catalog));
+    if declaration_count(configured).max(retained_entries) > MAX_HEALTH_CONTRIBUTIONS {
         return Err(HealthReportError::Contributions);
     }
     if packages.is_some_and(|owner| owner.facts.len() > MAX_HEALTH_ROWS * 2) {
         return Err(HealthReportError::Rows);
     }
     Ok(())
+}
+
+fn declaration_count(catalog: &CatalogSnapshot) -> usize {
+    let unavailable = catalog
+        .rows
+        .iter()
+        .map(|row| row.unavailable_contributions.len())
+        .sum::<usize>();
+    let runtime = catalog
+        .manifests
+        .iter()
+        .map(|manifest| {
+            manifest.startup.len() + manifest.events.len() + usize::from(manifest.ui.is_some())
+        })
+        .sum::<usize>();
+    catalog
+        .entries
+        .len()
+        .saturating_add(unavailable)
+        .saturating_add(runtime)
 }
 
 fn project_row(
@@ -96,20 +116,14 @@ fn project_row(
             )
         },
     );
-    let (package, package_version) = package_facts(row, packages);
+    let (package, package_version) = super::package::facts(row, catalog, packages);
     let mut plugin = PluginHealth {
         manifest_path: row.manifest_path.clone(),
         plugin_id: row.plugin_id.clone(),
         configured: configured_row,
         enabled: configured_row && row.enabled,
         catalog_status: row.status,
-        validation: HealthFact::known(
-            !matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
-                && row.invalid_contributions.is_empty(),
-            HealthSource::Catalog,
-            Some(catalog.generation),
-            row.diagnostics.join("; "),
-        ),
+        validation: validation_fact(row, catalog.generation),
         version,
         frontend_version: HealthFact::unknown(
             unavailable("frontend"),
@@ -173,6 +187,17 @@ fn append_retained(
     }
 }
 
+fn validation_fact(row: &CatalogRow, generation: u64) -> HealthFact<bool> {
+    let valid = !matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
+        && row.invalid_contributions.is_empty();
+    let reason = if valid {
+        "row and declarations validated in the supplied catalog".into()
+    } else {
+        row.diagnostics.join("; ")
+    };
+    HealthFact::known(valid, HealthSource::Catalog, Some(generation), reason)
+}
+
 fn platform_fact(row: &CatalogRow, generation: u64) -> HealthFact<bool> {
     match row.status {
         CatalogStatus::Unsupported => HealthFact::known(
@@ -195,77 +220,6 @@ fn platform_fact(row: &CatalogRow, generation: u64) -> HealthFact<bool> {
     }
 }
 
-fn package_facts(
-    row: &CatalogRow,
-    owner: Option<&PackageObservation<'_>>,
-) -> (HealthFact<PackageState>, HealthFact<String>) {
-    let Some(owner) = owner else {
-        return unknown_package("package owner observation unavailable");
-    };
-    let source = HealthSource::Package {
-        observer: owner.observer.into(),
-    };
-    let matches: Vec<_> = owner
-        .facts
-        .iter()
-        .filter(|fact| fact.manifest_path == row.manifest_path)
-        .take(2)
-        .collect();
-    if matches.len() != 1 {
-        return unknown_package(
-            "package owner supplied no unique observation for this configured path",
-        );
-    }
-    let fact = matches[0];
-    if !package_identity_matches(row, fact)
-        || fact.reason.trim().is_empty()
-        || owner.observer.trim().is_empty()
-    {
-        return unknown_package(
-            "package owner identity or verification reason does not match this row",
-        );
-    }
-    let package = HealthFact::known(
-        fact.state.clone(),
-        source.clone(),
-        owner.generation,
-        &fact.reason,
-    );
-    let version = fact.version.as_ref().map_or_else(
-        || {
-            HealthFact::unknown(
-                source.clone(),
-                owner.generation,
-                "package owner did not verify a version",
-            )
-        },
-        |version| {
-            HealthFact::known(
-                version.clone(),
-                source.clone(),
-                owner.generation,
-                &fact.reason,
-            )
-        },
-    );
-    (package, version)
-}
-
-fn package_identity_matches(row: &CatalogRow, fact: &PackageFact) -> bool {
-    match (&row.plugin_id, &fact.plugin_id) {
-        (Some(expected), Some(observed)) => expected == observed,
-        (Some(_), None) => false,
-        _ => true,
-    }
-}
-
-fn unknown_package(reason: &str) -> (HealthFact<PackageState>, HealthFact<String>) {
-    (
-        HealthFact::unknown(unavailable("package"), None, reason),
-        HealthFact::unknown(unavailable("package"), None, reason),
-    )
-}
-
 fn validated_server<'a>(
     configured: &CatalogSnapshot,
     observation: Option<&'a Observation>,
@@ -282,6 +236,7 @@ fn validated_server<'a>(
 fn fresh(report: &ActivationReport) -> bool {
     let now = activation::unix_ms();
     report.schema_version == 1
+        && report.entries.len() <= activation::MAX_ENTRIES
         && report.observed_unix_ms <= now.saturating_add(1000)
         && u128::from(now.saturating_sub(report.observed_unix_ms))
             <= activation::MAX_AGE.as_millis()
@@ -318,7 +273,7 @@ fn server_summary(
             "server observation belongs to another configured source".into()
         }
         Some(Observation::Current(_)) => {
-            "server observation version/freshness no longer matches this context".into()
+            "server observation version/freshness/capacity no longer matches this context".into()
         }
         None => "server observer unavailable; runtime state unknown".into(),
     };
@@ -333,14 +288,34 @@ fn server_errors(
         Some(Observation::Unknown { last, .. }) => last.as_deref().filter(|report| fresh(report)),
         _ => admitted,
     };
-    report
+    let mut errors = report
         .and_then(|report| report.rejected.as_ref())
         .map_or_else(Vec::new, |rejected| {
             vec![bounded(&format!(
                 "server rejected attempt {}: {}",
                 rejected.requested, rejected.reason
             ))]
-        })
+        });
+    if let Some(report) = admitted {
+        errors.extend(
+            report
+                .entries
+                .iter()
+                .filter(|entry| {
+                    matches!(
+                        entry.status,
+                        ActivationStatus::Error | ActivationStatus::GaveUp
+                    )
+                })
+                .map(|entry| {
+                    bounded(&format!(
+                        "server {}/{} {:?}: {}",
+                        entry.plugin_id, entry.entry_id, entry.status, entry.reason
+                    ))
+                }),
+        );
+    }
+    errors
 }
 
 fn runtime_facts(
@@ -363,7 +338,7 @@ fn runtime_facts(
                 plugin,
                 &startup.id,
                 "startup",
-                supported,
+                Some(supported),
                 catalog.generation,
                 server,
             ));
@@ -373,7 +348,7 @@ fn runtime_facts(
                 plugin,
                 &event.id,
                 "event",
-                true,
+                Some(true),
                 catalog.generation,
                 server,
             ));
@@ -407,7 +382,7 @@ fn append_observed_runtime(
             plugin,
             &entry.entry_id,
             &entry.kind,
-            true,
+            None,
             generation,
             server,
         ));
@@ -418,18 +393,29 @@ fn runtime_entry(
     plugin: &str,
     id: &str,
     kind: &str,
-    supported: bool,
+    supported: Option<bool>,
     generation: u64,
     server: Option<&ActivationReport>,
 ) -> RuntimeHealth {
-    let support = HealthFact::known(
-        supported,
-        HealthSource::Catalog,
-        Some(generation),
-        if supported {
-            "declaration admitted on this platform"
-        } else {
-            "startup declaration excludes this platform"
+    let support = supported.map_or_else(
+        || {
+            HealthFact::unknown(
+                HealthSource::Catalog,
+                Some(generation),
+                "observed retired entry has no current catalog platform declaration",
+            )
+        },
+        |supported| {
+            HealthFact::known(
+                supported,
+                HealthSource::Catalog,
+                Some(generation),
+                if supported {
+                    "declaration admitted on this platform"
+                } else {
+                    "startup declaration excludes this platform"
+                },
+            )
         },
     );
     let entries: Vec<_> = server
@@ -438,7 +424,7 @@ fn runtime_entry(
         .filter(|entry| entry.plugin_id == plugin && entry.entry_id == id && entry.kind == kind)
         .take(2)
         .collect();
-    let (activation, observed) = observed_runtime(&entries, supported, server);
+    let (activation, observed) = observed_runtime(&entries, supported != Some(false), server);
     RuntimeHealth {
         entry_id: id.into(),
         kind: kind.into(),

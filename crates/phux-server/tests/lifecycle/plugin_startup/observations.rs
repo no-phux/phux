@@ -110,6 +110,18 @@ fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_surviv
         })
         .await;
         assert_eq!(running.reload, ReloadStatus::Reconciled);
+        let observed = observe(&server, &stream, &incarnation, &source);
+        let shared =
+            phux_plugin::health::project_health(&source, None, None, Some(&observed)).unwrap();
+        assert_eq!(
+            shared.plugins[0].runtime[0].activation.value,
+            Some(Status::Running)
+        );
+        assert!(shared.plugins[0].package.value.is_none());
+        assert!(
+            shared.frontend.value.is_none(),
+            "a live sidecar observer is not a frontend observer"
+        );
         let pid = running.entries[0].pid.unwrap();
         let mut foreign = tokio::process::Command::new("/bin/sleep")
             .arg("30")
@@ -128,6 +140,13 @@ fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_surviv
         assert_eq!(rejected.entries[0].pid, Some(pid));
         assert!(alive(pid));
         let broken_source = CatalogSnapshot::load(&config, 0).unwrap();
+        let observed = observe(&server, &stream, &incarnation, &broken_source);
+        let shared =
+            phux_plugin::health::project_health(&broken_source, None, None, Some(&observed))
+                .unwrap();
+        assert!(shared.server.value.is_none());
+        assert_eq!(shared.plugins[0].validation.value, Some(false));
+        assert!(!shared.errors.is_empty());
         assert!(matches!(
             observe(&server, &stream, &incarnation, &broken_source),
             Observation::Unknown { last: Some(_), .. }
@@ -149,6 +168,14 @@ fn real_observer_sees_rejected_reload_retention_disable_and_foreign_child_surviv
         })
         .await;
         assert!(retired.generation > running.generation);
+        let observed = observe(&server, &stream, &incarnation, &disabled);
+        let shared =
+            phux_plugin::health::project_health(&disabled, None, None, Some(&observed)).unwrap();
+        assert!(!shared.plugins[0].enabled);
+        assert_eq!(
+            shared.plugins[0].runtime[0].activation.value,
+            Some(Status::Stopped)
+        );
         assert!(!alive(pid));
         assert!(
             alive(foreign_pid),
