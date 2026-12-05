@@ -67,7 +67,7 @@ fn walk(root: &Path) -> Result<(Vec<Found>, Stamp), String> {
                 ));
             }
             let entry = entry.map_err(|error| format!("{}: {error}", dir.display()))?;
-            visit(root, entry, depth, &mut stack, &mut found, &mut stamp)?;
+            visit(root, &entry, depth, &mut stack, &mut found, &mut stamp)?;
         }
     }
     if found.len() > MAX_FILES {
@@ -85,7 +85,7 @@ fn walk(root: &Path) -> Result<(Vec<Found>, Stamp), String> {
 /// every entry, including those skipped here, before visiting it.
 fn visit(
     root: &Path,
-    entry: std::fs::DirEntry,
+    entry: &std::fs::DirEntry,
     depth: usize,
     stack: &mut Vec<(PathBuf, usize)>,
     found: &mut Vec<Found>,
