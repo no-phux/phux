@@ -112,7 +112,11 @@ pub fn start_catalog_legacy_action(
     request: &PluginActionRequest,
     log_path: PathBuf,
 ) -> Result<LegacyAction, PluginActionError> {
-    spawn_async(LegacySpec::capture(catalog, request)?, Some(log_path))
+    let error_log = log_path.clone();
+    let result =
+        LegacySpec::capture(catalog, request).and_then(|spec| spawn_async(spec, Some(log_path)));
+    record_start_failure(&error_log, request, &result);
+    result
 }
 
 /// Start the same pollable invocation on an owned runtime thread for sync clients.
@@ -123,7 +127,27 @@ pub fn start_catalog_legacy_action_blocking(
     request: &PluginActionRequest,
     log_path: PathBuf,
 ) -> Result<LegacyAction, PluginActionError> {
-    let spec = LegacySpec::capture(catalog, request)?;
+    let error_log = log_path.clone();
+    let result =
+        LegacySpec::capture(catalog, request).and_then(|spec| spawn_blocking(spec, log_path));
+    record_start_failure(&error_log, request, &result);
+    result
+}
+
+fn record_start_failure(
+    log_path: &std::path::Path,
+    request: &PluginActionRequest,
+    result: &Result<LegacyAction, PluginActionError>,
+) {
+    if let Err(error) = result {
+        let _ = crate::run_log::record_at(
+            log_path,
+            &crate::run_log::RunRecord::action_failure(request, error),
+        );
+    }
+}
+
+fn spawn_blocking(spec: LegacySpec, log_path: PathBuf) -> Result<LegacyAction, PluginActionError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -181,18 +205,13 @@ pub fn run_catalog_action_blocking(
         .block_on(run_with_log(catalog, request, log_path))
 }
 
-async fn run_with_log(
+pub(crate) async fn run_with_log(
     catalog: &CatalogSnapshot,
     request: &PluginActionRequest,
     log_path: PathBuf,
 ) -> Result<PluginActionOutput, PluginActionError> {
-    let result = run_catalog_action(catalog, request).await;
-    crate::run_log::record_async(
-        log_path,
-        crate::run_log::RunRecord::from_action(request, &result),
-    )
-    .await;
-    result
+    let mut action = start_catalog_legacy_action(catalog, request, log_path)?;
+    action.finish().await
 }
 
 async fn run(
