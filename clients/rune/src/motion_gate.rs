@@ -82,6 +82,8 @@ impl Stage {
         if relayout {
             rt.update(|d, _| d.relayout());
         }
+        // The first picture is news as any is: the window notes its order.
+        rt.update(|d, _| d.note_row_order());
         let mut run = Run::new(rt, HZ);
         // A new connection's picture settles for a second (`arrivals`).
         run.idle(1.5);
@@ -112,10 +114,27 @@ impl Stage {
     /// The server's new arrangement `doc` for the session, laid out as
     /// `poll` lays out what arrives, then `secs` play.
     pub(super) fn arrange(&mut self, doc: &ArrangementDoc, secs: f64) -> &mut Self {
+        self.arrange_and(doc, |_| {}, secs)
+    }
+
+    /// [`Stage::arrange`], with `change` arriving in the same news (a
+    /// terminal ending with its tab).
+    pub(super) fn arrange_and(
+        &mut self,
+        doc: &ArrangementDoc,
+        change: impl FnOnce(&mut Desk),
+        secs: f64,
+    ) -> &mut Self {
         if let Some(client) = self.run.rt.state.connection.client.clone() {
             arranged::arrange(&client, 3, doc);
         }
-        self.arrive(Desk::relayout, secs)
+        self.arrive(
+            |d| {
+                change(d);
+                d.relayout();
+            },
+            secs,
+        )
     }
 
     pub(super) fn done(self) -> Recording {

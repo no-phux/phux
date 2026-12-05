@@ -14,6 +14,7 @@ pub(super) fn cells() -> Vec<(String, Job)> {
     vec![
         cell("tabs/arrives", arrives),
         cell("tabs/closes", closes),
+        cell("tabs/reorder-arrives", reorder_arrives),
         cell("tabs/row-appears", row_appears),
         cell("tabs/switch", switch),
     ]
@@ -40,10 +41,30 @@ fn arrives() -> Recording {
     s.done()
 }
 
-/// The middle tab of three closes; the last slides into its place.
+/// The middle tab of three closes with its terminal; the last slides
+/// into its place.
 fn closes() -> Recording {
     let mut s = Stage::arranged(&tabs_of(&leaves(3), 0));
-    s.arrange(&tabs_of(&[leaf(1), leaf(3)], 0), 1.0);
+    // Its terminal ends with it: its sidebar row leaves too.
+    let gone = ResourceId::local(2);
+    s.arrange_and(
+        &tabs_of(&[leaf(1), leaf(3)], 0),
+        move |d| {
+            if let Some(topology) = d.connection.topology.as_mut() {
+                topology.panes.retain(|p| p.terminal_id != gone);
+                topology.resources.retain(|r| r.id != gone);
+            }
+        },
+        1.0,
+    );
+    s.done()
+}
+
+/// Another client moves the last tab first: the tabs and their sidebar
+/// rows trade places.
+fn reorder_arrives() -> Recording {
+    let mut s = Stage::arranged(&tabs_of(&leaves(3), 0));
+    s.arrange(&tabs_of(&[leaf(3), leaf(1), leaf(2)], 1), 1.0);
     s.done()
 }
 

@@ -338,6 +338,14 @@ pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
     }
 }
 
+/// A sidebar row the server's news carries past its neighbours: it
+/// stands on the sidebar's `ground`, there from the first frame (one that
+/// faded in would let their words show through), while its slot still
+/// glides on its own spring.
+pub(crate) fn carried(e: El, ground: rune::Color) -> El {
+    e.fill(ground).motion(rune::Spring::NONE)
+}
+
 /// A dropped row settling into its place on the list spring, still over
 /// the rows it passes on its `ground`, so their words never show through.
 pub(crate) fn landing(e: El, ground: rune::Color, t: &Tokens) -> El {

@@ -27,6 +27,9 @@ impl Desk {
             self.link.settling_until = self.clock + SETTLING;
         }
         let settling = self.clock < self.link.settling_until;
+        if arrived {
+            self.note_row_order();
+        }
         if arrived && !settling && !self.connection.divider.dragging() {
             tx.animated();
         }

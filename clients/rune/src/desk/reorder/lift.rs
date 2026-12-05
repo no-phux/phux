@@ -9,7 +9,7 @@ use crate::desk::Desk;
 
 /// How long a dropped item stays over its neighbours, in seconds: past the
 /// list spring that carries it into its place.
-const LANDING: f64 = 0.5;
+pub(super) const LANDING: f64 = 0.5;
 
 /// How one sidebar item stands while a drag is under way: at rest, lifted
 /// under the pointer by so many points, stepped aside by so many, or just

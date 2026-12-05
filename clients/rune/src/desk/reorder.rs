@@ -18,6 +18,7 @@ use rune::{Drag, Phase};
 use super::Desk;
 use crate::creature::{self, Stats};
 
+mod carried;
 mod lift;
 mod moves;
 pub(crate) use lift::{Lift, Stance};
@@ -47,6 +48,11 @@ pub struct Reorder {
     /// The item last dropped and when, on the desk's clock: it stays over
     /// its neighbours while it settles into its place.
     landed: Option<(Grab, f64)>,
+    /// The sidebar's rows, top to bottom, as the server's news last left
+    /// them, and the row its latest news carried furthest and when: it
+    /// passes over its neighbours as a dropped one does (`carried`).
+    seen: Vec<ResourceId>,
+    carried: Option<(ResourceId, f64)>,
     /// Where the pointer pressed the item held.
     origin: Option<[f32; 2]>,
     /// Where each tab, resource row and session header last laid out.
