@@ -70,6 +70,10 @@ pub(super) struct PluginLockEntry {
     /// Immutable revision path relative to the managed directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) directory: Option<String>,
+    /// Explicit unresolved v1 provenance retained when a mixed lock is upgraded.
+    /// A v2 entry without either exact identity or this marker is malformed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) legacy_snapshot: bool,
 }
 
 /// SHA-256 of approved `[[build]]` steps. `None` when there are none.
@@ -158,7 +162,7 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
         }
         Err(err) => return Err(format!("could not read {}: {err}", path.display())),
     };
-    let lock: PluginLockFile = toml::from_str(&input)
+    let mut lock: PluginLockFile = toml::from_str(&input)
         .map_err(|err| format!("could not parse {}: {err}", path.display()))?;
     if lock.version > LOCKFILE_VERSION {
         return Err(format!(
@@ -167,8 +171,23 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
             lock.version
         ));
     }
+    mark_v1_entries(&mut lock);
     validate_entries(&lock)?;
     Ok(lock)
+}
+
+pub(super) fn mark_v1_entries(lock: &mut PluginLockFile) {
+    if lock.version != 1 {
+        return;
+    }
+    for entry in &mut lock.plugins {
+        if entry.directory.is_none()
+            && entry.content_digest.is_none()
+            && entry.source_digest.is_none()
+        {
+            entry.legacy_snapshot = true;
+        }
+    }
 }
 
 fn validate_entries(lock: &PluginLockFile) -> Result<(), String> {
@@ -177,6 +196,7 @@ fn validate_entries(lock: &PluginLockFile) -> Result<(), String> {
     }
     let mut ids = std::collections::BTreeSet::new();
     for entry in &lock.plugins {
+        super::install::validate_lock_identity(entry)?;
         if !ids.insert(&entry.id) {
             return Err(format!("duplicate plugin id {} in plugins.lock", entry.id));
         }
@@ -189,6 +209,7 @@ fn validate_entries(lock: &PluginLockFile) -> Result<(), String> {
 /// The package writer holds the store lock through config and lock publication.
 pub(super) fn write_lockfile(plugins_dir: &Path, lock: &PluginLockFile) -> Result<(), String> {
     let mut lock = lock.clone();
+    mark_v1_entries(&mut lock);
     lock.version = LOCKFILE_VERSION;
     lock.plugins.sort_by(|a, b| a.id.cmp(&b.id));
     let rendered = toml::to_string_pretty(&lock)
@@ -228,6 +249,7 @@ mod tests {
                     source_digest: None,
                     content_digest: None,
                     directory: None,
+                    legacy_snapshot: false,
                 },
                 PluginLockEntry {
                     id: "example.dir-plugin".to_owned(),
@@ -240,6 +262,7 @@ mod tests {
                     source_digest: None,
                     content_digest: None,
                     directory: None,
+                    legacy_snapshot: false,
                 },
             ],
         }
@@ -276,6 +299,7 @@ mod tests {
                 source_digest: None,
                 content_digest: None,
                 directory: None,
+                legacy_snapshot: false,
             },
         );
 

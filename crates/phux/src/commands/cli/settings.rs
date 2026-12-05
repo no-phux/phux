@@ -230,11 +230,9 @@ pub(crate) enum PluginAction {
     /// shorthand `owner/repo[/sub/dir]`. An existing local path wins over
     /// shorthand.
     ///
-    /// The package lands under the managed plugins directory
-    /// (`$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`),
-    /// its `[[build]]` steps for this platform run, the manifest is
-    /// validated, and the result is linked into `config.toml`. Provenance
-    /// is recorded in `plugins.lock` for `phux plugin update`.
+    /// Validated builds land in immutable revisions under
+    /// `$XDG_DATA_HOME/phux/plugins` (else `~/.local/share/phux/plugins`).
+    /// Config and `plugins.lock` select exact code; old revisions are retained.
     Install {
         /// Git URL, local path, or GitHub `owner/repo[/subdir]`.
         #[usage(value_name = "REF")]
@@ -304,6 +302,15 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         yes: bool,
 
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Print/create private persistent state for a manifest
+    StatePath {
+        /// Manifest file or package directory.
+        manifest: std::path::PathBuf,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,

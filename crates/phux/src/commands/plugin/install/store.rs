@@ -46,9 +46,17 @@ fn promote_revision(
 }
 
 fn sync_revision_parents(parent: &Path, plugins: &Path) -> Result<(), String> {
+    sync_revision_parents_with(parent, plugins, sync_path)
+}
+
+fn sync_revision_parents_with(
+    parent: &Path,
+    plugins: &Path,
+    mut sync: impl FnMut(&Path) -> Result<(), String>,
+) -> Result<(), String> {
     let mut current = Some(parent);
     while let Some(path) = current {
-        sync_path(path)?;
+        sync(path)?;
         if path == plugins {
             return Ok(());
         }
@@ -125,10 +133,13 @@ fn hash_entry(root: &Path, path: &Path, hash: &mut Sha256) -> Result<(), String>
     hash.update(b"f");
     hash.update(executable_mode(&meta).to_le_bytes());
     hash.update(meta.len().to_le_bytes());
-    let mut file = std::fs::File::open(path).map_err(|err| err.to_string())?;
+    let mut file = std::fs::File::open(path)
+        .map_err(|err| format!("could not read {}: {err}", path.display()))?;
     let mut buffer = [0_u8; 8192];
     loop {
-        let count = file.read(&mut buffer).map_err(|err| err.to_string())?;
+        let count = file
+            .read(&mut buffer)
+            .map_err(|err| format!("could not read {}: {err}", path.display()))?;
         if count == 0 {
             break;
         }
@@ -155,6 +166,37 @@ fn executable_mode(_: &std::fs::Metadata) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn every_revision_ancestor_is_synced_before_publication_can_complete() {
+        let plugins = Path::new("data/phux/plugins");
+        let parent = plugins.join("revisions/id-61");
+        let mut observed = Vec::new();
+        sync_revision_parents_with(&parent, plugins, |path| {
+            observed.push(path.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            observed,
+            [
+                parent.clone(),
+                plugins.join("revisions"),
+                plugins.to_path_buf()
+            ]
+        );
+        let mut failed = Vec::new();
+        let error = sync_revision_parents_with(&parent, plugins, |path| {
+            failed.push(path.to_path_buf());
+            if path == plugins.join("revisions") {
+                return Err("injected fsync failure".to_owned());
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error, "injected fsync failure");
+        assert_eq!(failed, [parent, plugins.join("revisions")]);
+    }
+
     #[test]
     fn digest_ignores_timestamp_but_not_names_or_content() {
         let tmp = tempfile::tempdir().unwrap();

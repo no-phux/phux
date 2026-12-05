@@ -42,17 +42,28 @@ fn execute(action: &DistroAction, json: bool) -> Result<(), String> {
             let distro = current_distro(&config)?;
             print_selection(&config, distro.as_deref(), json, false)?;
         }
-        DistroAction::Use { spec, .. } => {
-            let layer = resolve_distro_in(spec, &dirs).map_err(|err| err.to_string())?;
-            switch_distro(&config, Some(&layer))?;
-            print_selection(&config, Some(&layer), json, true)?;
-            warn_missing_python(&layer);
-        }
+        DistroAction::Use { spec, .. } => select_distro(&config, spec, &dirs, json)?,
         DistroAction::Off { .. } => {
             switch_distro(&config, None)?;
             print_selection(&config, None, json, true)?;
         }
     }
+    Ok(())
+}
+
+fn select_distro(
+    config: &Path,
+    spec: &str,
+    dirs: &[std::path::PathBuf],
+    json: bool,
+) -> Result<(), String> {
+    let layer = resolve_distro_in(spec, dirs).map_err(|err| err.to_string())?;
+    crate::commands::plugin::publication::ensure_private_directory(
+        config.parent().ok_or("config has no parent")?,
+    )?;
+    switch_distro(config, Some(&layer))?;
+    print_selection(config, Some(&layer), json, true)?;
+    warn_missing_python(&layer);
     Ok(())
 }
 

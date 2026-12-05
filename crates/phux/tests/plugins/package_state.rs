@@ -142,41 +142,79 @@ fn update_migrates_known_legacy_state_without_overwrite_and_retains_source() {
 }
 
 #[test]
-fn bundled_version_refresh_migrates_known_state_and_keeps_unknown_files() {
+fn bundled_version_refresh_migrates_state_without_switching_running_absolute_imports() {
+    use std::io::{BufRead as _, Write as _};
+    use std::process::Stdio;
     let home = TestHome::new();
-    // The marker denotes a bundled install even when a dev checkout exists.
     let root = home.xdg_data.join("phux");
     let crew = root.join("distros/crew");
     std::fs::create_dir_all(&crew).unwrap();
     std::fs::write(crew.join(".phux-bundled"), "old").unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
-    assert_eq!(code, 0, "{err}");
     let continuum = root.join("plugins/continuum");
+    write_fixture_plugin(&continuum, "com.phux.demo.continuum", "0.1.0", "0.0.1", "");
     std::fs::create_dir(continuum.join("state")).unwrap();
     std::fs::write(continuum.join("state/default.json"), "bundled archive").unwrap();
     std::fs::write(continuum.join("unknown-user-file"), "unknown").unwrap();
+    std::fs::write(continuum.join("payload.txt"), "old-absolute-code").unwrap();
     std::fs::write(continuum.join(".phux-bundled"), "old").unwrap();
-    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
-    assert_eq!(code, 0, "{err}");
-    assert_eq!(
-        std::fs::read_to_string(
-            home.plugin_state("com.phux.demo.continuum")
-                .join("default.json")
-        )
-        .unwrap(),
-        "bundled archive"
-    );
-    let retained = std::fs::read_dir(root.join("bundled-retained"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .find(|path| path.join("unknown-user-file").is_file())
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "while IFS= read -r line; do cat \"$PHUX_PLUGIN_ROOT/payload.txt\"; printf '\\n'; done",
+        ])
+        .env("PHUX_PLUGIN_ROOT", &continuum)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
         .unwrap();
+    let pid = child.id();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+    writeln!(input, "before").unwrap();
+    let mut before = String::new();
+    output.read_line(&mut before).unwrap();
+    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
+    writeln!(input, "after").unwrap();
+    let mut after = String::new();
+    output.read_line(&mut after).unwrap();
+    drop(input);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "child {pid}");
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(before, "old-absolute-code\n");
+    assert_eq!(after, before);
+    let snapshot = phux_config::distro::bundled_snapshot(&root)
+        .unwrap()
+        .unwrap();
+    assert_ne!(snapshot.join("plugins/continuum"), continuum);
+    assert!(
+        std::fs::read_to_string(home.config_toml())
+            .unwrap()
+            .contains("/revisions/")
+    );
+    let archive = home
+        .plugin_state("com.phux.demo.continuum")
+        .join("default.json");
     assert_eq!(
-        std::fs::read_to_string(retained.join("state/default.json")).unwrap(),
+        std::fs::read_to_string(&archive).unwrap(),
         "bundled archive"
     );
     assert_eq!(
-        std::fs::read_to_string(retained.join("unknown-user-file")).unwrap(),
+        std::fs::read_to_string(continuum.join("state/default.json")).unwrap(),
+        "bundled archive"
+    );
+    assert_eq!(
+        std::fs::read_to_string(continuum.join("unknown-user-file")).unwrap(),
         "unknown"
+    );
+    std::fs::write(&archive, "evolved external archive").unwrap();
+    let (code, _, err) = home.run(&["config", "distro", "use", "crew"]);
+    assert_eq!(
+        code, 0,
+        "completed migration must not replay stale legacy source: {err}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&archive).unwrap(),
+        "evolved external archive"
     );
 }

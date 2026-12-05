@@ -9,6 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
+mod bundled;
+pub use bundled::{BUNDLED_POINTER, bundled_snapshot};
 mod switching;
 pub use switching::{current_distro, switch_distro};
 
@@ -85,7 +87,7 @@ pub fn resolve_distro_in(spec: &str, dirs: &[PathBuf]) -> Result<PathBuf, Distro
     let mut candidates = Vec::new();
     for name in bundled_lookup_names(spec) {
         for dir in dirs {
-            let candidate = dir.join(name).join(format!("{name}.toml"));
+            let candidate = bundled::candidate(dir, name)?;
             if candidate_exists(&candidate)? {
                 return canonicalize(&candidate);
             }
@@ -126,6 +128,16 @@ pub fn list_distros_in(dirs: &[PathBuf]) -> Result<Vec<Distro>, DistroError> {
 }
 
 fn package_names(dir: &Path) -> Result<Vec<String>, DistroError> {
+    let mut names = physical_package_names(dir)?;
+    if let Some(current) = bundled::redirected_directory(dir)? {
+        names.extend(physical_package_names(&current)?);
+        names.sort();
+        names.dedup();
+    }
+    Ok(names)
+}
+
+fn physical_package_names(dir: &Path) -> Result<Vec<String>, DistroError> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
