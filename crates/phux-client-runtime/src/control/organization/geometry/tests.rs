@@ -1,10 +1,12 @@
+mod availability;
+
 use super::*;
 use phux_client_core::layout::{ClientGeometry, NodePath, set_ratio_at};
 use phux_protocol::ResourceId;
 use phux_protocol::ids::{AuthorityId, ResourceKey};
 use phux_protocol::wire::frame::{
-    AgentEvent, ArrangementDoc, ArrangementGroup, ArrangementNode, EntryRef, EntryTarget,
-    OrgFilter, OrganizationPage, ResourceRecord, SessionRecord, SplitDirection,
+    AgentEvent, ArrangementDoc, ArrangementGroup, ArrangementNode, ArrangementOwner, EntryRef,
+    EntryTarget, OrgFilter, OrganizationPage, ResourceRecord, SessionRecord, SplitDirection,
 };
 
 fn session() -> SessionKey {
@@ -259,7 +261,12 @@ fn reset_and_authority_replacement_retire_evidence_without_reusing_counter() {
     let (_, second) = read(&replica);
     assert_ne!(first.group_token([1; 16]), second.group_token([1; 16]));
     seed(&mut replica, OrgFilter::All, Some(key(1)), 2);
-    assert!(replica.arrangement_document_observed(&session()).is_none());
+    let (canonical, missing) = read(&replica);
+    assert_eq!(
+        replica.arrangement_document(&session()).unwrap().2,
+        canonical
+    );
+    assert_eq!(missing.group_token([1; 16]), None);
     install(&mut replica, document(), 1);
     let (_, third) = read(&replica);
     assert_ne!(second.group_token([1; 16]), third.group_token([1; 16]));
