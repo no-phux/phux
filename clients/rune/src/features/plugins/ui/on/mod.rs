@@ -255,35 +255,36 @@ impl PluginUi {
             let old = (before.iter())
                 .position(|r| r.found.id == plugin.id)
                 .map(|at| before.swap_remove(at));
-            let running = match old {
-                // Held off: nothing of it runs until the person says so.
-                Some(mut old) if self.held.contains(&plugin.id) => {
-                    old.found = plugin;
-                    old
-                }
-                // The same grants and actions: swap the scripts in place,
-                // unless it was stopped for time or memory and its scripts
-                // changed: that VM can't hand its hot state over, so a save
-                // starts it fresh.
-                Some(mut old)
-                    if same_host(&old.found, &plugin)
-                        && !(old.breached() && old.hash != bundle.hash) =>
-                {
-                    if old.hash != bundle.hash {
-                        old.reload(&bundle);
-                    }
-                    old.found = plugin;
-                    old
-                }
-                _ => {
-                    let store = self.store();
-                    Running::start(plugin, &bundle, self.waker.as_ref(), &store)
-                }
-            };
+            let running = self.install_running(plugin, &bundle, old);
             self.running.push(running);
         }
         // What the facts were copied into is new: copy them again.
         self.facts = 0;
+    }
+
+    /// Preserve held-off instances and compatible hot state. Breached VMs with
+    /// changed scripts cannot hand state over and must start fresh.
+    fn install_running(&mut self, plugin: Found, bundle: &Bundle, old: Option<Running>) -> Running {
+        match old {
+            Some(mut old) if self.held.contains(&plugin.id) => {
+                old.found = plugin;
+                old
+            }
+            Some(mut old)
+                if same_host(&old.found, &plugin)
+                    && !(old.breached() && old.hash != bundle.hash) =>
+            {
+                if old.hash != bundle.hash {
+                    old.reload(bundle);
+                }
+                old.found = plugin;
+                old
+            }
+            _ => {
+                let store = self.store();
+                Running::start(plugin, bundle, self.waker.as_ref(), &store)
+            }
+        }
     }
 
     /// Start `id` again from its scripts as last read, in a fresh VM: the

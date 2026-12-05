@@ -108,6 +108,40 @@ fn window(plugin: &Plugin, allowed: bool, dark: bool) -> Runtime<Desk> {
     rt
 }
 
+/// Install through the same public palette refresh and native owner pump as a
+/// desktop window. A VM installed by a gallery fixture alone is not admission
+/// evidence for configured actions.
+fn admit_native_source(rt: &mut Runtime<Desk>, config: &Path) {
+    rt.state.plugins.actions.config = config.to_owned();
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::Palette, tx));
+    key(rt, Key::Escape, Mods::default());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let now = rt.clock + 0.016;
+        rt.update(|d, tx| {
+            d.poll(now, tx);
+        });
+        rt.frame(0.016);
+        let native = rt.state.plugins.actions.snapshot.as_ref();
+        let scripts = &rt.state.features.plugin_ui;
+        let ready = native
+            .is_some_and(|snapshot| snapshot.generation == scripts.catalog_generation)
+            && (!scripts.running.is_empty()
+                || !scripts.asking.is_empty()
+                || !scripts.failed.is_empty());
+        if ready {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "native catalog/script admission stalled: {:?}",
+            rt.state.notice
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(rt.state.plugins.actions.snapshot.is_some());
+}
+
 /// The terminal the window shows, or is on its way to.
 fn going(rt: &Runtime<Desk>) -> Option<ResourceId> {
     let wanted = rt

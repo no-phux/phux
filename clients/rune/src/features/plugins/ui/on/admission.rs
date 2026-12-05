@@ -129,7 +129,8 @@ pub(super) fn source_current(desk: &Desk) -> bool {
 }
 
 pub(super) fn current(desk: &Desk, reg: &Rc<Reg>) -> bool {
-    catalog_current(desk)
+    super::wanted(desk)
+        && catalog_current(desk)
         && source_current(desk)
         && desk
             .features

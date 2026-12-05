@@ -460,26 +460,29 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
     let r = reg.clone();
     let get = ctx.new_local_fn("GetService", move |ctx, args| {
         let name = ctx.as_str(args.get(0)).unwrap_or_default();
-        match name.as_str() {
-            "Panes" if r.granted("panes.read") || r.granted("panes.focus") => {
-                Ok(panes_service(ctx, &r))
-            }
-            "Actions" if r.granted("actions.run") => Ok(actions_service(ctx, &r)),
-            "Storage" => match &r.store {
-                Some(store) => Ok(storage::service(ctx, &r.plugin, store)),
-                None => {
-                    Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities"))
-                }
-            },
-            "Panes" => Err(ctx.error(
-                "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
-            )),
-            "Actions" => {
-                Err(ctx.error("Actions is not granted: add \"actions.run\" to [ui] capabilities"))
-            }
-            other => Err(ctx.error(&format!("no service {other} in contract {CONTRACT}"))),
-        }
+        service(ctx, &r, &name)
     });
     ctx.obj_set_str(obj, "GetService", get);
     obj
+}
+
+/// Resolve a granted host service without changing the VM registration path.
+fn service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>, name: &str) -> Result<Val, Val> {
+    match name {
+        "Panes" if reg.granted("panes.read") || reg.granted("panes.focus") => {
+            Ok(panes_service(ctx, reg))
+        }
+        "Actions" if reg.granted("actions.run") => Ok(actions_service(ctx, reg)),
+        "Storage" => match &reg.store {
+            Some(store) => Ok(storage::service(ctx, &reg.plugin, store)),
+            None => Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities")),
+        },
+        "Panes" => Err(ctx.error(
+            "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
+        )),
+        "Actions" => {
+            Err(ctx.error("Actions is not granted: add \"actions.run\" to [ui] capabilities"))
+        }
+        other => Err(ctx.error(&format!("no service {other} in contract {CONTRACT}"))),
+    }
 }
