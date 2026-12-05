@@ -248,7 +248,7 @@ impl Painter<'_, '_> {
         let grab = (row.id.local_id())
             .zip(owner)
             .map(|(id, key)| Grab::Resource(id, key));
-        let carried = desk.carried(&row.id);
+        let carried = desk.carried(row.id);
         self.slot(row::draw(&row, merged, t), grab, owner, carried)
     }
 

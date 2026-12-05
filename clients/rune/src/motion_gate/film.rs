@@ -77,10 +77,10 @@ impl Film {
                 num::sat_u32(rt.viewport.1 * scale),
             );
             let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, &mut renderer, rt, size);
-            let small = match crop {
-                Some(region) => cut(&pixels, size, region.map(|v| num::sat_u32(v * scale))),
-                None => shrink(&pixels, size),
-            };
+            let small = crop.map_or_else(
+                || shrink(&pixels, size),
+                |region| cut(&pixels, size, region.map(|v| num::sat_u32(v * scale))),
+            );
             let mut shots = shots.borrow_mut();
             if shots.last().is_none_or(|s| s.pixels != small) {
                 shots.push(Shot {
