@@ -1,32 +1,23 @@
 //! Native pane/profile palette commits use the same captured scope and handles.
 use super::{Dialogue, NativePlan};
 use crate::desk::{Desk, NoticeKind};
-use phux_plugin::catalog::Contribution;
+use phux_plugin::catalog::{Contribution, ContributionId, ContributionKind};
 use phux_plugin::wire::{EffectResult, PluginPanePlacement};
 
 type PanePlan = Vec<(String, PluginPanePlacement)>;
 
 fn native_panes(
     snapshot: &phux_plugin::catalog::CatalogSnapshot,
-    plugin: &str,
-    local: &str,
-    kind: &str,
+    id: &ContributionId,
 ) -> Result<PanePlan, String> {
     let entry = snapshot
         .entries
         .iter()
-        .find(|e| {
-            e.id.plugin == plugin
-                && e.id.local == local
-                && matches!(
-                    (&e.contribution, kind),
-                    (Contribution::Pane(_), "pane") | (Contribution::Profile(_), "profile")
-                )
-        })
+        .find(|entry| entry.id == *id)
         .ok_or("Contribution retired.")?;
     match &entry.contribution {
         Contribution::Pane(pane) => Ok(vec![(pane.id.clone(), pane.placement)]),
-        Contribution::Profile(profile) => profile_panes(snapshot, plugin, profile),
+        Contribution::Profile(profile) => profile_panes(snapshot, &id.plugin, profile),
         _ => Err("Unsupported contribution kind.".into()),
     }
 }
@@ -47,7 +38,7 @@ fn profile_panes(
                 .entries
                 .iter()
                 .find_map(|e| {
-                    if e.id.plugin != plugin || e.id.local != role.pane {
+                    if e.id != ContributionId::new(ContributionKind::Pane, plugin, &role.pane) {
                         return None;
                     }
                     let Contribution::Pane(pane) = &e.contribution else {
@@ -66,7 +57,8 @@ fn profile_panes(
 }
 
 impl Desk {
-    pub(crate) fn launch_plugin_contribution(&mut self, plugin: &str, local: &str, kind: &str) {
+    pub(crate) fn launch_plugin_contribution(&mut self, id: &ContributionId) {
+        let plugin = id.plugin.as_str();
         if self.plugins.dialogue.is_some() {
             self.say(
                 NoticeKind::Info,
@@ -74,10 +66,13 @@ impl Desk {
             );
             return;
         }
+        if !self.plugin_retirement_capacity() {
+            return;
+        }
         let Some(snapshot) = self.plugins.actions.snapshot.as_ref() else {
             return;
         };
-        let panes = match native_panes(snapshot, plugin, local, kind) {
+        let panes = match native_panes(snapshot, id) {
             Ok(panes) => panes,
             Err(why) => {
                 self.say(NoticeKind::Error, why);
@@ -141,6 +136,7 @@ impl Desk {
             preparing: Some(preparing),
             started: std::time::Instant::now(),
             failures: std::collections::VecDeque::new(),
+            completed: true,
             native: Some(NativePlan {
                 panes: panes.into(),
                 result: None,

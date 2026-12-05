@@ -19,9 +19,11 @@ use rune_psychoscript::{Script, Sources};
 
 use crate::desk::Desk;
 use crate::keys::Shortcut;
-use crate::palette::{Item, Target};
+use crate::palette::Item;
 use crate::ui::Tokens;
 
+mod admission;
+mod commands;
 mod files;
 mod host;
 mod load;
@@ -139,6 +141,8 @@ pub(crate) struct PluginUi {
     waker: Option<Waker>,
     loader: Option<Loader>,
     catalog_generation: u64,
+    admission: admission::Admission,
+    scope_revision: u64,
     trust: Option<Trust>,
     /// Every plugin's own store, opened the first time one starts.
     store: Option<Rc<RefCell<Store>>>,
@@ -391,18 +395,8 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     if !wanted(desk) {
         return desk.features.plugin_ui.stop();
     }
-    let mut changed = false;
+    let mut changed = admission::before_poll(desk);
     let ui = &mut desk.features.plugin_ui;
-    // Tests install what they found themselves.
-    if !cfg!(test) {
-        match load::reconcile(ui, desk.plugins.actions.snapshot.as_ref()) {
-            Ok(replaced) => changed |= replaced,
-            Err(why) => {
-                desk.say(crate::desk::NoticeKind::Error, why);
-                return false;
-            }
-        }
-    }
     if let Some(found) = ui.loader.as_ref().and_then(Loader::take) {
         ui.install(found);
         // A reload must draw again: the window's elements still hold the
@@ -424,86 +418,13 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Run palette command `id`, which a pick is: a gesture. It runs as a
-/// task, as a press does, so what it changed draws.
+/// Run a current, qualified command; stale rows do not adopt a successor VM.
 fn run_command(desk: &mut Desk, id: &str, tx: &mut Tx) -> bool {
-    if let Some(plugin) = id.strip_prefix(LOG) {
-        desk.features.plugin_ui.log = Some(plugin.to_owned());
-        return true;
-    }
-    if let Some(plugin) = id.strip_prefix(OFF) {
-        let name = desk
-            .features
-            .plugin_ui
-            .running
-            .iter()
-            .find(|r| r.found.id == plugin)
-            .map(|r| r.found.name.clone());
-        desk.features.plugin_ui.turn_off(plugin);
-        if let Some(name) = name {
-            desk.say(
-                crate::desk::NoticeKind::Info,
-                format!("Turned off {name} in the window."),
-            );
-        }
-        return true;
-    }
-    let Some((plugin, command)) = id
-        .strip_prefix(COMMAND)
-        .and_then(|rest| rest.split_once('/'))
-    else {
-        return false;
-    };
-    let ui = &desk.features.plugin_ui;
-    let Some(running) = (ui.running.iter()).find(|r| r.found.id == plugin && r.stopped().is_none())
-    else {
-        return true;
-    };
-    let run = (running.reg.commands.borrow().iter())
-        .find(|c| c.id == command)
-        .map(|c| c.run.clone());
-    let Some(run) = run else {
-        return true;
-    };
-    let (reg, plugin) = (running.reg.clone(), running.found.id.clone());
-    let (_, asked) = reg.during(true, || running.script.spawn_fn(&run, &[], Some(tx)));
-    host::apply(desk, &plugin, asked);
-    true
+    commands::run(desk, id, tx)
 }
 
-/// The palette's rows: each running plugin's commands, then one to show
-/// each one's log and one to turn each off.
 fn palette(desk: &Desk) -> Vec<Item> {
-    if !wanted(desk) {
-        return Vec::new();
-    }
-    let ui = &desk.features.plugin_ui;
-    let live = ui.running.iter().filter(|r| r.stopped().is_none());
-    let commands = live.flat_map(|running| {
-        let name = running.found.name.clone();
-        let id = running.found.id.clone();
-        (running.reg.commands.borrow().iter())
-            .map(|command| Item {
-                title: command.title.clone(),
-                detail: name.clone(),
-                kind: "action",
-                target: Target::Feature(format!("{COMMAND}{id}/{}", command.id)),
-            })
-            .collect::<Vec<_>>()
-    });
-    let logs = ui.running.iter().map(|running| Item {
-        title: sheets::log_title(&running.found.name),
-        detail: running.found.id.clone(),
-        kind: "action",
-        target: Target::Feature(format!("{LOG}{}", running.found.id)),
-    });
-    let off = ui.running.iter().map(|running| Item {
-        title: format!("Turn Off {} in the Window", running.found.name),
-        detail: running.found.id.clone(),
-        kind: "action",
-        target: Target::Feature(format!("{OFF}{}", running.found.id)),
-    });
-    commands.chain(logs).chain(off).collect()
+    commands::palette(desk)
 }
 
 /// The plugin UI's seams: the loader and timers each poll, sections in the
@@ -512,6 +433,10 @@ fn palette(desk: &Desk) -> Vec<Item> {
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    fn before_poll(&self, desk: &mut Desk) -> bool {
+        admission::before_poll(desk)
+    }
+
     fn listen(&self, desk: &mut Desk, waker: &Waker) {
         desk.features.plugin_ui.waker = Some(waker.clone());
     }

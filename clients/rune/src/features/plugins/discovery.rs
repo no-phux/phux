@@ -1,17 +1,29 @@
 //! Catalog-native panes/profiles are discoverable without per-plugin branches.
 use crate::desk::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
-use phux_plugin::catalog::Contribution;
+use phux_plugin::catalog::{Contribution, ContributionId};
 
 const PREFIX: &str = "extension-contribution/";
 
 pub(super) fn items(desk: &Desk) -> Vec<Item> {
-    let mut items = vec![Item {
-        title: "Extension Diagnostics".into(),
-        detail: "Catalog availability and recent invocation failures".into(),
-        kind: "action",
-        target: Target::Feature("extension-diagnostics".into()),
-    }];
+    let observed = desk
+        .plugins
+        .actions
+        .snapshot
+        .as_ref()
+        .is_some_and(|snapshot| !snapshot.rows.is_empty())
+        || !desk.plugins.actions.notes.is_empty()
+        || desk.plugins.actions.rejected.is_some()
+        || !desk.plugins.retiring.is_empty();
+    let mut items: Vec<_> = observed
+        .then(|| Item {
+            title: "Extension Diagnostics".into(),
+            detail: "Catalog availability and recent invocation failures".into(),
+            kind: "action",
+            target: Target::Feature("extension-diagnostics".into()),
+        })
+        .into_iter()
+        .collect();
     if let Some(d) = &desk.plugins.dialogue {
         items.push(Item {
             title: "Close Active Extension".into(),
@@ -38,9 +50,7 @@ pub(super) fn items(desk: &Desk) -> Vec<Item> {
             _ => continue,
         };
         // JSON tuple, not a delimiter-concatenated authority/identity token.
-        let encoded =
-            serde_json::to_string(&(snapshot.generation, &entry.id.plugin, &entry.id.local, kind))
-                .unwrap_or_default();
+        let encoded = serde_json::to_string(&(snapshot.generation, &entry.id)).unwrap_or_default();
         items.push(Item {
             title: title.clone(),
             detail,
@@ -73,8 +83,7 @@ pub(super) fn run(desk: &mut Desk, id: &str) -> bool {
     let Some(encoded) = id.strip_prefix(PREFIX) else {
         return false;
     };
-    let Ok((generation, plugin, local, kind)) =
-        serde_json::from_str::<(u64, String, String, String)>(encoded)
+    let Ok((generation, contribution)) = serde_json::from_str::<(u64, ContributionId)>(encoded)
     else {
         return true;
     };
@@ -85,6 +94,6 @@ pub(super) fn run(desk: &mut Desk, id: &str) -> bool {
         );
         return true;
     }
-    desk.launch_plugin_contribution(&plugin, &local, &kind);
+    desk.launch_plugin_contribution(&contribution);
     true
 }

@@ -20,6 +20,7 @@ pub(crate) enum Cap {
 impl Cap {
     fn accelerator_name(self) -> String {
         match self {
+            Self::Char(' ') => "space".to_owned(),
             Self::Char(c) => c.to_string(),
             Self::Enter => "enter".to_owned(),
             Self::Left => "left".to_owned(),

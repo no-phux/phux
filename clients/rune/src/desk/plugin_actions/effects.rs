@@ -18,7 +18,7 @@ pub(super) fn refused(reason: impl Into<String>) -> EffectResult {
 impl Desk {
     pub(super) fn apply_plugin_effect(&mut self, d: &mut Dialogue, request: EffectRequest) -> bool {
         let id = request.id;
-        if !self.plugin_scope_current(&d.scope) {
+        if !self.plugin_dialogue_current(d) {
             d.reply(
                 id,
                 EffectResult::Stale {
@@ -62,6 +62,11 @@ impl Desk {
                 d.reply(id, success(EffectValue::Notified))
             }
             Effect::Paste { text } => self.plugin_paste(d, id, &text),
+            Effect::ListPaths { query } => self.plugin_list_paths(d, id, &query),
+            Effect::ReadScreen => {
+                let result = self.plugin_read_screen(d);
+                d.reply(id, result)
+            }
             effect => self.plugin_pane_effect(d, id, effect),
         }
     }
@@ -88,6 +93,13 @@ impl Desk {
             _ => EffectResult::ProtocolFailure {
                 reason: "Effect routed incorrectly.".into(),
             },
+        };
+        let result = if self.plugin_dialogue_current(d) {
+            result
+        } else {
+            EffectResult::Stale {
+                reason: "Captured scope changed before the effect reply.".into(),
+            }
         };
         d.reply(id, result)
     }
@@ -124,8 +136,14 @@ impl Desk {
                     }),
                     title: bounded(&row.label, 512),
                     cwd: pane.and_then(|p| p.cwd.as_ref().map(|cwd| bounded(cwd, 1024))),
-                    agent: self.activities.agent_name(&row.id).map(str::to_owned),
-                    state: self.activities.agent_state(&row.id).map(str::to_owned),
+                    agent: self
+                        .activities
+                        .agent_name(&row.id)
+                        .map(|name| bounded(name, 256)),
+                    state: self
+                        .activities
+                        .agent_state(&row.id)
+                        .map(|state| bounded(state, 128)),
                 }
             })
             .take_while(|fact| {
@@ -156,7 +174,7 @@ impl Desk {
         };
         let current = self.connection.client.as_ref().is_some_and(|client| {
             client.with_control(|control| {
-                super::session::matches_control(&d.scope, control)
+                super::session::matches_dialogue_control(d, control)
                     && super::capture_target(control, Some(&target), Some(d.scope.group))
                         == fact.target
                     && fact.target.resource.is_some()
@@ -223,7 +241,7 @@ impl Desk {
             return d.reply(id, refused("Captured resource is not an execution."));
         }
         let delivery = client.with_control(|control| {
-            if !super::session::matches_control(&d.scope, control) {
+            if !super::session::matches_dialogue_control(d, control) {
                 return None;
             }
             Some(control.apply_paste(&d.scope.resource, text))
@@ -259,7 +277,7 @@ impl Desk {
             return false;
         }
         d.waiting = None;
-        let result = match (self.plugin_scope_current(&d.scope), outcome) {
+        let result = match (self.plugin_dialogue_current(&d), outcome) {
             (false, _) => EffectResult::Stale {
                 reason: "Captured scope retired.".into(),
             },

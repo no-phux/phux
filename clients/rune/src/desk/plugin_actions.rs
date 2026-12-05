@@ -13,7 +13,9 @@ use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 use crate::features::plugins::{
     Catalog, catalog as contributions,
     dialogue::{Dialogue, NativePlan, OwnedPane, Prompt, Scope, Waiting},
-    receive, worker,
+    receive,
+    retirement::{MAX_RETIREMENTS, Pending as RetiredPending, Retirement},
+    worker,
 };
 
 use super::{Desk, NoticeKind};
@@ -21,8 +23,13 @@ use super::{Desk, NoticeKind};
 mod effects;
 mod native;
 mod ownership;
+mod pane_command;
 mod presentation;
+mod reads;
+mod retirement;
 mod session;
+#[cfg(feature = "plugin-ui")]
+mod ui_scope;
 
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
@@ -123,11 +130,16 @@ impl Desk {
         }
         let actions = self.pump_plugin_actions();
         let dialogue = self.pump_plugin_dialogue();
+        let retired = self.pump_plugin_retirements();
         if self.plugins.dialogue.is_some() {
             tx.wake_after(Duration::from_millis(16));
+        } else if self.plugins.retiring.iter().any(|r| !r.completed) {
+            tx.wake_after(Duration::from_millis(100));
+        } else if !self.plugins.retiring.is_empty() {
+            tx.wake_after(Duration::from_secs(1));
         }
         let exits = self.plugins.surfaces.exits_moved(self.activities.exits());
-        actions | dialogue | exits | self.plugins.surfaces.pump()
+        actions | dialogue | retired | exits | self.plugins.surfaces.pump()
     }
 
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
@@ -197,11 +209,7 @@ impl Desk {
             self.plugins.actions.rejected = None;
             return None;
         }
-        if self.plugins.actions.snapshot.is_some()
-            && loaded.snapshot.rows.iter().any(|row| {
-                row.enabled && row.status == phux_plugin::catalog::CatalogStatus::Invalid
-            })
-        {
+        if self.plugins.actions.snapshot.is_some() && loaded.snapshot.has_errors() {
             self.plugins.actions.rejected = Some(loaded.snapshot);
             self.say(NoticeKind::Error, "Plugin catalog replacement rejected; previous generation retained. Open Extension Diagnostics for exact paths and reasons.");
             return None;
@@ -264,9 +272,17 @@ fn capture_target(
     focus: Option<&ResourceId>,
     group: Option<[u8; 16]>,
 ) -> ActionTarget {
+    capture_target_in_session(control, focus, group, control.selected_session())
+}
+
+fn capture_target_in_session(
+    control: &ControlPlane,
+    focus: Option<&ResourceId>,
+    group: Option<[u8; 16]>,
+    session: Option<u32>,
+) -> ActionTarget {
     let org = control.organization();
     let topo = control.topology();
-    let session = control.selected_session();
     let row = topo.and_then(|topo| topo.sessions.iter().find(|row| Some(row.id) == session));
     let mut target = ActionTarget {
         session_handle: session,

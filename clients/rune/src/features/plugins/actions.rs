@@ -47,29 +47,39 @@ impl Default for Actions {
 }
 
 impl Actions {
-    pub(crate) fn note(&mut self, text: String) {
+    pub(crate) fn note(&mut self, mut text: String) {
         while self.notes.len() >= 16 {
             self.notes.pop_front();
         }
-        self.notes.push_back(text.chars().take(4096).collect());
+        if text.len() > 4096 {
+            let mut end = 4093;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+            text.push('…');
+        }
+        self.notes.push_back(text);
     }
 
     pub(crate) fn diagnostics(&self) -> String {
-        let rows = self
-            .rejected
-            .as_ref()
-            .or(self.snapshot.as_ref())
-            .into_iter()
-            .flat_map(|s| &s.rows);
-        let catalog = rows.flat_map(|row| {
-            row.diagnostics
-                .iter()
-                .map(|why| format!("{}: {why}", row.manifest_path.display()))
-        });
-        catalog
-            .chain(self.notes.iter().cloned())
-            .collect::<Vec<_>>()
-            .join("\n")
+        let mut text = String::new();
+        for (label, snapshot) in [
+            ("Current client catalog", self.snapshot.as_ref()),
+            ("Rejected replacement", self.rejected.as_ref()),
+        ] {
+            if let Some(snapshot) = snapshot
+                && !catalog_diagnostics(&mut text, label, snapshot)
+            {
+                return text;
+            }
+        }
+        for note in &self.notes {
+            if !append_diagnostic(&mut text, note) {
+                break;
+            }
+        }
+        text
     }
     pub(crate) fn items<'a>(
         &'a self,
@@ -91,6 +101,58 @@ impl Actions {
             ),
         })
     }
+}
+
+fn catalog_diagnostics(
+    text: &mut String,
+    label: &str,
+    snapshot: &phux_plugin::catalog::CatalogSnapshot,
+) -> bool {
+    if !append_diagnostic(
+        text,
+        &format!(
+            "{label} generation {} (actual in-process catalog evidence, not server process health):",
+            snapshot.generation
+        ),
+    ) {
+        return false;
+    }
+    for row in &snapshot.rows {
+        if !append_diagnostic(
+            text,
+            &format!(
+                "{}: enabled={}, catalog={:?}, manifest={}",
+                row.plugin_id.as_deref().unwrap_or("unparsed plugin"),
+                row.enabled,
+                row.status,
+                row.manifest_path.display()
+            ),
+        ) {
+            return false;
+        }
+        for reason in &row.diagnostics {
+            if !append_diagnostic(text, reason) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn append_diagnostic(text: &mut String, line: &str) -> bool {
+    let remaining = (64usize * 1024).saturating_sub(text.len() + 64);
+    if line.len() > remaining {
+        let mut end = remaining;
+        while !line.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.push_str(&line[..end]);
+        text.push_str("\nAdditional diagnostics omitted.\n");
+        return false;
+    }
+    text.push_str(line);
+    text.push('\n');
+    true
 }
 
 /// Run `job` on a thread of its own, waking the window with its answer.

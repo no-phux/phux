@@ -253,10 +253,20 @@ pub(crate) fn is_gesture(tx: Option<&rune::Tx>) -> bool {
 
 /// Do what a gesture asked: show a pane of this session, or run one of
 /// the plugin's own actions through the window's action runner.
-pub(crate) fn apply(desk: &mut Desk, plugin: &str, asked: Vec<Request>) {
+pub(crate) fn apply(desk: &mut Desk, reg: &Rc<Reg>, asked: Vec<Request>) {
+    if !super::admission::current(desk, reg) {
+        return;
+    }
+    let plugin = &reg.plugin;
     for request in asked {
         match request {
-            Request::Focus(id, session) => desk.show(&id, &session),
+            Request::Focus(id, session) => {
+                if super::admission::focus_current(desk, &id) {
+                    desk.show(&id, &session);
+                } else {
+                    desk.say(crate::desk::NoticeKind::Error, "Extension UI cannot focus a pane without current execution or publication evidence.");
+                }
+            }
             Request::OpenPanel => super::panel::open(desk, plugin),
             Request::Run(action) => desk.run_plugin_action_as(
                 phux_plugin::ConfiguredAction {
@@ -300,10 +310,11 @@ pub(crate) fn options(reg: &Rc<Reg>) -> ScriptOptions {
         })
         .start(move |ctx, module, _vm| start(ctx, module, &start_reg))
         .around(move |state, mut tx, run| {
+            if let Some(desk) = state.downcast_mut::<Desk>() && !super::admission::current(desk, &around) { return; }
             let gesture = is_gesture(tx.as_deref());
             let ((), asked) = around.during(gesture, || run(tx.as_deref_mut()));
             if let Some(desk) = state.downcast_mut::<Desk>() {
-                apply(desk, &around.plugin, asked);
+                apply(desk, &around, asked);
             }
         })
         .on_log(move |level, line| log.note(level, line))

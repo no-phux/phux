@@ -42,6 +42,11 @@ impl Popup {
     pub(in crate::desk) fn owns_request(&self, request: u32) -> bool {
         self.request == Some(request)
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(in crate::desk) const fn pending_request(&self) -> Option<u32> {
+        self.request
+    }
+
     /// The command line of the box on screen.
     pub fn command(&self) -> Option<&str> {
         self.command.as_deref()

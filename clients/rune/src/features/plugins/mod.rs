@@ -28,6 +28,8 @@ mod presentation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod prompt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod retirement;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surfaces;
 pub(crate) mod ui;
 mod view;
@@ -42,6 +44,17 @@ pub(crate) use surfaces::Surfaces;
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn draws(&self, desk: &Desk, id: &phux_protocol::ids::ResourceId) -> Option<&'static str> {
+        desk.plugin_presentation_retiring(id)
+            .then_some("closing extension")
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn pane(&self, desk: &Desk, id: &phux_protocol::ids::ResourceId, t: &Tokens) -> Option<El> {
+        retirement::pane(desk, id, t)
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn sheet_open(&self, desk: &Desk) -> bool {
         prompt::shown(desk) || desk.plugins.diagnostics_open
@@ -99,6 +112,7 @@ pub(crate) struct Plugins {
     /// Sink for an editor callback queued before its owning prompt retired.
     pub(crate) retired_edit: rune::TextEdit,
     pub(crate) diagnostics_open: bool,
+    pub(crate) retiring: Vec<retirement::Retirement>,
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

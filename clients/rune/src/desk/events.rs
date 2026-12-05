@@ -173,7 +173,7 @@ impl Desk {
             }
             Event::OrganizationOperation { operation, outcome } => {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
-                let extension = self.plugin_layout_outcome(operation, &outcome);
+                let extension = self.plugin_layout_outcome(client, operation, &outcome);
                 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 let extension = false;
                 extension

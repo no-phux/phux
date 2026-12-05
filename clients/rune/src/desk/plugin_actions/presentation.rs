@@ -5,8 +5,6 @@ use crate::desk::Desk;
 use phux_client_core::layout::{SplitDir, split_at};
 use phux_client_core::org_ops::OrgOutcome;
 use phux_client_runtime::Client;
-use phux_client_runtime::control::SpawnRequest;
-use phux_plugin::catalog::Contribution;
 use phux_plugin::wire::{EffectResult, EffectValue, PluginPanePlacement};
 use phux_protocol::ids::{OperationId, ResourceId};
 
@@ -18,61 +16,11 @@ impl Desk {
         pane: &str,
         placement: PluginPanePlacement,
     ) -> bool {
-        let declared = self.plugins.actions.snapshot.as_ref().and_then(|s| {
-            s.entries.iter().find(|e| {
-                e.id.plugin == d.scope.plugin
-                    && e.id.local == pane
-                    && matches!(e.contribution, Contribution::Pane(_))
-            })
-        });
-        let Some(entry) = declared else {
-            return d.reply(id, refused("Pane is not declared by this plugin."));
-        };
-        let Contribution::Pane(pane) = &entry.contribution else {
-            return false;
-        };
-        if d.scope.resource.host().is_some() {
-            return d.reply(
-                id,
-                refused("Declared pane launch on satellite anchors is unavailable."),
-            );
-        }
-        if d.scope.target.transport.as_deref() != Some("uds")
-            || d.scope.target.route.as_deref() != Some("local")
-        {
-            return d.reply(id, refused("Declared pane packages are local to this client; a remote server cannot execute this package path."));
-        }
-        let context = match serde_json::to_string(&d.scope.context) {
-            Ok(context) => context,
-            Err(why) => {
-                return d.reply(
-                    id,
-                    refused(format!("Captured pane context could not be encoded: {why}")),
-                );
-            }
-        };
-        let state = phux_plugin::paths::default_plugin_state_dir(&d.scope.plugin);
-        let request = SpawnRequest {
-            command: Some(pane.command.clone()),
-            cwd: Some(entry.plugin_root.to_string_lossy().into_owned()),
-            env: Some(vec![
-                ("PHUX_PLUGIN_ID".into(), d.scope.plugin.clone()),
-                ("PHUX_PLUGIN_PANE_ID".into(), pane.id.clone()),
-                ("PHUX_ACTION_CONTEXT".into(), context),
-                (
-                    "PHUX_PLUGIN_ROOT".into(),
-                    entry.plugin_root.to_string_lossy().into_owned(),
-                ),
-                (
-                    "PHUX_PLUGIN_STATE".into(),
-                    state.to_string_lossy().into_owned(),
-                ),
-            ]),
-            session_id: d.scope.target.session_handle,
-            initial_size: self.tab_spawn_size(),
+        let (title, request) = match self.plugin_pane_command(d, pane) {
+            Ok(command) => command,
+            Err(why) => return d.reply(id, refused(why)),
         };
         if placement == PluginPanePlacement::Overlay {
-            let title = pane.title.clone();
             if !self.declared_popup(d.serial, title, request) {
                 return d.reply(id, refused("A popup is already open."));
             }
@@ -83,7 +31,7 @@ impl Desk {
             return d.reply(id, refused("Disconnected."));
         };
         let submission = client.with_control(|control| {
-            super::session::matches_control(&d.scope, control)
+            super::session::matches_dialogue_control(d, control)
                 .then(|| control.submit_spawn(request))
         });
         match submission.and_then(|submission| self.accept_spawn(submission)) {
@@ -214,6 +162,9 @@ impl Desk {
         resource: Option<&ResourceId>,
         error: Option<&str>,
     ) -> bool {
+        if self.retire_plugin_spawn_answer(client, spawn_id) {
+            return true;
+        }
         let Some(mut d) = self.plugins.dialogue.take() else {
             return false;
         };
@@ -232,8 +183,7 @@ impl Desk {
         }
         self.connection.spawn_servers.remove(&spawn_id);
         d.waiting = None;
-        let result = if !self.connection.owns_client(client) || !self.plugin_scope_current(&d.scope)
-        {
+        let result = if !self.connection.owns_client(client) || !self.plugin_dialogue_current(&d) {
             Some(EffectResult::Stale {
                 reason: "Pane launch scope retired.".into(),
             })
@@ -349,7 +299,7 @@ impl Desk {
         let Some((session, mut doc)) = self.arrangement(&client) else {
             return d.reply(request, refused("Captured arrangement unavailable."));
         };
-        if doc.close_pane(&d.owned[at].resource).is_err() {
+        if !super::retirement::remove_owned_placement(&mut doc, &d.owned[at]) {
             return d.reply(
                 request,
                 refused("Owned placement is not observed in the arrangement."),
@@ -377,7 +327,7 @@ impl Desk {
         doc: &phux_client_core::layout::ArrangementDoc,
     ) -> Result<OperationId, String> {
         let operation = client.with_control(|control| {
-            if !super::session::matches_control(&d.scope, control) {
+            if !super::session::matches_dialogue_control(d, control) {
                 return Err("Captured layout scope changed.".to_owned());
             }
             control
@@ -390,9 +340,13 @@ impl Desk {
 
     pub(in crate::desk) fn plugin_layout_outcome(
         &mut self,
+        client: &Client,
         operation: OperationId,
         outcome: &OrgOutcome,
     ) -> bool {
+        if self.retire_plugin_layout_answer(client, operation, outcome) {
+            return true;
+        }
         let Some(mut d) = self.plugins.dialogue.take() else {
             return false;
         };
@@ -426,7 +380,7 @@ impl Desk {
         value: EffectValue,
         outcome: &OrgOutcome,
     ) -> Option<EffectResult> {
-        if !self.plugin_scope_current(&d.scope) {
+        if !self.plugin_dialogue_current(d) {
             return Some(EffectResult::Stale {
                 reason: "Layout scope retired.".into(),
             });

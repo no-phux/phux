@@ -58,13 +58,15 @@ fn window_with_store(plugin: &Plugin, store: Store) -> Runtime<Desk> {
         ui.install(found);
         ui.allow();
         d.features.plugin_ui = ui;
+        crate::features::before_poll(d);
     });
     settle(&mut rt);
     rt
 }
 
 fn run(rt: &mut Runtime<Desk>, plugin: &str, command: &str) {
-    let id = format!("plugin-ui/{plugin}/{command}");
+    let id =
+        super::super::admission::palette_key(&rt.state, super::super::COMMAND, plugin, command);
     rt.update(|d, tx| crate::features::palette_run(d, &id, tx));
     settle(rt);
 }
