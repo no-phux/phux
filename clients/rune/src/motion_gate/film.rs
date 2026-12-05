@@ -3,7 +3,8 @@
 //! paints every recorded frame through the GPU as the app does, and
 //! writes `DIR/<cell>.png`: up to 32 of the frames that changed, spread
 //! evenly, a quarter size, four to a row, left to right then down, and `DIR/<cell>.txt` naming each
-//! one's frame number and time. `just rune-film DIR [CELL]` runs it.
+//! one's frame number and time. `RUNE_FILM_CROP=x,y,w,h` (points) films
+//! that region at full size instead. `just rune-film DIR [CELL]` runs it.
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -68,6 +69,7 @@ impl Film {
         run.rt.set_srgb_blend(true);
         let mut frame = 0;
         let dt = run.dt;
+        let crop = region();
         run.pixels(move |rt: &mut Runtime<Desk>| {
             let scale = rt.env.scale;
             let size = (
@@ -75,14 +77,19 @@ impl Film {
                 num::sat_u32(rt.viewport.1 * scale),
             );
             let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, &mut renderer, rt, size);
-            let small = shrink(&pixels, size);
+            let small = match crop {
+                Some(region) => cut(&pixels, size, region.map(|v| num::sat_u32(v * scale))),
+                None => shrink(&pixels, size),
+            };
             let mut shots = shots.borrow_mut();
             if shots.last().is_none_or(|s| s.pixels != small) {
                 shots.push(Shot {
                     frame,
                     #[expect(clippy::cast_precision_loss, reason = "a frame count")]
                     at: frame as f64 * dt,
-                    size: (size.0 / SHRINK, size.1 / SHRINK),
+                    size: crop.map_or((size.0 / SHRINK, size.1 / SHRINK), |[_, _, w, h]| {
+                        (num::sat_u32(w * scale), num::sat_u32(h * scale))
+                    }),
                     pixels: small,
                 });
             }
@@ -122,6 +129,31 @@ impl Film {
             .expect("the film's sheet");
         std::fs::write(self.path.with_extension("txt"), index).expect("the film's index");
     }
+}
+
+/// `RUNE_FILM_CROP`: `x,y,w,h` in points, a region filmed at full size
+/// in place of the whole window a quarter size.
+fn region() -> Option<[f32; 4]> {
+    let spec = std::env::var("RUNE_FILM_CROP").ok()?;
+    let parts: Vec<f32> = spec
+        .split(',')
+        .filter_map(|v| v.trim().parse().ok())
+        .collect();
+    match parts[..] {
+        [x, y, w, h] => Some([x, y, w, h]),
+        _ => panic!("RUNE_FILM_CROP: x,y,w,h in points, not {spec:?}"),
+    }
+}
+
+/// The `[x, y, w, h]` pixels of `pixels`, `size` big.
+fn cut(pixels: &[u8], size: (u32, u32), [x, y, w, h]: [u32; 4]) -> Vec<u8> {
+    let (w, h) = (w.min(size.0 - x), h.min(size.1 - y));
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for row in y..y + h {
+        let at = ((row * size.0 + x) * 4) as usize;
+        out.extend_from_slice(&pixels[at..at + (w * 4) as usize]);
+    }
+    out
 }
 
 /// `pixels`, `size` big, averaged down by [`SHRINK`] on each side.

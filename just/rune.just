@@ -69,13 +69,14 @@ rune-motion CELL="": worktree-claim
 # Each cell's frames as the app paints them, the ones that changed, four to
 # a row: DIR/<cell>.png and DIR/<cell>.txt (each frame's number and time).
 [group('rune')]
-[doc('Film the motion gate cells matching CELL into contact sheets under absolute DIR')]
-rune-film DIR CELL="": worktree-claim
+[doc('Film the motion gate cells matching CELL into contact sheets under absolute DIR; CROP=x,y,w,h points films a region at full size')]
+rune-film DIR CELL="" CROP="": worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     [[ "{{DIR}}" == /* ]] || { echo "rune-film: DIR must be absolute: {{DIR}}" >&2; exit 2; }
     cd clients/rune
     for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
+    [[ -z "{{CROP}}" ]] || export RUNE_FILM_CROP="{{CROP}}"
     MOTION_GATE="{{CELL}}" RUNE_FILM="{{CELL}}" RUNE_FILM_DIR="{{DIR}}" \
         cargo test --locked --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || true
     ls "{{DIR}}"/*.png >/dev/null 2>&1 || { echo "rune-film: nothing filmed; cargo test --lib motion_gate::motion_gate shows why" >&2; exit 1; }
