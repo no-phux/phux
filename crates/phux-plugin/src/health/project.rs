@@ -344,6 +344,7 @@ fn runtime_facts(
         let supported = phux_config::plugin::platforms_allow(startup.platforms.as_deref());
         facts.push(runtime_entry(
             manifest,
+            &row.manifest_path,
             &startup.id,
             "startup",
             Some(supported),
@@ -354,6 +355,7 @@ fn runtime_facts(
     for event in &manifest.events {
         facts.push(runtime_entry(
             manifest,
+            &row.manifest_path,
             &event.id,
             "event",
             Some(true),
@@ -361,13 +363,20 @@ fn runtime_facts(
             server,
         ));
     }
-    append_observed_runtime(&mut facts, manifest, catalog.generation, server);
+    append_observed_runtime(
+        &mut facts,
+        manifest,
+        &row.manifest_path,
+        catalog.generation,
+        server,
+    );
     facts
 }
 
 fn append_observed_runtime(
     facts: &mut Vec<RuntimeHealth>,
     manifest: &phux_config::plugin::PluginManifest,
+    path: &std::path::Path,
     generation: u64,
     server: Option<&ActivationReport>,
 ) {
@@ -388,6 +397,7 @@ fn append_observed_runtime(
         }
         facts.push(runtime_entry(
             manifest,
+            path,
             &entry.entry_id,
             &entry.kind,
             None,
@@ -399,6 +409,7 @@ fn append_observed_runtime(
 
 fn runtime_entry(
     manifest: &phux_config::plugin::PluginManifest,
+    path: &std::path::Path,
     id: &str,
     kind: &str,
     supported: Option<bool>,
@@ -428,6 +439,7 @@ fn runtime_entry(
     );
     let plugin_id = &manifest.id;
     let entries: Vec<_> = server
+        .filter(|report| runtime_declared(manifest, path, id, kind, &report.source))
         .into_iter()
         .flat_map(|report| &report.entries)
         .filter(|entry| {
@@ -445,6 +457,38 @@ fn runtime_entry(
         supported: support,
         activation,
         observed,
+    }
+}
+
+/// A retained row cannot borrow a current process through a same-root ID.
+fn runtime_declared(
+    expected: &phux_config::plugin::PluginManifest,
+    path: &std::path::Path,
+    id: &str,
+    kind: &str,
+    source: &CatalogSnapshot,
+) -> bool {
+    let Some(actual) = super::row::at_path(source, path) else {
+        return false;
+    };
+    if actual.id != expected.id
+        || actual.plugin_root != expected.plugin_root
+        || actual.manifest_path != expected.manifest_path
+    {
+        return false;
+    }
+    match kind {
+        "startup" => expected
+            .startup
+            .iter()
+            .find(|entry| entry.id == id)
+            .is_some_and(|entry| actual.startup.contains(entry)),
+        "event" => expected
+            .events
+            .iter()
+            .find(|entry| entry.id == id)
+            .is_some_and(|entry| actual.events.contains(entry)),
+        _ => false,
     }
 }
 

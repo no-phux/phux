@@ -426,12 +426,7 @@ async fn execute(run: HookRun, run_log: Option<PathBuf>, cancel: CancellationTok
     .await;
     log_outcome(&label, &result);
     if let Some(path) = run_log {
-        let record = phux_plugin::run_log::RunRecord::from_hook(
-            &label,
-            run.plugin_id.as_deref(),
-            &argv,
-            &result,
-        );
+        let record = worker::record(&label, run.plugin_id.as_deref(), &argv, &result);
         phux_plugin::run_log::record_async(path, record).await;
     }
 }

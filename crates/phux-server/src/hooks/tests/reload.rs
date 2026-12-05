@@ -1,6 +1,7 @@
 use super::*;
 
 mod completion;
+mod interruption;
 
 fn catalog(root: &Path, id: &str, script: &str) -> HookCatalog {
     HookCatalog {
