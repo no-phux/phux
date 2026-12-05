@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Real external managed install/update/exact restore, keeping old Neovim live.
-Uses the supplied dev CLI, private config/data/state and a real attached PTY.
+Launches the declared com.phux.nvim/editor pane via native F5 on a real PTY,
+using the supplied dev CLI and private config/data/state.
 """
 import hashlib
 import json
@@ -41,12 +42,62 @@ def make_writable(root):
         path.chmod(path.stat().st_mode | stat.S_IWUSR)
 
 
+def clean_pane_fixture(source, proof):
+    """Only the scratch declaration gains private test argv; its real bin stays."""
+    manifest = source / "phux-plugin.toml"
+    text = manifest.read_text()
+    declaration = next(p for p in tomllib.loads(text)["panes"] if p["id"] == "editor")
+    assert declaration["command"] == ["bin/phux-nvim"], declaration
+    command = 'command = ["bin/phux-nvim"]'
+    assert text.count(command) == 1
+    argv = ["bin/phux-nvim", "--clean", "--listen", proof.nvim]
+    manifest.write_text(text.replace(command, "command = " + json.dumps(argv)))
+
+
+def assert_launch_identity(proof, root, state):
+    observed = proof.lua("{root=vim.env.PHUX_PLUGIN_ROOT,state=vim.env.PHUX_PLUGIN_STATE,"
+                         "plugin=vim.env.PHUX_PLUGIN_ID,pane=vim.env.PHUX_PLUGIN_PANE_ID}")
+    assert Path(observed["root"]).resolve() == root.resolve(), observed
+    assert Path(observed["state"]).resolve() == state.resolve(), observed
+    assert observed["plugin"] == "com.phux.nvim" and observed["pane"] == "editor", observed
+    print("ok   actual declared-pane launch identity", observed)
+
+
+def launch_declared_editor(proof, root, state):
+    config = Path(proof.env["XDG_CONFIG_HOME"]) / "phux/config.toml"
+    # Match the ordinary palette/native action args: plugin + pane (not the
+    # plugin-action's id spelling). This is not a private spawn or Rust call.
+    with config.open("a") as output:
+        output.write('\n[keybindings.global]\n'
+                     '"F5" = { action = "plugin-pane", plugin = "com.phux.nvim", pane = "editor" }\n')
+    proof.phux("config", "reload")
+    proof.wait(lambda: os.path.exists(proof.sock), "managed private server ready")
+    baseline = set(proof.live())
+    assert baseline, "native split needs an unrelated seed shell"
+    client = Client(proof.env, 36, 140)
+    proof.clients.append(client)
+    print("recorded managed client PID", client.pid)
+    proof.pump(1)
+    proof.key(client, b"\x1b[15~")  # F5 through the actual TUI keybinding dispatcher
+    print("sent physical F5 -> plugin-pane com.phux.nvim/editor")
+    proof.wait(lambda: len(set(proof.live()) - baseline) == 1, "F5 spawns exactly one declared editor pane")
+    pane = next(iter(set(proof.live()) - baseline))
+    assert baseline <= set(proof.live()), "launch consumed an unrelated seed execution"
+    proof.wait(lambda: os.path.exists(proof.nvim), "declared manifest argv starts clean private Neovim")
+    proof.wait(lambda: "[No Name]" in proof.phux("snapshot", pane)
+               and any("[No Name]" in line for line in client.screen.display),
+               "declared Neovim paints the real native TUI")
+    assert_launch_identity(proof, root, state)
+    return client, pane, baseline
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="pn-lifecycle-", dir="/tmp") as work:
         proof = Proof(work)
         try:
             source = Path(work) / "source"
             shutil.copytree(HERE, source, ignore=shutil.ignore_patterns("bin", "target", "__pycache__"))
+            clean_pane_fixture(source, proof)
             # Test-only build instrumentation proves managed ROOT/STATE injection
             # and preserved external state; the actual binary is built unchanged.
             with (source / "build.py").open("a") as script:
@@ -62,18 +113,10 @@ def main():
             state = Path((old / "build-state").read_text())
             assert state.resolve().is_relative_to(Path(work).resolve()), state
             (state / "sentinel").write_text("persistent-user-state")
-            proof.wait(lambda: os.path.exists(proof.sock), "managed private server ready")
-            client = Client(proof.env, 36, 140)
-            proof.clients.append(client)
-            print("recorded managed client PID", client.pid)
-            proof.pump(1)
-            pane = proof.live()[0]
-            proof.key(client, b"\r", .4)
-            proof.key(client, f"'{old_bin}' --clean --listen '{proof.nvim}'\r".encode())
-            proof.wait(lambda: os.path.exists(proof.nvim), "old managed executable starts real Neovim")
-            proof.pump(.3)
+            client, pane, baseline = launch_declared_editor(proof, old, state)
             proof.key(client, b"iold-code-live\x1b")
-            proof.wait(lambda: "old-code-live" in proof.phux("snapshot", pane), "old code edits before update")
+            proof.wait(lambda: "old-code-live" in proof.phux("snapshot", pane), "F5 focused the declared editor; old code edits")
+            assert all("old-code-live" not in proof.phux("snapshot", seed) for seed in baseline), "input hit seed shell"
             main_rs = source / "src/main.rs"
             main_rs.write_text(main_rs.read_text().replace("Runs inside a phux pane.", "Runs (revision two) inside a phux pane."))
             updated = managed(proof, "update", "com.phux.nvim")
@@ -90,6 +133,7 @@ def main():
             assert (new / "build-state").read_text() == str(state)
             proof.key(client, b"Oold-still-edits\x1b")
             proof.wait(lambda: "old-still-edits" in proof.phux("snapshot", pane), "running old code survives managed update")
+            assert "old-code-live" in proof.phux("snapshot", pane), "update lost the old editor buffer"
             # Force exact reconstruction rather than merely relinking a retained
             # directory. Only the new, never-launched test revision is removed.
             make_writable(new)
@@ -100,11 +144,16 @@ def main():
             assert (state / "sentinel").read_text() == "persistent-user-state"
             proof.key(client, b"Oold-after-restore\x1b")
             proof.wait(lambda: "old-after-restore" in proof.phux("snapshot", pane), "old running code survives exact restore")
+            retained = proof.phux("snapshot", pane)
+            assert all(marker in retained for marker in ["old-code-live", "old-still-edits", "old-after-restore"]), retained
+            assert_launch_identity(proof, old, state)
             proof.key(client, b":vsplit\r")
-            proof.wait(lambda: len(proof.live()) == 2, "old daemon spawns old-root helper after update/restore")
+            proof.wait(lambda: len(proof.live()) == len(baseline) + 2, "old daemon spawns old-root helper after update/restore")
+            assert baseline <= set(proof.live()), "split lost unrelated seed shell"
             proof.key(client, b":qa!\r")
             proof.wait(lambda: not os.path.exists(proof.nvim), "managed editor exits")
-            print("ok   external immutable roots, regular executables, state preservation, running old code, exact restore")
+            proof.wait(lambda: set(proof.live()) == baseline, "declared editor/helpers retire; unrelated seed remains alive")
+            print("ok   native declared-pane launch, immutable roots, regular executables, state, running old code, exact restore")
         finally:
             proof.close()
             for root in (Path(work) / "data/phux/plugins/revisions").glob("*/*"):
