@@ -101,7 +101,7 @@ impl OrganizationReplica {
             }
             AgentEvent::SessionDeleted { session, .. } => {
                 if let Some(arrangement) = self.session(session).and_then(|s| s.arrangement) {
-                    self.arrangements.remove(&arrangement);
+                    self.remove_arrangement(&arrangement);
                 }
                 self.sessions.retain(|s| s.key != *session);
                 self.forget_members(*session);
@@ -246,7 +246,7 @@ impl OrganizationReplica {
         revision: Option<Revision>,
     ) -> ReplicaAction {
         let Some(revision) = revision else {
-            self.arrangements.remove(&arrangement);
+            self.remove_arrangement(&arrangement);
             self.with_session(&owner, |s| {
                 if s.arrangement == Some(arrangement) {
                     s.arrangement = None;
@@ -254,7 +254,7 @@ impl OrganizationReplica {
             });
             return ReplicaAction::Changed;
         };
-        self.with_session(&owner, |s| s.arrangement = Some(arrangement));
+        self.set_session_arrangement(owner, arrangement);
         let stale = self
             .arrangements
             .get(&arrangement)

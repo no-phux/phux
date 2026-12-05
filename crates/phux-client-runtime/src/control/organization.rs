@@ -8,8 +8,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use phux_client_core::layout::ArrangementDoc as HandleDoc;
 use phux_client_core::layout::wire::{EntryBinding, HandleMap, from_protocol};
+use phux_client_core::layout::{ArrangementDoc as HandleDoc, TopologyClock, TopologySnapshot};
 use phux_client_core::org_ops::is_inactive;
 use phux_protocol::ResourceId;
 use phux_protocol::ids::{
@@ -20,6 +20,7 @@ use phux_protocol::wire::frame::{
     OrganizationPage, ResourceRecord, SessionRecord,
 };
 
+mod geometry;
 mod journal;
 mod seed;
 
@@ -108,6 +109,8 @@ pub struct OrganizationReplica {
     sessions: Vec<SessionRecord>,
     resources: Vec<ResourceRecord>,
     arrangements: HashMap<ArrangementKey, ArrangementValue>,
+    topology_clock: TopologyClock,
+    topology_snapshots: HashMap<ArrangementKey, TopologySnapshot>,
     handles: HandleMap,
     snapshot_revision: Revision,
     journal_seq: u64,

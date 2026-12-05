@@ -10,7 +10,9 @@ impl OrganizationReplica {
     /// Forget everything: a different server, or one without
     /// `ORGANIZATION`.
     pub fn reset(&mut self) {
+        let clock = std::mem::take(&mut self.topology_clock);
         *self = Self::default();
+        self.topology_clock = clock;
     }
 
     /// Start a seed of `filter`: the replica buffers events until it ends.
@@ -96,6 +98,12 @@ impl OrganizationReplica {
         sessions: Vec<SessionRecord>,
         resources: Vec<ResourceRecord>,
     ) {
+        if self
+            .authority
+            .is_some_and(|authority| authority != first.authority)
+        {
+            self.topology_snapshots.clear();
+        }
         self.authority = Some(first.authority);
         if let OrgFilter::Session(key) = filter {
             self.sessions.retain(|s| s.key != key);
@@ -111,8 +119,9 @@ impl OrganizationReplica {
             self.handles = HandleMap::new();
             let known: HashSet<ArrangementKey> =
                 self.sessions.iter().filter_map(|s| s.arrangement).collect();
-            self.arrangements.retain(|key, _| known.contains(key));
+            self.retain_arrangements(&known);
         }
+        self.retire_unreferenced_arrangements();
         for resource in &self.resources {
             if let Some(live) = &resource.live {
                 self.handles.insert(resource.key, live.clone());
@@ -125,11 +134,9 @@ impl OrganizationReplica {
 
     /// Store an arrangement fetched with `ARRANGEMENT_GET`.
     pub(crate) fn apply_arrangement(&mut self, value: ArrangementValue) {
-        if let ArrangementOwner::Session(owner) = value.owner
-            && let Some(session) = self.sessions.iter_mut().find(|s| s.key == owner)
-        {
-            session.arrangement = Some(value.key);
+        if let ArrangementOwner::Session(owner) = value.owner {
+            self.set_session_arrangement(owner, value.key);
         }
-        self.arrangements.insert(value.key, value);
+        self.cache_arrangement(value);
     }
 }
