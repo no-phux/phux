@@ -108,7 +108,7 @@ fn catalog_skips_disabled_plugins_and_keeps_enabled_ones() {
 }
 
 #[test]
-fn plugin_events_apply_only_the_event_platform_list() {
+fn plugin_events_apply_the_event_platform_list_with_an_allowed_manifest() {
     let dir = tempfile::tempdir().expect("tempdir");
     write(
         &dir.path().join("plugins/p/phux-plugin.toml"),
@@ -117,7 +117,6 @@ fn plugin_events_apply_only_the_event_platform_list() {
         name = "Test"
         version = "0.1.0"
         min_phux_version = "0.0.1"
-        platforms = []
 
         [[events]]
         id = "eligible"
@@ -144,6 +143,38 @@ manifest = "plugins/p/phux-plugin.toml"
 
     assert_eq!(catalog.plugin_events.len(), 1);
     assert_eq!(catalog.plugin_events[0].event_id, "eligible");
+}
+
+#[test]
+fn plugin_events_also_honor_top_level_platform_exclusion() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("phux-plugin.toml");
+    write(
+        &path,
+        r#"
+        id = "p"
+        name = "Test"
+        version = "0.1.0"
+        min_phux_version = "0.0.1"
+        platforms = []
+        [[events]]
+        id = "excluded"
+        title = "Excluded"
+        on = "pane-exit"
+        command = ["true"]
+    "#,
+    );
+    phux_config::plugin::load_plugin_manifest(&path).expect("valid platform-excluded manifest");
+    let mut cfg = Config::default();
+    cfg.plugins.push(phux_config::plugin::PluginConfigEntry {
+        manifest: path,
+        enabled: true,
+    });
+    assert!(
+        HookCatalog::from_config(&cfg, &dir.path().join("config.toml"))
+            .plugin_events
+            .is_empty()
+    );
 }
 
 #[test]
