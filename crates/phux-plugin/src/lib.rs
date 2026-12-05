@@ -2,12 +2,14 @@
 
 mod action_context;
 pub mod catalog;
+mod catalog_diagnostics;
 pub mod paths;
 pub mod session;
 pub mod wire;
 pub use session::{
     ActionSession, SessionOutcome, SessionOutput, start_action_session,
-    start_action_session_blocking,
+    start_action_session_blocking, start_catalog_action_session,
+    start_catalog_action_session_blocking,
 };
 mod launch;
 mod links;
@@ -19,7 +21,6 @@ pub mod widgets;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use phux_config::loader as config_loader;
 use phux_config::plugin::actions::supported_actions;
 use phux_config::plugin::{self, PluginManifestAction, platforms_allow};
 use serde::{Deserialize, Serialize};
@@ -265,12 +266,12 @@ pub async fn run_configured_action(
     if action.protocol == plugin::ActionProtocol::StdioV1 {
         return Err(PluginActionError::ClientOnlyUnsupported);
     }
-    let state = paths::default_plugin_state_dir(&request.plugin_id);
-    paths::create_state_dir(&state)?;
     let context = serde_json::to_string(&request.context)?;
     if context.len() > 16 * 1024 {
         return Err(PluginActionError::ContextTooLarge);
     }
+    let state = paths::default_plugin_state_dir(&request.plugin_id);
+    paths::create_state_dir(&state)?;
     let cwd = request
         .cwd
         .as_ref()
@@ -352,9 +353,8 @@ pub struct ConfiguredAction {
 
 /// List platform-compatible actions in the local configuration.
 pub fn configured_actions(config_path: &Path) -> Result<Vec<ConfiguredAction>, PluginActionError> {
-    let cfg = config_loader::load_from(config_path)?;
-    let manifests = plugin::load_enabled_manifests(config_path, &cfg.plugins);
-    Ok(supported_actions(&manifests)
+    let snapshot = catalog::CatalogSnapshot::load(config_path, 0)?;
+    Ok(supported_actions(&snapshot.manifests)
         .map(|(manifest, action)| ConfiguredAction {
             plugin: manifest.id.clone(),
             id: action.id.clone(),
@@ -381,41 +381,43 @@ fn resolve_action(
     config_path: &Path,
     request: &PluginActionRequest,
 ) -> Result<(PathBuf, PluginManifestAction), PluginActionError> {
+    use catalog::CatalogStatus;
     let plugin_id = &request.plugin_id;
-    let cfg = config_loader::load_from(config_path)?;
-    let snapshot = catalog::CatalogSnapshot::from_entries(config_path, &cfg.plugins, 0);
-    if snapshot.rows.iter().any(|row| {
-        row.plugin_id.as_deref() == Some(plugin_id)
-            && row.status == catalog::CatalogStatus::Conflict
-    }) {
-        return Err(PluginActionError::ConflictingIdentity(plugin_id.clone()));
-    }
-    for entry in cfg.plugins {
-        let manifest_path = plugin::resolve_manifest_path(&entry.manifest, config_path);
-        let Ok(manifest) = plugin::load_plugin_manifest(&manifest_path) else {
-            continue;
-        };
-        if manifest.id != *plugin_id {
-            continue;
+    let snapshot = catalog::CatalogSnapshot::load(config_path, 0)?;
+    let row = snapshot
+        .rows
+        .iter()
+        .filter(|row| row.plugin_id.as_deref() == Some(plugin_id))
+        .max_by_key(|row| row.enabled)
+        .ok_or_else(|| PluginActionError::PluginNotFound(plugin_id.clone()))?;
+    match row.status {
+        CatalogStatus::Conflict => {
+            return Err(PluginActionError::ConflictingIdentity(plugin_id.clone()));
         }
-        if !entry.enabled {
+        CatalogStatus::Disabled => {
             return Err(PluginActionError::PluginDisabled(plugin_id.clone()));
         }
-        let permitted = platforms_allow(manifest.platforms.as_deref());
-        let action = manifest
-            .actions
-            .into_iter()
-            .find(|action| action.id == request.action_id)
-            .ok_or_else(|| PluginActionError::ActionNotFound {
-                plugin_id: plugin_id.clone(),
-                action_id: request.action_id.clone(),
-            })?;
-        if !permitted || !platforms_allow(action.platforms.as_deref()) {
-            return Err(PluginActionError::UnsupportedPlatform);
-        }
-        return Ok((manifest.plugin_root, action));
+        CatalogStatus::Unsupported => return Err(PluginActionError::UnsupportedPlatform),
+        CatalogStatus::Invalid => return Err(PluginActionError::PluginNotFound(plugin_id.clone())),
+        CatalogStatus::Ready => {}
     }
-    Err(PluginActionError::PluginNotFound(plugin_id.clone()))
+    let manifest = snapshot
+        .manifests
+        .into_iter()
+        .find(|manifest| manifest.id == *plugin_id)
+        .ok_or_else(|| PluginActionError::PluginNotFound(plugin_id.clone()))?;
+    let action = manifest
+        .actions
+        .into_iter()
+        .find(|action| action.id == request.action_id)
+        .ok_or_else(|| PluginActionError::ActionNotFound {
+            plugin_id: plugin_id.clone(),
+            action_id: request.action_id.clone(),
+        })?;
+    if !platforms_allow(action.platforms.as_deref()) {
+        return Err(PluginActionError::UnsupportedPlatform);
+    }
+    Ok((manifest.plugin_root, action))
 }
 
 #[cfg(test)]

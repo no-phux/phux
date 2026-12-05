@@ -21,7 +21,7 @@ pub enum HostMessage {
         /// Protocol version.
         protocol: &'static str,
         /// Immutable captured caller facts.
-        context: ActionContext,
+        context: Box<ActionContext>,
         /// Intersection of manifest requests and adapter support.
         capabilities: Vec<Capability>,
         /// Persistent state outside the package.
