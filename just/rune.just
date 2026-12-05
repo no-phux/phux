@@ -77,10 +77,14 @@ rune-film DIR CELL="" CROP="": worktree-claim
     cd clients/rune
     for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
     [[ -z "{{CROP}}" ]] || export RUNE_FILM_CROP="{{CROP}}"
+    # Only what this run filmed: DIR may hold an earlier run's films.
+    stamp=$(mktemp); trap 'command rm -f "$stamp"' EXIT
+    # The gate fails on its findings and still films them.
     MOTION_GATE="{{CELL}}" RUNE_FILM="{{CELL}}" RUNE_FILM_DIR="{{DIR}}" \
         cargo test --locked --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || true
-    ls "{{DIR}}"/*.png >/dev/null 2>&1 || { echo "rune-film: nothing filmed; cargo test --lib motion_gate::motion_gate shows why" >&2; exit 1; }
-    ls "{{DIR}}"/*.png
+    films=$(find "{{DIR}}" -maxdepth 1 -name '*.png' -newer "$stamp" 2>/dev/null | sort)
+    [[ -n "$films" ]] || { echo "rune-film: nothing filmed; cargo test --lib motion_gate::motion_gate shows why" >&2; exit 1; }
+    echo "$films"
 
 [group('rune')]
 [doc('Film the themes demo headless into clients/rune/demo/themes.mp4 (needs ffmpeg)')]

@@ -147,6 +147,8 @@ fn region() -> Option<[f32; 4]> {
 
 /// The `[x, y, w, h]` pixels of `pixels`, `size` big.
 fn cut(pixels: &[u8], size: (u32, u32), [x, y, w, h]: [u32; 4]) -> Vec<u8> {
+    // A region starting past the window's edge films nothing of it.
+    let (x, y) = (x.min(size.0), y.min(size.1));
     let (w, h) = (w.min(size.0 - x), h.min(size.1 - y));
     let mut out = Vec::with_capacity((w * h * 4) as usize);
     for row in y..y + h {
