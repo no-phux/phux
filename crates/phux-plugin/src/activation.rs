@@ -247,9 +247,20 @@ fn unknown(reason: &str) -> Observation {
 }
 
 fn read_report(state_dir: &Path) -> io::Result<ActivationReport> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // A corrupt/symlinked FIFO must not hang doctor while opening evidence.
+        options.custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW);
+    }
+    let file = options.open(state_dir.join(REPORT_FILE))?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other("activation report is not a regular file"));
+    }
     let mut bytes = Vec::new();
-    std::fs::File::open(state_dir.join(REPORT_FILE))?
-        .take((MAX_REPORT_BYTES + 1) as u64)
+    file.take((MAX_REPORT_BYTES + 1) as u64)
         .read_to_end(&mut bytes)?;
     if bytes.len() > MAX_REPORT_BYTES {
         return Err(io::Error::other("activation report exceeds 1 MiB"));
@@ -449,6 +460,12 @@ mod tests {
             vec![b' '; MAX_REPORT_BYTES + 1],
         )
         .unwrap();
+        assert!(matches!(
+            read_observation(tmp.path(), Some(&live)),
+            Observation::Unknown { .. }
+        ));
+        std::fs::remove_file(tmp.path().join(REPORT_FILE)).unwrap();
+        std::os::unix::fs::symlink(&socket, tmp.path().join(REPORT_FILE)).unwrap();
         assert!(matches!(
             read_observation(tmp.path(), Some(&live)),
             Observation::Unknown { .. }
