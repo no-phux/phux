@@ -35,6 +35,11 @@ pub(crate) struct MotionPairs {
     /// and views that run their own clocks (the galaxy, the onboarding fox)
     /// hold still.
     pub(crate) reduced: bool,
+    /// Whether loops that only say work is under way run: not under Reduce
+    /// Motion, nor while the window is behind another. A visible window
+    /// draws every display frame for as long as one runs; a hidden or
+    /// covered one Rune stops drawing at all.
+    pub(crate) breathe: bool,
 }
 
 const fn spring(s: tok::Spring) -> Spring {
@@ -66,6 +71,7 @@ impl MotionPairs {
             notice_scale: 0.6,
             lift_scale: 2.0 - m.enter_scale,
             reduced: false,
+            breathe: true,
         }
     }
 
@@ -89,6 +95,7 @@ impl MotionPairs {
             page: still,
             settle: still,
             reduced: true,
+            breathe: false,
             ..house
         }
     }
