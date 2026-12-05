@@ -152,6 +152,19 @@ impl ConfigDocument {
         self
     }
 
+    /// The resolved file owned by this transaction.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The immutable text read when this transaction acquired its lock.
+    /// Recovery journals must record this snapshot, not reread a newer file.
+    #[must_use]
+    pub fn original_text(&self) -> &str {
+        &self.original
+    }
+
     /// Whether the document now differs from what was read.
     #[must_use]
     pub fn is_changed(&self) -> bool {
@@ -308,22 +321,56 @@ fn replace_atomically(
         std::process::id(),
         temp_nonce()
     ));
-    let publish = || -> std::io::Result<()> {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        if let Ok(metadata) = std::fs::metadata(&target) {
-            file.set_permissions(metadata.permissions())?;
-        }
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        before_rename()?;
-        std::fs::rename(&tmp, &target)
-    };
-    publish().inspect_err(|_| {
+    publish_prepared_file(&target, &tmp, parent, text, before_rename).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
     })
+}
+
+fn publish_prepared_file(
+    target: &Path,
+    temporary: &Path,
+    parent: &Path,
+    text: &str,
+    before_rename: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary)?;
+    if let Ok(metadata) = std::fs::metadata(target) {
+        file.set_permissions(metadata.permissions())?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    before_rename()?;
+    std::fs::rename(temporary, target)?;
+    // A recovery journal can be retired only after this directory entry is durable.
+    std::fs::File::open(parent)?.sync_all()
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::{ConfigDocument, Guard, SymlinkPolicy};
+
+    #[test]
+    fn opened_source_survives_document_and_external_file_changes() {
+        let directory = tempfile::tempdir().expect("temporary config directory");
+        let path = directory.path().join("config.toml");
+        let original = "generation = 1\n";
+        std::fs::write(&path, original).expect("initial config");
+        let mut document =
+            ConfigDocument::open(&path, Guard::SharedSettings, SymlinkPolicy::Refuse)
+                .expect("open transaction");
+        document["generation"] = toml_edit::value(2);
+        std::fs::write(&path, "unrelated = true\n").expect("external editor");
+        assert_eq!(document.original_text(), original);
+        assert_eq!(document.path(), path.canonicalize().expect("config target"));
+        assert!(document.commit().is_err(), "stale publication must fail");
+        assert_eq!(
+            std::fs::read_to_string(path).expect("retained external config"),
+            "unrelated = true\n"
+        );
+    }
 }
 
 /// A temp-path suffix so concurrent writers do not collide.
