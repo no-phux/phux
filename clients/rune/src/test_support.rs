@@ -11,7 +11,9 @@ use crate::desk::Desk;
 use crate::launch::Resolved;
 
 pub(crate) mod drive;
+pub(crate) mod live;
 mod review;
+pub(crate) mod scene;
 pub(crate) mod server;
 pub(crate) mod snap;
 pub(crate) mod terminal;
