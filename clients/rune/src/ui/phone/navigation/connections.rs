@@ -30,7 +30,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
         .a11y_hidden();
     let mark = el()
         .size(p.icon.size.sm, p.icon.size.sm)
-        .radius(p.radius.full)
+        .radius(p.icon.size.sm / 2.0)
         .fill(p.status.state(state).tone.ink)
         .a11y_hidden();
     let destination = control("phone-session-connections", &label, p, |d, tx| {

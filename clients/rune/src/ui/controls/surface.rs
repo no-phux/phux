@@ -95,6 +95,7 @@ impl Surface {
             Some(radius) => e.radius(radius),
             None => e,
         };
+        let e = if t.touch() { e.continuous_corners() } else { e };
         let e = match self.ground {
             Some(ground) => ground.paint(e, t),
             None => e,

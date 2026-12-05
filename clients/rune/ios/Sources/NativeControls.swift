@@ -24,6 +24,7 @@ final class NativeControls {
         var ink: [Double]
         var badge: [Double]?
         var painted: Bool
+        var square: Bool
     }
 
     @MainActor
@@ -115,7 +116,7 @@ final class NativeControls {
                     subtitleInk: subtitleInk, leading: spec["leading"] as? Bool ?? false, symbol: symbol,
                     enabled: spec["enabled"] as? Bool ?? true, dark: spec["dark"] as? Bool ?? true,
                     ink: ink, badge: badge,
-                    painted: spec["painted"] as? Bool ?? false)
+                    painted: spec["painted"] as? Bool ?? false, square: spec["square"] as? Bool ?? false)
     }
 
     private func make(_ id: String) -> Control {
@@ -146,7 +147,8 @@ final class NativeControls {
         }
         let ink = Self.color(look.ink)
         var configuration = UIButton.Configuration.glass()
-        configuration.cornerStyle = .capsule
+        configuration.cornerStyle = look.square ? .fixed : .capsule
+        if look.square { configuration.background.cornerRadius = 0 }
         configuration.baseForegroundColor = ink
         configuration.preferredSymbolConfigurationForImage =
             UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)

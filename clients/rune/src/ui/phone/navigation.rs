@@ -176,7 +176,7 @@ const fn column_max() -> f32 {
 
 /// A row nested in a padded panel: the panel's radius less its inset.
 fn nested(p: &Look) -> f32 {
-    (p.radius.xl - p.space.s1).max(p.radius.xs)
+    p.nested(p.radius.xl, p.space.s1)
 }
 
 /// A floating panel of rows, such as the long-press menu: rows inset by
@@ -225,6 +225,7 @@ fn control(
         .min_w(p.space.touch_min)
         .px(p.space.s3)
         .radius(p.radius.md)
+        .continuous_corners()
         .items_center()
         .label(label.to_owned())
         .focusable(true)

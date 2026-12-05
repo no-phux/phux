@@ -207,7 +207,7 @@ fn news_row(desk: &Desk, p: &Look) -> El {
     .child(grid::trail_slot(
         unread.then(|| {
             el().size(s.s2, s.s2)
-                .radius(p.radius.full)
+                .radius(s.s1)
                 .fill(crate::ui::news::unread_tone(p))
         }),
         grid::trail_w(p),

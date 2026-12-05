@@ -35,6 +35,9 @@ Settings → Terminal saves **Pin the arrow pad**, **Shell symbols in the key ba
 and **Navigation keys in the key bar**. Settings → Appearance saves **Always show
 session actions** and **Session position and pane counts** across phone and
 desktop. Attention and current-pane marks never disappear with those options.
+On the phone, Appearance → **Square corners** switches Phux’s controls,
+cards, and sheets from continuous curves to square corners. Tap targets and
+system sheets keep their usual geometry.
 On macOS, **Liquid Glass** in Appearance controls the existing native material;
 explicit configuration and accessibility preferences still take priority.
 

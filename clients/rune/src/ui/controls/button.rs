@@ -123,6 +123,11 @@ impl Button {
             None => kit,
         };
         let built = kit.build(&t.kit).key(self.key).min_h(self.size.least(t));
+        let built = if t.touch() {
+            built.continuous_corners()
+        } else {
+            built
+        };
         // Rune's disabled state marks accessibility and leaves the Tab order;
         // callers must also omit any press handler chained onto the built El.
         let built = if self.disabled {

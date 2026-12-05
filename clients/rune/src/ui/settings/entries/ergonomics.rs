@@ -1,6 +1,20 @@
 //! Saved keyboard tools and session chrome choices.
 use super::{Category, Desk, Row, Spec, always, desktop_only, never};
 
+pub(super) const SQUARE_CORNERS: Spec = Spec {
+    category: Category::Appearance,
+    title: "Square corners",
+    detail: || "Give Phux’s phone controls, cards, and sheets square corners.",
+    aliases: "ios mobile phone rounding radius shape",
+    shown: |d| d.phone.is_some(),
+    managed: never,
+    row: Row::Switch {
+        key: "set-square-phone-corners",
+        on: |d| d.settings.square_phone_corners,
+        press: Desk::toggle_square_phone_corners,
+    },
+};
+
 pub(super) const GLASS: Spec = Spec {
     category: Category::Appearance,
     title: "Liquid Glass",

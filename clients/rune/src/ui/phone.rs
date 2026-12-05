@@ -359,7 +359,7 @@ pub(super) fn surface(e: El, p: &Tokens) -> El {
 /// A touch control's hover (an iPad pointer) and press washes, and the
 /// pointer.
 pub(super) fn touchable(e: El, p: &Tokens) -> El {
-    super::Pressable::pressable(e, p)
+    super::Pressable::pressable(e.continuous_corners(), p)
 }
 
 /// Whether the floating controls are the system's Liquid Glass: on the
@@ -442,7 +442,7 @@ fn floating_round(
         let dot = (p.space.touch_min - p.space.s4, p.space.s2);
         return surface(round_target(key, name, p), p)
             .child(glyph(icon, p.icon.grid, ink))
-            .children(badge.map(|tone| news::dot(p, dot, p.space.s2, tone)));
+            .children(badge.map(|tone| news::dot(dot, p.space.s2, tone)));
     }
     let control = Control {
         badge,

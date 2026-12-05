@@ -243,7 +243,10 @@ fn large_connections_and_search_scroll_without_covering_the_last_action() {
         assert!(element(&rt, "phone-session-connections").rect[1] < connections[1] - 44.0);
         assert!(element(&rt, "phone-session-query").rect[1] < search[1] - 44.0);
         let new_row = element(&rt, "phone-session-new");
-        assert!(new_row.radius <= phux_design::tokens::RADIUS.lg + 0.5);
+        assert!(
+            new_row.radius > 0.0 && new_row.radius < new_row.rect[3] / 2.0,
+            "the wrapping action is a card rather than a pill: {new_row:?}"
+        );
         assert!(new_row.rect[1] >= list[1], "{new_row:?} vs {list:?}");
         assert!(new_row.rect[1] + new_row.rect[3] <= list[1] + list[3]);
         assert!(new_row.visible[3] >= new_row.rect[3] - 0.5, "{new_row:?}");

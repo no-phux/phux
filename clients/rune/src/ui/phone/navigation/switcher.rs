@@ -78,6 +78,7 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
         .padding(s.s4)
         .radius(radius)
         .clip_rounded(radius)
+        .continuous_corners()
         // Follows a finger one to one, and settles on the page spring.
         .live_offset(page.slide.shift.smooth(p.motion.page.enter))
         .label("Open previewed session")
@@ -141,9 +142,7 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
             } else {
                 r.border.base
             };
-            el().size(s.s2, s.s2)
-                .radius(p.radius.full)
-                .fill(fill.paint())
+            el().size(s.s2, s.s2).radius(s.s1).fill(fill.paint())
         }))
     } else {
         text(format!("{} / {count}", index + 1))
