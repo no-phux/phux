@@ -3,6 +3,7 @@ name = "External picker"
 version = "0.1.0"
 min_phux_version = "0.0.2"
 description = "Pick a file, project, or link from captured session facts."
+platforms = ["linux", "macos"]
 
 [[actions]]
 id = "file"

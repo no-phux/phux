@@ -1,0 +1,21 @@
+[
+  {"t": 3.0, "type": "key", "name": "F6"},
+  {"t": 4.0, "type": "type", "text": "PORTABLE_PASTE", "every": 0.01},
+  {"t": 4.5, "type": "key", "name": "Enter"},
+  {"t": 5.0, "type": "type", "text": "FOCUS-OTHER", "every": 0.01},
+  {"t": 5.5, "type": "key", "name": "Enter"},
+  {"t": 9.0, "type": "key", "name": "Enter"},
+  {"t": 10.0, "type": "type", "text": "CLIENT_FOCUS_MARKER", "every": 0.01},
+  {"t": 12.0, "type": "key", "name": "F7"},
+  {"t": 13.0, "type": "type", "text": "PROOF-SEED", "every": 0.01},
+  {"t": 13.5, "type": "key", "name": "Enter"},
+  {"t": 15.0, "type": "key", "name": "k", "cmd": true},
+  {"t": 16.0, "type": "type", "text": "Session agent context", "every": 0.01},
+  {"t": 16.5, "type": "key", "name": "Enter"},
+  {"t": 18.0, "type": "type", "text": "Close context", "every": 0.01},
+  {"t": 18.5, "type": "key", "name": "Enter"},
+  {"t": 20.0, "type": "key", "name": "F8"},
+  {"t": 21.0, "type": "type", "text": "picked 'file.txt", "every": 0.01},
+  {"t": 21.5, "type": "key", "name": "Enter"},
+  {"t": 24.0, "type": "mark", "name": "portable-complete"}
+]

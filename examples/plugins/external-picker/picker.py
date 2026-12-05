@@ -1,100 +1,101 @@
 #!/usr/bin/env python3
-"""A deliberately small stdio-v1 client; stdout is reserved for protocol frames."""
+"""Captured-session picker. Never infer remote files from a local cwd."""
 import json
 import os
 import re
 import shlex
 import sys
+from protocol import Dialogue, Stopped
+from state import preferences
 
-MAX_LINE = 65536
-MAX_ITEMS = 256
-
-
-def receive():
-    line = sys.stdin.buffer.readline(MAX_LINE + 2)
-    if not line.endswith(b"\n") or len(line) > MAX_LINE + 1:
-        raise ValueError("missing or oversized host frame")
-    value = json.loads(line)
-    if not isinstance(value, dict):
-        raise ValueError("host frame is not an object")
-    return value
+MAX_ITEMS = 128
 
 
-def send(value):
-    encoded = json.dumps(value, ensure_ascii=True, separators=(",", ":"))
-    if len(encoded.encode()) > MAX_LINE:
-        raise ValueError("outgoing frame too large")
-    print(encoded, flush=True)
+def session_links(facts):
+    links = []
+    for pane in facts.get("panes", [])[:256]:
+        for url in re.findall(r"https?://[^\s<>\"']+", pane.get("title", "")):
+            if url not in links:
+                links.append(url)
+    return links[:MAX_ITEMS]
 
 
-class Dialogue:
-    def __init__(self):
-        hello = receive()
-        if hello.get("type") != "hello" or hello.get("protocol") != "stdio-v1":
-            raise ValueError("expected stdio-v1 hello")
-        self.capabilities = hello["capabilities"]
-        self.next_id = 1
-
-    def request(self, capability, effect):
-        if capability not in self.capabilities:
-            raise ValueError("unsupported capability: " + capability)
-        request_id = self.next_id
-        self.next_id += 1
-        send({"type": "request", "id": request_id, "effect": effect})
-        reply = receive()
-        if reply.get("type") != "reply" or reply.get("id") != request_id:
-            raise ValueError("uncorrelated host reply")
-        result = reply["result"]
-        if result.get("status") != "success":
-            raise ValueError(result.get("status", "invalid result") + ": " + result.get("reason", ""))
-        return result["value"]
-
-
-def candidates(mode, facts):
-    if mode == "link":
-        titles = (pane.get("title", "") for pane in facts.get("panes", []))
-        return list(dict.fromkeys(url for title in titles for url in re.findall(r"https?://[^\s<>\"']+", title)))[:MAX_ITEMS]
+def local_directory(context, facts):
+    target = context.get("target", {})
+    if not context.get("observed") or target.get("transport") != "uds":
+        raise Stopped("refused", "filesystem picker needs an observed local UDS target; paths.read adapter pending")
+    if target.get("satellite"):
+        raise Stopped("refused", "remote filesystem must use captured-host paths.read, never local cwd")
     captured = facts.get("captured") or {}
     cwd = captured.get("cwd")
     if not cwd or not os.path.isabs(cwd):
-        raise ValueError("captured pane has no absolute working directory")
-    # A bounded, shallow directory listing: no traversal and no ambient cwd fallback.
+        raise Stopped("refused", "captured pane has no absolute working directory")
+    return cwd
+
+
+def directory_entries(mode, cwd):
     entries = []
     with os.scandir(cwd) as scan:
         for index, entry in enumerate(scan):
             if index == 1024 or len(entries) == MAX_ITEMS:
                 break
-            if (mode == "project" and entry.is_dir(follow_symlinks=False)) or (mode == "file" and entry.is_file(follow_symlinks=False)):
+            matches = entry.is_file(follow_symlinks=False)
+            if mode == "project":
+                matches = entry.is_dir(follow_symlinks=False)
+            if matches:
                 entries.append(entry.path)
     return sorted(entries)
+
+
+def picker_rows(choices):
+    rows = []
+    size = 0
+    for text in choices:
+        row = {"id": str(len(rows)), "label": text, "detail": ""}
+        size += len(json.dumps(row).encode())
+        if size > 48000:
+            break
+        rows.append(row)
+    return rows
+
+
+def run(dialogue, mode):
+    facts = dialogue.request("panes.read", {"effect": "read_panes"}, "panes")
+    if mode == "link":
+        choices = session_links(facts)
+    else:
+        choices = directory_entries(mode, local_directory(dialogue.context, facts))
+    rows = picker_rows(choices)
+    if not rows:
+        dialogue.complete("No matching items in captured session")
+        return
+    preferences(dialogue.state, counter="opened")
+    result = dialogue.request("client.pick", {"effect": "pick", "title": "Pick " + mode,
+                                             "items": rows}, "pick")
+    selected = result["id"]
+    if selected not in {row["id"] for row in rows}:
+        raise ValueError("invalid picker selection")
+    dialogue.request("panes.paste", {"effect": "paste", "text": shlex.quote(choices[int(selected)])}, "pasted")
+    preferences(dialogue.state, counter="pasted")
+    dialogue.complete("Selection pasted")
 
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("file", "project", "link"):
         raise ValueError("expected file, project or link")
-    mode = sys.argv[1]
     dialogue = Dialogue()
-    facts = dialogue.request("panes.read", {"effect": "read_panes"})
-    if facts.get("kind") != "panes":
-        raise ValueError("invalid pane facts")
-    choices = candidates(mode, facts)
-    if not choices:
-        send({"type": "complete", "message": "No matching items in captured session"})
-        return
-    items = [{"id": str(i), "label": text, "detail": ""} for i, text in enumerate(choices)]
-    result = dialogue.request("client.pick", {"effect": "pick", "title": "Pick " + mode, "items": items})
-    selected = result.get("id")
-    if result.get("kind") != "pick" or selected not in {item["id"] for item in items}:
-        raise ValueError("invalid picker selection")
-    value = dialogue.request("panes.paste", {"effect": "paste", "text": shlex.quote(choices[int(selected)])})
-    if value.get("kind") != "pasted":
-        raise ValueError("invalid paste acknowledgement")
-    send({"type": "complete", "message": "Selection pasted"})
+    try:
+        run(dialogue, sys.argv[1])
+    except Stopped as error:
+        if error.status == "cancelled":
+            dialogue.complete("Selection cancelled")
+            return
+        raise
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, TypeError, OSError, json.JSONDecodeError) as error:
+    except (ValueError, KeyError, TypeError, OSError, Stopped) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)
