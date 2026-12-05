@@ -17,8 +17,45 @@ impl Drop for Server {
     }
 }
 
+fn private_profile(test: impl FnOnce()) {
+    const NAME: &str = "commands::doctor::plugins::private_server::doctor_private_server_path_reports_verified_link_then_unreachable_and_broken";
+    if std::env::var("ACTIVATION_DOCTOR_UNIT_TEST").as_deref() == Ok(NAME) {
+        test();
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    for (key, _) in
+        std::env::vars_os().filter(|(key, _)| key.to_string_lossy().starts_with("PHUX_"))
+    {
+        command.env_remove(key);
+    }
+    let output = command
+        .args(["--exact", NAME, "--nocapture"])
+        .env("ACTIVATION_DOCTOR_UNIT_TEST", NAME)
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("XDG_DATA_HOME", home.path().join("data"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("XDG_RUNTIME_DIR", home.path().join("runtime"))
+        .env("PHUX_PROFILE", "default")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+}
+
 #[test]
-fn doctor_private_server_path_reports_live_unknown_package_then_unreachable_and_broken() {
+fn doctor_private_server_path_reports_verified_link_then_unreachable_and_broken() {
+    private_profile(exercise_private_server);
+}
+
+fn exercise_private_server() {
     let tmp = tempfile::tempdir().unwrap();
     let manifest = tmp.path().join("phux-plugin.toml");
     std::fs::write(&manifest, "id = 'doctor.private'\nname = 'Doctor private'\nversion = '0.1.0'\nmin_phux_version = '0.0.1'\n[[startup]]\nid = 'web'\ncommand = ['/bin/sleep', '30']\n").unwrap();
@@ -71,8 +108,9 @@ fn doctor_private_server_path_reports_live_unknown_package_then_unreachable_and_
         );
         std::thread::sleep(Duration::from_millis(10));
     };
-    assert_eq!(live.status, Status::Warn);
-    assert!(live.detail.contains("package unknown"));
+    assert_eq!(live.status, Status::Pass, "{}", live.detail);
+    assert!(live.detail.contains("1 linked"));
+    assert!(!live.detail.contains("package unknown"));
     assert!(live.detail.contains("frontend unknown"));
     drop(server);
     let unreachable = check_at(&config, &state, &socket);
