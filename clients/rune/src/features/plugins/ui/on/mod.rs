@@ -138,6 +138,7 @@ pub(crate) struct Asking {
 pub(crate) struct PluginUi {
     waker: Option<Waker>,
     loader: Option<Loader>,
+    catalog_generation: u64,
     trust: Option<Trust>,
     /// Every plugin's own store, opened the first time one starts.
     store: Option<Rc<RefCell<Store>>>,
@@ -393,10 +394,9 @@ fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     let ui = &mut desk.features.plugin_ui;
     // Tests install what they found themselves.
-    if ui.loader.is_none() && !cfg!(test) {
-        let config = phux_config_core::loader::config_path();
-        match Loader::start(config, ui.waker.clone()) {
-            Ok(loader) => ui.loader = Some(loader),
+    if !cfg!(test) {
+        match load::reconcile(ui, desk.plugins.actions.snapshot.as_ref()) {
+            Ok(replaced) => changed |= replaced,
             Err(why) => {
                 desk.say(crate::desk::NoticeKind::Error, why);
                 return false;

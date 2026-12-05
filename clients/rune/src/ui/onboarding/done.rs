@@ -110,7 +110,11 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                 .min_h(s.touch_min)
                 .px(s.s3)
                 .items_center()
-                .label(format!("{}, {}", command.title, command.hint()))
+                .label(format!(
+                    "{}, {}",
+                    command.title,
+                    desk.features.keys.hint(command.action)
+                ))
                 .child(
                     text(command.title)
                         .font(t.ty.label)
@@ -120,7 +124,10 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                         .wrap()
                         .a11y_hidden(),
                 )
-                .child(crate::ui::keycaps(&command.keycaps(), t)),
+                .child(crate::ui::keycaps(
+                    &desk.features.keys.keycaps(command.action),
+                    t,
+                )),
         );
     }
     col()

@@ -88,7 +88,7 @@ fn a_finished_command_is_the_exit_token() {
     assert_eq!(activities.agent_state(&id), Some("working"));
 
     // Only a declared section asks for the frame that redraws `{exit}`.
-    let mut surfaces = Surfaces::at(std::path::PathBuf::new());
+    let mut surfaces = Surfaces::default();
     assert!(!surfaces.exits_moved(activities.exits()));
     surfaces.sections = vec![spec("Exits", "{exit}", 1)];
     assert!(!surfaces.exits_moved(activities.exits()), "already seen");
@@ -128,14 +128,14 @@ fn pump_until(surfaces: &mut Surfaces, done: impl Fn(&Surfaces) -> bool) {
             std::time::Instant::now() < deadline,
             "the widgets never printed"
         );
-        surfaces.pump(None);
+        surfaces.pump();
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
 #[test]
 fn widgets_read_left_first_and_draw_plain_text_from_their_processes() {
-    let mut surfaces = Surfaces::at("/nonexistent/config.toml".into());
+    let mut surfaces = Surfaces::default();
     let changed = surfaces.install(
         ConfiguredSurfaces {
             sidebar: vec![spec("Titles", "{title}", 2)],
@@ -183,7 +183,7 @@ fn widgets_read_left_first_and_draw_plain_text_from_their_processes() {
 
 #[test]
 fn a_reload_stops_the_old_commands() {
-    let mut surfaces = Surfaces::at("/nonexistent/config.toml".into());
+    let mut surfaces = Surfaces::default();
     let mark = std::env::temp_dir().join(format!("phux-rune-widget-{}", std::process::id()));
     let _ = std::fs::remove_file(&mark);
     let script = format!("printf x >> '{}'; printf run", mark.display());
@@ -206,7 +206,7 @@ fn a_reload_stops_the_old_commands() {
 }
 
 #[test]
-fn surfaces_load_when_the_config_changes_and_not_before() {
+fn surfaces_come_from_the_same_shared_catalog_generation() {
     let dir = tempfile::tempdir().expect("tempdir");
     let config = dir.path().join("config.toml");
     std::fs::write(&config, "[[plugins]]\nmanifest = 'p/phux-plugin.toml'\n").expect("config");
@@ -218,14 +218,12 @@ fn surfaces_load_when_the_config_changes_and_not_before() {
          [[widgets]]\nid = \"v\"\nkind = \"text\"\nvalue = \"v1\"\n",
     )
     .expect("manifest");
-    let mut surfaces = Surfaces::at(config);
-    assert!(surfaces.due(0.0), "the first look loads");
-    surfaces.load(None).expect("a worker");
-    assert!(!surfaces.due(10.0), "not while a load is out");
-    pump_until(&mut surfaces, |s| !s.sections.is_empty());
+    let loaded = super::catalog::Loaded::read(&config, 1).expect("shared catalog");
+    let mut surfaces = Surfaces::default();
+    surfaces.install(super::catalog::surfaces(&loaded.snapshot), None);
     assert_eq!(surfaces.sections[0].title, "Titles");
     assert_eq!(surfaces.widgets[0].text, "v1");
-    assert!(!surfaces.due(20.0), "an unchanged config is not read again");
+    assert_eq!(loaded.snapshot.generation, 1);
 }
 
 /// A window on session `phux`: two tabs over four terminals and one alone, agents and

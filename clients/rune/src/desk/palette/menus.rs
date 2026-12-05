@@ -30,11 +30,10 @@ fn item(
         Some(menu) => item.menu(menu),
         None => item,
     };
-    let chord = command.mac.first().map(|c| c.accelerator().parse());
-    Some(match chord {
-        Some(Ok(chord)) => item.key_equivalent(chord),
-        _ => item,
-    })
+    // Rune's app-global native menu has no per-window accelerator provider.
+    // Never advertise stale defaults (or steal a rebound chord): keys-first
+    // dispatch and the window's palette use its reloadable effective map.
+    Some(item)
 }
 
 /// The menu bar, on top of the Edit and Window menus Rune adds. Other

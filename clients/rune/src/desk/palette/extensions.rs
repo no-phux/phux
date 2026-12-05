@@ -8,7 +8,7 @@ impl Desk {
     pub(in crate::desk) fn extension_items(&self) -> Vec<Item> {
         let mut items = Vec::new();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        items.extend(self.plugins.actions.items());
+        items.extend(self.plugins.actions.items(&self.features.keys));
         items.extend(crate::features::palette(self));
         items
     }

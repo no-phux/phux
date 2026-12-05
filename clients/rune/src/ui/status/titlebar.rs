@@ -288,7 +288,12 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         .trailing_padding((right + PAD - chrome.trailing).max(s.s2))
         .gap(s.icon_gap)
         .fill(fill)
-        .leading(tip(sidebar, "Sidebar", Shortcut::ToggleSidebar))
+        .leading(tip(
+            &desk.features.keys,
+            sidebar,
+            "Sidebar",
+            Shortcut::ToggleSidebar,
+        ))
         .tabs(lane);
     for item in crate::features::titlebar(desk, p) {
         bar = bar.trailing(item);
@@ -311,7 +316,12 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
             .gap(s.s0_5)
             .items_center()
             .child(super::super::news::bell(desk, p))
-            .child(tip(settings, "Settings", Shortcut::Settings)),
+            .child(tip(
+                &desk.features.keys,
+                settings,
+                "Settings",
+                Shortcut::Settings,
+            )),
     )
     .build(&t.kit)
 }

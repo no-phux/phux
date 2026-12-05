@@ -32,6 +32,10 @@ pub struct Popup {
     intent: Option<super::view_intent::ViewIntent>,
     origin_epoch: u64,
     origin: Option<super::connection::CallbackFence>,
+    /// A declared extension pane uses argv directly, never shell interpolation.
+    declared: Option<SpawnRequest>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    owner: Option<u64>,
 }
 
 impl Popup {
@@ -41,6 +45,11 @@ impl Popup {
     /// The command line of the box on screen.
     pub fn command(&self) -> Option<&str> {
         self.command.as_deref()
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(in crate::desk) fn owned_by(&self, serial: u64) -> bool {
+        self.owner == Some(serial)
     }
 
     pub fn terminal(&self) -> Option<&ResourceId> {
@@ -123,6 +132,25 @@ impl Desk {
         )
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(in crate::desk) fn declared_popup(
+        &mut self,
+        serial: u64,
+        title: String,
+        request: SpawnRequest,
+    ) -> bool {
+        if self.connection.popup.busy() {
+            return false;
+        }
+        self.connection.popup.command = Some(title);
+        self.connection.popup.declared = Some(request);
+        self.connection.popup.owner = Some(serial);
+        self.connection.popup.server = self.connection.view_server.clone();
+        self.connection.popup.origin_epoch = self.connection.view_epoch;
+        self.connection.popup.origin = self.connection.callback_fence();
+        true
+    }
+
     /// Ask for the command line, where a popup could start.
     pub(super) fn ask_popup(&mut self) {
         match self.popup_refusal() {
@@ -164,6 +192,16 @@ impl Desk {
         if self.connection.popup.request.is_some() || self.connection.popup.terminal.is_some() {
             return;
         }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if self
+            .connection
+            .popup
+            .owner
+            .is_some_and(|serial| !self.plugin_popup_permitted(serial))
+        {
+            self.close_popup(&client, false);
+            return;
+        }
         if !self
             .connection
             .popup
@@ -175,14 +213,31 @@ impl Desk {
             return;
         }
         let request = SpawnRequest {
-            command: Some(vec!["/bin/sh".to_owned(), "-c".to_owned(), line]),
-            cwd: self.connection.popup.cwd.clone(),
-            env: None,
-            session_id: self.connection.popup.session,
             initial_size: Some(self.metrics().fit(area)),
+            ..self
+                .connection
+                .popup
+                .declared
+                .clone()
+                .unwrap_or_else(|| SpawnRequest {
+                    command: Some(vec!["/bin/sh".to_owned(), "-c".to_owned(), line]),
+                    cwd: self.connection.popup.cwd.clone(),
+                    env: None,
+                    session_id: self.connection.popup.session,
+                    initial_size: None,
+                })
         };
         let submission = client.with_control(|control| {
-            (control.connection_epoch() == self.connection.popup.origin_epoch
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            let admitted = self
+                .connection
+                .popup
+                .owner
+                .is_none_or(|serial| self.plugin_popup_admitted(serial, control));
+            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            let admitted = true;
+            (admitted
+                && control.connection_epoch() == self.connection.popup.origin_epoch
                 && control.server().map(|server| server.id.as_slice())
                     == self.connection.popup.server.as_deref())
             .then(|| control.submit_spawn(request))

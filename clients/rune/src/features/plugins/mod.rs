@@ -16,7 +16,17 @@ use crate::ui::Tokens;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod actions;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod catalog;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod diagnostics;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod dialogue;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod discovery;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod presentation;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod prompt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surfaces;
 pub(crate) mod ui;
@@ -32,6 +42,41 @@ pub(crate) use surfaces::Surfaces;
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn sheet_open(&self, desk: &Desk) -> bool {
+        prompt::shown(desk) || desk.plugins.diagnostics_open
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn sheet(&self, desk: &Desk, t: &Tokens) -> Option<El> {
+        prompt::sheet(desk, t).or_else(|| diagnostics::sheet(desk, t))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn sheet_key(
+        &self,
+        desk: &mut Desk,
+        event: &rune::KeyEvent,
+        _: Option<crate::keys::Shortcut>,
+        _: &mut rune::Tx,
+    ) {
+        if prompt::shown(desk) {
+            prompt::key(desk, event);
+        } else if event.key == rune::Key::Escape {
+            diagnostics::close(desk);
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn palette(&self, desk: &Desk) -> Vec<crate::palette::Item> {
+        discovery::items(desk)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn palette_run(&self, desk: &mut Desk, id: &str, _: &mut rune::Tx) -> bool {
+        discovery::run(desk, id)
+    }
+
     fn sidebar(&self, desk: &Desk, t: &Tokens) -> Option<El> {
         view::sidebar(desk, t)
     }
@@ -49,6 +94,11 @@ pub(crate) struct Plugins {
     pub(crate) actions: Actions,
     /// Sidebar sections and status widgets.
     pub(crate) surfaces: Surfaces,
+    pub(crate) dialogue: Option<dialogue::Dialogue>,
+    pub(crate) invocation: u64,
+    /// Sink for an editor callback queued before its owning prompt retired.
+    pub(crate) retired_edit: rune::TextEdit,
+    pub(crate) diagnostics_open: bool,
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

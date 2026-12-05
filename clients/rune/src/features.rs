@@ -228,8 +228,18 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
 /// own adds a field here, never to `Desk` (DEVELOP.md, "Shape").
+impl Features {
+    pub(crate) fn with_keys(file: &phux_config_core::RuneCfg) -> Self {
+        Self {
+            keys: crate::keys::Keymap::new(&file.keys, file.key_defaults != Some(false)),
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Features {
+    pub(crate) keys: crate::keys::Keymap,
     #[cfg_attr(
         not(feature = "opencode-view"),
         expect(dead_code, reason = "empty without opencode-view")

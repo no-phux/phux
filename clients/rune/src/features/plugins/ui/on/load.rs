@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 use std::time::{Duration, SystemTime};
 
 use phux_config::plugin::{PluginManifest, PluginManifestUi, platforms_allow};
@@ -53,14 +53,18 @@ fn modified(path: &Path) -> Option<SystemTime> {
 
 /// The enabled manifests with a `[ui]` table this machine may run, in
 /// `[[plugins]]` order. A config that doesn't load has none.
+#[cfg(test)]
 fn manifests(config: &Path) -> Vec<PluginManifest> {
-    let Ok(cfg) = phux_config::loader::load_from(config) else {
-        return Vec::new();
-    };
-    phux_config::plugin::load_enabled_manifests(config, &cfg.plugins)
-        .into_iter()
-        .filter(|manifest| manifest.ui.is_some() && platforms_allow(manifest.platforms.as_deref()))
-        .collect()
+    phux_plugin::catalog::CatalogSnapshot::load(config, 0).map_or_else(
+        |_| Vec::new(),
+        |snapshot| {
+            snapshot
+                .manifests
+                .into_iter()
+                .filter(|manifest| manifest.ui.is_some())
+                .collect()
+        },
+    )
 }
 
 fn found(manifest: &PluginManifest) -> Option<Found> {
@@ -123,13 +127,36 @@ pub(crate) struct Loader {
 impl Loader {
     /// Look at `config` and its plugins until dropped, waking the window
     /// with each new answer.
+    #[cfg(test)]
     pub(crate) fn start(config: PathBuf, waker: Option<rune::Waker>) -> Result<Self, String> {
-        let (send, receive) = channel();
+        let (send, receive) = sync_channel(1);
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
         std::thread::Builder::new()
             .name("phux-rune-plugin-ui".into())
             .spawn(move || watch(&config, &send, waker.as_ref(), &stopped))
+            .map_err(|error| format!("Couldn't start the plugin UI loader: {error}"))?;
+        Ok(Self { receive, stop })
+    }
+
+    /// Production takes the native catalog's admitted generation. Only script
+    /// file changes are watched here; package identity/enablement is not reloaded.
+    pub(crate) fn from_snapshot(
+        snapshot: &phux_plugin::catalog::CatalogSnapshot,
+        waker: Option<rune::Waker>,
+    ) -> Result<Self, String> {
+        let (send, receive) = sync_channel(1);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let manifests: Vec<_> = snapshot
+            .manifests
+            .iter()
+            .filter(|m| m.ui.is_some())
+            .cloned()
+            .collect();
+        std::thread::Builder::new()
+            .name("phux-rune-plugin-ui".into())
+            .spawn(move || watch_snapshot(&manifests, &send, waker.as_ref(), &stopped))
             .map_err(|error| format!("Couldn't start the plugin UI loader: {error}"))?;
         Ok(Self { receive, stop })
     }
@@ -152,7 +179,55 @@ impl Drop for Loader {
     }
 }
 
-fn watch(config: &Path, send: &Sender<Vec<Found>>, waker: Option<&rune::Waker>, stop: &AtomicBool) {
+pub(super) fn reconcile(
+    ui: &mut super::PluginUi,
+    snapshot: Option<&phux_plugin::catalog::CatalogSnapshot>,
+) -> Result<bool, String> {
+    let Some(snapshot) = snapshot else {
+        return Ok(false);
+    };
+    if ui.catalog_generation == snapshot.generation && ui.loader.is_some() {
+        return Ok(false);
+    }
+    let loader = Loader::from_snapshot(snapshot, ui.waker.clone())?;
+    ui.loader = Some(loader);
+    ui.catalog_generation = snapshot.generation;
+    ui.install(Vec::new());
+    Ok(true)
+}
+
+fn watch_snapshot(
+    manifests: &[PluginManifest],
+    send: &SyncSender<Vec<Found>>,
+    waker: Option<&rune::Waker>,
+    stop: &AtomicBool,
+) {
+    let mut last = None;
+    while !stop.load(Ordering::Relaxed) {
+        let now = look(Path::new(""), manifests);
+        if last.as_ref() != Some(&now) {
+            last = Some(now);
+            if send
+                .send(manifests.iter().filter_map(found).collect())
+                .is_err()
+            {
+                return;
+            }
+            if let Some(wake) = waker {
+                wake();
+            }
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+fn watch(
+    config: &Path,
+    send: &SyncSender<Vec<Found>>,
+    waker: Option<&rune::Waker>,
+    stop: &AtomicBool,
+) {
     let mut known: Vec<PluginManifest> = Vec::new();
     let mut last: Option<Look> = None;
     while !stop.load(Ordering::Relaxed) {

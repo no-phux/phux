@@ -35,7 +35,7 @@ fn action(
 
 /// The way to the palette: an icon beside the inbox, its chord waiting in
 /// the tooltip, so the list starts right under the window's top edge.
-pub(super) fn search(t: &Tokens) -> El {
+pub(super) fn search(desk: &Desk, t: &Tokens) -> El {
     let button = action(
         &icons::SEARCH,
         "Jump to…",
@@ -43,7 +43,7 @@ pub(super) fn search(t: &Tokens) -> El {
         t,
         Desk::toggle_palette,
     );
-    tip(button, "Jump to…", Shortcut::Palette)
+    tip(&desk.features.keys, button, "Jump to…", Shortcut::Palette)
 }
 
 /// Shown only while the server keeps the machine awake, saying why; a
@@ -97,6 +97,7 @@ pub(super) fn inbox_button(waiting: usize, t: &Tokens) -> El {
 /// in the tooltip instead of moving labels. A click hands the keyboard back
 /// to the terminal, or the next Space would create another.
 pub(super) fn foot(
+    desk: &Desk,
     label: &'static str,
     key: &'static str,
     action: Shortcut,
@@ -116,5 +117,5 @@ pub(super) fn foot(
         .grow(1.0)
         .min_w(0.0)
         .label(format!("New {label}"));
-    tip(button, format!("New {label}"), action)
+    tip(&desk.features.keys, button, format!("New {label}"), action)
 }

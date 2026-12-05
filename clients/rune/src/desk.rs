@@ -374,7 +374,7 @@ impl Desk {
             generation: 0,
             focus: input::focus::Focus::default(),
             font: settings::FontFit::new(font_due),
-            features: crate::features::Features::default(),
+            features: crate::features::Features::with_keys(&file),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
             window_title: String::new(),

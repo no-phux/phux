@@ -66,6 +66,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
         .gap(s.s0_5)
         .items_center()
         .child(tip(
+            &desk.features.keys,
             action(
                 &icons::SPLIT_RIGHT,
                 "Split right",
@@ -81,6 +82,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
             Shortcut::SplitRight,
         ))
         .child(tip(
+            &desk.features.keys,
             action(zoom_icon, zoom_name, "zoom", id, t, move |d| {
                 d.focus_pane(&zoom);
                 d.toggle_zoom();
@@ -89,6 +91,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
             Shortcut::ZoomPane,
         ))
         .child(tip(
+            &desk.features.keys,
             action(&icons::CLOSE, "Close pane", "close", id, t, move |d| {
                 d.close_resource(close.clone());
             }),

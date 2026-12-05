@@ -23,7 +23,9 @@ the feature, so a feature implements only the seams it uses.
 | Palette | `palette`, `palette_run` | the palette's full list; a `Target::Feature` row's pick |
 
 Today `opencode` uses lifecycle, resources, pane, overlays and the keyboard
-field; `changes` the sheet; `plugins` the sidebar and title bar;
+field; `changes` the sheet; `plugins` the sidebar, title bar, native extension
+picker/input and diagnostics sheet, and manifest pane/profile palette discovery
+([portable extensions](./EXTENSIONS.md));
 `plugins::ui`, the in-app plugin UI ([PLUGIN_UI.md](PLUGIN_UI.md)),
 lifecycle, the sheet, the sidebar, the title bar and the palette; and
 `opened` lifecycle, for what macOS hands the app (folders, services,
