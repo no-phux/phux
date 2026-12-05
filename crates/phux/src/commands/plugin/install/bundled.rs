@@ -16,7 +16,7 @@ pub(in crate::commands) fn materialize(
     let previous = phux_config::distro::bundled_snapshot(root).map_err(|err| err.to_string())?;
     migrate_sources(root, previous.as_deref(), files)?;
     let stamp = format!("Immutable built-in phux bundle {version}\n");
-    if let Some(current) = reusable_snapshot(previous.as_deref(), &stamp)? {
+    if let Some(current) = reusable_snapshot(&plugins, previous.as_deref(), &stamp)? {
         return Ok(current);
     }
     let mut staging = StagingGuard::claim(&plugins);
@@ -31,7 +31,11 @@ pub(in crate::commands) fn materialize(
     Ok(revision)
 }
 
-fn reusable_snapshot(previous: Option<&Path>, stamp: &str) -> Result<Option<PathBuf>, String> {
+fn reusable_snapshot(
+    plugins: &Path,
+    previous: Option<&Path>,
+    stamp: &str,
+) -> Result<Option<PathBuf>, String> {
     let Some(previous) = previous else {
         return Ok(None);
     };
@@ -42,7 +46,7 @@ fn reusable_snapshot(previous: Option<&Path>, stamp: &str) -> Result<Option<Path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or("bundle lacks content identity")?;
-    store::verify(previous, digest)?;
+    store::durable_revision(plugins, previous, digest)?;
     Ok(Some(previous.to_path_buf()))
 }
 
@@ -93,6 +97,22 @@ fn write_snapshot(staging: &Path, files: &[(&str, &str)], stamp: &str) -> Result
     Ok(())
 }
 
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    let parent = path.parent().ok_or("bundled file has no parent")?;
+    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    std::fs::write(path, text).map_err(|err| err.to_string())?;
+    #[cfg(unix)]
+    if path
+        .extension()
+        .is_some_and(|ext| ext == "sh" || ext == "py")
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,20 +147,4 @@ mod tests {
             Some(promoted)
         );
     }
-}
-
-fn write(path: &Path, text: &str) -> Result<(), String> {
-    let parent = path.parent().ok_or("bundled file has no parent")?;
-    std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-    std::fs::write(path, text).map_err(|err| err.to_string())?;
-    #[cfg(unix)]
-    if path
-        .extension()
-        .is_some_and(|ext| ext == "sh" || ext == "py")
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-            .map_err(|err| err.to_string())?;
-    }
-    Ok(())
 }

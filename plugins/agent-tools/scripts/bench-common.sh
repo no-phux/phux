@@ -12,12 +12,7 @@ if [ -z "$bench_state_dir" ]; then
   if [ -n "${AGENT_BENCH_STATE:-}" ]; then
     bench_state_dir=$(dirname -- "$AGENT_BENCH_STATE")
   else
-    case "$bench_root" in
-      */phux/plugins/revisions/*)
-        bench_state_dir=$("${PHUX_BIN:-phux}" plugin state-path "$bench_root")
-        ;;
-      *) bench_state_dir=$bench_root/state ;;
-    esac
+    bench_state_dir=$("${PHUX_BIN:-phux}" plugin state-path "$bench_root" --default-for-script)
   fi
 fi
 bench_state=${AGENT_BENCH_STATE:-"$bench_state_dir/$bench_profile.tsv"}

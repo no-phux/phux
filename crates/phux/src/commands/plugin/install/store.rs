@@ -19,34 +19,52 @@ pub(super) fn publish(
     root: &Path,
     staging: &mut StagingGuard,
 ) -> Result<(PathBuf, String), String> {
+    publish_with_sync(plugins, id, root, staging, sync_path)
+}
+
+fn publish_with_sync(
+    plugins: &Path,
+    id: &str,
+    root: &Path,
+    staging: &mut StagingGuard,
+    sync: impl FnMut(&Path) -> Result<(), String>,
+) -> Result<(PathBuf, String), String> {
     let digest = hash_tree(root)?;
     let target = revision_path(plugins, id, &digest);
-    if target.exists() {
-        verify(&target, &digest)?;
-        return Ok((target, digest));
+    if !target.exists() {
+        promote_revision(root, staging, &target)?;
     }
-    promote_revision(plugins, root, staging, &target)?;
-    verify(&target, &digest)?;
+    durable_revision_with(plugins, &target, &digest, sync)?;
     Ok((target, digest))
 }
 
-fn promote_revision(
+/// A verified hash does not prove that an interrupted promotion was durable.
+/// Every pointer-producing reuse must reestablish file and ancestor durability.
+pub(super) fn durable_revision(plugins: &Path, root: &Path, digest: &str) -> Result<(), String> {
+    durable_revision_with(plugins, root, digest, sync_path)
+}
+fn durable_revision_with(
     plugins: &Path,
     root: &Path,
-    staging: &mut StagingGuard,
-    target: &Path,
+    digest: &str,
+    sync: impl FnMut(&Path) -> Result<(), String>,
 ) -> Result<(), String> {
+    verify(root, digest)?;
+    sync_tree(root)?;
+    sync_revision_parents_with(
+        root.parent().ok_or("revision has no parent")?,
+        plugins,
+        sync,
+    )
+}
+
+fn promote_revision(root: &Path, staging: &mut StagingGuard, target: &Path) -> Result<(), String> {
     let parent = target.parent().ok_or("revision has no parent")?;
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     sync_tree(root)?;
     promote(staging.path(), root, target)?;
-    sync_revision_parents(parent, plugins)?;
     staging.disarm();
     Ok(())
-}
-
-fn sync_revision_parents(parent: &Path, plugins: &Path) -> Result<(), String> {
-    sync_revision_parents_with(parent, plugins, sync_path)
 }
 
 fn sync_revision_parents_with(
@@ -195,6 +213,52 @@ mod tests {
         .unwrap_err();
         assert_eq!(error, "injected fsync failure");
         assert_eq!(failed, [parent, plugins.join("revisions")]);
+    }
+
+    #[test]
+    fn identical_retry_after_rename_sync_failure_syncs_all_parents_before_pointer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let plugins = tmp.path().join("plugins");
+        std::fs::create_dir(&plugins).unwrap();
+        let pointer = plugins.join("selected");
+        let mut first = StagingGuard::claim(&plugins);
+        std::fs::create_dir_all(first.path()).unwrap();
+        std::fs::write(first.path().join("payload"), "same code").unwrap();
+        let root = first.path().to_path_buf();
+        let digest = hash_tree(&root).unwrap();
+        let target = revision_path(&plugins, "example.retry", &digest);
+        let error = publish_with_sync(&plugins, "example.retry", &root, &mut first, |_| {
+            Err("after rename".to_owned())
+        })
+        .and_then(|(_, digest)| super::super::publication::atomic_write(&pointer, &digest))
+        .unwrap_err();
+        assert_eq!(error, "after rename");
+        assert!(target.is_dir(), "rename already succeeded");
+        assert!(!pointer.exists());
+        let mut retry = StagingGuard::claim(&plugins);
+        std::fs::create_dir_all(retry.path()).unwrap();
+        std::fs::write(retry.path().join("payload"), "same code").unwrap();
+        let root = retry.path().to_path_buf();
+        let mut events = Vec::new();
+        let (reused, digest) =
+            publish_with_sync(&plugins, "example.retry", &root, &mut retry, |path| {
+                sync_path(path)?;
+                events.push(path.to_path_buf());
+                Ok(())
+            })
+            .unwrap();
+        super::super::publication::atomic_write(&pointer, &digest).unwrap();
+        events.push(pointer.clone());
+        assert_eq!(reused, target);
+        assert_eq!(
+            events,
+            [
+                target.parent().unwrap().to_path_buf(),
+                plugins.join("revisions"),
+                plugins,
+                pointer
+            ]
+        );
     }
 
     #[test]

@@ -44,7 +44,11 @@ fn dispatch(action: &PluginAction) -> ExitCode {
         PluginAction::List { json } => health::run(None, *json, false),
         PluginAction::Inspect { name, json } => health::run(name.as_deref(), *json, true),
         PluginAction::New { name, dir, json } => scaffold::run_new(name, dir.as_deref(), *json),
-        PluginAction::StatePath { manifest, json } => state_path::run(manifest, *json),
+        PluginAction::StatePath {
+            manifest,
+            default_for_script,
+            json,
+        } => state_path::run(manifest, *default_for_script, *json),
         PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
         PluginAction::Log {
             limit,

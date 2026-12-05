@@ -51,7 +51,8 @@ fn restore_one(
 ) -> Result<PathBuf, String> {
     if let Some(directory) = locked_directory(plugins, entry)? {
         if directory.exists() {
-            store::verify(
+            store::durable_revision(
+                plugins,
                 &directory,
                 entry
                     .content_digest
