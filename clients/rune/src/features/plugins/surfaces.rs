@@ -29,6 +29,8 @@ pub(crate) struct Surfaces {
     lines: Option<Receiver<(usize, String)>>,
     /// Dropping it stops every `exec` command and kills its child.
     runner: Option<Runner>,
+    /// Actual worker-thread start failure, not inferred child health.
+    pub(crate) runner_error: Option<String>,
     /// `Activities::exits` when the sections last asked for a frame.
     exits: u64,
 }
@@ -104,6 +106,7 @@ impl Surfaces {
         owners: Vec<usize>,
         waker: Option<rune::Waker>,
     ) {
+        self.runner_error = None;
         if commands.is_empty() {
             return;
         }
@@ -115,11 +118,12 @@ impl Surfaces {
                 wake();
             }
         });
-        // A runner that cannot start leaves its widgets empty, as a
-        // command that never ran would.
-        if let Ok(runner) = runner {
-            self.runner = Some(runner);
-            self.lines = Some(receive);
+        match runner {
+            Ok(runner) => {
+                self.runner = Some(runner);
+                self.lines = Some(receive);
+            }
+            Err(error) => self.runner_error = Some(error.to_string()),
         }
     }
 
