@@ -15,9 +15,6 @@ pub(super) fn check(socket: &Path) -> Check {
     if let Some(check) = broken_catalog(&source) {
         return check;
     }
-    if source.rows.is_empty() {
-        return Check::pass("plugins", "none configured");
-    }
     let observation = cli_runtime().map_or_else(
         |_| activation::read_observation(&phux_config::instance::state_dir(), None),
         |runtime| runtime.block_on(observe(socket, &source)),
@@ -113,6 +110,15 @@ pub(super) fn summarize(observation: Observation) -> Check {
             "fix preparation and run `phux config reload`",
         );
     }
+    if empty_reconciled(&report) {
+        return Check::pass(
+            "plugins",
+            format!(
+                "none configured; local server generation {} reconciled with no owned entries",
+                report.generation
+            ),
+        );
+    }
     let details = report
         .entries
         .iter()
@@ -160,6 +166,12 @@ pub(super) fn summarize(observation: Observation) -> Check {
         "plugins",
         format!("{detail}; server-owned entries only, not client activation"),
     )
+}
+
+fn empty_reconciled(report: &activation::ActivationReport) -> bool {
+    report.reload == ReloadStatus::Reconciled
+        && report.source.rows.is_empty()
+        && report.entries.is_empty()
 }
 
 #[cfg(test)]
@@ -244,6 +256,26 @@ mod tests {
             last: Some(report),
         };
         assert_eq!(summarize(unknown).status, Status::Fail);
+    }
+
+    #[test]
+    fn empty_intent_does_not_hide_unreconciled_or_unreachable_activation() {
+        let Observation::Current(mut report) =
+            observed(ActivationStatus::Running, ReloadStatus::Reconciled)
+        else {
+            panic!("test report");
+        };
+        report.entries.clear();
+        assert_eq!(
+            summarize(Observation::Current(report.clone())).status,
+            Status::Pass
+        );
+        report.reload = ReloadStatus::Pending;
+        assert_eq!(summarize(Observation::Current(report)).status, Status::Warn);
+        assert_eq!(
+            summarize(activation::read_observation(Path::new("/unused"), None)).status,
+            Status::Warn
+        );
     }
 
     #[test]
