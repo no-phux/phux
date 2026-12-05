@@ -33,25 +33,23 @@ fn records(session: SessionKey) -> Vec<ResourceRecord> {
         .collect()
 }
 
-pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn seed(client: Arc<Client>) -> Arc<Client> {
     let session = SessionKey::new([1; 16]).unwrap();
     let key = ArrangementKey::new([3; 16]).unwrap();
     let records = records(session);
-    let client = Arc::new(ClientRuntime::embedded(ControlOptions {
-        attach: Some(AttachTarget::ByName("work".into())),
-        ..Default::default()
-    }));
     client.with_control(ControlPlane::connection_opened);
     wire::outbound(&client);
     client
         .feed(
             phux_wire_fixtures::HelloOk::new(
                 vec![1; 16],
-                wire::caps(&[phux_protocol::caps::ServerFeatureExt::Organization]).with_features(
-                    phux_protocol::caps::ServerFeatureSet::with(&[
-                        phux_protocol::caps::ServerFeature::AcknowledgedInput,
-                    ]),
-                ),
+                wire::caps(&[
+                    phux_protocol::caps::ServerFeatureExt::Organization,
+                    phux_protocol::caps::ServerFeatureExt::PathQuery,
+                ])
+                .with_features(phux_protocol::caps::ServerFeatureSet::with(&[
+                    phux_protocol::caps::ServerFeature::AcknowledgedInput,
+                ])),
             )
             .build(),
         )
@@ -100,8 +98,10 @@ pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
         .with_resources(
             (1..=2)
                 .map(|n| {
-                    ResourceInfo::new(id(n), WindowId::new(1), 80, 24)
-                        .with_session(Some(SessionId::new(1)))
+                    let mut info = ResourceInfo::new(id(n), WindowId::new(1), 80, 24)
+                        .with_session(Some(SessionId::new(1)));
+                    info.cwd = Some(format!("/captured/{n}"));
+                    info
                 })
                 .collect(),
         );
@@ -110,14 +110,29 @@ pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
         wire::bootstrap(
             &client,
             &id(n),
-            [u64::from(n); 2],
+            [
+                u64::from(n) + client.connection_epoch() * 100,
+                client.connection_epoch(),
+            ],
             [80, 24],
-            b"extension fixture\r\n",
+            if n == 1 {
+                b"extension fixture original\r\n"
+            } else {
+                b"later focus only\r\n"
+            },
         );
     }
     client
         .feed(FrameKind::AttachReady { attach_id: attach })
         .unwrap();
+    client
+}
+
+pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
+    let client = seed(Arc::new(ClientRuntime::embedded(ControlOptions {
+        attach: Some(AttachTarget::ByName("work".into())),
+        ..Default::default()
+    })));
     let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(client.clone());
@@ -154,7 +169,7 @@ id='dialogue'
 title='Portable Rune Dialogue'
 command=['/usr/bin/python3','-u','action.py']
 protocol='stdio-v1'
-capabilities=['client.pick','client.input','panes.read','panes.focus','panes.resize','panes.open','panes.close','panes.paste','client.notify']
+capabilities=['client.pick','client.input','panes.read','paths.read','panes.focus','panes.resize','panes.open','panes.close','panes.paste','client.notify']
 shortcut='ctrl+alt+f'
 [[panes]]
 id='sidecar'
