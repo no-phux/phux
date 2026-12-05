@@ -24,6 +24,8 @@ pub(crate) mod dialogue;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod discovery;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) mod health;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod legacy;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod presentation;
@@ -114,6 +116,7 @@ pub(crate) struct Plugins {
     /// Sink for an editor callback queued before its owning prompt retired.
     pub(crate) retired_edit: rune::TextEdit,
     pub(crate) diagnostics_open: bool,
+    pub(crate) health: health::State,
     pub(crate) retiring: Vec<retirement::Retirement>,
 }
 

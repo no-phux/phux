@@ -22,6 +22,7 @@ use super::{Desk, NoticeKind};
 
 mod creation;
 mod effects;
+mod health;
 mod legacy;
 mod native;
 mod ownership;
@@ -177,6 +178,8 @@ impl Desk {
         let loaded = match result {
             Ok(loaded) => loaded,
             Err(why) => {
+                self.plugins.actions.rejected = None;
+                self.plugins.actions.rejected_reason = Some(why.chars().take(512).collect());
                 self.plugins.actions.note(why.clone());
                 self.say(NoticeKind::Error, why);
                 return None;
@@ -189,14 +192,20 @@ impl Desk {
         });
         if unchanged && self.features.keys == loaded.keys {
             self.plugins.actions.rejected = None;
+            self.plugins.actions.rejected_reason = None;
             return None;
         }
         if self.plugins.actions.snapshot.is_some() && loaded.snapshot.has_errors() {
+            self.plugins.actions.rejected_reason = Some(format!(
+                "Rejected catalog generation {}; previous native generation retained. Configured row diagnostics contain the validation failures.",
+                loaded.snapshot.generation
+            ));
             self.plugins.actions.rejected = Some(loaded.snapshot);
             self.say(NoticeKind::Error, "Plugin catalog replacement rejected; previous generation retained. Open Extension Diagnostics for exact paths and reasons.");
             return None;
         }
         self.plugins.actions.rejected = None;
+        self.plugins.actions.rejected_reason = None;
         Some(loaded)
     }
 

@@ -25,6 +25,7 @@ use crate::ui::Tokens;
 mod admission;
 mod commands;
 mod files;
+pub(super) mod health;
 mod host;
 mod load;
 mod panel;
@@ -203,6 +204,11 @@ impl PluginUi {
             )))),
             ..Self::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_memory_preferences() -> Self {
+        Self::with_trust(Trust::with(rune::prefs::Prefs::memory(), None))
     }
 
     /// Everything off: no thread, no VM, nothing asking. True when
