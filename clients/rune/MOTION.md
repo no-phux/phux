@@ -1,0 +1,47 @@
+# Motion
+
+How a Rune change shows it moves well: the gate reads every frame, the
+film shows them to a person.
+
+```sh
+just rune-motion              # every cell; prints each finding (seconds)
+just rune-motion sidebar      # the cells whose name contains "sidebar"
+just rune-film /abs/dir tabs  # contact sheets: /abs/dir/<cell>.png and .txt
+```
+
+## The loop
+
+1. Write or find the cell: `src/motion_gate/<surface>.rs`. A cell is one
+   scenario on [`Stage`](./src/motion_gate.rs): the populated window
+   (`test_support::scene`) at rest, then what a person does
+   (`Stage::press`, a command's real chord, or `Run::act` with a pointer)
+   and what the server says (`Stage::arrive`, which asks for motion as
+   `poll` does).
+2. `just rune-motion <cell>`. Each finding names a rule (see
+   `rune::motion_gate::RULES`: pop-in, jump, flicker, snap, overshoot,
+   never-settles…), the element's path, the frame and the cell.
+3. `just rune-film /abs/dir <cell>`, then look at the PNG. The gate can't
+   see taste: content squeezed instead of clipped, things moving on
+   different springs, a motion that is technically smooth but too slow.
+   The `.txt` maps each tile to its frame and time.
+4. Fix the cause, not the frame. Motion goes through `src/ui/motion.rs`
+   (the policy test enforces it); springs are tokens.
+5. A finding that is the design goes in the surface's `allow()` with why,
+   capped with `.max(n)`, so it can't quietly cover the next ten.
+
+## What the harness is
+
+`test_support::live` builds the app's own runtime, as a window does: Rune
+lands a change no input caused in one frame unless the commit asks for
+motion. `test_support::app` (most older tests) animates every change
+whoever caused it, so a motion test that passes there can still snap in
+the app. Use `live` for anything about motion.
+
+The live window never runs the app's `setup` or `poll`: they reach this
+machine's server, machines and plugins. Its poll only keeps the clock.
+
+## What the gate can't catch
+
+Rune counts news that lands without motion as deliberate, so "this should
+have animated" needs its own test (`desk/arrivals.rs` is the pattern: a
+probe's rect mid-flight). The film shows it at once.
