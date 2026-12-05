@@ -6,6 +6,7 @@ pub mod catalog;
 mod catalog_diagnostics;
 mod catalog_identity;
 mod catalog_projection;
+pub mod health;
 pub mod paths;
 pub mod session;
 pub mod wire;
