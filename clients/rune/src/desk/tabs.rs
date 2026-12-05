@@ -112,9 +112,11 @@ pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
 
 impl Desk {
     pub(super) fn sync_tabs(&mut self, client: &Client, listed: &[ResourceId]) {
+        let shown = self.connection.tabs.list.len() > 1;
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
+        self.note_tab_strip(shown);
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
         let shown = self.shown_resource().cloned();

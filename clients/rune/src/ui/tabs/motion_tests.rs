@@ -1,0 +1,194 @@
+//! How the strip moves: the selection slides, tabs keep their identity as
+//! others come and go, and the tabs' own row grows open with the panes.
+
+use super::*;
+use crate::test_support::drive::{TICK, run_frames};
+use phux_config_core::rune::TabBar;
+use rune::Runtime;
+
+fn tab(i: u8, active: bool) -> Tab {
+    Tab {
+        locked: false,
+        id: [i; 16],
+        name: format!("tab {i}"),
+        resources: Vec::new(),
+        active,
+    }
+}
+
+/// A wide window with `count` tabs in the title bar, the first active,
+/// settled; with Reduce Motion when `still`.
+fn strip(count: u8, still: bool) -> Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = false;
+    desk.connection.tabs.list = (0..count).map(|i| tab(i, i == 0)).collect();
+    let mut rt = crate::test_support::runtime(
+        desk,
+        crate::ui::view,
+        (1100.0, 600.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.set_system_reduced_motion(still);
+    for frame in 0..4 {
+        rt.frame(f64::from(frame));
+    }
+    rt
+}
+
+fn slot(i: u8) -> String {
+    element_keys::tab_slot(&[i; 16])
+}
+
+fn x(rt: &Runtime<Desk>, key: &str) -> f32 {
+    rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0[0]
+}
+
+fn between(v: f32, a: f32, b: f32) -> bool {
+    v > a.min(b) + 0.5 && v < a.max(b) - 0.5
+}
+
+fn select(rt: &mut Runtime<Desk>, at: usize) {
+    rt.update(move |d, _| {
+        for (i, tab) in d.connection.tabs.list.iter_mut().enumerate() {
+            tab.active = i == at;
+        }
+    });
+}
+
+#[test]
+fn the_selection_slides_from_tab_to_tab_and_lands() {
+    let mut rt = strip(3, false);
+    let from = rt.presented("selection").expect("the pill").0;
+    assert_eq!(from[0], x(&rt, &slot(0)), "it sits under the active tab");
+    let divider = format!("{}/line", element_keys::tab_divider(&[2; 16]));
+    assert_eq!(rt.presented(&divider).expect("a divider").1, 1.0);
+    select(&mut rt, 2);
+    run_frames(&mut rt, 3);
+    let mid = rt.presented("selection").expect("the pill in flight").0;
+    let fading = rt.presented(&divider).expect("a divider").1;
+    assert!(fading > 0.0 && fading < 1.0, "the divider fades: {fading}");
+    run_frames(&mut rt, 60);
+    // The active tab takes its least width, so it lands where the tab is
+    // now.
+    let to = rt.presented(&slot(2)).expect("the third tab").0;
+    assert!(between(mid[0], from[0], to[0]), "mid-flight: {mid:?}");
+    let landed = rt.presented("selection").expect("the pill").0;
+    assert_eq!(landed[0], to[0], "it lands under the new tab");
+    assert_eq!(landed[2], to[2]);
+    assert_eq!(rt.presented(&divider).expect("a divider").1, 0.0);
+}
+
+#[test]
+fn closing_a_tab_slides_the_next_into_its_place() {
+    let mut rt = strip(3, false);
+    let (gap, from) = (x(&rt, &slot(1)), x(&rt, &slot(2)));
+    rt.update(|d, _| {
+        d.connection.tabs.list.remove(1);
+    });
+    run_frames(&mut rt, 4);
+    let mid = x(&rt, &slot(2));
+    assert!(between(mid, gap, from), "mid-slide: {mid}, {gap}..{from}");
+    // Addressed by its new place, the same tab, where its slot is.
+    assert!((x(&rt, "tab-1") - mid).abs() < 0.5, "tab-1 rides its slot");
+    let leaving = rt.presented(&slot(1)).expect("the closed tab, leaving").1;
+    assert!(leaving < 1.0, "the closed tab shrinks out: {leaving}");
+    run_frames(&mut rt, 60);
+    assert!((x(&rt, &slot(2)) - gap).abs() < 0.5, "it lands in the gap");
+    assert!(rt.presented(&slot(1)).is_none(), "the closed tab is gone");
+}
+
+#[test]
+fn a_new_tab_grows_in() {
+    let mut rt = strip(2, false);
+    rt.update(|d, _| d.connection.tabs.list.push(tab(2, false)));
+    run_frames(&mut rt, 3);
+    let growing = rt.presented(&slot(2)).expect("the new tab").1;
+    assert!(growing > 0.0 && growing < 1.0, "it grows in: {growing}");
+    run_frames(&mut rt, 60);
+    assert_eq!(rt.presented(&slot(2)).expect("the new tab").1, 1.0);
+}
+
+#[test]
+fn under_reduce_motion_the_strip_lands_at_once() {
+    let mut rt = strip(3, true);
+    select(&mut rt, 2);
+    run_frames(&mut rt, 1);
+    let to = x(&rt, &slot(2));
+    assert_eq!(x(&rt, "selection"), to, "the selection lands at once");
+    run_frames(&mut rt, 30);
+    assert_eq!(x(&rt, &slot(2)), to, "and the tab with it");
+    let gap = x(&rt, &slot(1));
+    rt.update(|d, _| {
+        d.connection.tabs.list.remove(1);
+        d.connection.tabs.list.push(tab(3, false));
+    });
+    run_frames(&mut rt, 1);
+    assert_eq!(x(&rt, &slot(2)), gap, "the next tab lands in the gap");
+    assert!(rt.presented(&slot(1)).is_none(), "the closed tab is gone");
+    assert_eq!(rt.presented(&slot(3)).expect("the new tab").1, 1.0);
+}
+
+/// A window whose tabs sit on their own row under the panes, with one tab.
+fn bottom_bar(still: bool) -> Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
+    desk.settings_open = false;
+    desk.sidebar_open = false;
+    desk.settings.tab_bar = TabBar::Bottom;
+    desk.connection.tabs.list = vec![tab(0, true)];
+    let mut rt = crate::test_support::runtime(
+        desk,
+        crate::ui::view,
+        (900.0, 500.0),
+        rune::Env::new(false, 1.0),
+    );
+    rt.set_system_reduced_motion(still);
+    for frame in 0..4 {
+        rt.frame(f64::from(frame));
+    }
+    rt
+}
+
+fn second_tab(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| {
+        d.connection.tabs.list.push(tab(1, false));
+        d.note_tab_strip(false);
+    });
+}
+
+#[test]
+fn the_tabs_row_grows_open_and_the_panes_move_with_it() {
+    let mut rt = bottom_bar(false);
+    let height = |rt: &Runtime<Desk>, key: &str| rt.presented(key).expect(key).0[3];
+    assert_eq!(height(&rt, "tab-bar-bottom"), 0.0, "one tab, no strip");
+    let stage = height(&rt, "stage");
+    second_tab(&mut rt);
+    assert!(rt.state.tab_strip_moving(), "the panes ride the drawer");
+    let open = crate::ui::tokens_for(true, None).space.titlebar_h;
+    let mut seen = Vec::new();
+    for _ in 0..60 {
+        rt.frame(TICK);
+        seen.push((height(&rt, "tab-bar-bottom"), height(&rt, "stage")));
+    }
+    let (bar, panes) = seen[4];
+    assert!(between(bar, 0.0, open), "the row grows open: {seen:?}");
+    assert!(
+        between(panes, stage, stage - open),
+        "the panes follow: {seen:?}"
+    );
+    // One spring: what the row takes, the panes give, every frame.
+    for &(bar, panes) in &seen {
+        assert!((bar + panes - stage).abs() < 1.0, "as one: {seen:?}");
+    }
+    let (bar, panes) = seen[seen.len() - 1];
+    assert!((bar - open).abs() < 0.5 && (panes - (stage - open)).abs() < 0.5);
+}
+
+#[test]
+fn under_reduce_motion_the_tabs_row_opens_at_once() {
+    let mut rt = bottom_bar(true);
+    second_tab(&mut rt);
+    run_frames(&mut rt, 1);
+    let open = crate::ui::tokens_for(true, None).space.titlebar_h;
+    assert_eq!(rt.presented("tab-bar-bottom").expect("the row").0[3], open);
+}

@@ -1,7 +1,12 @@
 //! Scrolled tab strips: reveal the active tab and bound desktop reorder targets.
 
 use crate::desk::{Desk, Grab};
+use phux_config_core::rune::{TabBar, TitleBar};
 use rune::Tx;
+
+/// How long the panes ride the drawer spring after the strip comes or
+/// goes: its whole travel, as the sidebar's fold allows.
+const MOVING: f64 = 0.5;
 
 #[derive(Default, Debug)]
 pub(super) struct Strip {
@@ -9,6 +14,8 @@ pub(super) struct Strip {
     viewport: [f32; 4],
     /// Uncut desktop tab rectangles, by visual index.
     rects: Vec<[f32; 4]>,
+    /// When (app clock) the strip last came or went.
+    moved: Option<f64>,
 }
 
 #[derive(PartialEq, Debug)]
@@ -44,6 +51,25 @@ impl Desk {
             }
         }
         self.connection.tabs.strip.revealed = now;
+    }
+
+    /// The strip shows from two tabs on: note when it comes or goes, given
+    /// whether it showed before the list changed.
+    pub(crate) const fn note_tab_strip(&mut self, shown: bool) {
+        if shown != (self.connection.tabs.list.len() > 1) {
+            self.connection.tabs.strip.moved = Some(self.clock);
+        }
+    }
+
+    /// Whether the tabs' own row opened or closed a moment ago, pushing
+    /// the panes: they then move on its drawer spring, as one with it.
+    pub fn tab_strip_moving(&self) -> bool {
+        let own_row = match self.tab_bar() {
+            TabBar::Bottom => true,
+            TabBar::Top => self.settings.title_bar == TitleBar::Hidden,
+            _ => false,
+        };
+        own_row && (self.connection.tabs.strip.moved).is_some_and(|at| self.clock - at < MOVING)
     }
 
     /// On mount, relocation or resize the viewport may expose different
@@ -99,4 +125,37 @@ fn tab_in_strip([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) ->
         (end - start).max(0.0),
         (lower - upper).max(0.0),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::desk::tabs::Tab;
+    use phux_config_core::rune::TabBar;
+
+    fn tab(i: u8, active: bool) -> Tab {
+        Tab {
+            locked: false,
+            id: [i; 16],
+            name: format!("tab {i}"),
+            resources: Vec::new(),
+            active,
+        }
+    }
+
+    #[test]
+    fn the_panes_ride_the_drawer_only_while_the_row_moves() {
+        let mut desk = crate::test_support::window();
+        desk.clock = 10.0;
+        desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
+        desk.note_tab_strip(false);
+        // The title bar holds the strip: nothing under it moves.
+        assert!(!desk.tab_strip_moving());
+        desk.settings.tab_bar = TabBar::Bottom;
+        assert!(desk.tab_strip_moving(), "its own row pushes the panes");
+        desk.clock = 10.6;
+        assert!(!desk.tab_strip_moving(), "and lets them go once it lands");
+        desk.clock = 11.0;
+        desk.note_tab_strip(true);
+        assert!(!desk.tab_strip_moving(), "a third tab moves no row");
+    }
 }

@@ -19,6 +19,28 @@ pub(crate) fn lifted(e: El, t: &Tokens) -> El {
     contrast_cue(e.fill(t.roles.wash.selected.paint()), t)
 }
 
+/// The selection's fill as an element of its own, laid first in the row or
+/// tab it marks: when the selection moves, the one pill of `group` slides
+/// from where it was to where it lands on the select spring, under the
+/// content it passes (`matched_in_place`), rather than one fill going out
+/// as another comes in. Where nothing had it, it fades in.
+pub(crate) fn selection_pill(group: &'static str, radius: f32, t: &Tokens) -> El {
+    lifted(el().key("selection"), t)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .radius(radius)
+        .continuous_corners()
+        .matched(group)
+        .matched_in_place()
+        .matched_motion(t.motion.select.enter)
+        .transition(super::motion::fade_on(t.motion.select, t))
+        // It moves even in a list whose rows land at once (the palette's).
+        .animated_changes()
+        .inert()
+        .a11y_hidden()
+}
+
 /// What a selected label weighs: one step up from its role, so selection
 /// reads without the text changing size or width much.
 pub(crate) fn selected_font(base: TextStyle) -> TextStyle {

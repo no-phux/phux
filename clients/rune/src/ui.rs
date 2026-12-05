@@ -214,7 +214,12 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                                 .children(overlay::toast(desk, p)),
                         ),
                 )
-                .children(status::tab_row(desk, p, TabBar::Bottom))
+                .children(status::tab_row(
+                    desk,
+                    p,
+                    TabBar::Bottom,
+                    [0.0, s.titlebar_h],
+                ))
                  .children(status::hover_toolbar(desk, p, chrome)),
         );
     // No root paste hook: it would read the clipboard before anything here
@@ -252,12 +257,19 @@ fn drawer_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
 
 /// What the panes and their chrome move on. A focus, a split, a closed
 /// pane or a tab is a selection, quick and still; only while the sidebar
-/// docks or leaves do they ride its drawer spring, so a fold moves the
-/// drawer, the gutters and the panes as one and a pane's far edge never
-/// runs past the window or short of it.
+/// docks or leaves, or the tabs' own row opens or closes, do they ride the
+/// drawer spring, so a fold moves the drawer, the gutters and the panes as
+/// one and a pane's far edge never runs past the window or short of it.
 fn stage_spring(desk: &Desk, t: &Tokens) -> rune::Spring {
     if desk.sidebar_moving() {
         drawer_spring(desk, t)
+    } else if desk.tab_strip_moving() {
+        // The tabs' own row opening (or closing) pushes the panes.
+        if desk.connection.tabs.list.len() > 1 {
+            t.motion.drawer.enter
+        } else {
+            t.motion.drawer.exit
+        }
     } else {
         t.motion.select.enter
     }

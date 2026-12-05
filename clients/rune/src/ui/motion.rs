@@ -60,6 +60,18 @@ pub(crate) fn grow(t: &Tokens) -> Transition {
     )
 }
 
+/// Grows in from the enter scale on the list spring and shrinks out on its
+/// exit, its place in the row closing behind it so its neighbours slide
+/// together: a tab in its strip.
+pub(crate) fn tuck(t: &Tokens) -> Transition {
+    gate(
+        t,
+        Transition::scale(t.motion.enter_scale)
+            .springs(t.motion.list)
+            .hold_layout(),
+    )
+}
+
 /// A page that slides a whole width: in from `-way`, out toward `way`
 /// (`-1` is the leading edge), on the page springs.
 pub(crate) fn page(way: f32, t: &Tokens) -> Transition {
@@ -105,6 +117,7 @@ mod tests {
             ("slide", slide(Edge::Bottom, m.drawer, t)),
             ("rise", rise(Edge::Top, m.pop, t)),
             ("grow", grow(t)),
+            ("tuck", tuck(t)),
             ("page", page(1.0, t)),
             ("enter", t.enter()),
             ("sheet", crate::ui::phone::motion::sheet(t)),

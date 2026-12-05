@@ -84,6 +84,17 @@ pub(crate) fn tab(index: usize) -> String {
     format!("tab-{index}")
 }
 
+/// The slot that holds tab `id` in the strip: its identity, whatever its
+/// place, around the tab addressed by its place.
+pub(crate) fn tab_slot(id: &[u8; 16]) -> String {
+    format!("tab-slot-{}", crate::num::hex(id))
+}
+
+/// The hairline before tab `id` in the strip.
+pub(crate) fn tab_divider(id: &[u8; 16]) -> String {
+    format!("tab-divider-{}", crate::num::hex(id))
+}
+
 /// The close control of the tab at `index`.
 pub(crate) fn tab_close(index: usize) -> String {
     format!("tab-close-{index}")

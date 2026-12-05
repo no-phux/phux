@@ -14,10 +14,10 @@ use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::item::Item;
-use super::rows::drop_outline;
+use super::rows::{drop_outline, selection_pill};
 use super::state_marks::face;
 use super::{
-    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, tip,
+    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, motion, tip,
     under_pointer, until_pointer,
 };
 use crate::activity::Mark;
@@ -181,13 +181,6 @@ pub(in crate::ui) fn navigation_label(
         .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }
 
-/// A live tab's face over its selection: lifted when active, washing
-/// itself under the pointer.
-fn face_for(base: El, active: bool, t: &Tokens) -> El {
-    let base = if active { lifted(base, t) } else { base };
-    base.pressable(t)
-}
-
 /// What a live tab answers to: select, rename, its menu and a drag.
 fn handled(base: El, index: usize, grab: Grab) -> El {
     base.on_press_tx(move |d: &mut Desk, tx| {
@@ -231,8 +224,10 @@ fn tab_name(label: &str, active: bool, t: &Tokens) -> El {
     } else {
         t.roles.text.dim
     };
+    // One weight, selected or not: a heavier name would rewrap and widen
+    // the tab as the selection reaches it. Its ink cross-fades instead.
     let name = text(label.to_owned())
-        .font(super::rows::label_font(t.ty.label, active))
+        .font(t.ty.label)
         .color(ink.paint())
         // A long name fades out, as a browser's does: no ellipsis taking
         // letters from a narrow tab.
@@ -271,10 +266,14 @@ fn tab(
     let roomy = width >= FIT.roomy;
     let grab = Grab::Tab(tab.id);
     let target = desk.connection.reorder.target() == Some(grab);
+    // Addressed by its place (`tab-N`), as tests and automation reach it;
+    // its slot below carries its identity. A tab that changes place mounts
+    // here afresh, whole, inside the slot that slides it.
     let base = rune::el()
         .key(element_keys::tab(index))
-        .cursor(rune::Cursor::Pointer);
-    let base = face_for(base, tab.active, t)
+        .transition(rune::Transition::none())
+        .cursor(rune::Cursor::Pointer)
+        .pressable(t)
         .h(s.pointer_min)
         .pl(if roomy { s.s2 } else { s.s1 })
         .pr(s.s1)
@@ -314,25 +313,45 @@ fn tab(
                 .a11y_hidden()
         })
     };
-    base.children(lead)
+    let face = base
+        .children(lead)
         .child(name)
-        .children(trailing(index, tab, width, t))
+        .children(trailing(index, tab, width, t));
+    // The tab's identity: keyed by its id, so closing or moving another
+    // slides it to its new place rather than relabelling it in its old
+    // one, and it grows in and shrinks out of the strip. The selection
+    // slides here from the tab that had it.
+    row()
+        .key(element_keys::tab_slot(&tab.id))
+        .items_center()
+        .transition(motion::tuck(t))
+        .children(
+            tab.active
+                .then(|| selection_pill("tab-selection", t.radius.xs, t)),
+        )
+        .child(face)
 }
 
-/// The hairline between two resting tabs. Beside the active tab it keeps its
-/// room and draws nothing, so the row never shifts as the tab moves.
-fn divider(shown: bool, t: &Tokens) -> El {
-    let line = rune::el().w(t.space.hairline).h(t.space.s2);
+/// The hairline before the tab `before`, between two resting tabs. Beside
+/// the active tab it keeps its room and fades out as the selection
+/// arrives, so the row never shifts as the tab moves. Keyed by the tab
+/// after it, it goes where that tab goes.
+fn divider(before: &[u8; 16], shown: bool, t: &Tokens) -> El {
+    let line = rune::el()
+        .key("line")
+        .w(t.space.hairline)
+        .h(t.space.s2)
+        .fill(t.roles.border.muted.paint())
+        .opacity(if shown { 1.0 } else { 0.0 })
+        .opacity_motion(t.motion.select.enter);
     rune::el()
+        .key(element_keys::tab_divider(before))
         .w(FIT.between)
         .h(t.space.pointer_min)
         .center()
         .a11y_hidden()
-        .child(if shown {
-            line.fill(t.roles.border.muted.paint())
-        } else {
-            line
-        })
+        .transition(motion::tuck(t))
+        .child(line)
 }
 
 pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
@@ -364,7 +383,7 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     for (index, item) in tabs.iter().enumerate() {
         if index > 0 {
             let beside_active = item.active || tabs[index - 1].active;
-            line = line.child(divider(!beside_active, t));
+            line = line.child(divider(&item.id, !beside_active, t));
         }
         line = line.child(tab(desk, item, index, width, t, &all));
     }
@@ -486,5 +505,7 @@ fn phone_rename(desk: &Desk, title: &'static str, t: &Tokens) -> El {
     super::phone::sheet::bottom(desk, sheet, t)
 }
 
+#[cfg(test)]
+mod motion_tests;
 #[cfg(test)]
 mod tests;

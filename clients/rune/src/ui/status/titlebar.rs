@@ -12,7 +12,7 @@ use rune_kit::WindowTitlebar;
 
 use super::{Desk, Paint, Shortcut, Tokens, badge, icons, tabs, tip};
 use crate::ui::controls::terminal_icon_press;
-use crate::ui::{PAD, stage_gutters};
+use crate::ui::{PAD, motion, stage_gutters};
 
 /// How the link is, when it isn't simply up: a healthy window says nothing.
 /// Each state is the status ladder's mark, a sentence-case word and the
@@ -147,25 +147,34 @@ pub(crate) fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
         TitleBar::Hidden => {
             let [left, right] = stage_gutters(desk, &p.space);
             let leading = caption_leading(desk, chrome.leading);
-            let tabs = tab_row(desk, p, TabBar::Top).map(|row| {
-                row.h(p.space.titlebar_h.max(chrome.height))
-                    .pl((left + PAD).max(leading))
+            // One tab leaves the thin strip; a second opens it to the tabs.
+            let heights = [
+                p.space.s2.max(chrome.height),
+                p.space.titlebar_h.max(chrome.height),
+            ];
+            let tabs = tab_row(desk, p, TabBar::Top, heights).map(|row| {
+                row.pl((left + PAD).max(leading))
                     .pr((right + PAD).max(chrome.trailing))
+                    .window_drag()
             });
-            Some(tabs.map_or_else(
-                || drag_strip(p.space.s2.max(chrome.height)),
-                El::window_drag,
-            ))
+            Some(tabs.unwrap_or_else(|| drag_strip(heights[0])))
         }
     }
 }
 
 /// The tabs on a row of their own at `at`: under the panes with
-/// `tab-bar = "bottom"`, or along the top with the title bar hidden.
-pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
+/// `tab-bar = "bottom"`, or along the top with the title bar hidden. The
+/// row stays while a session has one tab, the first of `heights` tall,
+/// and grows to the second on the drawer spring when the strip arrives,
+/// the panes moving with it ([`Desk::tab_strip_moving`]); it closes the
+/// same way.
+pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) -> Option<El> {
     let here = desk.tab_bar() == at
         && (at == TabBar::Bottom || desk.settings.title_bar == TitleBar::Hidden);
-    let strip = here.then(|| tabs::strip(desk, p)).flatten()?;
+    if !here {
+        return None;
+    }
+    let strip = tabs::strip(desk, p);
     let [left, right] = stage_gutters(desk, &p.space);
     Some(
         row()
@@ -175,19 +184,21 @@ pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
                 "tab-bar-top"
             })
             .w_full()
-            .h(p.space.titlebar_h)
+            .h(heights[usize::from(strip.is_some())])
+            .clip_rounded(0.0)
             .pl(left + PAD)
             .pr(right + PAD)
             .items_center()
-            .child(
+            .children(strip.map(|strip| {
                 row()
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
                     .items_center()
                     .on_layout(|d: &mut Desk, rect| d.connection.tabs.room = rect[2])
-                    .child(strip),
-            ),
+                    .transition(motion::fade_on(p.motion.drawer, p))
+                    .child(strip)
+            })),
     )
 }
 
