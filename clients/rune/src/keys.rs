@@ -11,7 +11,7 @@ mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
 pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
-use commands::{Cap, Chord};
+pub(crate) use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
 #[derive(Debug, Clone, PartialEq)]
