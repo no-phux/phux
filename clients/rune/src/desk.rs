@@ -30,6 +30,8 @@ mod clipboard_write;
 mod compat;
 pub(crate) mod connection;
 mod copy_mode;
+mod defaults;
+use defaults::{apply_file_keys, launch_with_defaults};
 mod events;
 mod find;
 mod fleet;
@@ -65,6 +67,8 @@ pub(crate) mod presence;
 pub(crate) mod questions;
 pub(crate) mod quick;
 mod quick_look;
+#[cfg(feature = "native-qualification")]
+mod qualification;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;
@@ -249,23 +253,6 @@ pub struct Desk {
     /// The quick terminal's chord, which the main window registers.
     pub quick_chord: quick::Chord,
     pub native: Option<crate::mobile::Platform>,
-}
-
-/// `defaults.attach-session` opens this computer's server unless a flag or
-/// link named a session.
-fn launch_with_defaults(resolved: &Resolved, remote: bool, attach: Option<String>) -> Resolved {
-    let mut launch = resolved.clone();
-    if !remote && launch.session.is_none() {
-        launch.session = attach.filter(|s| !s.trim().is_empty());
-    }
-    launch
-}
-
-/// Bind `[rune.keys]` and the session order; what was wrong with the keys.
-fn apply_file_keys(file: &phux_config_core::RuneCfg) -> Option<String> {
-    let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
-    phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
-    (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
 }
 
 impl std::fmt::Debug for Desk {

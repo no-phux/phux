@@ -34,6 +34,8 @@ mod palette;
 mod paths;
 mod perf;
 mod playground;
+#[cfg(feature = "native-qualification")]
+mod qualification;
 mod quick_look;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -143,14 +145,7 @@ pub fn run_desktop() {
     let spec = app_spec(size, min_size);
     perf::report_to_file();
     let mut app = desk::with_menus(rune::App::new(spec));
-    // The quick terminal's panel is always there; its chord, once the file or
-    // Settings turns it on, is registered when the windows have started.
-    let panel = (!phone).then(|| desk::quick::add(&mut app, resolved.clone()));
-    let window = app.handle();
-    features::launch(&window);
-    if let Some(panel) = panel {
-        window.update(move |desk, _| desk.arm_quick(panel));
-    }
+    let window = prepare_window(&mut app, &resolved, phone);
     // Linux: the titlebar is the app's own. Where the compositor draws no
     // frame (GNOME), Rune takes its bar away and adds the caption buttons;
     // KDE, Hyprland and X11 keep theirs.
@@ -169,12 +164,6 @@ pub fn run_desktop() {
         // With the quick terminal's chord set, closing the window keeps the
         // app for the chord; the Dock brings the window back.
         .keep_running()
-        .on_window(move |window| {
-            if !phone {
-                desk::window_frame::opened(window);
-                desk::window_frame::place(window, screen);
-            }
-        })
         .on_quit(|desk: &mut Desk, _| {
             desk.flush_closed_tabs();
             desk.save_frame();
@@ -202,9 +191,44 @@ pub fn run_desktop() {
         // each folder (`CFBundleDocumentTypes` in the bundle's Info.plist).
         .on_open_files(|desk: &mut Desk, paths, _| desk.open_files(paths))
         .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn());
-    match perf::frame_hook() {
-        Some(record) => app.on_frame_encoded(record).run(),
-        None => app.run(),
+    run_app(app, &options, screen);
+}
+
+/// Register the ordinary main window's features and optional quick-terminal panel.
+fn prepare_window(
+    app: &mut rune::App<Desk>,
+    resolved: &launch::Resolved,
+    phone: bool,
+) -> rune::AppHandle<Desk> {
+    // Its chord is registered only after the windows have started.
+    let panel = (!phone).then(|| desk::quick::add(app, resolved.clone()));
+    let window = app.handle();
+    features::launch(&window);
+    if let Some(panel) = panel {
+        window.update(move |desk, _| desk.arm_quick(panel));
+    }
+    window
+}
+
+/// Preserve desktop callbacks and performance recording for both ordinary and qualified runs.
+fn run_app(app: rune::App<Desk>, options: &launch::Options, screen: NewWindowScreen) {
+    let phone = options.phone;
+    let opened = move |window: &rune::WindowHandle| {
+        if !phone {
+            desk::window_frame::opened(window);
+            desk::window_frame::place(window, screen);
+        }
+    };
+    let app = match perf::frame_hook() {
+        Some(record) => app.on_frame_encoded(record),
+        None => app,
+    };
+    #[cfg(feature = "native-qualification")]
+    qualification::run(app, options, opened);
+    #[cfg(not(feature = "native-qualification"))]
+    {
+        let _ = options;
+        app.on_window(opened).run();
     }
 }
 

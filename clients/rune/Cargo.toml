@@ -68,6 +68,8 @@ rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12
 
 [features]
 default = []
+# Test-only native observation adapter; inert without an explicit bounded schedule.
+native-qualification = []
 # Desktop only, off by default: an OpenCode agent session's pane draws
 # OpenCode's timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:rune-knobs"]
