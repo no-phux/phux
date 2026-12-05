@@ -158,7 +158,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let idle_focus = || {
         desk.native.is_some().then(|| {
             super::questions::retirement_target(
-                el().absolute(0.0, 0.0).size(1.0, 1.0).a11y_hidden(),
+                el().absolute(0.0, 0.0)
+                    .size(p.space.hairline, p.space.hairline)
+                    .a11y_hidden(),
                 crate::desk::native_input::IDLE_FIELD_FOCUS,
             )
         })
