@@ -18,8 +18,11 @@ use rune::motion_gate::{self, Job, Recording, Run};
 
 use crate::desk::Desk;
 use crate::keys::Shortcut;
+use crate::test_support::arranged;
 use crate::test_support::live;
 use crate::test_support::scene::Scene;
+use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState};
+use phux_client_runtime::control::{Event, Topology};
 
 mod chrome;
 mod film;
@@ -48,11 +51,37 @@ impl Stage {
 
     /// [`Stage::new`], with `setup` applied to the desk before it shows.
     pub(super) fn with(split: bool, setup: impl FnOnce(&mut Desk)) -> Self {
-        let scene = Scene::new(str::to_owned, split);
+        Self::printed(split, "", setup)
+    }
+
+    /// [`Stage::with`], the first terminal having printed `output` after
+    /// the scene's screen: history to scroll, a cursor style.
+    pub(super) fn printed(split: bool, output: &str, setup: impl FnOnce(&mut Desk)) -> Self {
+        let mut scene = Scene::new(str::to_owned, split);
+        if !output.is_empty() {
+            scene.replica.feed(output);
+        }
         let mut desk = scene.desk;
         setup(&mut desk);
+        Self::start(desk, scene.topology, scene.agents, false)
+    }
+
+    /// The window over two terminals whose session stores `doc`, laid out
+    /// from it as against a server: what a person does to the panes and
+    /// tabs (zoom, a divider, the next tab) goes through the window's own
+    /// layout, and [`Stage::arrange`] is the server changing it.
+    pub(super) fn arranged(doc: &ArrangementDoc) -> Self {
+        let scene = Scene::organized(str::to_owned, true);
+        arranged::arrange(&scene.replica.client, 3, doc);
+        Self::start(scene.desk, scene.topology, scene.agents, true)
+    }
+
+    fn start(desk: Desk, topology: Topology, agents: Vec<Event>, relayout: bool) -> Self {
         let mut rt = live::live(desk, SIZE, Env::new(true, crate::test_support::SCALE));
-        rt.update(Scene::arrive(scene.topology, scene.agents));
+        rt.update(Scene::arrive(topology, agents));
+        if relayout {
+            rt.update(|d, _| d.relayout());
+        }
         let mut run = Run::new(rt, HZ);
         // A new connection's picture settles for a second (`arrivals`).
         run.idle(1.5);
@@ -80,11 +109,38 @@ impl Stage {
         self
     }
 
+    /// The server's new arrangement `doc` for the session, laid out as
+    /// `poll` lays out what arrives, then `secs` play.
+    pub(super) fn arrange(&mut self, doc: &ArrangementDoc, secs: f64) -> &mut Self {
+        if let Some(client) = self.run.rt.state.connection.client.clone() {
+            arranged::arrange(&client, 3, doc);
+        }
+        self.arrive(Desk::relayout, secs)
+    }
+
     pub(super) fn done(self) -> Recording {
         if let Some(film) = self.film {
             film.wrap();
         }
         self.run.rec
+    }
+}
+
+/// An arrangement of one tab per tree, each named and identified by its
+/// place, `active` the one shown.
+pub(super) fn tabs_of(trees: &[LayoutNode], active: usize) -> ArrangementDoc {
+    let groups = (trees.iter().zip(1u8..))
+        .map(|(tree, n)| {
+            let state = LayoutState {
+                tree: Some(tree.clone()),
+                ..LayoutState::default()
+            };
+            Group::with_id([n; 16], n.to_string(), state)
+        })
+        .collect();
+    ArrangementDoc {
+        active,
+        ..ArrangementDoc::from_groups(groups)
     }
 }
 
@@ -107,9 +163,9 @@ fn motion_gate() {
         sidebar::cells(),
         tabs::cells(),
     ]
-        .into_iter()
-        .flatten()
-        .collect();
+    .into_iter()
+    .flatten()
+    .collect();
     let allow: Vec<_> = [
         chrome::allow(),
         overlays::allow(),
@@ -117,8 +173,8 @@ fn motion_gate() {
         sidebar::allow(),
         tabs::allow(),
     ]
-        .into_iter()
-        .flatten()
-        .collect();
+    .into_iter()
+    .flatten()
+    .collect();
     motion_gate::gate_rows(cells, &allow);
 }
