@@ -3,7 +3,7 @@
 async fn loop_serving(
     supported: bool,
     link: std::sync::Arc<crate::attach::agent_forward::AgentLink>,
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     let ext: &[_] = if supported {
         &[phux_protocol::ServerFeatureExt::ForwardAgent]
     } else {

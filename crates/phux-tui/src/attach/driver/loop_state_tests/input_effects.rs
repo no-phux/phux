@@ -112,7 +112,7 @@ async fn a_finished_job_toasts_and_refreshes_only_what_it_asks() {
 /// any `extra` published slots outside the layout.
 async fn side_by_side_loop(
     extra: &[(&ResourceId, u16, u16, &[u8])],
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     use crate::layout::{LayoutNode, LayoutState, SplitDir, split_at};
 
     let (mut state, mut client, mut server, out) =

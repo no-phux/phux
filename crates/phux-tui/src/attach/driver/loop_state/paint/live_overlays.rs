@@ -85,7 +85,7 @@ impl super::super::SessionLoop {
         let bar = self.bar();
         sync_overlays_to_focused_pane(
             &mut self.overlays,
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.mirror.focused_resource.as_ref(),
             self.viewport_dims,

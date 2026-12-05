@@ -80,6 +80,7 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     out: &'a mut W,
     panes: &'a mut HashMap<ResourceId, PaneSlot>,
     workspace: &'a mut ArrangementDoc,
+    geometry: &'a mut crate::layout::ClientGeometry,
     focused_resource: &'a mut Option<ResourceId>,
     // Render/reflow geometry goes through `ArrangementDoc::render_group(zoomed)`;
     // focus reconcile uses the real `active_window`. A split un-zooms.
@@ -166,11 +167,15 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
     out: &mut W,
     frame: FrameKind,
 ) -> Result<FrameOutcome, AttachError> {
+    if matches!(&frame, FrameKind::Attached { .. }) {
+        mirror.geometry.clear();
+    }
     let SessionMirror {
         engine_kernel,
         kernel_effects,
         panes,
         workspace,
+        geometry,
         focused_resource,
         zoomed,
         session_name,
@@ -220,6 +225,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         out,
         panes,
         workspace,
+        geometry,
         focused_resource,
         zoomed,
         session_name,
@@ -243,7 +249,9 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
     };
     let clipboard_writes = std::mem::take(&mut kernel_route.clipboard_writes);
     let clipboard_reads = std::mem::take(&mut kernel_route.clipboard_reads);
-    let mut outcome = dispatch_frame(&mut ctx, frame, kernel_route)?;
+    let result = dispatch_frame(&mut ctx, frame, kernel_route);
+    ctx.geometry.reconcile(ctx.workspace);
+    let mut outcome = result?;
     outcome.clipboard_writes = clipboard_writes;
     outcome.clipboard_reads = clipboard_reads;
     outcome.chrome_dirty |= history_chrome_dirty;

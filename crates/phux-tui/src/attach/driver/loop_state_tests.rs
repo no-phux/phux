@@ -17,12 +17,15 @@ mod agent_streams;
 #[path = "loop_state_tests/extensions.rs"]
 mod extensions;
 
+/// Keep the fixture's large native owner out of every caller's async stack.
+type OwnedLoop = Box<SessionLoop>;
+
 /// A fresh raw synthesized-VT attach loop over one end of a socket pair.
 ///
 /// The server end stays a raw socket: each test wraps it in a
 /// [`Connection`], reads it as bytes, or holds it unread.
 struct LoopRig {
-    state: SessionLoop,
+    state: OwnedLoop,
     client: Connection,
     server: tokio::net::UnixStream,
     out: Vec<u8>,
@@ -38,15 +41,17 @@ impl LoopRig {
             server_features_ext: features_ext,
             server_features_ext2: phux_protocol::caps::ServerFeatureExt2Set::new(),
         };
-        let state = SessionLoop::new(
-            negotiated,
-            PredictiveConfig::disabled(),
-            false,
-            None,
-            EntryPick::default(),
-            None,
-        )
-        .unwrap();
+        let state = Box::new(
+            SessionLoop::new(
+                negotiated,
+                PredictiveConfig::disabled(),
+                false,
+                None,
+                EntryPick::default(),
+                None,
+            )
+            .unwrap(),
+        );
         Self {
             state,
             client: Connection::from_stream(client),

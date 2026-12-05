@@ -478,40 +478,8 @@ async fn apply_effects_flips_sidebar_enabled_state() {
     }
 }
 
-fn root_ratio(workspace: &ArrangementDoc) -> f32 {
-    match workspace.active_group().unwrap().tree.as_ref().unwrap() {
-        LayoutNode::Split { ratio, .. } => *ratio,
-        other @ LayoutNode::Leaf(_) => panic!("expected root Split, got {other:?}"),
-    }
-}
-
-/// `resize-pane` moves the ratio by amount/axis-cells and broadcasts; missing
-/// args or a squeeze below the 2-cell floor bell without mutating
-/// (ADR-0019 decision 5).
-#[test]
-fn resize_pane_moves_ratio_or_bells() {
-    let resize = |amount: i64| {
-        act(
-            "resize-pane",
-            &[("direction", "right".into()), ("amount", amount.into())],
-        )
-    };
-    let mut workspace = two_pane_workspace();
-    let effects = run(&resize(8), &mut workspace);
-    assert!(!effects.bell && effects.layout_mutated && effects.set_metadata);
-    assert!(
-        (root_ratio(&workspace) - 0.6).abs() < 1e-4,
-        "{}",
-        root_ratio(&workspace)
-    );
-
-    for action in [bare_action("resize-pane"), resize(80)] {
-        let mut workspace = two_pane_workspace();
-        let effects = run(&action, &mut workspace);
-        assert!(effects.bell && !effects.layout_mutated && !effects.set_metadata);
-        assert!((root_ratio(&workspace) - 0.5).abs() < f32::EPSILON);
-    }
-}
+#[path = "tests_geometry.rs"]
+mod geometry;
 
 /// rename-window with a name renames and broadcasts; without one it opens a
 /// prompt and broadcasts nothing until commit.

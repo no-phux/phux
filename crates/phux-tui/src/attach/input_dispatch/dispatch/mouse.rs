@@ -21,7 +21,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         &mut self,
         ev: &InputEvent,
     ) -> Result<StageOutcome, AttachError> {
-        use crate::attach::multi_pane::{RouteDecision, route_mouse_event};
         let InputEvent::Mouse(mouse) = ev else {
             return Ok(StageOutcome::PASS);
         };
@@ -37,12 +36,19 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if let Some(outcome) = self.route_status_bar_click(mouse).await? {
             return Ok(outcome);
         }
+        self.route_tiled_mouse(mouse).await
+    }
+
+    /// Hit-test and dispatch against the same projected tiles the painter uses.
+    async fn route_tiled_mouse(&mut self, mouse: &MouseEvent) -> Result<StageOutcome, AttachError> {
+        use crate::attach::multi_pane::{RouteDecision, route_mouse_event};
         // Hit-test the same inset content rect the renderer tiles into (bar
         // and sidebar folded off), or clicks land a row/strip off.
         let content = content_rect(self.ctx.viewport, self.ctx.bar, self.ctx.sidebar);
         // Hit-test the render layout, so a zoomed pane receives the click.
         let (decision, title) = {
-            let Some(render_ls) = self.ctx.workspace.render_group(self.ctx.zoomed.as_ref()) else {
+            let projected = self.ctx.geometry.project(self.ctx.workspace);
+            let Some(render_ls) = projected.render_group(self.ctx.zoomed.as_ref()) else {
                 tracing::debug!("dropping mouse event: no active window");
                 return Ok(StageOutcome::CONSUMED);
             };

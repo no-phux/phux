@@ -17,11 +17,11 @@ pub(in crate::attach) async fn close(
 ) -> Result<(), EffectResult> {
     let result = phux_client::org::request(conn, 1, terminate(pane))
         .await
-        .map_err(classify)?;
+        .map_err(|error| classify(&error))?;
     match result.0 {
         phux_client::org::OrgOutcome::Accepted => {}
         phux_client::org::OrgOutcome::Refused(reason) => {
-            return Err(classify(phux_client::org::OrgError::Refused(reason)));
+            return Err(classify(&phux_client::org::OrgError::Refused(reason)));
         }
         _ => return Err(unknown("owned execution cleanup was not acknowledged")),
     }
@@ -100,7 +100,7 @@ async fn observed_retired(conn: &mut Connection, pane: &OwnedPane) -> Result<boo
     }
     Ok(phux_client::org::is_inactive(Some(activation.state)))
 }
-fn classify(error: phux_client::org::OrgError) -> EffectResult {
+fn classify(error: &phux_client::org::OrgError) -> EffectResult {
     match error {
         phux_client::org::OrgError::OutcomeUnknown { .. } => unknown(&error.to_string()),
         _ => super::refused(error.to_string()),

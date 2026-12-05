@@ -94,6 +94,15 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if target.authority.as_deref() != Some(page.authority.to_string().as_str()) {
             return Err(stale("authority replaced or unobserved"));
         }
+        let arrangement = page
+            .sessions
+            .iter()
+            .find(|session| target.session.as_deref() == Some(session.key.to_string().as_str()))
+            .and_then(|session| session.arrangement)
+            .map(|key| key.to_string());
+        if target.arrangement != arrangement {
+            return Err(stale("captured arrangement replaced"));
+        }
         let Some(anchor) = invocation.anchor.as_ref() else {
             return Ok(());
         };

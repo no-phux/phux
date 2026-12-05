@@ -5,7 +5,7 @@ fn spawned_edge_pane() -> ResourceId {
 
 /// A bootstrapped loop over a socket pair, with a window parked on the
 /// attach of the satellite pane it just spawned (request 900).
-async fn loop_with_spawned_window() -> (SessionLoop, Connection, Connection, Vec<u8>) {
+async fn loop_with_spawned_window() -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     Box::pin(loop_with_window_on(ServerFeatureSet::new(), None)).await
 }
 
@@ -14,7 +14,7 @@ async fn loop_with_spawned_window() -> (SessionLoop, Connection, Connection, Vec
 async fn loop_with_window_on(
     features: ServerFeatureSet,
     instance: Option<phux_protocol::ids::ServerInstance>,
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     let (mut state, client, server, out) = Box::pin(bootstrapped_loop_with(features)).await;
     state.mirror.pending_windows.insert(
         900,
@@ -35,7 +35,7 @@ async fn loop_with_window_on(
 /// ATTACHED frame replayed but the recv-arm drain not yet run.
 async fn loop_before_drain(
     features: ServerFeatureSet,
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     Box::pin(loop_before_drain_ext(
         features,
         phux_protocol::ServerFeatureExtSet::new(),
@@ -47,7 +47,7 @@ async fn loop_before_drain(
 async fn loop_before_drain_ext(
     features: ServerFeatureSet,
     features_ext: phux_protocol::ServerFeatureExtSet,
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     let rig = LoopRig::new(features, features_ext);
     let LoopRig {
         state,
@@ -61,7 +61,7 @@ async fn loop_before_drain_ext(
 /// [`loop_before_drain`] with the deferred bootstrap outbound sent.
 async fn bootstrapped_loop_with(
     features: ServerFeatureSet,
-) -> (SessionLoop, Connection, Connection, Vec<u8>) {
+) -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     let (mut state, mut client, server, out) = Box::pin(loop_before_drain(features)).await;
     state
         .emit_deferred_bootstrap_outbound(&mut client)

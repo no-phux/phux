@@ -84,7 +84,7 @@ pub(super) fn handle_terminal_output<W: crate::attach::RenderSink>(
             out: ctx.out,
             kernel: ctx.engine_kernel,
             panes: ctx.panes,
-            workspace: ctx.workspace,
+            workspace: &ctx.geometry.project(ctx.workspace),
             zoomed: ctx.zoomed.as_ref(),
             focused_resource: floating.as_ref().or(ctx.focused_resource.as_ref()),
             status_bar: ctx.status_bar.as_deref_mut(),

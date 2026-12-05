@@ -29,6 +29,7 @@ pub(in crate::attach) const CAPABILITIES: &[Capability] = &[
     Capability::ClientNotify,
 ];
 
+#[derive(Default)]
 pub(in crate::attach) struct Sessions {
     pub queued: Option<Launch>,
     pub profiles: std::collections::VecDeque<super::plugin_profiles::Open>,
@@ -83,17 +84,6 @@ pub(in crate::attach) struct OwnedPane {
     pub target: LiveTarget,
     pub resource: Option<phux_protocol::ids::ResourceKey>,
     pub group: Option<[u8; 16]>,
-}
-
-impl Default for Sessions {
-    fn default() -> Self {
-        Self {
-            queued: None,
-            active: None,
-            profiles: std::collections::VecDeque::new(),
-            poll_at: None,
-        }
-    }
 }
 
 impl Sessions {
@@ -196,10 +186,10 @@ impl Drop for Invocation {
             return;
         };
         let server = self.server.clone();
-        let owner = self.session.take();
+        let endpoint = self.session.take();
         tokio::spawn(async move {
             retire_panes(conn, server, owned).await;
-            drop(owner);
+            drop(endpoint);
         });
     }
 }

@@ -145,7 +145,7 @@ fn connect(
     }))
 }
 
-/// Only revocation/incarnation admission; all method policy stays in PhuxHost.
+/// Only revocation/incarnation admission; all method policy stays in `PhuxHost`.
 struct GuardedHost {
     inner: Rc<dyn Host>,
     alive: Arc<AtomicBool>,

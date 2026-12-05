@@ -85,10 +85,10 @@ impl NativeHealth {
         }
     }
     fn observe_widgets(&mut self, settings: &super::TuiSettings) {
-        if !settings
+        if settings
             .status_bar
             .as_ref()
-            .is_some_and(|bar| !bar.is_error_line())
+            .is_none_or(crate::render::chrome::status_bar::StatusBarPainter::is_error_line)
         {
             return;
         }
@@ -187,7 +187,7 @@ impl NativeHealth {
         None
     }
 }
-fn inactive_reason(entry: &CatalogEntry) -> &'static str {
+const fn inactive_reason(entry: &CatalogEntry) -> &'static str {
     match entry.id.kind {
         ContributionKind::Sidebar => {
             "Not in the actual native sidebar specifications (shared four-section cap)"

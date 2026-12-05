@@ -66,6 +66,14 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if !self.extension_anchor_visible(invocation) {
             return false;
         }
+        if invocation.context.target.arrangement.is_some()
+            && !self
+                .ctx
+                .plugin_action_placement
+                .is_some_and(|placement| placement.matches_arrangement(&invocation.context.target))
+        {
+            return false;
+        }
         invocation.locally_current(
             self.ctx.plugin_catalog.generation,
             self.conn.server_id(),

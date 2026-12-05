@@ -1,4 +1,4 @@
-//! Concurrent REAL native picker and portable PathQuery share one id allocator,
+//! Concurrent REAL native picker and portable `PathQuery` share one id allocator,
 //! but never consume each other's replies. Warming remains a partial read.
 use super::*;
 #[test]

@@ -79,24 +79,17 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             R::Up => D::Up,
             R::Down => D::Down,
         };
-        let state = &mut self.ctx.workspace.groups[window].state;
-        let focus = state.focus.clone();
-        let mut anchored = state.clone();
-        anchored.focus = Some(anchor.clone());
-        match crate::attach::actions::apply_resize(
-            &anchored,
+        let group = self.ctx.workspace.groups[window].id;
+        match crate::attach::input_dispatch::local_geometry::resize(
+            self.ctx,
+            group,
+            anchor,
             direction,
             i16::try_from(amount).unwrap_or(100),
-            self.ctx.viewport,
-            self.ctx.sidebar,
         ) {
-            Ok(Some(mut resized)) => {
-                resized.focus = focus;
-                *state = resized;
-                *self.ctx.arrangement_write_owed = true;
-                success(EffectValue::Resized)
-            }
-            _ => refused("no resizable boundary in that direction"),
+            Ok(true) => success(EffectValue::Resized),
+            Ok(false) => refused("no resizable boundary in that direction"),
+            Err(error) => refused(&error),
         }
     }
 
@@ -115,10 +108,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if let Err(error) = phux_plugin::paths::create_state_dir(&state_path) {
             return refused(error.to_string());
         }
+        let Some(courier) = invocation.session.invocation_path() else {
+            return refused("invocation endpoint already moved into teardown");
+        };
         let mut env = entry.spawn_env();
         env.push((
             "PHUX_PLUGIN_INVOCATION".into(),
-            invocation.session.invocation_path().display().to_string(),
+            courier.display().to_string(),
         ));
         let launch = LaunchSpec::new(entry.command.clone())
             .with_cwd(Some(entry.plugin_root.display().to_string()))
@@ -291,6 +287,8 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 return Ok(());
             }
         }
+        self.ctx.geometry.reconcile(self.ctx.workspace);
+        *self.ctx.drag = None;
         self.ctx
             .focus_history
             .transition(self.focused_resource, Some(id.clone()));
@@ -348,7 +346,10 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             state.focus = previous_focus;
         }
         group.state = state;
+        self.ctx.geometry.reconcile(self.ctx.workspace);
         self.ctx.workspace.prune_empty_groups();
+        self.ctx.geometry.reconcile(self.ctx.workspace);
+        *self.ctx.drag = None;
         true
     }
 

@@ -28,6 +28,7 @@ impl super::super::SessionLoop {
             resolver: &mut self.settings.resolver,
             focus_history: self.focus_history.clone(),
             workspace: &mut self.mirror.workspace,
+            geometry: &mut self.mirror.geometry,
             layout_read_complete: self.layout_read_complete,
             unloaded_arrangement_read: arrangement_unloaded
                 .then_some(&mut self.arrangement_read_owed),

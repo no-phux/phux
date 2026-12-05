@@ -25,7 +25,7 @@ pub(in crate::attach) const fn reload_config(ActionCall { effects, .. }: ActionC
 }
 
 /// Open the settings page; a saved edit returns as `reload-config`.
-pub(in crate::attach) fn extension_health(ActionCall { effects, .. }: ActionCall<'_, '_>) {
+pub(in crate::attach) const fn extension_health(ActionCall { effects, .. }: ActionCall<'_, '_>) {
     effects.extension_health = true;
 }
 
