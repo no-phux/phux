@@ -174,7 +174,10 @@ fn install_rejects_future_min_phux_version() {
         stderr.contains(env!("CARGO_PKG_VERSION")),
         "error must name the running phux version: {stderr}"
     );
-    assert!(!home.plugins_dir().join("example.install-future").exists());
+    assert!(
+        !home.plugins_dir().join("revisions").exists(),
+        "invalid manifests never publish code"
+    );
     assert!(!home.lockfile().exists());
     let config = std::fs::read_to_string(home.config_toml()).unwrap_or_default();
     assert!(!config.contains("example.install-future"), "{config}");
@@ -203,7 +206,10 @@ fn install_build_failure_surfaces_and_does_not_link() {
         stderr.contains("boom"),
         "captured stderr surfaces: {stderr}"
     );
-    assert!(!home.plugins_dir().join("example.install-broken").exists());
+    assert!(
+        !home.plugins_dir().join("revisions").exists(),
+        "failed builds never publish code"
+    );
     assert!(!home.lockfile().exists());
     let config = std::fs::read_to_string(home.config_toml()).unwrap_or_default();
     assert!(!config.contains("example.install-broken"), "{config}");
