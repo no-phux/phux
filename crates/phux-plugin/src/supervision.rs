@@ -6,7 +6,13 @@ use std::pin::Pin;
 use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod native_exit;
+mod owner;
+use owner::OwnedProcess;
+pub(crate) use owner::{OwnedGroup, group_supported};
 use tokio::sync::watch;
 
 pub(crate) struct Signals {
@@ -30,73 +36,6 @@ pub(crate) struct ChildPipes {
     pub stderr: tokio::process::ChildStderr,
 }
 
-impl ChildPipes {
-    fn take(child: &mut Child) -> std::io::Result<Self> {
-        Ok(Self {
-            stdin: child
-                .stdin
-                .take()
-                .ok_or_else(|| std::io::Error::other("missing child stdin"))?,
-            stdout: child
-                .stdout
-                .take()
-                .ok_or_else(|| std::io::Error::other("missing child stdout"))?,
-            stderr: child
-                .stderr
-                .take()
-                .ok_or_else(|| std::io::Error::other("missing child stderr"))?,
-        })
-    }
-}
-
-/// Constructed ONLY after this module spawned a new `process_group(0)` child.
-/// No caller/child-supplied numeric PGID can enter this type.
-pub(crate) struct OwnedGroup {
-    active: std::sync::atomic::AtomicBool,
-    #[cfg(unix)]
-    pid: nix::unistd::Pid,
-}
-
-impl OwnedGroup {
-    fn new(child: &Child) -> std::io::Result<Self> {
-        let id = child
-            .id()
-            .ok_or_else(|| std::io::Error::other("spawned child has no PID"))?;
-        #[cfg(unix)]
-        {
-            Ok(Self {
-                active: std::sync::atomic::AtomicBool::new(true),
-                pid: nix::unistd::Pid::from_raw(i32::try_from(id).map_err(std::io::Error::other)?),
-            })
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = id;
-            Ok(Self {
-                active: std::sync::atomic::AtomicBool::new(true),
-            })
-        }
-    }
-    pub(crate) fn kill(&self) {
-        if !self.active.load(std::sync::atomic::Ordering::Relaxed) {
-            return;
-        }
-        #[cfg(unix)]
-        {
-            let _ = nix::sys::signal::killpg(self.pid, nix::sys::signal::Signal::SIGKILL);
-        }
-    }
-    fn disarm(&self) {
-        self.active
-            .store(false, std::sync::atomic::Ordering::Relaxed);
-    }
-}
-impl Drop for OwnedGroup {
-    fn drop(&mut self) {
-        self.kill();
-    }
-}
-
 pub(crate) async fn supervise<T, F, Fut>(
     mut command: Command,
     deadline: Option<Duration>,
@@ -109,12 +48,9 @@ where
     Fut: Future<Output = Result<T, String>>,
 {
     command
-        .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(unix)]
-    command.process_group(0);
     let mut observed_exit = None;
     let retire = signals.retire.clone();
     let result = lifecycle(
@@ -156,19 +92,12 @@ where
     if *signals.cancel.borrow() {
         return Err(cancelled());
     }
-    let mut child = command.spawn().map_err(io_failed)?;
-    let group = match OwnedGroup::new(&child) {
-        Ok(group) => Arc::new(group),
-        Err(error) => {
-            let _ = child.kill().await;
-            let _ = child.wait().await;
-            return Err(io_failed(error));
-        }
-    };
-    let result = match ChildPipes::take(&mut child) {
+    let mut owner = OwnedProcess::spawn(&mut command).await.map_err(io_failed)?;
+    let group = owner.group();
+    let result = match owner.take_pipes() {
         Ok(pipes) => {
             watch_child(
-                &mut child,
+                &mut owner,
                 &group,
                 deadline,
                 require_zero,
@@ -180,13 +109,17 @@ where
         }
         Err(error) => Err(io_failed(error)),
     };
-    *observed_exit = stop_child(&mut child, &group).await;
-    group.disarm();
-    result
+    match owner.stop_and_reap().await {
+        Ok(status) => {
+            *observed_exit = status.code();
+            result
+        }
+        Err(error) => Err(io_failed(error)),
+    }
 }
 
 async fn watch_child<T>(
-    child: &mut Child,
+    owner: &mut OwnedProcess,
     group: &OwnedGroup,
     deadline: Option<Duration>,
     require_zero: bool,
@@ -199,11 +132,11 @@ async fn watch_child<T>(
     tokio::select! {
         biased;
         _ = signals.cancel.changed() => Err(cancelled()),
-        status = child.wait() => after_exit(status.map_err(io_failed)?, group, &signals.retire, require_zero, observed_exit, &mut exchange).await,
+        status = owner.observe_exit() => after_exit(status.map_err(io_failed)?, group, &signals.retire, require_zero, observed_exit, &mut exchange).await,
         () = &mut deadline => Err(timed_out()),
         result = &mut exchange => {
             let value = result.map_err(failed)?;
-            let status = wait_for_exit(child, &mut signals.cancel, deadline.as_mut()).await?;
+            let status = wait_for_exit(owner, &mut signals.cancel, deadline.as_mut()).await?;
             after_exit(status, group, &signals.retire, require_zero, observed_exit, async { Ok(value) }).await
         },
     }
@@ -218,14 +151,14 @@ async fn wait_deadline(deadline: Option<Duration>) {
 }
 
 async fn wait_for_exit(
-    child: &mut Child,
+    owner: &mut OwnedProcess,
     cancel: &mut watch::Receiver<bool>,
     deadline: Pin<&mut impl Future<Output = ()>>,
 ) -> Result<ExitStatus, Failure> {
     tokio::select! {
         biased;
         _ = cancel.changed() => Err(cancelled()),
-        status = child.wait() => status.map_err(io_failed),
+        status = owner.observe_exit() => status.map_err(io_failed),
         () = deadline => Err(timed_out()),
     }
 }
@@ -253,14 +186,6 @@ async fn after_exit<T>(
     protocol.map(|value| (status, value)).map_err(failed)
 }
 
-async fn stop_child(child: &mut Child, group: &OwnedGroup) -> Option<i32> {
-    group.kill();
-    let _ = child.kill().await;
-    let code = child.wait().await.ok().and_then(|status| status.code());
-    // Parent reaped before the final signal: no new fork can race that parent.
-    group.kill();
-    code
-}
 const fn io_failed(error: std::io::Error) -> Failure {
     (SessionOutcome::Failed, error)
 }

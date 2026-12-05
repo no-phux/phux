@@ -54,7 +54,7 @@ impl SessionSpec {
         request: &PluginActionRequest,
         supported: &[Capability],
     ) -> Result<Self, PluginActionError> {
-        if !cfg!(unix) {
+        if !crate::supervision::group_supported() {
             return Err(PluginActionError::UnsupportedPlatform);
         }
         if action.protocol != phux_config::plugin::ActionProtocol::StdioV1 {

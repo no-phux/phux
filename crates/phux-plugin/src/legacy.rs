@@ -16,7 +16,10 @@ pub const MAX_LEGACY_STDOUT_BYTES: usize = 1024 * 1024;
 pub const MAX_LEGACY_STDERR_BYTES: usize = 64 * 1024;
 
 /// Pollable owned legacy invocation. Drop/cancel retires it; completion is sent
-/// only after direct-child reap and owned-group cleanup. It borrows no UI state.
+/// only after direct-child reap and cleanup.
+///
+/// Linux/macOS also terminate the owned process group; other platforms provide
+/// direct-child-only cleanup. It borrows no UI state.
 #[derive(Debug)]
 pub struct LegacyAction {
     cancel: watch::Sender<bool>,
