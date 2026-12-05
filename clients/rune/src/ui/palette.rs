@@ -5,7 +5,7 @@
 //! phone it is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
-use crate::ui::controls::{Ground, Surface};
+use crate::ui::controls::{Edging, Ground, Surface};
 use std::ops::Range;
 
 use crate::ui::tokens::Voice;
@@ -446,6 +446,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         );
     let panel = Surface::new(Tier::Overlay)
         .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
+        .edge(Edging::Sheen)
         .dress(panel, t);
     // Paths open where they'll land.
     if mode == Mode::Paths

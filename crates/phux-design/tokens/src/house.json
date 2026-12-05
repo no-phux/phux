@@ -159,8 +159,8 @@
   "material": {
     "default": "solid",
     "glass": {
-      "where": ["sidebar", "titlebar", "floating", "overlay", "phone_bar", "composer"],
-      "blur": { "sidebar": 30, "titlebar": 30, "floating": 24, "overlay": 40, "phone_bar": 30, "composer": 30 },
+      "where": ["sidebar", "titlebar", "floating", "overlay", "phone_bar", "composer", "toast"],
+      "blur": { "sidebar": 30, "titlebar": 30, "floating": 24, "overlay": 40, "phone_bar": 30, "composer": 30, "toast": 28 },
       "tint": { "dark": { "layer": "sidebar", "alpha": 0.839 }, "light": { "layer": "sidebar", "alpha": 0.898 } },
       "ring": "border.base"
     },

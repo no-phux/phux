@@ -19,6 +19,8 @@ pub(crate) enum GlassSurface {
     Overlay,
     /// The phone's Sessions drawer, its one blur.
     PhoneBar,
+    /// A desktop toast.
+    Toast,
 }
 
 impl GlassSurface {
@@ -27,6 +29,7 @@ impl GlassSurface {
             Self::Floating => "floating",
             Self::Overlay => "overlay",
             Self::PhoneBar => "phone_bar",
+            Self::Toast => "toast",
         }
     }
 
@@ -36,6 +39,7 @@ impl GlassSurface {
             Self::Floating => b.floating,
             Self::Overlay => b.overlay,
             Self::PhoneBar => b.phone_bar,
+            Self::Toast => b.toast,
         }
     }
 }
@@ -122,6 +126,33 @@ impl Tokens {
             None if thick < 1.0 => panel.fill(opaque.paint()).opacity(thick),
             None => panel.fill(opaque.paint()),
         }
+    }
+
+    /// `panel` lit as liquid glass: a specular rim, bright along the top
+    /// edge and fading to the look's base border at the foot, over a sheen
+    /// that catches the top of the glass and is gone by its middle, both
+    /// under the panel's children. The plain rim where glass may not draw
+    /// (increased contrast, reduce transparency, forced colours).
+    pub(crate) fn glass_sheen(&self, panel: El) -> El {
+        let hairline = self.space.hairline;
+        let base = self.roles.border.base.paint();
+        if !self.glass_allowed() {
+            return panel.border(hairline, base);
+        }
+        // A highlight is lighter than the glass in both modes: the light
+        // text ink in the dark look, white in the light one.
+        let (light, rim, veil) = if self.dark() {
+            (self.roles.text.text.paint(), 0.30, 0.07)
+        } else {
+            (Color::WHITE, 0.95, 0.22)
+        };
+        let clear = self.alpha(light, 0.0);
+        panel
+            .linear_gradient(
+                std::f32::consts::PI,
+                [(0.0, self.alpha(light, veil)), (0.55, clear), (1.0, clear)],
+            )
+            .border_gradient(hairline, self.alpha(light, rim), base)
     }
 
     /// The ground a desktop sheet's scrim draws: `layer.scrim` frosted with
