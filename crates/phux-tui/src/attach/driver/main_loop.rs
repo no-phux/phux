@@ -123,7 +123,11 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
         return Ok(exit);
     }
     loop {
-        match session.step(conn, out, needs_resync).await? {
+        let stepped = session.step(conn, out, needs_resync).await;
+        if !matches!(stepped, Ok(Step::Continue)) {
+            session.retire_extensions().await;
+        }
+        match stepped? {
             Step::Continue => session.report_focus(conn, false).await,
             Step::Exit(exit) => {
                 // The pane left behind by a switch or detach hears it lost focus.

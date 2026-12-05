@@ -227,6 +227,7 @@ impl super::SessionLoop {
             .collect();
         let (more, next_frames) = journal.borrow_mut().next_frames(&mut self.next_request_id);
         reports.extend(more);
+        self.plugin_sessions.observe_reports(&reports);
         if self.show_notices(undelivered_notices(reports)) {
             repaint.raise_chrome();
         }

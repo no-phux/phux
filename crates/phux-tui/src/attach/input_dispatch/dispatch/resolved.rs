@@ -14,6 +14,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let Some(id) = crate::attach::floating::floating_pane(self.panes).cloned() else {
             return Ok(false);
         };
+        if let Some(closed) = self.close_extension_float(&id).await {
+            return Ok(closed);
+        }
         self.panes.remove(&id);
         self.ctx.expected_closes.insert(id.clone());
         let request_id = self.ctx.take_request_id();

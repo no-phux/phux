@@ -70,6 +70,8 @@ impl super::super::SessionLoop {
             drag: &mut self.drag,
             mouse_optout: &mut self.mouse_optout,
             attention_navigation: &mut self.attention_navigation,
+            plugin_sessions: &mut self.plugin_sessions,
+            plugin_catalog: &self.settings.catalog,
             plugin_actions: &self.settings.plugin_actions,
             plugin_action_source: phux_plugin::ActionSource::Tui,
             plugin_action_placement: self
@@ -122,6 +124,7 @@ impl super::super::SessionLoop {
             .input_replay
             .as_ref()
             .map_or_else(Vec::new, |journal| journal.borrow_mut().take_reports());
+        self.plugin_sessions.observe_reports(&reports);
         changed |= self.show_notices(undelivered_notices(reports));
         if let Some(line) = self.rename_notice.take() {
             changed |= self.show_notices([Notice::warn(line)]);

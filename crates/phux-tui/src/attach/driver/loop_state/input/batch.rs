@@ -59,10 +59,10 @@ impl super::super::SessionLoop {
         conn: &mut Connection,
         out: &mut W,
         sidebar: Option<SidebarReservation>,
-        mut events: Vec<phux_protocol::input::InputEvent>,
+        events: Vec<phux_protocol::input::InputEvent>,
     ) -> Result<Step, AttachError> {
         // Common (a partial CSI, an idle flush); nothing below can change.
-        if events.is_empty() && self.lua.ops.is_empty() {
+        if !self.has_pending_dispatch(&events) {
             self.input_events = events;
             return Ok(Step::Continue);
         }
@@ -90,17 +90,7 @@ impl super::super::SessionLoop {
             viewports: self.viewport_offsets(&rects),
             rects,
         };
-        // Batch this read's wire writes into one; released before parking.
-        conn.cork();
-        let dispatched = self.dispatch_input(conn, out, sidebar, &mut events).await;
-        // Uncork on both paths so an error never strands emitted frames.
-        let shipped = conn.uncork().await;
-        if shipped.is_ok() {
-            phux_perf::echo_hop::record("send");
-        }
-        self.input_events = events;
-        let layout_changed = dispatched?;
-        shipped?;
+        let layout_changed = self.dispatch_and_ship(conn, out, sidebar, events).await?;
         // Reply grace keyed to the focused pane only, so a flood elsewhere
         // stays paced. Cleared by time, never by a paint.
         if expects_reply {
@@ -124,6 +114,30 @@ impl super::super::SessionLoop {
             .await?;
         self.drain_repaint(out, sidebar, &mut repaint);
         Ok(Step::Continue)
+    }
+
+    fn has_pending_dispatch(&self, events: &[phux_protocol::input::InputEvent]) -> bool {
+        !events.is_empty() || !self.lua.ops.is_empty() || self.plugin_sessions.busy()
+    }
+
+    /// Always uncork and return the reusable event buffer, even on a failed send.
+    async fn dispatch_and_ship<W: crate::attach::RenderSink>(
+        &mut self,
+        conn: &mut Connection,
+        out: &mut W,
+        sidebar: Option<SidebarReservation>,
+        mut events: Vec<phux_protocol::input::InputEvent>,
+    ) -> Result<bool, AttachError> {
+        conn.cork();
+        let dispatched = self.dispatch_input(conn, out, sidebar, &mut events).await;
+        let shipped = conn.uncork().await;
+        if shipped.is_ok() {
+            phux_perf::echo_hop::record("send");
+        }
+        self.input_events = events;
+        let changed = dispatched?;
+        shipped?;
+        Ok(changed)
     }
 
     /// Tell the bar whether the resolver is waiting at the prefix and which

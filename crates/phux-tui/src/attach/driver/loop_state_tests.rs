@@ -14,6 +14,9 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 #[path = "loop_state_tests/agent_streams.rs"]
 mod agent_streams;
 
+#[path = "loop_state_tests/extensions.rs"]
+mod extensions;
+
 /// A fresh raw synthesized-VT attach loop over one end of a socket pair.
 ///
 /// The server end stays a raw socket: each test wraps it in a

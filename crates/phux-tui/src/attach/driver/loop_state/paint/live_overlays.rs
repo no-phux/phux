@@ -41,6 +41,7 @@ impl super::super::SessionLoop {
                 keybindings: &self.settings.keybindings,
                 plugin_actions: &self.settings.plugin_actions,
                 plugin_panes: &self.settings.plugin_panes,
+                catalog: &self.settings.catalog,
                 workspace: &self.mirror.workspace,
                 peers: &peers,
                 names: crate::attach::input_dispatch::WindowNames {

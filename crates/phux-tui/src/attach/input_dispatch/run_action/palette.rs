@@ -25,6 +25,7 @@ pub(in crate::attach) struct PaletteSources<'a> {
     pub keybindings: &'a phux_config::KeybindingsCfg,
     pub plugin_actions: &'a [phux_config::plugin::actions::PluginActionEntry],
     pub plugin_panes: &'a [crate::attach::plugin_panes::PluginPaneEntry],
+    pub catalog: &'a phux_plugin::catalog::CatalogSnapshot,
     pub workspace: &'a crate::layout::ArrangementDoc,
     pub peers: &'a crate::attach::sidebar_zones::PeerInputs<'a>,
     pub names: WindowNames<'a>,
@@ -37,6 +38,7 @@ pub(in crate::attach) fn push_action_finder(ActionCall { ctx, panes, .. }: Actio
         keybindings: ctx.keybindings,
         plugin_actions: ctx.plugin_actions,
         plugin_panes: ctx.plugin_panes,
+        catalog: ctx.plugin_catalog,
         workspace: ctx.workspace,
         peers: &ctx.peers,
         names: WindowNames {
@@ -64,6 +66,10 @@ pub(in crate::attach) fn palette_rows(src: &PaletteSources<'_>) -> Vec<SelectIte
         src.plugin_actions,
         src.plugin_panes,
     );
+    commands.extend(crate::attach::plugin_profiles::rows(
+        src.catalog,
+        src.plugin_panes,
+    ));
     if !phux_record::recording_live() {
         commands.retain(|item| item.action.action != "rec-mark");
     }

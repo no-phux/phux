@@ -205,6 +205,7 @@ impl super::SessionLoop {
             // comes back with an empty queue and roster until the next push.
             let rows = crate::attach::agent_rows::agent_session_rows(&self.mirror.engine_kernel);
             self.project_window_chrome(sidebar, &rows);
+            self.refresh_command_palette(out, sidebar);
         }
         let has_window = self
             .mirror

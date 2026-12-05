@@ -296,6 +296,8 @@ pub(super) struct SessionLoop {
     input_events: Vec<phux_protocol::input::InputEvent>,
     /// What the Lua thread asked of this client and is waiting on.
     lua: lua::LuaState,
+    /// Private portable invocation state, retired with this attach incarnation.
+    plugin_sessions: crate::attach::plugin_session::Sessions,
     /// Terminal resize notifications.
     sigwinch: Signal,
     /// SIGINT/SIGTERM/SIGHUP run terminal cleanup before exiting non-zero.
@@ -350,172 +352,11 @@ pub(super) struct SessionLoop {
     notify_seq: u32,
 }
 
-impl SessionLoop {
-    /// Allocate the next L3/command correlation id.
-    const fn take_request_id(&mut self) -> u32 {
-        let id = self.next_request_id;
-        self.next_request_id = id.wrapping_add(1);
-        id
-    }
-
-    /// Build every session-scoped local for one attach entry.
-    /// `carried_sidebar` is the sidebar state carried by a `switch-session`.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "single constructor keeps all session-loop ownership visible"
-    )]
-    pub(super) fn new(
-        negotiated: NegotiatedBootstrap,
-        predict_cfg: PredictiveConfig,
-        wants_state_sync: bool,
-        onboarding_claim: Option<AttachClaim>,
-        initial_pick: EntryPick,
-        carried_sidebar: Option<CarriedSidebar>,
-    ) -> Result<Self, AttachError> {
-        // The TUI scrolls its local replica and never pages lazily, so pull
-        // the whole bounded history now: a cursor parked at the default
-        // 128-row window just expires server-side after 30 s.
-        let defaults = HistoryCacheConfig::default();
-        let history_config = HistoryCacheConfig {
-            request_max_bytes: negotiated.limits.max_history_page_bytes(),
-            prefetch_rows: defaults.max_materialized_rows,
-            ..defaults
-        };
-        let mut settings = TuiSettings::load_tolerant();
-        let configured_sidebar_width = settings.sidebar.width;
-        if let Some(width) = carried_sidebar.and_then(|carried| carried.width) {
-            settings.sidebar.width = width;
-        }
-        let (hosts_tx, hosts_rx) = tokio::sync::mpsc::unbounded_channel();
-        let origin = crate::attach::hosts::recorded_origin();
-        if origin.is_some() {
-            crate::attach::hosts::spawn_provider(&settings.hosts, hosts_tx.clone());
-        }
-        // phux-huhi: stamp the configured breakpoints once, before anything
-        // can be pushed. `OverlayState::push` hands them to each overlay from
-        // here, so no overlay construction site names a threshold.
-        let mut overlays = OverlayState::new();
-        overlays.set_breakpoints(settings.chrome);
-        let viewport_dims = current_viewport().map_or((80, 24), |v| (v.cols.max(1), v.rows.max(1)));
-        let cell_px_dims = current_viewport().map_or(HOST_CELL_PX_FALLBACK, |v| host_cell_px(&v));
-        let resize_cell_px = current_viewport().ok().and_then(|v| resize_cell_px(&v));
-        Ok(Self {
-            control_dial: None,
-            slot_tabs_supported: negotiated
-                .server_features_ext
-                .contains(phux_protocol::ServerFeatureExt::SlotTabs),
-            arrangement: None,
-            peer_reader: None,
-            arrangement_read_owed: false,
-            arrangement_write_owed: false,
-            input_replay: None,
-            delivery_fence_paint_pending: HashSet::new(),
-            pending_path: None,
-            host_refresh_request: false,
-            satellite_probe_at: None,
-            session_picker_dirty: false,
-            wants_state_sync,
-            pending_attach_ready: None,
-            pending_stream_binds: HashMap::new(),
-            mirror: SessionMirror::new(
-                SessionKernel::with_history_config(
-                    GhosttyAdapter::new(negotiated.limits),
-                    negotiated.profile,
-                    history_config,
-                ),
-                PredictionState::new(predict_cfg, 80, 24),
-            ),
-            focus_history: crate::attach::focus::FocusHistory::default(),
-            focus_reports: crate::attach::focus::FocusReports::default(),
-            own_client_id: None,
-            layout_read_complete: false,
-            deferred_arrangement_edits: Vec::new(),
-            bootstrap_outbound: None,
-            next_request_id: 1,
-            orphan_kills: super::orphans::OrphanKills::default(),
-            agent_supported: negotiated
-                .server_features_ext
-                .contains(phux_protocol::ServerFeatureExt::ForwardAgent),
-            agent_link: None,
-            review: crate::attach::review::ReviewIndex::new(),
-            pending_directory: None,
-            vcs: VcsIndex::default(),
-            sidebar_painter: settings
-                .sidebar_painter()
-                .with_agent_filter(crate::attach::client_state::filter()),
-            jobs: Jobs::new(),
-            bind_reflow_owed: false,
-            _hosts_tx: hosts_tx,
-            hosts_rx,
-            update_poll_ticks: UPDATE_POLL_TICKS,
-            overlays,
-            attention_navigation: AttentionNavigation::default(),
-            drag: None,
-            mouse_optout: HashSet::new(),
-            configured_sidebar_width,
-            sidebar_enabled: seed_sidebar_enabled(
-                carried_sidebar.map(|carried| carried.enabled),
-                settings.sidebar.enabled,
-            ),
-            viewport_dims,
-            cell_px_dims,
-            resize_cell_px,
-            rename_pending: None,
-            rename_notice: None,
-            peers: PeerWatch::new(origin),
-            peer_presentation: PeerPresentation {
-                collapsed_projects: crate::attach::client_state::collapsed(),
-                ..PeerPresentation::default()
-            },
-            pick: initial_pick,
-            parser: StdinParser::new(),
-            clipboard_reads: crate::attach::clipboard_read::ClipboardReads::shared(
-                negotiated
-                    .server_features_ext
-                    .contains(phux_protocol::ServerFeatureExt::ClipboardRead),
-            ),
-            open_urls: crate::attach::open_url::SharedOpenUrls::default(),
-            stdin: TtyInput::open(),
-            stdin_buf: [0u8; 4096],
-            input_events: Vec::new(),
-            lua: lua::LuaState::default(),
-            sigwinch: signal(SignalKind::window_change()).map_err(AttachError::Io)?,
-            sigint: signal(SignalKind::interrupt()).map_err(AttachError::Io)?,
-            sigterm: signal(SignalKind::terminate()).map_err(AttachError::Io)?,
-            sighup: signal(SignalKind::hangup()).map_err(AttachError::Io)?,
-            detach_pending: false,
-            esc_deadline: None,
-            status_tick_at: None,
-            pacer: PaintPacer::default(),
-            paint_hold: None,
-            painted_view: None,
-            which_key_deadline: None,
-            switch_request: None,
-            reload_request: false,
-            host_switch_request: None,
-            project_toggle_request: None,
-            agents_filter_request: None,
-            onboarding_claim,
-            settings,
-            notifier: crate::attach::notify::Notifier::new(tokio::time::Instant::now()),
-            notify_env: crate::attach::notify::deliver::HostEnv::detect(),
-            notify_seq: 0,
-        })
-    }
-
-    /// The `exec` widget feeds the driver spawns bounded interval runners for.
-    pub(super) fn exec_feeds(&self) -> Vec<ExecFeed> {
-        self.settings
-            .status_bar
-            .as_ref()
-            .map(StatusBarPainter::exec_feeds)
-            .unwrap_or_default()
-    }
-}
-
 mod agent;
 mod arrangement;
 mod bootstrap;
+mod constructor;
+mod extensions;
 mod frame_batch;
 pub(super) use frame_batch::{drain_frame_batch, input_expects_a_reply};
 mod frames;
