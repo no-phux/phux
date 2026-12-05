@@ -3,9 +3,12 @@
 mod action_context;
 pub mod catalog;
 mod catalog_diagnostics;
+mod catalog_identity;
+mod catalog_projection;
 pub mod paths;
 pub mod session;
 pub mod wire;
+mod wire_bounds;
 mod wire_effect;
 pub use session::{
     ActionSession, SessionOutcome, SessionOutput, start_action_session,
@@ -23,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use phux_config::plugin::actions::supported_actions;
-use phux_config::plugin::{self, PluginManifestAction, platforms_allow};
+use phux_config::plugin::{self, PluginManifestAction};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
@@ -404,6 +407,15 @@ fn resolve_action(
         CatalogStatus::Invalid => return Err(PluginActionError::PluginNotFound(plugin_id.clone())),
         CatalogStatus::Ready => {}
     }
+    if row
+        .unavailable_contributions
+        .contains(&catalog::ContributionId::action(
+            plugin_id,
+            &request.action_id,
+        ))
+    {
+        return Err(PluginActionError::UnsupportedPlatform);
+    }
     let manifest = snapshot
         .manifests
         .into_iter()
@@ -417,9 +429,6 @@ fn resolve_action(
             plugin_id: plugin_id.clone(),
             action_id: request.action_id.clone(),
         })?;
-    if !platforms_allow(action.platforms.as_deref()) {
-        return Err(PluginActionError::UnsupportedPlatform);
-    }
     Ok((manifest.plugin_root, action))
 }
 
