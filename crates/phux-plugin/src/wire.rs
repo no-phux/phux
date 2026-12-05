@@ -11,6 +11,20 @@ pub const MAX_ITEMS: usize = 256;
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 /// Maximum effects in one invocation.
 pub const MAX_REQUESTS: u64 = 128;
+/// Maximum path-search query UTF-8 bytes; empty queries are permitted.
+pub const MAX_PATH_QUERY_BYTES: usize = 1024;
+/// Maximum number of returned paths.
+pub const MAX_PATHS: usize = 128;
+/// Maximum UTF-8 bytes in one returned path.
+pub const MAX_PATH_BYTES: usize = 1024;
+/// Total UTF-8 bytes across paths. Sixfold JSON escaping plus array/host
+/// overhead still fits a 64 KiB reply at the maximum count.
+pub const MAX_PATH_TOTAL_BYTES: usize = 8 * 1024;
+/// Maximum screen UTF-8 bytes. Sixfold JSON escaping leaves room for framing.
+pub const MAX_SCREEN_BYTES: usize = 8 * 1024;
+/// Recommended maximum atomically published presentation-data file size.
+/// Trusted child processes remain responsible for bounding their own files.
+pub const MAX_PRESENTATION_BYTES: usize = MAX_FRAME_BYTES;
 
 /// Host's first message. Context contains facts, never private admission tokens.
 #[derive(Debug, Clone, Serialize)]
@@ -26,6 +40,8 @@ pub enum HostMessage {
         capabilities: Vec<Capability>,
         /// Persistent state outside the package.
         state_path: std::path::PathBuf,
+        /// Private ephemeral presentation directory, never an authority credential.
+        invocation_path: std::path::PathBuf,
     },
     /// Correlated reply to a child request.
     Reply(EffectReply),
@@ -98,6 +114,14 @@ pub enum Effect {
     },
     /// Facts for the captured session only.
     ReadPanes,
+    /// Observe text from the originally captured pane through ordinary admission.
+    ReadScreen,
+    /// Authorized path search against captured HOST/cwd/route, never a remote
+    /// pane's cwd on the invoking client's local filesystem.
+    ListPaths {
+        /// Bounded search query, not a replacement cwd or route.
+        query: String,
+    },
     /// Exact visible pane; adapter must revalidate captured scope.
     FocusPane {
         /// Connection-relative pane handle within captured session.
@@ -144,7 +168,8 @@ impl Effect {
         match self {
             Self::Pick { .. } => Capability::ClientPick,
             Self::Input { .. } => Capability::ClientInput,
-            Self::ReadPanes => Capability::PanesRead,
+            Self::ReadPanes | Self::ReadScreen => Capability::PanesRead,
+            Self::ListPaths { .. } => Capability::PathsRead,
             Self::FocusPane { .. } => Capability::PanesFocus,
             Self::ResizePane { .. } => Capability::PanesResize,
             Self::OpenPane { .. } => Capability::PanesOpen,
@@ -157,12 +182,20 @@ impl Effect {
     pub(crate) fn validate(&self) -> Result<(), String> {
         match self {
             Self::Pick { items, .. } => validate_items(items),
+            Self::ListPaths { query } => validate_path_query(query),
             Self::ResizePane { amount, .. } if !(1..=100).contains(amount) => {
                 Err("resize amount must be 1..=100".into())
             }
             _ => Ok(()),
         }
     }
+}
+
+fn validate_path_query(query: &str) -> Result<(), String> {
+    if query.len() > MAX_PATH_QUERY_BYTES || query.contains('\0') {
+        return Err("path query exceeds limit or contains NUL".into());
+    }
+    Ok(())
 }
 
 fn validate_items(items: &[PickItem]) -> Result<(), String> {
@@ -216,6 +249,20 @@ pub enum EffectValue {
         panes: Vec<PaneFact>,
         /// Snapshot of captured pane, never later focus.
         captured: Option<Box<PaneFact>>,
+    },
+    /// Authorized path-search results for the captured scope only.
+    Paths {
+        /// Bounded nonempty unique paths, never containing NUL.
+        paths: Vec<String>,
+        /// True when ordinary search or adapter bounds omitted results.
+        truncated: bool,
+    },
+    /// Ordinary observe text from the captured pane, never later focus.
+    Screen {
+        /// Bounded UTF-8 screen text.
+        text: String,
+        /// True when ordinary observe or adapter bounds omitted text.
+        truncated: bool,
     },
     /// Client-local focus applied.
     Focused,

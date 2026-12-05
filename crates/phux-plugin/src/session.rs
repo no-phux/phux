@@ -45,9 +45,18 @@ pub struct ActionSession {
     replies: mpsc::Sender<EffectReply>,
     cancel: watch::Sender<bool>,
     completion: oneshot::Receiver<SessionOutput>,
+    invocation: std::sync::Arc<tempfile::TempDir>,
 }
 
 impl ActionSession {
+    /// Private ephemeral presentation courier, not persistent state or authority.
+    /// Inject this SAME path as `PHUX_PLUGIN_INVOCATION` into only this invocation's
+    /// admitted declared pane. Keep the session until its owned presentations retire.
+    #[must_use]
+    pub fn invocation_path(&self) -> &Path {
+        self.invocation.path()
+    }
+
     /// Await one effect. A closed stream means no more effects can arrive.
     pub async fn next_request(&mut self) -> Option<EffectRequest> {
         let mut retirement = self.cancel.subscribe();
@@ -135,7 +144,7 @@ struct Worker {
     completion: oneshot::Sender<SessionOutput>,
 }
 
-fn channels() -> (ActionSession, Worker) {
+fn channels(invocation: std::sync::Arc<tempfile::TempDir>) -> (ActionSession, Worker) {
     let (request_tx, requests) = mpsc::channel(1);
     let (replies, reply_rx) = mpsc::channel(1);
     let (cancel, cancel_rx) = watch::channel(false);
@@ -147,6 +156,7 @@ fn channels() -> (ActionSession, Worker) {
             replies,
             cancel,
             completion,
+            invocation,
         },
         Worker {
             requests: request_tx,
@@ -200,7 +210,7 @@ pub fn start_catalog_action_session_blocking(
 
 fn start_async(spec: process::SessionSpec) -> Result<ActionSession, PluginActionError> {
     let runtime = tokio::runtime::Handle::try_current().map_err(std::io::Error::other)?;
-    let (session, worker) = channels();
+    let (session, worker) = channels(spec.invocation());
     runtime.spawn(process::run(spec, worker));
     Ok(session)
 }
@@ -219,7 +229,7 @@ pub fn start_action_session_blocking(
 }
 
 fn start_blocking(spec: process::SessionSpec) -> Result<ActionSession, PluginActionError> {
-    let (session, worker) = channels();
+    let (session, worker) = channels(spec.invocation());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
