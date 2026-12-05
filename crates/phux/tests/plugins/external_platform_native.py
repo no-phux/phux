@@ -49,8 +49,22 @@ def assert_once(logs, marker, target):
     assert counts == {pane: int(pane == target) for pane in logs}, (marker, target, counts)
 
 
+def check_paste_result(receipt):
+    result = receipt["paste_result"]
+    assert result["status"] in ("success", "unknown_delivery"), result
+    paste = next(item for item in receipt["effects"] if item["effect"]["effect"] == "paste")
+    assert paste["result"] == result, paste
+    if result["status"] == "unknown_delivery":
+        assert paste["value"] is None, "unknown delivery must not become an invented pasted value"
+    else:
+        assert paste["value"]["kind"] == "pasted", paste
+    return result
+
+
 def check_workflow(private, logs, resources, documents):
     receipt = clients.complete_receipt(private)
+    host_result = check_paste_result(receipt)
+    (private.output / "paste-host-result.json").write_text(json.dumps(host_result, indent=2))
     clients.verify_reads(private, logs, receipt)
     captured, selected = receipt["captured"], receipt["selected"]
     assert captured != selected, receipt
