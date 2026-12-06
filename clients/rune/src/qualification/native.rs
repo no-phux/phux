@@ -1,20 +1,21 @@
 //! Native fixture placement and read-only focus facts. Never activation or global input.
 
+#[cfg(target_os = "macos")]
 pub(super) fn configure(app: rune::App<crate::desk::Desk>) -> rune::App<crate::desk::Desk> {
-    #[cfg(target_os = "macos")]
-    {
-        // Ordinary NSWindow, not a panel or fake host. Float only this disposable fixture
-        // and join Spaces (including full-screen Spaces) without changing the user's Space
-        // or activating any app. Otherwise an inactive launch can be fully occluded forever.
-        const CAN_JOIN_ALL_SPACES: usize = 1;
-        const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
-        app.macos_window(
-            rune::MacWindowOptions::default()
-                .level(3)
-                .collection_behavior(CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY),
-        )
-    }
-    #[cfg(not(target_os = "macos"))]
+    // Ordinary NSWindow, not a panel or fake host. Float only this disposable fixture
+    // and join Spaces (including full-screen Spaces) without changing the user's Space
+    // or activating any app. Otherwise an inactive launch can be fully occluded forever.
+    const CAN_JOIN_ALL_SPACES: usize = 1;
+    const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
+    app.macos_window(
+        rune::MacWindowOptions::default()
+            .level(3)
+            .collection_behavior(CAN_JOIN_ALL_SPACES | FULL_SCREEN_AUXILIARY),
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) const fn configure(app: rune::App<crate::desk::Desk>) -> rune::App<crate::desk::Desk> {
     app
 }
 #[cfg(target_os = "macos")]
@@ -49,6 +50,6 @@ pub(super) fn focus(window: &rune::WindowHandle) -> serde_json::Value {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn focus(_: &rune::WindowHandle) -> serde_json::Value {
+pub(super) const fn focus(_: &rune::WindowHandle) -> serde_json::Value {
     serde_json::Value::Null
 }
