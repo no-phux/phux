@@ -43,8 +43,9 @@ pub(crate) struct OpenCode {
     pub(super) front: Option<phux_protocol::ids::ResourceId>,
     /// Drafts, prompts on their way, and open requests.
     pub(super) compose: super::compose::Compose,
-    /// Every session a pane has shown, by OpenCode's id.
-    pub(super) sessions: HashMap<String, Session>,
+    /// Every session a pane has shown, by OpenCode's id. The cell identity
+    /// fences upstream's thread-local caches across windows and connections.
+    pub(super) sessions: rune::Tracked<HashMap<String, Session>>,
     /// Their titles, as the server last told them.
     pub(super) titles: HashMap<String, String>,
     /// The live connection, when there is one (`live`).
@@ -70,7 +71,7 @@ impl OpenCode {
     /// Drop every transcript and title: they came through another phux
     /// connection.
     pub(super) fn forget(&mut self) {
-        self.sessions.clear();
+        self.sessions = rune::Tracked::default();
         self.titles.clear();
         self.active = None;
         self.front = None;
