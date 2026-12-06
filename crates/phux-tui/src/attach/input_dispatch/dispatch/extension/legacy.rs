@@ -37,7 +37,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 changed |= self.remove_owned_views(&mut invocation);
                 invocation.shutdown().await;
             }
-            match self.start_extension(launch) {
+            match self.start_extension(launch).await {
                 Ok(invocation) => sessions.active = Some(invocation),
                 Err(reason) => {
                     self.extension_notice("Plugin action refused", &reason);

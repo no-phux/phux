@@ -14,6 +14,33 @@ impl From<ActionSession> for OwnedSession {
     }
 }
 impl OwnedSession {
+    /// Only constructor `WouldBlock` is retried: the shared starter has not
+    /// spawned a child on Err. Never retry a native Open or failed preservation.
+    pub(in crate::attach) async fn start(
+        catalog: phux_plugin::catalog::CatalogSnapshot,
+        request: phux_plugin::PluginActionRequest,
+    ) -> Result<Self, String> {
+        tokio::task::spawn_blocking(move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                match phux_plugin::session::start_catalog_action_session(
+                    &catalog,
+                    &request,
+                    super::CAPABILITIES,
+                ) {
+                    Err(phux_plugin::PluginActionError::Io(error))
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && std::time::Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    result => return result.map(Self::from).map_err(|error| error.to_string()),
+                }
+            }
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    }
     pub(super) const fn take(&mut self) -> Option<ActionSession> {
         self.0.take()
     }
@@ -24,6 +51,9 @@ impl OwnedSession {
         if let Some(session) = &self.0 {
             session.cancel();
         }
+    }
+    pub(in crate::attach) fn invocation_lease(&self) -> Option<phux_plugin::InvocationLease> {
+        self.0.as_ref().map(ActionSession::invocation_lease)
     }
     pub(in crate::attach) fn invocation_path(&self) -> Option<&std::path::Path> {
         self.0.as_ref().map(ActionSession::invocation_path)
@@ -52,10 +82,5 @@ impl OwnedSession {
             Some(session) => session.try_reply(reply),
             None => Err(mpsc::error::TrySendError::Closed(reply)),
         }
-    }
-    pub(super) async fn finish(
-        &mut self,
-    ) -> Option<Result<SessionOutput, oneshot::error::RecvError>> {
-        Some(self.0.as_mut()?.finish().await)
     }
 }

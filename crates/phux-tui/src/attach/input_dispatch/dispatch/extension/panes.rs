@@ -1,10 +1,10 @@
 //! Local arrangement effects and exact-activation disposable pane ownership.
 use super::facts::Facts;
 use super::{Effect, EffectResult, EffectValue, EventEnv, Invocation, refused, success};
-use crate::attach::plugin_session::OwnedPane;
+use crate::attach::plugin_session::{OwnedPane, Pending};
 use phux_config::plugin::PluginPanePlacement;
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{Command, FrameKind, LaunchMode, LaunchSpec};
+use phux_protocol::wire::frame::{Command, Committed, FrameKind, LaunchSpec};
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     pub(super) async fn extension_pane_effect(
@@ -17,10 +17,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             Effect::FocusPane { pane } => self.extension_focus(pane, facts),
             Effect::ResizePane { direction, amount } => {
                 self.extension_resize(invocation, *direction, *amount)
-            }
-            Effect::OpenPane { pane, placement } => {
-                self.extension_open(invocation, pane, *placement, facts)
-                    .await
             }
             Effect::ClosePane { handle } => self.extension_close(invocation, handle).await,
             _ => refused("effect is not a pane operation"),
@@ -93,24 +89,22 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
     }
 
-    async fn extension_open(
-        &mut self,
+    pub(super) async fn extension_open(
+        &self,
         invocation: &mut Invocation,
+        id: u64,
         pane: &str,
         placement: PluginPanePlacement,
         facts: &Facts,
-    ) -> EffectResult {
-        let (entry, anchor, window) = match self.admit_extension_open(invocation, pane, placement) {
-            Ok(admitted) => admitted,
-            Err(result) => return result,
-        };
+    ) -> Result<(), EffectResult> {
+        let (entry, anchor, _) = self.admit_extension_open(invocation, pane, placement)?;
         let state_path = phux_plugin::paths::default_plugin_state_dir(&entry.plugin_id);
-        if let Err(error) = phux_plugin::paths::create_state_dir(&state_path) {
-            return refused(error.to_string());
-        }
-        let Some(courier) = invocation.session.invocation_path() else {
-            return refused("invocation endpoint already moved into teardown");
-        };
+        phux_plugin::paths::create_state_dir(&state_path)
+            .map_err(|error| refused(error.to_string()))?;
+        let courier = invocation
+            .session
+            .invocation_path()
+            .ok_or_else(|| refused("invocation endpoint already moved into teardown"))?;
         let mut env = entry.spawn_env();
         env.push((
             "PHUX_PLUGIN_INVOCATION".into(),
@@ -119,43 +113,64 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let launch = LaunchSpec::new(entry.command.clone())
             .with_cwd(Some(entry.plugin_root.display().to_string()))
             .with_env(env);
-        let Some(conn) = invocation.control.as_mut() else {
-            return refused("no captured control connection");
-        };
-        let receipt = match phux_client::org::create_resource(
-            conn,
-            facts.session,
-            phux_protocol::ResourceKind::Terminal,
-            Some(launch),
-            LaunchMode::Immediate,
-        )
-        .await
-        {
-            Ok(receipt) => receipt,
-            Err(error) => return org_error(&error),
-        };
+        self.begin_extension_resource(invocation, facts, launch)
+            .await?;
+        invocation.pending = Some(Pending::Create {
+            id,
+            anchor,
+            title: entry.title,
+            placement,
+        });
+        Ok(())
+    }
+
+    pub(super) async fn finish_extension_open(
+        &mut self,
+        invocation: &mut Invocation,
+        receipt: Committed,
+        witness_error: Option<String>,
+        anchor: ResourceId,
+        title: &str,
+        placement: PluginPanePlacement,
+    ) -> EffectResult {
         let Some(target) = receipt.target else {
-            return EffectResult::UnknownDelivery { reason: "pane creation committed without exact execution receipt; reconcile before retrying".into() };
+            return EffectResult::UnknownDelivery { reason: "creation lacks an exact execution receipt; original operation retained, do not retry Open".into() };
         };
         let handle = format!("pane-{}", invocation.next_handle);
         invocation.next_handle += 1;
-        // Record cleanup before any fallible local attachment or presentation.
-        invocation.owned.insert(
-            handle.clone(),
-            OwnedPane {
-                target: target.clone(),
-                resource: receipt.resource,
-                group: None,
-            },
-        );
-        if let Err(result) = self.extension_facts(invocation).await {
-            let _ = self.extension_close(invocation, &handle).await;
-            return result;
+        // Data is owned before any fallible local admission/presentation.
+        let owned = OwnedPane {
+            target: target.clone(),
+            resource: receipt.resource,
+            group: None,
+        };
+        invocation.owned.insert(handle.clone(), owned.clone());
+        if receipt.resource.is_none() {
+            return EffectResult::UnknownDelivery {
+                reason: "creation lacks a durable resource identity; original operation and execution retained".into(),
+            };
         }
+        if let Some(reason) = witness_error {
+            return EffectResult::UnknownDelivery {
+                reason: format!(
+                    "native pane created; durable witness update unconfirmed: {reason}"
+                ),
+            };
+        }
+        let window = match self.admit_created_open(invocation, &owned, placement).await {
+            Ok(window) => window,
+            Err(result) => {
+                return self
+                    .abandon_extension_open(invocation, &handle, result)
+                    .await;
+            }
+        };
         if let Err(reason) =
-            self.place_extension_pane(&anchor, window, &target.resource, &entry.title, placement)
+            self.place_extension_pane(&anchor, window, &target.resource, title, placement)
         {
-            return refused(reason);
+            return self
+                .abandon_extension_open(invocation, &handle, refused(reason))
+                .await;
         }
         if let Some(owned) = invocation.owned.get_mut(&handle) {
             owned.group = self
@@ -186,6 +201,22 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             };
         }
         success(EffectValue::Opened { handle })
+    }
+    async fn abandon_extension_open(
+        &mut self,
+        invocation: &mut Invocation,
+        handle: &str,
+        rejected: EffectResult,
+    ) -> EffectResult {
+        let cleanup = self.extension_close(invocation, handle).await;
+        if matches!(cleanup, EffectResult::Success { .. }) {
+            return rejected;
+        }
+        EffectResult::UnknownDelivery {
+            reason: format!(
+                "original presentation rejected; exact created execution cleanup unconfirmed: {cleanup:?}"
+            ),
+        }
     }
 
     fn admit_extension_open(
@@ -236,6 +267,11 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
         if !self.ctx.layout_read_complete {
             return Err(refused("arrangement read is incomplete"));
+        }
+        if invocation.unknown_creation {
+            return Err(refused(
+                "an earlier native creation is unresolved; creation is not replayable",
+            ));
         }
         if invocation.owned.len() >= 16 {
             return Err(refused("invocation pane limit reached"));
@@ -315,6 +351,11 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             return refused("handle already closed");
         };
         self.remove_owned_view(&owned);
+        if let Some(courier) = &invocation.courier
+            && let Err(reason) = courier.confirmed(&[owned]).await
+        {
+            return EffectResult::UnknownDelivery { reason };
+        }
         success(EffectValue::Closed)
     }
 
@@ -393,12 +434,4 @@ fn window_for(workspace: &crate::layout::ArrangementDoc, pane: &ResourceId) -> O
         .map(|(index, _)| index);
     let index = matches.next()?;
     matches.next().is_none().then_some(index)
-}
-fn org_error(error: &phux_client::org::OrgError) -> EffectResult {
-    match error {
-        phux_client::org::OrgError::OutcomeUnknown { .. } => EffectResult::UnknownDelivery {
-            reason: error.to_string(),
-        },
-        _ => refused(error.to_string()),
-    }
 }

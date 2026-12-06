@@ -4,6 +4,7 @@ use super::{AttachError, EventEnv};
 use crate::attach::plugin_session::{self, Invocation, Pending, refused, success};
 use phux_plugin::wire::{Effect, EffectResult, EffectValue};
 
+mod creation;
 mod facts;
 mod legacy;
 mod panes;
@@ -76,7 +77,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         )
     }
 
-    fn start_extension(&self, launch: plugin_session::Launch) -> Result<Invocation, String> {
+    async fn start_extension(&self, launch: plugin_session::Launch) -> Result<Invocation, String> {
         if launch.generation != self.ctx.plugin_catalog.generation {
             return Err("catalog generation replaced before launch".into());
         }
@@ -92,14 +93,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             .server_id()
             .ok_or("no negotiated connection incarnation")?
             .to_vec();
-        let session = phux_plugin::session::start_catalog_action_session(
-            self.ctx.plugin_catalog,
-            &launch.request,
-            plugin_session::CAPABILITIES,
+        let session = plugin_session::OwnedSession::start(
+            self.ctx.plugin_catalog.clone(),
+            launch.request.clone(),
         )
-        .map_err(|e| e.to_string())?;
+        .await?;
         Ok(Invocation {
-            session: session.into(),
+            session,
             contribution: launch.contribution,
             completion_seen: false,
             pending_binds: std::collections::HashMap::new(),
@@ -115,6 +115,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             owned: std::collections::BTreeMap::new(),
             control: None,
             next_handle: 1,
+            courier: None,
+            pending_create: None,
+            unknown_creation: false,
         })
     }
 
@@ -143,6 +146,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         // Retirement fences effects immediately, but the same live caller
         // still drains/reaps and sees the eventual truthful failure result.
         if invocation.session.is_retired() {
+            if let Some(courier) = &invocation.courier {
+                courier.revoke();
+            }
             let changed = invocation.pending.is_some();
             invocation.retire_dialog();
             invocation.pending_binds.clear();
@@ -166,9 +172,12 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     async fn poll_extension_answer(
-        &self,
+        &mut self,
         invocation: &mut Invocation,
     ) -> Result<(bool, bool), AttachError> {
+        if matches!(invocation.pending, Some(Pending::Create { .. })) {
+            return self.poll_extension_creation(invocation).await;
+        }
         if matches!(invocation.pending, Some(Pending::Paste { .. })) {
             return self.poll_extension_paste_receipt(invocation).await;
         }
@@ -218,6 +227,15 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     }
                     return Ok((true, true));
                 }
+            }
+            Effect::OpenPane { pane, placement } => {
+                if let Err(result) = self
+                    .extension_open(invocation, request.id, pane, *placement, facts)
+                    .await
+                {
+                    invocation.reply(request.id, result);
+                }
+                return Ok((true, true));
             }
             Effect::ReadPanes => success(self.pane_facts(invocation, facts)),
             Effect::ReadScreen => self.extension_read_screen(invocation),
