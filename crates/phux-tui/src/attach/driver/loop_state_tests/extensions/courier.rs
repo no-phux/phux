@@ -85,7 +85,7 @@ fn portable_real_invocation_couriers_are_isolated_and_pinned_through_pane_cleanu
         assert_screen_contains(
             &mut control,
             &first_pane,
-            &format!("courier-token={}", &name[name.len() - 6..]),
+            &format!("courier-token={}", &name[name.len().saturating_sub(6)..]),
         )
         .await;
         first.retire_extensions().await;
