@@ -1,5 +1,20 @@
 [
   {
+    "date": "2026-12-05",
+    "title": "Bring back the terminal keyboard",
+    "body": "In Rune 0.1.83: Actions always offers Show keyboard for a live terminal, even after the system hides a keyboard the app still requested."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Line up wrapped phone Actions",
+    "body": "In Rune 0.1.83: icons and unread dots follow the first line of wrapped labels without changing the touch targets."
+  },
+  {
+    "date": "2026-12-05",
+    "title": "Refresh Rune and OpenCode rendering",
+    "body": "In Rune 0.1.83: Rune and OpenCode rendering dependencies move together."
+  },
+  {
     "date": "2026-12-04",
     "title": "Write to an opencode session from its timeline pane",
     "body": "In Rune 0.1.82."
