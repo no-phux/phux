@@ -135,7 +135,7 @@ async fn recover_unknown(conn: &mut Connection, data: &mut Evidence) -> Result<(
             }
             creation
                 .committed_frame
-                .get_or_insert_with(|| super::committed_frame(&receipt));
+                .get_or_insert(super::committed_frame(&receipt));
             if let Some(target) = receipt.target {
                 creation.execution = Some(
                     Execution::capture(&OwnedPane {
