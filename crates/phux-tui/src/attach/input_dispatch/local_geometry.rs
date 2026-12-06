@@ -41,6 +41,9 @@ pub(super) fn resize(
 
 /// Divider motion uses the same projection and ratio store, including 0/1 banks.
 pub(super) fn drag(ctx: &mut DispatchCtx<'_>, grab: &DividerGrab, x: u16, y: u16) -> bool {
+    if grab.retired {
+        return false;
+    }
     if ctx
         .workspace
         .groups

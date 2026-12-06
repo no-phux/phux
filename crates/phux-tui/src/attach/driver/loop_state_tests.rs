@@ -16,6 +16,8 @@ mod agent_streams;
 
 #[path = "loop_state_tests/extensions.rs"]
 mod extensions;
+#[path = "loop_state_tests/geometry_identity.rs"]
+mod geometry_identity;
 
 /// Keep the fixture's large native owner out of every caller's async stack.
 type OwnedLoop = Box<SessionLoop>;

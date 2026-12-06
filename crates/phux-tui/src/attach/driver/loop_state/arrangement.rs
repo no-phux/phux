@@ -99,6 +99,7 @@ impl super::SessionLoop {
         }
         let focused_before = self.mirror.focused_resource.clone();
         let mut outcome = self.mirror.adopt_layout(document, initial);
+        crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
         self.plugin_sessions
             .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
         self.settle_layout_outcome(&mut outcome);

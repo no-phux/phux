@@ -221,6 +221,13 @@ impl DispatchCtx<'_> {
 }
 
 impl DragGrab {
+    /// Keep ownership through release, but never reinterpret an adopted split.
+    pub(in crate::attach) const fn retire_divider(drag: &mut Option<Self>) {
+        if let Some(Self::Divider(grab)) = drag {
+            grab.retired = true;
+        }
+    }
+
     /// Insertion index on the status-bar tab strip, when this grab is a
     /// live tab drag over a tab.
     #[must_use]
@@ -248,6 +255,8 @@ impl DragGrab {
 pub(in crate::attach) struct DividerGrab {
     /// Stable original presentation, never a later active window.
     pub group: [u8; 16],
+    /// Canonical adoption retired this gesture; consume through release only.
+    pub retired: bool,
     /// Path to the grabbed [`crate::layout::LayoutNode::Split`].
     pub node_path: crate::layout::NodePath,
     /// The grabbed split's axis (drives x vs y of the pointer).

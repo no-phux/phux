@@ -31,13 +31,8 @@ impl super::super::SessionLoop {
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;
         self.plugin_sessions
             .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
-        if outcome.layout_replaced
-            && matches!(
-                self.drag,
-                Some(crate::attach::input_dispatch::DragGrab::Divider(_))
-            )
-        {
-            self.drag = None;
+        if outcome.layout_replaced {
+            crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
         }
         let depth = self.overlays.depth();
         self.deliver_clipboard_writes(out, &mut outcome)?;

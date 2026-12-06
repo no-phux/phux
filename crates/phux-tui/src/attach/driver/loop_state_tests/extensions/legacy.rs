@@ -18,7 +18,10 @@ child = subprocess.Popen([sys.executable, '-c', code, str(ready)], stdout=subpro
 while not ready.exists(): time.sleep(.005)
 context = json.loads(os.environ['PHUX_ACTION_CONTEXT'])
 assert 'PHUX_PLUGIN_INVOCATION' not in os.environ
-Path(sys.argv[1]).write_text(json.dumps({'label':sys.argv[2], 'parent':os.getpid(), 'descendant':child.pid, 'context':context}))
+marker = Path(sys.argv[1])
+temporary = marker.with_suffix('.tmp')
+temporary.write_text(json.dumps({'label':sys.argv[2], 'parent':os.getpid(), 'descendant':child.pid, 'context':context}))
+os.replace(temporary, marker)
 while (root / 'legacy-hold').exists(): time.sleep(.005)
 print('captured legacy output')
 print('legacy failure stderr', file=sys.stderr)

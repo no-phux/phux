@@ -288,7 +288,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             }
         }
         self.ctx.geometry.reconcile(self.ctx.workspace);
-        *self.ctx.drag = None;
+        crate::attach::input_dispatch::DragGrab::retire_divider(self.ctx.drag);
         self.ctx
             .focus_history
             .transition(self.focused_resource, Some(id.clone()));
@@ -349,7 +349,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         self.ctx.geometry.reconcile(self.ctx.workspace);
         self.ctx.workspace.prune_empty_groups();
         self.ctx.geometry.reconcile(self.ctx.workspace);
-        *self.ctx.drag = None;
+        crate::attach::input_dispatch::DragGrab::retire_divider(self.ctx.drag);
         true
     }
 

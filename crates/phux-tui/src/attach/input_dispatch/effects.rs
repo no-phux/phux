@@ -309,6 +309,10 @@ async fn apply_pane_move(
         }
         Ok(outcome) => {
             *ctx.workspace = outcome.destination_workspace;
+            ctx.geometry.reconcile(ctx.workspace);
+            super::DragGrab::retire_divider(ctx.drag);
+            ctx.plugin_sessions
+                .observe_legacy_presentation(ctx.workspace, panes);
             *ctx.zoomed = None;
             apply_focus_effect(
                 Some(intent.source),

@@ -207,6 +207,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         };
         let grab = DividerGrab {
             group: group.id,
+            retired: false,
             node_path,
             axis,
         };

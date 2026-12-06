@@ -15,6 +15,8 @@ mod completion;
 mod courier;
 #[path = "extensions/geometry.rs"]
 mod geometry;
+#[path = "extensions/geometry_adoption.rs"]
+mod geometry_adoption;
 #[path = "extensions/health.rs"]
 mod health;
 #[path = "extensions/input.rs"]
