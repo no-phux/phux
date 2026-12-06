@@ -239,6 +239,7 @@ pub(crate) struct PluginUi {
     pub(crate) panel: f32,
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) const PLUGIN_UI: PluginUi = PluginUi {
     section: 240.0,
     status: 22.0,

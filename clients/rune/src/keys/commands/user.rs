@@ -11,6 +11,7 @@ pub(crate) struct Keymap {
     user: Bound,
     defaults: bool,
     plugins: std::collections::BTreeMap<String, (String, String)>,
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     explicit: std::collections::BTreeSet<String>,
 }
 
@@ -27,6 +28,7 @@ impl Keymap {
             user,
             defaults,
             plugins: std::collections::BTreeMap::new(),
+            #[cfg(any(test, target_os = "linux", target_os = "macos"))]
             explicit: keys.keys().map(|k| canonical(k)).collect(),
         };
         let mut seen = std::collections::BTreeSet::new();
@@ -43,6 +45,7 @@ impl Keymap {
         map
     }
 
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn plugin_default(&mut self, chord: &str, plugin: &str, action: &str) {
         if !self.defaults {
             return;
@@ -55,6 +58,7 @@ impl Keymap {
         }
     }
 
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn occupied(&self) -> std::collections::BTreeSet<String> {
         let mut occupied = self.explicit.clone();
         occupied.extend(
@@ -67,6 +71,7 @@ impl Keymap {
         occupied
     }
 
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     fn builtin_spelling(&self, chord: &str) -> bool {
         COMMANDS
             .iter()
@@ -74,6 +79,7 @@ impl Keymap {
             .any(|c| canonical(&c.accelerator()) == chord && self.action(*c).is_some())
     }
 
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn plugin(&self, chord: Chord) -> Option<&(String, String)> {
         self.plugins.get(&canonical(&chord.accelerator()))
     }
@@ -135,6 +141,7 @@ impl Keymap {
             .map_or_else(|_| Vec::new(), |c| c.keycaps())
     }
 
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn plugin_hint(&self, plugin: &str, action: &str) -> String {
         self.plugins
             .iter()
