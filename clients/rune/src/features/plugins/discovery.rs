@@ -9,7 +9,8 @@ pub(super) fn items(desk: &Desk) -> Vec<Item> {
     let observed = desk.plugins.actions.snapshot.as_ref().is_some()
         || !desk.plugins.actions.notes.is_empty()
         || desk.plugins.actions.rejected.is_some()
-        || !desk.plugins.retiring.is_empty();
+        || !desk.plugins.retiring.is_empty()
+        || desk.plugins.health.recovery.observed();
     let mut items: Vec<_> = observed
         .then(|| Item {
             title: "Extension Diagnostics".into(),

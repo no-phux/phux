@@ -40,6 +40,7 @@ pub(super) fn sheet(desk: &Desk, t: &Tokens) -> Option<El> {
             .on_press(health::refresh),
         )
         .child(contents)
+        .child(super::recovery::view(desk, t))
         .child(recent(desk, t));
     Some(
         Sheet::new(
@@ -101,6 +102,7 @@ fn health_row(index: usize, plugin: &phux_plugin::health::PluginHealth, t: &Toke
     let face = col()
         .key(format!("extension-health-plugin-{index}"))
         .role("button")
+        .focusable(true)
         .w_full()
         .padding(t.space.s2)
         .gap(t.space.s1)
