@@ -14,6 +14,7 @@ pub(super) mod opening;
 // View leases end with their window, including an embedded native host.
 impl Drop for Desk {
     fn drop(&mut self) {
+        crate::features::shutdown(self);
         self.release_connection_views();
     }
 }

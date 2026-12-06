@@ -11,6 +11,7 @@ pub(crate) struct State {
     pub(crate) capture: Option<Result<Capture, String>>,
     pub(crate) selected: Option<usize>,
     pub(crate) details: Option<String>,
+    pub(crate) recovery: super::recovery::State,
 }
 impl Default for State {
     fn default() -> Self {
@@ -24,6 +25,7 @@ impl Default for State {
             capture: None,
             selected: None,
             details: None,
+            recovery: super::recovery::State::default(),
         }
     }
 }
@@ -55,6 +57,7 @@ impl UiObservation {
 }
 
 pub(crate) fn refresh(desk: &mut Desk) {
+    desk.plugins.health.recovery.refresh();
     let capture = observe(desk);
     desk.plugins.health.capture = Some(capture);
     desk.plugins.health.selected = None;

@@ -32,6 +32,8 @@ mod presentation;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod prompt;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+mod recovery;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) mod retirement;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod surfaces;
@@ -48,6 +50,21 @@ pub(crate) use surfaces::Surfaces;
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn listen(&self, desk: &mut Desk, waker: &rune::Waker) {
+        desk.plugins.health.recovery.listen(waker);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn before_poll(&self, desk: &mut Desk) -> bool {
+        desk.plugins.health.recovery.poll()
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn shutdown(&self, desk: &mut Desk) {
+        desk.shutdown_plugin_owners();
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn draws(&self, desk: &Desk, id: &phux_protocol::ids::ResourceId) -> Option<&'static str> {
         desk.plugin_presentation_retiring(id)

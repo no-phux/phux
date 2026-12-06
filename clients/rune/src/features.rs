@@ -40,6 +40,11 @@ pub(crate) trait Feature {
         false
     }
 
+    /// Window teardown: retire feature-owned work before ordinary view release.
+    /// A feature may hand its existing owner to non-UI cleanup; never close
+    /// unrelated durable resources as a generic window-exit policy.
+    fn shutdown(&self, _desk: &mut Desk) {}
+
     /// The desktop app is made and its loop is about to run: `window` is
     /// the main window, for handlers the system calls from outside it.
     fn launch(&self, _window: &rune::AppHandle<Desk>) {}
@@ -137,6 +142,12 @@ pub(crate) fn before_poll(desk: &mut Desk) -> bool {
     ALL.iter().fold(false, |changed, feature| {
         feature.before_poll(desk) | changed
     })
+}
+
+pub(crate) fn shutdown(desk: &mut Desk) {
+    for feature in ALL {
+        feature.shutdown(desk);
+    }
 }
 
 pub(crate) fn launch(window: &rune::AppHandle<Desk>) {
