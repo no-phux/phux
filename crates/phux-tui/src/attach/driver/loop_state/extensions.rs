@@ -1,6 +1,17 @@
 //! Explicit portable invocation retirement before the attach loop can return
 //! (or a signal can exit the process). Drop remains only a cancellation fallback.
 impl super::SessionLoop {
+    pub(super) fn recover_retired_couriers(&self, conn: &super::Connection) {
+        if let (Some(crate::attach::Dial::Uds(socket)), Some(server)) =
+            (self.control_dial.as_deref(), conn.server_id())
+        {
+            tokio::spawn(crate::attach::plugin_session::courier::recovery::run(
+                socket.clone(),
+                server.to_vec(),
+            ));
+        }
+    }
+
     pub(super) async fn shutdown_on_signal(&mut self, code: i32) -> ! {
         self.retire_extensions().await;
         super::step::exit_on_signal(code)

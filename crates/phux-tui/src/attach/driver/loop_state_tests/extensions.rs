@@ -13,6 +13,8 @@ use phux_server_testkit::{
 mod completion;
 #[path = "extensions/courier.rs"]
 mod courier;
+#[path = "extensions/creation.rs"]
+mod creation;
 #[path = "extensions/geometry.rs"]
 mod geometry;
 #[path = "extensions/geometry_adoption.rs"]
