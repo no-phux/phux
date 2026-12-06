@@ -9,13 +9,14 @@ use phux_protocol::ResourceId;
 use phux_protocol::wire::frame::LiveTarget;
 use std::collections::BTreeMap;
 
+pub(in crate::attach) mod courier;
+pub(in crate::attach) mod creation;
 pub(super) mod dialog;
 pub(in crate::attach) mod legacy;
 mod owner;
 pub(in crate::attach) mod paths;
 pub(in crate::attach) mod retirement;
 pub(in crate::attach) use owner::OwnedSession;
-use retirement::retire_all as retire_panes;
 
 pub(in crate::attach) const CAPABILITIES: &[Capability] = &[
     Capability::ClientPick,
@@ -67,6 +68,9 @@ pub(in crate::attach) struct Invocation {
     pub owned: BTreeMap<String, OwnedPane>,
     pub control: Option<Connection>,
     pub next_handle: u64,
+    pub courier: Option<courier::Courier>,
+    pub pending_create: Option<creation::PendingCreate>,
+    pub unknown_creation: bool,
 }
 
 pub(in crate::attach) enum Pending {
@@ -80,8 +84,15 @@ pub(in crate::attach) enum Pending {
         result: Option<EffectResult>,
     },
     Paths(paths::PathWait),
+    Create {
+        id: u64,
+        anchor: ResourceId,
+        title: String,
+        placement: phux_config::plugin::PluginPanePlacement,
+    },
 }
 
+#[derive(Clone)]
 pub(in crate::attach) struct OwnedPane {
     pub target: LiveTarget,
     pub resource: Option<phux_protocol::ids::ResourceKey>,
@@ -181,41 +192,19 @@ impl Invocation {
     }
 
     pub(in crate::attach) async fn shutdown(&mut self) {
-        self.session.cancel();
-        self.retire_dialog();
-        let owned = std::mem::take(&mut self.owned);
-        if let Some(conn) = self.control.take() {
-            retire_panes(conn, self.server.clone(), owned).await;
-        }
-        if !self.completion_seen
-            && tokio::time::timeout(std::time::Duration::from_secs(2), self.session.finish())
-                .await
-                .is_err()
-        {
-            tracing::warn!(plugin = %self.contribution.plugin, "plugin child cleanup deadline exceeded");
-        }
+        retirement::Retirement::take(self).finish().await;
     }
 }
 
 impl Drop for Invocation {
     fn drop(&mut self) {
-        self.session.cancel();
-        self.retire_dialog();
-        // Only disposable executions this invocation created, with their exact
-        // instance+activation. Never kill an arbitrary resource on view close.
-        let owned = std::mem::take(&mut self.owned);
-        if owned.is_empty() {
+        if self.courier.is_none() && self.owned.is_empty() && self.pending_create.is_none() {
+            self.session.cancel();
+            self.retire_dialog();
             return;
         }
-        let Some(conn) = self.control.take() else {
-            return;
-        };
-        let server = self.server.clone();
-        let endpoint = self.session.take();
-        tokio::spawn(async move {
-            retire_panes(conn, server, owned).await;
-            drop(endpoint);
-        });
+        let retirement = retirement::Retirement::take(self);
+        tokio::spawn(retirement.finish());
     }
 }
 
