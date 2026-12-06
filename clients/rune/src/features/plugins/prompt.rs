@@ -52,15 +52,20 @@ pub(super) fn key(desk: &mut Desk, event: &KeyEvent) -> bool {
 
 fn field(prompt: &Prompt, t: &Tokens) -> El {
     let (serial, request) = (prompt.serial, prompt.request);
-    text_input(&prompt.edit, t.ty.body)
+    let field = text_input(&prompt.edit, t.ty.body)
         .key("extension-query")
         .label(if prompt.items.is_some() {
             "Search extension choices"
         } else {
             "Extension input"
         })
-        .autofocus()
-        .single_line()
+        .autofocus();
+    let field = if prompt.items.is_some() {
+        field.single_line()
+    } else {
+        field
+    };
+    field
         .w_full()
         .color(t.roles.text.text.paint())
         .on_edit(move |d: &mut Desk| {
