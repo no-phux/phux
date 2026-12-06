@@ -110,7 +110,7 @@ def tui_sidecar(private, client):
     until(lambda: preferences(private), lambda value: value.get("counts", {}).get("closed", 0) >= 1,
           "real sidecar action by key closed its owned pane")
     client.send(b"\x01 ")  # Default TUI prefix + Space palette.
-    client.wait("Portable qualification probe")
+    client.wait("Commands")  # The requested action may initially be offscreen.
     client.send(b"Session agent context")
     client.send(b"\r")
     until(lambda: preferences(private), lambda value: value.get("counts", {}).get("opened", 0) >= 2,
