@@ -49,8 +49,9 @@ def fixtures(private):
     sink.write_text(
         "import os,sys,tty\n"
         "tty.setraw(0)\n"
-        "print('\\x1b]2;PROOF-'+sys.argv[2]+'\\x07READY-'+sys.argv[2], flush=True)\n"
-        "print('CAPTURED-SCREEN-'+sys.argv[2]+' https://captured.invalid/'+sys.argv[2], flush=True)\n"
+        "print('\\x1b]2;PROOF-'+sys.argv[2]+'\\x07READY-'+sys.argv[2], end='\\r\\n', flush=True)\n"
+        "print('CAPTURED-SCREEN-'+sys.argv[2], end='\\r\\n', flush=True)\n"
+        "print('https://captured.invalid/'+sys.argv[2], end='\\r\\n', flush=True)\n"
         "with open(sys.argv[1], 'ab', buffering=0) as log:\n"
         " while True:\n"
         "  data=os.read(0,4096)\n"
