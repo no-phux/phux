@@ -2,6 +2,23 @@
 //! consumes only its own invocation's atomically published captured pane facts.
 use super::*;
 
+async fn reopen_when_idle(
+    store: &phux_plugin::InvocationStore,
+    receipt: &phux_plugin::InvocationReceipt,
+) -> phux_plugin::InvocationLease {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        match store.reopen(receipt) {
+            Ok(pin) => return pin,
+            Err(error) => {
+                assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock, "{error}");
+                assert!(std::time::Instant::now() < deadline, "store remained busy");
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    }
+}
+
 fn sidecar_package() -> Package {
     let package = Package::new(vec![
         Effect::ReadPanes,
@@ -349,7 +366,7 @@ fn portable_real_unknown_retirement_preserves_same_path_and_recovery_retries_cle
         // Deliver exactly the withheld cleanup once, then discard its ACK.
         uncertain.uncork().await.unwrap();
         drop((uncertain, observed));
-        let pin = store.reopen(&receipt).unwrap();
+        let pin = reopen_when_idle(&store, &receipt).await;
         assert_eq!(pin.path(), path);
         drop(pin);
         let nonce = client.server_id().unwrap().to_vec();
