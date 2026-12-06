@@ -10,6 +10,9 @@ use phux_protocol::ids::ResourceId;
 
 #[derive(Clone)]
 pub(crate) struct Scope {
+    /// Retain the original runtime/event owner through native retirement and
+    /// window shutdown; never borrow a successor connection for cleanup.
+    pub(crate) owner: Arc<Client>,
     pub(crate) client: Weak<Client>,
     pub(crate) namespace: u64,
     pub(crate) epoch: u64,
@@ -19,7 +22,9 @@ pub(crate) struct Scope {
     pub(crate) resource: ResourceId,
     pub(crate) group: [u8; 16],
     pub(crate) plugin: String,
-    pub(crate) invoking: u32,
+    /// Optional server attach ID. Native view-only attachments have none;
+    /// exact private identity remains the original runtime owner + namespace.
+    pub(crate) invoking: Option<u32>,
     pub(crate) context: phux_plugin::ActionContext,
     pub(crate) cwd: Option<String>,
     pub(crate) screen_source: Option<(u64, u64)>,
@@ -84,6 +89,10 @@ pub(crate) struct OwnedPane {
 }
 
 pub(crate) enum Waiting {
+    PreparingOpen {
+        request: u64,
+        placement: phux_plugin::wire::PluginPanePlacement,
+    },
     Paths {
         request: u64,
         query: u32,
@@ -116,10 +125,57 @@ pub(crate) struct NativePlan {
     pub(crate) result: Option<EffectResult>,
 }
 
+/// Immutable host birth receipt, kept independently of an owned view/entry.
+#[derive(Clone)]
+pub(crate) struct Birth {
+    pub(crate) resource: phux_protocol::ids::ResourceKey,
+    pub(crate) target: phux_protocol::wire::frame::LiveTarget,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExecutionOwnership {
+    Persistent,
+    Invocation,
+    Withdrawn,
+    Relinquished,
+}
+
+pub(crate) struct Creation {
+    pub(crate) request: u32,
+    pub(crate) operation: phux_protocol::ids::OperationId,
+    pub(crate) birth: Option<Birth>,
+    pub(crate) ownership: ExecutionOwnership,
+    pub(crate) observed: bool,
+    pub(crate) placement: Option<ActionTarget>,
+    pub(crate) termination: Option<(u32, phux_protocol::ids::OperationId)>,
+    pub(crate) uncertain: bool,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct UnresolvedCreation {
     pub(crate) request: u32,
     pub(crate) outcome: phux_client_runtime::control::TerminalCreationOutcome,
+}
+
+pub(crate) enum ResolveStatus {
+    Done,
+    Busy,
+    Unresolved(String),
+}
+
+pub(crate) struct Courier {
+    /// Consumed by exactly one native dispatch, only after durable preservation.
+    pub(crate) prepared: Option<phux_protocol::ids::OperationId>,
+    pub(crate) lease: Option<phux_plugin::InvocationLease>,
+    pub(crate) store: phux_plugin::InvocationStore,
+    pub(crate) receipt: phux_plugin::InvocationReceipt,
+    pub(crate) resolving: Option<Receiver<Result<ResolveStatus, String>>>,
+}
+
+pub(crate) struct Preparing {
+    pub(crate) operation: phux_protocol::ids::OperationId,
+    pub(crate) launch: phux_client_runtime::control::SpawnRequest,
+    pub(crate) working: Option<Receiver<Result<Courier, String>>>,
 }
 
 pub(crate) struct Dialogue {
@@ -130,6 +186,9 @@ pub(crate) struct Dialogue {
     pub(crate) prompt: Option<Prompt>,
     pub(crate) waiting: Option<Waiting>,
     pub(crate) unresolved: Vec<UnresolvedCreation>,
+    pub(crate) creations: Vec<Creation>,
+    pub(crate) courier: Option<Courier>,
+    pub(crate) courier_start: Option<Preparing>,
     pub(crate) owned: Vec<OwnedPane>,
     pub(crate) next_handle: u64,
     pub(crate) native: Option<NativePlan>,

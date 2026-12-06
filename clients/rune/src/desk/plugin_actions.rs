@@ -12,7 +12,10 @@ use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 
 use crate::features::plugins::{
     Catalog, catalog as contributions,
-    dialogue::{Dialogue, NativePlan, OwnedPane, Prompt, Scope, UnresolvedCreation, Waiting},
+    dialogue::{
+        Birth, Courier, Creation, Dialogue, ExecutionOwnership, NativePlan, OwnedPane, Preparing,
+        Prompt, ResolveStatus, Scope, UnresolvedCreation, Waiting,
+    },
     receive,
     retirement::{MAX_RETIREMENTS, Pending as RetiredPending, Retirement},
     worker,
@@ -20,17 +23,22 @@ use crate::features::plugins::{
 
 use super::{Desk, NoticeKind};
 
+mod birth;
+mod courier;
 mod creation;
 mod effects;
+mod execution;
 mod health;
 mod legacy;
 mod native;
+mod native_cleanup;
 mod ownership;
 mod pane_command;
 mod presentation;
 mod reads;
 mod retirement;
 mod session;
+mod shutdown;
 mod ui_scope;
 
 impl Desk {
@@ -283,6 +291,7 @@ fn capture_target_in_session(
     };
     let focus = focus.filter(|focus| {
         topo.is_some_and(|topo| topo.resources.iter().any(|row| &row.id == *focus))
+            || (org.is_live() && org.resource_by_live(focus).is_some())
     });
     target.resource_handle = focus.map(ToString::to_string);
     target.satellite = focus.and_then(ResourceId::host).map(ToString::to_string);
@@ -290,13 +299,17 @@ fn capture_target_in_session(
         return target;
     }
     target.authority = org.authority().map(|authority| authority.to_string());
+    // Durable identity belongs to the live organization owner, not optional
+    // enrichment on a separately refreshed display topology.
+    let owner = session.and_then(|id| org.session_by_live(phux_protocol::ids::SessionId::new(id)));
+    target.session = owner.map(|session| session.key.to_string());
     let record = focus.and_then(|focus| org.resource_by_live(focus));
     target.resource = record.map(|record| record.key.to_string());
     if let Some(activation) = record.and_then(|record| record.activation) {
         target.activation = Some(activation.id.get());
         target.instance = Some(hex_id(activation.instance.as_bytes()));
     }
-    if let Some(stored) = row
+    if let Some(stored) = owner
         .and_then(|row| row.arrangement)
         .and_then(|key| org.arrangement(&key))
     {
