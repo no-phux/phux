@@ -60,13 +60,15 @@ def png_data(path):
 
 
 def png_pixels(path):
-    """Decode the first 64 rows; validate dimensions and the full decompressed length."""
+    """Find rendered variation anywhere in the bounded, fully decompressed frame."""
     dimensions, stride, raw = png_data(path)
     prior, colors = bytearray(stride), set()
-    for row in range(min(dimensions[1], 64)):
+    for row in range(dimensions[1]):
         start = row * (stride + 1)
         current = decode_row(raw[start], raw[start + 1:start + 1 + stride], prior)
         colors.update(bytes(current[i:i + 4]) for i in range(0, stride, 64))
+        if len(colors) > 8:
+            return dimensions
         prior = current
     assert len(colors) > 8, "native PNG sample has no meaningful rendered variation"
     return dimensions

@@ -35,6 +35,12 @@ class NativeContracts(unittest.TestCase):
             path.write_bytes(constant + chunk(b"IEND", b""))
             with self.assertRaisesRegex(AssertionError, "variation"):
                 png_pixels(path)
+            # Native titlebar padding can be flat; real content starts below it.
+            header = chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 130, 8, 6, 0, 0, 0))
+            raw = b"\0" * (128 * (1 + len(row))) + b"\0" + row + b"\0" + row
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + header
+                             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+            self.assertEqual(png_pixels(path), (256, 130))
 
     def test_png_filter_predictors(self):
         self.assertEqual([predictor(f, 10, 20, 5) for f in range(5)], [0, 10, 20, 15, 20])
