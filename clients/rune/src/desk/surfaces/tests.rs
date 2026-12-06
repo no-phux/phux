@@ -35,7 +35,11 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
 fn feature_dialogues_paint_and_receive_input_above_existing_terminal_popups() {
     let mut rt = runtime(false);
     rt.update(|desk, _| {
-        assert!(desk.declared_popup(1, "Existing terminal".into(), Default::default()));
+        assert!(desk.declared_popup(
+            1,
+            "Existing terminal".into(),
+            phux_client_runtime::control::SpawnRequest::default(),
+        ));
         desk.plugins.diagnostics_open = true;
     });
     rt.frame(0.0);
