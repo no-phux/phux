@@ -53,7 +53,16 @@ pub(super) struct Creation {
     pub execution: Option<Execution>,
 }
 
-pub(super) fn committed_frame(receipt: &Committed) -> Vec<u8> {
+impl Creation {
+    pub(super) fn retain_committed(&mut self, receipt: &Committed) {
+        if self.committed_frame.is_some() {
+            return;
+        }
+        self.committed_frame = Some(committed_frame(receipt));
+    }
+}
+
+fn committed_frame(receipt: &Committed) -> Vec<u8> {
     use phux_protocol::wire::frame::{CommandResult, CommandValue, FrameKind};
     let mut encoded = bytes::BytesMut::new();
     FrameKind::CommandResult {
@@ -243,7 +252,7 @@ impl Courier {
         operation: OperationId,
         committed: &Committed,
     ) -> Result<(), String> {
-        let original = committed_frame(committed);
+        let original = committed.clone();
         let execution = committed
             .target
             .as_ref()
@@ -263,7 +272,7 @@ impl Courier {
                 .iter_mut()
                 .find(|entry| entry.operation == *operation.as_bytes())
                 .ok_or_else(|| io::Error::other("creation witness missing before receipt"))?;
-            pending.committed_frame.get_or_insert(original);
+            pending.retain_committed(&original);
             pending.execution = execution;
             state.publish()
         })

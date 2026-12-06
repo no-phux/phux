@@ -133,9 +133,7 @@ async fn recover_unknown(conn: &mut Connection, data: &mut Evidence) -> Result<(
             if receipt.operation != operation || receipt.session != Some(session) {
                 return Err("foreign creation receipt".into());
             }
-            creation
-                .committed_frame
-                .get_or_insert(super::committed_frame(&receipt));
+            creation.retain_committed(&receipt);
             if let Some(target) = receipt.target {
                 creation.execution = Some(
                     Execution::capture(&OwnedPane {

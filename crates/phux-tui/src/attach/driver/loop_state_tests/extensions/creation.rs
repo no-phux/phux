@@ -71,6 +71,10 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
         .with_members(Some(3));
         assert!(receipt.target.is_none());
         courier.created(operation, &receipt).await.unwrap();
+        courier
+            .created(operation, &receipt.clone().with_members(Some(99)))
+            .await
+            .unwrap();
         drop(courier);
         state.retire_extensions().await;
         assert!(
