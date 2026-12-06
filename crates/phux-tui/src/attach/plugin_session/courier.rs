@@ -46,7 +46,22 @@ pub(super) struct Evidence {
 #[serde(deny_unknown_fields)]
 pub(super) struct Creation {
     pub operation: [u8; 16],
+    /// Original immutable wire receipt, retained even without a live projection.
+    /// Diagnostic data only: never send this frame or infer cleanup authority from it.
+    #[serde(default)]
+    pub committed_frame: Option<Vec<u8>>,
     pub execution: Option<Execution>,
+}
+
+pub(super) fn committed_frame(receipt: &Committed) -> Vec<u8> {
+    use phux_protocol::wire::frame::{CommandResult, CommandValue, FrameKind};
+    let mut encoded = bytes::BytesMut::new();
+    FrameKind::CommandResult {
+        request_id: 1,
+        result: CommandResult::OkWith(CommandValue::Committed(Box::new(receipt.clone()))),
+    }
+    .encode(&mut encoded);
+    encoded.to_vec()
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,6 +222,7 @@ impl Courier {
             }
             state.evidence.creations.push(Creation {
                 operation: *operation.as_bytes(),
+                committed_frame: None,
                 execution: None,
             });
             if let Err(error) = state.publish() {
@@ -227,6 +243,7 @@ impl Courier {
         operation: OperationId,
         committed: &Committed,
     ) -> Result<(), String> {
+        let original = committed_frame(committed);
         let execution = committed
             .target
             .as_ref()
@@ -246,6 +263,7 @@ impl Courier {
                 .iter_mut()
                 .find(|entry| entry.operation == *operation.as_bytes())
                 .ok_or_else(|| io::Error::other("creation witness missing before receipt"))?;
+            pending.committed_frame.get_or_insert(original);
             pending.execution = execution;
             state.publish()
         })
