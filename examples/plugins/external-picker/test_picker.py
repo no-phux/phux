@@ -153,7 +153,7 @@ class PickerTest(unittest.TestCase):
         self.finished(child, code=1)
         self.assertIn(b"warming", child.stderr.read())
 
-    def test_multiline_unknown_paste_is_not_retried_or_counted(self):
+    def test_multiline_unknown_paste_is_recorded_but_not_retried_or_acknowledged(self):
         child = self.start()
         self.query(child)
         path = "/remote/multi\nline 'file"
@@ -163,7 +163,27 @@ class PickerTest(unittest.TestCase):
         self.reply(child, 4, {"status": "unknown_delivery", "reason": "ack lost"})
         self.finished(child, code=1)
         counts = json.loads((self.root / "state/preferences.json").read_text())["counts"]
-        self.assertEqual(counts, {"invoked": 1})
+        self.assertEqual(counts, {"invoked": 1, "attempted": 1, "unknown": 1})
+        entry = json.loads((self.root / "state/preferences.json").read_text())["deliveries"][0]
+        self.assertEqual(entry["result"], {"status": "unknown_delivery", "reason": "ack lost"})
+        self.assertEqual(shlex.split(entry["text"]), [path])
+        self.assertEqual(entry["target"]["resource_handle"], "remote/@7")
+
+    def test_paste_negative_results_are_preserved_and_stop_without_success(self):
+        for index, status in enumerate(("refused", "stale", "unsupported", "protocol_failure", "cancelled"), 1):
+            child = self.start()
+            self.query(child)
+            self.paths(child)
+            self.success(child, 3, {"kind": "pick", "id": "0"})
+            self.request(child, "paste", 4)
+            result = {"status": status, "reason": "opaque typed refusal"}
+            self.reply(child, 4, result)
+            self.finished(child, code=0 if status == "cancelled" else 1)
+            state = json.loads((self.root / "state/preferences.json").read_text())
+            self.assertEqual(state["deliveries"][-1]["result"], result)
+            self.assertEqual(state["counts"].get("pasted", 0), 0)
+            self.assertEqual(state["counts"]["failed"], index)
+            self.assertEqual(state["counts"]["attempted"], index)
 
     def test_paths_limits_and_wrong_kind_fail_without_fallback(self):
         values = [{"kind": "panes", "panes": []},
