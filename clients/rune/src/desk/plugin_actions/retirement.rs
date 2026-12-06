@@ -16,7 +16,13 @@ impl Desk {
             .then(|| self.connection.popup.pending_request())
             .flatten();
         let pending = take_pending(d, popup_request);
-        if d.session.is_none() && d.owned.is_empty() && pending.is_none() && d.unresolved.is_empty()
+        if d.session.is_none()
+            && d.owned.is_empty()
+            && pending.is_none()
+            && d.unresolved.is_empty()
+            && d.creations
+                .iter()
+                .all(|create| create.ownership == super::ExecutionOwnership::Persistent)
         {
             return;
         }
@@ -36,6 +42,12 @@ impl Desk {
             panes,
             pending,
             unresolved: std::mem::take(&mut d.unresolved),
+            creations: std::mem::take(&mut d.creations)
+                .into_iter()
+                .filter(|create| create.ownership != super::ExecutionOwnership::Persistent)
+                .collect(),
+            courier: d.courier.take(),
+            courier_start: d.courier_start.take(),
             cleanup: None,
             blocked: false,
             requested_arrangement: false,
@@ -66,6 +78,9 @@ impl Desk {
                 retirement.cleanup,
                 retirement.panes.len(),
             );
+            if let Some(reason) = super::courier::adopt_preparation(&mut retirement) {
+                self.plugins.actions.note(reason);
+            }
             self.finish_retired_worker(&mut retirement);
             let done = self.advance_retirement(&mut retirement);
             changed |= observed
@@ -100,28 +115,28 @@ impl Desk {
             }
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                self.plugins.actions.note(format!(
-                    "Retired {} worker ended without a completion record.",
-                    r.scope.plugin
-                ));
-                r.completed = true;
+                if !r.blocked {
+                    self.plugins.actions.note(format!("Retired {} worker ended without a completion record; courier retained without assuming reap.", r.scope.plugin));
+                }
+                r.blocked = true;
             }
         }
     }
 
     fn advance_retirement(&mut self, r: &mut Retirement) -> bool {
-        if r.blocked || r.pending.is_some() || r.cleanup.is_some() || !r.unresolved.is_empty() {
+        if waiting_receipts(r) {
             self.warn_retirement(r);
             return false;
         }
         if r.panes.is_empty() {
-            return r.completed;
+            super::execution::poll(&r.scope, &mut r.creations, &r.scope.owner, true);
+            return self.finish_retired_courier(r);
         }
         if !self.plugin_cleanup_current(&r.scope) {
             self.warn_retirement(r);
             return false;
         }
-        match self.queue_retired_cleanup(r) {
+        match super::native_cleanup::queue(r) {
             Ok(Some(operation)) => r.cleanup = Some(operation),
             Ok(None) => {}
             Err(why) => {
@@ -129,86 +144,28 @@ impl Desk {
                 self.plugins.actions.note(why);
             }
         }
-        r.panes.is_empty() && r.completed && r.cleanup.is_none()
+        false
+    }
+
+    fn finish_retired_courier(&mut self, r: &mut Retirement) -> bool {
+        if !r.completed || !r.creations.is_empty() {
+            return false;
+        }
+        match super::courier::finish(r) {
+            Ok(done) => done,
+            Err(reason) => {
+                r.blocked = true;
+                self.plugins.actions.note(reason);
+                false
+            }
+        }
     }
 
     fn warn_retirement(&mut self, r: &mut Retirement) {
         if r.warned.is_none() && r.started.elapsed() >= std::time::Duration::from_secs(5) {
             r.warned = Some(std::time::Instant::now());
-            self.plugins.actions.note(format!("Retired {} generation {} still awaits exact-origin cleanup evidence. Its private courier remains pinned; no handle-based retry or process termination was issued.", r.scope.plugin, r.scope.generation));
+            self.plugins.actions.note(format!("Retired {} generation {} still awaits exact-origin cleanup evidence. Its private courier remains pinned; no handle-based retry or substitute termination authority is inferred.", r.scope.plugin, r.scope.generation));
         }
-    }
-
-    fn queue_retired_cleanup(&self, r: &mut Retirement) -> Result<Option<OperationId>, String> {
-        let client = r
-            .scope
-            .client
-            .upgrade()
-            .ok_or("Original cleanup client is unavailable.")?;
-        let organization = client.organization();
-        let Some((key, _, mut doc, _)) = organization.arrangement_document(&r.scope.session) else {
-            Self::request_cleanup_arrangement(r, &client);
-            return Ok(None);
-        };
-        if key != r.scope.arrangement {
-            r.panes.clear();
-            return Ok(None);
-        }
-        if !self.observe_cleanup_panes(r) {
-            return Ok(None);
-        }
-        if r.panes.is_empty() {
-            return Ok(None);
-        }
-        for pane in &r.panes {
-            if pane.uncertain {
-                return Err("An owned presentation has unknown mutation delivery; its courier is retained without retry.".into());
-            }
-            if !remove_owned_placement(&mut doc, pane) {
-                return Err("Owned entry could not be removed from its ordinary arrangement projection. Courier retained; no substitute target used.".into());
-            }
-        }
-        client.with_control(|control| {
-            if !super::ownership::cleanup_control_current(&r.scope, control) { return Err("Original cleanup epoch/authority changed before handoff.".into()); }
-            if !r.panes.iter().all(|pane| super::ownership::cleanup_entry_matches(&r.scope, pane, control)) {
-                return Err("Owned presentation identity changed before cleanup handoff; no mutation was sent.".into());
-            }
-            control.replace_arrangement(r.scope.session, &doc).map(Some).map_err(|why| format!("Owned cleanup was not queued: {why}"))
-        })
-    }
-
-    fn observe_cleanup_panes(&self, r: &mut Retirement) -> bool {
-        for pane in &mut r.panes {
-            if pane.identity.is_none() {
-                let Some(identity) = self.cleanup_pane_identity(&r.scope, pane) else {
-                    return false;
-                };
-                pane.identity = Some(identity);
-            }
-        }
-        // A replaced/gone execution or entry is not ours to mutate. The concrete
-        // lease has already been retired, so never close the replacement by ID.
-        r.panes.retain(|pane| {
-            self.cleanup_pane_identity(&r.scope, pane)
-                .as_ref()
-                .zip(pane.identity.as_ref())
-                .is_some_and(|(current, captured)| {
-                    super::ownership::same_placement(current, captured)
-                })
-        });
-        true
-    }
-
-    fn request_cleanup_arrangement(r: &mut Retirement, client: &Client) {
-        if r.requested_arrangement {
-            return;
-        }
-        r.requested_arrangement = true;
-        client.with_control(|control| {
-            if super::ownership::cleanup_control_current(&r.scope, control) {
-                let _ = control.fetch_arrangement(r.scope.arrangement);
-            }
-        });
     }
 
     pub(super) fn retire_plugin_spawn_answer(
@@ -245,21 +202,13 @@ impl Desk {
         outcome: &OrgOutcome,
     ) -> bool {
         let Some(r) = self.plugins.retiring.iter_mut().find(|r| owns_client(&r.scope, client) && (r.cleanup == Some(operation) || matches!(r.pending, Some(RetiredPending::Layout { operation: id, .. }) if id == operation))) else { return false };
-        if r.cleanup == Some(operation) {
-            if outcome.succeeded() {
-                r.cleanup = None;
-                r.blocked = false;
-                r.panes.clear();
-            } else {
-                r.blocked = true;
-                self.plugins.actions.note(format!(
-                    "Owned cleanup unresolved: {outcome:?}. Courier retained; no automatic retry."
-                ));
-            }
-            return true;
+        let handled = settle_layout(r, operation, outcome);
+        if r.blocked {
+            self.plugins.actions.note(format!(
+                "Owned cleanup unresolved: {outcome:?}. Courier retained; no automatic retry."
+            ));
         }
-        settle_retired_pending(r, outcome);
-        true
+        handled
     }
 
     /// The feature registry paints a non-input surface over an exact retiring
@@ -288,6 +237,35 @@ impl Desk {
         self.say(NoticeKind::Error, "Too many retired extensions still await exact cleanup evidence. Inspect Extension Diagnostics; no new invocation was launched.");
         false
     }
+}
+
+pub(super) fn settle_layout(
+    r: &mut Retirement,
+    operation: OperationId,
+    outcome: &OrgOutcome,
+) -> bool {
+    if r.cleanup == Some(operation) {
+        if outcome.succeeded() {
+            r.cleanup = None;
+            r.blocked = false;
+            for pane in &r.panes {
+                super::execution::withdraw(&mut r.creations, &pane.resource);
+            }
+            r.panes.clear();
+        } else {
+            r.blocked = true;
+        }
+        return true;
+    }
+    if matches!(r.pending, Some(RetiredPending::Layout { operation: id, .. }) if id == operation) {
+        settle_retired_pending(r, outcome);
+        return true;
+    }
+    false
+}
+
+pub(super) const fn waiting_receipts(r: &Retirement) -> bool {
+    r.blocked || r.pending.is_some() || r.cleanup.is_some() || !r.unresolved.is_empty()
 }
 
 fn take_pending(d: &mut Dialogue, popup: Option<u32>) -> Option<RetiredPending> {

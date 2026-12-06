@@ -28,7 +28,7 @@ pub(super) fn matches_control(
         || control
             .attached_client_id()
             .map(phux_protocol::ClientId::get)
-            != Some(scope.invoking)
+            != scope.invoking
     {
         return false;
     }
@@ -75,6 +75,28 @@ const fn execution_placement_observed(target: &phux_plugin::ActionTarget) -> boo
     )
 }
 
+fn missing_capture(request: &PluginActionRequest) -> String {
+    let target = &request.context.target;
+    let fields = [
+        ("authority", target.authority.is_some()),
+        ("session", target.session.is_some()),
+        ("resource", target.resource.is_some()),
+        ("activation", target.activation.is_some()),
+        ("instance", target.instance.is_some()),
+        ("arrangement", target.arrangement.is_some()),
+        ("entry", target.entry.is_some()),
+    ];
+    let missing: Vec<_> = fields
+        .into_iter()
+        .filter_map(|(name, observed)| (!observed).then_some(name))
+        .collect();
+    if missing.is_empty() {
+        "none; private current view/session fence did not match".into()
+    } else {
+        missing.join(", ")
+    }
+}
+
 fn poll_workers(d: &mut Dialogue) -> Result<bool, String> {
     let started = match receive(&mut d.starting) {
         Some(result) => {
@@ -100,12 +122,13 @@ fn captured_arrangement(
     phux_protocol::ids::ArrangementKey,
 )> {
     client.with_control(|control| {
-        let row = control
-            .topology()?
-            .sessions
-            .iter()
-            .find(|row| Some(row.id) == control.selected_session())?;
-        Some((row.key?, row.arrangement?))
+        let selected = phux_protocol::ids::SessionId::new(control.selected_session()?);
+        let organization = control.organization();
+        if !organization.is_live() {
+            return None;
+        }
+        let row = organization.session_by_live(selected)?;
+        Some((row.key, row.arrangement?))
     })
 }
 
@@ -136,6 +159,12 @@ fn captured_screen_source(
     Ok(Some(source))
 }
 
+/// A resize reboots the same terminal stream without changing its execution.
+/// Never borrow another stream or an older bootstrap of the captured stream.
+pub(super) const fn screen_source_current(expected: (u64, u64), observed: (u64, u64)) -> bool {
+    expected.0 == observed.0 && observed.1 >= expected.1
+}
+
 fn pending_expired(d: &Dialogue) -> bool {
     let pending = d.waiting.is_some() || d.starting.is_some() || d.preparing.is_some();
     pending && d.started.elapsed() >= phux_plugin::session::MAX_SESSION_DURATION
@@ -163,7 +192,7 @@ impl Desk {
             return;
         }
         let Some(scope) = self.plugin_scope(&request) else {
-            return self.say(NoticeKind::Error, "Plugin action refused: exact live client, session, resource, activation and placement evidence is required.");
+            return self.say(NoticeKind::Error, format!("Plugin action refused: exact private runtime/window, session, resource, activation and placement evidence is required. Missing captured fields: {}.", missing_capture(&request)));
         };
         let Some(catalog) = self.plugins.actions.snapshot.clone() else {
             return;
@@ -185,6 +214,9 @@ impl Desk {
                     prompt: None,
                     waiting: None,
                     unresolved: Vec::new(),
+                    creations: Vec::new(),
+                    courier: None,
+                    courier_start: None,
                     owned: Vec::new(),
                     next_handle: 0,
                     native: None,
@@ -211,6 +243,7 @@ impl Desk {
         let group = self.connection.tabs.list.iter().find(|tab| tab.active)?.id;
         let (session, arrangement) = captured_arrangement(client)?;
         let scope = Scope {
+            owner: client.clone(),
             client: Arc::downgrade(client),
             namespace: self.connection.namespace(),
             epoch: self.connection.epoch,
@@ -222,7 +255,7 @@ impl Desk {
             resource: resource.clone(),
             group,
             plugin: request.plugin_id.clone(),
-            invoking: request.context.client?,
+            invoking: request.context.client,
             context: request.context.clone(),
             cwd: client.with_control(|control| {
                 control
@@ -259,7 +292,7 @@ impl Desk {
                 .publication()
                 .acquire(&scope.resource)
                 .map(|frame| (frame.stream_id, frame.bootstrap_id));
-            if observed != Some(expected) {
+            if !observed.is_some_and(|source| screen_source_current(expected, source)) {
                 return false;
             }
         }
@@ -273,18 +306,6 @@ impl Desk {
             .is_some_and(|d| d.serial == serial && self.plugin_dialogue_current(d))
     }
 
-    pub(in crate::desk) fn plugin_popup_admitted(
-        &self,
-        serial: u64,
-        control: &phux_client_runtime::control::ControlPlane,
-    ) -> bool {
-        self.plugins.dialogue.as_ref().is_some_and(|d| {
-            d.serial == serial
-                && d.session.as_ref().is_none_or(|s| !s.is_retired())
-                && matches_control(&d.scope, control)
-        })
-    }
-
     pub(super) fn pump_plugin_dialogue(&mut self) -> bool {
         let Some(mut dialogue) = self.plugins.dialogue.take() else {
             return false;
@@ -294,11 +315,9 @@ impl Desk {
         }
         if !self.plugin_dialogue_current(&dialogue) || !self.plugin_presentations_current(&dialogue)
         {
+            let reason = self.plugin_scope_retirement_reason(&dialogue);
             self.close_plugin_presentations(&mut dialogue);
-            self.say(
-                NoticeKind::Info,
-                "Plugin invocation retired: captured client, catalog or target changed.",
-            );
+            self.say(NoticeKind::Info, reason);
             return true;
         }
         if pending_expired(&dialogue) {
@@ -321,6 +340,44 @@ impl Desk {
         changed |= advanced;
         self.plugins.dialogue = Some(dialogue);
         changed
+    }
+
+    fn plugin_scope_retirement_reason(&self, d: &Dialogue) -> String {
+        let facts = d.scope.owner.with_control(|control| {
+            (
+                control.connection_epoch(),
+                control
+                    .attached_client_id()
+                    .map(phux_protocol::ClientId::get),
+                super::capture_target(control, Some(&d.scope.resource), Some(d.scope.group)),
+            )
+        });
+        let screen = d
+            .scope
+            .owner
+            .publication()
+            .acquire(&d.scope.resource)
+            .map(|frame| (frame.stream_id, frame.bootstrap_id));
+        let private = (
+            self.connection.namespace() == d.scope.namespace,
+            self.connection
+                .client
+                .as_ref()
+                .is_some_and(|c| d.scope.owns(c)),
+            self.plugin_presentations_current(d),
+        );
+        format!(
+            "Plugin invocation retired: private owner/catalog/presentation fence changed (namespace/client/presentation={private:?}; source={:?}/{screen:?}). Expected epoch={} client={:?} target={:?}; observed epoch={} client={:?} target={:?}; generation={:?}/{}.",
+            d.scope.screen_source,
+            d.scope.epoch,
+            d.scope.invoking,
+            d.scope.target,
+            facts.0,
+            facts.1,
+            facts.2,
+            self.plugins.actions.snapshot.as_ref().map(|s| s.generation),
+            d.scope.generation
+        )
     }
 
     fn advance_plugin_dialogue(&mut self, dialogue: &mut Dialogue) -> Option<bool> {
@@ -358,7 +415,6 @@ impl Desk {
             Ok(output) => output,
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => return false,
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                d.completed = true;
                 self.close_plugin_presentations(d);
                 self.say(
                     NoticeKind::Error,

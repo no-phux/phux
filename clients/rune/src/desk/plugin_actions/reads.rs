@@ -110,7 +110,7 @@ impl Desk {
         let Some(frame) = client.publication().acquire(&d.scope.resource) else {
             return refused("Captured committed terminal publication is absent.");
         };
-        if (frame.stream_id, frame.bootstrap_id) != expected {
+        if !super::session::screen_source_current(expected, (frame.stream_id, frame.bootstrap_id)) {
             return stale();
         }
         let (text, truncated) = screen_text(&frame);

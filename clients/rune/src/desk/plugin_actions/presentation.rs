@@ -1,4 +1,18 @@
 //! Manifest-only launches and invocation-owned presentation handles.
+
+fn bind_birth_placement(
+    d: &mut super::Dialogue,
+    resource: &phux_protocol::ids::ResourceId,
+    identity: &phux_plugin::ActionTarget,
+) {
+    if let Some(create) = d.creations.iter_mut().find(|c| {
+        c.birth
+            .as_ref()
+            .is_some_and(|birth| birth.target.resource == *resource)
+    }) {
+        create.placement = Some(identity.clone());
+    }
+}
 use super::effects::{refused, success};
 use super::{Dialogue, OwnedPane, Waiting};
 use crate::desk::Desk;
@@ -30,11 +44,22 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return d.reply(id, refused("Disconnected."));
         };
-        let submission = client.with_control(|control| {
-            super::session::matches_dialogue_control(d, control)
-                .then(|| control.submit_spawn_once(request))
-        });
-        match submission.and_then(|submission| self.accept_spawn(submission)) {
+        let queued = match self.begin_plugin_creation(d, &client, request) {
+            Ok(None) => {
+                d.waiting = Some(Waiting::PreparingOpen {
+                    request: id,
+                    placement,
+                });
+                return true;
+            }
+            Ok(Some(request_id)) => {
+                self.accept_spawn(phux_client_runtime::control::WorkflowSubmission::Queued {
+                    request_id,
+                })
+            }
+            Err(reason) => return d.reply(id, refused(reason)),
+        };
+        match queued {
             Some(spawn) => {
                 d.waiting = Some(Waiting::Open {
                     request: id,
@@ -48,6 +73,12 @@ impl Desk {
     }
 
     pub(super) fn poll_plugin_presentation(&mut self, d: &mut Dialogue) -> bool {
+        match self.poll_plugin_preparation(d) {
+            super::courier::PreparationPoll::Pending => return true,
+            super::courier::PreparationPoll::Failed => return false,
+            super::courier::PreparationPoll::Ready => {}
+        }
+        self.poll_plugin_executions(d);
         match d.waiting.as_ref() {
             Some(Waiting::Visible { .. }) => self.plugin_pane_visible(d),
             Some(Waiting::Overlay { .. }) => self.plugin_overlay_visible(d),
@@ -96,6 +127,7 @@ impl Desk {
         let Some(identity) = self.plugin_pane_identity(d, &pane) else {
             return true;
         };
+        bind_birth_placement(d, &pane.resource, &identity);
         pane.identity = Some(identity);
         let handle = pane.handle.clone();
         d.owned.push(pane);
@@ -147,6 +179,7 @@ impl Desk {
             return true;
         }
         let handle = pane.handle.clone();
+        bind_birth_placement(d, &resource, &identity);
         if let Some(pane) = d.owned.iter_mut().find(|p| p.handle == handle) {
             pane.identity = Some(identity);
             pane.view = view;
@@ -287,6 +320,7 @@ impl Desk {
         }
         if d.owned[at].overlay {
             let pane = d.owned.remove(at);
+            super::execution::withdraw(&mut d.creations, &pane.resource);
             self.close_plugin_pane(d, &pane);
             return d.reply(request, success(EffectValue::Closed));
         }
