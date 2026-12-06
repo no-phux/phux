@@ -84,9 +84,7 @@ fn large_phone_theme_names_wrap_below_the_title_without_a_narrow_value_column() 
             };
             let title = copy("Theme");
             let value = copy(theme.map_or("System", |t| t.name));
-            let detail = copy(
-                "System, built-in and local themes. Preview live, Return to keep, Escape to restore.",
-            );
+            let detail = copy("Tap a theme to keep it. Cancel restores the previous theme.");
             assert!(
                 title[1] + title[3] <= value[1],
                 "title precedes value: {title:?} {value:?}"
@@ -122,5 +120,28 @@ fn large_phone_theme_names_wrap_below_the_title_without_a_narrow_value_column() 
             }
             assert!(button.visible[2] >= 44.0 && button.visible[3] >= 44.0);
         }
+    }
+}
+
+#[test]
+fn phone_theme_help_matches_tap_to_keep_and_cancel_to_restore() {
+    use crate::test_support::drive::{settle_animations, tap};
+
+    for size in [(393, 852), (320, 568)] {
+        let mut rt = scene(Category::Appearance, true, size, 1, false, true);
+        let original = rt.state.settings.theme;
+        theme_query(&mut rt);
+        settle_animations(&mut rt);
+        tap(&mut rt, "palette-cancel", 0.1);
+        settle_animations(&mut rt);
+        assert!(rt.state.settings_open && !rt.state.palette_open);
+        assert_eq!(rt.state.settings.theme, original);
+
+        theme_query(&mut rt);
+        settle_animations(&mut rt);
+        tap(&mut rt, "palette-row-0", 0.3);
+        settle_animations(&mut rt);
+        assert!(rt.state.settings_open && !rt.state.palette_open);
+        assert_eq!(rt.state.settings.theme, crate::theme::find("nord"));
     }
 }

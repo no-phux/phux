@@ -12,11 +12,13 @@ use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
 mod ergonomics;
+mod theme;
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
+use theme::THEME;
 
 /// One Settings row, whole: where it lives, what it says, what search
 /// finds it by, when it shows, and what it is. The inventory is a table of
@@ -24,7 +26,7 @@ use ergonomics::{
 pub(super) struct Spec {
     category: Category,
     title: &'static str,
-    detail: fn() -> &'static str,
+    detail: fn(&Desk) -> &'static str,
     /// More words search finds the row by.
     aliases: &'static str,
     /// Whether this window has the row at all.
@@ -88,34 +90,10 @@ fn font_size(desk: &Desk) -> String {
     format!("{:.0} pt", desk.settings.font_size)
 }
 
-const THEME: Spec = Spec {
-    category: Category::Appearance,
-    title: "Theme",
-    detail: || "System, built-in and local themes. Preview live, Return to keep, Escape to restore.",
-    aliases: "colors colours appearance palette",
-    shown: always,
-    managed: never,
-    row: Row::Own {
-        value: theme_name,
-        view: theme,
-    },
-};
-
-/// The theme's row: a link to the themes.
-fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
-    let value = theme_name(desk);
-    let row = spec.link("settings-theme", value, Desk::settings_themes, true, t);
-    // Back from the themes it opened, Settings hands the keyboard back here.
-    if desk.settings_ui.back_from_themes {
-        return row.autofocus();
-    }
-    row
-}
-
 const SYSTEM_ACCENT: Spec = Spec {
     category: Category::Appearance,
     title: "Use the system accent colour",
-    detail: || "Buttons, switches and focus rings take the accent colour picked in System Settings.",
+    detail: |_| "Buttons, switches and focus rings take the accent colour picked in System Settings.",
     aliases: "accent color colour highlight tint macos",
     shown: |d| cfg!(target_os = "macos") && desktop_only(d),
     managed: |d| d.file.system_accent.is_some(),
@@ -129,7 +107,7 @@ const SYSTEM_ACCENT: Spec = Spec {
 const HOVER_TOOLBAR: Spec = Spec {
     category: Category::Appearance,
     title: "Show toolbar on hover",
-    detail: || {
+    detail: |_| {
         "Tabs and buttons hide until the pointer reaches the top edge, so the terminal fills \
          the window."
     },
@@ -146,7 +124,7 @@ const HOVER_TOOLBAR: Spec = Spec {
 const INTERFACE_SIZE: Spec = Spec {
     category: Category::Appearance,
     title: "Interface size",
-    detail: || {
+    detail: |_| {
         "The sidebar, tabs, palette and Settings from 80% to 200%. The terminal's text keeps \
          its own size."
     },
@@ -162,7 +140,7 @@ const INTERFACE_SIZE: Spec = Spec {
 const DENSITY: Spec = Spec {
     category: Category::Appearance,
     title: "Density",
-    detail: || {
+    detail: |_| {
         "Comfortable rows show where each terminal is; compact rows and pane headers are \
          tighter."
     },
@@ -181,7 +159,7 @@ const DENSITY: Spec = Spec {
 const TEXT_SIZE: Spec = Spec {
     category: Category::Terminal,
     title: "Text size",
-    detail: || "Terminal text from 8 to 32 points.",
+    detail: |_| "Terminal text from 8 to 32 points.",
     aliases: "font zoom typography",
     shown: always,
     managed: never,
@@ -194,7 +172,7 @@ const TEXT_SIZE: Spec = Spec {
 const FONT: Spec = Spec {
     category: Category::Terminal,
     title: "Font",
-    detail: || "Terminal font. One that isn't installed shows the system's.",
+    detail: |_| "Terminal font. One that isn't installed shows the system's.",
     aliases: "typeface family monospace",
     shown: always,
     managed: never,
@@ -213,7 +191,7 @@ const FONT: Spec = Spec {
 const FONT_FEATURES: Spec = Spec {
     category: Category::Terminal,
     title: "Font features",
-    detail: || "OpenType features the terminal's font draws with, where it has them.",
+    detail: |_| "OpenType features the terminal's font draws with, where it has them.",
     aliases: "opentype stylistic set slashed zero ss01 typography",
     shown: always,
     managed: never,
@@ -233,7 +211,7 @@ const FONT_FEATURES: Spec = Spec {
 const COPY_SELECT: Spec = Spec {
     category: Category::Terminal,
     title: "Copy on select",
-    detail: || "Finishing a selection puts it on the clipboard.",
+    detail: |_| "Finishing a selection puts it on the clipboard.",
     aliases: "clipboard selection",
     shown: always,
     managed: |d| d.file.copy_on_select.is_some(),
@@ -247,7 +225,7 @@ const COPY_SELECT: Spec = Spec {
 const CONFIRM_CLOSE: Spec = Spec {
     category: Category::Terminal,
     title: "Confirm before closing",
-    detail: || {
+    detail: |_| {
         "Ask before closing a terminal or tab that's still running something. Until you \
          choose, only a terminal an agent runs in asks."
     },
@@ -264,7 +242,7 @@ const CONFIRM_CLOSE: Spec = Spec {
 const OPTION_META: Spec = Spec {
     category: Category::Terminal,
     title: "Option as Meta",
-    detail: || "Option sends Esc-prefixed keys instead of typing å and ∑.",
+    detail: |_| "Option sends Esc-prefixed keys instead of typing å and ∑.",
     aliases: "alt keyboard escape",
     // Only a Mac has an Option key to give.
     shown: |_| cfg!(target_os = "macos"),
@@ -279,7 +257,7 @@ const OPTION_META: Spec = Spec {
 const WHEEL_ARROWS: Spec = Spec {
     category: Category::Terminal,
     title: "Scroll full-screen programs with arrows",
-    detail: || {
+    detail: |_| {
         "Scrolling over a full-screen program that doesn't use the mouse sends Up and Down, \
          unless the program turned that off. Off, scrolling there does nothing, so it can't \
          recall old prompts in an agent's input."
@@ -299,7 +277,7 @@ const QUICK_ALIASES: &str = "global hotkey shortcut drop down dropdown panel qua
 const QUICK_TERMINAL: Spec = Spec {
     category: Category::Terminal,
     title: "Quick terminal",
-    detail: || {
+    detail: |_| {
         "A shortcut drops a terminal over any app, holding the quick session on this \
          computer. It works in every app, so it's off until you turn it on."
     },
@@ -316,7 +294,7 @@ const QUICK_TERMINAL: Spec = Spec {
 const QUICK_CHORD: Spec = Spec {
     category: Category::Terminal,
     title: "Quick terminal shortcut",
-    detail: || "Click, then press the keys. Escape cancels; Backspace turns it off.",
+    detail: |_| "Click, then press the keys. Escape cancels; Backspace turns it off.",
     aliases: QUICK_ALIASES,
     shown: quick,
     managed: |d| d.file.quick_terminal.is_some(),
@@ -329,7 +307,7 @@ const QUICK_CHORD: Spec = Spec {
 const NOTIFICATIONS: Spec = Spec {
     category: Category::Notifications,
     title: "Notifications",
-    detail: || {
+    detail: |_| {
         crate::alerts::notifications_detail(crate::alerts::available(), cfg!(target_os = "macos"))
     },
     aliases: "alerts bell",
@@ -345,7 +323,7 @@ const NOTIFICATIONS: Spec = Spec {
 const HOSTS: Spec = Spec {
     category: Category::RemoteHosts,
     title: "Machines",
-    detail: || "Connect to a remote host, add a machine or manage your existing machines.",
+    detail: |_| "Connect to a remote host, add a machine or manage your existing machines.",
     aliases: "remote ssh connection",
     shown: always,
     managed: never,
@@ -360,7 +338,7 @@ const HOSTS: Spec = Spec {
 const PAIR_PHONE: Spec = Spec {
     category: Category::RemoteHosts,
     title: "Pair a phone",
-    detail: || super::super::pair::DETAIL,
+    detail: |_| super::super::pair::DETAIL,
     aliases: "mobile iphone android qr code scan link devices revoke tailnet",
     shown: desktop_only,
     managed: never,
@@ -376,7 +354,7 @@ const PAIR_PHONE: Spec = Spec {
 const DEVELOPER_MODE: Spec = Spec {
     category: Category::Developer,
     title: "Developer mode",
-    detail: || {
+    detail: |_| {
         "Observability for working on phux: draws the performance overlay over the \
          terminals. Saved to config.toml, so the terminal UI and phux config labs see it too."
     },
@@ -393,7 +371,7 @@ const DEVELOPER_MODE: Spec = Spec {
 const DIAGNOSTICS: Spec = Spec {
     category: Category::Developer,
     title: "Copy diagnostics",
-    detail: || "Copy local logs and app state. Nothing is sent anywhere.",
+    detail: |_| "Copy local logs and app state. Nothing is sent anywhere.",
     aliases: "logs debug troubleshooting",
     shown: always,
     managed: never,
@@ -406,7 +384,7 @@ const DIAGNOSTICS: Spec = Spec {
 const GET_STARTED: Spec = Spec {
     category: Category::About,
     title: "Get started",
-    detail: || crate::onboarding::PROMISE.get_started,
+    detail: |_| crate::onboarding::PROMISE.get_started,
     aliases: if crate::onboarding::PERMISSIONS {
         "onboarding welcome setup skill permissions migrate import"
     } else {
@@ -425,7 +403,7 @@ const GET_STARTED: Spec = Spec {
 const UPDATES: Spec = Spec {
     category: Category::About,
     title: "Updates",
-    detail: || {
+    detail: |_| {
         "Phux Rune version, Check now, Check automatically, Update phux with Phux Rune, phux \
          release channel: Follow installed, Stable or Next, local installation, package \
          manager, server and protocol compatibility."
@@ -490,7 +468,7 @@ impl Spec {
         if (self.managed)(desk) {
             "Set in config.toml"
         } else {
-            (self.detail)()
+            (self.detail)(desk)
         }
     }
 
@@ -519,7 +497,7 @@ impl Spec {
                 value,
                 press,
                 opens,
-            } => self.link(key, value(desk), press, opens, t),
+            } => self.link(key, value(desk), press, opens, desk, t),
             Row::Own { view, .. } => view(self, desk, t),
         }
     }
@@ -530,9 +508,10 @@ impl Spec {
         value: String,
         press: fn(&mut Desk),
         opens: bool,
+        desk: &Desk,
         t: &Tokens,
     ) -> El {
-        let detail = (self.detail)();
+        let detail = (self.detail)(desk);
         let phone = t.touch();
         let shown = text(value.clone())
             .font(super::secondary(t))
@@ -581,7 +560,12 @@ impl Entry {
 
     fn matches(self, desk: &Desk, query: &str) -> bool {
         let (title, detail, value, aliases) = match self {
-            Self::Fixed(spec) => (spec.title, (spec.detail)(), spec.value(desk), spec.aliases),
+            Self::Fixed(spec) => (
+                spec.title,
+                (spec.detail)(desk),
+                spec.value(desk),
+                spec.aliases,
+            ),
             Self::Lab(lab) => (
                 lab.title,
                 lab_detail(lab, desk),

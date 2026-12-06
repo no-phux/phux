@@ -33,7 +33,7 @@ pages tabs or sessions. The leading-edge swipe still opens Sessions.
 
 Settings → Terminal saves **Pin the arrow pad**, **Shell symbols in the key bar**
 and **Navigation keys in the key bar**. Settings → Appearance saves **Always show
-session actions** and **Session position and pane counts** across phone and
+session actions** and **Session indicators** across phone and
 desktop. Attention and current-pane marks never disappear with those options.
 On the phone, Appearance → **Square corners** switches Phux’s controls,
 cards, and sheets from continuous curves to square corners. Tap targets and

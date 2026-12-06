@@ -45,6 +45,10 @@ impl TimelineHost for Desk {
         Some(self.features.opencode.sessions.get(session)?.version)
     }
 
+    fn transcript_source_id(&self) -> u64 {
+        u64::from(rune::Tracked::id(&self.features.opencode.sessions))
+    }
+
     fn session_title(&self, session: &str) -> Option<String> {
         self.features.opencode.titles.get(session).cloned()
     }

@@ -148,6 +148,7 @@ mod on {
     mod e2e;
     mod media;
     mod pickers;
+    mod source_identity;
     mod writes;
 
     /// The window with the lab on, the fixture transcript held and the
