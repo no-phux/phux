@@ -3,7 +3,7 @@ use super::fixture::{Package, invoke, until, window};
 use crate::desk::Desk;
 use crate::features::plugins::dialogue::Waiting;
 use phux_plugin::wire::{Effect, PluginPanePlacement};
-use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResult};
+use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind};
 
 fn pending(d: &Desk) -> Option<u32> {
     match d.plugins.dialogue.as_ref()?.waiting {
@@ -11,6 +11,79 @@ fn pending(d: &Desk) -> Option<u32> {
         Some(Waiting::Overlay { .. }) => d.connection.popup.pending_request(),
         _ => None,
     }
+}
+
+#[test]
+fn native_browsing_client_admits_normal_key_without_fabricating_attach_id() {
+    let package = Package::new(vec![super::choices()]);
+    let (client, mut rt) = super::fixture::browsing_window();
+    package.install(&mut rt);
+    invoke(&mut rt);
+    until(&mut rt, |d| {
+        d.plugins
+            .dialogue
+            .as_ref()
+            .is_some_and(|d| d.prompt.is_some())
+    });
+    let dialogue = rt.state.plugins.dialogue.as_ref().unwrap();
+    assert_eq!(dialogue.scope.invoking, None);
+    assert_eq!(dialogue.scope.context.client, None);
+    assert!(dialogue.scope.owns(&client));
+    let hello: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(package.dir.path().join("hello.json")).unwrap())
+            .unwrap();
+    assert!(hello["context"]["client"].is_null());
+    let (stream, bootstrap) = dialogue.scope.screen_source.unwrap();
+    crate::wire_fixture::bootstrap(
+        &client,
+        &super::fixture::id(1),
+        [stream, bootstrap + 1],
+        [41, 12],
+        b"same execution after resize\r\n",
+    );
+    rt.update(|d, tx| {
+        d.poll(0.5, tx);
+    });
+    assert!(
+        rt.state.plugins.dialogue.is_some(),
+        "same-stream resize must not retire the captured execution: {:?}",
+        rt.state.notice
+    );
+    assert!(!super::super::session::screen_source_current(
+        (1, 0),
+        (2, 1)
+    ));
+    assert!(!super::super::session::screen_source_current(
+        (1, 1),
+        (1, 0)
+    ));
+    let (other, _) = super::fixture::browsing_window();
+    rt.update(|d, tx| {
+        d.connection.client = Some(other.clone());
+        d.poll(1.0, tx);
+    });
+    assert!(
+        rt.state.plugins.dialogue.is_none(),
+        "identical public IDs cannot substitute another private runtime client"
+    );
+}
+
+#[test]
+fn native_stale_popup_preparation_failure_cannot_retire_successor_dialogue() {
+    let package = Package::new(vec![super::choices()]);
+    let (_, mut rt) = window();
+    package.install(&mut rt);
+    invoke(&mut rt);
+    until(&mut rt, |d| {
+        d.plugins
+            .dialogue
+            .as_ref()
+            .is_some_and(|d| d.prompt.is_some())
+    });
+    let serial = rt.state.plugins.dialogue.as_ref().unwrap().serial;
+    rt.update(|d, _| d.plugin_popup_preparation_failed(serial + 1, "stale filesystem callback"));
+    assert_eq!(rt.state.plugins.dialogue.as_ref().unwrap().serial, serial);
+    assert!(rt.state.plugins.dialogue.as_ref().unwrap().prompt.is_some());
 }
 
 #[test]
@@ -36,11 +109,12 @@ fn native_unknown_creation_reply_keeps_typed_status_and_private_courier() {
         .invocation_path()
         .to_path_buf();
     client
-        .feed(FrameKind::ResourceSpawned {
+        .feed(FrameKind::CommandResult {
             request_id: request,
-            result: SpawnResult::Err(SpawnError::Unknown(
-                phux_protocol::wire::UnreadableResult::from_wire(vec![254]),
-            )),
+            result: CommandResult::Error {
+                code: ErrorCode::Unknown(254),
+                message: "unreadable native creation result".into(),
+            },
         })
         .unwrap();
     until(&mut rt, super::done);
@@ -66,7 +140,7 @@ fn native_invocation_spawns_do_not_replay_after_disconnect_and_reconnect() {
         until(&mut rt, |d| pending(d).is_some());
         let request = pending(&rt.state).unwrap();
         let frames = crate::wire_fixture::outbound(&client);
-        assert!(frames.iter().any(|frame| matches!(frame, FrameKind::SpawnResource { request_id, resource: None, .. } if *request_id == request)), "invocation spawn must be native once-only admission");
+        assert!(frames.iter().any(|frame| matches!(frame, FrameKind::Command { request_id, command: Command::ResourceCreate { placement: None, .. } } if *request_id == request)), "invocation creation must use the native once-only command path with an immutable birth receipt");
         client.with_control(|control| control.connection_lost(None));
         until(&mut rt, super::done);
         let _ = crate::wire_fixture::outbound(&client);
@@ -77,9 +151,14 @@ fn native_invocation_spawns_do_not_replay_after_disconnect_and_reconnect() {
         rt.frame(0.016);
         let frames = crate::wire_fixture::outbound(&connected);
         assert!(
-            !frames
-                .iter()
-                .any(|frame| matches!(frame, FrameKind::SpawnResource { .. })),
+            !frames.iter().any(|frame| matches!(
+                frame,
+                FrameKind::SpawnResource { .. }
+                    | FrameKind::Command {
+                        command: Command::ResourceCreate { .. },
+                        ..
+                    }
+            )),
             "retired invocation must not execute after reconnect"
         );
         assert!(rt.state.plugins.dialogue.is_none());
@@ -110,9 +189,9 @@ fn native_late_created_but_unwitnessed_reply_cannot_drop_courier() {
         .to_path_buf();
     rt.update(|d, _| d.close_plugin_contribution());
     client
-        .feed(FrameKind::ResourceSpawned {
+        .feed(FrameKind::CommandResult {
             request_id: request,
-            result: SpawnResult::Ok(super::fixture::id(3)),
+            result: CommandResult::Ok,
         })
         .unwrap();
     until(&mut rt, |d| {

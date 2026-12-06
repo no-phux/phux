@@ -43,7 +43,7 @@ Keys-first dispatch still reaches the active window's effective map.
 ## Dialogue and ownership
 
 Pickers use a native searchable editor and stable-ID rows; input uses a native
-editor and Submit control. Enter submits; Escape, the close control and scrim
+multiline editor and Submit control. Enter submits; Escape, the close control and scrim
 cancel. Every callback carries both invocation and request identity.
 
 Workers transport bounded requests/replies. The window never awaits a child or
@@ -52,17 +52,21 @@ with Rune's `Tx::wake_after`; startup/catalog workers wake the window directly.
 All admitted effects revalidate the originating runtime namespace, connection
 epoch, invoking client, selected session, durable execution activation/instance,
 arrangement placement and catalog generation. Missing evidence refuses; later
-keyboard focus is never a substitute.
+keyboard focus is never a substitute. Browsing/native-view connections truthfully
+have no server attach client ID: the original private runtime identity and window
+namespace are still mandatory, and the optional wire ID is compared exactly.
 
 - Read returns bounded captured-session facts, with the captured pane first.
 - Path search uses the ordinary captured host/cwd query and one central answer
   drain shared with the built-in path palette. Warming/failure is not empty
   success; result count, per-path bytes and total bytes are bounded.
 - Screen reads use the original resource's committed publication, not a
-  speculative per-view echo or the later focused pane.
+  speculative per-view echo or the later focused pane. A resize may advance the
+  bootstrap of that same stream; another stream or an older bootstrap is refused.
 - Focus selects an exact visible pane in this window, not server-global focus.
-- Resize uses the ordinary captured arrangement operation and waits for its
-  receipt before reporting success.
+- Resize computes from the captured group's current private projection and uses
+  the same client-local geometry commit as native dividers. Local reflow/fit is
+  immediate: no shared arrangement write, operation ID or receipt is invented.
 - Paste goes to the **original execution**, using `ControlPlane::apply_paste`
   (untrusted, acknowledged), not user-trusted clipboard paste. Queueing is not
   success. Refused and unknown delivery remain distinct; the adapter neither
@@ -70,19 +74,31 @@ keyboard focus is never a substitute.
 - Open names a manifest-declared pane, with split, tab, zoomed or overlay
   placement. An opaque handle belongs to this invocation only. Success waits
   for the owned presentation's execution/placement evidence and live view.
-  Declared panes receive the exact private `PHUX_PLUGIN_INVOCATION` courier;
-  the session remains pinned through worker reaping, late receipts and exact
-  owned-view/unmount cleanup. Unresolved cleanup retains the courier and
-  eventually refuses new invocations at the bounded retirement limit.
-- Close addresses only an owned handle and never terminates an execution.
-  Close of a stored placement waits for its ordinary layout receipt. Unknown
-  mutations are not blindly retried or compensated by killing a process.
+  Before invocation-owned native creation, an off-UI worker preserves the shared
+  same-directory courier lease and exact original operation/scope evidence. The
+  window revalidates private admission after preservation, then submits one native
+  `ResourceCreate` without reconnect replay. Its immutable receipt supplies the
+  durable resource key, server instance and activation; later numeric lookup is
+  never birth authority. Success still requires the real native view/placement.
+- Close addresses only an owned handle. An invocation-owned execution is retired
+  through its exact immutable target after owned placement withdrawal; a queued
+  or committed stop request is not proof of execution end. Completed and explicitly
+  closed overlays retain the same ownership. User-adopted placement relinquishes
+  termination authority, even if later unmounted. Ordinary durable/native-profile
+  panes are not killed by generic window shutdown. Unknown mutation is not retried.
 - Notify is informational/error text in this window.
 
 Disconnect, session/client/activation/catalog replacement and cancellation retire
 pending UI and channels. **Close Active Extension** retires a native pane/profile
 presentation too. Completion and recent effect failures are bounded and visible
-in **Extension Diagnostics**.
+in **Extension Diagnostics**. Window destruction transfers only existing captured
+owners to a bounded non-UI cleanup window. Exact cleanup and action-worker completion
+release all pins before receipt-fenced shared-store resolution; live-pin refusal
+retries cleanup only. Uncertain work retains the same path in the shared recoverable
+store, not an indefinite thread, leaked pointer, TTL deletion or fabricated success.
+The diagnostics sheet asynchronously enumerates Rune-owned shared receipts and
+selectable evidence as **Unknown**, not Running or permission to perform native RPC.
+Recovered file evidence never substitutes for current exact native authority.
 
 ## Native shared health
 

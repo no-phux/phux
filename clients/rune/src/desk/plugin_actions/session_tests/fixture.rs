@@ -14,7 +14,7 @@ pub(super) fn id(n: u32) -> ResourceId {
     ResourceId::local(n)
 }
 
-fn records(session: SessionKey) -> Vec<ResourceRecord> {
+pub(super) fn records(session: SessionKey) -> Vec<ResourceRecord> {
     (1u8..=2)
         .map(|n| {
             ResourceRecord::new(
@@ -34,6 +34,10 @@ fn records(session: SessionKey) -> Vec<ResourceRecord> {
 }
 
 pub(super) fn seed(client: Arc<Client>) -> Arc<Client> {
+    seed_mode(client, true)
+}
+
+fn seed_mode(client: Arc<Client>, attached: bool) -> Arc<Client> {
     let session = SessionKey::new([1; 16]).unwrap();
     let key = ArrangementKey::new([3; 16]).unwrap();
     let records = records(session);
@@ -63,9 +67,19 @@ pub(super) fn seed(client: Arc<Client>) -> Arc<Client> {
         ])
         .with_resources(records.clone());
     wire::organization(&client, &sent, page);
-    let attach = wire::attach_id(&sent)
-        .or_else(|| wire::attach_id(&wire::outbound(&client)))
-        .unwrap();
+    let attach = if attached {
+        wire::attach_id(&sent)
+            .or_else(|| wire::attach_id(&wire::outbound(&client)))
+            .unwrap()
+    } else {
+        wire::request(&sent, |command| {
+            matches!(
+                command,
+                phux_protocol::wire::frame::Command::GetState { .. }
+            )
+        })
+        .unwrap()
+    };
     let doc = ArrangementDoc::from_groups(vec![Group::new(
         "work".into(),
         LayoutState {
@@ -105,10 +119,38 @@ pub(super) fn seed(client: Arc<Client>) -> Arc<Client> {
                 })
                 .collect(),
         );
-    wire::attached(&client, attach, snapshot);
+    if attached {
+        wire::attached(&client, attach, snapshot);
+    } else {
+        wire::answer(&client, attach, CommandValue::State(snapshot));
+        client.with_control(|control| {
+            control.attach_session(AttachTarget::ById(SessionId::new(1)));
+        });
+    }
+    seed_terminals(&client, attached);
+    if attached {
+        client
+            .feed(FrameKind::AttachReady { attach_id: attach })
+            .unwrap();
+    }
+    client
+}
+
+fn seed_terminals(client: &Client, attached: bool) {
     for n in 1..=2 {
+        if !attached {
+            let request = client.with_control(|control| control.attach_terminal(&id(n)));
+            if request != 0 {
+                client
+                    .feed(FrameKind::CommandResult {
+                        request_id: request,
+                        result: phux_protocol::wire::frame::CommandResult::Ok,
+                    })
+                    .unwrap();
+            }
+        }
         wire::bootstrap(
-            &client,
+            client,
             &id(n),
             [
                 u64::from(n) + client.connection_epoch() * 100,
@@ -122,10 +164,6 @@ pub(super) fn seed(client: Arc<Client>) -> Arc<Client> {
             },
         );
     }
-    client
-        .feed(FrameKind::AttachReady { attach_id: attach })
-        .unwrap();
-    client
 }
 
 pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
@@ -133,6 +171,22 @@ pub(super) fn window() -> (Arc<Client>, Runtime<Desk>) {
         attach: Some(AttachTarget::ByName("work".into())),
         ..Default::default()
     })));
+    with_client(client)
+}
+
+pub(super) fn browsing_window() -> (Arc<Client>, Runtime<Desk>) {
+    let client = seed_mode(
+        Arc::new(ClientRuntime::embedded(ControlOptions::default())),
+        false,
+    );
+    assert_eq!(
+        client.with_control(|control| control.attached_client_id()),
+        None
+    );
+    with_client(client)
+}
+
+fn with_client(client: Arc<Client>) -> (Arc<Client>, Runtime<Desk>) {
     let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(client.clone());

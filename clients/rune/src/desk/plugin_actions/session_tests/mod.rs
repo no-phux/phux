@@ -4,7 +4,9 @@ mod creation;
 mod fixture;
 mod health;
 mod legacy;
+mod owned;
 mod reads;
+mod recovery;
 mod resize;
 use crate::desk::Desk;
 use fixture::{Package, id, invoke, until, window};
@@ -86,12 +88,15 @@ fn native_extension_key_picker_search_pointer_and_text_input() {
             .and_then(|d| d.prompt.as_ref())
             .is_some_and(|p| p.title == "Project name")
     });
-    key(&mut rt, rune::Key::Text("portable".into()));
+    key(&mut rt, rune::Key::Text("portable\nsecond line".into()));
     click(&mut rt, "extension-submit");
     until(&mut rt, done);
     let replies = package.replies();
     assert_eq!(replies[0]["result"]["value"]["id"], "chosen");
-    assert_eq!(replies[1]["result"]["value"]["text"], "portable");
+    assert_eq!(
+        replies[1]["result"]["value"]["text"],
+        "portable\nsecond line"
+    );
     crate::test_support::assert_no_typing(&client);
 }
 
