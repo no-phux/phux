@@ -6,26 +6,18 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use bytes::Bytes;
 use phux_protocol::BootstrapId;
-use phux_protocol::wire::frame::{AttachTarget, DetachReason, FrameKind, ViewportInfo};
-use tokio::time::{Instant, sleep_until, timeout_at};
+use phux_protocol::wire::frame::{DetachReason, FrameKind};
+use tokio::time::{Instant, sleep_until};
 
 use crate::Limits;
+use crate::cut::{MILESTONES, attach_frame, cut_at};
 use crate::fleet::{Fleet, State};
 use crate::link::{Link, Transport, brief};
-use crate::serve::{HISTORY_LINES, SESSION};
 use crate::stream::Generation;
 
-/// Bootstrap milestones a throwaway attach is cut at, in wire order.
-pub(crate) const MILESTONES: [&str; 6] = [
-    "HELLO_OK",
-    "ATTACHED",
-    "BOOTSTRAP_BEGIN",
-    "BOOTSTRAP_CHUNK",
-    "BOOTSTRAP_READY",
-    "ATTACH_READY",
-];
+mod history;
+use history::Walk;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Plan {
@@ -47,18 +39,6 @@ fn ms(n: u128) -> Duration {
     Duration::from_millis(u64::try_from(n).unwrap_or(u64::MAX))
 }
 
-fn attach_frame() -> FrameKind {
-    FrameKind::Attach {
-        attach_id: 1,
-        target: AttachTarget::ByName(SESSION.to_owned()),
-        // One size for every client, so no attach resizes the pane.
-        viewport: ViewportInfo::new(200, 60),
-        request_scrollback: true,
-        scrollback_limit_lines: HISTORY_LINES,
-        role_policy: None,
-    }
-}
-
 pub(crate) async fn run(plan: Plan, fleet: Rc<Fleet>) {
     if let Err(message) = drive(&plan, &fleet).await {
         fleet.fail(format!(
@@ -74,7 +54,7 @@ async fn drive(plan: &Plan, fleet: &Rc<Fleet>) -> Result<(), String> {
     for cycle in 0_usize.. {
         if cycle > 0 {
             let milestone = (cycle + plan.index) % MILESTONES.len();
-            cut_at(plan, milestone).await?;
+            cut_at(&plan.transport, plan.index, milestone, plan.resync()).await?;
             fleet.milestone_cut(plan.index, milestone);
         }
         let mut conn = Conn::open(plan, fleet, high).await?;
@@ -95,47 +75,10 @@ async fn drive(plan: &Plan, fleet: &Rc<Fleet>) -> Result<(), String> {
     Ok(())
 }
 
-/// Dial, attach, and drop the link once `MILESTONES[milestone]` arrives.
-async fn cut_at(plan: &Plan, milestone: usize) -> Result<(), String> {
-    let mut link = Link::connect(&plan.transport).await?;
-    link.hello(&format!("phux-soak-cut-{}", plan.index)).await?;
-    if milestone == 0 {
-        return Ok(());
-    }
-    link.send(&attach_frame()).await?;
-    let deadline = Instant::now() + plan.resync();
-    loop {
-        let reached = match timeout_at(deadline, link.recv()).await {
-            Err(_) => {
-                return Err(format!(
-                    "throwaway attach never reached {}",
-                    MILESTONES[milestone]
-                ));
-            }
-            Ok(frame) => match frame?.ok_or("closed during throwaway attach")?.1 {
-                FrameKind::Attached { .. } => 1,
-                FrameKind::BootstrapBegin { .. } => 2,
-                FrameKind::BootstrapChunk { .. } => 3,
-                FrameKind::BootstrapReady { .. } => 4,
-                FrameKind::AttachReady { .. } => 5,
-                _ => 0,
-            },
-        };
-        if reached >= milestone {
-            return Ok(());
-        }
-    }
-}
-
-/// A history walk from READY's cursor to FINISH.
-#[derive(Debug, Default)]
-struct Walk {
-    pending: Option<(Bytes, Instant)>,
-    next_page: u64,
-    rows: u64,
-    rejects: u32,
-}
-
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent per-connection flags"
+)]
 struct Conn<'a> {
     plan: &'a Plan,
     fleet: &'a Fleet,
@@ -145,6 +88,9 @@ struct Conn<'a> {
     retired: Vec<BootstrapId>,
     walk: Walk,
     walked: bool,
+    /// The stalled role starts its first walk only as the stall begins, so
+    /// a request is certainly outstanding while it stops reading.
+    defer_walk: bool,
     /// Live output must reach this token by this time: set on connect, on a
     /// tombstone, and when a stall ends.
     catch_up: Option<(u64, Instant, Instant)>,
@@ -170,6 +116,7 @@ impl<'a> Conn<'a> {
             retired: Vec::new(),
             walk: Walk::default(),
             walked: false,
+            defer_walk: plan.stalled,
             catch_up: Some((fleet.front(), now + plan.resync(), now)),
             resync_since: now,
             high,
@@ -199,10 +146,16 @@ impl<'a> Conn<'a> {
         Ok(())
     }
 
-    /// Read nothing for `stall` with a history request outstanding (the
-    /// walk starts at READY), then resume and require convergence.
+    /// Send the deferred first history request, read nothing for `stall`,
+    /// then resume: live output must converge and the outstanding history
+    /// request must resolve (pages to FINISH, or a tombstone).
     async fn stall_and_recover(&mut self) -> Result<(), String> {
         let i = self.plan.index;
+        self.defer_walk = false;
+        if let Some(cursor) = self.walk.deferred.take() {
+            self.walk.next_page = 1;
+            self.request(cursor).await?;
+        }
         self.fleet.update(i, |s| s.state = State::Stalled);
         tokio::time::sleep(self.plan.stall).await;
         let now = Instant::now();
@@ -216,6 +169,10 @@ impl<'a> Conn<'a> {
             s.caught_up = false;
         });
         self.pump_until_caught_up().await?;
+        // The page deadline in `check_deadlines` bounds this.
+        while self.walk.pending.is_some() {
+            self.step(Instant::now() + Duration::from_secs(1)).await?;
+        }
         self.fleet.update(i, |s| s.stall_cycles += 1);
         Ok(())
     }
@@ -349,9 +306,11 @@ impl<'a> Conn<'a> {
                 self.fleet.update(i, |s| {
                     s.max_ready_ms = s.max_ready_ms.max(latency.as_millis());
                 });
-                if !self.walked {
-                    let cursor =
-                        history_cursor.ok_or("warm pane READY without a history cursor")?;
+                let cursor = history_cursor.ok_or("warm pane READY without a history cursor")?;
+                self.walk.issued.push(cursor.clone());
+                if self.defer_walk {
+                    self.walk.deferred = Some(cursor);
+                } else if !self.walked {
                     self.walk.next_page = 1;
                     self.request(cursor).await?;
                 }
@@ -381,22 +340,12 @@ impl<'a> Conn<'a> {
                     .await?;
             }
             FrameKind::HistoryTombstone {
+                stream_id,
                 bootstrap_id,
                 cursor,
+                reason,
                 ..
-            } => {
-                if self
-                    .walk
-                    .pending
-                    .as_ref()
-                    .is_some_and(|(c, _)| *c == cursor)
-                {
-                    self.walk.pending = None;
-                    self.fleet.update(i, |s| s.history_tombstones += 1);
-                } else if !self.retired.contains(&bootstrap_id) {
-                    return Err("HISTORY_TOMBSTONE for a cursor never requested".to_owned());
-                }
-            }
+            } => self.on_history_tombstone(stream_id, bootstrap_id, &cursor, reason)?,
             FrameKind::HistoryRejected {
                 cursor,
                 required_bytes,
@@ -491,77 +440,5 @@ impl<'a> Conn<'a> {
             });
         }
         Ok(())
-    }
-
-    async fn on_page(
-        &mut self,
-        page_seq: u64,
-        cursor: &Bytes,
-        next: Option<Bytes>,
-        empty: bool,
-        rows: u32,
-    ) -> Result<(), String> {
-        let (want, at) = self.walk.pending.take().ok_or("unsolicited HISTORY_PAGE")?;
-        if *cursor != want {
-            return Err("HISTORY_PAGE consumed another cursor".to_owned());
-        }
-        if page_seq != self.walk.next_page {
-            return Err(format!(
-                "history page lineage: expected {}, got {page_seq}",
-                self.walk.next_page
-            ));
-        }
-        if empty {
-            return Err("empty native history page".to_owned());
-        }
-        let latency = at.elapsed().as_millis();
-        self.walk.next_page += 1;
-        self.walk.rows += u64::from(rows);
-        self.walk.rejects = 0;
-        let i = self.plan.index;
-        self.fleet.update(i, |s| {
-            s.history_pages += 1;
-            s.max_page_ms = s.max_page_ms.max(latency);
-        });
-        if let Some(cursor) = next {
-            return self.request(cursor).await;
-        }
-        let total = self.walk.rows;
-        self.fleet.walk_rows(total)?;
-        self.walked = true;
-        self.fleet.update(i, |s| {
-            s.history_walks += 1;
-            s.history_rows_min = if s.history_rows_min == 0 {
-                total
-            } else {
-                s.history_rows_min.min(total)
-            };
-            s.history_rows_max = s.history_rows_max.max(total);
-        });
-        Ok(())
-    }
-
-    async fn request(&mut self, cursor: Bytes) -> Result<(), String> {
-        self.send_request(cursor.clone(), 0, 0).await?;
-        self.walk.pending = Some((cursor, Instant::now()));
-        Ok(())
-    }
-
-    async fn send_request(&mut self, cursor: Bytes, bytes: u32, rows: u32) -> Result<(), String> {
-        let g = self
-            .generation
-            .as_ref()
-            .ok_or("history request without a generation")?;
-        let frame = FrameKind::HistoryRequest {
-            terminal_id: g.terminal_id.clone(),
-            stream_id: g.stream_id,
-            bootstrap_id: g.bootstrap_id,
-            cursor,
-            max_bytes: bytes.max(1024 * 1024),
-            // A native page keeps a whole cold page, which can exceed a
-            // small row hint.
-            max_rows: rows.max(4096),
-        };
-        self.link.send(&frame).await
     }
 }

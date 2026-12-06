@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
-use crate::client::{self, MILESTONES, Plan};
+use crate::client::{self, Plan};
+use crate::cut::MILESTONES;
 use crate::link::Transport;
 use crate::serve::{self, ServerChild, rss_kib};
 use crate::{Limits, RunConfig};
@@ -51,6 +52,8 @@ pub(crate) struct ClientStatus {
     pub(crate) history_walks: u64,
     pub(crate) history_pages: u64,
     pub(crate) history_tombstones: u64,
+    /// Accepted history tombstones by reason (`EXPIRED`, `STALE`, ...).
+    pub(crate) history_tombstone_reasons: Vec<(String, u64)>,
     pub(crate) history_rejects: u64,
     pub(crate) history_rows_min: u64,
     pub(crate) history_rows_max: u64,

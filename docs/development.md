@@ -234,8 +234,10 @@ A run fails at its first violation, and nothing is retried:
 - a stuck resync: no live output at the fleet's front within 15 s
   (`--resync-limit`) of connecting, a tombstone, or a stall ending;
 - a live client more than 10 s behind the fleet, or 10 s without output;
-- a history page unanswered for 10 s, a broken page lineage, or a complete
-  history walk whose row count differs from the first walk's;
+- a history page unanswered for 10 s, a broken page lineage, a complete
+  history walk whose row count differs from the first walk's, or a history
+  tombstone for a cursor the server never issued. The server may tombstone
+  any cursor it issued, such as `EXPIRED` for one left unused for 30 s;
 - the server exiting, or server RSS over 768 MiB or client RSS over
   512 MiB;
 - an RSS trend. After warm-up (a tenth of the run, between 20 s and 30
