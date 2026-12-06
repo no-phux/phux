@@ -52,7 +52,7 @@ def interact(dialogue, facts):
     for _ in range(20):
         selected, panes = select(dialogue, facts, settings["filter"])
         if selected == "done":
-            return "Context closed"
+            return "Context closed", None
         if selected == "refresh":
             facts = capture(dialogue)
             preferences(dialogue.state, counter="refreshed")
@@ -62,10 +62,8 @@ def interact(dialogue, facts):
                                      "initial": settings["filter"]}, "input")
             settings = preferences(dialogue.state, filter_text=value["text"])
             continue
-        dialogue.request("panes.focus", {"effect": "focus_pane", "pane": panes[selected]}, "focused")
-        preferences(dialogue.state, counter="focused")
-        return "Selected pane focused locally"
-    return "Context iteration limit reached"
+        return "Selected pane focused locally", panes[selected]
+    return "Context iteration limit reached", None
 
 
 def run(dialogue):
@@ -76,15 +74,19 @@ def run(dialogue):
     if not isinstance(handle, str) or not handle:
         raise ValueError("host returned an invalid owned handle")
     try:
-        message = interact(dialogue, facts)
+        message, focus = interact(dialogue, facts)
     except Stopped as error:
         # Stale/disconnected/protocol/unknown outcomes retire through the host.
         # Only explicit user cancellation keeps a dialogue usable for owned close.
         if error.status != "cancelled":
             raise
-        message = "Context cancelled"
+        message, focus = "Context cancelled", None
+    # Dismiss our own modal before moving local keyboard focus behind it.
     dialogue.request("panes.close", {"effect": "close_pane", "handle": handle}, "closed")
     preferences(dialogue.state, counter="closed")
+    if focus is not None:
+        dialogue.request("panes.focus", {"effect": "focus_pane", "pane": focus}, "focused")
+        preferences(dialogue.state, counter="focused")
     dialogue.complete(message)
 
 
