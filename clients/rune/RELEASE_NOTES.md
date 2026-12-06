@@ -1,5 +1,27 @@
-**Phux Rune 0.1.83**
+**Phux Rune 0.1.84**: 25 changes since 0.1.83.
 
-- Align phone Actions icons and unread dots with the first line of wrapped labels.
-- Restore a dismissed keyboard through Actions even when its requested state is stale.
-- Update Rune and OpenCode rendering together.
+- Make appearance settings clear on each form (#3242)
+- Scope desktop extension helpers out of native iOS
+- Support current tree-wait replies and const native stubs
+- Keep feature dialogs above terminal popup surfaces
+- Retain persistent native birth reply correlations on retirement
+- Hand off window retirement through the existing feature registry
+- Wire captured native creation and late execution retirement
+- Retain immutable invocation births and durable courier owners
+- Bound native qualification failure evidence
+- Commit captured portable resize to native private geometry
+- Consume per-fold topology continuity for private geometry
+- Fence native divider captures and resize handoffs
+- Retire stale divider gestures before release
+- Keep divider geometry private to each window
+- Expose selectable shared extension health diagnostics
+- Project shared health from actual native owners
+- Expose native launch and worker registration evidence
+- Settle typed creation outcomes once and retain uncertainty
+- Never replay invocation-owned popup spawns
+- Own captured cancellable legacy action lifetimes
+- Borrow classified script directory entries
+- Exercise confined actions through native catalog admission
+- Support native dialogue sizing without confined plugin UI
+- Checkpoint captured reads and pinned presentation retirement
+- Checkpoint portable extension adapter and native dialogue
