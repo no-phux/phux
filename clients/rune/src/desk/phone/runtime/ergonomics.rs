@@ -106,6 +106,32 @@ fn the_native_accessory_disappears_on_dismiss_and_returns_through_the_actions_me
 }
 
 #[test]
+fn actions_can_show_the_keyboard_when_terminal_input_is_already_requested() {
+    let (client, mut rt) = fixture();
+    rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
+    settle_ticks(&mut rt);
+    assert!(rt.state.phone_keyboard_visible());
+    let mut bridge = crate::desk::native_input::Bridge::default();
+    let terminal = bridge.snapshot(&rt);
+    assert_eq!(terminal.kind, "terminal");
+    assert!(terminal.wanted);
+
+    let _ = client.take_outbound();
+    assert!(crate::mobile::press(&mut rt, "phone-more"));
+    settle_ticks(&mut rt);
+    assert!(!bridge.snapshot(&rt).wanted);
+    assert!(crate::mobile::press(&mut rt, "phone-show-keyboard"));
+    settle_ticks(&mut rt);
+
+    let reopened = bridge.snapshot(&rt);
+    assert_eq!(reopened.kind, "terminal");
+    assert!(reopened.wanted);
+    assert_ne!(reopened.token, terminal.token);
+    assert!(rt.state.phone_page().is_none());
+    no_terminal_input(&client);
+}
+
+#[test]
 fn ergonomics_close_actions_without_targets_are_inert_and_do_not_dismiss_the_page() {
     let (_, mut rt) = fixture();
     rt.update(|d, _| {
