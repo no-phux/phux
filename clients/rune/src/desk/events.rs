@@ -237,6 +237,11 @@ impl Desk {
                     self.inbox.muted.insert(terminal_id, mode) != Some(mode)
                 }
             }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Event::CommandResult {
+                request_id,
+                ref result,
+            } if self.plugin_command_result(client, request_id, result) => true,
             Event::CommandResult {
                 request_id,
                 ref result,

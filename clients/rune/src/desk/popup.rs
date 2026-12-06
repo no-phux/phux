@@ -232,32 +232,44 @@ impl Desk {
                     initial_size: None,
                 })
         };
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(owner) = self.connection.popup.owner {
+            match self.begin_plugin_popup_creation(&client, owner, request) {
+                Ok(Some(request)) => {
+                    self.install_declared_popup_request(owner, request);
+                }
+                Ok(None) => {}
+                Err(reason) => self.plugin_popup_preparation_failed(owner, &reason),
+            }
+            return;
+        }
         let submission = client.with_control(|control| {
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            let admitted = self
-                .connection
-                .popup
-                .owner
-                .is_none_or(|serial| self.plugin_popup_admitted(serial, control));
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-            let admitted = true;
-            (admitted
-                && control.connection_epoch() == self.connection.popup.origin_epoch
+            (control.connection_epoch() == self.connection.popup.origin_epoch
                 && control.server().map(|server| server.id.as_slice())
                     == self.connection.popup.server.as_deref())
-            .then(|| {
-                if self.connection.popup.declared.is_some() {
-                    control.submit_spawn_once(request)
-                } else {
-                    control.submit_spawn(request)
-                }
-            })
+            .then(|| control.submit_spawn(request))
         });
         let Some(submission) = submission else {
             self.close_popup(&client, false);
             return;
         };
         self.connection.popup.request = self.accept_spawn(submission);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(in crate::desk) fn install_declared_popup_request(
+        &mut self,
+        owner: u64,
+        request: u32,
+    ) -> bool {
+        if !self.connection.popup.owned_by(owner) || self.connection.popup.request.is_some() {
+            return false;
+        }
+        self.connection.popup.request =
+            self.accept_spawn(phux_client_runtime::control::WorkflowSubmission::Queued {
+                request_id: request,
+            });
+        self.connection.popup.request.is_some()
     }
 
     /// The server's answer to a spawn. True when it was the popup's.
