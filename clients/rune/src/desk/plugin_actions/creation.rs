@@ -5,6 +5,22 @@ use crate::desk::Desk;
 use phux_client_runtime::{Client, control::TerminalCreationOutcome};
 use phux_plugin::wire::EffectResult;
 
+fn birth_proves_live_target(
+    dialogue: Option<&Dialogue>,
+    request: u32,
+    resource: &phux_protocol::ids::ResourceId,
+) -> bool {
+    dialogue.is_some_and(|d| {
+        d.creations.iter().any(|create| {
+            create.request == request
+                && create
+                    .birth
+                    .as_ref()
+                    .is_some_and(|birth| birth.target.resource == *resource)
+        })
+    })
+}
+
 impl Desk {
     pub(in crate::desk) fn plugin_creation(
         &mut self,
@@ -28,6 +44,9 @@ impl Desk {
             return false;
         }
         if let TerminalCreationOutcome::LiveTarget { terminal_id } = outcome {
+            if !birth_proves_live_target(self.plugins.dialogue.as_ref(), request, terminal_id) {
+                return self.plugin_creation_failure(client, request, &TerminalCreationOutcome::Unknown { message: "A numeric creation projection is not an immutable host birth receipt; no placement was admitted.".into() }, overlay);
+            }
             if open {
                 return self.plugin_spawned(client, request, Some(terminal_id), None);
             }

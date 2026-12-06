@@ -12,7 +12,9 @@ impl Desk {
     ) -> Option<phux_plugin::ActionTarget> {
         let client = self.connection.client.as_ref()?;
         client.with_control(|control| {
-            if !super::session::matches_dialogue_control(d, control) {
+            if !super::session::matches_dialogue_control(d, control)
+                || !super::execution::pane_birth_current(d, pane, control)
+            {
                 return None;
             }
             if control
@@ -78,25 +80,10 @@ impl Desk {
         if !self.plugin_cleanup_current(scope) {
             return None;
         }
-        self.connection.client.as_ref()?.with_control(|control| {
-            if control
-                .organization()
-                .resource_by_live(&pane.resource)
-                .is_none_or(|record| record.session != scope.session)
-            {
-                return None;
-            }
-            let target = super::capture_target_in_session(
-                control,
-                Some(&pane.resource),
-                pane.group,
-                scope.target.session_handle,
-            );
-            if target.session != scope.target.session {
-                return None;
-            }
-            complete_presentation(target, pane.overlay)
-        })
+        self.connection
+            .client
+            .as_ref()?
+            .with_control(|control| cleanup_identity(scope, pane, control))
     }
 
     pub(super) fn close_plugin_pane(&mut self, d: &Dialogue, pane: &OwnedPane) {
@@ -161,6 +148,7 @@ impl Desk {
         };
         if outcome.succeeded() {
             let pane = d.owned.remove(at);
+            super::execution::withdraw(&mut d.creations, &pane.resource);
             if let Some(client) = d.scope.client.upgrade() {
                 self.detach_plugin_pane(&d.scope, &pane, &client);
             }
@@ -180,6 +168,35 @@ impl Desk {
     }
 }
 
+/// The captured runtime owner can finish retirement after Desk disappears. This
+/// does not admit a new callback or consult another window/current selection.
+pub(super) fn cleanup_identity(
+    scope: &Scope,
+    pane: &OwnedPane,
+    control: &phux_client_runtime::control::ControlPlane,
+) -> Option<phux_plugin::ActionTarget> {
+    if !cleanup_control_current(scope, control) {
+        return None;
+    }
+    if control
+        .organization()
+        .resource_by_live(&pane.resource)
+        .is_none_or(|record| record.session != scope.session)
+    {
+        return None;
+    }
+    let target = super::capture_target_in_session(
+        control,
+        Some(&pane.resource),
+        pane.group,
+        scope.target.session_handle,
+    );
+    if target.session != scope.target.session {
+        return None;
+    }
+    complete_presentation(target, pane.overlay)
+}
+
 pub(super) fn cleanup_control_current(
     scope: &Scope,
     control: &phux_client_runtime::control::ControlPlane,
@@ -189,7 +206,7 @@ pub(super) fn cleanup_control_current(
         && control
             .attached_client_id()
             .map(phux_protocol::ClientId::get)
-            == Some(scope.invoking)
+            == scope.invoking
         && control.organization().is_live()
         && control.organization().authority().map(|a| a.to_string()) == scope.target.authority
 }
