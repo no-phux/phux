@@ -36,6 +36,7 @@ pub(in crate::attach) struct ArrangementLink {
     identity: Option<(
         phux_protocol::ids::AuthorityId,
         phux_protocol::ids::ArrangementKey,
+        Option<Vec<u8>>,
     )>,
     geometry_reset_owed: bool,
     /// Loop tests: a record held here instead of on a server.
@@ -236,9 +237,7 @@ impl ArrangementLink {
                 members,
                 ..
             }) => {
-                let identity = Some((authority, stored.key));
-                self.geometry_reset_owed |= self.identity != identity;
-                self.identity = identity;
+                self.observe_identity(authority, stored.key, server.as_deref());
                 self.action_placement = Some(ActionPlacement {
                     server,
                     authority,
@@ -279,6 +278,24 @@ impl ArrangementLink {
             .write_and_confirm(document)
             .await;
         result.map(|_| ()).map_err(|err| self.settle(err))
+    }
+
+    fn observe_identity(
+        &mut self,
+        authority: phux_protocol::ids::AuthorityId,
+        key: phux_protocol::ids::ArrangementKey,
+        server: Option<&[u8]>,
+    ) {
+        // An absent/unproven nonce cannot establish replacement. Keep the
+        // last proven incarnation until a successful read proves another.
+        let incarnation = server.map(<[u8]>::to_vec).or_else(|| {
+            self.identity
+                .as_ref()
+                .and_then(|identity| identity.2.clone())
+        });
+        let identity = Some((authority, key, incarnation));
+        self.geometry_reset_owed |= self.identity != identity;
+        self.identity = identity;
     }
 
     async fn connection(&mut self) -> Result<&mut Connection, LayoutOpsError> {
