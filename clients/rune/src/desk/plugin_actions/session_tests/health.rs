@@ -6,14 +6,23 @@ use phux_plugin::catalog::{ContributionId, ContributionKind};
 use phux_plugin::health::{ContributionState, ContributionSupport};
 
 pub(super) fn open(rt: &mut rune::Runtime<crate::desk::Desk>) {
-    rt.key(rune::KeyEvent {
+    // Rune's command bit follows the platform primary modifier. The native
+    // defaults are Cmd-P on macOS and Ctrl-Shift-P elsewhere.
+    let event = rune::KeyEvent {
         key: rune::Key::Command('p'),
         mods: rune::Mods {
-            cmd: cfg!(target_os = "macos"),
+            cmd: true,
             ctrl: !cfg!(target_os = "macos"),
+            shift: !cfg!(target_os = "macos"),
+            logo: cfg!(target_os = "macos"),
             ..Default::default()
         },
-    });
+    };
+    assert_eq!(
+        crate::keys::shortcut(&event.key, event.mods, None),
+        Some(crate::keys::Shortcut::Palette)
+    );
+    rt.key(event);
     rt.frame(0.016);
     assert!(rt.state.palette_open);
     super::key(rt, rune::Key::Text("Extension Diagnostics".into()));
