@@ -207,6 +207,74 @@ A development build uses the `dev` profile, with its own socket, state and
 server. Never replace the installed `phux` or `phux upgrade` the production
 server.
 
+## Release soak
+
+`just soak-long 24h` runs the long multi-client release soak; `just
+soak-long-smoke` runs it for 60 seconds. Both are local only and never run
+in CI. The harness is
+`crates/phux-server/examples/release_soak/`. Extra flags pass through:
+`just soak-long 24h --clients 8 --rate 200`, and `--help` lists them.
+
+It starts its own server in a child process with a temp socket and state
+directory. That child re-execs itself with a cleared environment, so no
+`PHUX_*` and no default path reaches it, and it refuses a default or
+production socket. The server seeds one pane with 50,000 warm history
+lines (the server keeps what the shipped 10 MiB history budget holds), a
+full-screen alternate screen, and a producer that writes
+`SQ<12 digits>.` tokens at 200 lines a second. Eight wire clients attach
+over UDS, QUIC and loopback WebSocket. The last client, on UDS, stops
+reading for the stall period with a history request outstanding. This
+laps the server's output ring, so it has to recover through a tombstone
+and a fresh generation.
+
+A run fails at its first violation, and nothing is retried:
+
+- a gap, duplicate or reordering in a generation's wire `seq` or in its
+  content tokens, or content that goes backwards across generations;
+- a stuck resync: no live output at the fleet's front within 15 s
+  (`--resync-limit`) of connecting, a tombstone, or a stall ending;
+- a live client more than 10 s behind the fleet, or 10 s without output;
+- a history page unanswered for 10 s, a broken page lineage, a complete
+  history walk whose row count differs from the first walk's, or a history
+  tombstone for a cursor the server never issued. The server may tombstone
+  any cursor it issued, such as `EXPIRED` for one left unused for 30 s;
+- the server exiting, or server RSS over 768 MiB or client RSS over
+  512 MiB;
+- an RSS trend. After warm-up (a tenth of the run, between 20 s and 30
+  min), the median of the next six samples is the baseline. The trailing
+  six-sample median may then grow by the larger of 50 %
+  (`--rss-growth-pct`) and 64 MiB. History, the output ring and the
+  per-client queues are all bounded, so steady state should be flat. The
+  margin covers allocator fragmentation and the transient buffers of
+  history paging, while a leak of a few MiB an hour still crosses it
+  within a day.
+
+Active clients reconnect every `--reconnect-every` (a 96th of the run,
+between 10 s and 15 min). They alternate graceful `DETACH` with a dropped
+link, and each reconnect first cuts a throwaway attach at one of the six
+bootstrap milestones, from `HELLO_OK` to `ATTACH_READY`. Every reconnect
+walks the whole history again. At the end the run checks coverage: every
+client saw output and walked history, active clients reconnected, the
+stalled client completed a stall cycle, and every milestone was cut.
+
+Artifacts go to `target/release-soak/<stamp>/`: `config.json`,
+`metrics.jsonl` (RSS and front per sample), `checkpoint.json` (rewritten
+every minute), `server.stderr.log`, then `success.json` or
+`failure.json`. `failure.json` holds the first failure, the fleet's state
+and RSS, and it is never overwritten. A failed run also keeps the server's
+temp directory.
+
+Across hosts, run `release_soak serve --dir DIR --quic 0.0.0.0:7444` on the
+server host. Keep `DIR` short: a socket path must stay under 100 bytes. It
+prints one JSON line with a bearer token minted into its own temp store
+and its certificate pin. On the client host, run
+`release_soak --connect quic://HOST:7444 --token HEX --pin PIN`. Every
+client then uses QUIC. The server host logs its own RSS to
+`DIR/server-rss.jsonl`, and stopping it is up to you.
+
+It does not cover relay routes, routable `wss://` (TLS with a bearer),
+WebTransport, previous-release peers, or browser and native clients.
+
 ## Performance
 
 `just perf-icount` counts instructions with callgrind over fixed hot paths and
