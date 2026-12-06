@@ -22,6 +22,9 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
         })
         .await;
         let invocation = state.plugin_sessions.active.as_mut().unwrap();
+        let target = &invocation.context.target;
+        let authority = target.authority.as_deref().unwrap().parse().unwrap();
+        let session = target.session.as_deref().unwrap().parse().unwrap();
         let path = package.invocation_path();
         let lease = invocation.session.invocation_lease().unwrap();
         let store = lease.store();
@@ -29,24 +32,10 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
             lease,
             socket.clone(),
             invocation.server.clone(),
-            invocation
-                .context
-                .target
-                .authority
-                .as_ref()
-                .unwrap()
-                .parse()
-                .unwrap(),
-            invocation
-                .context
-                .target
-                .session
-                .as_ref()
-                .unwrap()
-                .parse()
-                .unwrap(),
+            authority,
+            session,
             invocation.context.client,
-            invocation.context.target.clone(),
+            target.clone(),
         );
         invocation.courier = Some(courier.clone());
         let operation = phux_client::org::mint_operation();
@@ -55,16 +44,7 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
             operation,
             phux_protocol::ids::Revision::new(9),
         )
-        .with_session(Some(
-            invocation
-                .context
-                .target
-                .session
-                .as_ref()
-                .unwrap()
-                .parse()
-                .unwrap(),
-        ))
+        .with_session(Some(session))
         .with_resource(Some(
             phux_protocol::ids::ResourceKey::new([55; 16]).unwrap(),
         ))
