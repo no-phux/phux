@@ -42,10 +42,7 @@ impl Desk {
             panes,
             pending,
             unresolved: std::mem::take(&mut d.unresolved),
-            creations: std::mem::take(&mut d.creations)
-                .into_iter()
-                .filter(|create| create.ownership != super::ExecutionOwnership::Persistent)
-                .collect(),
+            creations: std::mem::take(&mut d.creations),
             courier: d.courier.take(),
             courier_start: d.courier_start.take(),
             cleanup: None,

@@ -87,6 +87,65 @@ fn native_stale_popup_preparation_failure_cannot_retire_successor_dialogue() {
 }
 
 #[test]
+fn native_cancelled_persistent_launch_settles_refusal_without_exhausting_retirement() {
+    let package = Package::new(Vec::new());
+    let (client, mut rt) = window();
+    package.install(&mut rt);
+    let pane = rt
+        .state
+        .plugins
+        .actions
+        .snapshot
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|entry| entry.id.local == "sidecar")
+        .unwrap()
+        .id
+        .clone();
+    for _ in 0..20 {
+        rt.update(|desk, _| desk.launch_plugin_contribution(&pane));
+        until(&mut rt, |desk| pending(desk).is_some());
+        let request = pending(&rt.state).unwrap();
+        assert!(
+            rt.state
+                .plugins
+                .dialogue
+                .as_ref()
+                .unwrap()
+                .session
+                .is_none()
+        );
+        rt.update(|desk, _| desk.close_plugin_contribution());
+        assert_eq!(rt.state.plugins.retiring.len(), 1);
+        assert_eq!(
+            rt.state.plugins.retiring[0].creations[0].request, request,
+            "persistent launch must keep its reply correlation without termination authority"
+        );
+        client
+            .feed(FrameKind::CommandResult {
+                request_id: request,
+                result: CommandResult::Refused(phux_protocol::wire::frame::Refusal::NotFound),
+            })
+            .unwrap();
+        until(&mut rt, |desk| desk.plugins.retiring.is_empty());
+        assert!(
+            !crate::wire_fixture::outbound(&client)
+                .iter()
+                .any(|frame| matches!(
+                    frame,
+                    FrameKind::Command {
+                        command: Command::ResourceTerminate { .. },
+                        ..
+                    }
+                )),
+            "persistent native launches never grant invocation termination authority"
+        );
+    }
+}
+
+#[test]
 fn native_unknown_creation_reply_keeps_typed_status_and_private_courier() {
     let package = Package::new(vec![Effect::OpenPane {
         pane: "sidecar".into(),
