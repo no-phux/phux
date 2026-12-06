@@ -25,6 +25,10 @@ pub(in crate::attach) const fn reload_config(ActionCall { effects, .. }: ActionC
 }
 
 /// Open the settings page; a saved edit returns as `reload-config`.
+pub(in crate::attach) const fn extension_health(ActionCall { effects, .. }: ActionCall<'_, '_>) {
+    effects.extension_health = true;
+}
+
 pub(in crate::attach) fn push_settings(ActionCall { ctx, .. }: ActionCall<'_, '_>) {
     ctx.overlays
         .push(Box::new(crate::render::overlay::SettingsOverlay::open(

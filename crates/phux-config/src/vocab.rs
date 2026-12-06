@@ -91,6 +91,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "plugin-action",
     "plugin-pane",
     "reload-config",
+    "extension-health",
     "settings",
     "report-bug",
     "rec-mark",

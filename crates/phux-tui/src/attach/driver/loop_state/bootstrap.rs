@@ -8,6 +8,20 @@ use super::{
     undelivered_notices,
 };
 
+async fn bind_bootstrap_participants(
+    conn: &mut Connection,
+    attached: &FrameKind,
+) -> Result<(), AttachError> {
+    if conn.multistream_enabled()
+        && let FrameKind::Attached { snapshot, .. } = attached
+    {
+        for terminal_id in attach_participants(snapshot) {
+            conn.bind_terminal(&terminal_id).await?;
+        }
+    }
+    Ok(())
+}
+
 impl super::SessionLoop {
     // ---- bootstrap ----------------------------------------------------
 
@@ -20,13 +34,8 @@ impl super::SessionLoop {
         initial_attached: FrameKind,
         initial_notice: Option<Notice>,
     ) -> Result<Option<LoopExit>, AttachError> {
-        if conn.multistream_enabled()
-            && let FrameKind::Attached { snapshot, .. } = &initial_attached
-        {
-            for terminal_id in attach_participants(snapshot) {
-                conn.bind_terminal(&terminal_id).await?;
-            }
-        }
+        self.recover_retired_couriers(conn);
+        bind_bootstrap_participants(conn, &initial_attached).await?;
         let moment = self
             .onboarding_claim
             .as_ref()
@@ -84,7 +93,7 @@ impl super::SessionLoop {
         emit_bootstrap_workspace_reflow(
             conn,
             self.mirror.surface_leaves(),
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.resize_cell_px,
@@ -227,6 +236,7 @@ impl super::SessionLoop {
             .collect();
         let (more, next_frames) = journal.borrow_mut().next_frames(&mut self.next_request_id);
         reports.extend(more);
+        self.plugin_sessions.observe_reports(&reports);
         if self.show_notices(undelivered_notices(reports)) {
             repaint.raise_chrome();
         }
@@ -301,6 +311,8 @@ impl super::SessionLoop {
     }
 
     pub(in crate::attach::driver) fn set_control_dial(&mut self, dial: crate::attach::Dial) {
+        self.mirror.geometry.clear();
+        self.drag = None;
         self.control_dial = Some(Box::new(dial));
     }
 

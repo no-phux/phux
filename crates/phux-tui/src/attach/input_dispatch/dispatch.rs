@@ -49,6 +49,7 @@ pub(super) use mouse::{drag_resize, open_context_menu, quantize_cell};
 pub(super) use sidebar_click::sidebar_click_action;
 pub(in crate::attach) use sidebar_click::sidebar_rows;
 
+mod extension;
 mod forwarding;
 mod geometry;
 mod overlay;
@@ -164,13 +165,14 @@ pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSin
             ctx,
         };
         let mut predicted_any = false;
-        let mut layout_changed = false;
+        let mut layout_changed = env.poll_extensions().await?;
         // Drained rather than consumed: the driver owns `events` for the life of
         // the attach and reuses its allocation for every batch.
         for ev in events.drain(..) {
             let change = env.dispatch_event(ev).await?;
             layout_changed |= change.layout_changed;
             predicted_any |= change.predicted;
+            layout_changed |= env.poll_extensions().await?;
         }
         // Paint the prediction overlay once per dispatch batch so a burst of
         // keystrokes produces a single positioned write run, not one per

@@ -132,7 +132,16 @@ pub(super) fn push_entry(
     manifest: &str,
     enabled: bool,
 ) -> Result<(), String> {
-    let plugins = plugin_tables_mut(doc, PLUGINS)?;
+    push_entry_at(doc, PLUGINS, manifest, enabled)
+}
+
+fn push_entry_at(
+    doc: &mut DocumentMut,
+    key: &'static str,
+    manifest: &str,
+    enabled: bool,
+) -> Result<(), String> {
+    let plugins = plugin_tables_mut(doc, key)?;
     let mut table = Table::new();
     table.insert("manifest", value(manifest));
     table.insert("enabled", value(enabled));
@@ -206,6 +215,152 @@ fn plugin_tables_mut<'a>(
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
     item.as_array_of_tables_mut()
         .ok_or_else(|| format!("`{key}` must be an array of tables"))
+}
+
+/// Prepare a pointer cutover while holding the existing config lock. A known
+/// prior path works even if its manifest was removed, allowing exact restore.
+pub(super) fn prepare_managed_entry(
+    manifest: PluginManifest,
+    enabled: Option<bool>,
+    previous: Option<&Path>,
+    register_missing: bool,
+) -> Result<(ConfigDocument, RegistryEntry), String> {
+    let config = config_loader::config_path();
+    let mut doc = open_config(&config)?;
+    let stored = manifest_path_for_config(&manifest.manifest_path, &config);
+    let enabled = cutover_pointer(
+        &mut doc,
+        &config,
+        &manifest.id,
+        previous,
+        &stored,
+        enabled,
+        register_missing,
+    )?;
+    let entry = RegistryEntry {
+        key: PLUGINS,
+        index: 0,
+        manifest_text: stored,
+        manifest_path: manifest.manifest_path.clone(),
+        enabled,
+        manifest,
+    };
+    Ok((doc, entry))
+}
+
+fn cutover_pointer(
+    doc: &mut DocumentMut,
+    config: &Path,
+    id: &str,
+    previous: Option<&Path>,
+    stored: &str,
+    enabled: Option<bool>,
+    register_missing: bool,
+) -> Result<bool, String> {
+    if let Some((key, index, old_enabled)) = managed_index(doc, config, id, previous) {
+        let enabled = enabled.unwrap_or(old_enabled);
+        update_entry(doc, (key, index), stored, enabled)?;
+        return Ok(enabled);
+    }
+    let entries = config_loader::load_from(config)
+        .map_err(|err| err.to_string())?
+        .plugins;
+    let inherited = entries.iter().position(|entry| {
+        matches_managed_manifest(
+            &plugin::resolve_manifest_path(&entry.manifest, config),
+            id,
+            previous,
+        )
+    });
+    if let Some(index) = inherited {
+        let enabled = enabled.unwrap_or(entries[index].enabled);
+        materialize_plugin_pointers(doc, config, entries, index, stored, enabled)?;
+        return Ok(enabled);
+    }
+    if !register_missing {
+        return Ok(false);
+    }
+    let enabled = enabled.unwrap_or(true);
+    let key = if doc.contains_key("extends") && !doc.contains_key(PLUGINS) {
+        PLUGINS_APPEND
+    } else {
+        PLUGINS
+    };
+    push_entry_at(doc, key, stored, enabled)?;
+    Ok(enabled)
+}
+
+/// Freeze all effective plugin paths when replacing one inherited row. Merely
+/// appending the replacement would leave the old id present; replacing only that
+/// row in a new root list would silently drop its siblings.
+fn materialize_plugin_pointers(
+    doc: &mut DocumentMut,
+    config: &Path,
+    entries: Vec<plugin::PluginConfigEntry>,
+    target: usize,
+    stored: &str,
+    enabled: bool,
+) -> Result<(), String> {
+    doc.remove(PLUGINS_APPEND);
+    doc.insert(PLUGINS, Item::ArrayOfTables(ArrayOfTables::new()));
+    for (index, entry) in entries.into_iter().enumerate() {
+        if index == target {
+            push_entry(doc, stored, enabled)?;
+            continue;
+        }
+        let path = plugin::resolve_manifest_path(&entry.manifest, config);
+        push_entry(doc, &manifest_path_for_config(&path, config), entry.enabled)?;
+    }
+    Ok(())
+}
+
+fn managed_index(
+    doc: &DocumentMut,
+    config: &Path,
+    id: &str,
+    previous: Option<&Path>,
+) -> Option<(&'static str, usize, bool)> {
+    for key in [PLUGINS, PLUGINS_APPEND] {
+        let Some(tables) = doc.get(key).and_then(Item::as_array_of_tables) else {
+            continue;
+        };
+        for (index, table) in tables.iter().enumerate() {
+            let Some(text) = table.get("manifest").and_then(Item::as_str) else {
+                continue;
+            };
+            let path = plugin::resolve_manifest_path(Path::new(text), config);
+            if matches_managed_manifest(&path, id, previous) {
+                return Some((
+                    key,
+                    index,
+                    table.get("enabled").and_then(Item::as_bool).unwrap_or(true),
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn matches_managed_manifest(path: &Path, id: &str, previous: Option<&Path>) -> bool {
+    if previous.is_some_and(|old| comparable_manifest(old) == comparable_manifest(path)) {
+        return true;
+    }
+    plugin::load_plugin_manifest(path).is_ok_and(|manifest| manifest.id == id)
+}
+
+fn comparable_manifest(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    let Some(parent) = path.parent() else {
+        return path.to_path_buf();
+    };
+    let Some(name) = path.file_name() else {
+        return path.to_path_buf();
+    };
+    parent
+        .canonicalize()
+        .map_or_else(|_| path.to_path_buf(), |parent| parent.join(name))
 }
 
 pub(super) fn temp_nonce() -> u128 {

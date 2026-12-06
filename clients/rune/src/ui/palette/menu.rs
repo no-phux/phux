@@ -45,7 +45,7 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
     let mut last = None;
     let mut widest: f32 = 0.0;
     for &action in actions {
-        let Some((title, hint)) = context_words(action, locked) else {
+        let Some((title, hint)) = context_words(desk, action, locked) else {
             continue;
         };
         if last.is_some_and(|g| g != group(action)) {
@@ -68,7 +68,7 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
 }
 
 /// What a context row says: its title and its chord.
-fn context_words(action: Shortcut, locked: bool) -> Option<(&'static str, String)> {
+fn context_words(desk: &Desk, action: Shortcut, locked: bool) -> Option<(&'static str, String)> {
     let command = keys::command(action)?;
     // The lock row says which way it goes for the tab under it.
     let title = match action {
@@ -76,7 +76,7 @@ fn context_words(action: Shortcut, locked: bool) -> Option<(&'static str, String
         Shortcut::LockTab => "Lock Tab",
         _ => command.title,
     };
-    Some((title, command.hint()))
+    Some((title, desk.features.keys.hint(action)))
 }
 
 /// The width a kit menu row needs to show `title` and `hint` whole: the

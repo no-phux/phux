@@ -9,7 +9,9 @@
 mod backoff;
 mod cloexec;
 mod exit_watch;
+pub(crate) use exit_watch::watch_exit;
 mod gate;
+mod observation;
 mod plan;
 mod reap;
 mod rotate;
@@ -58,10 +60,31 @@ pub struct PluginStartupConfig {
     pub catalog: StartupCatalog,
     /// Profile state directory. Logs, pidfiles, and `PHUX_PLUGIN_STATE` live
     /// under `plugin-startup/` here. Lifecycle lines append to
-    /// `plugin-runs.jsonl` in this directory.
+    /// `plugin-runs.jsonl` in this directory. Canonical plugin state lives
+    /// under `plugin-state/` and is also exported as `PHUX_PLUGIN_STATE_ROOT`;
+    /// the legacy per-sidecar `PHUX_PLUGIN_STATE` mapping is unchanged.
+    /// The bounded local activation observation is a sibling profile file.
     pub state_dir: PathBuf,
     /// Re-read on the config-reload doorbell. `None` keeps the start catalog.
     pub reload: Option<PluginStartupSource>,
+}
+
+impl PluginStartupConfig {
+    /// The initial hook owner consumes the same normalized source, not another
+    /// manifest load. Invalid initial sources cannot install partial plugin hooks.
+    pub(crate) fn initial_hooks(
+        &self,
+        fallback: crate::hooks::HookCatalog,
+    ) -> crate::hooks::HookCatalog {
+        if self.catalog.snapshot.is_none() {
+            return fallback;
+        }
+        let mut hooks = self.catalog.hooks.clone().unwrap_or(fallback);
+        if observation::prepare_catalog(&self.catalog, &self.state_dir).is_err() {
+            hooks.plugin_events.clear();
+        }
+        hooks
+    }
 }
 
 /// Build the config the `phux server` process supervises.
@@ -73,14 +96,28 @@ pub fn config_from(
     plugins: &[phux_config::plugin::PluginConfigEntry],
     state_dir: &Path,
 ) -> PluginStartupConfig {
-    let catalog = catalog_from_plugins(config_path, plugins);
+    let mut catalog = catalog_from_plugins(config_path, plugins);
+    if let (Ok(cfg), Some(snapshot)) = (
+        phux_config::loader::load_from(config_path),
+        &catalog.snapshot,
+    ) {
+        catalog.hooks = Some(crate::hooks::HookCatalog::from_snapshot(
+            &cfg.hooks, snapshot,
+        ));
+    }
     let path = config_path.to_path_buf();
     PluginStartupConfig {
         catalog,
         state_dir: state_dir.to_path_buf(),
         reload: Some(PluginStartupSource::new(move || {
             let cfg = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
-            Ok(catalog_from_plugins(&path, &cfg.plugins))
+            let mut catalog = plan::prepare_catalog(&path, &cfg.plugins)?;
+            if let Some(snapshot) = &catalog.snapshot {
+                catalog.hooks = Some(crate::hooks::HookCatalog::from_snapshot(
+                    &cfg.hooks, snapshot,
+                ));
+            }
+            Ok(catalog)
         })),
     }
 }
@@ -90,13 +127,19 @@ pub fn config_from(
 #[derive(Clone, Debug)]
 pub(crate) struct StartupHandle {
     tx: mpsc::UnboundedSender<Cmd>,
+    observation: observation::SharedObservation,
 }
 
 impl StartupHandle {
     /// Ask the supervisor to re-read its source. Does not wait for the
     /// reconcile; the doorbell ack only means the request was queued.
     pub(crate) fn request_reload(&self) {
-        let _ = self.tx.send(Cmd::Reload);
+        let queued = self.observation.lock().queue_reload();
+        if queued && self.tx.send(Cmd::Reload).is_err() {
+            let mut observation = self.observation.lock();
+            observation.begin_reload();
+            observation.reject("activation supervisor unavailable");
+        }
     }
 
     /// Stop every sidecar and wait until the grace has finished.
@@ -125,9 +168,18 @@ pub(crate) fn install(
     root: CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let (tx, rx) = mpsc::unbounded_channel();
-    state.with_mut(|server| server.set_plugin_startup(StartupHandle { tx }));
+    let incarnation =
+        state.with(|server| server.lifecycle().server_incarnation().as_bytes().to_vec());
+    let observation = observation::ObservationWriter::shared(&cfg.state_dir, &socket, incarnation);
+    let hooks = state.with(|server| server.hook_dispatcher().cloned());
+    state.with_mut(|server| {
+        server.set_plugin_startup(StartupHandle {
+            tx,
+            observation: observation.clone(),
+        });
+    });
     tokio::task::spawn_local(async move {
-        supervise::run(rx, cfg, socket, root).await;
+        supervise::run(rx, cfg, socket, root, observation, hooks).await;
     })
 }
 

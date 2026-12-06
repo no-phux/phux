@@ -1,5 +1,5 @@
 import { retryUpgradeSeal } from "./agent-session.js";
-import { commandFailed, diagnosticSuffix, screenParser } from "./cli-failure.js";
+import { commandFailed, diagnosticSuffix, screenParser, treeWaitOutcome } from "./cli-failure.js";
 import { PhuxError } from "./errors.js";
 import {
   DEFAULT_MAX_OUTPUT_BYTES,
@@ -830,17 +830,6 @@ function operationSeconds(options: RunOptions): number {
 
 function boundedExecution(options: RunOptions): ExecutionOptions {
   return { ...options, timeoutMs: options.timeoutMs ?? operationSeconds(options) * 1000 + 5000 };
-}
-
-/** `agent tree follow` reports both as a `workload` error (commands/agent/tree.rs `run_follow`). */
-function treeWaitOutcome(error: unknown): "timed_out" | "closed" | undefined {
-  if (!(error instanceof PhuxError) || error.code !== "command_failed") return undefined;
-  const detail = error.cliError?.["error"];
-  if (detail === null || typeof detail !== "object" || Array.isArray(detail)) return undefined;
-  const { code, message } = detail as Record<string, unknown>;
-  if (code !== "workload" || typeof message !== "string") return undefined;
-  if (message.startsWith("no document matched within ")) return "timed_out";
-  return message.startsWith("the tree ended (Closed)") ? "closed" : undefined;
 }
 
 function pushUntil(args: string[], states: readonly AgentLifecycleState[] | undefined): void {

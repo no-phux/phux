@@ -8,7 +8,7 @@ against `phux gen-reference-docs` output and fails on any drift, so
 hand edits do not survive. Regenerate with `just docs-gen`.
 -->
 
-phux splits its files across the three XDG base directories: config (hand-written, follows you between machines), runtime (expected to disappear on reboot), and state (survives across runs but is not config). Paths below are symbolic; each rule names its fallback when the environment variable is unset.
+phux splits its files across the XDG base directories: config (hand-written, follows you between machines), data (installed packages), runtime (expected to disappear on reboot), and state (survives across runs but is not config). Paths below are symbolic; each rule names its fallback when the environment variable is unset.
 
 ## Profiles
 
@@ -99,3 +99,18 @@ The install script and `phux update` keep the signed server app under `~/Library
 ## Decided: not built
 
 A `server.pid` file and a `journal/` directory of per-pane PTY output for crash recovery are decided: not built. Neither path exists today; a crash loses every pane's scrollback. The `EVENT` stream is a separate, memory-bounded journal that carries no PTY bytes. Workspace archives are written only where `phux archive export` or `phux server --autosave` is pointed.
+
+## Plugin packages and state
+
+Installed packages live under `$XDG_DATA_HOME/phux/plugins`, falling back to `~/.local/share/phux/plugins`. This data path is not profile-suffixed: development tests must isolate config and data roots as well as selecting a private runtime/state profile.
+
+- `revisions/<encoded-plugin-id>/<content-digest>/` retains immutable code. Updates publish a new address; existing processes keep their old code. Linked developer packages remain explicitly mutable.
+- `plugins.lock` records exact source and built-content evidence. `phux plugin restore` uses retained content or verifies reconstruction; it never substitutes latest for missing locked content. V1 adoption and unavailable-content failures are described in [Plugins](../plugins.md).
+- An interrupted package publication keeps its private recovery journal. The next package writer reconciles it under the writer lock; concurrent config/lock edits are refused rather than overwritten. Do not delete retained code or journals to clear a diagnostic.
+
+Persistent data is separate from those code trees:
+
+- `$XDG_STATE_HOME/<profile-dir>/plugin-state/<encoded-plugin-id>/` is the package's stable `PHUX_PLUGIN_STATE` for actions and owned panes. Identity encoding preserves case and punctuation without directory-name collisions. Preferences and archives survive code update, restore and disable.
+- Startup sidecars retain their existing `plugin-startup/<plugin-id>/<startup-id>/` state directory for compatibility. `PHUX_PLUGIN_STATE_ROOT` also names the stable package root above; explicit plugin-specific overrides remain honored.
+- `plugin-activation.json` in the profile state directory is bounded local observation evidence, not configuration or authority. Readers verify the live local server incarnation, peer, socket identity, source and freshness. A saved report without a matching live observer is unknown, not healthy.
+- Each `stdio-v1` invocation owns a unique private OS-temporary presentation directory, exposed as hello's `invocation_path` and `PHUX_PLUGIN_INVOCATION`. Only its own declared panes receive that path. It carries presentation data, never authority; the owner cleans it after invocation retirement. It is not a substitute for persistent plugin state.

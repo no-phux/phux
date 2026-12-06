@@ -10,6 +10,8 @@ mod chord;
 use case::PROPER;
 pub(super) use case::sentence_case;
 pub(crate) use chord::{Cap, Chord};
+#[cfg(test)]
+mod effective_tests;
 mod keycaps;
 
 /// One thing the app can do.
@@ -448,7 +450,9 @@ fn id(action: Shortcut) -> String {
 }
 
 mod user;
-pub(crate) use user::{action_of, bind};
+#[cfg(test)]
+pub(crate) use user::action_of;
+pub(crate) use user::{Keymap, bind};
 #[cfg(test)]
 use user::{lookup, user_keys};
 

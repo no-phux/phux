@@ -14,6 +14,12 @@ mod runner;
 #[path = "../common/ambient.rs"]
 mod common;
 
+mod package_alias;
+mod package_health;
+mod package_health_io;
+mod package_review;
+mod package_state;
+mod package_store;
 mod plugin_demo_package;
 mod plugin_guard;
 mod plugin_install;

@@ -132,7 +132,7 @@ pub(in crate::attach::input_dispatch) fn focused_pane_rect(
     focused_resource: Option<&ResourceId>,
 ) -> crate::layout::Rect {
     super::focused_pane_rect_for(
-        ctx.workspace,
+        &ctx.geometry.project(ctx.workspace),
         ctx.zoomed.as_ref(),
         focused_resource,
         ctx.viewport,

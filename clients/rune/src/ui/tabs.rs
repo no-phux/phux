@@ -22,7 +22,9 @@ use super::{
 };
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
-use crate::keys::{self, Shortcut};
+#[cfg(test)]
+use crate::keys;
+use crate::keys::{Keymap, Shortcut};
 
 /// How tabs share the bar, in points on the 4 point grid.
 #[derive(Debug, Clone, Copy)]
@@ -82,16 +84,16 @@ const FIT: Fit = Fit::of(&SPACE);
 /// The chord that reaches the tab at `index`, where the platform writes
 /// chords short enough to sit in a tab (⌘1; `Ctrl+Shift+1` waits in the
 /// tooltip).
-fn chord(index: usize) -> Option<String> {
+fn chord(keys: &Keymap, index: usize) -> Option<String> {
     let n = u8::try_from(index).ok().filter(|i| *i < 9)?;
-    let hint = keys::command(Shortcut::Tab(n))?.hint();
+    let hint = keys.hint(Shortcut::Tab(n));
     (hint.chars().count() <= 3).then_some(hint)
 }
 
 /// The tab's trailing slot: its chord at rest and its close button under the
 /// pointer, in the same place so neither moves the name. The active tab
 /// always shows its close.
-fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
+fn trailing(keys: &Keymap, index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
     let active = tab.active;
     if !active && !tab.locked && width < FIT.roomy {
         return None;
@@ -115,11 +117,11 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
         t,
         move |d: &mut Desk| d.close_tab(index),
     );
-    let close = tip(close, "Close tab", Shortcut::CloseTab);
+    let close = tip(keys, close, "Close tab", Shortcut::CloseTab);
     if active {
         return Some(close);
     }
-    let hint = chord(index).map(|hint| {
+    let hint = chord(keys, index).map(|hint| {
         until_pointer(
             text(hint)
                 .font(t.ty.caption)
@@ -299,7 +301,7 @@ fn tab(
     let base = drop_outline(base, target, t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
-        Some(n) => tip(base, label, Shortcut::Tab(n)),
+        Some(n) => tip(&desk.features.keys, base, label, Shortcut::Tab(n)),
         None => base.help(label),
     };
     // In a compact tab the name takes the tile's room. Only a meaningful
@@ -313,10 +315,13 @@ fn tab(
                 .a11y_hidden()
         })
     };
-    let face = base
-        .children(lead)
-        .child(name)
-        .children(trailing(index, tab, width, t));
+    let face = base.children(lead).child(name).children(trailing(
+        &desk.features.keys,
+        index,
+        tab,
+        width,
+        t,
+    ));
     // The tab's identity: keyed by its id, so closing or moving another
     // slides it to its new place rather than relabelling it in its old
     // one, and it grows in and shrinks out of the strip. The selection
@@ -392,7 +397,12 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
             .gap(t.space.s1)
             .items_center()
             .child(line)
-            .child(tip(add, "New tab", Shortcut::NewTerminal)),
+            .child(tip(
+                &desk.features.keys,
+                add,
+                "New tab",
+                Shortcut::NewTerminal,
+            )),
     )
 }
 

@@ -1,0 +1,239 @@
+[
+  {"t": 1.0, "focus": true},
+  {
+    "t": 3.0,
+    "type": "key",
+    "name": "6",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 4.0,
+    "type": "type",
+    "text": "PORTABLE_PASTE",
+    "every": 0.01
+  },
+  {
+    "t": 4.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 5.0,
+    "type": "type",
+    "text": "FOCUS-OTHER",
+    "every": 0.01
+  },
+  {
+    "t": 5.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 9.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 10.0,
+    "type": "type",
+    "text": "CLIENT_FOCUS_MARKER",
+    "every": 0.01
+  },
+  {
+    "t": 12.0,
+    "type": "key",
+    "name": "7",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 13.0,
+    "type": "type",
+    "text": "PROOF-SEED",
+    "every": 0.01
+  },
+  {
+    "t": 13.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 15.0,
+    "type": "key",
+    "name": "k",
+    "cmd": true
+  },
+  {
+    "t": 16.0,
+    "type": "type",
+    "text": "Session agent context",
+    "every": 0.01
+  },
+  {
+    "t": 16.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 18.0,
+    "type": "type",
+    "text": "Close context",
+    "every": 0.01
+  },
+  {
+    "t": 18.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 20.0,
+    "type": "key",
+    "name": "8",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 21.0,
+    "type": "type",
+    "text": "picked",
+    "every": 0.01
+  },
+  {
+    "t": 21.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 22.5,
+    "type": "type",
+    "text": "Refine query",
+    "every": 0.01
+  },
+  {
+    "t": 23.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 24.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 25.0,
+    "type": "type",
+    "text": "picked 'file.txt",
+    "every": 0.01
+  },
+  {
+    "t": 25.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 27.0,
+    "type": "key",
+    "name": "9",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 28.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 30.0,
+    "type": "key",
+    "name": "0",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 31.0,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 32.0,
+    "type": "type",
+    "text": "seed-cwd",
+    "every": 0.01
+  },
+  {
+    "t": 32.5,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 35.0,
+    "type": "key",
+    "name": "u",
+    "cmd": true,
+    "alt": true
+  },
+  {
+    "t": 36.0,
+    "type": "key",
+    "name": "Escape"
+  },
+  {
+    "t": 37.0,
+    "type": "key",
+    "name": "a",
+    "cmd": true
+  },
+  {
+    "t": 38.0,
+    "type": "key",
+    "name": "k",
+    "cmd": true
+  },
+  {
+    "t": 38.5,
+    "paste": "NATIVE_INTERNAL_PASTE"
+  },
+  {
+    "t": 39.0,
+    "type": "mark",
+    "name": "portable-complete"
+  },
+  {
+    "t": 39.2,
+    "type": "key",
+    "name": "Escape"
+  },
+  {
+    "t": 40.0,
+    "type": "key",
+    "name": "k",
+    "cmd": true
+  },
+  {
+    "t": 41.0,
+    "type": "type",
+    "text": "Extension Diagnostics",
+    "every": 0.01
+  },
+  {
+    "t": 41.8,
+    "type": "key",
+    "name": "Enter"
+  },
+  {
+    "t": 43.0,
+    "type": "click",
+    "key": "extension-health-refresh"
+  },
+  {
+    "t": 44.0,
+    "type": "click",
+    "key": "extension-health-plugin-0"
+  },
+  {
+    "t": 46.0,
+    "type": "mark",
+    "name": "native-health-details"
+  }
+]

@@ -1,0 +1,31 @@
+id = "com.phux.example.agent-sidecar"
+name = "Session agent sidecar"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+description = "Captured session agent context, local navigation and an owned overlay."
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "context"
+title = "Session agent context"
+contexts = ["pane"]
+command = ["python3", "sidecar.py"]
+protocol = "stdio-v1"
+capabilities = ["panes.read", "client.pick", "client.input", "panes.focus", "panes.open", "panes.close"]
+shortcut = "ctrl+alt+a"
+
+[[panes]]
+id = "context"
+title = "Captured session agents"
+placement = "overlay"
+command = ["python3", "display.py"]
+
+[[startup]]
+id = "worker"
+command = ["python3", "worker.py"]
+
+[[sidebar]]
+id = "agents"
+title = "Session agent context"
+format = "{title}: {state}"
+rows = 3

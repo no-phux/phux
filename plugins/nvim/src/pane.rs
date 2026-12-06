@@ -35,13 +35,26 @@ pub fn write_frame(w: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<(
     w.write_all(&f)
 }
 
+#[cfg(test)]
 pub fn read_frame(r: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
+    let (kind, body, ()) = read_admitted(r, |_| Ok(()))?;
+    Ok((kind, body))
+}
+
+pub fn read_admitted<T>(
+    r: &mut impl Read,
+    admit: impl FnOnce(usize) -> io::Result<T>,
+) -> io::Result<(u8, Vec<u8>, T)> {
     let mut head = [0; 5];
     r.read_exact(&mut head)?;
-    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]);
-    let mut body = vec![0; len as usize];
+    let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
+    if len > 16 * 1024 {
+        return Err(io::Error::other("pane frame exceeds 16 KiB"));
+    }
+    let permit = admit(len)?;
+    let mut body = vec![0; len];
     r.read_exact(&mut body)?;
-    Ok((head[0], body))
+    Ok((head[0], body, permit))
 }
 
 /// `PANE TERMINAL COLS ROWS`, in decimal.
@@ -182,6 +195,14 @@ mod tests {
         assert_eq!(read_frame(&mut r).unwrap(), (INPUT, b"abc".to_vec()));
         assert_eq!(read_frame(&mut r).unwrap(), (RESIZE, Vec::new()));
         assert!(read_frame(&mut r).is_err());
+    }
+
+    #[test]
+    fn oversized_frames_are_rejected_before_allocation_or_admission() {
+        let mut frame = [INPUT, 255, 255, 255, 255].as_slice();
+        assert!(
+            read_admitted(&mut frame, |_| -> io::Result<()> { panic!("not admitted") }).is_err()
+        );
     }
 
     #[test]

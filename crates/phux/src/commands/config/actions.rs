@@ -18,8 +18,13 @@ pub(super) fn run(
     let context = match parse_context(target, input) {
         Ok(context) => context,
         Err(err) => {
-            error!("{err}");
-            return ExitCode::FAILURE;
+            return crate::commands::json_err::Refusal::new(
+                crate::commands::json_err::codes::INVALID_CONFIG,
+                err,
+                "supply bounded valid JSON for --target-json and --input-json",
+                1,
+            )
+            .emit(json);
         }
     };
     let path = phux_config::loader::config_path();
@@ -36,11 +41,26 @@ pub(super) fn run(
     };
     match rt.block_on(phux_plugin::run_configured_action_logged(&path, &request)) {
         Ok(output) => print_output(&output, json),
-        Err(err) => {
-            error!("{err}");
-            ExitCode::FAILURE
-        }
+        Err(err) => action_refusal(&err, json),
     }
+}
+
+fn action_refusal(error: &phux_plugin::PluginActionError, json: bool) -> ExitCode {
+    use phux_plugin::PluginActionError;
+    let unsupported = matches!(
+        error,
+        PluginActionError::ClientOnlyUnsupported
+            | PluginActionError::ProtocolRequired
+            | PluginActionError::UnsupportedPlatform
+    );
+    let code = if unsupported {
+        crate::commands::json_err::codes::FORMAT_UNSUPPORTED
+    } else {
+        crate::commands::json_err::codes::REGISTRY
+    };
+    crate::commands::json_err::Refusal::new(code, error.to_string(),
+        "invoke stdio-v1 through a supported invoking client; validate the configured plugin and action", 1,
+    ).emit(json)
 }
 
 fn parse_context(target: Option<&str>, input: Option<&str>) -> Result<ActionContext, String> {

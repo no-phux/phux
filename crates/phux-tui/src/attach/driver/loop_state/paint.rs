@@ -45,7 +45,7 @@ impl super::SessionLoop {
     pub(super) fn view_key(&self, sidebar: Option<SidebarReservation>) -> super::ViewKey {
         super::ViewKey {
             rects: super::view_rects(
-                &self.mirror.workspace,
+                &self.mirror.geometry.project(&self.mirror.workspace),
                 self.mirror.zoomed.as_ref(),
                 self.content(sidebar),
                 self.viewport_dims,
@@ -88,7 +88,7 @@ impl super::SessionLoop {
             &self.mirror.leaves,
         );
         let scene = PaneScene {
-            workspace: &self.mirror.workspace,
+            workspace: &self.mirror.geometry.project(&self.mirror.workspace),
             panes: &self.mirror.panes,
             focused: self.mirror.focused_resource.as_ref(),
             zoomed: self.mirror.zoomed.as_ref(),
@@ -148,13 +148,16 @@ impl super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         level: RepaintLevel,
     ) -> Option<StatusBarPaint> {
-        let Some(ls) = self
+        if self
             .mirror
             .workspace
             .render_group(self.mirror.zoomed.as_ref())
-        else {
+            .is_none()
+        {
             return self.paint_empty_state(out, sidebar, level);
-        };
+        }
+        let projected = self.mirror.geometry.project(&self.mirror.workspace);
+        let ls = projected.render_group(self.mirror.zoomed.as_ref())?;
         // Each pane's place among its slot's tabs, for its title rule.
         for (id, pane) in &mut self.mirror.panes {
             pane.slot_tab = self.mirror.workspace.slot_of(id).map(|slot| {
@@ -205,6 +208,7 @@ impl super::SessionLoop {
             // comes back with an empty queue and roster until the next push.
             let rows = crate::attach::agent_rows::agent_session_rows(&self.mirror.engine_kernel);
             self.project_window_chrome(sidebar, &rows);
+            self.refresh_command_palette(out, sidebar);
         }
         let has_window = self
             .mirror
@@ -320,7 +324,7 @@ impl super::SessionLoop {
                 out,
                 kernel: &self.mirror.engine_kernel,
                 panes: &mut self.mirror.panes,
-                workspace: &self.mirror.workspace,
+                workspace: &self.mirror.geometry.project(&self.mirror.workspace),
                 zoomed: self.mirror.zoomed.as_ref(),
                 focused_resource: focus.as_ref(),
                 status_bar: self.settings.status_bar.as_mut(),
@@ -409,7 +413,8 @@ impl super::SessionLoop {
             .as_ref()
             .and_then(|fid| {
                 self.mirror
-                    .workspace
+                    .geometry
+                    .project(&self.mirror.workspace)
                     .render_group(self.mirror.zoomed.as_ref())
                     .and_then(|ls| {
                         crate::attach::paint::tiled_rect(

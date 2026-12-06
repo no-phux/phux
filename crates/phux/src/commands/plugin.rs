@@ -1,9 +1,14 @@
-mod install;
+pub(super) mod install;
+pub(in crate::commands) use install::{PackageEvidence, observe_packages};
+mod health;
 mod json;
 mod lock;
 mod log;
+pub(super) mod publication;
 mod registry;
 mod scaffold;
+pub(super) mod state;
+mod state_path;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -12,21 +17,57 @@ use phux_config::loader as config_loader;
 use phux_config::plugin;
 
 use crate::commands::PluginAction;
-use json::{print_plugin_json, print_plugins_json, print_validation_json};
+use json::{print_plugin_json, print_validation_json};
 use registry::{
     RegistryEntry, find_entry, load_registry, load_registry_from_path, manifest_path_for_config,
     open_config, own_index, push_entry, remove_entry, set_enabled, update_entry,
 };
 
 pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
+    let _writer = match mutation_json(action) {
+        Some(json) => match publication::begin(matches!(
+            action,
+            PluginAction::Install { .. }
+                | PluginAction::Update { .. }
+                | PluginAction::Restore { .. }
+        )) {
+            Ok(writer) => Some(writer),
+            Err(err) => return fail(json, &err),
+        },
+        None => None,
+    };
+    dispatch(action)
+}
+
+fn dispatch(action: &PluginAction) -> ExitCode {
     match action {
-        PluginAction::List { json } => run_list(*json),
-        PluginAction::Link {
-            manifest,
-            disabled,
-            json,
-        } => run_link(manifest, !disabled, *json),
+        PluginAction::List { json } => health::run(None, *json, false),
+        PluginAction::Inspect { name, json } => health::run(name.as_deref(), *json, true),
         PluginAction::New { name, dir, json } => scaffold::run_new(name, dir.as_deref(), *json),
+        PluginAction::StatePath {
+            manifest,
+            default_for_script,
+            json,
+        } => state_path::run(manifest, *default_for_script, *json),
+        PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
+        PluginAction::Log {
+            limit,
+            failed,
+            json,
+            startup,
+        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        PluginAction::Install { .. }
+        | PluginAction::Update { .. }
+        | PluginAction::Restore { .. } => run_package_action(action),
+        PluginAction::Link { .. }
+        | PluginAction::Unlink { .. }
+        | PluginAction::Enable { .. }
+        | PluginAction::Disable { .. } => run_registration(action),
+    }
+}
+
+fn run_package_action(action: &PluginAction) -> ExitCode {
+    match action {
         PluginAction::Install {
             reference,
             rev,
@@ -48,34 +89,37 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
             yes,
             json,
         } => install::run_update(name.as_deref(), *latest, *yes, *json),
-        PluginAction::Unlink { id, json } => run_unlink(id, *json),
-        PluginAction::Enable { id, json } => run_set_enabled(id, true, *json),
-        PluginAction::Disable { id, json } => run_set_enabled(id, false, *json),
-        PluginAction::Validate { manifest, json } => run_validate(manifest.as_deref(), *json),
-        PluginAction::Log {
-            limit,
-            failed,
-            json,
-            startup,
-        } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
+        PluginAction::Restore { name, yes, json } => {
+            install::run_restore(name.as_deref(), *yes, *json)
+        }
+        _ => fail(false, "not a managed package operation"),
     }
 }
 
-fn run_list(json: bool) -> ExitCode {
-    match load_registry() {
-        Ok(entries) if json => print_plugins_json(&entries),
-        Ok(entries) => {
-            if entries.is_empty() {
-                outln!("No plugins configured. Install one with `phux plugin install SOURCE`.");
-                return ExitCode::SUCCESS;
-            }
-            for entry in entries {
-                let state = if entry.enabled { "enabled" } else { "disabled" };
-                outln!("{} {} ({state})", entry.manifest.id, entry.manifest.version);
-            }
-            ExitCode::SUCCESS
-        }
-        Err(err) => fail(json, &err),
+fn run_registration(action: &PluginAction) -> ExitCode {
+    match action {
+        PluginAction::Link {
+            manifest,
+            disabled,
+            json,
+        } => run_link(manifest, !disabled, *json),
+        PluginAction::Unlink { id, json } => run_unlink(id, *json),
+        PluginAction::Enable { id, json } => run_set_enabled(id, true, *json),
+        PluginAction::Disable { id, json } => run_set_enabled(id, false, *json),
+        _ => fail(false, "not a plugin registration operation"),
+    }
+}
+
+const fn mutation_json(action: &PluginAction) -> Option<bool> {
+    match action {
+        PluginAction::Install { json, .. }
+        | PluginAction::Update { json, .. }
+        | PluginAction::Restore { json, .. }
+        | PluginAction::Link { json, .. }
+        | PluginAction::Unlink { json, .. }
+        | PluginAction::Enable { json, .. }
+        | PluginAction::Disable { json, .. } => Some(*json),
+        _ => None,
     }
 }
 
@@ -89,6 +133,9 @@ fn run_link(manifest_arg: &Path, enabled: bool, json: bool) -> ExitCode {
             );
         }
     };
+    if let Err(err) = state::migrate(&manifest.plugin_root, &manifest.id) {
+        return fail(json, &err);
+    }
     let entry = match upsert_config_entry(manifest, enabled) {
         Ok(entry) => entry,
         Err(err) => return fail(json, &err),
@@ -256,11 +303,6 @@ fn dead_entry_problems(entries: &[RegistryEntry]) -> Vec<String> {
                 .map(|dead| format!("{}: {dead}", entry.manifest_path.display()))
         })
         .collect()
-}
-
-/// How many configured plugin manifests load cleanly.
-pub(crate) fn valid_manifest_count() -> Result<usize, String> {
-    load_registry().map(|entries| entries.len())
 }
 
 /// Ring the config-reload doorbell so a running server reconciles

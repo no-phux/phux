@@ -151,8 +151,18 @@ impl ServerRuntime {
         let seed_command = self.cfg.seed_command.clone();
         let scrollback = self.cfg.scrollback;
         let overlay_detect = self.overlay_detect;
-        let hook_catalog = self.cfg.hook_catalog.clone();
+        let hook_catalog = self.cfg.plugin_startup.as_ref().map_or_else(
+            || self.cfg.hook_catalog.clone(),
+            |startup| startup.initial_hooks(self.cfg.hook_catalog.clone()),
+        );
         let hook_socket_path = socket_path.clone();
+        let hook_state_dir = self
+            .cfg
+            .plugin_startup
+            .as_ref()
+            .map_or_else(phux_config::instance::state_dir, |startup| {
+                startup.state_dir.clone()
+            });
         let autosave_socket_path = socket_path.clone();
         let exit_after_idle = self.cfg.exit_after_idle;
         let plugin_startup = self.cfg.plugin_startup.clone();
@@ -174,7 +184,7 @@ impl ServerRuntime {
                 spawn_shutdown_folder(shutdown, &state, &root_token);
                 arm_idle_exit(&state, exit_after_idle, &root_token);
                 crate::runtime::services::spawn_activation_report_retry(&state, &root_token);
-                install_hook_dispatcher(&state, hook_catalog, hook_socket_path);
+                install_hook_dispatcher(&state, hook_catalog, hook_socket_path, &hook_state_dir);
                 state.with_mut(|s| {
                     s.federation_mut()
                         .arm_reload(satellite_source.clone(), root_token.clone());

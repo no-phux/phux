@@ -31,7 +31,7 @@ async fn application_hover_follows_visible_modes_not_only_focus() {
         "zoomed-away app cannot capture"
     );
     rig.state.mirror.zoomed = None;
-    rig.state.mouse_optout.insert(a.clone());
+    rig.state.mouse_optout.insert(a);
     assert!(
         !rig.state.application_wants_hover(None),
         "pane opt-out wins"

@@ -7,6 +7,20 @@ use super::{AttachError, Connection, Notice, RepaintAccumulator, SidebarReservat
 use crate::attach::arrangement_link::ArrangementLink;
 use crate::layout::ArrangementDoc;
 
+async fn read_scoped_arrangement(
+    link: &mut ArrangementLink,
+    geometry: &mut crate::layout::ClientGeometry,
+    drag: &mut Option<crate::attach::input_dispatch::DragGrab>,
+) -> Result<(Option<ArrangementDoc>, bool), phux_client::layout_ops::LayoutOpsError> {
+    let document = link.read().await?;
+    let reset = link.take_geometry_reset();
+    if reset {
+        geometry.clear();
+        *drag = None;
+    }
+    Ok((document, reset))
+}
+
 impl super::SessionLoop {
     /// A failed control read is not an authoritative absent layout.
     pub(super) fn arrangement_unloaded(&self) -> bool {
@@ -16,6 +30,8 @@ impl super::SessionLoop {
     /// Open the arrangement link for `session` on the control dial. It
     /// connects on its first read, so a failure is a failed read.
     pub(super) fn open_arrangement_link(&mut self, session: SessionId) {
+        self.mirror.geometry.clear();
+        self.drag = None;
         self.arrangement = None;
         self.peer_reader = None;
         let Some(dial) = self.control_dial.as_deref() else {
@@ -41,17 +57,25 @@ impl super::SessionLoop {
         if !std::mem::take(&mut self.arrangement_read_owed) {
             return Ok(());
         }
+        let prev_rects = self.leaf_rects(sidebar);
         let Some(link) = self.arrangement.as_mut() else {
             return Ok(());
         };
         let session = link.session();
         let initial = !self.layout_read_complete;
-        let (document, initial) = match link.read().await {
+        let (document, initial, geometry_reset) = match read_scoped_arrangement(
+            link,
+            &mut self.mirror.geometry,
+            &mut self.drag,
+        )
+        .await
+        {
             // A successful retry must also settle any edits held across the
             // failure, even when the stored layout is absent.
-            Ok(document) => (
+            Ok((document, reset)) => (
                 document,
                 initial || !self.deferred_arrangement_edits.is_empty(),
+                reset,
             ),
             Err(err) => {
                 tracing::warn!(%session, error = %err, reason = %err, "arrangement read failed");
@@ -61,15 +85,23 @@ impl super::SessionLoop {
                 );
                 // Release the bootstrap fence only. The unread link still
                 // prevents healing, replaying held edits, and saving.
-                (None, initial)
+                (None, initial, false)
             }
         };
         if document.is_none() && !initial {
+            if geometry_reset {
+                if let Some(previous) = prev_rects.as_ref() {
+                    self.emit_reflow_resizes(conn, previous, sidebar).await?;
+                }
+                repaint.raise_full();
+            }
             return Ok(());
         }
-        let prev_rects = self.leaf_rects(sidebar);
         let focused_before = self.mirror.focused_resource.clone();
         let mut outcome = self.mirror.adopt_layout(document, initial);
+        crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
+        self.plugin_sessions
+            .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
         self.settle_layout_outcome(&mut outcome);
         self.record_frame_focus(focused_before);
         self.fold_frame_outcome(conn, out, sidebar, outcome, prev_rects.as_ref(), repaint)

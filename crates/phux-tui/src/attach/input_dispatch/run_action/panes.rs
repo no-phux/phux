@@ -6,7 +6,7 @@ use phux_protocol::ResourceId;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{Command, FrameKind, InputMode};
 
-use crate::attach::actions::{self, ActionError, Adopt, PendingSplit, SplitHost};
+use crate::attach::actions::{self, Adopt, PendingSplit, SplitHost};
 use crate::attach::input_dispatch::args::{
     PaneMouseArg, amount_arg, direction_arg, focus_pane_action, kill_resource_frame, mouse_arg,
     resource_id_arg, select_window_action, signal_arg, split_dir_arg,
@@ -425,23 +425,19 @@ pub(in crate::attach) fn resize_pane(
         effects.bell = true;
         return;
     };
-    let Some(ls) = ctx.workspace.active_group_mut() else {
+    let Some(group) = ctx.workspace.groups.get(ctx.workspace.active) else {
         effects.bell = true;
         return;
     };
-    match actions::apply_resize(ls, dir, amount, ctx.viewport, ctx.sidebar) {
-        Ok(Some(new_state)) => {
-            *ls = new_state;
-            effects.layout_mutated = true;
-            effects.set_metadata = true;
-        }
-        Ok(None) | Err(ActionError::NoResizableBoundary) => {
-            // Underflow guard tripped or no matching axis —
-            // bell-no-op (ADR-0019 decision 5).
-            effects.bell = true;
-        }
+    let Some(anchor) = group.state.focus.clone() else {
+        effects.bell = true;
+        return;
+    };
+    let group = group.id;
+    match super::super::local_geometry::resize(ctx, group, &anchor, dir, amount) {
+        Ok(changed) => effects.layout_mutated |= changed,
         Err(err) => {
-            tracing::warn!(error = %err, "resize-pane failed");
+            tracing::debug!(error = %err, "resize-pane refused");
             effects.bell = true;
         }
     }

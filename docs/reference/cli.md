@@ -5725,17 +5725,22 @@ Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable` and
 Usage: phux plugin <SUBCOMMAND>
 
 Commands:
-  disable   Disable a configured plugin by id
-  enable    Enable a configured plugin by id
-  install   Fetch, build, validate, and link a plugin package
-  link      Add or update a manifest entry in `config.toml`
-  list      List configured plugin manifests [aliases: ls]
-  log       Show recent plugin action and hook runs, oldest first
-  new       Write a minimal plugin directory
-  unlink    Remove a configured plugin by id [aliases: rm, remove]
-  update    Re-fetch, rebuild, and revalidate installed plugins
-  validate  Validate one manifest, or every configured manifest when omitted
-  help      Print this message or the help of the given subcommand(s)
+  disable     Disable a configured plugin by id
+  enable      Enable a configured plugin by id
+  inspect     Inspect common configured, package, frontend and server
+              observations
+  install     Fetch, build, validate, and link a plugin package
+  link        Add or update a manifest entry in `config.toml`
+  list        List configured plugins with independent package and runtime
+              health [aliases: ls]
+  log         Show recent plugin action and hook runs, oldest first
+  new         Write a minimal plugin directory
+  restore     Restore exact locked package content and config pointers
+  state-path  Print/create private persistent state for a manifest
+  unlink      Remove a configured plugin by id [aliases: rm, remove]
+  update      Re-fetch, rebuild, and revalidate installed plugins
+  validate    Validate one manifest, or every configured manifest when omitted
+  help        Print this message or the help of the given subcommand(s)
 
 Flags:
   -h, --help           Print help
@@ -5787,6 +5792,27 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
 ```
 
+## `phux plugin inspect`
+
+```text
+Inspect common configured, package, frontend and server observations
+
+Unreachable observers remain unknown. Installed code and valid manifests never
+prove another client's native contributions are active.
+
+Usage: phux plugin inspect [--json] [NAME]
+
+Arguments:
+  [NAME]  Plugin id or exact configured manifest path. Omit to inspect all rows.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+```
+
 ## `phux plugin install`
 
 ```text
@@ -5796,11 +5822,9 @@ REF is an existing local directory (copied), a local `.tar`, `.tar.gz`, or
 `.tgz` (extracted), a git URL (cloned), or GitHub shorthand
 `owner/repo[/sub/dir]`. An existing local path wins over shorthand.
 
-The package lands under the managed plugins directory
-(`$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`), its
-`[[build]]` steps for this platform run, the manifest is validated, and the
-result is linked into `config.toml`. Provenance is recorded in `plugins.lock`
-for `phux plugin update`.
+Validated builds land in immutable revisions under `$XDG_DATA_HOME/phux/plugins`
+(else `~/.local/share/phux/plugins`). Config and `plugins.lock` select exact
+code; old revisions are retained.
 
 Usage: phux plugin install [FLAGS] <REF>
 
@@ -5845,7 +5869,7 @@ Global flags:
 ## `phux plugin list`
 
 ```text
-List configured plugin manifests
+List configured plugins with independent package and runtime health
 
 Usage: phux plugin list [--json]
 
@@ -5865,7 +5889,7 @@ Show recent plugin action and hook runs, oldest first
 Every plugin action and server hook run appends one record to a bounded log in
 the state directory (`plugin-runs.jsonl`): the newest 100 runs, each with its
 exit status, duration, and output tail. `--startup` prints a sidecar's own log
-file instead.
+file instead of the run ring.
 
 Usage: phux plugin log [FLAGS]
 
@@ -5909,6 +5933,50 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
 ```
 
+## `phux plugin restore`
+
+```text
+Restore exact locked package content and config pointers
+
+Uses a retained immutable snapshot offline, or refetches and rebuilds only when
+source and built content match the locked digests. Never substitutes latest. A
+v1 lock adopts the retained legacy install; without it exact content is
+unavailable and restore refuses.
+
+Usage: phux plugin restore [--yes] [--json] [NAME]
+
+Arguments:
+  [NAME]  Plugin id. Omit to restore every locked plugin.
+
+Flags:
+      --yes            Approve remote build steps if reconstruction needs them.
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+```
+
+## `phux plugin state-path`
+
+```text
+Print/create private persistent state for a manifest
+
+Usage: phux plugin state-path [--default-for-script] [--json] <MANIFEST>
+
+Arguments:
+  <MANIFEST>  Manifest file or package directory.
+
+Flags:
+      --default-for-script  Use legacy package/state only for an unmanaged
+                            direct-script root.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
+
+Global flags:
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+```
+
 ## `phux plugin unlink`
 
 ```text
@@ -5933,9 +6001,11 @@ Global flags:
 Re-fetch, rebuild, and revalidate installed plugins
 
 Re-fetches each source recorded in `plugins.lock` (all of them, or just NAME),
-reruns its `[[build]]` steps, revalidates the manifest, and swaps the managed
-copy. A branch update must descend from the recorded commit and a commit pinned
-with `--rev` stays, unless `--latest`. `config.toml` is untouched.
+reruns its `[[build]]` steps, revalidates the manifest, and publishes a new
+immutable revision. A branch update must descend from the recorded commit and a
+commit pinned with `--rev` stays, unless `--latest`. Config and lock point at
+the exact new revision; previous trees are retained, including unknown
+package-local user data.
 
 Usage: phux plugin update [FLAGS] [NAME]
 

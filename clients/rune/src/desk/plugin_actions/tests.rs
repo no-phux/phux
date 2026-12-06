@@ -5,6 +5,18 @@ use crate::desk::Shown;
 use crate::palette::Target;
 use crate::test_support::terminal::Replica;
 
+fn await_legacy(desk: &mut Desk) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while desk.plugins.actions.running.is_some() || !desk.plugins.actions.retired.is_empty() {
+        desk.pump_plugin_actions();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "legacy owner did not settle"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn desk_with_client() -> Desk {
     let replica = Replica::new(85, 24, 2);
     let mut desk = crate::test_support::window();
@@ -53,12 +65,25 @@ fn refreshing_the_catalog_preserves_a_nondefault_keyboard_pick_by_id() {
     desk.palette_picked = 1;
     assert_eq!(
         desk.palette_hits()[1].item.target,
-        Target::Extension(selected.clone())
+        Target::Extension(selected.clone(), 0)
     );
-    desk.install_action_catalog(Ok((vec![selected.clone(), first], Vec::new())));
+    let entries = [first, item("inserted", "Test catalog amber"), selected.clone()].into_iter().map(|action| phux_plugin::catalog::CatalogEntry {
+        id: phux_plugin::catalog::ContributionId::action(action.plugin, action.id.clone()),
+        plugin_root: std::path::PathBuf::new(),
+        contribution: phux_plugin::catalog::Contribution::Action(serde_json::from_value(serde_json::json!({"id":action.id,"title":action.title,"contexts":[],"command":["true"]})).unwrap()),
+    }).collect();
+    desk.install_action_catalog(Ok(contributions::Loaded {
+        snapshot: phux_plugin::catalog::CatalogSnapshot {
+            generation: 1,
+            rows: Vec::new(),
+            entries,
+            manifests: Vec::new(),
+        },
+        keys: crate::keys::Keymap::default(),
+    }));
     assert_eq!(
         desk.palette_hits()[desk.palette_picked].item.target,
-        Target::Extension(selected)
+        Target::Extension(selected, 1)
     );
 }
 
@@ -94,21 +119,17 @@ command = ["/bin/sh", "-c", 'test "$PHUX_SOCKET" = /dev/null/phux-action.sock ||
     assert!(desk.pump_plugin_actions());
     desk.palette_query.text = "Plugin Context Evidence".into();
     let hits = desk.palette_hits();
-    assert!(matches!(&hits[0].item.target, Target::Extension(action) if action.id == "context"));
+    assert!(matches!(&hits[0].item.target, Target::Extension(action, _) if action.id == "context"));
     let drawn = hits[0].item.target.clone();
     desk.palette_run_target(drawn, &mut rune::Tx::default());
     assert!(!desk.palette_open);
-    let delivery = desk.plugins.actions.running.take().unwrap();
-    desk.machines.current = Some("remote-b".into());
+    assert!(desk.plugins.actions.running.is_some());
     desk.connection.shown = Some(Shown {
         resource: ResourceId::local(2),
         view: None,
     });
     std::fs::write(path.join("continue"), "").unwrap();
-    delivery
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap()
-        .unwrap();
+    await_legacy(&mut desk);
     let captured: serde_json::Value =
         serde_json::from_slice(&std::fs::read(path.join("context.json")).unwrap()).unwrap();
     assert_eq!(captured["source"], "rune_palette");

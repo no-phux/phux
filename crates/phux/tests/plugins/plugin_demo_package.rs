@@ -113,6 +113,15 @@ fn agent_detection_is_opt_in_and_path_overridable() {
     let (code, stdout, stderr) = Out::of(
         std::process::Command::new("/bin/sh")
             .arg(repo_root().join("plugins/agent-tools/scripts/detect-agents.sh"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("PHUX_BIN", crate::runner::phux_bin())
+            .env("PHUX_PROFILE", "default")
+            .env("HOME", tmp.path())
+            .env("XDG_CONFIG_HOME", tmp.path().join("config"))
+            .env("XDG_DATA_HOME", tmp.path().join("data"))
+            .env("XDG_STATE_HOME", tmp.path().join("state"))
+            .env("XDG_RUNTIME_DIR", tmp.path().join("runtime"))
             .env("AGENT_TOOLS_DETECT", "1")
             .env("AGENT_TOOLS_PATH", fake_path),
     )

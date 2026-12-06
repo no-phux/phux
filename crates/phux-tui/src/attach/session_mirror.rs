@@ -25,8 +25,10 @@ pub(in crate::attach) struct SessionMirror {
     pub(in crate::attach) kernel_effects: KernelEffectBuffer,
     /// Client-local pane slots, keyed by Terminal.
     pub(in crate::attach) panes: HashMap<ResourceId, PaneSlot>,
-    /// The multi-window layout mirror.
+    /// Canonical shared topology/default ratios, with existing local focus/slots.
     pub(in crate::attach) workspace: ArrangementDoc,
+    /// Ephemeral presentation ratios; never copied into canonical writes.
+    pub(in crate::attach) geometry: crate::layout::ClientGeometry,
     /// The focused leaf, when there is one.
     pub(in crate::attach) focused_resource: Option<ResourceId>,
     /// The leaf zoomed to fill its window. Render and reflow geometry go
@@ -70,14 +72,16 @@ impl SessionMirror {
         layout: Option<ArrangementDoc>,
         initial: bool,
     ) -> FrameOutcome {
-        adopt_layout(
+        let outcome = adopt_layout(
             &mut self.workspace,
             &mut self.focused_resource,
             &self.panes,
             SurfaceLeaves::new(&self.engine_kernel, &self.leaves),
             layout,
             initial,
-        )
+        );
+        self.geometry.reconcile(&self.workspace);
+        outcome
     }
 
     /// Members that hold no leaf in the arrangement and are not the floating
@@ -130,6 +134,7 @@ impl SessionMirror {
             kernel_effects: KernelEffectBuffer::new(),
             panes: HashMap::new(),
             workspace: ArrangementDoc::default(),
+            geometry: crate::layout::ClientGeometry::default(),
             focused_resource: None,
             zoomed: None,
             session_name: String::new(),

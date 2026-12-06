@@ -272,7 +272,8 @@ pub(super) fn initial_pane_dims<W: crate::attach::RenderSink>(
     terminal_id: &ResourceId,
     content: Rect,
 ) -> (u16, u16) {
-    ctx.workspace
+    ctx.geometry
+        .project(ctx.workspace)
         .render_group(ctx.zoomed.as_ref())
         .and_then(|ls| {
             crate::attach::paint::tiled_rect(ls.as_ref(), content, ctx.viewport_dims, terminal_id)

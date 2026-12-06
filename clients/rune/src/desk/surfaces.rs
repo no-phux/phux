@@ -18,9 +18,9 @@ pub enum Surface {
     Settings,
     Machines,
     News,
-    /// A feature's sheet (`features::sheet`), one at a time.
-    FeatureSheet,
     Popup,
+    /// A feature's sheet (`features::sheet`), above terminal popups it may control.
+    FeatureSheet,
     Rename,
     Palette,
     Chief,
@@ -70,8 +70,8 @@ impl Desk {
             (self.phone.is_none() && self.settings_open).then_some(Surface::Settings),
             self.machines.open.then_some(Surface::Machines),
             self.news.open.then_some(Surface::News),
-            crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection.popup.command().map(|_| Surface::Popup),
+            crate::features::sheet_open(self).then_some(Surface::FeatureSheet),
             self.connection
                 .tabs
                 .renaming

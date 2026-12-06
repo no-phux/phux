@@ -48,9 +48,10 @@ pub(in crate::attach) use spawn::{find_path, go_to_directory, insert_path, new_w
 #[cfg(test)]
 pub(in crate::attach) use views::waiting_elsewhere;
 pub(in crate::attach) use views::{
-    agents_filter, focus_pane, next_attention, push_agent_fleet, push_context_menu, push_copy_mode,
-    push_getting_started, push_session_picker, push_settings, push_window_picker, rec_mark,
-    reload_config, report_bug, return_from_attention, scroll, toggle_project_group,
+    agents_filter, extension_health, focus_pane, next_attention, push_agent_fleet,
+    push_context_menu, push_copy_mode, push_getting_started, push_session_picker, push_settings,
+    push_window_picker, rec_mark, reload_config, report_bug, return_from_attention, scroll,
+    toggle_project_group,
 };
 #[cfg(test)]
 pub(super) use windows::kill_window_confirm;
@@ -97,6 +98,12 @@ pub(super) fn run_action(
         panes,
         effects: &mut effects,
     });
+    ctx.geometry.reconcile(ctx.workspace);
+    ctx.plugin_sessions
+        .observe_legacy_presentation(ctx.workspace, panes);
+    if effects.set_metadata {
+        super::DragGrab::retire_divider(ctx.drag);
+    }
     effects
 }
 

@@ -10,9 +10,36 @@ use phux_plugin::{ActionContext, ActionSource, ActionTarget, ConfiguredAction};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{ArrangementOwner, EntryTarget, ResourceRecord};
 
-use crate::features::plugins::{Catalog, receive, worker};
+use crate::features::plugins::{
+    Catalog, catalog as contributions,
+    dialogue::{
+        Birth, Courier, Creation, Dialogue, ExecutionOwnership, NativePlan, OwnedPane, Preparing,
+        Prompt, ResolveStatus, Scope, UnresolvedCreation, Waiting,
+    },
+    receive,
+    retirement::{MAX_RETIREMENTS, Pending as RetiredPending, Retirement},
+    worker,
+};
 
 use super::{Desk, NoticeKind};
+
+mod birth;
+mod courier;
+mod creation;
+mod effects;
+mod execution;
+mod health;
+mod legacy;
+mod native;
+mod native_cleanup;
+mod ownership;
+mod pane_command;
+mod presentation;
+mod reads;
+mod retirement;
+mod session;
+mod shutdown;
+mod ui_scope;
 
 impl Desk {
     pub(super) fn refresh_plugin_actions(&mut self) {
@@ -20,12 +47,14 @@ impl Desk {
             return;
         }
         let path = self.plugins.actions.config.clone();
+        let generation = self
+            .plugins
+            .actions
+            .snapshot
+            .as_ref()
+            .map_or(1, |s| s.generation + 1);
         match worker(self.waker.clone(), move || {
-            let actions = phux_plugin::configured_actions(&path);
-            let links = phux_plugin::configured_links(&path);
-            actions
-                .and_then(|a| Ok((a, links?)))
-                .map_err(|error| error.to_string())
+            contributions::Loaded::read(&path, generation)
         }) {
             Ok(receiver) => self.plugins.actions.loading = Some(receiver),
             Err(why) => self.say(NoticeKind::Error, why),
@@ -33,7 +62,13 @@ impl Desk {
     }
 
     /// Run an action the palette picked.
-    pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction) {
+    pub(super) fn run_plugin_action(&mut self, action: ConfiguredAction, generation: u64) {
+        if self.plugins.actions.snapshot.as_ref().map(|s| s.generation) != Some(generation) {
+            return self.say(
+                NoticeKind::Info,
+                "Plugin palette row retired; choose from the current catalog.",
+            );
+        }
         self.run_plugin_action_as(action, ActionSource::RunePalette);
     }
 
@@ -41,9 +76,22 @@ impl Desk {
     /// context captured now; `source` says what asked (the palette, or a
     /// plugin's own UI from a press).
     pub(crate) fn run_plugin_action_as(&mut self, action: ConfiguredAction, source: ActionSource) {
-        if self.plugins.actions.running.is_some() {
+        if self.plugins.actions.running.is_some() || self.plugins.dialogue.is_some() {
             return self.say(NoticeKind::Info, "A plugin action is already running.");
         }
+        let Some((_, declaration)) = self
+            .plugins
+            .actions
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.action(&action.plugin, &action.id))
+        else {
+            return self.say(
+                NoticeKind::Error,
+                "Plugin action is no longer in the active catalog.",
+            );
+        };
+        let protocol = declaration.protocol;
         let request = phux_plugin::PluginActionRequest {
             plugin_id: action.plugin,
             action_id: action.id,
@@ -51,61 +99,53 @@ impl Desk {
             timeout: Some(Duration::from_secs(30)),
             context: self.capture_plugin_context(source),
         };
-        let path = self.plugins.actions.config.clone();
-        let log = self.plugins.actions.log.clone();
-        match worker(self.waker.clone(), move || {
-            let result = phux_plugin::run_configured_action_blocking(&path, &request, log);
-            let output = result.map_err(|error| error.to_string())?;
-            match (output.outcome, output.exit_code) {
-                (phux_plugin::PluginActionOutcome::Completed, Some(0)) => Ok(()),
-                (phux_plugin::PluginActionOutcome::Completed, Some(code)) => Err(format!(
-                    "Plugin action exited with status {code}. See phux plugin log."
-                )),
-                (phux_plugin::PluginActionOutcome::Completed, None) => {
-                    Err("Plugin action terminated by a signal. See phux plugin log.".into())
-                }
-                (phux_plugin::PluginActionOutcome::TimedOut, _) => {
-                    Err("Plugin action timed out. See phux plugin log.".into())
-                }
-            }
-        }) {
-            Ok(receiver) => self.plugins.actions.running = Some(receiver),
-            Err(why) => self.say(NoticeKind::Error, why),
+        if protocol == phux_config::plugin::ActionProtocol::StdioV1 {
+            return self.start_plugin_dialogue(request);
         }
+        self.start_plugin_legacy(request);
     }
 
     /// Actions finished and catalogs loaded; sections and widgets read again
     /// when config.toml changes, and what the widgets printed. True when
     /// anything on screen changed. A hidden window, the phone and the
     /// embedded iOS host run no plugin surfaces.
-    pub(super) fn pump_plugins(&mut self, tx: &rune::Tx) -> bool {
-        let actions = self.pump_plugin_actions();
-        let wanted =
-            !cfg!(test) && self.native.is_none() && self.phone.is_none() && tx.window_visible();
-        if wanted
-            && self.plugins.surfaces.due(self.clock)
-            && let Err(why) = self.plugins.surfaces.load(self.waker.clone())
-        {
-            self.say(NoticeKind::Error, why);
+    pub(super) fn pump_plugins(&mut self, tx: &mut rune::Tx) -> bool {
+        let native_desktop = self.native.is_none() && self.phone.is_none();
+        if !cfg!(test) && native_desktop && self.clock - self.plugins.actions.checked >= 1.0 {
+            self.plugins.actions.checked = self.clock;
+            self.refresh_plugin_actions();
         }
+        if !cfg!(test) && native_desktop {
+            tx.wake_after(Duration::from_secs(1));
+        }
+        let actions = self.pump_plugin_actions();
+        let dialogue = self.pump_plugin_dialogue();
+        let retired = self.pump_plugin_retirements();
+        self.wake_plugin_owners(tx);
         let exits = self.plugins.surfaces.exits_moved(self.activities.exits());
-        actions | exits | self.plugins.surfaces.pump(self.waker.as_ref())
+        actions | dialogue | retired | exits | self.plugins.surfaces.pump()
+    }
+
+    /// Continue observing actual owners after their foreground action retires.
+    fn wake_plugin_owners(&self, tx: &mut rune::Tx) {
+        if self.plugins.dialogue.is_some() || self.plugins.actions.running.is_some() {
+            tx.wake_after(Duration::from_millis(16));
+        } else if self.plugins.retiring.iter().any(|r| !r.completed)
+            || !self.plugins.actions.retired.is_empty()
+        {
+            tx.wake_after(Duration::from_millis(100));
+        } else if !self.plugins.retiring.is_empty() {
+            tx.wake_after(Duration::from_secs(1));
+        }
     }
 
     pub(super) fn pump_plugin_actions(&mut self) -> bool {
         let loaded = receive(&mut self.plugins.actions.loading);
-        let finished = receive(&mut self.plugins.actions.running);
-        let changed = loaded.is_some() || finished.is_some();
+        let changed = loaded.is_some();
         if let Some(result) = loaded {
             self.install_action_catalog(result);
         }
-        if let Some(result) = finished {
-            match result {
-                Ok(()) => self.say(NoticeKind::Info, "Plugin action completed."),
-                Err(why) => self.say(NoticeKind::Error, why),
-            }
-        }
-        changed
+        self.pump_plugin_legacy() | changed
     }
 
     fn install_action_catalog(&mut self, result: Catalog) {
@@ -116,24 +156,65 @@ impl Desk {
                     .map(|hit| hit.item.target.clone())
             })
             .flatten();
-        (self.plugins.actions.catalog, self.plugins.actions.links) = match result {
-            Ok(catalog) => catalog,
-            // Every ⌘ press reloads; only the palette reports a bad config.
-            Err(why) => {
-                if self.palette_open {
-                    self.say(NoticeKind::Error, why);
-                }
-                Default::default()
-            }
+        let Some(loaded) = self.admit_plugin_catalog(result) else {
+            return;
         };
+        self.retire_plugin_dialogue("Plugin catalog replaced.");
+        self.retire_plugin_legacy();
+        self.plugins.actions.catalog = contributions::actions(&loaded.snapshot);
+        self.plugins.actions.links = contributions::links(&loaded.snapshot);
+        self.plugins.surfaces.install(
+            contributions::surfaces(&loaded.snapshot),
+            self.waker.clone(),
+        );
+        for note in contributions::diagnostics(&loaded.snapshot) {
+            self.plugins.actions.note(note);
+        }
+        self.features.keys = loaded.keys;
+        self.plugins.actions.snapshot = Some(loaded.snapshot);
         self.rehover();
         if let Some(picked) = picked {
             self.palette_picked = self
                 .palette_hits()
                 .iter()
-                .position(|hit| hit.item.target == picked)
+                .position(|hit| same_target(&hit.item.target, &picked))
                 .unwrap_or_default();
         }
+    }
+
+    fn admit_plugin_catalog(&mut self, result: Catalog) -> Option<contributions::Loaded> {
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(why) => {
+                self.plugins.actions.rejected = None;
+                self.plugins.actions.rejected_reason = Some(why.chars().take(512).collect());
+                self.plugins.actions.note(why.clone());
+                self.say(NoticeKind::Error, why);
+                return None;
+            }
+        };
+        let unchanged = self.plugins.actions.snapshot.as_ref().is_some_and(|old| {
+            old.entries == loaded.snapshot.entries
+                && old.rows == loaded.snapshot.rows
+                && old.manifests == loaded.snapshot.manifests
+        });
+        if unchanged && self.features.keys == loaded.keys {
+            self.plugins.actions.rejected = None;
+            self.plugins.actions.rejected_reason = None;
+            return None;
+        }
+        if self.plugins.actions.snapshot.is_some() && loaded.snapshot.has_errors() {
+            self.plugins.actions.rejected_reason = Some(format!(
+                "Rejected catalog generation {}; previous native generation retained. Configured row diagnostics contain the validation failures.",
+                loaded.snapshot.generation
+            ));
+            self.plugins.actions.rejected = Some(loaded.snapshot);
+            self.say(NoticeKind::Error, "Plugin catalog replacement rejected; previous generation retained. Open Extension Diagnostics for exact paths and reasons.");
+            return None;
+        }
+        self.plugins.actions.rejected = None;
+        self.plugins.actions.rejected_reason = None;
+        Some(loaded)
     }
 
     /// Only coherent observations from this client incarnation are admitted.
@@ -172,16 +253,35 @@ impl Desk {
 }
 
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod tests;
+
+fn same_target(left: &crate::palette::Target, right: &crate::palette::Target) -> bool {
+    match (left, right) {
+        (crate::palette::Target::Extension(a, _), crate::palette::Target::Extension(b, _)) => {
+            a.plugin == b.plugin && a.id == b.id
+        }
+        _ => left == right,
+    }
+}
 
 fn capture_target(
     control: &ControlPlane,
     focus: Option<&ResourceId>,
     group: Option<[u8; 16]>,
 ) -> ActionTarget {
+    capture_target_in_session(control, focus, group, control.selected_session())
+}
+
+fn capture_target_in_session(
+    control: &ControlPlane,
+    focus: Option<&ResourceId>,
+    group: Option<[u8; 16]>,
+    session: Option<u32>,
+) -> ActionTarget {
     let org = control.organization();
     let topo = control.topology();
-    let session = control.selected_session();
     let row = topo.and_then(|topo| topo.sessions.iter().find(|row| Some(row.id) == session));
     let mut target = ActionTarget {
         session_handle: session,
@@ -191,6 +291,7 @@ fn capture_target(
     };
     let focus = focus.filter(|focus| {
         topo.is_some_and(|topo| topo.resources.iter().any(|row| &row.id == *focus))
+            || (org.is_live() && org.resource_by_live(focus).is_some())
     });
     target.resource_handle = focus.map(ToString::to_string);
     target.satellite = focus.and_then(ResourceId::host).map(ToString::to_string);
@@ -198,13 +299,17 @@ fn capture_target(
         return target;
     }
     target.authority = org.authority().map(|authority| authority.to_string());
+    // Durable identity belongs to the live organization owner, not optional
+    // enrichment on a separately refreshed display topology.
+    let owner = session.and_then(|id| org.session_by_live(phux_protocol::ids::SessionId::new(id)));
+    target.session = owner.map(|session| session.key.to_string());
     let record = focus.and_then(|focus| org.resource_by_live(focus));
     target.resource = record.map(|record| record.key.to_string());
     if let Some(activation) = record.and_then(|record| record.activation) {
         target.activation = Some(activation.id.get());
         target.instance = Some(hex_id(activation.instance.as_bytes()));
     }
-    if let Some(stored) = row
+    if let Some(stored) = owner
         .and_then(|row| row.arrangement)
         .and_then(|key| org.arrangement(&key))
     {

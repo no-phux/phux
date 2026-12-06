@@ -112,7 +112,6 @@ impl GroupChild {
         reap::group_exists(self.pgid)
     }
 
-    #[cfg(test)]
     pub(super) fn pid(&self) -> Option<i32> {
         self.child.id().and_then(|pid| i32::try_from(pid).ok())
     }
@@ -165,6 +164,35 @@ pub(super) fn create_dir_private(path: &Path) -> io::Result<()> {
         .create(path)
 }
 
+struct PreparedIo {
+    pidfile: PathBuf,
+    plugin_state: PathBuf,
+    canonical_state: PathBuf,
+    log: File,
+    null: File,
+}
+
+fn prepare_io(spec: &StartupSpec, state_dir: &Path) -> io::Result<PreparedIo> {
+    let log_path = startup_log::log_path(state_dir, &spec.plugin_id, &spec.startup_id);
+    // SAFETY: `getpid` reads this process's pid.
+    let server_pid = unsafe { libc::getpid() };
+    let pidfile = startup_log::pid_path(state_dir, &spec.plugin_id, &spec.startup_id, server_pid);
+    let plugin_state = startup_log::state_dir(state_dir, &spec.plugin_id, &spec.startup_id);
+    if let Some(parent) = log_path.parent() {
+        create_dir_private(parent)?;
+    }
+    create_dir_private(&plugin_state)?;
+    let canonical_state = phux_plugin::paths::plugin_state_dir(state_dir, &spec.plugin_id);
+    phux_plugin::paths::create_state_dir(&canonical_state)?;
+    Ok(PreparedIo {
+        pidfile,
+        plugin_state,
+        canonical_state,
+        log: open_append(&log_path)?,
+        null: File::open("/dev/null")?,
+    })
+}
+
 /// Fork `spec` as a process-group leader.
 pub(super) fn spawn_child(
     spec: &StartupSpec,
@@ -178,17 +206,13 @@ pub(super) fn spawn_child(
             "startup command is empty",
         ));
     };
-    let log_path = startup_log::log_path(state_dir, &spec.plugin_id, &spec.startup_id);
-    // SAFETY: `getpid` reads this process's pid.
-    let server_pid = unsafe { libc::getpid() };
-    let pidfile = startup_log::pid_path(state_dir, &spec.plugin_id, &spec.startup_id, server_pid);
-    let plugin_state = startup_log::state_dir(state_dir, &spec.plugin_id, &spec.startup_id);
-    if let Some(parent) = log_path.parent() {
-        create_dir_private(parent)?;
-    }
-    create_dir_private(&plugin_state)?;
-    let log = open_append(&log_path)?;
-    let null = File::open("/dev/null")?;
+    let PreparedIo {
+        pidfile,
+        plugin_state,
+        canonical_state,
+        log,
+        null,
+    } = prepare_io(spec, state_dir)?;
     let log_fd = log.as_raw_fd();
     let null_fd = null.as_raw_fd();
 
@@ -212,7 +236,8 @@ pub(super) fn spawn_child(
         .env("PHUX_PLUGIN_NAME", &spec.plugin_name)
         .env("PHUX_PLUGIN_VERSION", &spec.plugin_version)
         .env("PHUX_PLUGIN_ROOT", &spec.plugin_root)
-        .env("PHUX_PLUGIN_STATE", &plugin_state);
+        .env("PHUX_PLUGIN_STATE", &plugin_state)
+        .env("PHUX_PLUGIN_STATE_ROOT", &canonical_state);
     // Captured before `fork`. The child compares `getppid` to this value,
     // which is correct when the server is pid 1 or a subreaper reparents it.
     // SAFETY: `getpid` reads this process's pid.

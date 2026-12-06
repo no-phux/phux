@@ -30,6 +30,8 @@ mod clipboard_write;
 mod compat;
 pub(crate) mod connection;
 mod copy_mode;
+mod defaults;
+use defaults::{apply_file_keys, launch_with_defaults};
 mod events;
 mod find;
 mod fleet;
@@ -62,6 +64,8 @@ mod archived_relaunch;
 pub(crate) mod phone;
 pub(crate) mod popup;
 pub(crate) mod presence;
+#[cfg(feature = "native-qualification")]
+mod qualification;
 pub(crate) mod questions;
 pub(crate) mod quick;
 mod quick_look;
@@ -251,23 +255,6 @@ pub struct Desk {
     pub native: Option<crate::mobile::Platform>,
 }
 
-/// `defaults.attach-session` opens this computer's server unless a flag or
-/// link named a session.
-fn launch_with_defaults(resolved: &Resolved, remote: bool, attach: Option<String>) -> Resolved {
-    let mut launch = resolved.clone();
-    if !remote && launch.session.is_none() {
-        launch.session = attach.filter(|s| !s.trim().is_empty());
-    }
-    launch
-}
-
-/// Bind `[rune.keys]` and the session order; what was wrong with the keys.
-fn apply_file_keys(file: &phux_config_core::RuneCfg) -> Option<String> {
-    let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
-    phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
-    (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
-}
-
 impl std::fmt::Debug for Desk {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Desk")
@@ -374,7 +361,7 @@ impl Desk {
             generation: 0,
             focus: input::focus::Focus::default(),
             font: settings::FontFit::new(font_due),
-            features: crate::features::Features::default(),
+            features: crate::features::Features::with_keys(&file),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
             window_title: String::new(),
@@ -440,6 +427,7 @@ impl Desk {
             | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
+        let updated = updated | crate::features::before_poll(self);
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {

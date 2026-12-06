@@ -39,6 +39,8 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-side multi-window mirror; pane actions operate on the active
     /// window.
     pub workspace: &'a mut ArrangementDoc,
+    /// Attach-owned ratio overlays, separate from every shared topology edit.
+    pub geometry: &'a mut crate::layout::ClientGeometry,
     /// The initial arrangement read settled.
     pub layout_read_complete: bool,
     /// An unloaded arrangement link: a held hidden-view action sets this to
@@ -129,6 +131,14 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-local attention excursion: the first `next-attention` saves an
     /// origin that `return-from-attention` consumes.
     pub attention_navigation: &'a mut AttentionNavigation,
+    /// Compatibility worker pinned to this exact attach/catalog incarnation.
+    pub lua_owner: &'a crate::lua::Owner,
+    /// Attach-owned portable dialogue, never a process-wide job.
+    pub plugin_sessions: &'a mut crate::attach::plugin_session::Sessions,
+    /// Effective catalog paired with the keys and palette rows.
+    pub plugin_catalog: &'a phux_plugin::catalog::CatalogSnapshot,
+    /// Calling frontend's accepted registration evidence and last rejected intent.
+    pub plugin_health: &'a crate::settings::health::NativeHealth,
     /// Enabled plugins' manifest `[[actions]]`, listed in the palette.
     pub plugin_actions: &'a [PluginActionEntry],
     /// Origin of the synchronous action currently being dispatched.
@@ -211,6 +221,13 @@ impl DispatchCtx<'_> {
 }
 
 impl DragGrab {
+    /// Keep ownership through release, but never reinterpret an adopted split.
+    pub(in crate::attach) const fn retire_divider(drag: &mut Option<Self>) {
+        if let Some(Self::Divider(grab)) = drag {
+            grab.retired = true;
+        }
+    }
+
     /// Insertion index on the status-bar tab strip, when this grab is a
     /// live tab drag over a tab.
     #[must_use]
@@ -236,6 +253,10 @@ impl DragGrab {
 /// still re-tunes the right split.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) struct DividerGrab {
+    /// Stable original presentation, never a later active window.
+    pub group: [u8; 16],
+    /// Canonical adoption retired this gesture; consume through release only.
+    pub retired: bool,
     /// Path to the grabbed [`crate::layout::LayoutNode::Split`].
     pub node_path: crate::layout::NodePath,
     /// The grabbed split's axis (drives x vs y of the pointer).

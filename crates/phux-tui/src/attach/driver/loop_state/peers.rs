@@ -137,7 +137,7 @@ impl super::SessionLoop {
         emit_view_reflow(
             conn,
             self.mirror.surface_leaves(),
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             prev_rects,
             self.content(sidebar),
@@ -283,6 +283,7 @@ impl super::SessionLoop {
             tracing::info!(resource = %id, "placing a live pane the stored layout omits");
             let name = workspace.default_group_name();
             workspace.add_group(name, id);
+            self.mirror.geometry.reconcile(workspace);
         }
         workspace.active = active;
         true
@@ -333,6 +334,7 @@ impl super::SessionLoop {
                 w.state.tree = Some(layout);
                 w.state.focus = Some(id.clone());
                 self.mirror.workspace.active = 0;
+                self.mirror.geometry.reconcile(&self.mirror.workspace);
                 return true;
             }
         }
@@ -341,6 +343,7 @@ impl super::SessionLoop {
             ls.tree = Some(layout);
             ls.focus = Some(id.clone());
         }
+        self.mirror.geometry.reconcile(&self.mirror.workspace);
         true
     }
 

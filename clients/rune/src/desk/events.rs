@@ -9,6 +9,7 @@ use rune::Tx;
 use super::{Desk, NoticeKind};
 
 mod receipts;
+mod spawn;
 pub(super) use receipts::Receipts;
 
 /// What one observed batch did to the window.
@@ -170,6 +171,10 @@ impl Desk {
                 self.generation += 1;
                 true
             }
+            Event::TerminalCreation {
+                request_id,
+                outcome,
+            } => self.creation(client, request_id, outcome),
             Event::TerminalSpawned {
                 request_id,
                 terminal_id,
@@ -193,7 +198,12 @@ impl Desk {
                 true
             }
             Event::OrganizationOperation { operation, outcome } => {
-                self.session_creation_outcome(client, operation, &outcome)
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                let extension = self.plugin_layout_outcome(client, operation, &outcome);
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+                let extension = false;
+                extension
+                    | self.session_creation_outcome(client, operation, &outcome)
                     | self.quick_move_outcome(client, operation, &outcome)
                     | self.sidebar_move_outcome(client, operation, &outcome)
                     | self.layout_outcome(client, operation, outcome)
@@ -227,6 +237,11 @@ impl Desk {
                     self.inbox.muted.insert(terminal_id, mode) != Some(mode)
                 }
             }
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Event::CommandResult {
+                request_id,
+                ref result,
+            } if self.plugin_command_result(client, request_id, result) => true,
             Event::CommandResult {
                 request_id,
                 ref result,
@@ -295,6 +310,10 @@ impl Desk {
                 message,
                 ..
             } => {
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                if self.plugin_paste_delivered(delivery_id, outcome) {
+                    return true;
+                }
                 self.composer_delivered(delivery_id, outcome, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
@@ -355,93 +374,6 @@ impl Desk {
             } => self.document_detached(&terminal_id),
             _ => false,
         }
-    }
-
-    fn spawned(
-        &mut self,
-        client: &Client,
-        request: u32,
-        id: Option<ResourceId>,
-        error: Option<String>,
-    ) -> bool {
-        if self.popup_spawned(client, request, id.as_ref(), error.as_deref()) {
-            return true;
-        }
-        let origin = self.connection.spawn_servers.remove(&request);
-        let follow = origin
-            .as_ref()
-            .is_some_and(|origin| origin.choice == self.connection.view_choice);
-        let ours = self.connection.pending_spawns.contains(&request)
-            || self.connection.pending_splits.contains_key(&request);
-        if ours
-            && id.is_some()
-            && origin
-                .as_ref()
-                .is_none_or(|origin| !origin.owns_client(client))
-        {
-            self.connection
-                .pending_spawns
-                .retain(|pending| *pending != request);
-            self.connection.pending_splits.remove(&request);
-            self.connection.resources.starting.remove(&request);
-            return true;
-        }
-        if let Some(id) = id.as_ref()
-            && let Some(origin) = origin
-        {
-            let intent =
-                super::view_intent::ViewIntent::new(client, id, origin.server, origin.epoch);
-            if intent.refused() {
-                self.connection
-                    .pending_spawns
-                    .retain(|pending| *pending != request);
-                self.connection.pending_splits.remove(&request);
-                self.connection.resources.starting.remove(&request);
-                self.say(NoticeKind::Error, "Pending pane view cancelled: its original source is no longer available. Check the server’s panes in the palette before retrying; a producer may already be running.");
-                return true;
-            }
-            if follow {
-                self.connection.view_intents.insert(id.clone(), intent);
-            } else {
-                self.connection
-                    .view_intents
-                    .entry(id.clone())
-                    .or_insert(intent);
-            }
-        }
-        let source = self.connection.resources.starting.remove(&request);
-        if let Some((new, source)) = id.as_ref().zip(source) {
-            self.connection
-                .resources
-                .producers
-                .insert(new.clone(), source);
-        }
-        if let Some(new) = &id
-            && let Some((session, placement)) = self.connection.pending_splits.remove(&request)
-        {
-            self.place_split(client, new, placement, session, follow);
-            return true;
-        }
-        let ours = self.connection.pending_spawns.contains(&request)
-            || self.connection.pending_splits.contains_key(&request);
-        if !ours {
-            return false;
-        }
-        self.connection.pending_spawns.retain(|id| *id != request);
-        self.connection.pending_splits.remove(&request);
-        match id {
-            Some(id) if follow => self.want_automatic(id),
-            Some(_) => {}
-            None => {
-                let error = error.unwrap_or_else(|| "spawn failed".to_owned());
-                let text = source.map_or_else(
-                    || error.clone(),
-                    |source| format!("Mirror not started: {error}. {}", source.prerequisites()),
-                );
-                self.say(NoticeKind::Error, text);
-            }
-        }
-        true
     }
 
     fn resource_closed(&mut self, client: &Client, id: &ResourceId, exit: Option<i32>) -> bool {

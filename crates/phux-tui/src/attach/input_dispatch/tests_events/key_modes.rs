@@ -16,7 +16,7 @@ fn active_mode(env: &Env<'_>) -> Option<String> {
 }
 
 fn split_ratio(env: &Env<'_>) -> f32 {
-    match env.fx.workspace.active_group().expect("window").tree.as_ref() {
+    match env.fx.geometry.project(&env.fx.workspace).active_group().expect("window").tree.as_ref() {
         Some(crate::layout::LayoutNode::Split { ratio, .. }) => *ratio,
         other => panic!("expected a root split, got {other:?}"),
     }
@@ -47,6 +47,8 @@ async fn the_resize_mode_resizes_swallows_and_leaves_on_esc() {
     let sent = env.dispatch(vec![press(PhysicalKey::L, Some("l"))]).await;
     assert!(split_ratio(&env) > before, "l grew the left pane");
     assert!(sent.repainted);
+    assert!(!env.fx.arrangement_write_owed, "resizing never publishes ratios");
+    assert!(matches!(env.fx.workspace.active_group().unwrap().tree.as_ref(), Some(crate::layout::LayoutNode::Split { ratio, .. }) if ratio.to_bits() == 0.5_f32.to_bits()));
 
     let sent = env.dispatch(vec![press(PhysicalKey::X, Some("x"))]).await;
     assert!(sent.frames.is_empty(), "x is swallowed: {:?}", sent.frames);

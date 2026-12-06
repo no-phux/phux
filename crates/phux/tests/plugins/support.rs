@@ -52,18 +52,43 @@ impl TestHome {
         args: &[&str],
         edit: impl FnOnce(&mut Command),
     ) -> (i32, String, String) {
-        let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
-        cmd.env("XDG_CONFIG_HOME", &self.xdg_config)
-            .env("XDG_DATA_HOME", &self.xdg_data)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .current_dir(&self.scratch)
-            .args(args);
+        let mut cmd = self.command(args);
         edit(&mut cmd);
         Out::of(&mut cmd).into_parts()
     }
 
+    pub fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
+        cmd.env("XDG_CONFIG_HOME", &self.xdg_config)
+            .env("XDG_DATA_HOME", &self.xdg_data)
+            .env("XDG_STATE_HOME", self.scratch.join("state"))
+            .env("XDG_RUNTIME_DIR", self.scratch.join("runtime"))
+            .env("PHUX_PROFILE", "default")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .current_dir(&self.scratch)
+            .args(args);
+        cmd
+    }
+
     pub fn plugins_dir(&self) -> PathBuf {
         self.xdg_data.join("phux").join("plugins")
+    }
+
+    pub fn plugin_state(&self, id: &str) -> PathBuf {
+        phux_plugin::paths::plugin_state_dir(&self.scratch.join("state/phux"), id)
+    }
+
+    pub fn installed_dir(&self, id: &str) -> PathBuf {
+        let lock: toml::Value =
+            toml::from_str(&std::fs::read_to_string(self.lockfile()).unwrap()).unwrap();
+        let entry = lock["plugin"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["id"].as_str() == Some(id))
+            .unwrap();
+        self.plugins_dir()
+            .join(entry["directory"].as_str().unwrap())
     }
 
     pub fn config_toml(&self) -> PathBuf {

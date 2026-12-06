@@ -87,6 +87,9 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     panes: &HashMap<ResourceId, PaneSlot>,
 ) -> Result<bool, AttachError> {
     let mut layout_changed = effects.layout_mutated;
+    if effects.extension_health {
+        crate::attach::plugin_catalog::show_diagnostics(ctx, conn);
+    }
     apply_zoom_toggle(effects.toggle_zoom, ctx.zoomed, focused_resource.as_ref());
     apply_sidebar_toggle(effects.toggle_sidebar, ctx.sidebar_enabled);
     apply_focus_effect(
@@ -306,6 +309,10 @@ async fn apply_pane_move(
         }
         Ok(outcome) => {
             *ctx.workspace = outcome.destination_workspace;
+            ctx.geometry.reconcile(ctx.workspace);
+            super::DragGrab::retire_divider(ctx.drag);
+            ctx.plugin_sessions
+                .observe_legacy_presentation(ctx.workspace, panes);
             *ctx.zoomed = None;
             apply_focus_effect(
                 Some(intent.source),

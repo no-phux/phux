@@ -78,6 +78,12 @@ impl PluginPaneEntry {
     #[must_use]
     pub fn spawn_env(&self) -> Vec<(String, String)> {
         vec![
+            (
+                "PHUX_PLUGIN_STATE".to_owned(),
+                phux_plugin::paths::default_plugin_state_dir(&self.plugin_id)
+                    .display()
+                    .to_string(),
+            ),
             ("PHUX_PLUGIN_ID".to_owned(), self.plugin_id.clone()),
             ("PHUX_PLUGIN_PANE_ID".to_owned(), self.pane_id.clone()),
             (

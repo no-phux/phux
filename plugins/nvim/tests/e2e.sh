@@ -2,12 +2,17 @@
 # Drives the built plugin through a throwaway phux server on its own socket:
 # windows become panes, buffers are shared, and closing works both ways.
 # Usage: tests/e2e.sh [path to phux]. Needs nvim and a release build.
+# shellcheck disable=SC2329 # helpers are invoked via check, other helpers or trap
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 phux_bin=${1:-$(command -v phux)}
-bin=$here/target/release/phux-nvim
-dir=$(mktemp -d "${TMPDIR:-/tmp}/pn.XXXXXX")
+# Resolve before isolating XDG config: tool-manager shims may use its trust DB.
+python_bin=$(python3 -c 'import sys; print(sys.executable)')
+bin=${PHUX_NVIM_BIN:-$here/bin/phux-nvim}
+for name in "${!PHUX_@}"; do unset "$name"; done
+export SHELL=/bin/sh ENV=/dev/null TMPDIR=/tmp
+dir=$(mktemp -d /tmp/pn.XXXXXX)
 sock=$dir/s
 fails=0
 
@@ -15,13 +20,13 @@ mkdir "$dir/shim"
 ln -s "$phux_bin" "$dir/shim/phux"
 export PATH=$dir/shim:$PATH
 export XDG_RUNTIME_DIR=$dir PHUX_SOCKET=$sock
-unset PHUX_PROFILE PHUX_WS_TOKENS PHUX_WS_TLS_CERT PHUX_WS_TLS_KEY PHUX_TERMINAL_ID
-
+export XDG_CONFIG_HOME=$dir/config XDG_DATA_HOME=$dir/data XDG_STATE_HOME=$dir/state
 phux server --socket "$sock" --session e2e >"$dir/server.log" 2>&1 &
 server=$!
+echo "recorded e2e server PID $server"
 cleanup() {
   if [ "$fails" != 0 ] || [ -z "${finished:-}" ]; then
-    tail -n 60 "$dir"/phux-nvim-*.log >&2 || true
+    tail -n 60 "$dir/server.log" >&2 || true
     phux snapshot "${first:-@1}" >&2 || true
   fi
   kill "$server" 2>/dev/null || true
@@ -36,7 +41,7 @@ check() { # name, command...
   local name=$1; shift
   if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fails=$((fails + 1)); fi
 }
-live() { phux ls --json | python3 -c '
+live() { phux ls --json | "$python_bin" -c '
 import json, sys
 for r in json.load(sys.stdin)["resources"]:
     if r["lifecycle"] == "running": print(r["id"])'; }
@@ -54,7 +59,6 @@ await_panes() { # count
   echo "panes: $(panes), wanted $1" >&2
   return 1
 }
-# shellcheck disable=SC2329 # called through check
 await_status() { # pane, row (1-based) the statusline should sit on
   for _ in $(seq 100); do
     phux snapshot "$1" 2>/dev/null | sed -n "$(($2 + 1))p" | grep -q 'b.txt' && return 0
@@ -67,7 +71,9 @@ keys() { local t=$1; shift; phux send-keys "$t" "$@"; }
 
 printf 'first line\n' >"$dir/a.txt"
 first=$(live | head -1)
-keys "$first" "cd '$dir' && '$bin' --clean a.txt" Enter
+# Wait for a real shell before sending the launch command.
+check "private shell is ready" await '[#$%>] ' "$first"
+keys "$first" "cd '$dir' && '$bin' --clean --listen '$dir/nvim' a.txt" Enter
 check "the file opens in the launcher's pane" await 'first line' "$first"
 
 keys "$first" $':vsplit\r'
@@ -96,10 +102,10 @@ check ":vsplit FILE opens a pane" await_panes 2
 new=$(live | grep -vx "$first")
 check "showing that file" await 'other file' "$new"
 keys "$first" $'Oafter split\033'
-check "keys from the old pane follow Neovim to the new window" await 'after split' "$new"
+check "keys from the old physical pane select its own window" await 'after split' "$first"
 keys "$first" $'\027w'
 keys "$first" $'Owindow motion\033'
-check "<C-w>w moves the keys with it" await 'window motion' "$first"
+check "<C-w>w grants no physical-pane input authority" await 'window motion' "$first"
 keys "$new" $'Ofrom new pane\033'
 check "typing in another pane selects its window" await 'from new pane' "$new"
 
@@ -113,8 +119,8 @@ first=$new
 
 keys "$first" $':qa!\r'
 check "quitting closes the last pane's editor" await_panes 0
-for _ in $(seq 60); do pgrep -f "phux-nvim daemon $dir" >/dev/null || break; sleep 0.05; done
-check "the daemon exits with Neovim" bash -c "! pgrep -f 'phux-nvim daemon $dir' >/dev/null"
+for _ in $(seq 60); do [ ! -S "$dir/nvim" ] && break; sleep 0.05; done
+check "Neovim exits and removes its listener" test ! -S "$dir/nvim"
 
 finished=1
 [ "$fails" = 0 ] && echo "all passed"

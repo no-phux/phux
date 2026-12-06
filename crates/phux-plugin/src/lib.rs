@@ -1,6 +1,31 @@
 //! Shared plugin runtime surface for CLI and agent consumers.
 
 mod action_context;
+mod action_process;
+pub mod activation;
+pub mod invocation;
+pub use invocation::{InvocationEntry, InvocationLease, InvocationReceipt, InvocationStore};
+pub mod legacy;
+mod supervision;
+pub use legacy::{
+    LegacyAction, run_catalog_action, run_catalog_action_blocking, run_catalog_action_logged,
+    start_catalog_legacy_action, start_catalog_legacy_action_blocking,
+};
+pub mod catalog;
+mod catalog_diagnostics;
+mod catalog_identity;
+mod catalog_projection;
+pub mod health;
+pub mod paths;
+pub mod session;
+pub mod wire;
+mod wire_bounds;
+mod wire_effect;
+pub use session::{
+    ActionSession, SessionOutcome, SessionOutput, start_action_session,
+    start_action_session_blocking, start_catalog_action_session,
+    start_catalog_action_session_blocking,
+};
 mod launch;
 mod links;
 pub mod run_log;
@@ -11,9 +36,8 @@ pub mod widgets;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use phux_config::loader as config_loader;
 use phux_config::plugin::actions::supported_actions;
-use phux_config::plugin::{self, PluginManifestAction, platforms_allow};
+use phux_config::plugin::{self, PluginManifestAction};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
@@ -24,7 +48,9 @@ pub use launch::{
     executable_path, integration_for_kind, kind_matches, list_launchable, resolve_launch,
     resolve_launch_for_kind,
 };
-pub use links::{ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for};
+pub use links::{
+    ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for, links_from_catalog,
+};
 
 /// One child-process execution request, shared by plugin actions, hooks,
 /// and `exec` widgets. Always a child process, with `kill_on_drop` set.
@@ -227,6 +253,23 @@ pub enum PluginActionError {
     /// Could not encode the process input.
     #[error("could not encode plugin action context: {0}")]
     Context(#[from] serde_json::Error),
+    /// Headless captured-output calls cannot execute client dialogue.
+    #[error(
+        "stdio-v1 requires an invoking client adapter; client-only effects are unsupported headlessly"
+    )]
+    ClientOnlyUnsupported,
+    /// Session API requires explicit stdio-v1 opt-in.
+    #[error("action does not declare protocol = stdio-v1")]
+    ProtocolRequired,
+    /// Catalog refuses ambiguous configured identities.
+    #[error("plugin {0:?} has conflicting enabled manifest identities")]
+    ConflictingIdentity(String),
+    /// Caller retired an owned legacy invocation.
+    #[error("plugin action was cancelled")]
+    Cancelled,
+    /// A captured entry did not match its declaration/manifest identity.
+    #[error("captured plugin action identity does not match its declaration")]
+    CapturedIdentityMismatch,
     /// Process spawn or wait failed.
     #[error("plugin action process failed: {0}")]
     Io(#[from] std::io::Error),
@@ -242,42 +285,8 @@ pub async fn run_configured_action(
     config_path: &Path,
     request: &PluginActionRequest,
 ) -> Result<PluginActionOutput, PluginActionError> {
-    let (plugin_root, action) = resolve_action(config_path, request)?;
-    let context = serde_json::to_string(&request.context)?;
-    if context.len() > 16 * 1024 {
-        return Err(PluginActionError::ContextTooLarge);
-    }
-    let cwd = request
-        .cwd
-        .as_ref()
-        .map_or_else(|| plugin_root.clone(), |cwd| plugin_root.join(cwd));
-    let spec = CommandSpec {
-        argv: executable_argv(&plugin_root, &action.command),
-        cwd: Some(cwd.clone()),
-        env: vec![
-            ("PHUX_PLUGIN_ID".to_owned(), request.plugin_id.clone()),
-            ("PHUX_PLUGIN_ACTION_ID".to_owned(), action.id.clone()),
-            (
-                "PHUX_PLUGIN_ROOT".to_owned(),
-                plugin_root.display().to_string(),
-            ),
-            ("PHUX_ACTION_CONTEXT".to_owned(), context),
-        ],
-        timeout: request.timeout,
-    };
-    let output = run_child(spec, true).await?;
-    Ok(PluginActionOutput {
-        schema_version: 1,
-        plugin_id: request.plugin_id.clone(),
-        action_id: action.id,
-        command: action.command,
-        cwd,
-        outcome: output.outcome,
-        exit_code: output.exit_code,
-        stdout: output.stdout,
-        stderr: output.stderr,
-        duration_ms: output.duration_ms,
-    })
+    let catalog = catalog::CatalogSnapshot::load(config_path, 0)?;
+    run_catalog_action(&catalog, request).await
 }
 
 fn executable_argv(root: &Path, command: &[String]) -> Vec<String> {
@@ -309,9 +318,19 @@ async fn run_with_log(
     request: &PluginActionRequest,
     log_path: PathBuf,
 ) -> Result<PluginActionOutput, PluginActionError> {
-    let result = run_configured_action(config_path, request).await;
-    run_log::record_async(log_path, run_log::RunRecord::from_action(request, &result)).await;
-    result
+    let catalog = match catalog::CatalogSnapshot::load(config_path, 0) {
+        Ok(catalog) => catalog,
+        Err(error) => {
+            let error = PluginActionError::from(error);
+            run_log::record_async(
+                log_path,
+                run_log::RunRecord::action_failure(request, &error),
+            )
+            .await;
+            return Err(error);
+        }
+    };
+    legacy::run_with_log(&catalog, request, log_path).await
 }
 
 /// One locally installed action suitable for presentation in a client.
@@ -327,9 +346,8 @@ pub struct ConfiguredAction {
 
 /// List platform-compatible actions in the local configuration.
 pub fn configured_actions(config_path: &Path) -> Result<Vec<ConfiguredAction>, PluginActionError> {
-    let cfg = config_loader::load_from(config_path)?;
-    let manifests = plugin::load_enabled_manifests(config_path, &cfg.plugins);
-    Ok(supported_actions(&manifests)
+    let snapshot = catalog::CatalogSnapshot::load(config_path, 0)?;
+    Ok(supported_actions(&snapshot.manifests)
         .map(|(manifest, action)| ConfiguredAction {
             plugin: manifest.id.clone(),
             id: action.id.clone(),
@@ -356,37 +374,10 @@ fn resolve_action(
     config_path: &Path,
     request: &PluginActionRequest,
 ) -> Result<(PathBuf, PluginManifestAction), PluginActionError> {
-    let plugin_id = &request.plugin_id;
-    let cfg = config_loader::load_from(config_path)?;
-    for entry in cfg.plugins {
-        let manifest_path = plugin::resolve_manifest_path(&entry.manifest, config_path);
-        let manifest = plugin::load_plugin_manifest(&manifest_path).map_err(|source| {
-            PluginActionError::Manifest {
-                path: manifest_path.clone(),
-                source,
-            }
-        })?;
-        if manifest.id != *plugin_id {
-            continue;
-        }
-        if !entry.enabled {
-            return Err(PluginActionError::PluginDisabled(plugin_id.clone()));
-        }
-        let permitted = platforms_allow(manifest.platforms.as_deref());
-        let action = manifest
-            .actions
-            .into_iter()
-            .find(|action| action.id == request.action_id)
-            .ok_or_else(|| PluginActionError::ActionNotFound {
-                plugin_id: plugin_id.clone(),
-                action_id: request.action_id.clone(),
-            })?;
-        if !permitted || !platforms_allow(action.platforms.as_deref()) {
-            return Err(PluginActionError::UnsupportedPlatform);
-        }
-        return Ok((manifest.plugin_root, action));
-    }
-    Err(PluginActionError::PluginNotFound(plugin_id.clone()))
+    action_process::resolve_catalog_action(
+        &catalog::CatalogSnapshot::load(config_path, 0)?,
+        request,
+    )
 }
 
 #[cfg(test)]

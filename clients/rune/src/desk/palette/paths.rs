@@ -1,7 +1,7 @@
 //! Host path search and request correlation in the palette.
 
 use phux_client_runtime::Client;
-use phux_client_runtime::control::{PathMatchKind, PathSearchStatus};
+use phux_client_runtime::control::{PathAnswer, PathMatchKind, PathSearchStatus};
 use phux_protocol::ids::ResourceId;
 
 use super::{Desk, Mode, NoticeKind};
@@ -73,14 +73,33 @@ impl Desk {
     pub(in crate::desk) fn take_paths(&mut self, client: &Client) -> bool {
         let answers =
             client.with_control(phux_client_runtime::control::ControlPlane::take_path_answers);
+        let mut builtin = None;
+        let mut changed = false;
+        for answer in answers {
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            if self.plugin_path_answer(client, &answer) {
+                changed = true;
+                continue;
+            }
+            if self
+                .connection
+                .paths
+                .as_ref()
+                .is_some_and(|search| search.pending == answer.request_id)
+            {
+                builtin = Some(answer);
+            }
+        }
+        if let Some(answer) = builtin {
+            self.install_path_answer(answer);
+            changed = true;
+        }
+        changed
+    }
+
+    fn install_path_answer(&mut self, answer: PathAnswer) {
         let Some(search) = self.connection.paths.as_mut() else {
-            return false;
-        };
-        let Some(answer) = answers
-            .into_iter()
-            .rfind(|a| a.request_id == search.pending)
-        else {
-            return false;
+            return;
         };
         search.pending = 0;
         search.rows = answer
@@ -100,6 +119,5 @@ impl Desk {
             _ => None,
         };
         self.palette_picked = 0;
-        true
     }
 }

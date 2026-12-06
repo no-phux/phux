@@ -41,10 +41,8 @@ impl super::super::SessionLoop {
             })
         });
         self.sidebar_painter.mark_row(lit);
-        let base = self
-            .mirror
-            .workspace
-            .render_group(self.mirror.zoomed.as_ref());
+        let projected = self.mirror.geometry.project(&self.mirror.workspace);
+        let base = projected.render_group(self.mirror.zoomed.as_ref());
         let mut chrome = ChromeCtx::new(
             &mut self.settings,
             &mut self.sidebar_painter,

@@ -14,6 +14,9 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let Some(id) = crate::attach::floating::floating_pane(self.panes).cloned() else {
             return Ok(false);
         };
+        if let Some(closed) = self.close_extension_float(&id).await {
+            return Ok(closed);
+        }
         self.panes.remove(&id);
         self.ctx.expected_closes.insert(id.clone());
         let request_id = self.ctx.take_request_id();
@@ -79,7 +82,11 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         // `kill-pane` that is the whole action. An extension must not kill a
         // floating terminal as an implicit side effect of invocation.
         let extension = resolved.action == phux_config::plugin::actions::PLUGIN_ACTION_NAME;
-        let dismissed = if extension || resolved.action == "command-palette" {
+        let dismissed = if extension
+            || matches!(
+                resolved.action.as_str(),
+                "command-palette" | "extension-health" | "copy-text"
+            ) {
             false
         } else {
             self.dismiss_floating().await?

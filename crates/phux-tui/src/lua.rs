@@ -1,15 +1,15 @@
 //! Rex-compatible Lua in the terminal client (`docs/lua.md`).
 //!
 //! The file `[lua] init` names is read twice: here, without a server, for
-//! the keymap and the palette; and on a [`Worker`] thread, against the
+//! the keymap and the palette; and on a [`phux_lua::worker::Worker`] thread, against the
 //! server, to run its actions. Lua actions ride the plugin-action path under
 //! the plugin id [`PLUGIN`], so palette rows, which-key, and key merging
 //! work as they do for manifest plugins. What only this client can do (focus,
-//! zoom, a floating pane, a question) comes back as a [`Request`] the attach
+//! zoom, a floating pane, a question) comes back as a [`phux_lua::worker::Request`] the attach
 //! loop answers.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -17,8 +17,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use phux_config::keybind::{ResolvedAction, Resolver, parse_chord_sequence};
 use phux_config::plugin::actions::{PLUGIN_ACTION_NAME, PluginActionEntry};
 use phux_config::{Action, Config, KeybindingsCfg, ParamAction};
-use phux_lua::worker::{Job, Loaded, Request, Worker};
-use phux_lua::{Answer, ApiError, Origin, Scope};
+use phux_lua::worker::{Job, Loaded};
+mod owner;
+pub(crate) use owner::Owner;
+use phux_lua::{Answer, Origin, Scope};
 use serde_json::Value;
 
 /// The plugin id Lua actions run under.
@@ -31,49 +33,22 @@ const KEY_PREFIX: &str = "key:";
 /// An action id that answers a question: `answer:<n>`.
 const ANSWER_PREFIX: &str = "answer:";
 
-/// The worker, once an attach starts it, and the file to (re)load.
-struct Shared {
-    worker: Option<Worker>,
-    path: Option<PathBuf>,
-}
-
-static SHARED: Mutex<Shared> = Mutex::new(Shared {
-    worker: None,
-    path: None,
-});
-
-/// Wakes the attach loop when the worker queued a [`Request`].
-static WAKE: tokio::sync::Notify = tokio::sync::Notify::const_new();
-
 /// Questions waiting for an answer, by the number in `answer:<n>`.
 static QUESTIONS: Mutex<BTreeMap<u64, Sender<Answer>>> = Mutex::new(BTreeMap::new());
 
 static NEXT_QUESTION: AtomicU64 = AtomicU64::new(1);
 
-/// A Lua file waits for a worker: [`start`] has work to do.
-static WANTED: AtomicBool = AtomicBool::new(false);
-
-fn shared() -> MutexGuard<'static, Shared> {
-    SHARED.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 fn questions() -> MutexGuard<'static, BTreeMap<u64, Sender<Answer>>> {
     QUESTIONS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The Lua file `cfg` names, beside `config.toml` when relative.
-fn init_path(cfg: &Config) -> Option<PathBuf> {
-    let config = phux_config::loader::config_path();
-    let dir = config.parent().unwrap_or_else(|| Path::new(""));
-    cfg.lua.init_path(dir)
-}
-
-/// Read the Lua file `cfg` names for the keymap and palette. `None` when
-/// there is no file. [`adopt`] has the worker load it once the settings
-/// built from it are accepted.
+/// Read the accepted config's compatibility script for keys and palette rows.
+/// The runtime worker belongs to its attach, never to this process-wide reader.
 #[must_use]
-pub(crate) fn snapshot(cfg: &Config) -> Option<Loaded> {
-    let path = init_path(cfg)?;
+pub(crate) fn snapshot_at(cfg: &Config, config: &Path) -> Option<Loaded> {
+    let path = cfg
+        .lua
+        .init_path(config.parent().unwrap_or_else(|| Path::new("")))?;
     let loaded = phux_lua::worker::inspect(&path);
     if let Some(error) = &loaded.error {
         tracing::warn!(file = %path.display(), %error, "lua: the file stopped with an error");
@@ -82,30 +57,6 @@ pub(crate) fn snapshot(cfg: &Config) -> Option<Loaded> {
         tracing::warn!(file = %path.display(), "lua: {diagnostic}");
     }
     Some(loaded)
-}
-
-/// Have the worker load the Lua file `cfg` names: settings built from it
-/// took effect.
-pub(crate) fn adopt(cfg: &Config) {
-    if let Some(path) = init_path(cfg) {
-        reload(path);
-    }
-}
-
-/// Remember `path`, and have a running worker load it again.
-fn reload(path: PathBuf) {
-    let mut shared = shared();
-    shared.path = Some(path.clone());
-    let sent = shared
-        .worker
-        .as_ref()
-        .map(|worker| worker.send(Job::Load(path)));
-    drop(shared);
-    match sent {
-        Some(true) => {}
-        Some(false) => tracing::warn!("lua: the Lua thread is gone; reattach to restart it"),
-        None => WANTED.store(true, Ordering::Relaxed),
-    }
 }
 
 /// Palette rows for the file's actions.
@@ -256,68 +207,6 @@ pub(crate) fn merge_bindings(kb: &mut KeybindingsCfg, loaded: &Loaded) {
     }
 }
 
-/// Start the worker for an attach over `socket` once a Lua file is known,
-/// once per process. Lua reaches the server on `socket`; an
-/// attach over SSH or QUIC leaves Lua without one.
-pub(crate) fn start(socket: Option<&Path>) {
-    // Called on every loop step: free unless a file waits.
-    if !WANTED.swap(false, Ordering::Relaxed) {
-        return;
-    }
-    let path = {
-        let shared = shared();
-        if shared.worker.is_some() {
-            return;
-        }
-        shared.path.clone()
-    };
-    let Some(path) = path else {
-        return;
-    };
-    let socket = socket.map(Path::to_path_buf);
-    let connect: phux_lua::worker::Connect = Box::new(move || {
-        let socket = socket.ok_or_else(|| {
-            ApiError::new(
-                "no_server",
-                "Lua reaches a server only over a local socket attach",
-            )
-        })?;
-        let host = phux_lua::PhuxHost::connect(&socket)?;
-        Ok(std::rc::Rc::new(host) as std::rc::Rc<dyn phux_lua::Host>)
-    });
-    let worker = Worker::spawn(connect, Box::new(|| WAKE.notify_one()));
-    if !worker.send(Job::Load(path)) {
-        tracing::warn!("lua: the Lua thread did not start");
-    }
-    shared().worker = Some(worker);
-}
-
-/// Resolves when the worker queued something for [`drain`]; never without
-/// a worker.
-pub(crate) async fn woken() {
-    WAKE.notified().await;
-}
-
-/// Everything the worker queued.
-#[must_use]
-pub(crate) fn drain() -> Vec<Request> {
-    let shared = shared();
-    let requests = shared
-        .worker
-        .as_ref()
-        .map(|worker| std::iter::from_fn(|| worker.try_recv()).collect())
-        .unwrap_or_default();
-    drop(shared);
-    requests
-}
-
-fn send(job: Job) -> bool {
-    shared()
-        .worker
-        .as_ref()
-        .is_some_and(|worker| worker.send(job))
-}
-
 /// Where a Lua action applies: the attached session and the focused pane,
 /// in the ids `PhuxHost` uses.
 #[must_use]
@@ -332,15 +221,19 @@ pub(crate) fn scope(
     scope
 }
 
-/// Wake the loop to take what the Lua thread asked for, or work this
-/// client queued for it.
-pub(crate) fn wake() {
-    WAKE.notify_one();
-}
-
 /// Run a [`PLUGIN`] plugin-action: a Lua action, a key's functions, or a
 /// question's answer. `false` when `plugin` is another plugin.
 pub(crate) fn route(
+    plugin: &str,
+    id: &str,
+    args: &BTreeMap<String, toml::Value>,
+    scope: Scope,
+) -> bool {
+    route_owned(None, plugin, id, args, scope)
+}
+
+pub(crate) fn route_owned(
+    owner: Option<&Owner>,
     plugin: &str,
     id: &str,
     args: &BTreeMap<String, toml::Value>,
@@ -361,10 +254,12 @@ pub(crate) fn route(
         return true;
     }
     if let Some(key) = id.strip_prefix(KEY_PREFIX) {
-        if !send(Job::Press {
-            key: key.to_owned(),
-            scope,
-            prefix: Vec::new(),
+        if !owner.is_some_and(|owner| {
+            owner.send(Job::Press {
+                key: key.to_owned(),
+                scope,
+                prefix: Vec::new(),
+            })
         }) {
             tracing::warn!(key, "lua: no worker for a key");
         }
@@ -374,10 +269,12 @@ pub(crate) fn route(
         Some(Value::Object(map)) => map,
         _ => serde_json::Map::new(),
     };
-    if !send(Job::Action {
-        name: id.to_owned(),
-        args,
-        scope,
+    if !owner.is_some_and(|owner| {
+        owner.send(Job::Action {
+            name: id.to_owned(),
+            args,
+            scope,
+        })
     }) {
         tracing::warn!(action = id, "lua: no worker for an action");
     }
@@ -431,6 +328,7 @@ pub(crate) struct Asking {
     inner: Box<dyn crate::render::overlay::RenderOverlay>,
     question: u64,
     until: std::time::Instant,
+    owner: Option<std::sync::Arc<AtomicBool>>,
 }
 
 impl Asking {
@@ -443,7 +341,13 @@ impl Asking {
             inner,
             question,
             until,
+            owner: None,
         }
+    }
+
+    pub(crate) fn with_owner(mut self, owner: std::sync::Arc<AtomicBool>) -> Self {
+        self.owner = Some(owner);
+        self
     }
 }
 

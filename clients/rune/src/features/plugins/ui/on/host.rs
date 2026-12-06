@@ -253,10 +253,20 @@ pub(crate) fn is_gesture(tx: Option<&rune::Tx>) -> bool {
 
 /// Do what a gesture asked: show a pane of this session, or run one of
 /// the plugin's own actions through the window's action runner.
-pub(crate) fn apply(desk: &mut Desk, plugin: &str, asked: Vec<Request>) {
+pub(crate) fn apply(desk: &mut Desk, reg: &Rc<Reg>, asked: Vec<Request>) {
+    if !super::admission::current(desk, reg) {
+        return;
+    }
+    let plugin = &reg.plugin;
     for request in asked {
         match request {
-            Request::Focus(id, session) => desk.show(&id, &session),
+            Request::Focus(id, session) => {
+                if super::admission::focus_current(desk, &id) {
+                    desk.show(&id, &session);
+                } else {
+                    desk.say(crate::desk::NoticeKind::Error, "Extension UI cannot focus a pane without current execution or publication evidence.");
+                }
+            }
             Request::OpenPanel => super::panel::open(desk, plugin),
             Request::Run(action) => desk.run_plugin_action_as(
                 phux_plugin::ConfiguredAction {
@@ -300,10 +310,11 @@ pub(crate) fn options(reg: &Rc<Reg>) -> ScriptOptions {
         })
         .start(move |ctx, module, _vm| start(ctx, module, &start_reg))
         .around(move |state, mut tx, run| {
+            if let Some(desk) = state.downcast_mut::<Desk>() && !super::admission::current(desk, &around) { return; }
             let gesture = is_gesture(tx.as_deref());
             let ((), asked) = around.during(gesture, || run(tx.as_deref_mut()));
             if let Some(desk) = state.downcast_mut::<Desk>() {
-                apply(desk, &around.plugin, asked);
+                apply(desk, &around, asked);
             }
         })
         .on_log(move |level, line| log.note(level, line))
@@ -449,26 +460,29 @@ fn plugin_ctx(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>) -> Val {
     let r = reg.clone();
     let get = ctx.new_local_fn("GetService", move |ctx, args| {
         let name = ctx.as_str(args.get(0)).unwrap_or_default();
-        match name.as_str() {
-            "Panes" if r.granted("panes.read") || r.granted("panes.focus") => {
-                Ok(panes_service(ctx, &r))
-            }
-            "Actions" if r.granted("actions.run") => Ok(actions_service(ctx, &r)),
-            "Storage" => match &r.store {
-                Some(store) => Ok(storage::service(ctx, &r.plugin, store)),
-                None => {
-                    Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities"))
-                }
-            },
-            "Panes" => Err(ctx.error(
-                "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
-            )),
-            "Actions" => {
-                Err(ctx.error("Actions is not granted: add \"actions.run\" to [ui] capabilities"))
-            }
-            other => Err(ctx.error(&format!("no service {other} in contract {CONTRACT}"))),
-        }
+        service(ctx, &r, &name)
     });
     ctx.obj_set_str(obj, "GetService", get);
     obj
+}
+
+/// Resolve a granted host service without changing the VM registration path.
+fn service(ctx: &mut HostCtx<'_>, reg: &Rc<Reg>, name: &str) -> Result<Val, Val> {
+    match name {
+        "Panes" if reg.granted("panes.read") || reg.granted("panes.focus") => {
+            Ok(panes_service(ctx, reg))
+        }
+        "Actions" if reg.granted("actions.run") => Ok(actions_service(ctx, reg)),
+        "Storage" => match &reg.store {
+            Some(store) => Ok(storage::service(ctx, &reg.plugin, store)),
+            None => Err(ctx.error("Storage is not granted: add \"storage\" to [ui] capabilities")),
+        },
+        "Panes" => Err(ctx.error(
+            "Panes is not granted: add \"panes.read\" or \"panes.focus\" to [ui] capabilities",
+        )),
+        "Actions" => {
+            Err(ctx.error("Actions is not granted: add \"actions.run\" to [ui] capabilities"))
+        }
+        other => Err(ctx.error(&format!("no service {other} in contract {CONTRACT}"))),
+    }
 }

@@ -125,7 +125,9 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
   const responses = [
     completed({ schema_version: 1, seq: 2, document: TREE }),
     workload("no document matched within 5s"),
+    workload("the tree closed before a document matched"),
     workload("the tree ended (Closed) before a document matched"),
+    workload("the tree disconnected before a document matched"),
     workload("the tree ended (Disconnected) before a document matched"),
   ];
   const { requests, tools } = harness(() => responses.shift()!);
@@ -142,15 +144,19 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
   assert.equal(closed.metadata.outcome, "closed");
   assert.deepEqual(requests[2]?.args.slice(5, 7), ["--timeout", "60"], "default deadline is MCP's 60 seconds");
   assert.equal(requests[2]?.timeoutMs, 65_000);
+  const legacyClosed = await tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT);
+  assert.equal(legacyClosed.metadata.outcome, "closed", "older CLI replies remain supported");
+  await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT), /disconnected/);
   await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT), /Disconnected/);
   await assert.rejects(tools.phux_tree_wait!.execute({ target: "@2", until: "x", timeout_seconds: 3601 }, CONTEXT), /3600/);
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 6);
 });
 
 test("phux_tree_wait outcomes track the CLI's error messages", () => {
   const source = readFileSync(new URL("../../../../crates/phux/src/commands/agent/tree.rs", import.meta.url), "utf8");
   assert.match(source, /format!\("no document matched within \{secs\}s"\)/);
-  assert.match(source, /format!\("the tree ended \(\{end:\?\}\) before a document matched"\)/);
+  assert.match(source, /"the tree \{\} before a document matched"/);
+  assert.match(source, /if end == FollowEnd::Closed\s*\{\s*"closed"\s*\} else\s*\{\s*"disconnected"/);
   assert.match(source, /json_err::codes::WORKLOAD,\s+format!\("no document matched/);
 });
 

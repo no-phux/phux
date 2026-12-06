@@ -1,4 +1,4 @@
-//! Plugin handlers: manifest actions run as jobs, manifest panes opened as
+//! Plugin handlers: captured actions run under attach ownership, panes opened as
 //! terminals.
 
 use phux_config::plugin::actions::plugin_action_target;
@@ -14,7 +14,7 @@ use crate::layout::SplitDir;
 
 use super::ActionCall;
 
-/// Hand the effect pass a plugin action run as a background job.
+/// Queue a captured action for the attach-owned native runtime.
 /// The action id is `id` (what a config binding can spell), or the older
 /// `action` from callers that build the args directly.
 pub(in crate::attach) fn plugin_action(
@@ -23,7 +23,7 @@ pub(in crate::attach) fn plugin_action(
         ctx,
         focused,
         effects,
-        ..
+        panes,
     }: ActionCall<'_, '_>,
 ) {
     let Some((plugin, action_id)) = plugin_action_target(&resolved.args) else {
@@ -51,7 +51,13 @@ pub(in crate::attach) fn plugin_action(
         crate::lua::scope(origin, session, focused)
     };
     if plugin == crate::lua::PLUGIN {
-        crate::lua::route(plugin, action_id, &resolved.args, lua_scope());
+        crate::lua::route_owned(
+            Some(ctx.lua_owner),
+            plugin,
+            action_id,
+            &resolved.args,
+            lua_scope(),
+        );
         return;
     }
     let mut context = plugin_actions::capture_context(ctx, focused);
@@ -62,11 +68,34 @@ pub(in crate::attach) fn plugin_action(
         };
         context = context.with_input(input);
     }
-    effects.job = Some(plugin_actions::plugin_job(
-        plugin.to_owned(),
-        action_id.to_owned(),
-        context,
-    ));
+    let Some((_, declaration)) = ctx.plugin_catalog.action(plugin, action_id) else {
+        effects.bell = true;
+        return;
+    };
+    let timeout = (declaration.protocol == phux_config::plugin::ActionProtocol::Legacy)
+        .then_some(plugin_actions::PLUGIN_ACTION_TIMEOUT);
+    ctx.plugin_sessions.queued = Some(crate::attach::plugin_session::Launch {
+        contribution: phux_plugin::catalog::ContributionId::action(plugin, action_id),
+        generation: ctx.plugin_catalog.generation,
+        cwd: focused
+            .and_then(|id| panes.get(id))
+            .and_then(|slot| slot.cwd.clone()),
+        anchor: focused.cloned(),
+        anchor_group: crate::attach::plugin_session::capture_group(ctx.workspace, focused),
+        replica: focused
+            .and_then(|id| ctx.engine_kernel.published(id))
+            .map(|replica| replica.key().clone()),
+        holder: focused
+            .and_then(|id| panes.get(id))
+            .and_then(|slot| slot.input_holder),
+        request: phux_plugin::PluginActionRequest {
+            plugin_id: plugin.to_owned(),
+            action_id: action_id.to_owned(),
+            timeout,
+            cwd: None,
+            context,
+        },
+    });
 }
 
 /// Open a plugin `[[panes]]` entry as a Terminal via the ordinary spawn:
@@ -81,6 +110,14 @@ pub(in crate::attach) fn plugin_pane(
         ..
     }: ActionCall<'_, '_>,
 ) {
+    if let (Some(plugin), Some(profile), Some(anchor)) = (
+        str_arg(resolved, "plugin"),
+        str_arg(resolved, "profile"),
+        focused,
+    ) {
+        effects.bell = !crate::attach::plugin_profiles::queue(ctx, &plugin, &profile, anchor);
+        return;
+    }
     let (Some(plugin), Some(pane)) = (str_arg(resolved, "plugin"), str_arg(resolved, "pane"))
     else {
         tracing::warn!(
@@ -103,6 +140,28 @@ pub(in crate::attach) fn plugin_pane(
         effects.bell = true;
         return;
     };
+    if ctx
+        .control_dial
+        .is_some_and(|dial| !matches!(dial, crate::attach::Dial::Uds(_)))
+    {
+        ctx.overlays
+            .push(Box::new(crate::render::overlay::ToastOverlay::new(
+                "Plugin pane unavailable",
+                vec![
+                    "This remote primary has no executable mapping for the local plugin package."
+                        .into(),
+                ],
+                ctx.theme,
+            )));
+        effects.bell = true;
+        return;
+    }
+    let state = phux_plugin::paths::default_plugin_state_dir(&entry.plugin_id);
+    if let Err(error) = phux_plugin::paths::create_state_dir(&state) {
+        tracing::warn!(%error, "plugin pane state unavailable");
+        effects.bell = true;
+        return;
+    }
     let request_id = ctx.take_request_id();
     let mut frame = entry.spawn_frame(request_id);
     match entry.placement {

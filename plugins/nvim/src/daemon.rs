@@ -5,23 +5,29 @@
 //! Everything runs on this one thread, fed by a channel: a reader thread for
 //! Neovim, two threads per pane, and one per `phux spawn`.
 
+mod budget;
+mod continuation;
+mod delivery;
 mod io;
+mod session;
 mod typing;
+
+pub use session::run;
 
 use std::collections::{HashMap, HashSet};
 use std::net::Shutdown;
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 use rmpv::Value;
 
 use crate::grid::{Grids, Kind};
-use crate::input::{Event as Input, Parser};
+use crate::input::Parser;
 use crate::render::{Rect, View};
-use crate::rpc::{Msg, Nvim, handle, read_loop};
-use io::{spawn_acceptor, spawn_pane, spawn_writer};
+use crate::rpc::{Msg, Nvim, handle};
+use io::{spawn_pane, spawn_writer};
 
 const LUA: &str = include_str!("windows.lua");
 
@@ -38,8 +44,9 @@ enum Event {
         rows: usize,
         stream: UnixStream,
     },
-    Input(u32, Vec<u8>),
-    Resized(u32, usize, usize),
+    Input(u32, Vec<u8>, budget::Permit),
+    Resized(u32, usize, usize, budget::Permit),
+    Overloaded(usize, usize),
     Gone(u32),
     SpawnFailed(u32, String),
 }
@@ -57,6 +64,7 @@ struct Pane {
 struct Surface {
     view: View,
     parser: Parser,
+    input_held: Vec<budget::Permit>,
     /// A float a button went down on: its drags and release go there too.
     grab: Option<Rect>,
     frames: Sender<Vec<u8>>,
@@ -80,15 +88,13 @@ struct Daemon {
     socket: PathBuf,
     /// Neovim's current window, as the Lua last said; 0 before setup.
     current: i64,
-    /// A `nvim_set_current_win` of ours not answered yet: reports sent
-    /// before it ran are stale.
-    current_req: Option<u32>,
-    /// Input waiting for `current_req`'s answer.
-    held: Vec<(u32, Vec<Input>)>,
-    /// The pane last typed in. phux's focus is the client's, so a plugin
-    /// can't move it: after `<C-w>l` the keys keep arriving here and must
-    /// keep following Neovim. See [`Daemon::on_input`].
-    typing: Option<u32>,
+    delivery: delivery::Delivery,
+    /// One deferred delivery RPC; a separate fast owner-continuation RPC may
+    /// complete a prefix while that deferred request cannot run.
+    delivery_req: Option<(u32, Option<usize>)>,
+    continuation_req: Option<continuation::Request>,
+    continuation_retry: Instant,
+    started: Instant,
     chan_req: u32,
     setup_req: u32,
     ready: bool,
@@ -101,68 +107,6 @@ struct Daemon {
     splits: HashMap<i64, Split>,
     editor_size: (usize, usize),
     done: bool,
-}
-
-/// Runs until Neovim exits or the last pane goes away.
-pub fn run(socket: &Path, args: &[String]) -> std::io::Result<()> {
-    let _ = std::fs::remove_file(socket);
-    let listener = UnixListener::bind(socket)?;
-    let (tx, rx) = channel();
-    spawn_acceptor(listener, tx.clone());
-    let first = wait_for_launcher(&rx);
-    let (nvim, stdout) = Nvim::spawn(args)?;
-    let reader = tx.clone();
-    std::thread::spawn(move || {
-        read_loop(stdout, |m| {
-            let _ = reader.send(Event::Nvim(m));
-        });
-        let _ = reader.send(Event::NvimExited);
-    });
-    let mut d = Daemon {
-        nvim,
-        events: tx,
-        grids: Grids::default(),
-        panes: vec![Pane {
-            id: STARTUP_PANE,
-            terminal: None,
-            win: None,
-            surface: None,
-            last_asked: (0, 0, 0),
-        }],
-        next_pane: 1,
-        socket: socket.to_owned(),
-        current: 0,
-        current_req: None,
-        held: Vec::new(),
-        typing: None,
-        chan_req: 0,
-        setup_req: 0,
-        ready: false,
-        asked: HashSet::new(),
-        closing: HashSet::new(),
-        reopening: HashSet::new(),
-        splits: HashMap::new(),
-        editor_size: (0, 0),
-        done: false,
-    };
-    if let Some(event) = first {
-        d.handle(event);
-        d.attach();
-        while !d.done {
-            let Ok(event) = rx.recv() else { break };
-            d.handle(event);
-        }
-    }
-    d.shutdown();
-    let _ = std::fs::remove_file(socket);
-    // a clean end needs no log
-    let _ = std::fs::remove_file(socket.with_extension("log"));
-    Ok(())
-}
-
-/// The launcher connects right after starting us, or something went wrong.
-fn wait_for_launcher(rx: &Receiver<Event>) -> Option<Event> {
-    rx.recv_timeout(Duration::from_secs(10)).ok()
 }
 
 fn int(n: usize) -> Value {
@@ -187,21 +131,6 @@ impl Daemon {
             .request("nvim_ui_attach", vec![int(cols), int(rows), opts]);
         self.chan_req = self.nvim.request("nvim_get_api_info", vec![]);
         self.nvim.flush();
-    }
-
-    fn shutdown(&mut self) {
-        for p in &self.panes {
-            if let Some(s) = &p.surface {
-                let _ = s.stream.shutdown(Shutdown::Both);
-            }
-        }
-        if let Ok(pid) = i32::try_from(self.nvim.child.id()) {
-            // SAFETY: `pid` is our own child, not yet reaped. SIGHUP makes
-            // Neovim preserve swap files and exit; if it exited already the
-            // zombie still holds the pid.
-            unsafe { libc::kill(pid, libc::SIGHUP) };
-        }
-        let _ = self.nvim.child.wait();
     }
 
     fn pane(&self, id: u32) -> Option<&Pane> {
@@ -236,8 +165,14 @@ impl Daemon {
                 rows,
                 stream,
             } => self.on_connected(pane, terminal, (cols, rows), stream),
-            Event::Input(pane, bytes) => self.on_input(pane, &bytes),
-            Event::Resized(pane, cols, rows) => self.on_resized(pane, cols, rows),
+            Event::Input(pane, bytes, permit) => self.on_input(pane, &bytes, permit),
+            Event::Resized(pane, cols, rows, _permit) => self.on_resized(pane, cols, rows),
+            Event::Overloaded(bytes, batches) => {
+                eprintln!(
+                    "phux-nvim: input admission budget exhausted; high-water bytes={bytes} batches={batches}; queued input refused"
+                );
+                self.done = true;
+            }
             Event::Gone(pane) => self.on_gone(pane),
             Event::SpawnFailed(pane, why) => {
                 eprintln!("phux-nvim: a pane failed: {why}");
@@ -254,10 +189,7 @@ impl Daemon {
                 self.nvim.flush();
             }
             Msg::Response { id, err, result } => {
-                if Some(id) == self.current_req {
-                    self.current_req = None;
-                    self.release_held();
-                }
+                self.delivery_response(id, err.is_none(), &result);
                 if let Some(e) = err {
                     eprintln!("phux-nvim: neovim: {e}");
                 } else if id == self.chan_req {
@@ -304,11 +236,19 @@ impl Daemon {
                     self.draw();
                 }
             }
-            // from before our own change ran; the report after it is coming
-            "phux_nvim_win" if self.current_req.is_none() => {
+            // Global editor focus is rendering information, never input authority.
+            "phux_nvim_win" => {
                 self.current = win;
                 self.follow_focus();
                 self.draw();
+            }
+            "phux_nvim_fence" => {
+                let sequence = params.first().and_then(Value::as_u64).unwrap_or(0);
+                if params.get(2).and_then(Value::as_bool) == Some(false) {
+                    eprintln!("phux-nvim: target changed or closed; queued input tail refused");
+                }
+                self.delivery.fenced(sequence);
+                self.pump_delivery();
             }
             "phux_nvim_reopen" => {
                 if self.pane_of_win(win).is_some() {
@@ -491,6 +431,7 @@ impl Daemon {
         p.surface = Some(Surface {
             view: View::new(cols, rows),
             parser: Parser::default(),
+            input_held: Vec::new(),
             grab: None,
             frames,
             stream,
@@ -555,9 +496,6 @@ impl Daemon {
         };
         let win = self.panes[i].win;
         self.panes.remove(i);
-        if self.typing == Some(id) {
-            self.typing = None;
-        }
         if self.panes.is_empty() {
             self.done = true;
             return;

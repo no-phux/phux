@@ -113,6 +113,7 @@ fn actions_run_only_the_plugins_own_from_a_press_once() {
         d.plugins.actions.config = plugin.config();
         d.plugins.actions.log = out_dir.path().join("actions.log");
     });
+    admit_native_source(&mut rt, &plugin.config());
     for at in 1..4 {
         poll(&mut rt, f64::from(at) * 0.05);
     }

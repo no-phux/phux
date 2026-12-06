@@ -135,6 +135,71 @@ api.nvim_create_autocmd('WinNew', {
   end,
 })
 
+-- Floats/subcontexts stay inside their physical pane. Global editor focus
+-- never grants permission to redirect another pane's input.
+local function owner()
+  local cur = api.nvim_get_current_win()
+  local seen = {}
+  while api.nvim_win_is_valid(cur) and not seen[cur] do
+    seen[cur] = true
+    local config = api.nvim_win_get_config(cur)
+    if config.relative == '' then return cur end
+    -- Relative floats can nest; use their actual anchor, not a stale report.
+    if not config.win or config.win == 0 then return last or 0 end
+    cur = config.win
+  end
+  return last or 0
+end
+
+local target
+local refused = false
+function M.select(win)
+  if not shown(win) then error('physical pane window closed') end
+  if owner() ~= win then api.nvim_set_current_win(win) end
+  last = win
+  target = win
+  refused = false
+end
+
+function M.paste(win, text, phase)
+  M.select(win)
+  return api.nvim_paste(text, true, phase)
+end
+
+-- SafeState is Neovim's processing boundary: no typeahead, mapping, operator,
+-- completion or half-command remains. A synthetic key would BREAK an ordinary
+-- mapping prefix (e.g. separately read j/k). Arming never injects editor input.
+local fence
+function M.fence(sequence)
+  fence = sequence
+end
+api.nvim_create_autocmd('SafeState', {
+  group = group,
+  callback = function()
+    if not fence then return end
+    local sequence = fence
+    fence = nil
+    vim.rpcnotify(chan, 'phux_nvim_fence', sequence, owner(), not refused)
+  end,
+})
+
+vim.on_key(function(key, typed)
+  -- Closure revokes the ENTIRE queued tail, including generated mapping RHS.
+  -- Check before the exemption: a later physical key may expand after closure.
+  if target and not api.nvim_win_is_valid(target) then
+    refused = true
+    return ''
+  end
+  -- While the captured target is live, generated RHS may act on global state.
+  if typed == '' or key ~= typed then return end
+  -- Window movement inside an unfinished command does not authorize physical
+  -- continuation input to follow global current into another pane.
+  if target and owner() ~= target then
+    refused = true
+    return ''
+  end
+end, api.nvim_create_namespace('phux_nvim_target'))
+
 local pending = false
 local function report()
   pending = false

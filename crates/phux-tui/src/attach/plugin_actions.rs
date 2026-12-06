@@ -5,11 +5,10 @@ use std::time::Duration;
 use phux_plugin::{ActionContext, ActionTarget};
 use phux_protocol::ResourceId;
 
-use super::jobs::{Job, JobDone, JobKind, Toast};
+use super::jobs::Toast;
 
-/// Cap on a TUI-triggered action's runtime: it runs detached, so a hung
-/// plugin must not leak a child (`phux-plugin` kills it on timeout).
-const PLUGIN_ACTION_TIMEOUT: Duration = Duration::from_secs(30);
+/// Legacy runtime cap; the shared supervisor also observes owner cancellation.
+pub(in crate::attach) const PLUGIN_ACTION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The outcome of one plugin action run, as its failure toast reads it.
 #[derive(Debug)]
@@ -22,38 +21,16 @@ struct PluginRunResult {
     result: Result<phux_plugin::PluginActionOutput, String>,
 }
 
-/// One plugin action as a background job through
-/// [`phux_plugin::run_configured_action_logged`]; a failure toasts.
-pub(in crate::attach) fn plugin_job(
+/// Present a privately admitted completion; this never starts a job or resolves config.
+pub(in crate::attach) fn completion_toast(
     plugin_id: String,
     action_id: String,
-    context: ActionContext,
-) -> Job {
-    Job::new(
-        JobKind::PluginAction,
-        run_plugin_action(plugin_id, action_id, context),
-    )
-}
-
-async fn run_plugin_action(
-    plugin_id: String,
-    action_id: String,
-    context: ActionContext,
-) -> JobDone {
-    let config_path = phux_config::loader::config_path();
-    let request = phux_plugin::PluginActionRequest {
-        plugin_id: plugin_id.clone(),
-        action_id: action_id.clone(),
-        timeout: Some(PLUGIN_ACTION_TIMEOUT),
-        cwd: None,
-        context,
-    };
+    result: Result<phux_plugin::PluginActionOutput, String>,
+) -> Option<Toast> {
     let result = PluginRunResult {
-        result: phux_plugin::run_configured_action_logged(&config_path, &request)
-            .await
-            .map_err(|err| err.to_string()),
         plugin_id,
         action_id,
+        result,
     };
     tracing::info!(
         plugin = %result.plugin_id,
@@ -61,7 +38,7 @@ async fn run_plugin_action(
         ok = run_succeeded(&result),
         "plugin action finished",
     );
-    failure_toast(&result).map_or_else(JobDone::quiet, JobDone::toast)
+    failure_toast(&result)
 }
 
 /// Capture presentation and route before the job can outlive focus or attach.

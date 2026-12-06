@@ -105,14 +105,16 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 },
             ));
         }
-        if desk.keyboard().is_some_and(|(_, view)| view.is_some())
-            && desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
-        {
+        if desk.keyboard().is_some_and(|(_, view)| view.is_some()) {
             let key = "phone-show-keyboard";
             let label = "Show keyboard";
             let keyboard = canvas_action(key, label, &icons::KEYBOARD_SHOW, p, |d, tx| {
                 d.close_phone_navigation();
-                d.toggle_keyboard(tx);
+                // UIKit can hide its keyboard while Rune still wants it.
+                // An explicit request must show it, not toggle that intent off.
+                if let Some(phone) = &mut d.phone {
+                    phone.keyboard = true;
+                }
                 tx.blur();
             });
             rows.push(crate::ui::phone::hosted(
@@ -120,7 +122,9 @@ fn canvas_actions(desk: &Desk, p: &Look) -> Vec<El> {
                 keyboard,
                 crate::mobile::Control::painted(key, label, true),
             ));
-            if desk.composer_terminal_owner().is_some() {
+            if desk.phone.as_ref().is_some_and(|phone| !phone.keyboard)
+                && desk.composer_terminal_owner().is_some()
+            {
                 rows.push(canvas_action(
                     "phone-show-composer",
                     "Show composer",
@@ -151,11 +155,10 @@ fn canvas_action(
     p: &Look,
     action: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
 ) -> El {
-    control(key, label, p, action)
+    let body = row()
         .w_full()
         .gap(p.space.s2)
-        .px(grid::inset(p))
-        .py(p.space.s1)
+        .items_start()
         .child(lead_icon(icon, p.roles.text.dim.paint(), p))
         .child(
             text(label.to_owned())
@@ -165,14 +168,19 @@ fn canvas_action(
                 .color(p.roles.text.text.paint())
                 .wrap()
                 .a11y_hidden(),
-        )
+        );
+    control(key, label, p, action)
+        .w_full()
+        .px(grid::inset(p))
+        .py(p.space.s1)
+        .child(body)
 }
 
 /// An action's icon in the rows' leading column.
 fn lead_icon(icon: &'static rune::Icon, ink: rune::Color, p: &Look) -> El {
     grid::lead_slot(
         rune::icon(icon, grid::glyph(p)).color(ink),
-        grid::glyph(p),
+        p.phone.label.line_px(),
         p,
     )
     .a11y_hidden()
@@ -182,6 +190,31 @@ fn lead_icon(icon: &'static rune::Icon, ink: rune::Color, p: &Look) -> El {
 fn news_row(desk: &Desk, p: &Look) -> El {
     let unread = desk.news.unread;
     let s = &p.space;
+    let body = row()
+        .w_full()
+        .gap(s.s2)
+        .items_start()
+        .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
+        .child(
+            text("What's new")
+                .grow(1.0)
+                .min_w(0.0)
+                .font(p.phone.label.medium())
+                .color(p.roles.text.text.paint())
+                .wrap()
+                .shrink()
+                .a11y_hidden(),
+        )
+        // The unread dot sits where a row's chevron or check would.
+        .child(grid::trail_slot(
+            unread.then(|| {
+                el().size(s.s2, s.s2)
+                    .radius(s.s1)
+                    .fill(crate::ui::news::unread_tone(p))
+            }),
+            p.phone.label.line_px(),
+            p,
+        ));
     control(
         "phone-action-news",
         crate::ui::news::bell_name(desk),
@@ -189,30 +222,9 @@ fn news_row(desk: &Desk, p: &Look) -> El {
         |d: &mut Desk, tx| d.phone_news(tx),
     )
     .w_full()
-    .gap(s.s2)
     .px(grid::inset(p))
     .py(s.s1)
-    .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
-    .child(
-        text("What's new")
-            .grow(1.0)
-            .min_w(0.0)
-            .font(p.phone.label.medium())
-            .color(p.roles.text.text.paint())
-            .wrap()
-            .shrink()
-            .a11y_hidden(),
-    )
-    // The unread dot sits where a row's chevron or check would.
-    .child(grid::trail_slot(
-        unread.then(|| {
-            el().size(s.s2, s.s2)
-                .radius(s.s1)
-                .fill(crate::ui::news::unread_tone(p))
-        }),
-        grid::trail_w(p),
-        p,
-    ))
+    .child(body)
 }
 
 /// Availability follows each action's real target, not merely the terminal
@@ -261,6 +273,23 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     } else {
         p.roles.text.dim.paint()
     };
+    // The whole body remains centred in the touch target. Its marks follow
+    // the first line without changing padding when an intermediate size wraps.
+    let body = row()
+        .w_full()
+        .gap(p.space.s2)
+        .items_start()
+        .child(lead_icon(icon, glyph_ink, p))
+        .child(
+            text(command.title.to_owned())
+                .grow(1.0)
+                .min_w(0.0)
+                .shrink()
+                .font(p.phone.label.medium())
+                .color(ink)
+                .wrap()
+                .a11y_hidden(),
+        );
     let row = control(
         &format!("phone-action-{action:?}"),
         command.title,
@@ -268,19 +297,8 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         move |d, tx| d.phone_action(action, tx),
     )
     .w_full()
-    .gap(p.space.s2)
     .px(grid::inset(p))
     .py(p.space.s1)
-    .child(lead_icon(icon, glyph_ink, p))
-    .child(
-        text(command.title.to_owned())
-            .grow(1.0)
-            .min_w(0.0)
-            .shrink()
-            .font(p.phone.label.medium())
-            .color(ink)
-            .wrap()
-            .a11y_hidden(),
-    );
+    .child(body);
     if disabled { row.inert() } else { row }
 }

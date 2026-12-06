@@ -31,6 +31,27 @@ Roles launch as plain shells, not real agent binaries. Customize with `AGENT_BEN
 `AGENT_BENCH_PROFILE`, `AGENT_BENCH_STATE`, `AGENT_BENCH_ROLE`,
 and `AGENT_BENCH_KEYS`.
 
+## Persistent state and migration
+
+Runtime invocations default to `PHUX_PLUGIN_STATE` outside the package:
+integration links use its `integrations/` subdirectory; bench tables use the
+state root. `AGENT_TOOLS_STATE_DIR`, `AGENT_BENCH_STATE_DIR`, and
+`AGENT_BENCH_STATE` still override those defaults. A sidecar-specific state
+path is used as supplied, never collapsed into a shared parent. Running the
+scripts directly from managed revisions resolves that external root through
+`phux plugin state-path MANIFEST --default-for-script` (`PHUX_BIN` selects the CLI).
+Rust determines ownership through canonical paths, including symlinked stores;
+unmanaged checkouts still default to `<plugin>/state`. Implicit defaults require
+the resolver; failure never falls back into code. Explicit overrides bypass resolution.
+
+Managed updates and bundled refreshes copy known legacy `state/` without
+overwriting, preserve originals and retain the complete previous tree.
+Identical files make interrupted migration restartable; initial conflicts stop
+the update and report the exact paths for comparison. Successful migrations
+record durable source-content receipts under `.phux-legacy-migrations/` in the
+external state root, so later updates do not replay stale originals over evolved
+state. Unknown package-local files remain at their original absolute paths.
+
 ## Integration templates
 
 `integrations/*.toml` are sample manifests for terminal-native agents
@@ -46,8 +67,8 @@ Claude Code hooks, `pi`, `omp`, `opencode` from their phux extensions). With
 this plugin enabled, `phux archive export` archives that session's native id
 and `phux archive import` resumes it through the template's `resume_args`.
 
-- `link-integration` / `unlink-integration` write only plugin-local state under
-  `state/integrations`; they never install or run the agent. They default to
+- `link-integration` / `unlink-integration` write under
+  `$PHUX_PLUGIN_STATE/integrations`; they never install or run the agent. They default to
   Codex and Claude Code. For the scripts' environment overrides, run them
   directly rather than through the action runner.
 - `status-integrations` reports `missing`, `current`, or `outdated` against the

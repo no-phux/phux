@@ -1,0 +1,31 @@
+id = "com.phux.example.external-picker"
+name = "External picker"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+description = "Pick a file, project, or link from captured session facts."
+platforms = ["linux", "macos"]
+
+[[actions]]
+id = "file"
+title = "Pick a file"
+contexts = ["pane"]
+command = ["python3", "picker.py", "file"]
+protocol = "stdio-v1"
+capabilities = ["paths.read", "client.input", "client.pick", "panes.paste"]
+shortcut = "ctrl+alt+f"
+
+[[actions]]
+id = "project"
+title = "Pick a project directory"
+contexts = ["pane"]
+command = ["python3", "picker.py", "project"]
+protocol = "stdio-v1"
+capabilities = ["paths.read", "client.input", "client.pick", "panes.paste"]
+
+[[actions]]
+id = "link"
+title = "Pick a session link"
+contexts = ["pane"]
+command = ["python3", "picker.py", "link"]
+protocol = "stdio-v1"
+capabilities = ["panes.read", "client.pick", "panes.paste"]

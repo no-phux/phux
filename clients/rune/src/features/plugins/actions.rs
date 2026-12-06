@@ -11,9 +11,7 @@ use phux_plugin::{ConfiguredAction, ConfiguredLink};
 use crate::palette::{Item, Target};
 
 /// The catalog a load answers with: actions and link handlers.
-pub(crate) type Catalog = Result<(Vec<ConfiguredAction>, Vec<ConfiguredLink>), String>;
-/// How an action run ended.
-pub(crate) type Finished = Result<(), String>;
+pub(crate) type Catalog = Result<super::catalog::Loaded, String>;
 
 pub(crate) struct Actions {
     pub(crate) config: PathBuf,
@@ -22,7 +20,13 @@ pub(crate) struct Actions {
     /// The `[[links]]` handlers a ⌘-click consults first.
     pub(crate) links: Vec<ConfiguredLink>,
     pub(crate) loading: Option<Receiver<Catalog>>,
-    pub(crate) running: Option<Receiver<Finished>>,
+    pub(crate) running: Option<super::legacy::Job>,
+    pub(crate) retired: Vec<super::legacy::Job>,
+    pub(crate) snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
+    pub(crate) checked: f64,
+    pub(crate) rejected: Option<phux_plugin::catalog::CatalogSnapshot>,
+    pub(crate) rejected_reason: Option<String>,
+    pub(crate) notes: std::collections::VecDeque<String>,
 }
 
 impl Default for Actions {
@@ -34,17 +38,50 @@ impl Default for Actions {
             links: Vec::new(),
             loading: None,
             running: None,
+            retired: Vec::new(),
+            snapshot: None,
+            checked: -10.0,
+            rejected: None,
+            rejected_reason: None,
+            notes: std::collections::VecDeque::new(),
         }
     }
 }
 
 impl Actions {
-    pub(crate) fn items(&self) -> impl Iterator<Item = Item> + '_ {
+    pub(crate) fn note(&mut self, mut text: String) {
+        while self.notes.len() >= 16 {
+            self.notes.pop_front();
+        }
+        if text.len() > 4096 {
+            let mut end = 4093;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+            text.push('…');
+        }
+        self.notes.push_back(text);
+    }
+
+    pub(crate) fn items<'a>(
+        &'a self,
+        keys: &'a crate::keys::Keymap,
+    ) -> impl Iterator<Item = Item> + 'a {
         self.catalog.iter().map(|action| Item {
             title: action.title.clone(),
-            detail: action.plugin.clone(),
+            detail: format!(
+                "{} {}",
+                action.plugin,
+                keys.plugin_hint(&action.plugin, &action.id)
+            )
+            .trim_end()
+            .to_owned(),
             kind: "action",
-            target: Target::Extension(action.clone()),
+            target: Target::Extension(
+                action.clone(),
+                self.snapshot.as_ref().map_or(0, |s| s.generation),
+            ),
         })
     }
 }

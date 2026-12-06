@@ -11,7 +11,13 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::render::chrome::status_bar::widgets::WidgetError;
-use phux_config::keybind::{BindingDiagnostic, Resolver};
+use phux_config::keybind::Resolver;
+pub(crate) mod health;
+mod keys;
+mod reload;
+mod source;
+use keys::merged_keybindings;
+pub(crate) use keys::{build_resolver_from, keybind_error_line};
 use phux_config::plugin::PluginManifest;
 use phux_config::plugin::actions::{self, PluginActionEntry};
 use phux_config::{Config, ConfigError, KeybindingsCfg, SidebarPosition};
@@ -69,6 +75,12 @@ pub struct TuiSettings {
     /// Palette rows + manifest `keys` merged into the prefix
     /// table.
     pub(crate) plugin_actions: Vec<PluginActionEntry>,
+    /// Shared effective generation; invalid replacements retain this snapshot.
+    pub(crate) catalog: phux_plugin::catalog::CatalogSnapshot,
+    /// Current normalized intent and observed native registration evidence.
+    pub(crate) health: health::NativeHealth,
+    /// Compatibility script accepted with this exact settings generation.
+    pub(crate) lua_path: Option<std::path::PathBuf>,
     /// The hostable pane entries committing `plugin-pane`.
     pub(crate) plugin_panes: Vec<PluginPaneEntry>,
     /// Enabled plugins' `[[sidebar]]` sections.
@@ -129,8 +141,9 @@ impl TuiSettings {
     /// load yields the shipped defaults and the load error on the bar.
     #[must_use]
     pub(crate) fn load_tolerant() -> Self {
-        match phux_config::loader::load() {
-            Ok(cfg) => Self::tolerant_from(&cfg),
+        let path = phux_config::loader::config_path();
+        match source::load(&path) {
+            Ok(source) => Self::tolerant_at(&source.cfg, Some(&path), &source.global_unbound),
             Err(err) => Self::without_config(&err),
         }
     }
@@ -142,8 +155,9 @@ impl TuiSettings {
     ///
     /// A single-problem message for a toast; never a partial result.
     pub fn load_strict(path: &Path) -> Result<Self, String> {
-        let cfg = phux_config::loader::load_from(path).map_err(|err| err.to_string())?;
-        Self::strict_from(&cfg)
+        let source = source::load(path).map_err(|err| err.to_string())?;
+        let catalog = crate::attach::plugin_catalog::snapshot(&source.cfg, path);
+        Self::strict_catalog(&source.cfg, path, catalog, &source.global_unbound)
     }
 
     /// A cache-cold sidebar painter carrying everything the config gives it.
@@ -155,18 +169,6 @@ impl TuiSettings {
             .with_session_colors(self.sessions.clone())
     }
 
-    /// Re-read `path` and swap the reloadable subset in, or leave `self`
-    /// untouched.
-    ///
-    /// # Errors
-    ///
-    /// The [`Self::load_strict`] message.
-    pub(crate) fn reload_in_place(&mut self, path: &Path) -> Result<(), String> {
-        let new = Self::load_strict(path)?;
-        self.adopt_reload(new);
-        Ok(())
-    }
-
     /// Take the reloadable subset from `new` (sidebar geometry and the mouse
     /// gate take effect on the next attach).
     pub(crate) fn adopt_reload(&mut self, new: Self) {
@@ -175,6 +177,11 @@ impl TuiSettings {
         self.theme = new.theme;
         self.chrome = new.chrome;
         self.status_bar = new.status_bar;
+        let generation = self.catalog.generation.saturating_add(1);
+        self.catalog = new.catalog;
+        self.catalog.generation = generation;
+        self.lua_path = new.lua_path;
+        self.health = new.health;
         self.plugin_actions = new.plugin_actions;
         self.plugin_panes = new.plugin_panes;
         self.plugin_sidebar = new.plugin_sidebar;
@@ -201,6 +208,7 @@ impl TuiSettings {
         let mut status_bar = StatusBarPainter::error_line(config_error_line(err));
         status_bar.set_theme(&settings.theme);
         settings.status_bar = Some(status_bar);
+        settings.health.rejected = Some(err.to_string());
         settings
     }
 
@@ -209,7 +217,17 @@ impl TuiSettings {
     /// config error already does.
     #[must_use]
     pub(crate) fn tolerant_from(cfg: &Config) -> Self {
-        let manifests = enabled_manifests(cfg);
+        Self::tolerant_at(cfg, None, &std::collections::BTreeSet::new())
+    }
+
+    fn tolerant_at(
+        cfg: &Config,
+        path: Option<&Path>,
+        unbound: &std::collections::BTreeSet<phux_config::keybind::KeyChord>,
+    ) -> Self {
+        let source = path.map_or_else(phux_config::loader::config_path, Path::to_path_buf);
+        let catalog = crate::attach::plugin_catalog::snapshot(cfg, &source);
+        let manifests = crate::attach::plugin_catalog::manifests(&catalog);
         let mut status_bar = match compose_status_bar(cfg, &manifests) {
             Ok(painter) => painter,
             Err(err) => {
@@ -217,12 +235,12 @@ impl TuiSettings {
                 Some(StatusBarPainter::error_line(config_error_line(&err)))
             }
         };
-        let lua = crate::lua::snapshot(cfg);
+        let lua = crate::lua::snapshot_at(cfg, &source);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
         plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref());
+        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
         let (resolver, diagnostics) = build_resolver_from(&keybindings);
         if !diagnostics.is_empty()
             && !status_bar
@@ -234,17 +252,17 @@ impl TuiSettings {
             )));
         }
         let theme = Theme::from_cfg(&viewed_theme(cfg), &manifests);
-        crate::lua::adopt(cfg);
         Self::assemble(
             cfg,
             keybindings,
             resolver,
             status_bar,
             plugin_actions,
-            plugin_panes,
-            plugin_sidebar,
+            (plugin_panes, plugin_sidebar),
+            catalog,
         )
         .with_theme(theme)
+        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone()))
     }
 
     /// Build strictly: any widget or binding failure fails the build.
@@ -252,17 +270,34 @@ impl TuiSettings {
     /// # Errors
     ///
     /// The widget or keybinding error, rendered for a toast.
+    #[cfg(test)]
     pub(crate) fn strict_from(cfg: &Config) -> Result<Self, String> {
-        let manifests = enabled_manifests(cfg);
+        Self::strict_at(cfg, &phux_config::loader::config_path())
+    }
+
+    #[cfg(test)]
+    fn strict_at(cfg: &Config, path: &Path) -> Result<Self, String> {
+        let catalog = crate::attach::plugin_catalog::snapshot(cfg, path);
+        Self::strict_catalog(cfg, path, catalog, &std::collections::BTreeSet::new())
+    }
+
+    fn strict_catalog(
+        cfg: &Config,
+        path: &Path,
+        catalog: phux_plugin::catalog::CatalogSnapshot,
+        unbound: &std::collections::BTreeSet<phux_config::keybind::KeyChord>,
+    ) -> Result<Self, String> {
+        crate::attach::plugin_catalog::validate(&catalog)?;
+        let manifests = crate::attach::plugin_catalog::manifests(&catalog);
         // Widget composition is the one post-parse validation step that can
         // still reject the config.
         let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
-        let lua = crate::lua::snapshot(cfg);
+        let lua = crate::lua::snapshot_at(cfg, path);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
         plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
-        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref());
+        let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
         // Strict on purpose: reload is all-or-nothing. The refusal names the
         // binding, so the toast says which line of the file to fix.
         let (resolver, diagnostics) = Resolver::new_lenient(&keybindings);
@@ -272,17 +307,22 @@ impl TuiSettings {
         // A `[theme] name` that resolves to nothing is a config error too.
         let theme =
             Theme::resolve(&viewed_theme(cfg), &manifests).map_err(|err| err.to_string())?;
-        crate::lua::adopt(cfg);
         Ok(Self::assemble(
             cfg,
             keybindings,
             resolver,
             status_bar,
             plugin_actions,
-            plugin_panes,
-            plugin_sidebar,
+            (plugin_panes, plugin_sidebar),
+            catalog,
         )
-        .with_theme(theme))
+        .with_theme(theme)
+        .with_lua_path(lua.as_ref().map(|loaded| loaded.path.clone())))
+    }
+
+    fn with_lua_path(mut self, path: Option<std::path::PathBuf>) -> Self {
+        self.lua_path = path;
+        self
     }
 
     /// Adopt `theme`, including the status bar's theme-derived colours: the
@@ -303,15 +343,16 @@ impl TuiSettings {
         resolver: Resolver,
         status_bar: Option<StatusBarPainter>,
         plugin_actions: Vec<PluginActionEntry>,
-        plugin_panes: Vec<PluginPaneEntry>,
-        plugin_sidebar: Vec<PluginSectionSpec>,
+        projections: (Vec<PluginPaneEntry>, Vec<PluginSectionSpec>),
+        catalog: phux_plugin::catalog::CatalogSnapshot,
     ) -> Self {
+        let (plugin_panes, plugin_sidebar) = projections;
         crate::attach::set_new_tab_after_current(cfg.chrome.new_tab_after_current);
         crate::attach::set_dim_unfocused(cfg.chrome.dim_unfocused);
         crate::attach::set_server_restores(cfg.restore.on_start);
         phux_client::session_order::set_recent_first(cfg.sidebar.recent_first);
         phux_config::pane_icon::learn(cfg.icons.clone());
-        Self {
+        let mut settings = Self {
             which_key: WhichKey {
                 enabled: keybindings.which_key,
                 delay: Duration::from_millis(keybindings.which_key_delay_ms),
@@ -324,6 +365,9 @@ impl TuiSettings {
             plugin_actions,
             plugin_panes,
             plugin_sidebar,
+            health: health::NativeHealth::empty(&catalog),
+            catalog,
+            lua_path: None,
             sessions: cfg.sessions.clone(),
             sidebar: SidebarSettings {
                 enabled: cfg.sidebar.enabled,
@@ -339,7 +383,9 @@ impl TuiSettings {
             notifications: cfg.notifications,
             outer_title: cfg.chrome.title.clone(),
             host_themes: cfg.any_host_theme(),
-        }
+        };
+        settings.health = health::NativeHealth::observe(&settings);
+        settings
     }
 }
 
@@ -361,32 +407,6 @@ pub(crate) const fn sidebar_edge(position: SidebarPosition) -> SidebarEdge {
         SidebarPosition::Right => SidebarEdge::Right,
         SidebarPosition::Left => SidebarEdge::Left,
     }
-}
-
-/// Enabled plugins' manifests, resolved like `phux config run` does; broken
-/// ones are skipped with a warning.
-fn enabled_manifests(cfg: &Config) -> Vec<PluginManifest> {
-    if cfg.plugins.is_empty() {
-        return Vec::new();
-    }
-    phux_config::plugin::load_enabled_manifests(&phux_config::loader::config_path(), &cfg.plugins)
-}
-
-/// Keybindings with plugin `keys` merged in (user config wins), cached.
-fn merged_keybindings(
-    cfg: &Config,
-    plugin_actions: &[PluginActionEntry],
-    lua: Option<&phux_lua::worker::Loaded>,
-) -> KeybindingsCfg {
-    let mut kb = cfg.keybindings.clone();
-    actions::merge_plugin_bindings(&mut kb, plugin_actions);
-    if let Some(lua) = lua {
-        crate::lua::merge_bindings(&mut kb, lua);
-    }
-    for problem in crate::render::overlay::copy_mode::set_copy_mode_keys(&kb.modes) {
-        tracing::warn!("{problem}");
-    }
-    kb
 }
 
 /// Compose the status-bar painter from a config plus enabled plugins'
@@ -412,40 +432,6 @@ pub(crate) fn compose_status_bar(
     let mut painter = StatusBarPainter::new(bar, cfg.status.position.into());
     painter.set_prefix(cfg.keybindings.prefix.clone());
     Ok(Some(painter))
-}
-
-/// Build the lenient [`Resolver`] from the plugin-merged snapshot: each
-/// diagnostic disables only the binding it names (one bad chord once
-/// disabled every binding, `detach` included). Reload stays strict.
-#[must_use]
-pub(crate) fn build_resolver_from(kb: &KeybindingsCfg) -> (Resolver, Vec<BindingDiagnostic>) {
-    let (resolver, diagnostics) = Resolver::new_lenient(kb);
-    for diag in &diagnostics {
-        tracing::warn!(binding = %diag.binding, error = %diag.error, "keybinding disabled");
-    }
-    (resolver, diagnostics)
-}
-
-/// The lenient resolver's diagnostics as a one-line bar error: the first
-/// chord, the reason, how many more, and `phux config check`. Empty input
-/// formats empty.
-#[must_use]
-pub(crate) fn keybind_error_line(diags: &[BindingDiagnostic]) -> String {
-    let Some(first) = diags.first() else {
-        return String::new();
-    };
-    let more = diags.len() - 1;
-    if more == 0 {
-        format!(
-            "keybinding \"{}\" disabled: {} (run: phux config check)",
-            first.binding, first.error
-        )
-    } else {
-        format!(
-            "keybinding \"{}\" disabled: {} (+{more} more; run: phux config check)",
-            first.binding, first.error
-        )
-    }
 }
 
 /// A one-line config error for the bar, pointing at `phux config check`

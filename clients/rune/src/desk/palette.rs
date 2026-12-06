@@ -6,6 +6,7 @@ use super::{Desk, NoticeKind};
 use crate::keys::Shortcut;
 use crate::palette::{self, Hit, Mode, Target};
 
+mod effective_keys;
 mod extensions;
 mod menus;
 mod paths;
@@ -187,7 +188,7 @@ impl Desk {
         out
     }
 
-    /// The palette's rows for the current query, best first.
+    /// Current query's rows, best first.
     pub fn palette_hits(&self) -> Vec<Hit> {
         let topology = self.connection.topology.as_ref();
         let query = &self.palette_query.text;
@@ -200,12 +201,10 @@ impl Desk {
                     native,
                     Self::resource_items(),
                 );
-                self.sectioned(palette::rank(items, query))
+                self.sectioned(palette::rank(self.effective_key_hints(items), query))
             }
             Mode::All => {
-                // The quick terminal's own action leads; then terminals,
-                // sessions and commands; the mirrors, which few reach for,
-                // wait at the end until a query names them.
+                // Quick-terminal action leads; mirrors follow the native rows.
                 let mut items: Vec<palette::Item> = self
                     .quick
                     .is_some()
@@ -224,6 +223,7 @@ impl Desk {
                     self.connection.reorder.order(),
                 ));
                 let server = self.connection.client.as_ref().and_then(|c| c.server());
+                items = self.effective_key_hints(items);
                 for item in &mut items {
                     if let (Target::Action(action), Some(server)) = (&item.target, &server)
                         && let Some(feature) = super::compat::too_old(server, *action)
@@ -247,8 +247,10 @@ impl Desk {
             Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
             Mode::SplitHosts => palette::rank(self.split_host_items(), query),
-            Mode::Shortcuts => palette::rank(palette::shortcut_items(), query),
-            Mode::Essentials => palette::rank(palette::essential_items(), query),
+            Mode::Shortcuts => palette::rank(self.shortcut_catalog(), query),
+            Mode::Essentials => {
+                palette::rank(self.effective_key_hints(palette::essential_items()), query)
+            }
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Sessions => {
                 let mut hits = palette::rank(
@@ -426,7 +428,7 @@ impl Desk {
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Target::Extension(action) => self.run_plugin_action(action),
+            Target::Extension(action, generation) => self.run_plugin_action(action, generation),
             Target::Feature(id) => crate::features::palette_run(self, &id, tx),
             Target::MoveToTab => self.move_to_tab(),
             Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),

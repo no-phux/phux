@@ -57,7 +57,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
         Target::StopForward(_) | Target::StopForwards | Target::ForwardPort(..) => &icons::MACHINES,
         Target::Popup(_) => &icons::BOLT,
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        Target::Extension(_) => &icons::PUZZLE,
+        Target::Extension(..) => &icons::PUZZLE,
         Target::Feature(_) => &icons::PUZZLE,
         Target::Terminal { .. } | Target::Theme(_) => &icons::COMMAND,
     }

@@ -2,9 +2,9 @@
 //!
 //! Config `[[hooks.<name>]]` entries (first match wins; only `run` and the
 //! `noop` sentinel act server-side) and enabled plugins' `[[events]]` hooks
-//! (all matches fire) share one dispatcher. Hooks run as child processes
-//! via [`phux_plugin::run_command_spec`] with the context in `PHUX_*` env
-//! vars, including `PHUX_SOCKET` so a hook's `phux` reaches this server.
+//! (all matches fire) share one reloadable dispatcher. Hooks run as bounded,
+//! cancellable child process groups with context in `PHUX_*` env vars,
+//! including `PHUX_SOCKET` so a hook's `phux` reaches this server.
 //!
 //! `HookDispatcher::fire` is a non-blocking `try_send` onto a bounded
 //! queue (a full queue drops the event); the dispatcher runs each command on
@@ -12,15 +12,21 @@
 //! `state` import cycle is deliberate: it keeps `ClientId` typed.
 
 mod catalog;
+mod dispatch;
+mod output;
+mod owned_group;
 mod spec;
+mod worker;
+pub(crate) use dispatch::{HookDispatcher, spawn_hook_dispatcher};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use phux_config::Action;
-use tokio::sync::{Semaphore, mpsc};
+#[cfg(test)]
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 pub use catalog::{HookCatalog, PluginEventHook};
@@ -214,7 +220,7 @@ pub async fn run_to_completion(
     let runs = matched_runs(catalog, event, server_socket);
     let count = runs.len();
     for run in runs {
-        execute(run, run_log.clone()).await;
+        execute(run, run_log.clone(), CancellationToken::new()).await;
     }
     count
 }
@@ -228,34 +234,6 @@ fn terminal_context(terminal_id: &phux_protocol::ids::ResourceId) -> Vec<(String
         .collect()
 }
 
-/// Cheap, cloneable handle for firing events at the dispatcher task.
-#[derive(Debug, Clone)]
-pub(crate) struct HookDispatcher {
-    tx: mpsc::Sender<HookEvent>,
-}
-
-impl HookDispatcher {
-    /// Queue `event` without blocking; drops (logged) when full or gone.
-    /// Do not call with the state lock held.
-    pub(crate) fn fire(&self, event: HookEvent) {
-        match self.tx.try_send(event) {
-            Ok(()) => {}
-            Err(mpsc::error::TrySendError::Full(event)) => {
-                warn!(event = %event.name, "hook queue full; dropping event");
-            }
-            Err(mpsc::error::TrySendError::Closed(event)) => {
-                debug!(event = %event.name, "hook dispatcher gone; dropping event");
-            }
-        }
-    }
-
-    /// A dispatcher over a raw queue (tests).
-    #[cfg(test)]
-    pub(crate) const fn from_sender(tx: mpsc::Sender<HookEvent>) -> Self {
-        Self { tx }
-    }
-}
-
 /// Fire `event` through the state's dispatcher, if any. Takes the state lock
 /// briefly, so never call it inside `with`/`with_mut`.
 pub(crate) fn fire_hook(state: &crate::state::SharedState, event: HookEvent) {
@@ -263,39 +241,6 @@ pub(crate) fn fire_hook(state: &crate::state::SharedState, event: HookEvent) {
         return;
     };
     dispatcher.fire(event);
-}
-
-/// Spawn the dispatcher on the current `LocalSet` and return its handle.
-///
-/// Each matched command runs on its own task behind the concurrency cap,
-/// with [`HOOK_TIMEOUT`] and `kill_on_drop`; `server_socket` becomes
-/// `PHUX_SOCKET`. Each finished run is appended to `run_log` (the
-/// `phux plugin log` ring) when given. Exits when every handle is dropped.
-#[must_use]
-pub(crate) fn spawn_hook_dispatcher(
-    catalog: HookCatalog,
-    server_socket: Option<PathBuf>,
-    run_log: Option<PathBuf>,
-) -> HookDispatcher {
-    let (tx, mut rx) = mpsc::channel::<HookEvent>(HOOK_EVENT_QUEUE);
-    tokio::task::spawn_local(async move {
-        let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_HOOKS));
-        while let Some(event) = rx.recv().await {
-            for run in matched_runs(&catalog, &event, server_socket.as_deref()) {
-                let semaphore = Arc::clone(&semaphore);
-                let run_log = run_log.clone();
-                tokio::task::spawn_local(async move {
-                    // The semaphore is never closed.
-                    let Ok(_permit) = semaphore.acquire_owned().await else {
-                        return;
-                    };
-                    execute(run, run_log).await;
-                });
-            }
-        }
-        debug!("hook dispatcher exiting (all handles dropped)");
-    });
-    HookDispatcher { tx }
 }
 
 /// One resolved hook execution: a label for logs, the owning plugin (none
@@ -357,6 +302,12 @@ fn matched_runs(
         plugin_env.push((
             "PHUX_PLUGIN_ROOT".to_owned(),
             hook.plugin_root.display().to_string(),
+        ));
+        plugin_env.push((
+            "PHUX_PLUGIN_STATE".into(),
+            phux_plugin::paths::default_plugin_state_dir(&hook.plugin_id)
+                .display()
+                .to_string(),
         ));
         runs.push(HookRun {
             label: format!("plugin.{}.{}", hook.plugin_id, hook.event_id),
@@ -465,20 +416,38 @@ fn action_argv(action: &Action) -> Option<Vec<String>> {
 
 /// Run one hook child to completion, log the outcome, and append it to
 /// `run_log` when given.
-async fn execute(run: HookRun, run_log: Option<PathBuf>) {
+async fn execute(run: HookRun, run_log: Option<PathBuf>, cancel: CancellationToken) {
     let label = run.label;
     let argv = run.spec.argv.clone();
-    let result = phux_plugin::run_command_spec(run.spec).await;
+    let result = async {
+        prepare_hook_state(run.plugin_id.as_deref(), &run.spec)?;
+        worker::run(run.spec, cancel).await
+    }
+    .await;
     log_outcome(&label, &result);
     if let Some(path) = run_log {
-        let record = phux_plugin::run_log::RunRecord::from_hook(
-            &label,
-            run.plugin_id.as_deref(),
-            &argv,
-            &result,
-        );
+        let record = worker::record(&label, run.plugin_id.as_deref(), &argv, &result);
         phux_plugin::run_log::record_async(path, record).await;
     }
+}
+
+fn prepare_hook_state(
+    plugin: Option<&str>,
+    spec: &phux_plugin::CommandSpec,
+) -> std::io::Result<()> {
+    let Some(plugin) = plugin else {
+        return Ok(());
+    };
+    let state = spec
+        .env
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "PHUX_PLUGIN_STATE")
+        .map_or_else(
+            || phux_plugin::paths::default_plugin_state_dir(plugin),
+            |(_, value)| PathBuf::from(value),
+        );
+    phux_plugin::paths::create_state_dir(&state)
 }
 
 /// Trace one hook outcome: failures warn, successes debug.

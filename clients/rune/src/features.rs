@@ -34,6 +34,17 @@ const ALL: &[&dyn Feature] = &[
 /// does without the feature, so a feature implements only the seams it
 /// uses, and keeps its own `cfg` gates behind them.
 pub(crate) trait Feature {
+    /// Window-local admission/retirement before a client is required. This also
+    /// runs disconnected, so an old presentation cannot borrow a successor.
+    fn before_poll(&self, _desk: &mut Desk) -> bool {
+        false
+    }
+
+    /// Window teardown: retire feature-owned work before ordinary view release.
+    /// A feature may hand its existing owner to non-UI cleanup; never close
+    /// unrelated durable resources as a generic window-exit policy.
+    fn shutdown(&self, _desk: &mut Desk) {}
+
     /// The desktop app is made and its loop is about to run: `window` is
     /// the main window, for handlers the system calls from outside it.
     fn launch(&self, _window: &rune::AppHandle<Desk>) {}
@@ -119,6 +130,23 @@ pub(crate) trait Feature {
     /// Run the palette row `id` picked; true when it was this feature's.
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
         false
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) type CallerFence = Box<dyn Fn(&Desk) -> bool>;
+#[cfg(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos")))]
+pub(crate) type PresentationFence = CallerFence;
+
+pub(crate) fn before_poll(desk: &mut Desk) -> bool {
+    ALL.iter().fold(false, |changed, feature| {
+        feature.before_poll(desk) | changed
+    })
+}
+
+pub(crate) fn shutdown(desk: &mut Desk) {
+    for feature in ALL {
+        feature.shutdown(desk);
     }
 }
 
@@ -228,8 +256,18 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
 /// own adds a field here, never to `Desk` (DEVELOP.md, "Shape").
+impl Features {
+    pub(crate) fn with_keys(file: &phux_config_core::RuneCfg) -> Self {
+        Self {
+            keys: crate::keys::Keymap::new(&file.keys, file.key_defaults != Some(false)),
+            ..Default::default()
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Features {
+    pub(crate) keys: crate::keys::Keymap,
     #[cfg_attr(
         not(feature = "opencode-view"),
         expect(dead_code, reason = "empty without opencode-view")

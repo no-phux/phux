@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.82"
+version = "0.1.83"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
@@ -32,17 +32,18 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 # Packaged qualification and the updater's GPU launch check use headless tooling.
 # `x11` is opt-in since Rune 6dbd757: without it a Linux window opens only on
 # Wayland, and qualification's Xvfb launch fails.
-rune = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-rune-perf = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+rune-perf = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
 # The quick terminal's shortcut recorder in Settings.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
 # Never called directly: Rune's decoder guesses the format, so these
 # features (unified with Rune's png/jpeg) let typed documents draw GIF/WebP.
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
 # Cuts the onboarding fox's 16-bit sprite strips into frames; already locked.
 png = "0.17"
 serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
 # Settings writes developer mode and labs back to config.toml; already locked (phux-config).
 toml = "1"
 # Waits on a runtime answer from a worker thread; already in the graph (wgpu).
@@ -60,13 +61,15 @@ qrcode = { version = "0.14", default-features = false }
 # MIT, from opencode-rune at one commit whose Rune pin must equal ours
 # (tests/policy/pins.rs); a git dependency because `opencode-ui` embeds a
 # file from outside its crate. Bump both pins together.
-session-view = { git = "https://github.com/anomalyco/opencode-rune", rev = "de8854fe872fb85f9fee18fdd0b0863bb02fc723", optional = true }
-opencode-kit = { git = "https://github.com/anomalyco/opencode-rune", rev = "de8854fe872fb85f9fee18fdd0b0863bb02fc723", optional = true }
+session-view = { git = "https://github.com/anomalyco/opencode-rune", rev = "51567bcb028ba0525109dd9cae0e60cfbd480c98", optional = true }
+opencode-kit = { git = "https://github.com/anomalyco/opencode-rune", rev = "51567bcb028ba0525109dd9cae0e60cfbd480c98", optional = true }
 # `TimelineHost::knobs`: the timeline's tuning values, at their defaults.
-rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", optional = true }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78", optional = true }
 
 [features]
 default = []
+# Test-only native observation adapter; inert without an explicit bounded schedule.
+native-qualification = []
 # Desktop only, off by default: an OpenCode agent session's pane draws
 # OpenCode's timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:rune-knobs"]
@@ -85,7 +88,7 @@ phux-plugin = { path = "../../crates/phux-plugin" }
 # of Rune's workspace at our Rune pin, with psychoscript from the commit
 # that Rune revision names (tests/policy/pins.rs). No `watch`: its `notify`
 # is CC0-1.0, which deny.toml refuses, so the tier polls file stamps.
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52", optional = true }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78", optional = true }
 
 # Catching SIGXFSZ, so a write past RLIMIT_FSIZE fails instead of killing
 # the app (src/file_size.rs); already in the graph.
@@ -115,15 +118,15 @@ skrifa = "0.44"
 # Git dependencies do not inherit Rune's workspace patches. Track all nine
 # at the same upstream revision: IME, frame corners, shaping/bidi, GPU
 # (wgpu-hal, naga's constant folding) and AX (Windows, macOS, AT-SPI).
-winit = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "6dbd757f29b2d12aed672bd6ec08ee1716df4e52" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "e04d8e99988d4aaa2a63cebd12b5e11acc6eda78" }
 
 [profile.release]
 lto = "thin"

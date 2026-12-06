@@ -107,7 +107,7 @@ pub struct Connection {
     /// Retained views of panes besides the focused one.
     pub others: HashMap<ResourceId, Option<ViewId>>,
     pub zoomed: Option<ResourceId>,
-    /// A divider's ratio ahead of the server: dragged, or written.
+    /// This window's committed divider geometry and uncommitted gesture.
     pub(super) divider: super::layout::divider::Divider,
     /// Spawns waiting for their original session's arrangement.
     pub(super) unplaced_splits: Vec<splits::Unplaced>,

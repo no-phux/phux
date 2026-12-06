@@ -392,7 +392,7 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
                 .items_center()
                 .window_drag()
                 .child(super::machines::switch(desk, t).grow(1.0))
-                .child(search(t))
+                .child(search(desk, t))
                 .children(awake_button(desk, t))
                 .child(inbox_button(waiting, t)),
         )
@@ -446,6 +446,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .gap(s.s1)
                 .child(rule(t))
                 .child(foot(
+                    desk,
                     "Terminal",
                     "new-terminal",
                     Shortcut::NewTerminal,
@@ -453,6 +454,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                     Desk::new_terminal,
                 ))
                 .child(foot(
+                    desk,
                     "Session",
                     "new-session",
                     Shortcut::NewSession,

@@ -222,8 +222,8 @@ pub(crate) const TITLEBAR: Titlebar = Titlebar {
     widget_max: 160.0,
 };
 
-/// A plugin's own UI (`features::plugins::ui`): the tallest a sidebar
-/// section, a title bar item and a panel's body draw before they clip.
+/// Presentation heights: confined plugin UI uses sections and status items;
+/// native dialogues and confined panels share the panel body limit.
 #[cfg_attr(
     not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
     expect(
@@ -239,13 +239,7 @@ pub(crate) struct PluginUi {
     pub(crate) panel: f32,
 }
 
-#[cfg_attr(
-    not(all(feature = "plugin-ui", any(target_os = "linux", target_os = "macos"))),
-    expect(
-        dead_code,
-        reason = "plugin UI draws only in a desktop plugin-ui build"
-    )
-)]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) const PLUGIN_UI: PluginUi = PluginUi {
     section: 240.0,
     status: 22.0,

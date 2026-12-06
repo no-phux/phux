@@ -9,6 +9,8 @@ use super::{
 use crate::attach::driver::terminal::{outer_title, sync_outer_title, terminal_reset_on_signal};
 
 mod kitty_heal;
+mod off_loop;
+use off_loop::{OffLoop, next_off_loop};
 
 impl super::SessionLoop {
     // ---- one loop iteration -------------------------------------------
@@ -23,6 +25,13 @@ impl super::SessionLoop {
     ) -> Result<Step, AttachError> {
         let sidebar = self.sidebar();
         self.settle_iteration(out, sidebar, needs_resync)?;
+        if self.start_lua(conn) {
+            if self.overlays.is_active() {
+                self.paint_overlay(out, sidebar);
+            } else {
+                self.repaint_view(out, sidebar, RepaintLevel::Full);
+            }
+        }
         self.send_open_url_answers(conn).await?;
         self.raise_agent_question(out, sidebar);
         if self.raise_lua_question() {
@@ -107,7 +116,7 @@ impl super::SessionLoop {
     /// Hidden tabs and zoomed-away panes must not keep host hover capture on.
     pub(super) fn application_wants_hover(&self, sidebar: Option<SidebarReservation>) -> bool {
         let visible = super::view_rects(
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.viewport_dims,
@@ -194,10 +203,9 @@ impl super::SessionLoop {
         self.arm_satellite_probe(tokio::time::Instant::now());
         let probe = sleep_until_or_pending(self.next_probe());
         let origin_fade = sleep_until_or_pending(self.next_input_origin_wake());
+        let plugin_at = self.plugin_deadline();
         // A coalesced agent notification, or a kitty image heal, comes due.
         let housekeeping = sleep_until_or_pending(self.housekeeping_deadline());
-        self.start_lua();
-
         tokio::select! {
             biased;
 
@@ -209,6 +217,11 @@ impl super::SessionLoop {
             }
 
             n = self.stdin.read(&mut self.stdin_buf) => self.on_stdin_timed(conn, out, sidebar, n).await,
+
+            // An anchored invocation deadline cannot be starved by output.
+            done = next_off_loop(&self.jobs, &self.lua.owner, self.peer_reader.as_mut(), self.agent_link.as_deref(), plugin_at, &mut self.hosts_rx) => {
+                self.on_off_loop(conn, out, sidebar, done).await
+            }
 
             // Inbound frames, drained in a bounded batch so a burst paints once.
             frame = conn.recv() => {
@@ -262,26 +275,10 @@ impl super::SessionLoop {
                 Ok(Step::Continue)
             }
 
-            // Off-loop work finished: a background job toasts its
-            // result and refreshes what it changed; a peer arrangement read
-            // folds into the peer caches; the forwarded ssh-agent
-            // asks or answers.
-            done = next_off_loop(&self.jobs, self.peer_reader.as_mut(), self.agent_link.as_deref()) => {
-                self.on_off_loop(conn, out, sidebar, done).await
-            }
-
-            // The hosts provider answered. Only a changed answer
-            // repaints; the chrome drain is the same one a session-graph
-            // change takes.
-            Some(hosts) = self.hosts_rx.recv() => {
-                self.on_hosts(out, sidebar, hosts);
-                Ok(Step::Continue)
-            }
-
             // SIGINT (130), SIGTERM (143), then SIGHUP (129). One arm, in
             // that order, so a biased select still prefers an earlier signal.
             code = recv_shutdown_signal(&mut self.sigint, &mut self.sigterm, &mut self.sighup) => {
-                exit_on_signal(code)
+                self.shutdown_on_signal(code).await
             }
         }
     }
@@ -316,6 +313,14 @@ impl super::SessionLoop {
             OffLoop::PeerReads(done) => self.on_peer_reads_done(conn, out, sidebar, done).await,
             OffLoop::Agent(due) => self.on_agent_due(conn, out, sidebar, due).await,
             OffLoop::Lua => self.on_lua(conn, out, sidebar).await,
+            OffLoop::Plugin => {
+                self.plugin_sessions.poll_at = None;
+                self.dispatch_batch(conn, out, sidebar, Vec::new()).await
+            }
+            OffLoop::Hosts(hosts) => {
+                self.on_hosts(out, sidebar, hosts);
+                Ok(Step::Continue)
+            }
         }
     }
 
@@ -421,33 +426,6 @@ impl super::SessionLoop {
     }
 }
 
-/// Work that finished off the attach loop.
-enum OffLoop {
-    /// A background job.
-    Job(crate::attach::jobs::JobDone),
-    PeerReads(crate::attach::peer_arrangements::PeerReadDone),
-    /// The forwarded ssh-agent's question or answer.
-    Agent(crate::attach::agent_forward::Due),
-    /// The Lua thread queued a line, a question, or a client op.
-    Lua,
-}
-
-/// The next finished job, peer arrangement read, agent work, or Lua
-/// request, in that order.
-async fn next_off_loop(
-    jobs: &crate::attach::jobs::Jobs,
-    peers: Option<&mut crate::attach::peer_arrangements::PeerReader>,
-    agent: Option<&crate::attach::agent_forward::AgentLink>,
-) -> OffLoop {
-    tokio::select! {
-        biased;
-        done = jobs.next() => OffLoop::Job(done),
-        done = crate::attach::peer_arrangements::next_done(peers) => OffLoop::PeerReads(done),
-        due = crate::attach::agent_forward::next_due(agent) => OffLoop::Agent(due),
-        () = crate::lua::woken() => OffLoop::Lua,
-    }
-}
-
 /// The first of SIGINT, SIGTERM, or SIGHUP, as a shell-conventional code.
 async fn recv_shutdown_signal(
     sigint: &mut Signal,
@@ -481,7 +459,7 @@ async fn sleep_until_or_pending(deadline: Option<tokio::time::Instant>) {
 /// Restore the terminal explicitly (Drop wouldn't fire on `exit()`), then
 /// exit with the shell-conventional code for the signal.
 #[allow(clippy::exit, reason = "signal-driven graceful exit; Drop won't run")]
-fn exit_on_signal(code: i32) -> ! {
+pub(super) fn exit_on_signal(code: i32) -> ! {
     terminal_reset_on_signal();
     std::process::exit(code);
 }

@@ -10,7 +10,7 @@ async fn killed_panes(client: &mut Connection, server: &mut Connection) -> Vec<R
 /// The next loop entry after a session switch that dropped a window still
 /// waiting on the attach of `edge/@9`, the pane it spawned: that pane is a
 /// stray carried into this loop.
-async fn loop_with_switch_stray() -> (SessionLoop, Connection, Connection) {
+async fn loop_with_switch_stray() -> (OwnedLoop, Connection, Connection) {
     Box::pin(loop_with_switch_stray_on(ServerFeatureSet::new, None)).await
 }
 
@@ -19,7 +19,7 @@ async fn loop_with_switch_stray() -> (SessionLoop, Connection, Connection) {
 async fn loop_with_switch_stray_on(
     features: fn() -> ServerFeatureSet,
     instance: Option<phux_protocol::ids::ServerInstance>,
-) -> (SessionLoop, Connection, Connection) {
+) -> (OwnedLoop, Connection, Connection) {
     let (mut state, _client, _server, _out) =
         Box::pin(loop_with_window_on(features(), instance)).await;
     let carried = state.orphans_for_switch();

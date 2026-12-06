@@ -1,7 +1,9 @@
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+
+mod source;
+use source::load_manifest_source;
 
 use super::profile::{ProfileSourceSlices, RawPluginManifestProfile, normalize_profiles};
 use super::validate::{
@@ -120,21 +122,7 @@ struct RawPluginManifestAgent {
     contexts: Vec<String>,
 }
 
-#[derive(Debug, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct RawPluginManifestAction {
-    id: String,
-    title: String,
-    #[serde(default)]
-    description: Option<String>,
-    #[serde(default)]
-    contexts: Vec<String>,
-    #[serde(default)]
-    platforms: Option<Vec<PluginPlatform>>,
-    command: Vec<String>,
-    #[serde(default)]
-    keys: Option<String>,
-}
+include!("loader_action.rs");
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -468,27 +456,6 @@ fn normalize_agent(
     })
 }
 
-fn normalize_action(
-    raw: RawPluginManifestAction,
-) -> Result<PluginManifestAction, PluginManifestError> {
-    let contexts = raw
-        .contexts
-        .iter()
-        .map(|context| non_empty(context, "plugin action context"))
-        .collect::<Result<Vec<_>, _>>()?;
-    let command = normalize_command(&raw.command)?;
-
-    Ok(PluginManifestAction {
-        id: normalize_id(&raw.id, false, "plugin action id")?,
-        title: non_empty(&raw.title, "plugin action title")?,
-        description: raw.description.as_deref().and_then(trim_optional),
-        contexts,
-        platforms: raw.platforms,
-        command,
-        keys: raw.keys.as_deref().and_then(trim_optional),
-    })
-}
-
 fn normalize_event(
     raw: RawPluginManifestEvent,
 ) -> Result<PluginManifestEvent, PluginManifestError> {
@@ -573,57 +540,4 @@ fn normalize_link_handler(
         run_on: raw.run_on,
         command,
     })
-}
-
-const MANIFEST_MAX_BYTES: u64 = 1024 * 1024;
-
-struct ManifestSource {
-    display_path: PathBuf,
-    canonical_path: PathBuf,
-    input: String,
-}
-
-fn load_manifest_source(path: &Path) -> Result<ManifestSource, PluginManifestError> {
-    let display_path = if path.is_dir() {
-        path.join("phux-plugin.toml")
-    } else {
-        path.to_path_buf()
-    };
-    let metadata = std::fs::metadata(&display_path)?;
-    if !metadata.is_file() {
-        return Err(PluginManifestError::Invalid(format!(
-            "{} is not a regular file",
-            display_path.display()
-        )));
-    }
-    reject_oversized(metadata.len())?;
-    let input = read_manifest_string(&display_path)?;
-    Ok(ManifestSource {
-        canonical_path: display_path.canonicalize()?,
-        display_path,
-        input,
-    })
-}
-
-fn read_manifest_string(path: &Path) -> Result<String, PluginManifestError> {
-    let file = std::fs::File::open(path)?;
-    let mut reader = file.take(MANIFEST_MAX_BYTES + 1);
-    let mut input = String::new();
-    reader.read_to_string(&mut input)?;
-    let len = u64::try_from(input.len()).map_err(|_| oversized_error())?;
-    reject_oversized(len)?;
-    Ok(input)
-}
-
-fn reject_oversized(len: u64) -> Result<(), PluginManifestError> {
-    if len > MANIFEST_MAX_BYTES {
-        return Err(oversized_error());
-    }
-    Ok(())
-}
-
-fn oversized_error() -> PluginManifestError {
-    PluginManifestError::Invalid(format!(
-        "plugin manifest exceeds {MANIFEST_MAX_BYTES} byte limit"
-    ))
 }

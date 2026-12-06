@@ -96,6 +96,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `plugin-action` | — | `plugin` (the plugin's id), `id` (the manifest action's id) | Run an enabled plugin's manifest action |
 | `plugin-pane` | — | `plugin`, `pane` | Open an enabled plugin's manifest pane |
 | `reload-config` | phux |  | Reload the config file (keybindings, theme, status bar) |
+| `extension-health` | phux |  | Inspect this client's extension registrations, unsupported effects and shared owner health |
 | `settings` | phux |  | Settings: browse, search, and edit every option in place |
 | `report-bug` | phux | `note?` (optional free-text description) | Write a local bug report (session, logs, screen) and copy its path |
 | `rec-mark` | phux | `label?` (bare chord writes an empty marker) | Drop an asciicast marker into the recording in progress |

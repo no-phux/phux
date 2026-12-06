@@ -25,13 +25,14 @@ pub struct StartupSpec {
     pub command: Vec<String>,
     /// Directory containing the manifest. The child's cwd and `PHUX_PLUGIN_ROOT`.
     pub plugin_root: std::path::PathBuf,
-    /// Hash of the manifest file bytes. A changed file is a different key,
-    /// so that entry restarts and an unchanged one is left alone.
+    /// Hash of the already-validated normalized manifest. Semantic declaration
+    /// changes restart this entry; comments/whitespace do not create a race.
     pub manifest_hash: u64,
 }
 
 impl StartupSpec {
-    /// Identity used to reconcile: plugin, startup id, and manifest bytes.
+    /// Identity used for cap-skip logging: plugin, startup id, and normalized manifest.
+    /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
     pub fn key(&self) -> StartupKey {
         StartupKey {
@@ -42,7 +43,7 @@ impl StartupSpec {
     }
 }
 
-/// Reconcile identity. Equal keys are the same sidecar and are not restarted.
+/// Identity used to deduplicate cap-skip logs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct StartupKey {
     /// Manifest `id`.
@@ -54,46 +55,93 @@ pub struct StartupKey {
 }
 
 /// The sidecars to start, and the ones past the global cap.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default)]
 pub struct StartupCatalog {
     /// Entries that get a process, in start order.
     pub admitted: Vec<StartupSpec>,
     /// Entries past the global cap, in the same order. Each is logged
     /// `skipped: cap` and not started.
     pub skipped_cap: Vec<StartupSpec>,
+    /// Exact shared validated source; no second manifest-byte read.
+    pub snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
+    /// Event-hook owner replacement prepared from the same source.
+    pub hooks: Option<crate::hooks::HookCatalog>,
 }
 
 /// Build a catalog from `[[plugins]]`, in the order they appear.
 ///
-/// Disabled plugins are skipped. A manifest that fails to load is logged
-/// and skipped, so one broken plugin does not stop the others. Platform
-/// filtering happens here; validation has already accepted every platform
-/// name so one OS can load a multi-platform manifest.
+/// Disabled/platform-excluded declarations are omitted, but every configured
+/// row remains in the shared snapshot. The activation owner rejects invalid
+/// initial/replacement snapshots as a whole rather than silently skipping rows.
 #[must_use]
 pub(crate) fn catalog_from_plugins(
     config_path: &Path,
     plugins: &[PluginConfigEntry],
 ) -> StartupCatalog {
-    let mut catalog = StartupCatalog::default();
-    for entry in plugins {
-        if !entry.enabled {
-            continue;
-        }
-        let manifest_path = plugin::resolve_manifest_path(&entry.manifest, config_path);
-        let manifest = match plugin::load_plugin_manifest(&manifest_path) {
-            Ok(manifest) => manifest,
-            Err(err) => {
-                tracing::warn!(
-                    manifest = %manifest_path.display(),
-                    error = %err,
-                    "startup: could not load plugin manifest; skipping its sidecars"
-                );
-                continue;
-            }
-        };
-        let hash = manifest_hash(&manifest.manifest_path);
-        push_manifest(&mut catalog, &manifest, hash);
+    let snapshot = phux_plugin::catalog::CatalogSnapshot::from_entries(config_path, plugins, 0);
+    from_snapshot(snapshot)
+}
+
+/// Prepare a complete replacement. Any invalid enabled manifest rejects the
+/// generation instead of silently retiring its previously running sidecars.
+pub(super) fn prepare_catalog(
+    config_path: &Path,
+    plugins: &[PluginConfigEntry],
+) -> Result<StartupCatalog, String> {
+    let snapshot = phux_plugin::catalog::CatalogSnapshot::from_entries(config_path, plugins, 0);
+    validate_snapshot(&snapshot)?;
+    Ok(from_snapshot(snapshot))
+}
+
+pub(super) fn validate_snapshot(
+    snapshot: &phux_plugin::catalog::CatalogSnapshot,
+) -> Result<(), String> {
+    use phux_plugin::catalog::CatalogStatus;
+    let mut errors: Vec<_> = snapshot
+        .rows
+        .iter()
+        .filter(|row| {
+            row.enabled
+                && (matches!(row.status, CatalogStatus::Invalid | CatalogStatus::Conflict)
+                    || !row.invalid_contributions.is_empty())
+        })
+        .map(|row| {
+            format!(
+                "{}: {}",
+                row.manifest_path.display(),
+                row.diagnostics
+                    .iter()
+                    .chain(&row.invalid_contributions)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            )
+        })
+        .collect();
+    for manifest in &snapshot.manifests {
+        errors.extend(
+            plugin::dead_events(manifest)
+                .into_iter()
+                .map(|error| format!("{}: {error}", manifest.manifest_path.display())),
+        );
     }
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+    if snapshot.rows.len() > phux_plugin::activation::MAX_ENTRIES {
+        return Err("configured plugin count exceeds observation capacity".into());
+    }
+    Ok(())
+}
+
+fn from_snapshot(snapshot: phux_plugin::catalog::CatalogSnapshot) -> StartupCatalog {
+    let mut catalog = StartupCatalog::default();
+    for manifest in &snapshot.manifests {
+        // Hash the already parsed declaration, never re-open a mutable manifest.
+        let bytes = serde_json::to_vec(manifest).unwrap_or_default();
+        push_manifest(&mut catalog, manifest, hash_bytes(&bytes));
+    }
+    catalog.snapshot = Some(snapshot);
     catalog
 }
 
@@ -121,22 +169,6 @@ fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: 
             catalog.admitted.push(spec);
         } else {
             catalog.skipped_cap.push(spec);
-        }
-    }
-}
-
-/// FNV-1a of the manifest bytes. Stable for the life of a process and across
-/// processes, so a reload compares equal to the start that read the same file.
-fn manifest_hash(path: &Path) -> u64 {
-    match std::fs::read(path) {
-        Ok(bytes) => hash_bytes(&bytes),
-        Err(err) => {
-            tracing::warn!(
-                manifest = %path.display(),
-                error = %err,
-                "startup: could not read manifest bytes; treating the hash as changed"
-            );
-            0
         }
     }
 }
@@ -249,7 +281,18 @@ mod tests {
     }
 
     #[test]
-    fn the_same_file_bytes_hash_equal_and_a_change_does_not() {
+    fn invalid_enabled_manifest_rejects_replacement_but_disabled_does_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let valid = write_plugin(&tmp.path().join("valid"), "plug.valid", &startup("web", ""));
+        let mut broken = write_plugin(&tmp.path().join("broken"), "plug.broken", "invalid = [");
+        assert!(prepare_catalog(tmp.path(), &[valid.clone(), broken.clone()]).is_err());
+        broken.enabled = false;
+        let prepared = prepare_catalog(tmp.path(), &[valid, broken]).unwrap();
+        assert_eq!(prepared.admitted.len(), 1);
+    }
+
+    #[test]
+    fn normalized_manifest_hash_is_stable_and_semantic_changes_replace_it() {
         let tmp = tempfile::tempdir().unwrap();
         let plugin = write_plugin(&tmp.path().join("p"), "plug.p", &startup("web", ""));
         let first = catalog_from_plugins(tmp.path(), std::slice::from_ref(&plugin));
@@ -260,7 +303,11 @@ mod tests {
         );
         let path = tmp.path().join("p").join("phux-plugin.toml");
         let mut text = std::fs::read_to_string(&path).unwrap();
-        text.push('\n');
+        text.push_str("\n# whitespace is not a new normalized generation\n");
+        std::fs::write(&path, &text).unwrap();
+        let unchanged = catalog_from_plugins(tmp.path(), std::slice::from_ref(&plugin));
+        assert_eq!(first.admitted, unchanged.admitted);
+        text = text.replace("\"sleep\", \"30\"", "\"sleep\", \"31\"");
         std::fs::write(&path, text).unwrap();
         let third = catalog_from_plugins(tmp.path(), &[plugin]);
         assert_ne!(

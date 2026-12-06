@@ -41,6 +41,7 @@ impl super::super::SessionLoop {
                 keybindings: &self.settings.keybindings,
                 plugin_actions: &self.settings.plugin_actions,
                 plugin_panes: &self.settings.plugin_panes,
+                catalog: &self.settings.catalog,
                 workspace: &self.mirror.workspace,
                 peers: &peers,
                 names: crate::attach::input_dispatch::WindowNames {
@@ -84,7 +85,7 @@ impl super::super::SessionLoop {
         let bar = self.bar();
         sync_overlays_to_focused_pane(
             &mut self.overlays,
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.mirror.focused_resource.as_ref(),
             self.viewport_dims,

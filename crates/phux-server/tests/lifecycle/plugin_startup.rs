@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
+mod observations;
 mod stop_grace;
 
 fn timing_lock() -> std::sync::MutexGuard<'static, ()> {
@@ -69,10 +70,10 @@ fn spec(root: &Path, plugin: &str, command: Vec<String>, hash: u64) -> StartupSp
     }
 }
 
-const fn catalog(admitted: Vec<StartupSpec>) -> StartupCatalog {
+fn catalog(admitted: Vec<StartupSpec>) -> StartupCatalog {
     StartupCatalog {
         admitted,
-        skipped_cap: Vec::new(),
+        ..StartupCatalog::default()
     }
 }
 

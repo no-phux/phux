@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 /// Lockfile name inside the managed plugins directory.
 pub(super) const LOCKFILE_NAME: &str = "plugins.lock";
 
-const LOCKFILE_VERSION: u16 = 1;
+const LOCKFILE_VERSION: u16 = 2;
 
 /// The whole `plugins.lock` document.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -61,6 +61,19 @@ pub(super) struct PluginLockEntry {
     /// install predates this field (an update then asks again).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) build_steps: Option<String>,
+    /// Source tree digest before builds, distinct from nondeterministic output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) source_digest: Option<String>,
+    /// Exact installed tree digest, including build output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) content_digest: Option<String>,
+    /// Immutable revision path relative to the managed directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) directory: Option<String>,
+    /// Explicit unresolved v1 provenance retained when a mixed lock is upgraded.
+    /// A v2 entry without either exact identity or this marker is malformed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) legacy_snapshot: bool,
 }
 
 /// SHA-256 of approved `[[build]]` steps. `None` when there are none.
@@ -149,7 +162,13 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
         }
         Err(err) => return Err(format!("could not read {}: {err}", path.display())),
     };
-    let lock: PluginLockFile = toml::from_str(&input)
+    parse_lockfile(plugins_dir, &input)
+}
+
+/// Parse the exact bytes observed under a read fence, without a second read.
+pub(super) fn parse_lockfile(plugins_dir: &Path, input: &str) -> Result<PluginLockFile, String> {
+    let path = lockfile_path(plugins_dir);
+    let mut lock: PluginLockFile = toml::from_str(input)
         .map_err(|err| format!("could not parse {}: {err}", path.display()))?;
     if lock.version > LOCKFILE_VERSION {
         return Err(format!(
@@ -158,23 +177,53 @@ pub(super) fn read_lockfile(plugins_dir: &Path) -> Result<PluginLockFile, String
             lock.version
         ));
     }
+    mark_v1_entries(&mut lock);
+    validate_entries(&lock)?;
     Ok(lock)
+}
+
+pub(super) fn mark_v1_entries(lock: &mut PluginLockFile) {
+    if lock.version != 1 {
+        return;
+    }
+    for entry in &mut lock.plugins {
+        if entry.directory.is_none()
+            && entry.content_digest.is_none()
+            && entry.source_digest.is_none()
+        {
+            entry.legacy_snapshot = true;
+        }
+    }
+}
+
+fn validate_entries(lock: &PluginLockFile) -> Result<(), String> {
+    if lock.version == 0 {
+        return Err("plugins.lock has unsupported version 0".to_owned());
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in &lock.plugins {
+        super::install::validate_lock_identity(entry)?;
+        if !ids.insert(&entry.id) {
+            return Err(format!("duplicate plugin id {} in plugins.lock", entry.id));
+        }
+    }
+    Ok(())
 }
 
 /// Write the lockfile (entries sorted by id for stable diffs).
 ///
-/// No advisory lock: `fs2` and `fd-lock` are not dependencies of this
-/// workspace, so two concurrent installs can lose one lockfile write.
+/// The package writer holds the store lock through config and lock publication.
 pub(super) fn write_lockfile(plugins_dir: &Path, lock: &PluginLockFile) -> Result<(), String> {
     let mut lock = lock.clone();
+    mark_v1_entries(&mut lock);
+    lock.version = LOCKFILE_VERSION;
     lock.plugins.sort_by(|a, b| a.id.cmp(&b.id));
     let rendered = toml::to_string_pretty(&lock)
         .map_err(|err| format!("could not render {LOCKFILE_NAME}: {err}"))?;
     std::fs::create_dir_all(plugins_dir)
         .map_err(|err| format!("could not create {}: {err}", plugins_dir.display()))?;
     let path = lockfile_path(plugins_dir);
-    std::fs::write(&path, rendered)
-        .map_err(|err| format!("could not write {}: {err}", path.display()))
+    super::publication::atomic_write(&path, &rendered)
 }
 
 /// Insert or replace the entry with `entry.id`.
@@ -203,6 +252,10 @@ mod tests {
                     subdir: Some("plugins/demo".to_owned()),
                     rev: Some("0123456789abcdef0123456789abcdef01234567".to_owned()),
                     build_steps: Some("abc".to_owned()),
+                    source_digest: None,
+                    content_digest: None,
+                    directory: None,
+                    legacy_snapshot: false,
                 },
                 PluginLockEntry {
                     id: "example.dir-plugin".to_owned(),
@@ -212,6 +265,10 @@ mod tests {
                     subdir: None,
                     rev: None,
                     build_steps: None,
+                    source_digest: None,
+                    content_digest: None,
+                    directory: None,
+                    legacy_snapshot: false,
                 },
             ],
         }
@@ -226,7 +283,7 @@ mod tests {
         let read = read_lockfile(dir.path()).unwrap();
 
         assert_eq!(read, PluginLockFile::default());
-        assert_eq!(read.version, 1);
+        assert_eq!(read.version, 2);
         assert!(read.plugins.is_empty());
     }
 
@@ -245,6 +302,10 @@ mod tests {
                 subdir: Some("plugins/demo".to_owned()),
                 rev: Some("fedcba9876543210fedcba9876543210fedcba98".to_owned()),
                 build_steps: Some("abc".to_owned()),
+                source_digest: None,
+                content_digest: None,
+                directory: None,
+                legacy_snapshot: false,
             },
         );
 

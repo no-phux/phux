@@ -3,7 +3,14 @@
 set -eu
 
 agent_tools_root=${PHUX_PLUGIN_ROOT:-$(CDPATH=; cd -- "$(dirname -- "$0")/.." && pwd)}
-agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-"$agent_tools_root/state/integrations"}
+agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-}
+if [ -z "$agent_tools_state_dir" ]; then
+  agent_tools_state_root=${PHUX_PLUGIN_STATE:-}
+  if [ -z "$agent_tools_state_root" ]; then
+    agent_tools_state_root=$("${PHUX_BIN:-phux}" plugin state-path "$agent_tools_root" --default-for-script)
+  fi
+  agent_tools_state_dir=$agent_tools_state_root/integrations
+fi
 agent_tools_default_packages=${AGENT_TOOLS_PACKAGES:-${AGENT_TOOLS_PACKAGE:-"codex claude-code"}}
 
 top_key() {

@@ -40,6 +40,10 @@ pub struct Parser {
 }
 
 impl Parser {
+    pub fn has_pending(&self) -> bool {
+        !self.buf.is_empty()
+    }
+
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
@@ -63,13 +67,18 @@ impl Parser {
         let rest = &self.buf[i..];
         let phase = self.paste?;
         let end = rest.windows(PASTE_END.len()).position(|w| w == PASTE_END);
-        let body = end.unwrap_or_else(|| {
+        let mut body = end.unwrap_or_else(|| {
             let keep = (1..PASTE_END.len())
                 .rev()
                 .find(|&k| rest.ends_with(&PASTE_END[..k]))
                 .unwrap_or(0);
             rest.len() - keep
         });
+        // A read can split a codepoint inside a streamed paste too. Keep its
+        // incomplete suffix rather than emitting replacement characters.
+        if end.is_none() {
+            body = complete_utf8_prefix(&rest[..body]);
+        }
         let text = String::from_utf8_lossy(&rest[..body]).replace('\r', "\n");
         let mut phase = phase;
         if !text.is_empty() {
@@ -145,6 +154,13 @@ impl Parser {
             _ => out.extend(letter(fin, text).map(Event::Key)),
         }
         Some(used)
+    }
+}
+
+fn complete_utf8_prefix(bytes: &[u8]) -> usize {
+    match std::str::from_utf8(bytes) {
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        _ => bytes.len(),
     }
 }
 
@@ -382,6 +398,26 @@ mod tests {
             p.feed(b"1~x"),
             [Event::Paste(String::new(), 3), Event::Key("x".into())]
         );
+    }
+
+    #[test]
+    fn paste_utf8_survives_every_read_boundary() {
+        let text = "a界🦀z";
+        for cut in 0..=text.len() {
+            let mut p = Parser::default();
+            p.feed(b"\x1b[200~");
+            let mut events = p.feed(&text.as_bytes()[..cut]);
+            events.extend(p.feed(&text.as_bytes()[cut..]));
+            events.extend(p.feed(b"\x1b[201~"));
+            let joined: String = events
+                .into_iter()
+                .filter_map(|e| match e {
+                    Event::Paste(s, _) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(joined, text, "cut {cut}");
+        }
     }
 
     #[test]

@@ -55,10 +55,13 @@ to `plugins/`; configs extending starter need no path edit. Run
 ### Copies installed with plugin install
 
 A managed copy keeps running, but its `plugins.lock` still records the old
-local source. Before `phux plugin update`, back up the managed plugin
-directory to a **new destination outside the managed tree**, using the same
-copy procedure above. Point its state variables at that backup: the updater
-replaces the managed package, including plugin-local files.
+local source. Current updates publish a new immutable, collision-safe revision
+and cut config/lock pointers over together; the old tree remains intact,
+including unknown user files. Known Continuum and agent-tools `state/` is
+copied to persistent `PHUX_PLUGIN_STATE` without overwriting. Conflicts refuse
+and name the paths; compare them before retrying. Older phux versions still
+replace mutable installs: make a backup using the procedure above before
+using an older updater.
 
 In `$XDG_DATA_HOME/phux/plugins/plugins.lock` (default
 `~/.local/share/phux/plugins/plugins.lock`), change only the affected
@@ -66,7 +69,24 @@ In `$XDG_DATA_HOME/phux/plugins/plugins.lock` (default
 `plugins/` source directories. Keep IDs, config entries, and unrelated
 provenance unchanged. Then run `phux plugin update ID --json` and verify
 the result. Do not reinstall over or delete an existing managed directory.
-Keep the backup until archive restoration and integration status are checked.
+Keep retained trees until archive restoration and integration status are checked.
+`phux plugin restore [ID]` selects the exact locked revision offline when its
+snapshot is retained. Otherwise it requires matching source and built-content
+digests and refuses unavailable/changed local or tar sources; it never uses
+latest as a substitute. A v1 lock adopts a retained legacy installed snapshot
+and upgrades to format 2 without claiming an unavailable original-source hash.
+Unknown future locks are refused without rewriting. Mixed v1 upgrades explicitly
+mark not-yet-adopted legacy entries; incomplete v2 revision evidence is never
+permission to adopt a different legacy tree.
+
+Bundled distros now use the same immutable package store and writer fence. A
+single `.phux-bundled-current` selector chooses the exact snapshot containing
+both `distros/` and `plugins/`; selecting a distro writes an exact immutable layer
+path to config. Refresh never renames or overwrites old bundle roots: absolute
+imports of running children and captured catalogs stay on the original code.
+Legacy marked paths continue to work; bare distro names select the new snapshot.
+Unmarked user copies keep precedence. Known state is migrated with durable
+completion receipts; unknown files remain at their original paths.
 
 Small teaching programs live in [examples](../examples/README.md). A no-op
 manifest used to test the config loader lives in that crate's test fixtures;

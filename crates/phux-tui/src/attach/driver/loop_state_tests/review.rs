@@ -72,7 +72,7 @@ fn assert_unread_done_row(bytes: &[u8], name: &str) {
     );
 }
 
-async fn loop_wide() -> (SessionLoop, Connection, Connection, Vec<u8>) {
+async fn loop_wide() -> (OwnedLoop, Connection, Connection, Vec<u8>) {
     let (mut state, client, server, out) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
     state.viewport_dims = (100, 24);
     (state, client, server, out)

@@ -14,6 +14,7 @@ impl super::super::SessionLoop {
         sidebar: Option<SidebarReservation>,
         defer_paint: bool,
     ) -> Result<FrameOutcome, AttachError> {
+        self.plugin_sessions.observe_path_error(&frame);
         let retired_terminal = match &frame {
             FrameKind::ResourceClosed { terminal_id, .. } => Some(terminal_id.clone()),
             _ => None,
@@ -28,6 +29,11 @@ impl super::super::SessionLoop {
             defer_paint,
         };
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;
+        self.plugin_sessions
+            .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
+        if outcome.layout_replaced {
+            crate::attach::input_dispatch::DragGrab::retire_divider(&mut self.drag);
+        }
         let depth = self.overlays.depth();
         self.deliver_clipboard_writes(out, &mut outcome)?;
         self.deliver_clipboard_reads(out, &mut outcome)?;
@@ -38,6 +44,14 @@ impl super::super::SessionLoop {
         if self.overlays.depth() > depth && !self.paint_held() {
             self.paint_overlay(out, sidebar);
         }
+        self.record_frame_damage(&outcome);
+        self.retire_closed_terminal_input(retired_terminal, &mut outcome);
+        self.settle_layout_outcome(&mut outcome);
+        Ok(outcome)
+    }
+
+    /// Account for painted/fenced damage and output held beneath overlays.
+    fn record_frame_damage(&mut self, outcome: &FrameOutcome) {
         for terminal_id in &outcome.authoritative_damage {
             let fenced = self
                 .input_replay
@@ -54,19 +68,12 @@ impl super::super::SessionLoop {
         if let Some(terminal_id) = outcome.painted_output.as_ref() {
             self.clear_delivery_fence_after_paint(terminal_id);
         }
-        // Output under a floating overlay (the welcome card, the palette) is
-        // owed to the pacer, which repaints panes and overlay together at
-        // frame cadence; dropping it froze the panes until the overlay closed.
-        // A burst-deferred frame counts too: the later frame it deferred to is
-        // suppressed under the overlay as well.
+        // Deferred output under floating overlays is owed to the pacer.
         if outcome.painted_output.is_none() && self.overlay_floats() {
             for terminal_id in &outcome.authoritative_damage {
                 self.pacer.withhold(terminal_id);
             }
         }
-        self.retire_closed_terminal_input(retired_terminal, &mut outcome);
-        self.settle_layout_outcome(&mut outcome);
-        Ok(outcome)
     }
 
     /// Retire replay state only for the terminal the server actually closed.
@@ -76,6 +83,7 @@ impl super::super::SessionLoop {
         outcome: &mut FrameOutcome,
     ) {
         if let Some(terminal_id) = terminal_id {
+            self.plugin_sessions.cancel_closed_legacy(&terminal_id);
             self.review.forget(&terminal_id);
             self.delivery_fence_paint_pending.remove(&terminal_id);
             if let Some(journal) = self.input_replay.as_ref() {
@@ -134,6 +142,7 @@ impl super::super::SessionLoop {
         let changed = crate::attach::input_dispatch::apply_deferred_arrangement_edits(
             &mut self.deferred_arrangement_edits,
             &mut self.mirror.workspace,
+            &mut self.mirror.geometry,
             &members,
             &self.mirror.panes,
             &mut self.mirror.zoomed,

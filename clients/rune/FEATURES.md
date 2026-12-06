@@ -12,7 +12,7 @@ the feature, so a feature implements only the seams it uses.
 
 | Seam | Methods | Asked from |
 | --- | --- | --- |
-| Lifecycle | `launch`, `listen`, `poll` | `run_desktop` before the loop, `Desk::listen`, `Desk::poll` |
+| Lifecycle | `launch`, `listen`, `before_poll`, `poll` | `run_desktop` before the loop, `Desk::listen`, `Desk::poll` (before/after requiring a client) |
 | Resources it draws | `lists`, `draws` | `addressable`, `Desk::is_document` |
 | Pane view | `pane` | `ui::panes::pane`, before documents and terminals |
 | Overlays | `overlays` | the desktop root, above the window |
@@ -23,7 +23,9 @@ the feature, so a feature implements only the seams it uses.
 | Palette | `palette`, `palette_run` | the palette's full list; a `Target::Feature` row's pick |
 
 Today `opencode` uses lifecycle, resources, pane, overlays and the keyboard
-field; `changes` the sheet; `plugins` the sidebar and title bar;
+field; `changes` the sheet; `plugins` the sidebar, title bar, native extension
+picker/input and diagnostics sheet, and manifest pane/profile palette discovery
+([portable extensions](./EXTENSIONS.md));
 `plugins::ui`, the in-app plugin UI ([PLUGIN_UI.md](PLUGIN_UI.md)),
 lifecycle, the sheet, the sidebar, the title bar and the palette; and
 `opened` lifecycle, for what macOS hands the app (folders, services,
@@ -39,7 +41,9 @@ AppleScript, the Dock menu).
   are commands with their own dispatch, not seams.
 - The plugin pump. It runs before `Desk::poll` checks for a client, so
   plugins keep running while disconnected; `Feature::poll` runs only with a
-  client, after the shown resource is settled.
+  client, after the shown resource is settled. `Feature::before_poll` also runs
+  disconnected, so confined presentation admission can retire old VMs and
+  reconcile catalog removal without borrowing a successor client.
 
 ## A new feature
 

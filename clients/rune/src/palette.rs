@@ -34,7 +34,7 @@ pub enum Target {
     Session(String),
     Action(Shortcut),
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    Extension(phux_plugin::ConfiguredAction),
+    Extension(phux_plugin::ConfiguredAction, u64),
     MoveToTab,
     /// A theme by id; `None` is System.
     Theme(Option<&'static str>),
@@ -318,6 +318,7 @@ pub(crate) fn path_item(path: &str, directory: bool, origin: &str) -> Item {
 }
 
 /// Every chord the app answers to, generated from the command table.
+#[cfg(test)]
 pub(crate) fn shortcut_items() -> Vec<Item> {
     // The bare window is an easter egg: its chord is found, not listed.
     let bound = COMMANDS

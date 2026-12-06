@@ -88,6 +88,22 @@ function cliMessage(cliError: Readonly<Record<string, unknown>> | undefined): st
   return typeof message === "string" ? message : undefined;
 }
 
+/** `agent tree follow` reports both as a `workload` error (commands/agent/tree.rs `run_follow`). */
+export function treeWaitOutcome(error: unknown): "timed_out" | "closed" | undefined {
+  if (!(error instanceof PhuxError) || error.code !== "command_failed") return undefined;
+  const detail = error.cliError?.["error"];
+  if (detail === null || typeof detail !== "object" || Array.isArray(detail)) return undefined;
+  const { code, message } = detail as Record<string, unknown>;
+  if (code !== "workload" || typeof message !== "string") return undefined;
+  if (message.startsWith("no document matched within ")) return "timed_out";
+  return isClosedTreeMessage(message) ? "closed" : undefined;
+}
+
+function isClosedTreeMessage(message: string): boolean {
+  return message.startsWith("the tree closed before a document matched") ||
+    message.startsWith("the tree ended (Closed)");
+}
+
 export function commandFailed(verb: string, executable: string, args: string[], result: ProcessResult): PhuxError {
   let cliError: Record<string, unknown> | undefined;
   try {

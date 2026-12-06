@@ -69,7 +69,7 @@ impl super::super::SessionLoop {
             return RepaintLevel::Full;
         }
         let after = view_rects(
-            &self.mirror.workspace,
+            &self.mirror.geometry.project(&self.mirror.workspace),
             self.mirror.zoomed.as_ref(),
             self.content(sidebar),
             self.viewport_dims,
@@ -120,7 +120,7 @@ impl super::super::SessionLoop {
             emit_view_reflow(
                 conn,
                 self.mirror.surface_leaves(),
-                &self.mirror.workspace,
+                &self.mirror.geometry.project(&self.mirror.workspace),
                 self.mirror.zoomed.as_ref(),
                 &prior.rects,
                 self.content(sidebar),
@@ -134,7 +134,7 @@ impl super::super::SessionLoop {
             // This window's own layout moved: resize exactly the panes whose
             // tile changed (a window switch is not a resize).
             let rects = view_rects(
-                &self.mirror.workspace,
+                &self.mirror.geometry.project(&self.mirror.workspace),
                 self.mirror.zoomed.as_ref(),
                 self.content(sidebar),
                 self.viewport_dims,
