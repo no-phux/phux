@@ -47,8 +47,13 @@ newline and no execution claim. Labels replace control characters, but the selec
 data is not silently changed. Quoting is not for PowerShell, REPLs or arbitrary
 terminal programs. A multiline filename still requires ordinary untrusted-input
 admission; refusal/cancellation is not success. Unknown delivery is never retried
-or counted as pasted. Wrong result kinds/correlation and oversized data fail
-without local/title fallback. Stdout is only protocol frames; stderr is diagnostics.
+or counted as pasted. Each typed delivery result is retained in a bounded journal
+in plugin state; `unknown` counts uncertainty, never acknowledgement. Local-UDS
+TUI sessions without the remote replay journal can return unknown even for small
+file/link/project text, regardless of the target program's tty mode. Other clients
+may acknowledge: trust the typed result, not a transport/tty guess. After unknown
+the example still stops, does not retry, and does not report completion as success.
+Wrong result kinds/correlation and oversized data fail without local/title fallback. Stdout is only protocol frames; stderr is diagnostics.
 
 ## State, lifecycle and qualification
 

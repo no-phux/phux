@@ -60,3 +60,21 @@ def preferences(root, counter=None, filter_text=None):
             value["filter"] = filter_text[:128]
         publish(root, "preferences.json", value)
         return value
+
+
+def record_delivery(root, entry):
+    """One typed outcome, including unknown, without changing its admission status."""
+    with locked(root):
+        value = read(root, "preferences.json", {"version": 1, "filter": "", "counts": {}})
+        if value.get("version") != 1:
+            raise ValueError("unsupported example preferences version")
+        counts = value["counts"]
+        counts["attempted"] = counts.get("attempted", 0) + 1
+        counter = {"success": "pasted", "unknown_delivery": "unknown"}.get(entry["result"]["status"], "failed")
+        counts[counter] = counts.get(counter, 0) + 1
+        entries = value.setdefault("deliveries", [])
+        entries.append(entry)
+        value["deliveries"] = entries = entries[-16:]
+        while len(entries) > 1 and len(json.dumps(value).encode()) > MAX_STATE:
+            entries.pop(0)
+        publish(root, "preferences.json", value)

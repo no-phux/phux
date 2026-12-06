@@ -5,14 +5,14 @@ import shutil
 import shlex
 import subprocess
 from external_platform_support import Terminal, stop, until
+from external_platform_checks import (
+    SIDECAR, PICKER, PASTE, FOCUS, WATCH_BEFORE, WATCH_AFTER,
+    contains, running_resources, retired_owned_processes, preferences, complete_receipt,
+    verify_input, verify_reads, new_opened_receipt, capture_panel, input_deltas,
+    verify_picker_results, negative_receipt, verify_negative, picker_state,
+)
 
-SIDECAR = "com.phux.example.agent-sidecar"
-PICKER = "com.phux.example.external-picker"
 HERE = Path(__file__).resolve().parent
-PASTE = "PORTABLE_PASTE"
-FOCUS = b"CLIENT_FOCUS_MARKER"
-WATCH_BEFORE = b"WATCHER_BEFORE"
-WATCH_AFTER = b"WATCHER_AFTER"
 
 
 def prepare(private):
@@ -71,105 +71,6 @@ def fixtures(private):
     return logs
 
 
-def contains(logs, marker):
-    return [pane for pane, path in logs.items() if marker in path.read_bytes()]
-
-
-def running_resources(private):
-    inventory = private.json("ls", "--json")
-    return {item["id"] for item in inventory["resources"] if item["lifecycle"] == "running"}
-
-
-def retired_owned_processes(private, baseline):
-    until(lambda: running_resources(private), lambda current: current <= baseline,
-          "owned pane processes retired without killing unrelated resources")
-    # Original sink processes must still be addressable and running.
-    assert baseline <= running_resources(private), "qualification lost an unrelated execution"
-
-
-def preferences(private):
-    try:
-        return json.loads((private.plugin_state(SIDECAR) / "preferences.json").read_text())
-    except (AssertionError, FileNotFoundError):
-        return {}
-
-
-def complete_receipt(private):
-    receipt = until(private.receipt, lambda value: value.get("completed") or value.get("error"),
-                    "typed qualification effect completion")
-    assert receipt.get("completed"), receipt
-    (private.output / "effects.json").write_text(json.dumps(receipt, indent=2))
-    return receipt
-
-
-def verify_input(private, logs, watcher, baseline, receipt):
-    captured, selected = receipt["captured"], receipt["selected"]
-    assert captured != selected, receipt
-    result = receipt["paste_result"]
-    assert result["status"] in ("success", "unknown_delivery"), result
-    if result["status"] == "success":
-        assert result["value"] == {"kind": "pasted"}, result
-    verify_reads(private, logs, receipt)
-    until(lambda: contains(logs, PASTE.encode()), lambda value: value == [captured],
-          "paste reaches original captured execution after local focus changed")
-    until(lambda: contains(logs, FOCUS), lambda value: value == [selected],
-          "invoking client's focus selects the requested other pane")
-    watcher.send(WATCH_AFTER)
-    until(lambda: contains(logs, WATCH_AFTER), lambda value: value == baseline,
-          "watcher's independent local focus unchanged")
-    if "tui_sink_before" in receipt:
-        expected = {pane: bytes.fromhex(receipt["tui_sink_before"][path.name]) for pane, path in logs.items()}
-        expected[captured] += shlex.quote(PASTE).encode()
-        expected[selected] += FOCUS
-        expected[baseline[0]] += WATCH_AFTER
-        until(lambda: {pane: path.read_bytes() for pane, path in logs.items()}, lambda value: value == expected,
-              "exact TUI sink streams: one original-target paste, local focus and watcher input only")
-    for pane, path in logs.items():
-        data = path.read_bytes()
-        assert data.count(shlex.quote(PASTE).encode()) == int(pane == captured), "paste repeated or wrong sink"
-        shutil.copyfile(path, private.output / (pane[1:] + ".input"))
-    (private.output / "sink-observation.json").write_text(json.dumps({"host_paste_result": result,
-        "captured": captured, "selected": selected, "paste_copies": 1,
-        "evidence": "independent sink bytes, not a host delivery acknowledgement"}, indent=2))
-
-
-def verify_reads(private, logs, receipt):
-    values = {item["effect"]["effect"]: item["value"] for item in receipt["effects"]}
-    name = logs[receipt["captured"]].stem
-    other = logs[receipt["selected"]].stem
-    screen = values["read_screen"]
-    assert type(screen["truncated"]) is bool, screen
-    assert "CAPTURED-SCREEN-" + name.upper() in screen["text"], screen
-    assert "CAPTURED-SCREEN-" + other.upper() not in screen["text"], screen
-    paths = values["list_paths"]
-    assert type(paths["truncated"]) is bool, paths
-    expected = str(private.root / (name + "-cwd") / "picked 'file.txt")
-    assert expected in paths["paths"], "path search used later focus or an unrelated cwd: " + repr(paths)
-
-
-def new_opened_receipt(value, previous):
-    if value.get("pid") == previous:
-        return False
-    if value.get("error"):
-        raise AssertionError(value)
-    return any(item["effect"]["effect"] == "open_pane" for item in value.get("effects", []))
-
-
-def capture_panel(private, baseline, stem):
-    panes = until(lambda: running_resources(private) - baseline, lambda value: len(value) == 1,
-                  "one invocation-owned panel process")
-    pane = next(iter(panes))
-    captured = private.receipt()["captured"]
-    document = until(lambda: private.json("snapshot", pane, "--json"),
-                     lambda value: "Captured session agents" in "\n".join(value["lines"]),
-                     "real declared panel rendered its invocation courier")
-    text = "\n".join(document["lines"])
-    assert "Session: work" in text and "Captured pane: " + captured in text, text
-    assert "PROOF-SEED" in text and "PROOF-PEER" in text, text
-    (private.output / (stem + ".json")).write_text(json.dumps(document, indent=2))
-    (private.output / (stem + ".txt")).write_text(text)
-
-
 def begin_watcher(private, watcher, logs):
     watcher.wait("READY-")
     watcher.send(WATCH_BEFORE)
@@ -202,7 +103,7 @@ def tui_probe(private, client, resources):
 
 def tui_sidecar(private, client):
     client.send(b"\x1b[18~")  # F7
-    client.wait("Session agent context")
+    client.wait("Set persistent agent filter")
     client.send(b"PROOF-SEED")
     client.send(b"\r")
     until(lambda: preferences(private), lambda value: value.get("counts", {}).get("closed", 0) >= 1,
@@ -213,6 +114,7 @@ def tui_sidecar(private, client):
     client.send(b"\r")
     until(lambda: preferences(private), lambda value: value.get("counts", {}).get("opened", 0) >= 2,
           "real sidecar action by palette")
+    client.wait("Set persistent agent filter")
     client.send(b"Close context")
     client.send(b"\r")
     until(lambda: preferences(private), lambda value: value.get("counts", {}).get("closed", 0) >= 2,
@@ -257,36 +159,6 @@ def tui_picker_variants(private, client, logs):
     expected = shlex.quote(str(private.root / "seed-cwd")).encode()
     until(lambda: input_deltas(logs, before), lambda value: value == {seed: expected},
           "captured-host containing directory selection pasted")
-
-
-def input_deltas(logs, before):
-    deltas = {pane: path.read_bytes()[before[pane]:] for pane, path in logs.items()}
-    return {pane: data for pane, data in deltas.items() if data}
-
-
-def verify_picker_results(private, logs):
-    settings = json.loads((private.plugin_state(PICKER) / "preferences.json").read_text())
-    assert settings["counts"].get("pasted") == 3, "all three variants need acknowledged paste receipts"
-    seed = next(pane for pane, path in logs.items() if path.stem == "seed")
-    path = str(private.root / "seed-cwd" / "picked 'file.txt")
-    assert contains(logs, shlex.quote(path).encode()) == [seed], "quoted file went to wrong execution"
-    assert contains(logs, b"https://captured.invalid/SEED") == [seed], "screen link went to wrong execution"
-
-
-def negative_receipt(private):
-    try:
-        return json.loads((private.plugin_state(SIDECAR) / "negative.json").read_text())
-    except (AssertionError, FileNotFoundError):
-        return {}
-
-
-def verify_negative(private, logs):
-    value = until(lambda: negative_receipt(private),
-                  lambda row: row.get("status", "pending") != "pending", "multiline input negative receipt")
-    assert value["status"] in ("cancelled", "refused", "unsupported"), value
-    assert not contains(logs, b"MULTILINE_MUST_NOT_ARRIVE"), "untrusted multiline reached an execution"
-    assert not contains(logs, b"SECOND_LINE_MUST_NOT_ARRIVE"), "second input line reached an execution"
-    (private.output / "multiline-negative.json").write_text(json.dumps(value, indent=2))
 
 
 def tui_negative(private, client, logs):

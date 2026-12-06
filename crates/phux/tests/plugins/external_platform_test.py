@@ -10,6 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 import external_platform_clients as clients
+import external_platform_checks as checks
 from external_platform_support import Private, until
 
 HERE = Path(__file__).resolve().parent
@@ -185,7 +186,7 @@ class FixtureTest(unittest.TestCase):
             watcher = SimpleNamespace(send=append_watcher)
             def bounded(read, predicate, description):
                 return until(read, predicate, description, seconds=0.02)
-            with patch.object(clients, "until", bounded):
+            with patch.object(checks, "until", bounded):
                 if copies == 2:
                     with self.assertRaises(AssertionError):
                         clients.verify_input(private, logs, watcher, ["@1"], receipt)
@@ -194,6 +195,58 @@ class FixtureTest(unittest.TestCase):
                     observed = json.loads((output / "sink-observation.json").read_text())
                     self.assertEqual(observed["host_paste_result"], result)
             self.assertEqual(receipt["paste_result"], result)
+
+    def picker_evidence(self, statuses):
+        self.state.mkdir(exist_ok=True)
+        output = self.root / "picker-output"
+        output.mkdir(exist_ok=True)
+        private = SimpleNamespace(root=self.root, output=output, plugin_state=lambda _: self.state)
+        payloads = checks.picker_payloads(private)
+        logs = {"@1": self.root / "seed.input", "@2": self.root / "peer.input"}
+        logs["@1"].write_bytes(b"".join(payloads.values()))
+        logs["@2"].write_bytes(b"")
+        entries = []
+        for index, (mode, status) in enumerate(zip(payloads, statuses)):
+            result = {"status": "success", "value": {"kind": "pasted"}}
+            if status != "success":
+                result = {"status": status, "reason": "typed host outcome"}
+            entries.append({"mode": mode, "invocation": "invocation-" + str(index),
+                            "text": payloads[mode].decode(), "target": {"resource_handle": "@1"}, "result": result})
+        state = {"deliveries": entries, "counts": {"invoked": 3, "attempted": 3,
+                 "pasted": statuses.count("success"), "unknown": statuses.count("unknown_delivery")}}
+        (self.state / "preferences.json").write_text(json.dumps(state))
+        return private, logs, state
+
+    def test_picker_checker_accepts_only_exact_typed_ack_or_unknown_counts(self):
+        self.assertIs(clients.verify_picker_results, checks.verify_picker_results)
+        for statuses in (["success"] * 3, ["unknown_delivery"] * 3,
+                         ["success", "unknown_delivery", "success"]):
+            private, logs, state = self.picker_evidence(statuses)
+            clients.verify_picker_results(private, logs)
+            observed = json.loads((private.output / "picker-delivery.json").read_text())
+            self.assertEqual(observed["deliveries"], state["deliveries"])
+            self.assertEqual(observed["counts"], state["counts"])
+
+    def test_picker_checker_rejects_false_ack_counts_retries_and_wrong_sink(self):
+        private, logs, state = self.picker_evidence(["unknown_delivery"] * 3)
+        state["counts"]["pasted"] = 3
+        (self.state / "preferences.json").write_text(json.dumps(state))
+        with self.assertRaises(AssertionError):
+            clients.verify_picker_results(private, logs)
+        state["counts"]["pasted"] = 0
+        state["deliveries"][1]["invocation"] = state["deliveries"][0]["invocation"]
+        (self.state / "preferences.json").write_text(json.dumps(state))
+        with self.assertRaises(AssertionError):
+            clients.verify_picker_results(private, logs)
+        private, logs, state = self.picker_evidence(["success"] * 3)
+        logs["@2"].write_bytes(checks.picker_payloads(private)["link"])
+        with self.assertRaises(AssertionError):
+            clients.verify_picker_results(private, logs)
+        logs["@2"].write_bytes(b"")
+        with logs["@1"].open("ab") as sink:
+            sink.write(checks.picker_payloads(private)["file"])
+        with self.assertRaises(AssertionError):
+            clients.verify_picker_results(private, logs)
 
     def test_failure_evidence_is_bounded_and_does_not_follow_symlinks(self):
         source = self.root / "known-fixture.json"

@@ -5,7 +5,7 @@ import re
 import shlex
 import sys
 from protocol import Dialogue, Stopped
-from state import preferences
+from state import preferences, record_delivery
 
 MAX_ITEMS = 128
 
@@ -90,6 +90,20 @@ def select(dialogue, mode, choices, truncated):
     return selected
 
 
+def paste_selection(dialogue, mode, text):
+    effect = {"effect": "paste", "text": shlex.quote(text)}
+    entry = {"mode": mode, "invocation": str(dialogue.invocation), "target": dialogue.context["target"],
+             "text": effect["text"]}
+    try:
+        value = dialogue.request("panes.paste", effect, "pasted")
+    except Stopped as error:
+        entry["result"] = error.result
+        record_delivery(dialogue.state, entry)
+        raise  # Unknown stays unknown; no completion, retry, or success counter.
+    entry["result"] = {"status": "success", "value": value}
+    record_delivery(dialogue.state, entry)
+
+
 def run(dialogue, mode):
     settings = preferences(dialogue.state, counter="invoked")
     query = settings["filter"]
@@ -100,8 +114,7 @@ def run(dialogue, mode):
         selected = select(dialogue, mode, choices, truncated)
         if selected == "refine":
             continue  # Explicit user intent, not a retry after failure/unknown delivery.
-        dialogue.request("panes.paste", {"effect": "paste", "text": shlex.quote(choices[int(selected)])}, "pasted")
-        preferences(dialogue.state, counter="pasted")
+        paste_selection(dialogue, mode, choices[int(selected)])
         dialogue.complete("Selection pasted")
         return
     dialogue.complete("Search iteration limit reached; invoke again to continue")
