@@ -57,10 +57,10 @@ def execute_stage(mode, phux, rune, output):
             lifecycle.run(private)
         elif mode == "tui":
             clients.tui(private)
-            clients.runtime_faults(private)
+            clients.headless_refusals(private)
         elif mode == "rune":
             clients.rune(private, rune)
-            clients.runtime_faults(private)
+            clients.headless_refusals(private)
         elif mode == "native":
             import external_platform_native
             external_platform_native.run(private, rune)

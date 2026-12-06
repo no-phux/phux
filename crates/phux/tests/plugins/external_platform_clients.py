@@ -259,9 +259,15 @@ def rune(private, binary):
             verify_negative(private, logs)
 
 
-def runtime_faults(private):
+def headless_refusals(private):
+    """No invoking adapter means no stdio-v1 execution, even for fault fixtures.
+
+    Actual framing/process faults are covered by the shared runtime tests;
+    these CLI calls must not invent an invoking client to reach them.
+    """
     for mode in ("malformed", "oversized", "duplicate", "death", "wait"):
         result = private.run("config", "run", SIDECAR, "fault-" + mode, "--json", "--timeout", "1", success=False)
         combined = result.stdout + result.stderr
-        assert '"outcome"' in combined, combined
-        assert '"completed"' not in combined.lower(), combined
+        error = json.loads(combined)
+        assert error["error"]["code"] == "format_unsupported", error
+        assert '"outcome"' not in combined, combined

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import external_platform_clients as clients
 import external_platform_checks as checks
 from external_platform_support import Private, until
@@ -22,6 +22,16 @@ PANES["captured"] = PANES["panes"][0]
 
 
 class FixtureTest(unittest.TestCase):
+    def test_headless_cli_refuses_an_adapter_instead_of_claiming_runtime_execution(self):
+        result = SimpleNamespace(stdout="", stderr=json.dumps({"error": {"code": "format_unsupported"}}))
+        private = SimpleNamespace(run=Mock(return_value=result))
+        clients.headless_refusals(private)
+        self.assertEqual(private.run.call_count, 5)
+        self.assertTrue(all(call.kwargs["success"] is False for call in private.run.call_args_list))
+        result.stderr = json.dumps({"outcome": "protocol_failure"})
+        with self.assertRaises((AssertionError, KeyError)):
+            clients.headless_refusals(private)
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
