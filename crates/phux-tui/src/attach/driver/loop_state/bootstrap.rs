@@ -8,6 +8,20 @@ use super::{
     undelivered_notices,
 };
 
+async fn bind_bootstrap_participants(
+    conn: &mut Connection,
+    attached: &FrameKind,
+) -> Result<(), AttachError> {
+    if conn.multistream_enabled()
+        && let FrameKind::Attached { snapshot, .. } = attached
+    {
+        for terminal_id in attach_participants(snapshot) {
+            conn.bind_terminal(&terminal_id).await?;
+        }
+    }
+    Ok(())
+}
+
 impl super::SessionLoop {
     // ---- bootstrap ----------------------------------------------------
 
@@ -20,13 +34,8 @@ impl super::SessionLoop {
         initial_attached: FrameKind,
         initial_notice: Option<Notice>,
     ) -> Result<Option<LoopExit>, AttachError> {
-        if conn.multistream_enabled()
-            && let FrameKind::Attached { snapshot, .. } = &initial_attached
-        {
-            for terminal_id in attach_participants(snapshot) {
-                conn.bind_terminal(&terminal_id).await?;
-            }
-        }
+        self.recover_retired_couriers(conn);
+        bind_bootstrap_participants(conn, &initial_attached).await?;
         let moment = self
             .onboarding_claim
             .as_ref()
