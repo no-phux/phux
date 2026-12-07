@@ -10,6 +10,17 @@ backends. Raw logs stay local in `.worktrees/phux/forge-eval-out/<version>/`.
 | 2026-12-07 | v0.1.5 (2a4f5b392c08) | 9e085e5b3 | **Hold.** Same picture as v0.1.3. Builds are 4.9× faster with no fallback crates. Flood throughput is now 2.4% better. Server RSS is +8.2% and the `ls` round trip +1.9%, worse in all 5 rounds. Both are still past the ship criteria. No codegen-attributable test failures. |
 | 2026-12-05 | v0.1.3 (3b644fe08c9d) | 208f46832 | **Hold.** Builds 5× faster with no fallback crates and no codegen-attributable test failures. Runtime is within a few percent but slightly worse, and consistently so (see below). Three releases shipped the same day. phux would also need a toolchain move to 1.100.1. Keep checking. |
 
+## Adoption (2026-12-07)
+
+phux moved to rustc 1.100.1, and Forge v0.1.5 now compiles the developer
+builds (`just build`, `build-lean`, `build-release`, `install-dev`).
+Tests, gates, CI and release packaging stay on LLVM. Also measured, on the
+debug profile through the mbx wrapper: a warm rebuild after touching
+`crates/phux-server/src/lib.rs` takes 9 s with Forge and 40 s with Cargo,
+twice each. A no-op `just build` takes 0 s. The release builds keep the
+runtime deltas below, so a release-profile `phux` built locally uses about
+8% more server RSS than the shipped one.
+
 ## v0.1.5 against phux 9e085e5b3
 
 Same method as v0.1.3, with 5 runtime rounds.
@@ -71,10 +82,9 @@ environment, not from Forge. Each backend had one failure of its own,
 
 ### Notes
 
-- phux does not build on rustc 1.100.1 as is: `ExitCode` became `#[must_use]`
-  and phux denies `unused_must_use` (`crates/phux/src/commands/agent/tree.rs`).
-  This branch carries a one-line fix. It is needed for any toolchain bump,
-  whether or not Forge is adopted.
+- phux did not build on rustc 1.100.1: `ExitCode` became `#[must_use]` and
+  phux denies `unused_must_use` (`crates/phux/src/commands/agent/tree.rs`).
+  This was fixed with the toolchain move.
 - Forge needs `RUSTC_BOOTSTRAP=1` on the crates it compiles, which it scopes
   itself, and a `1.100.1` or `nightly-2026-11-13` toolchain.
 

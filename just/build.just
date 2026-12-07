@@ -1,5 +1,14 @@
 # Developer builds and install-dev/rebuild.
 
+# Forge (github.com/0xtlt/forge) compiles the developer builds below without
+# LLVM when it is installed: clean release builds run about 5x faster with
+# runtime within a few percent (forge-eval/RESULTS.md). Forge falls back to
+# LLVM by itself, crate by crate, for anything it cannot compile, and for a
+# toolchain its plugin was not built for. PHUX_NO_FORGE=1 uses plain Cargo.
+# CI, tests and release packaging do not use it.
+forge_bin := env("FORGE_HOME", home_directory() / ".forge") / "bin" / "forge"
+cargo_build := if env("PHUX_NO_FORGE", "") != "" { "cargo" } else if path_exists(forge_bin) == "true" { quote(forge_bin) } else { "cargo" }
+
 # Run Cargo with artifact collection; no arguments collects without building.
 # Optional tool: ordinary build/test gates still work without cargo-gc.
 [group('build')]
@@ -11,7 +20,7 @@ gc *ARGS: worktree-claim
 # Build the developer executables (debug).
 [group('build')]
 build: worktree-claim
-    cargo build --locked -p phux -p phux-mcp
+    {{ cargo_build }} build --locked -p phux -p phux-mcp
 
 
 # Build every workspace target, including test harnesses, examples and benches.
@@ -23,13 +32,13 @@ build-all: worktree-claim
 # Build without browser HTTP/3 support; UDS, WebSocket and raw QUIC remain.
 [group('build')]
 build-lean: worktree-claim
-    cargo build --locked -p phux -p phux-mcp --no-default-features
+    {{ cargo_build }} build --locked -p phux -p phux-mcp --no-default-features
 
 
 # Release executables with full LTO.
 [group('build')]
 build-release: worktree-claim
-    cargo build --locked -p phux -p phux-mcp --release
+    {{ cargo_build }} build --locked -p phux -p phux-mcp --release
 
 
 # Build the current checkout and atomically install its developer binaries.
@@ -40,7 +49,7 @@ build-release: worktree-claim
 install-dev: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
-    cargo build -p phux -p phux-mcp
+    {{ cargo_build }} build -p phux -p phux-mcp
     install_dir="${CARGO_HOME:-$HOME/.cargo}/bin"
     mkdir -p "$install_dir"
     install -m 755 target/debug/phux "$install_dir/.phux.new"

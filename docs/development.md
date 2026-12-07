@@ -74,6 +74,28 @@ library or test code (read `CARGO_MANIFEST_DIR` at run time); `just guards`
 enforces it. Rust `E0514` means the toolchain changed under a build: check
 `rustc -V` and `mbx doctor`, then `mbx clean "$PWD"`.
 
+## Forge (developer builds)
+
+`just build`, `build-lean`, `build-release` and `install-dev` (and so `just
+rebuild`) compile with [Forge](https://github.com/0xtlt/forge), a rustc
+backend without LLVM, when `~/.forge/bin/forge` exists. It runs the Cargo on
+PATH, so mbx still applies. On phux, a clean release build takes 78 s instead
+of 381 s, and a warm rebuild after touching `phux-server` takes 9 s instead of
+40 s. Runtime stays within a few percent of LLVM; the measurements and the
+method are in [`forge-eval/RESULTS.md`](../forge-eval/RESULTS.md). Forge falls
+back to LLVM by itself, crate by crate, for anything it cannot compile, and
+entirely when `rust-toolchain.toml` names a rustc its plugin was not built for.
+Tests, gates, CI and release packaging stay on plain Cargo.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/0xtlt/forge/main/install.sh | sh
+~/.forge/bin/forge doctor
+PHUX_NO_FORGE=1 just build   # one build with plain Cargo
+```
+
+Switching between Forge and Cargo in one worktree rebuilds the workspace
+crates once.
+
 ## Cargo-gc
 
 [cargo-gc](https://cargo-gc.leostera.dev/) bounds stale build artifacts in each

@@ -4,7 +4,7 @@
 set -euo pipefail
 out=${1:?out dir}; mkdir -p "$out"
 FORGE=${FORGE:-$HOME/.forge/bin/forge}
-TC=${FORGE_TC:-1.100.1}   # Forge's stable plugin; phux pins 1.99.1, which Forge cannot load
+TC=${FORGE_TC:-1.100.1}   # Forge's stable plugin; rust-toolchain.toml must name the same rustc
 unset RUSTC_WRAPPER CARGO_BUILD_RUSTC_WRAPPER
 # Real rustup cargo: the mise/mbx wrapper caches across builds and skews clean timings.
 export PATH="$HOME/.cargo/bin:$PATH"
