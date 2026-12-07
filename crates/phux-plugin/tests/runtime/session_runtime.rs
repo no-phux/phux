@@ -45,6 +45,67 @@ command = ["/bin/sh", "-c", 'printf "%s" "$PHUX_PLUGIN_STATE"']
     (directory, config)
 }
 
+fn reply_probe(marker: &str) -> String {
+    let marker = marker.replace('\'', "'\\''");
+    // `read; printf` also reports empty EOF. Observe one byte (including NUL)
+    // without requiring a complete line or the writer to close first.
+    format!("if [ -n \"$(od -An -N 1 -t u1)\" ]; then printf '%s' '{marker}' >&2; fi")
+}
+
+pub(super) fn fixture_with_reply_probe(script: &str, marker: &str) -> (tempfile::TempDir, PathBuf) {
+    fixture(&format!("{script}\n{}", reply_probe(marker)))
+}
+
+#[tokio::test]
+async fn reply_probe_distinguishes_eof_from_complete_partial_and_binary_delivery() {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+
+    const MARKER: &str = "reply's observed";
+    for (name, bytes) in [
+        ("EOF", b"".as_slice()),
+        ("complete", b"{}\n"),
+        ("partial", b"{"),
+        ("whitespace", b" "),
+        ("newline", b"\n"),
+        ("NUL", b"\0"),
+        ("backslash", b"\\"),
+    ] {
+        let mut child = tokio::process::Command::new("/bin/sh")
+            .args(["-c", &reply_probe(MARKER)])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("probe");
+        let mut input = child.stdin.take();
+        input
+            .as_mut()
+            .expect("input pipe")
+            .write_all(bytes)
+            .await
+            .expect("probe input");
+        if bytes.is_empty() {
+            drop(input.take());
+        }
+        // Nonempty controls retain the open writer: one byte must be enough
+        // to report delivery without waiting for a newline or EOF.
+        let output = tokio::time::timeout(Duration::from_secs(5), child.wait_with_output())
+            .await
+            .expect("probe completes without input EOF")
+            .expect("probe output");
+        drop(input);
+        assert!(output.status.success(), "{name}: {output:?}");
+        let expected = if bytes.is_empty() {
+            b"".as_slice()
+        } else {
+            MARKER.as_bytes()
+        };
+        assert_eq!(output.stderr, expected, "{name}");
+    }
+}
+
 pub(super) fn request() -> PluginActionRequest {
     PluginActionRequest {
         plugin_id: "test.stdio".into(),
