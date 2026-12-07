@@ -81,13 +81,16 @@ fn close(a: f64, b: f64) -> bool {
 
 /// A diagnostic in `root` against the fakes in `mode`, at virtual time 0.
 fn against_fakes(root: &Path, mode: &str) -> (Rc<Fake>, Diagnostic) {
+    // Cargo uplifts `wayland-fake` into the profile directory: the test's
+    // grandparent before Cargo 1.100 (`deps/`), further up in its build-dir
+    // layout (`build/xtask/<hash>/out/`).
     let exe = std::env::current_exe().unwrap();
     let fake = exe
-        .parent()
-        .and_then(Path::parent)
-        .unwrap()
-        .join("wayland-fake");
-    assert!(fake.is_file(), "{} is not built", fake.display());
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join("wayland-fake"))
+        .find(|fake| fake.is_file())
+        .unwrap_or_else(|| panic!("wayland-fake is not built beside {}", exe.display()));
     let names = "fcitx5 rune-fake dbus-send swaymsg fcitx5-remote wtype phux-fake grim";
     for name in names.split(' ') {
         std::os::unix::fs::symlink(&fake, root.join(name)).unwrap();
