@@ -64,8 +64,7 @@ fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
         .connection
         .layout
         .as_ref()
-        .map(phux_client_core::layout::leaves)
-        .unwrap_or_default();
+        .map_or_default(phux_client_core::layout::leaves);
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
     for id in shown.into_iter().chain(leaves.iter()) {
         let Some(native) = drawn(desk, id) else {

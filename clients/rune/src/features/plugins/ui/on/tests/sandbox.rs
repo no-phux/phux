@@ -52,8 +52,7 @@ fn an_ungranted_capability_is_refused() {
     let error = ui(&rt).running[0]
         .script
         .error()
-        .map(|e| e.message)
-        .unwrap_or_default();
+        .map_or_default(|e| e.message);
     assert!(
         format!("{error}{}", log(&rt)).contains("Panes.Focus is not granted"),
         "{error} {}",

@@ -321,11 +321,7 @@ impl Live {
             .get(&url)
             .is_some_and(|conn| conn.secret == target.secret);
         if !kept {
-            let sessions = self
-                .conns
-                .remove(&url)
-                .map(|old| old.sessions)
-                .unwrap_or_default();
+            let sessions = self.conns.remove(&url).map_or_default(|old| old.sessions);
             let conn = open(target, sessions, &waker);
             conn.sessions.iter().for_each(|session| conn.ask(session));
             self.conns.insert(url.clone(), conn);

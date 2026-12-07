@@ -162,8 +162,7 @@ fn log(rt: &Runtime<Desk>) -> String {
     let running = &ui(rt).running;
     let lines = running
         .first()
-        .map(|r| r.reg.log.borrow().clone())
-        .unwrap_or_default();
+        .map_or_default(|r| r.reg.log.borrow().clone());
     lines
         .into_iter()
         .map(|(_, line)| line)
