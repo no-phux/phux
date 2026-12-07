@@ -433,3 +433,55 @@ fn require_paired_disables_session_resumption() {
         format!("{:?}", rustls::client::Resumption::disabled()),
     );
 }
+
+/// The key exchange a pinned phux client agrees with a server whose
+/// provider is `server_provider`.
+async fn negotiated_group(server_provider: rustls::crypto::CryptoProvider) -> rustls::NamedGroup {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (cert, key) = (dir.path().join("server.pem"), dir.path().join("server.key"));
+    crate::cert::ensure_self_signed(&cert, &key).expect("server pair");
+    let pin = crate::cert::cert_fingerprint(&cert).expect("fingerprint");
+    let server = rustls::ServerConfig::builder_with_provider(Arc::new(server_provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("versions")
+        .with_no_client_auth()
+        .with_single_cert(
+            crate::cert::load_certs(&cert).expect("certs"),
+            crate::cert::load_key(&key).expect("key"),
+        )
+        .expect("server config");
+    let client =
+        client_config_with_identity(&CertTrust::Pinned(pin), &TlsClientIdentity::None, None)
+            .expect("client config");
+    let (client_io, server_io) = tokio::io::duplex(64 * 1024);
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(server));
+    let connector = tokio_rustls::TlsConnector::from(Arc::new(client));
+    let name = ServerName::try_from("localhost").expect("name");
+    let (dialed, accepted) = tokio::join!(
+        connector.connect(name, client_io),
+        acceptor.accept(server_io)
+    );
+    accepted.expect("server handshake");
+    dialed
+        .expect("client handshake")
+        .get_ref()
+        .1
+        .negotiated_key_exchange_group()
+        .expect("a key exchange")
+        .name()
+}
+
+/// Two phux endpoints agree on the post-quantum hybrid, so a recorded
+/// session stays sealed against a future quantum computer; a peer without
+/// it still connects over plain X25519.
+#[tokio::test]
+async fn phux_endpoints_negotiate_post_quantum_key_exchange() {
+    assert_eq!(
+        negotiated_group(provider()).await,
+        rustls::NamedGroup::X25519MLKEM768
+    );
+    assert_eq!(
+        negotiated_group(rustls::crypto::ring::default_provider()).await,
+        rustls::NamedGroup::X25519
+    );
+}

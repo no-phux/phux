@@ -30,6 +30,21 @@ mod verify;
 use verify::{Policy, Verifier};
 pub use verify::{authority_fingerprint, chain_authority};
 
+/// The crypto provider every phux TLS endpoint uses: ring, with the hybrid
+/// post-quantum X25519MLKEM768 key exchange offered first.
+///
+/// The hybrid keeps a recorded session confidential against a future quantum
+/// computer while X25519 still protects it if ML-KEM falls. Peers that do not
+/// offer it, such as TLS 1.2 or older clients, negotiate plain X25519.
+#[must_use]
+pub fn provider() -> rustls::crypto::CryptoProvider {
+    let mut provider = rustls::crypto::ring::default_provider();
+    provider
+        .kx_groups
+        .insert(0, rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768);
+    provider
+}
+
 /// How a remote dialer decides to trust the server's TLS certificate.
 ///
 /// Every mode encrypts and verifies handshake signatures; they differ in what
@@ -284,7 +299,7 @@ pub(crate) fn client_config_reporting(
                 .to_owned(),
         ));
     }
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(provider());
     let pem = match identity {
         TlsClientIdentity::None
         | TlsClientIdentity::Held(_)

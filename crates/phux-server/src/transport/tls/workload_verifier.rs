@@ -28,7 +28,10 @@ pub(crate) fn roots_verifier(
     for root in roots {
         store.add(root.clone()).map_err(TlsError::Rustls)?;
     }
-    let builder = rustls::server::WebPkiClientVerifier::builder(Arc::new(store));
+    let builder = rustls::server::WebPkiClientVerifier::builder_with_provider(
+        Arc::new(store),
+        Arc::new(phux_dial::tls::provider()),
+    );
     if optional {
         builder.allow_unauthenticated()
     } else {

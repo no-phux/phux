@@ -4,3 +4,12 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 cognitive-complexity-threshold = 23
+# rustls has both ring and aws-lc-rs compiled in, so its process default is
+# ambiguous and these panic at runtime. Pass phux_dial::tls::provider().
+disallowed-methods = [
+  { path = "rustls::ClientConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },
+  { path = "rustls::ServerConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },
+  { path = "rustls::server::WebPkiClientVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
+  { path = "rustls::client::WebPkiServerVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
+  { path = "rustls::crypto::CryptoProvider::get_default", reason = "pass phux_dial::tls::provider() explicitly" },
+]

@@ -420,13 +420,11 @@ async fn post_json(target: &GrantValue, body: &serde_json::Value) -> Result<u16,
 fn connector() -> Result<tokio_rustls::TlsConnector, String> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .map_err(|err| format!("build TLS client config: {err}"))?
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(phux_dial::tls::provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(|err| format!("build TLS client config: {err}"))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     Ok(tokio_rustls::TlsConnector::from(Arc::new(config)))
 }
 

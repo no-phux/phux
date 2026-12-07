@@ -15,6 +15,9 @@ LIBGHOSTTY_VT_SYS_OPTIMIZE = "ReleaseFast"
 # Only dev/test-env-runner.sh removes this, so a test that still sees it
 # was started without the runner (crates/phux-config-core/tests/test_env_runner.rs).
 PHUX_SCRUB_CANARY = "planted"
+# Build aws-lc (rustls' post-quantum key exchange) from source with cc, never
+# linking whatever AWS-LC or OpenSSL a build machine has installed.
+AWS_LC_SYS_USE_SYSTEM = "0"
 
 # Every `cargo test` and `cargo nextest run` test process starts through this,
 # which strips inherited PHUX_* so a run inside a production pane cannot reach
