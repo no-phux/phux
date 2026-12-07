@@ -94,6 +94,19 @@ impl Across {
         }
     }
 
+    /// Whether a move to `dx` leaves the finger where it was. Rune lifts a
+    /// finger as one last move to where it lifted, then the release, in
+    /// one frame, and lands a drag's moves at once; a move that goes
+    /// nowhere must leave that frame to the release, which hands the page
+    /// to its spring.
+    #[expect(
+        clippy::float_cmp,
+        reason = "the same reported point, not a computed one"
+    )]
+    pub(super) fn still(&self, dx: f32) -> bool {
+        dx == self.dx
+    }
+
     pub(super) fn sample(&mut self, dx: f32, clock: f64) {
         let dt = num::narrow(clock - self.sampled);
         // A finger that rested has no speed left to throw with, whatever
@@ -112,8 +125,9 @@ impl Across {
         self.dx = dx;
     }
 
-    /// The lift's speed: none after the finger rested.
-    fn velocity(&self, clock: f64) -> f32 {
+    /// The lift's speed along the drag, points a second: none after the
+    /// finger rested.
+    pub(super) fn velocity(&self, clock: f64) -> f32 {
         if clock - self.sampled > SETTLE {
             0.0
         } else {

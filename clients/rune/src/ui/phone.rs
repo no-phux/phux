@@ -165,7 +165,10 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             )
         })
     };
-    let owned = frames.pop().map(|front| {
+    // Sessions a finger still pulls in stands in its frame but is no modal
+    // yet: the background keeps the dock, and the idle focus, until it opens.
+    let pulled = desk.phone_pulling() && desk.phone_page().is_none();
+    let owned = (!pulled).then(|| frames.pop()).flatten().map(|front| {
         // It stands where the background's already is: it arrives whole.
         front
             .child(dock().instant_entrances())
@@ -410,6 +413,27 @@ pub(in crate::ui) fn swipeable(
         Way::Down => page,
         Way::Left | Way::Back => page.live_opacity(phone.dismiss.shown.smooth(spring)),
     }
+}
+
+/// Settings' page, which a swipe in from the leading edge takes at its
+/// top level. Deeper, the level it shows is what the swipe slides
+/// ([`settings_level`]), so the page stays.
+pub(in crate::ui) fn settings_page(desk: &Desk, page: El, p: &Tokens) -> El {
+    if desk.settings_ui.category.is_some() {
+        return page;
+    }
+    swipeable(desk, page, crate::desk::phone::dismiss::Away::Settings, p)
+}
+
+/// An open Settings level, which a swipe in from the leading edge slides
+/// off the list it covers: whole and opaque, never fading, as a system
+/// navigation stack's level goes.
+pub(in crate::ui) fn settings_level(desk: &Desk, level: El, p: &Tokens) -> El {
+    let away = crate::desk::phone::dismiss::Away::Settings;
+    let Some(phone) = desk.phone.as_ref().filter(|_| desk.swipes(away)) else {
+        return level;
+    };
+    level.live_offset(phone.dismiss.shift.smooth(p.motion.drawer.enter))
 }
 
 /// A list a downward swipe defers to until it is at its top: it reports
