@@ -139,11 +139,23 @@ fn no_raw_style_literal_outside_owner_and_art_paths() {
 #[test]
 fn the_rune_clippy_config_copies_the_roots_keys() {
     // Clippy reads the nearest clippy.toml and does not merge, so the
-    // client's copy must say what the root's does.
+    // client's copy must say what the root's does. Rune bans more
+    // methods than the root, so its list need only contain the root's.
     let root = super::toml(&super::repo().join("clippy.toml"));
     let rune = super::toml(&super::rune().join("clippy.toml"));
     assert!(!root.is_empty(), "the root clippy.toml has no keys");
     for (key, value) in &root {
+        if let (toml::Value::Array(banned), Some(toml::Value::Array(also))) =
+            (value, rune.get(key).filter(|_| key == "disallowed-methods"))
+        {
+            for ban in banned {
+                assert!(
+                    also.contains(ban),
+                    "clients/rune/clippy.toml must keep the root's `{key}` entry {ban}"
+                );
+            }
+            continue;
+        }
         assert_eq!(
             rune.get(key),
             Some(value),

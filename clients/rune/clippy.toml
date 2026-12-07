@@ -22,4 +22,10 @@ disallowed-methods = [
     { path = "rune::color::oklch", reason = "use a colour role" },
     { path = "rune::color::oklcha", reason = "use a colour role" },
     { path = "rune::color::hex", reason = "use a colour role" },
+    # The root's: rustls' process default is ambiguous with both backends.
+    { path = "rustls::ClientConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },
+    { path = "rustls::ServerConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },
+    { path = "rustls::server::WebPkiClientVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
+    { path = "rustls::client::WebPkiServerVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
+    { path = "rustls::crypto::CryptoProvider::get_default", reason = "pass phux_dial::tls::provider() explicitly" },
 ]
