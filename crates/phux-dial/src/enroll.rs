@@ -259,7 +259,7 @@ pub fn check_issued_chain(
         .map_err(|_| "the issuing CA does not parse")?;
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         std::sync::Arc::new(roots),
-        std::sync::Arc::new(rustls::crypto::ring::default_provider()),
+        std::sync::Arc::new(crate::tls::provider()),
     )
     .build()
     .map_err(|_| "the issuing CA cannot verify client certificates")?;

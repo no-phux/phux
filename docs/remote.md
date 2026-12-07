@@ -103,6 +103,11 @@ never gets anyone in. Certificates from `phux host add` last 90 days;
 `phux doctor` warns two weeks before expiry and `phux host renew mini`
 replaces one.
 
+Network connections prefer the hybrid post-quantum key exchange
+X25519MLKEM768, so a recorded session stays private even against a future
+quantum computer. A peer that does not offer it, such as an older phux,
+falls back to X25519.
+
 ## Who can do what
 
 **A machine added with `phux host add` can do everything you can on that

@@ -72,7 +72,7 @@ pub fn chain_authority(
     now: UnixTime,
 ) -> Option<String> {
     let (candidate, between) = intermediates.split_last()?;
-    let provider = rustls::crypto::ring::default_provider();
+    let provider = super::provider();
     let parsed = rustls::server::ParsedCertificate::try_from(end_entity).ok()?;
     let mut roots = rustls::RootCertStore::empty();
     roots.add(candidate.clone().into_owned()).ok()?;

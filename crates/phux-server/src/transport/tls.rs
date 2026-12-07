@@ -378,8 +378,7 @@ fn server_config(
 ) -> Result<ServerConfig, TlsError> {
     let certs = cert::load_certs(cert_path)?;
     let key = cert::load_key(key_path)?;
-    let builder =
-        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()));
+    let builder = ServerConfig::builder_with_provider(Arc::new(phux_dial::tls::provider()));
     let builder = if tls13_only {
         builder.with_protocol_versions(&[&rustls::version::TLS13])
     } else {

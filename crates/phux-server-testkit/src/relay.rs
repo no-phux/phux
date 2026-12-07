@@ -51,11 +51,24 @@ impl RelayHarness {
     }
 
     /// Stop serving and wait until the UDP socket is released.
+    ///
+    /// The relay bounds its shutdown drain, but quinn keeps the socket until
+    /// every connection has drained, and a handshake the relay refused can
+    /// outlast that bound; so wait for the port itself.
     pub async fn stop(self) {
         let _ = self.stop.send(());
         self.task
             .await
             .expect("relay task panicked")
             .expect("relay shutdown");
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::net::UdpSocket::bind(self.addr).is_err() {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "relay at {} never released its socket",
+                self.addr
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }
