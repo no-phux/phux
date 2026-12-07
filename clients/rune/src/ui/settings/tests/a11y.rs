@@ -113,7 +113,11 @@ fn theme_is_one_named_button_with_its_current_value_and_help_on_both_forms() {
         assert_eq!(button["value"], "phux Light");
         assert_eq!(
             button["description"],
-            "System, built-in and local themes. Preview live, Return to keep, Escape to restore."
+            if phone {
+                "Tap a theme to keep it. Cancel restores the previous theme."
+            } else {
+                "System, built-in and local themes. Preview live, Return to keep, Escape to restore."
+            }
         );
         assert_eq!(tree.to_string().matches("\"name\":\"Theme\"").count(), 1);
         assert!(rt.accessibility_action("settings-theme", Action::Click, None));

@@ -172,7 +172,8 @@ impl std::fmt::Debug for Live {
 impl Live {
     /// Start over when the window's phux client is not the one the held
     /// state came through: every credential and connection drops. True
-    /// when anything was dropped.
+    /// whenever the client changes, even if all timeline panes are hidden:
+    /// the caller must also retire retained transcripts and connection state.
     pub(super) fn keep(&mut self, client: Option<&Arc<Client>>) -> bool {
         let same = match (&self.client, client) {
             (Some(held), Some(client)) => std::ptr::eq(held.as_ptr(), Arc::as_ptr(client)),
@@ -182,14 +183,13 @@ impl Live {
         if same {
             return false;
         }
-        let held = !self.panes.is_empty() || !self.conns.is_empty();
         *self = Self {
             client: client.map(Arc::downgrade),
             answers: std::mem::replace(&mut self.answers, channel()),
             next_ask: self.next_ask,
             ..Self::default()
         };
-        held
+        true
     }
 
     /// The panes on screen are `shown` (each resource and its OpenCode

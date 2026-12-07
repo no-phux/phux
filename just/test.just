@@ -184,6 +184,21 @@ stress: worktree-claim
       -E 'binary_id(phux-server::stress) + binary_id(phux-terminal::perf_bursty_output)'
 
 
+# The long multi-client release soak (phux-slogic.5.8): a throwaway server,
+# eight clients over UDS, QUIC and WebSocket, one stalled. Local only, never
+# CI (the Mac pool is scarce). Artifacts in target/release-soak/<stamp>/;
+# see docs/development.md#release-soak and crates/phux-server/examples/release_soak/.
+[group('test')]
+[doc('Long multi-client release soak against a throwaway server; local only.')]
+soak-long DURATION="24h" *ARGS: worktree-claim
+    cargo run --release -p phux-server --example release_soak -- --duration {{DURATION}} {{ARGS}}
+
+
+[group('test')]
+[doc('60-second smoke of the long release soak; local only.')]
+soak-long-smoke: (soak-long "60s" "--sample-every" "2s")
+
+
 # Spins a real `phux` server + session, drives a scripted scenario (heavy
 # colored output, a 2nd client attach, a resize storm, an input line) and
 # writes screen snapshots + a summary to /tmp/phux-repro-<ts>/ for

@@ -1,5 +1,135 @@
 [
   {
+    "date": "2026-12-07",
+    "title": "Keep machine setup readable at large text sizes",
+    "body": "In Rune 0.1.85."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Make appearance settings clear on each form",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Scope desktop extension helpers out of native iOS",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Support current tree-wait replies and const native stubs",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Keep feature dialogs above terminal popup surfaces",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Retain persistent native birth reply correlations on retirement",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Hand off window retirement through the existing feature registry",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Wire captured native creation and late execution retirement",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Retain immutable invocation births and durable courier owners",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Bound native qualification failure evidence",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Commit captured portable resize to native private geometry",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Consume per-fold topology continuity for private geometry",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Fence native divider captures and resize handoffs",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Retire stale divider gestures before release",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Keep divider geometry private to each window",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Expose selectable shared extension health diagnostics",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Project shared health from actual native owners",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Expose native launch and worker registration evidence",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Settle typed creation outcomes once and retain uncertainty",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Never replay invocation-owned popup spawns",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Own captured cancellable legacy action lifetimes",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Borrow classified script directory entries",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Exercise confined actions through native catalog admission",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Support native dialogue sizing without confined plugin UI",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Checkpoint captured reads and pinned presentation retirement",
+    "body": "In Rune 0.1.84."
+  },
+  {
+    "date": "2026-12-06",
+    "title": "Checkpoint portable extension adapter and native dialogue",
+    "body": "In Rune 0.1.84."
+  },
+  {
     "date": "2026-12-05",
     "title": "Bring back the terminal keyboard",
     "body": "In Rune 0.1.83: Actions always offers Show keyboard for a live terminal, even after the system hides a keyboard the app still requested."
@@ -268,150 +398,5 @@
     "date": "2026-11-28",
     "title": "Draw the phone composer as one Messages-style row",
     "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Tuck the phone's tabs away while typing",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Give the phone a native navigation bar and slimmer keys",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-27",
-    "title": "Dictate to a session with the iPhone Action Button",
-    "body": "In Rune 0.1.64."
-  },
-  {
-    "date": "2026-11-27",
-    "title": "Your current split pane, at a glance",
-    "body": "In Rune 0.1.63: a quiet underline and accessible current-pane description identify the shown pane in compact split rows, including forced colours."
-  },
-  {
-    "date": "2026-11-27",
-    "title": "Re-read developer mode and labs when settings opens",
-    "body": "In Rune 0.1.62."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Phone pulls and swipes follow your finger",
-    "body": "In Rune 0.1.61: deliberate phone pulls and swipes follow the latest finger position when moves arrive together."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Clearer connection diagnostics",
-    "body": "In Rune 0.1.61: payload-free diagnostics identify the WebSocket establishment stage where a connection stalls, without changing connection deadlines."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Polish the mobile sessions drawer",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Make the iPhone terminal composer toggleable",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Export painted iPhone buttons for native activation",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Rework iPhone terminal input and session switching",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Developer mode and labs, feature flags every client and the server read",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Frost sessions in place and swipe between tabs before sessions",
-    "body": "In Rune 0.1.60."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Clearer search feedback",
-    "body": "In Rune 0.1.59: Sessions keeps no-match feedback compact, with a hint to try another name or clear the search."
-  },
-  {
-    "date": "2026-11-26",
-    "title": "Phone navigation, within reach",
-    "body": "In Rune 0.1.58: swipe between sessions or pull Sessions in from the left edge. Return stays in reach and Shift keeps text selection local. Reconnecting cancels unfinished drags."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Attach photos and files on iPhone",
-    "body": "The paperclip on the iOS key bar sends photos, files and pasted images to the pane you're in."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Every paired computer on your phone",
-    "body": "Rune on iPhone keeps every computer you've paired; tap one to switch between them."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "A tidier sidebar",
-    "body": "Your work sits in compact rows, local first. Only real splits get layered edges, with their panes listed inline."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Links open where you are",
-    "body": "Click a link in a remote pane and it opens on the computer in front of you, not the one running the pane."
-  },
-  {
-    "date": "2026-11-25",
-    "title": "Scrollback survives a restart",
-    "body": "Restart the phux server and your panes come back with their history."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "Rune is the iPhone app",
-    "body": "The phone app now runs Rune: a continuous navigator replaces session cards, and the terminal runs edge to edge."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "A theme per machine",
-    "body": "Give a host its own theme and Rune wears it while you're on that host, so you always know where you're typing."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "Child panes fold under their parent",
-    "body": "Panes an agent spawns remember who started them and tuck under it in the sidebar."
-  },
-  {
-    "date": "2026-11-24",
-    "title": "phux:// links and keep-awake",
-    "body": "phux:// links open sessions, tabs, folders and exact panes. Keep-awake shows in the sidebar and switches from the palette."
-  },
-  {
-    "date": "2026-11-23",
-    "title": "One list of work",
-    "body": "The sidebar and the tab strip show the same list, in the same order."
-  },
-  {
-    "date": "2026-11-21",
-    "title": "Pane numbers, synced typing, copy-mode search",
-    "body": "Jump to a pane by number, type into several at once, search in copy mode, and option-click to place the cursor."
-  },
-  {
-    "date": "2026-11-21",
-    "title": "Liquid glass on the phone",
-    "body": "The phone layout gets native liquid glass and a careful pass over every bar and sheet."
-  },
-  {
-    "date": "2026-11-17",
-    "title": "Tabs inside a split",
-    "body": "⌘⇧←/→ moves between tabs in a split, a 2/3 badge shows where you are, and dropping a terminal on a pane makes it a tab there."
-  },
-  {
-    "date": "2026-11-17",
-    "title": "Kitty images and region screenshots",
-    "body": "Rune draws Kitty graphics, and you can screenshot a region of the screen straight into the focused agent's pane."
   }
 ]

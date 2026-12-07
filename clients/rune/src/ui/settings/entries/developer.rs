@@ -44,8 +44,8 @@ pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     };
     ListRow::new("copy-diagnostics", title, Rhythm::form(t.touch()))
         .label("Copy diagnostics")
-        .detail((spec.detail)(), t)
-        .description((spec.detail)())
+        .detail((spec.detail)(desk), t)
+        .description((spec.detail)(desk))
         .disclosure()
         .on_press_tx(|d: &mut Desk, tx| d.copy_diagnostics(tx))
         .build(t)

@@ -87,6 +87,11 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
     let s = &p.space;
     let r = &p.roles;
     let key = sheet.which.key();
+    let field = sheet.which.typing(desk);
+    let setup_form = field.is_some() && sheet.which == Bottom::Machines && p.large_text();
+    // The stacked setup controls fit the smallest keyboard viewport, but
+    // not with the ordinary reading fade reserved at both ends.
+    let scroll_margin = if setup_form { s.s2 } else { s.s6 };
     let radius = p.radius.xl;
     let away = Away::Bottom(sheet.which);
     let close =
@@ -99,16 +104,23 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         .scroll(rune::ScrollSpec {
             stick_bottom: false,
         })
-        .scroll_edge_fade(s.s6)
-        .scroll_margin(s.s6)
+        .scroll_edge_fade(scroll_margin)
+        .scroll_margin(scroll_margin)
         .child(sheet.body);
     // A field opened focused is brought clear of the fade, and kept there
     // as the keyboard comes and the room above it changes.
     let scope = sheet.which.body();
-    let body = match sheet.which.typing(desk) {
-        Some(field) => body.on_layout_tx(move |_: &mut Desk, _, tx| {
-            tx.scroll_into_view_in(scope, field);
-        }),
+    let body = match field {
+        Some(field) => {
+            let target = if setup_form {
+                "machine-setup-form"
+            } else {
+                field
+            };
+            body.on_layout_tx(move |_: &mut Desk, _, tx| {
+                tx.scroll_into_view_in(scope, target);
+            })
+        }
         None => body,
     };
     let panel = col()

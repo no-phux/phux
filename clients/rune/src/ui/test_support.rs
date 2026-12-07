@@ -101,6 +101,9 @@ pub(crate) fn offscreen_as_app(
     let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
     let mut renderer = rune::render::Renderer::new(&gpu.device, format);
     renderer.set_srgb_blend(true);
+    // This renderer has no preceding uploads, even when the runtime
+    // retains cached glyph/icon positions from an earlier capture.
+    rt.text.atlas.invalidate();
     offscreen_as_app_with_renderer(gpu, &mut renderer, rt, size)
 }
 
@@ -131,4 +134,84 @@ pub(crate) fn offscreen_as_app_with_renderer(
     target.copy(&mut encoder);
     renderer.submit(&gpu.queue, encoder);
     target.read(&gpu.device)
+}
+
+#[test]
+fn a_fresh_app_capture_keeps_glyphs_from_the_preceding_capture() {
+    let mut rt = capture_runtime(false);
+    // A larger atlas grows the replacement texture and incidentally
+    // resends its masks, hiding the missing initial-upload defect.
+    assert_eq!(rt.text.atlas.page_count(), 1);
+    assert!(rt.text.atlas.page_rows(0) <= 256);
+    let gpu = crate::test_support::gpu();
+    let first = offscreen_as_app(gpu, &mut rt, (400, 80));
+    for key in ["capture-text", "capture-icon"] {
+        let [x, y, w, h] = element(&rt, key).rect;
+        let xs = crate::num::sat_u32(x)..crate::num::sat_u32(x + w);
+        let ys = crate::num::sat_u32(y)..crate::num::sat_u32(y + h);
+        let ground = first.as_chunks::<4>().0.last().unwrap();
+        assert!(
+            first
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .any(|(index, pixel)| {
+                    let index = u32::try_from(index).unwrap();
+                    xs.contains(&(index % 400)) && ys.contains(&(index / 400)) && pixel != ground
+                }),
+            "{key} must contain actual ink, not two equally blank captures"
+        );
+    }
+    let second = offscreen_as_app(gpu, &mut rt, (400, 80));
+    assert!(
+        first == second,
+        "a new capture renderer must receive glyphs already uploaded by the preceding renderer"
+    );
+    rt.update(|d, _| d.machines.open = true);
+    crate::test_support::drive::settle_animations(&mut rt);
+    let staged = offscreen_as_app(gpu, &mut rt, (400, 80));
+    let mut fresh = capture_runtime(true);
+    let expected = offscreen_as_app(gpu, &mut fresh, (400, 80));
+    assert!(
+        staged == expected,
+        "staged captures must retain old masks as well as upload newly rasterized text"
+    );
+}
+
+fn capture_runtime(edited: bool) -> rune::Runtime<Desk> {
+    let mut desk = crate::test_support::window();
+    desk.machines.open = edited;
+    let mut rt =
+        crate::test_support::runtime(desk, capture_view, (400.0, 80.0), rune::Env::new(true, 1.0));
+    rt.set_srgb_blend(true);
+    rt.set_system_reduced_motion(true);
+    crate::test_support::drive::settle_animations(&mut rt);
+    rt
+}
+
+fn capture_view(desk: &Desk, cx: &mut rune::Cx<Desk>) -> rune::El {
+    use crate::ui::tokens::Paint;
+    let t = crate::ui::tokens::Tokens::for_window(desk, cx);
+    let words = if desk.machines.open {
+        "Fresh masks after edit"
+    } else {
+        "Capture glyphs"
+    };
+    rune::row()
+        .w_full()
+        .h_full()
+        .gap(t.space.s2)
+        .fill(t.roles.layer.ground.paint())
+        .child(
+            rune::text(words)
+                .key("capture-text")
+                .font(t.ty.body)
+                .color(t.roles.text.text.paint()),
+        )
+        .child(
+            rune::icon(&crate::ui::icons::CLOSE, t.icon.size.md)
+                .key("capture-icon")
+                .color(t.roles.text.text.paint()),
+        )
 }

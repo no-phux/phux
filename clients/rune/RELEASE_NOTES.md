@@ -1,5 +1,3 @@
-**Phux Rune 0.1.83**
+**Phux Rune 0.1.85**: 1 change since 0.1.84.
 
-- Align phone Actions icons and unread dots with the first line of wrapped labels.
-- Restore a dismissed keyboard through Actions even when its requested state is stale.
-- Update Rune and OpenCode rendering together.
+- Keep machine setup readable at large text sizes (#3247)
