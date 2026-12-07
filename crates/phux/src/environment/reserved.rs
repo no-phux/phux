@@ -225,6 +225,7 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
             "PHUX_MINISIGN_SECRET_KEY",
             "PHUX_NEXTEST_FILTERSET",
             "PHUX_NEXTEST_PARTITION",
+            "PHUX_NO_FORGE",
             "PHUX_NO_MBX",
             "PHUX_NVIM_BIN",
             "PHUX_PACKAGES_GPG_KEY",
