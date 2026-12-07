@@ -7,7 +7,31 @@ backends. Raw logs stay local in `.worktrees/phux/forge-eval-out/<version>/`.
 
 | Date | Forge | phux main | Verdict |
 |---|---|---|---|
+| 2026-12-07 | v0.1.5 (2a4f5b392c08) | 9e085e5b3 | **Hold.** Same picture as v0.1.3. Builds are 4.9× faster with no fallback crates. Flood throughput is now 2.4% better. Server RSS is +8.2% and the `ls` round trip +1.9%, worse in all 5 rounds. Both are still past the ship criteria. No codegen-attributable test failures. |
 | 2026-12-05 | v0.1.3 (3b644fe08c9d) | 208f46832 | **Hold.** Builds 5× faster with no fallback crates and no codegen-attributable test failures. Runtime is within a few percent but slightly worse, and consistently so (see below). Three releases shipped the same day. phux would also need a toolchain move to 1.100.1. Keep checking. |
+
+## v0.1.5 against phux 9e085e5b3
+
+Same method as v0.1.3, with 5 runtime rounds.
+
+| | LLVM | Forge | Δ |
+|---|---|---|---|
+| Clean release build | 381 s | 78 s | **−80%** |
+| `phux` size | 53,266,032 B | 51,639,280 B | −3.1% |
+| `phux-mcp` size | 13,340,832 B | 14,598,480 B | +9.4% |
+| Crates sent back to LLVM | — | 0 | |
+| `phux --version` | 7.21 ms | 7.07 ms | −2.0% |
+| `phux ls --json` round trip | 7.60 ms | 7.74 ms | **+1.9%** (5/5 rounds) |
+| 3M-line PTY flood | 370 ms | 361 ms | −2.4% (4/5 rounds) |
+| Server RSS after flood | 33.7 MB | 36.4 MB | **+8.2%** (5/5 rounds) |
+| Server CPU time | 0.46 s | 0.46 s | 0 |
+| Tests passed / failed | 2127 / 69 | 2122 / 71 | |
+
+The failure sets differ by two Forge-only failures:
+`an_agent_principal_cannot_approve_even_when_it_arrives_on_an_owner_socket` and
+`a_connected_enrollment_peer_without_a_stream_keeps_the_admission_deadline`
+(the second also flaked under LLVM on v0.1.3). Both passed 5/5 alone under
+both backends.
 
 ## v0.1.3 against phux 208f46832
 
