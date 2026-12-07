@@ -222,8 +222,7 @@ impl RemoteClient {
         let sessions: Vec<String> = view.sessions.iter().map(|s| s.key.to_string()).collect();
         let records = client
             .topology()
-            .map(|_| super::super::graph::records(&replica))
-            .unwrap_or_default()
+            .map_or_default(|_| super::super::graph::records(&replica))
             .into_iter()
             .filter(|record| sessions.contains(&record.session_key))
             .collect();

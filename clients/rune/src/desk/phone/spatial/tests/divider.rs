@@ -26,8 +26,7 @@ fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
     let key = org.sessions()[0].arrangement.unwrap();
     let binding = org
         .arrangement_document(&session)
-        .map(|(_, _, _, binding)| binding)
-        .unwrap_or_default();
+        .map_or_default(|(_, _, _, binding)| binding);
     let document = to_protocol(doc, org.handles(), &binding).unwrap();
     let request = client
         .with_control(|control| control.fetch_arrangement(key))

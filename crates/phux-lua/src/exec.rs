@@ -161,7 +161,7 @@ impl Proc {
 
 fn captured(sink: &Sink) -> Vec<u8> {
     match sink {
-        Sink::Capture(buffer) => buffer.lock().map(|b| b.clone()).unwrap_or_default(),
+        Sink::Capture(buffer) => buffer.lock().map_or_default(|b| b.clone()),
         Sink::Callback(_) | Sink::Discard => Vec::new(),
     }
 }

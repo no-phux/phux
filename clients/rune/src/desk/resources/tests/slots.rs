@@ -23,12 +23,7 @@ fn terminals() -> Vec<ResourceRecord> {
 }
 
 fn on_screen(rt: &Runtime<Desk>) -> Vec<ResourceId> {
-    rt.state
-        .connection
-        .layout
-        .as_ref()
-        .map(leaves)
-        .unwrap_or_default()
+    rt.state.connection.layout.as_ref().map_or_default(leaves)
 }
 
 #[test]

@@ -325,8 +325,7 @@ impl super::SessionLoop {
                 .state
                 .tree
                 .as_ref()
-                .map(crate::layout::leaves)
-                .unwrap_or_default();
+                .map_or_default(crate::layout::leaves);
             if bootstrap.len() == 1 && inventory_leaves.iter().any(|leaf| bootstrap.contains(leaf))
             {
                 let w = &mut self.mirror.workspace.groups[0];

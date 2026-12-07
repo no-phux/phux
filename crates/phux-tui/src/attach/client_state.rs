@@ -82,8 +82,7 @@ fn agent_filter_from(path: &Path) -> AgentFilter {
 fn collapsed_from(path: &Path) -> BTreeSet<String> {
     read_json::<CollapsedState>(path)
         .filter(|state| state.version <= STATE_VERSION)
-        .map(|state| state.collapsed)
-        .unwrap_or_default()
+        .map_or_default(|state| state.collapsed)
 }
 
 fn write_json(path: &Path, state: &impl Serialize) -> std::io::Result<()> {

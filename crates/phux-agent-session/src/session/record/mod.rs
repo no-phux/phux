@@ -164,13 +164,12 @@ impl ValidRecord {
                 .data
                 .get("suggestions")
                 .and_then(Value::as_array)
-                .map(|items| {
+                .map_or_default(|items| {
                     items
                         .iter()
                         .filter_map(|item| item.as_str().map(str::to_owned))
                         .collect()
-                })
-                .unwrap_or_default(),
+                }),
         })
     }
 

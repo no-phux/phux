@@ -221,25 +221,23 @@ impl BoxRegistry {
 fn string_map(value: Option<&serde_json::Value>) -> BTreeMap<String, String> {
     value
         .and_then(serde_json::Value::as_object)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter_map(|(id, name)| Some((id.clone(), name.as_str()?.to_owned())))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 fn string_set(value: Option<&serde_json::Value>) -> BTreeSet<String> {
     value
         .and_then(serde_json::Value::as_array)
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .iter()
                 .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 /// Whether `binary` is the cached phux for `tag`.

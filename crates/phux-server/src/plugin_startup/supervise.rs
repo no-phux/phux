@@ -432,8 +432,7 @@ impl Supervisor {
         let uptime = self.slots[index]
             .started
             .take()
-            .map(|started| started.elapsed())
-            .unwrap_or_default();
+            .map_or_default(|started| started.elapsed());
         let spec = self.slots[index].spec.clone();
         self.slots[index].reason = format!("child exited with status {code:?}");
         let now = self.origin.elapsed();

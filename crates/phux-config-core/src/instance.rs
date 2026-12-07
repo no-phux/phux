@@ -260,8 +260,7 @@ pub fn local_host_name() -> String {
 fn host_name() -> String {
     nix::unistd::gethostname()
         .ok()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|name| name.to_string_lossy().into_owned())
 }
 
 #[cfg(not(unix))]

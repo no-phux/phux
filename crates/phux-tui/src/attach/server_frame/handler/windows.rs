@@ -65,8 +65,7 @@ pub(super) fn focused_session_name(
         .sessions
         .iter()
         .find(|s| s.id == snapshot.focused_session)
-        .map(|s| s.name.clone())
-        .unwrap_or_default()
+        .map_or_default(|s| s.name.clone())
 }
 
 /// Adopt a layout after the caller establishes its session. An initial read
@@ -196,11 +195,7 @@ fn window_containing_focus(
 /// Preserve a valid local focus while adopting `state`'s tree; otherwise the
 /// first depth-first leaf.
 fn reconcile_loaded_layout(state: &mut LayoutState, local_focus: Option<&ResourceId>) {
-    let tree_leaves = state
-        .tree
-        .as_ref()
-        .map(crate::layout::leaves)
-        .unwrap_or_default();
+    let tree_leaves = state.tree.as_ref().map_or_default(crate::layout::leaves);
     state.focus = local_focus
         .filter(|focus| tree_leaves.contains(focus))
         .cloned()

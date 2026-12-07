@@ -277,8 +277,7 @@ impl Checkout {
         };
         let prefix = rel
             .as_ref()
-            .map(|rel| format!("{}/", rel.as_str()))
-            .unwrap_or_default();
+            .map_or_default(|rel| format!("{}/", rel.as_str()));
         let opened = rel
             .as_ref()
             .map_or_else(

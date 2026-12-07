@@ -95,10 +95,7 @@ pub fn remember(hosts: &[HostJson]) {
 /// The seed for a freshly built attach loop.
 #[must_use]
 pub fn last_known() -> Vec<HostJson> {
-    LAST_KNOWN
-        .lock()
-        .map(|last| last.clone())
-        .unwrap_or_default()
+    LAST_KNOWN.lock().map_or_default(|last| last.clone())
 }
 
 impl AttachOrigin {

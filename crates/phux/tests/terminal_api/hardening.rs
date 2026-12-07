@@ -185,7 +185,7 @@ fn retained_durable_inspection_agrees_with_receipts_for_real_execs() {
         let mut invalid = record.clone();
         invalid["execution"]["activation"] = json!(0);
         assert!(!validator.is_valid(&invalid));
-        invalid = record.clone();
+        invalid = record;
         invalid["resource"] = json!("bad");
         assert!(!validator.is_valid(&invalid));
     }

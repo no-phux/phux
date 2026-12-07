@@ -89,7 +89,7 @@ pub async fn create_session(
     request: &CreateSessionRequest<'_>,
     notices: &mut Vec<String>,
 ) -> Result<CreateOutcome, CreateSessionError> {
-    let launch = LaunchSpec::new(request.command.map(<[String]>::to_vec).unwrap_or_default())
+    let launch = LaunchSpec::new(request.command.map_or_default(<[String]>::to_vec))
         .with_cwd(request.cwd.map(str::to_owned))
         .with_env(
             request

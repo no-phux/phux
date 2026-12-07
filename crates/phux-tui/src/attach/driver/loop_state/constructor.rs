@@ -153,7 +153,6 @@ impl SessionLoop {
         self.settings
             .status_bar
             .as_ref()
-            .map(StatusBarPainter::exec_feeds)
-            .unwrap_or_default()
+            .map_or_default(StatusBarPainter::exec_feeds)
     }
 }

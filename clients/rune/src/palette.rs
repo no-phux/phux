@@ -463,7 +463,7 @@ pub(crate) fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> 
                 },
             },
             score: 0,
-            matched: titled[tab].clone().map(|(_, m)| m).unwrap_or_default(),
+            matched: titled[tab].clone().map_or_default(|(_, m)| m),
         });
         let panes = hits.iter().zip(&at).filter(|(_, at)| **at == Some(tab));
         out.extend(panes.map(|(hit, _)| {

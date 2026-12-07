@@ -59,8 +59,7 @@ impl Question {
         let called = label
             .map(printable)
             .filter(|label| !label.is_empty())
-            .map(|label| format!(" ({label})"))
-            .unwrap_or_default();
+            .map_or_default(|label| format!(" ({label})"));
         format!("pane {pane}{called} on {}", self.host)
     }
 

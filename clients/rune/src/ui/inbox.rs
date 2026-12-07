@@ -199,8 +199,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         .ask
         .as_ref()
         .and_then(|ask| ask.since)
-        .map(|since| format!(" · {}", inbox::waited(since)))
-        .unwrap_or_default();
+        .map_or_default(|since| format!(" · {}", inbox::waited(since)));
     let busy = desk.answering(&waiting.terminal);
     let word = if busy {
         "sending…"

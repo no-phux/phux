@@ -256,9 +256,7 @@ pub(super) fn change_scope(
     let change = WorkloadRegistry::change_scope(&paths.registry, credential_id, scope, add)
         .map_err(|error| cli_error(&error))?;
     // `change_scope` refused a scope that does not parse.
-    let meaning = ScopeGrant::parse(scope)
-        .map(|grant| grant_meaning(&grant))
-        .unwrap_or_default();
+    let meaning = ScopeGrant::parse(scope).map_or_default(|grant| grant_meaning(&grant));
     let (done, unchanged) = if add {
         ("Granted", "already holds")
     } else {

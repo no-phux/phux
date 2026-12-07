@@ -140,7 +140,7 @@ impl Desk {
     /// Open views for the active layout (the full phone group), closing the
     /// ones that left it. Retaining a view does not make its pane seen.
     fn sync_views(&mut self, client: &Client) -> bool {
-        let mut wanted: Vec<ResourceId> = self.navigation_tree().map(leaves).unwrap_or_default();
+        let mut wanted: Vec<ResourceId> = self.navigation_tree().map_or_default(leaves);
         // A slot's hidden tabs keep views: attached, sized, ready to show.
         let hidden: Vec<ResourceId> = (self.connection.slots.iter())
             .filter(|slot| wanted.contains(slot.showing()))

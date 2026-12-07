@@ -229,7 +229,6 @@ fn init_noninteractive_tracing() -> Option<phux_server::telemetry::WorkerGuard> 
     }
 }
 
-#[must_use]
 pub fn run() -> ExitCode {
     // A `switch-host` successor starts on the alt screen its predecessor
     // left up; until the attach adopts it, every way out (a diagnostic, a

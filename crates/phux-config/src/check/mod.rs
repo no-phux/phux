@@ -216,9 +216,7 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
 
 /// `" (did you mean `x`?)"`, or empty when nothing is close.
 fn suggest(name: &str, vocabulary: &[&str]) -> String {
-    vocab::did_you_mean(name, vocabulary)
-        .map(|hit| format!(" (did you mean `{hit}`?)"))
-        .unwrap_or_default()
+    vocab::did_you_mean(name, vocabulary).map_or_default(|hit| format!(" (did you mean `{hit}`?)"))
 }
 
 /// The layer that contributed element `index` of the array at `table_path`;

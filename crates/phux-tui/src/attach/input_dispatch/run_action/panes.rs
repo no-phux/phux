@@ -550,8 +550,7 @@ pub(in crate::attach) fn display_panes(ActionCall { ctx, effects, .. }: ActionCa
         .workspace
         .active_group()
         .and_then(|group| group.tree.as_ref())
-        .map(crate::layout::leaves)
-        .unwrap_or_default();
+        .map_or_default(crate::layout::leaves);
     if panes.is_empty() {
         effects.bell = true;
         return;

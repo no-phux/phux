@@ -64,14 +64,13 @@ impl PairReport {
         let overlay_addresses = value
             .get("overlay_addresses")
             .and_then(serde_json::Value::as_array)
-            .map(|addrs| {
+            .map_or_default(|addrs| {
                 addrs
                     .iter()
                     .filter_map(serde_json::Value::as_str)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
 
         // A malformed value pins nothing rather than failing the pairing.
         let ca_fingerprint = value

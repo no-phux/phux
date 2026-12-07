@@ -330,7 +330,7 @@ fn respond(request: Request, site: &Site) -> io::Result<()> {
             request.respond(response.with_header(header("Content-Type", content_type(&file))?))
         }
         Found::Directory => {
-            let query = query.map(|query| format!("?{query}")).unwrap_or_default();
+            let query = query.map_or_default(|query| format!("?{query}"));
             let location = header("Location", &format!("{path}/{query}"))?;
             request.respond(Response::empty(301).with_header(location))
         }

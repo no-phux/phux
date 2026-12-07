@@ -97,7 +97,7 @@ fn declared_record(args: &Value) -> Result<AgentRecord, ToolError> {
     Ok(AgentRecord {
         name: name.trim().to_owned(),
         kind: bounded_string(args, "kind", false)?,
-        state: state.map(AgentMetaState::from).unwrap_or_default(),
+        state: state.map_or_default(AgentMetaState::from),
         attention: attention.map(AgentAttention::from),
         session: bounded_string(args, "session", false)?,
     })

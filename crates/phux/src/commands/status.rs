@@ -187,9 +187,8 @@ fn build_report(
 /// `local socket only` when nothing reaches the server from off this
 /// machine.
 fn remote_value(report: Option<&RemoteListenersReport>) -> String {
-    let rows: Vec<String> = report
-        .map(|report| report.listeners.iter().map(remote_row).collect())
-        .unwrap_or_default();
+    let rows: Vec<String> =
+        report.map_or_default(|report| report.listeners.iter().map(remote_row).collect());
     if rows.is_empty() {
         return "local socket only".to_owned();
     }

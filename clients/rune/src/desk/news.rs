@@ -30,8 +30,7 @@ const SEEN: &str = "news_seen";
 fn latest() -> String {
     NOTES
         .first()
-        .map(|n| format!("{} {}", n.date, n.title))
-        .unwrap_or_default()
+        .map_or_default(|n| format!("{} {}", n.date, n.title))
 }
 
 /// The panel, while open, and whether the bell is lit.

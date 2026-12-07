@@ -269,7 +269,7 @@ impl SessionSnapshot {
 
     /// Edit the trail, dropping it when left empty so equality is canonical.
     pub(super) fn edit_trail(&mut self, edit: impl FnOnce(&mut SessionSnapshotTrail)) {
-        let mut trail = self.trail.take().map(|trail| *trail).unwrap_or_default();
+        let mut trail = self.trail.take().map_or_default(|trail| *trail);
         edit(&mut trail);
         self.trail = (!trail.is_empty()).then(|| Box::new(trail));
     }

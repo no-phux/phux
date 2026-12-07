@@ -148,15 +148,13 @@ pub(super) fn events(input: &DocumentInput, frame: (u32, u32), rect: Rect) -> Ve
         | DocumentInput::CopyClipboard { .. }
         | DocumentInput::ClipboardText { .. }
         | DocumentInput::Activate { .. } => Vec::new(),
-        DocumentInput::Click { x, y } => to_screen(frame, rect, *x, *y)
-            .map(|(x, y)| {
-                vec![
-                    Event::Move(x, y),
-                    Event::LeftDown(x, y),
-                    Event::LeftUp(x, y),
-                ]
-            })
-            .unwrap_or_default(),
+        DocumentInput::Click { x, y } => to_screen(frame, rect, *x, *y).map_or_default(|(x, y)| {
+            vec![
+                Event::Move(x, y),
+                Event::LeftDown(x, y),
+                Event::LeftUp(x, y),
+            ]
+        }),
         DocumentInput::Drag { from, to } => {
             let points: Vec<_> = drag_path(*from, *to)
                 .into_iter()

@@ -390,7 +390,7 @@ pub(crate) fn session_topology(
             .into_iter()
             .map(Into::into)
             .collect(),
-        records: organization.map(records).unwrap_or_default(),
+        records: organization.map_or_default(records),
         focused_session,
         focused_pane: id::encode(&topology.focused_pane),
         authority: topology.authority.map(|key| key.to_string()),

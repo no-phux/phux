@@ -92,8 +92,7 @@ impl ServerGuard {
 
     fn text(&self, pane: &str) -> String {
         self.screen(pane)
-            .map(|(_, _, lines)| lines.join("\n"))
-            .unwrap_or_default()
+            .map_or_default(|(_, _, lines)| lines.join("\n"))
     }
 
     fn title(&self, pane: &str) -> Option<String> {

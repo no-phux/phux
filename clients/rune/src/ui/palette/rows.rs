@@ -97,9 +97,9 @@ impl Rows<'_> {
             return None;
         }
         let line = words.join(" · ");
-        let spans = status
-            .map(|(word, ink)| vec![Span::new(line.len() - word.len(), line.len()).color(ink)])
-            .unwrap_or_default();
+        let spans = status.map_or_default(|(word, ink)| {
+            vec![Span::new(line.len() - word.len(), line.len()).color(ink)]
+        });
         Some(
             rich(line, spans)
                 .font(self.grid.ty.caption)

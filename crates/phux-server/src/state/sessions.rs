@@ -216,12 +216,8 @@ impl ServerState {
         if from == to {
             return Ok(());
         }
-        let revision = |k: &phux_core::SessionKey| {
-            self.org()
-                .session(k)
-                .map(|s| s.revision)
-                .unwrap_or_default()
-        };
+        let revision =
+            |k: &phux_core::SessionKey| self.org().session(k).map_or_default(|s| s.revision);
         let op = Op::ResourceMove {
             resource: key,
             from,

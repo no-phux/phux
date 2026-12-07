@@ -14,8 +14,7 @@ fn views_in(ctx: &DispatchCtx<'_>, index: usize) -> Vec<ResourceId> {
         .groups
         .get(index)
         .and_then(|group| group.state.tree.as_ref())
-        .map(crate::layout::leaves)
-        .unwrap_or_default()
+        .map_or_default(crate::layout::leaves)
         .into_iter()
         .filter(|leaf| ctx.is_surface_leaf(leaf))
         .collect()
@@ -78,8 +77,7 @@ pub(super) fn views_closed_by_kill(
             .state
             .tree
             .as_ref()
-            .map(crate::layout::leaves)
-            .unwrap_or_default();
+            .map_or_default(crate::layout::leaves);
         let (placeholders, panes): (Vec<_>, Vec<_>) = leaves
             .into_iter()
             .partition(|leaf| ctx.is_surface_leaf(leaf));

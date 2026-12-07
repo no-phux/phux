@@ -38,7 +38,7 @@ pub(in crate::attach) fn oldest_waiting(
         .enumerate()
         .flat_map(|(w, window)| {
             let tree = window.state.tree.as_ref();
-            let leaves = tree.map(crate::layout::leaves).unwrap_or_default();
+            let leaves = tree.map_or_default(crate::layout::leaves);
             leaves
                 .into_iter()
                 .enumerate()

@@ -180,10 +180,7 @@ pub(super) fn summarize_args(args: &Value) -> String {
             .collect()
     }
     let Some(args) = args.as_object() else {
-        return args
-            .as_str()
-            .map(|text| line(text, 512))
-            .unwrap_or_default();
+        return args.as_str().map_or_default(|text| line(text, 512));
     };
     for key in [
         "command",

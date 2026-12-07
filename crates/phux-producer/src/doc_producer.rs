@@ -151,7 +151,6 @@ pub(super) fn intent_json(input: &DocumentInput) -> Option<Value> {
 }
 
 /// `phux agent doc serve`: produce a document over a pipe until stdin ends.
-#[must_use]
 pub fn serve(
     content_type: &str,
     name: Option<&str>,

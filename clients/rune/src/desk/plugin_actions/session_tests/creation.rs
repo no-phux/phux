@@ -203,7 +203,7 @@ fn native_invocation_spawns_do_not_replay_after_disconnect_and_reconnect() {
         client.with_control(|control| control.connection_lost(None));
         until(&mut rt, super::done);
         let _ = crate::wire_fixture::outbound(&client);
-        let connected = super::fixture::seed(client.clone());
+        let connected = super::fixture::seed(client);
         rt.update(|d, tx| {
             d.poll(2.0, tx);
         });

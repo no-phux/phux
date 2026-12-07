@@ -75,8 +75,7 @@ fn a_plan_applies_and_undoes_through_the_runtime_lane() {
         let project = client
             .organization()
             .session(&web)
-            .map(|s| s.attrs.clone())
-            .unwrap_or_default();
+            .map_or_default(|s| s.attrs.clone());
         assert!(
             project
                 .iter()

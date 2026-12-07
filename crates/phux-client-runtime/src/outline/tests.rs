@@ -87,7 +87,7 @@ fn shape(nodes: &[Node]) -> String {
             Node::Session(s) => format!("s#{s}"),
             Node::Group(g) => {
                 let fold = if g.folded { "F" } else { "" };
-                let merged = g.merged.map(|l| format!("={l}")).unwrap_or_default();
+                let merged = g.merged.map_or_default(|l| format!("={l}"));
                 format!(
                     "{}:{}{fold}{merged}{{{}}}",
                     g.level.as_str(),

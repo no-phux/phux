@@ -463,26 +463,21 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
         .as_ref()
         .zip(state.connection.shown.as_ref())
         .and_then(|(c, s)| c.acquire_view(s.view?));
-    let text = grid
-        .as_ref()
-        .map(|frame| {
-            let cols = usize::from(frame.cols).max(1);
-            frame
-                .buffer
-                .cells
-                .chunks(cols)
-                .enumerate()
-                .map(|(row, cells)| {
-                    (0..cells.len())
-                        .map(|col| {
-                            String::from_utf8_lossy(frame.buffer.cell_text(row * cols + col))
-                        })
-                        .collect::<String>()
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default();
+    let text = grid.as_ref().map_or_default(|frame| {
+        let cols = usize::from(frame.cols).max(1);
+        frame
+            .buffer
+            .cells
+            .chunks(cols)
+            .enumerate()
+            .map(|(row, cells)| {
+                (0..cells.len())
+                    .map(|col| String::from_utf8_lossy(frame.buffer.cell_text(row * cols + col)))
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
     let composer = state
         .active_composer()
         .and_then(|owner| state.composer_draft(owner))

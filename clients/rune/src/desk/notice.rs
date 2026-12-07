@@ -251,7 +251,7 @@ impl Desk {
             .as_ref()
             .and_then(|t| t.pane(terminal));
         let who = pane.map_or_else(|| terminal.to_string(), crate::palette::pane_label);
-        let session = pane.map(|p| p.session_name.clone()).unwrap_or_default();
+        let session = pane.map_or_default(|p| p.session_name.clone());
         let text = note.body.as_ref().map_or_else(
             || format!("{who}: {}", note.title),
             |body| format!("{who}: {} — {body}", note.title),

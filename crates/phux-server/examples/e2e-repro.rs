@@ -41,8 +41,7 @@ fn main() {
     let _log_guard = phux_server::telemetry::init().ok().flatten();
     let ts = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_millis());
     let out_dir = std::env::temp_dir().join(format!("phux-repro-{ts}"));
     std::fs::create_dir_all(&out_dir).expect("create artifact dir");
     eprintln!("[e2e-repro] artifacts -> {}", out_dir.display());

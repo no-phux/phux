@@ -142,7 +142,7 @@ pub(super) fn session_view(
 /// One Rex window: a phux group with its single tiled layer.
 fn window_json(snapshot: &SessionSnapshot, token: &str, group: &Group) -> Value {
     let tree = group.state.tree.as_ref();
-    let leaves: Vec<&ResourceId> = tree.map(LayoutNode::leaves).unwrap_or_default();
+    let leaves: Vec<&ResourceId> = tree.map_or_default(LayoutNode::leaves);
     let blocks: Vec<Value> = leaves.iter().map(|id| leaf_block(snapshot, id)).collect();
     let layout = tree.map_or(Value::Null, |tree| {
         layout_json(

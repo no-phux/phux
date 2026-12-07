@@ -222,8 +222,7 @@ impl Staging {
     pub(crate) fn create(bin_dir: &Path) -> Result<Self, UpdateError> {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or_default();
+            .map_or_default(|d| d.subsec_nanos());
         let path = bin_dir.join(format!(".phux-update-{}-{nonce}", std::process::id()));
         fs::create_dir(&path).map_err(|err| {
             UpdateError::Install(format!(

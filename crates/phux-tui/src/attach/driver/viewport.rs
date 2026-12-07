@@ -26,12 +26,11 @@ pub(super) fn view_rects(
     workspace
         .render_group(zoomed)
         .filter(|ls| ls.tree.is_some())
-        .map(|ls| {
+        .map_or_default(|ls| {
             crate::attach::paint::with_tiling(ls.as_ref(), content, viewport_dims, |tiling| {
                 tiling.rects.clone()
             })
         })
-        .unwrap_or_default()
 }
 
 /// Emit `RESIZE_TERMINAL` for each pane whose rect changed from `prev_rects`

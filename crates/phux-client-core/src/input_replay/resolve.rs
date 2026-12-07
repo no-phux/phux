@@ -75,8 +75,7 @@ impl InputReplayJournal {
         let server_id = self
             .connection
             .as_ref()
-            .map(|ctx| ctx.server_id.clone())
-            .unwrap_or_default();
+            .map_or_default(|ctx| ctx.server_id.clone());
         let mut reports = Vec::new();
         let mut poisoned_terminals = HashSet::new();
         let mut kept = VecDeque::with_capacity(self.ops.len());

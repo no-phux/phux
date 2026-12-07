@@ -97,9 +97,9 @@ pub(super) fn member_cells(
         cells.push(key.map_or_else(String::new, |(key, names)| names.display(*key.as_bytes())));
     }
     cells.push(member.status.clone());
-    cells.push(member.agent.as_deref().map(printable).unwrap_or_default());
-    cells.push(member.title.as_deref().map(printable).unwrap_or_default());
-    cells.push(member.cwd.as_deref().map(home_relative).unwrap_or_default());
+    cells.push(member.agent.as_deref().map_or_default(printable));
+    cells.push(member.title.as_deref().map_or_default(printable));
+    cells.push(member.cwd.as_deref().map_or_default(home_relative));
     if detail {
         cells.push(member.record.clone().unwrap_or_default());
     }

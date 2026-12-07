@@ -189,9 +189,7 @@ fn detect_with(
     tailscale: impl Fn() -> Option<String>,
     route_probe: impl Fn() -> Option<IpAddr>,
 ) -> Vec<IpAddr> {
-    let addrs = tailscale()
-        .map(|out| parse_tailscale_ip_output(&out))
-        .unwrap_or_default();
+    let addrs = tailscale().map_or_default(|out| parse_tailscale_ip_output(&out));
     if !addrs.is_empty() {
         return addrs;
     }

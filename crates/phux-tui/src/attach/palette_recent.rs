@@ -40,8 +40,7 @@ pub fn key(action: &ResolvedAction) -> String {
 #[must_use]
 pub fn load(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)
-        .map(|text| text.lines().map(str::to_owned).take(KEEP).collect())
-        .unwrap_or_default()
+        .map_or_default(|text| text.lines().map(str::to_owned).take(KEEP).collect())
 }
 
 /// Remember `action` as the newest at `path`. Best effort: a palette that

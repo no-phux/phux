@@ -138,8 +138,7 @@ fn unbind_defaults(kb: &mut KeybindingsCfg, loaded: &Loaded) {
     }
     let defaults =
         phux_config::parse_str(phux_config::DEFAULT_CONFIG_TOML, Path::new("default.toml"))
-            .map(|cfg| cfg.keybindings)
-            .unwrap_or_default();
+            .map_or_default(|cfg| cfg.keybindings);
     for key in &loaded.unbound {
         let keys = key.to_phux();
         let (table, shipped) = match &key.mode {

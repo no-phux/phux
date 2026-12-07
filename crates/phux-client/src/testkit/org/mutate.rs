@@ -47,8 +47,7 @@ impl OrgFixture {
                 }
                 let revision = self
                     .session_ref(&session)
-                    .map(|record| record.revision)
-                    .unwrap_or_default();
+                    .map_or_default(|record| record.revision);
                 let mut committed =
                     Committed::new(*operation, revision).with_session(Some(session));
                 let mut groups = Vec::new();

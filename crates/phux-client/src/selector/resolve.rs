@@ -233,8 +233,7 @@ fn resolve_group(
         };
         return found
             .and_then(|g| g.state.tree.as_ref())
-            .map(crate::layout::leaves)
-            .unwrap_or_default()
+            .map_or_default(crate::layout::leaves)
             .into_iter()
             .filter(|id| {
                 crate::resource::find(snapshot, id).is_some_and(crate::resource::is_terminal)

@@ -241,8 +241,7 @@ impl Federation {
     pub(crate) fn relays_all(&self) -> Vec<crate::hub::relay::RelayHandle> {
         self.relays
             .as_ref()
-            .map(crate::hub::relay::HubRelays::all)
-            .unwrap_or_default()
+            .map_or_default(crate::hub::relay::HubRelays::all)
     }
 
     /// Replace all negotiated facts together; configured routing survives.

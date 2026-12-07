@@ -60,7 +60,7 @@ fn a_projection_binds_under_a_resource_that_can_supervise_its_producer() {
         let reason = parent_refusal(create(&mut h, under(None, launch.clone())));
         assert!(reason.contains("needs a parent"), "{kind}: {reason}");
 
-        let child = create(&mut h, under(Some(terminal), launch.clone()))
+        let child = create(&mut h, under(Some(terminal), launch))
             .unwrap_or_else(|refusal| panic!("{kind} under a terminal: {refusal:?}"));
         assert_eq!(h.resource(child).provenance.parent, Some(terminal));
 

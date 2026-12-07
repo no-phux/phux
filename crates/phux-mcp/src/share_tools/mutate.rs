@@ -162,10 +162,7 @@ async fn write_if_absent(
     loop {
         let start = usize::try_from(offset).map_err(|_| client::too_large())?;
         let end = (start + MAX_SHARE_DATA).min(bytes.len());
-        let data = bytes
-            .get(start..end)
-            .map(<[u8]>::to_vec)
-            .unwrap_or_default();
+        let data = bytes.get(start..end).map_or_default(<[u8]>::to_vec);
         let finished = end == bytes.len();
         let answer = client::exchange(
             socket,

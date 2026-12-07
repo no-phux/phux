@@ -22,8 +22,7 @@ impl SettingsOverlay {
             _ => {
                 let text = self
                     .effective(spec)
-                    .map(|v| render_value(Some(&v)))
-                    .unwrap_or_default();
+                    .map_or_default(|v| render_value(Some(&v)));
                 self.model.input = InputState::new(text);
                 self.editor = Some(spec.key);
                 self.status = None;

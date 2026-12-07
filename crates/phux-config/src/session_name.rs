@@ -110,8 +110,7 @@ pub fn template_has_random_name(template: &str) -> bool {
 pub fn render_session_name_template_with(template: &str, cwd: &Path, rng: &mut NameRng) -> String {
     let basename = cwd
         .file_name()
-        .map(|os| os.to_string_lossy().replace(':', "_"))
-        .unwrap_or_default();
+        .map_or_default(|os| os.to_string_lossy().replace(':', "_"));
     let expanded = if template_has_random_name(template) {
         template.replace(RANDOM_NAME_PLACEHOLDER, &random_name(rng))
     } else {

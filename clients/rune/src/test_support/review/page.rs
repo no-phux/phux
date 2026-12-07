@@ -142,8 +142,7 @@ fn title(family: &str) -> String {
     let mut chars = family.chars();
     chars
         .next()
-        .map(|c| c.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+        .map_or_default(|c| c.to_uppercase().chain(chars).collect())
 }
 
 /// The gallery: every case by family, with its tree and hash.

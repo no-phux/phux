@@ -273,8 +273,7 @@ fn rows_list(model: &Model, theme: Theme, width: u16) -> List<usize, Model, Msg>
         .paint_item(move |m: &Model, item: ListItemState<'_, usize>| {
             m.rows
                 .get(item.index)
-                .map(|row| row_line(row, item.selected, usize::from(width), &theme))
-                .unwrap_or_default()
+                .map_or_default(|row| row_line(row, item.selected, usize::from(width), &theme))
         })
 }
 

@@ -153,8 +153,7 @@ pub(super) fn focused(
         .state
         .tree
         .as_ref()
-        .map(|tree| tree.leaves())
-        .unwrap_or_default();
+        .map_or_default(|tree| tree.leaves());
     group
         .state
         .focus

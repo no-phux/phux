@@ -328,7 +328,7 @@ fn archive_window_from_layout(
     resources_by_id: &HashMap<ResourceId, &ResourceInfo>,
     agent_sessions: AgentRecords<'_>,
 ) -> WorkspaceWindow {
-    let ordered_panes: Vec<ResourceId> = window.state.tree.as_ref().map(leaves).unwrap_or_default();
+    let ordered_panes: Vec<ResourceId> = window.state.tree.as_ref().map_or_default(leaves);
     let pane_index: BTreeMap<ResourceId, usize> = ordered_panes
         .iter()
         .enumerate()

@@ -318,8 +318,7 @@ fn current_session_pane_rows(
             .state
             .tree
             .as_ref()
-            .map(crate::layout::leaves)
-            .unwrap_or_default();
+            .map_or_default(crate::layout::leaves);
         for (p, id) in leaves.iter().enumerate() {
             let meta = pane_meta.get(id).cloned().unwrap_or_default();
             if meta.sessions.is_empty() {
@@ -465,8 +464,7 @@ fn foreign_session_pane_rows(
             .state
             .tree
             .as_ref()
-            .map(crate::layout::leaves)
-            .unwrap_or_default();
+            .map_or_default(crate::layout::leaves);
         for (p, id) in leaves.iter().enumerate() {
             rows.push(foreign_pane_row(
                 session,

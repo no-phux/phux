@@ -90,8 +90,7 @@ fn resolve(
     let provider = descriptor
         .agent
         .as_ref()
-        .map(|facet| facet.provider.clone())
-        .unwrap_or_default();
+        .map_or_default(|facet| facet.provider.clone());
     let terminal = descriptor
         .parent
         .and_then(|parent| s.resources().handle(parent))

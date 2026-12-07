@@ -36,11 +36,7 @@ pub(super) fn run_agent_set(
     let record = AgentRecord {
         name: flags.name.trim().to_owned(),
         kind: flags.kind.clone(),
-        state: flags
-            .state
-            .clone()
-            .map(AgentMetaState::from)
-            .unwrap_or_default(),
+        state: flags.state.clone().map_or_default(AgentMetaState::from),
         attention: flags.attention.clone().map(AgentAttention::from),
         session: flags.session.clone(),
     };

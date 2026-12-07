@@ -237,7 +237,7 @@ impl TuiSettings {
         };
         let lua = crate::lua::snapshot_at(cfg, &source);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
-        plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
+        plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
         let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);
@@ -294,7 +294,7 @@ impl TuiSettings {
         let status_bar = compose_status_bar(cfg, &manifests).map_err(|err| err.to_string())?;
         let lua = crate::lua::snapshot_at(cfg, path);
         let mut plugin_actions = actions::entries_from_manifests(&manifests);
-        plugin_actions.extend(lua.as_ref().map(crate::lua::entries).unwrap_or_default());
+        plugin_actions.extend(lua.as_ref().map_or_default(crate::lua::entries));
         let plugin_panes = plugin_panes::entries_from_manifests(&manifests);
         let plugin_sidebar = plugin_sidebar::specs_from_manifests(&manifests);
         let keybindings = merged_keybindings(cfg, &plugin_actions, lua.as_ref(), &catalog, unbound);

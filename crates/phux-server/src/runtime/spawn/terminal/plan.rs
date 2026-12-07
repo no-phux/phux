@@ -232,8 +232,7 @@ pub(super) fn subscribe_spawning_client(
         let client_caps = s
             .attached()
             .get(&client_id)
-            .map(|c| c.client_caps)
-            .unwrap_or_default();
+            .map_or_default(|c| c.client_caps);
         s.subscribe_resource(client_id, core_terminal_id, Some(out_tx.clone()));
         s.mark_if_viewer_session(client_id, &wire_terminal_id);
         s.resources()

@@ -183,8 +183,7 @@ fn window_leaves(ws: &ArrangementDoc, idx: usize) -> Vec<ResourceId> {
         .state
         .tree
         .as_ref()
-        .map(crate::layout::leaves)
-        .unwrap_or_default()
+        .map_or_default(crate::layout::leaves)
 }
 
 /// Pane 1 split with `other` side by side, focused on `focus`.
@@ -357,8 +356,7 @@ impl H {
             .workspace
             .active_group()
             .and_then(|w| w.tree.as_ref())
-            .map(crate::layout::leaves)
-            .unwrap_or_default()
+            .map_or_default(crate::layout::leaves)
     }
 
     fn belled(&self) -> bool {

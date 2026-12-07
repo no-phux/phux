@@ -50,7 +50,7 @@ pub enum KeybindError {
     /// no dispatcher runs it, so the chord would do nothing.
     #[error(
         "unknown action `{name}`{}",
-        suggestion.map(|hit| format!(" (did you mean `{hit}`?)")).unwrap_or_default()
+        suggestion.map_or_default(|hit| format!(" (did you mean `{hit}`?)"))
     )]
     UnknownAction {
         /// The action name as written.
@@ -72,7 +72,7 @@ pub enum KeybindError {
     /// defines, so the key would do nothing.
     #[error(
         "unknown key mode `{name}`{}",
-        suggestion.as_ref().map(|hit| format!(" (did you mean `{hit}`?)")).unwrap_or_default()
+        suggestion.as_ref().map_or_default(|hit| format!(" (did you mean `{hit}`?)"))
     )]
     UnknownMode {
         /// The mode name as written.

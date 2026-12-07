@@ -106,8 +106,7 @@ impl ControlPlane {
         let expired = self
             .engine
             .as_ref()
-            .map(|engine| engine.expire_presentation(self.observed_time()))
-            .unwrap_or_default();
+            .map_or_default(|engine| engine.expire_presentation(self.observed_time()));
         let changed = !expired.is_empty();
         for id in expired {
             if !self.damaged.contains(&id) {

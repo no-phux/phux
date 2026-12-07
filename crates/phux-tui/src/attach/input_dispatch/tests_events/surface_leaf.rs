@@ -115,8 +115,7 @@ fn active_leaves(f: &CtxFixture) -> Vec<ResourceId> {
     f.workspace
         .active_group()
         .and_then(|w| w.tree.as_ref())
-        .map(crate::layout::leaves)
-        .unwrap_or_default()
+        .map_or_default(crate::layout::leaves)
 }
 
 /// kill-pane on a placeholder closes its view: the document and its

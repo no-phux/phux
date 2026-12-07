@@ -321,11 +321,7 @@ pub(super) fn apply_spawned_ok(
     new_id: ResourceId,
     pending: &PendingSplit,
 ) -> Result<LayoutState, ActionError> {
-    let leaves = state
-        .tree
-        .as_ref()
-        .map(crate::layout::leaves)
-        .unwrap_or_default();
+    let leaves = state.tree.as_ref().map_or_default(crate::layout::leaves);
     let anchor = if leaves.contains(&pending.focused_at_request) {
         pending.focused_at_request.clone()
     } else {
@@ -341,11 +337,7 @@ pub(super) fn apply_spawned_ok(
 /// A local id that is not a leaf of `state`, standing in for the id the
 /// server has not allocated yet (geometry depends only on tree shape).
 fn unused_leaf_id(state: &LayoutState) -> ResourceId {
-    let leaves = state
-        .tree
-        .as_ref()
-        .map(crate::layout::leaves)
-        .unwrap_or_default();
+    let leaves = state.tree.as_ref().map_or_default(crate::layout::leaves);
     let mut candidate = u32::MAX;
     loop {
         let id = ResourceId::local(candidate);

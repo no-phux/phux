@@ -207,15 +207,13 @@ pub(super) fn arrangement_replace(
 /// not know the flag cannot drop it. Refused when it would drop a locked
 /// group.
 fn carry_locks(current: Option<&Arrangement>, groups: &[Group]) -> Result<Vec<Group>, Refusal> {
-    let locked: Vec<(usize, &Group)> = current
-        .map(|a| {
-            a.groups
-                .iter()
-                .enumerate()
-                .filter(|(_, g)| g.locked)
-                .collect()
-        })
-        .unwrap_or_default();
+    let locked: Vec<(usize, &Group)> = current.map_or_default(|a| {
+        a.groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| g.locked)
+            .collect()
+    });
     if let Some((index, gone)) = locked
         .iter()
         .find(|(_, g)| !groups.iter().any(|n| n.id == g.id))

@@ -45,7 +45,7 @@ fn resolve_loaded(
             Err(_) => continue,
         };
         let launch = selected_launch(&template, mode);
-        let missing = launch.map(missing_executables).unwrap_or_default();
+        let missing = launch.map_or_default(missing_executables);
         if launch.is_some() && missing.is_empty() {
             available.push(template.id.clone());
         }

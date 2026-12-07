@@ -270,8 +270,7 @@ fn print_wait_human(wait: &ResourceWait) -> ExitCode {
     let resume = wait
         .cursor
         .as_ref()
-        .map(|cursor| format!("; resume with --after {cursor}"))
-        .unwrap_or_default();
+        .map_or_default(|cursor| format!("; resume with --after {cursor}"));
     match wait.outcome {
         WaitOutcome::Exited => outln!("{resource} exited: {}", describe_exit(wait)),
         WaitOutcome::Gone => {

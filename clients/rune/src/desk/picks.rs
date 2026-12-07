@@ -16,7 +16,7 @@ const RECENT: usize = 32;
 impl Desk {
     /// Number the tab's panes, the first nine, until the next key.
     pub(super) fn display_panes(&mut self) {
-        let mut panes = self.navigation_tree().map(leaves).unwrap_or_default();
+        let mut panes = self.navigation_tree().map_or_default(leaves);
         panes.truncate(9);
         self.pane_numbers = panes;
     }
@@ -96,7 +96,7 @@ impl Desk {
             return None;
         }
         let tree = self.connection.layout.as_ref();
-        let on_screen = tree.map(leaves).unwrap_or_default();
+        let on_screen = tree.map_or_default(leaves);
         let tabs = &self.connection.tabs;
         let newest = |held: &dyn Fn(&ResourceId) -> bool| {
             (tabs.recent.iter().rev())

@@ -139,7 +139,6 @@ fn http_body(raw: &[u8]) -> Option<&str> {
     (body.len() >= length).then_some(body)
 }
 
-#[must_use]
 pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     let MirrorArgs {
         page,

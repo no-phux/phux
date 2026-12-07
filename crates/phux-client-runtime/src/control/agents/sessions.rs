@@ -57,8 +57,7 @@ impl ControlPlane {
     ) -> AgentSessionInfo {
         self.subscriptions
             .follow(terminal_id)
-            .map(|subscription| subscription.info.clone())
-            .unwrap_or_default()
+            .map_or_default(|subscription| subscription.info.clone())
     }
 
     /// Apply an authoritative registry snapshot to agent delivery admission.

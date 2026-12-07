@@ -445,8 +445,7 @@ pub(crate) fn parse_migration(bytes: &[u8]) -> Result<Migration, String> {
 pub(crate) fn session_name(folder: &Path, taken: &[String]) -> String {
     let base: String = folder
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|n| n.to_string_lossy().into_owned())
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || "._-".contains(c) {

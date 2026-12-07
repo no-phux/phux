@@ -163,7 +163,7 @@ mod tests {
         let record =
             br#"{"client":3,"client_name":"phux-mobile","route":"bearer-quic","remote":true}"#;
         let update = controller_update(&scope, RESOURCE_CONTROLLER_KEY, Some(record));
-        let line = update.map(|update| update.to_json()).unwrap_or_default();
+        let line = update.map_or_default(|update| update.to_json());
         assert_eq!(line["event"], "controller_changed");
         assert_eq!(line["terminal"], "@7");
         assert_eq!(line["controller"]["remote"], true);

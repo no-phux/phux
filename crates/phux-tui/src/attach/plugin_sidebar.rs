@@ -96,8 +96,7 @@ pub(in crate::attach) fn project(
             .state
             .tree
             .as_ref()
-            .map(crate::layout::leaves)
-            .unwrap_or_default();
+            .map_or_default(crate::layout::leaves);
         for (pane, id) in leaves.iter().enumerate() {
             facts.push((
                 pane,

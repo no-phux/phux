@@ -154,7 +154,7 @@ impl Stats {
             .as_ref()
             .filter(|d| d.get("v").and_then(Value::as_u64) == Some(1))
             .and_then(|d| d.get("agents")?.as_object())
-            .map(|agents| {
+            .map_or_default(|agents| {
                 agents
                     .iter()
                     .filter_map(|(id, a)| {
@@ -166,8 +166,7 @@ impl Stats {
                         Some((id.parse().ok()?, work))
                     })
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         Self { agents, at }
     }
 

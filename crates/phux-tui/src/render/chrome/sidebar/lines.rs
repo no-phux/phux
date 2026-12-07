@@ -95,14 +95,13 @@ impl SidebarPainter {
             left.push(Span::styled(marker, style));
         }
         let used = 4 + display_width(&label) + exited_w;
-        let right = fitting_branch(w, usize::from(text_w).saturating_sub(used))
-            .map(|branch| {
+        let right =
+            fitting_branch(w, usize::from(text_w).saturating_sub(used)).map_or_default(|branch| {
                 vec![Span::styled(
                     branch.to_owned(),
                     Style::default().fg(self.theme.dim),
                 )]
-            })
-            .unwrap_or_default();
+            });
         justify(left, right, text_w)
     }
 
@@ -363,7 +362,7 @@ impl SidebarPainter {
 
     fn affordance_spans(&self, label: &str) -> Vec<Span<'static>> {
         let mut chars = label.chars();
-        let glyph = chars.next().map(String::from).unwrap_or_default();
+        let glyph = chars.next().map_or_default(String::from);
         let rest = chars.as_str().to_owned();
         vec![
             Span::styled(glyph, Style::default().fg(self.theme.chord)),

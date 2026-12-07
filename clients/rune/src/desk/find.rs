@@ -116,9 +116,8 @@ impl Desk {
                 .ok()
         };
         find.truncated = found.as_ref().is_some_and(|f| f.truncated);
-        find.matches = found
-            .map(|f| f.matches.into_iter().map(|m| (m.start, m.end)).collect())
-            .unwrap_or_default();
+        find.matches =
+            found.map_or_default(|f| f.matches.into_iter().map(|m| (m.start, m.end)).collect());
         find.index = find.matches.len().checked_sub(1);
         self.show_match();
     }

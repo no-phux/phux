@@ -96,8 +96,7 @@ impl Owner {
         let requests: Vec<_> = self
             .worker
             .as_ref()
-            .map(|worker| std::iter::from_fn(|| worker.try_recv()).take(128).collect())
-            .unwrap_or_default();
+            .map_or_default(|worker| std::iter::from_fn(|| worker.try_recv()).take(128).collect());
         if requests.len() == 128 {
             self.wake();
         }

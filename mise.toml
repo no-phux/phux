@@ -17,7 +17,7 @@
 # store across worktrees, managed `target/` directories that are collected when
 # a checkout goes away, and a machine-wide compiler pool. See
 # docs/development.md#build-cache-mbx for why phux needs it.
-rust = { version = "1.99.1", mr_boxington = true }
+rust = { version = "1.100.1", mr_boxington = true }
 # Ghostty needs Zig >= 0.17; 0.17.0 crashes building it cold on Linux (#2249).
 zig = "0.17.1"
 node = "26"

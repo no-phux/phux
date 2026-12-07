@@ -40,7 +40,7 @@ pub(super) fn list_dir(cwd: Option<&str>, args: &Args) -> Result<Value, ApiError
     };
     Ok(json!({
         "path": path.display().to_string(),
-        "home": home.map(|home| home.display().to_string()).unwrap_or_default(),
+        "home": home.map_or_default(|home| home.display().to_string()),
         "status": status,
         "entries": entries,
         "truncated": truncated,

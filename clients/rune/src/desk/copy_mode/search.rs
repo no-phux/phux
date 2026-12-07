@@ -107,7 +107,7 @@ impl Desk {
         };
         let cursor = (frame.scrollbar.offset + u64::from(row), col);
         let found = engine.search_view_bounded(view, query.clone(), false);
-        let matches: Vec<_> = found.map(|f| f.matches).unwrap_or_default();
+        let matches: Vec<_> = found.map_or_default(|f| f.matches);
         let ends = |i: usize| {
             let m = &matches[i];
             (spot(&engine, view, m.start), spot(&engine, view, m.end))

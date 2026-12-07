@@ -199,10 +199,7 @@ fn a_truncated_forward_event_decodes_as_an_unknown_event() {
     for (tag, body) in [(0x23, vec![0; 12]), (0x24, vec![0; 4])] {
         let frame = FrameKind::Event {
             terminal: None,
-            event: AgentEvent::Unknown {
-                tag,
-                body: body.clone(),
-            },
+            event: AgentEvent::Unknown { tag, body },
             stamp: None,
         };
         assert_eq!(decoded(&frame).unwrap(), frame, "tag {tag:#x}");

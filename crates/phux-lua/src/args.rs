@@ -60,19 +60,17 @@ pub fn schema(declared: &Value) -> Result<Value, String> {
 #[must_use]
 pub fn describe(schema: &Value) -> String {
     let required = required(schema);
-    let mut names: Vec<String> = properties(schema)
-        .map(|p| {
-            p.keys()
-                .map(|k| {
-                    if required.contains(&k.as_str()) {
-                        k.clone()
-                    } else {
-                        format!("{k}?")
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut names: Vec<String> = properties(schema).map_or_default(|p| {
+        p.keys()
+            .map(|k| {
+                if required.contains(&k.as_str()) {
+                    k.clone()
+                } else {
+                    format!("{k}?")
+                }
+            })
+            .collect()
+    });
     names.sort();
     names.join(", ")
 }
@@ -85,8 +83,7 @@ fn required(schema: &Value) -> Vec<&str> {
     schema
         .get("required")
         .and_then(Value::as_array)
-        .map(|r| r.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default()
+        .map_or_default(|r| r.iter().filter_map(Value::as_str).collect())
 }
 
 /// Checks arguments against a schema.

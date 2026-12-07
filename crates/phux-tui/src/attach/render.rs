@@ -117,8 +117,7 @@ fn read_row<'alloc, 'buf>(
         let mut text = buf
             .cells
             .get_mut(index)
-            .map(|cell| std::mem::take(&mut cell.text))
-            .unwrap_or_default();
+            .map_or_default(|cell| std::mem::take(&mut cell.text));
         text.clear();
         cell.graphemes_utf8(&mut text)?;
         let style = cell.style()?;

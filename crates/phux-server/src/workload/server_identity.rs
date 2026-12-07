@@ -233,8 +233,7 @@ fn leaf_names(cert: &Path) -> Vec<String> {
     let names = std::fs::read(cert)
         .ok()
         .and_then(|pem| CertificateDer::pem_slice_iter(&pem).next()?.ok())
-        .map(|leaf| subject_alt_names(leaf.as_ref()))
-        .unwrap_or_default();
+        .map_or_default(|leaf| subject_alt_names(leaf.as_ref()));
     phux_dial::cert::san_list(&names)
 }
 

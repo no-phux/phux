@@ -157,8 +157,7 @@ impl ControlPlane {
         let target = self.session_terminals(session_id);
         let home = self
             .attached_session
-            .map(|id| self.session_terminals(id))
-            .unwrap_or_default();
+            .map_or_default(|id| self.session_terminals(id));
         let leftovers = self.foreign_subscriptions_outside(&target, &home);
         let additions = self.new_foreign_subscriptions(session_id, target);
         self.selected_session = Some(session_id);

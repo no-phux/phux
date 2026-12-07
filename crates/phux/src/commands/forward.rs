@@ -360,8 +360,7 @@ impl Running<'_> {
     async fn on_event(&mut self, event: Event) {
         let closed = self
             .forwards
-            .map(|forwards| forwards.handle_event(&event))
-            .unwrap_or_default();
+            .map_or_default(|forwards| forwards.handle_event(&event));
         for closed in closed {
             warn!(
                 "another client closed the forward on {}; nothing more reaches {}",

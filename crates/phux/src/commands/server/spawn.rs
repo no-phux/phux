@@ -137,8 +137,7 @@ fn early_exit_error(
 ) -> std::io::Error {
     let output = log_offset
         .and_then(|offset| startup_output(log_path, offset))
-        .map(|tail| format!(": {tail}"))
-        .unwrap_or_default();
+        .map_or_default(|tail| format!(": {tail}"));
     std::io::Error::other(format!(
         "auto-spawned server exited before accepting on {} ({status}){output} (see {})",
         socket_path.display(),

@@ -166,7 +166,6 @@ async fn connect_socket(
 }
 
 /// Report a tree resource's failure and return the exit status.
-#[must_use]
 pub fn report(json: bool, err: &TreeError) -> ExitCode {
     let (code, hint) = match err {
         TreeError::Unsupported(_) => (

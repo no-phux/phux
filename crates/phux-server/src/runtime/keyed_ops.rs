@@ -217,8 +217,7 @@ impl KillResults {
             document
                 .get(field)
                 .and_then(serde_json::Value::as_array)
-                .map(|ids| ids.iter().filter_map(respell).collect::<Vec<_>>())
-                .unwrap_or_default()
+                .map_or_default(|ids| ids.iter().filter_map(respell).collect::<Vec<_>>())
         };
         let killed = list("killed");
         let not_found = list("not_found");

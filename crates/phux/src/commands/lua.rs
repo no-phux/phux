@@ -76,9 +76,7 @@ fn config_file(flag: Option<PathBuf>) -> Option<PathBuf> {
     }
     let path = phux_config::loader::config_path();
     let dir = path.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    let lua = phux_config::loader::load()
-        .map(|c| c.lua)
-        .unwrap_or_default();
+    let lua = phux_config::loader::load().map_or_default(|c| c.lua);
     lua.init_path(&dir)
 }
 
@@ -172,11 +170,7 @@ fn actions(config: Option<PathBuf>, json: bool) -> ExitCode {
         .max(4);
     outln!("{:width$}  {:32}  ARGS", "NAME", "TITLE");
     for a in actions {
-        let args = a
-            .args
-            .as_ref()
-            .map(phux_lua::args::describe)
-            .unwrap_or_default();
+        let args = a.args.as_ref().map_or_default(phux_lua::args::describe);
         outln!("{:width$}  {:32}  {args}", a.name, a.title);
     }
     ExitCode::SUCCESS

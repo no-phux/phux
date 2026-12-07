@@ -315,8 +315,7 @@ impl ControlPlane {
         let features = self
             .server
             .as_ref()
-            .map(|server| server.features_ext)
-            .unwrap_or_default();
+            .map_or_default(|server| server.features_ext);
         Ok(self.submit_organization(Command::replace_arrangement(
             mint_operation(),
             key,

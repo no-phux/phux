@@ -222,13 +222,11 @@ impl MetadataStore {
             Scope::Resource(tid) => self
                 .terminal
                 .get(tid)
-                .map(|m| m.keys().cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|m| m.keys().cloned().collect()),
             Scope::Group(gid) => self
                 .group
                 .get(gid)
-                .map(|m| m.keys().cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|m| m.keys().cloned().collect()),
             Scope::Global => self.global.keys().cloned().collect(),
             // Unknown forward-compat variant: empty listing.
             _ => Vec::new(),

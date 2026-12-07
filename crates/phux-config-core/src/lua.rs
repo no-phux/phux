@@ -28,11 +28,7 @@ impl LuaCfg {
 }
 
 fn expand(path: &str, config_dir: &Path) -> PathBuf {
-    let home = || {
-        std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default()
-    };
+    let home = || std::env::var_os("HOME").map_or_default(PathBuf::from);
     if path == "~" {
         return home();
     }

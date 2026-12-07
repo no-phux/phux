@@ -161,8 +161,7 @@ async fn assert_arranged(
                 .state
                 .tree
                 .as_ref()
-                .map(phux_client::layout::leaves)
-                .unwrap_or_default()
+                .map_or_default(phux_client::layout::leaves)
         })
         .collect();
     for id in expected {

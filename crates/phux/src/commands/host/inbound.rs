@@ -379,8 +379,7 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
     let server_name = entry
         .server_name
         .as_ref()
-        .map(|name| format!("server-name = {}\n", toml_string(name)))
-        .unwrap_or_default();
+        .map_or_default(|name| format!("server-name = {}\n", toml_string(name)));
     let link = if entry.link.is_full() {
         String::new()
     } else {

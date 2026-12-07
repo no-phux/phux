@@ -251,12 +251,11 @@ impl RemoteClient {
     /// connection is not one: the status says so.
     pub fn take_forward_failures(&self) -> Vec<WireForwardFailure> {
         let failures: Vec<Failure> = (self.forwarding.running.lock().unwrap().as_ref())
-            .map(|running| {
+            .map_or_default(|running| {
                 let mut held = running.failures.lock().unwrap();
                 held.unannounced = false;
                 held.queue.drain(..).collect()
-            })
-            .unwrap_or_default();
+            });
         let machine = self.machine_name();
         failures
             .iter()

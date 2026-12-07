@@ -40,9 +40,7 @@ pub(crate) fn run(args: MigrateArgs, socket: Option<PathBuf>) -> ExitCode {
         prefix,
         advanced,
     } = args;
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = std::env::var_os("HOME").map_or_default(PathBuf::from);
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from);
@@ -321,9 +319,8 @@ fn installed_agents() -> Vec<(MigrateAgent, PathBuf)> {
 /// An agent installed where its installer puts it but off `PATH`: the case
 /// for Rune and other GUI launches, whose `PATH` is launchd's minimal one.
 fn user_executable(name: &str, home: Option<&Path>) -> Option<PathBuf> {
-    let mut dirs: Vec<PathBuf> = home
-        .map(|home| vec![home.join(".local/bin"), home.join(".claude/local")])
-        .unwrap_or_default();
+    let mut dirs: Vec<PathBuf> =
+        home.map_or_default(|home| vec![home.join(".local/bin"), home.join(".claude/local")]);
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     let path = std::env::join_paths(dirs).ok()?;
     phux_plugin::executable_on_path(name, &path)

@@ -42,7 +42,6 @@ pub struct MirrorArgs<'a> {
     clippy::needless_pass_by_value,
     reason = "the stub keeps the producers' signature"
 )]
-#[must_use]
 pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::exit_codes::EXIT_USAGE;
     use crate::json_err;
@@ -74,7 +73,6 @@ use super::surface_grim as platform;
 use macos as platform;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[must_use]
 pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_client::tree::{self, Kind};
     use phux_config::socket::default_socket_path;

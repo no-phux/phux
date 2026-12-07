@@ -59,8 +59,7 @@ pub(super) fn ordered_workspace_panes(workspace: &ArrangementDoc) -> Vec<(usize,
                 .state
                 .tree
                 .as_ref()
-                .map(crate::layout::leaves)
-                .unwrap_or_default()
+                .map_or_default(crate::layout::leaves)
                 .into_iter()
                 .map(move |id| (window, id))
         })

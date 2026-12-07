@@ -134,7 +134,7 @@ fn validate_tree(tree: &Value, physical: [u32; 2], at: &str) -> Checked<()> {
     require(elements.is_some(), || {
         format!("{at}: elements must be an ordered array")
     })?;
-    let elements = elements.map(Vec::as_slice).unwrap_or_default();
+    let elements = elements.map_or_default(Vec::as_slice);
     require(!elements.is_empty(), || {
         format!("{at}: even empty inbox UI must have elements")
     })?;

@@ -177,7 +177,7 @@ fn missing_or_unsupported_repository_identity_fails_closed() {
     }
     for record in records {
         assert!(
-            Lookup::new().lookup(&json!([record.clone()])).is_err(),
+            Lookup::new().lookup(&json!([record])).is_err(),
             "{record:?}"
         );
     }

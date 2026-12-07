@@ -224,8 +224,7 @@ pub(super) fn reject_unknown_opts(
             continue;
         }
         let suggestion = vocab::did_you_mean(key, &spec.candidate_keys())
-            .map(|hit| format!(" (did you mean `{hit}`?)"))
-            .unwrap_or_default();
+            .map_or_default(|hit| format!(" (did you mean `{hit}`?)"));
         return Err(invalid(
             spec.kind,
             format!("unknown option `{key}`{suggestion}"),

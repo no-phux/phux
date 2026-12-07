@@ -36,8 +36,7 @@ impl ChildFacts {
                 .ok()
                 .and_then(phux_resource::proc_query::process_start_ms),
             cwd: phux_resource::cwd_query::process_cwd(pid)
-                .map(|path| path.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+                .map_or_default(|path| path.to_string_lossy().into_owned()),
         }
     }
 }

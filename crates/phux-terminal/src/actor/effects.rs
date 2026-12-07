@@ -118,7 +118,7 @@ fn progress(report: ProgressReport<'_>) -> Option<Effect> {
         ProgressState::Pause => 4,
         _ => return None,
     };
-    let percent = report.progress().map(|p| p.to_string()).unwrap_or_default();
+    let percent = report.progress().map_or_default(|p| p.to_string());
     Some(Effect::Progress(format!("4;{state};{percent}")))
 }
 

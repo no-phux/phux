@@ -266,8 +266,7 @@ fn from_record(
         |activation| {
             let outcome = activation
                 .outcome
-                .map(|outcome| format!(", {}", outcome_words(outcome)))
-                .unwrap_or_default();
+                .map_or_default(|outcome| format!(", {}", outcome_words(outcome)));
             format!(
                 "run #{} {}{outcome}",
                 activation.id.get(),

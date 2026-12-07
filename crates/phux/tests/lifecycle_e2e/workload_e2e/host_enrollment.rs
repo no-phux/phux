@@ -272,8 +272,7 @@ impl Enrolled {
             .credentials()
             .iter()
             .find(|credential| credential["credential_id"] == id)
-            .map(|credential| credential["status"].clone())
-            .unwrap_or_default()
+            .map_or_default(|credential| credential["status"].clone())
     }
 
     fn drop_token(&self) {

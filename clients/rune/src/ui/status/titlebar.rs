@@ -223,8 +223,7 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     // The words keep their room, so tabs never shift as they fade.
     let geometry = desk
         .last_size()
-        .map(|(cols, rows)| format!("{cols}×{rows}"))
-        .unwrap_or_default();
+        .map_or_default(|(cols, rows)| format!("{cols}×{rows}"));
     let sizing = desk.size_glance().is_some();
     let sidebar = terminal_icon_press(
         &icons::SIDEBAR,

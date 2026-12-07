@@ -341,7 +341,7 @@ fn single_row(pane: &Row<'_>, session: &Header<'_>, t: &Tokens) -> El {
 
 fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     let sidebar = t.roles.layer.sidebar.paint();
-    let said = pane.detail(t).map(|(words, _)| words).unwrap_or_default();
+    let said = pane.detail(t).map_or_default(|(words, _)| words);
     let tip = if said.is_empty() {
         pane.name.clone()
     } else {

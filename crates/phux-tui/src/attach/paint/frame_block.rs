@@ -42,8 +42,7 @@ impl<'a, W: Write> FrameBlock<'a, W> {
     pub(in crate::attach) fn begin(inner: &'a mut W) -> Self {
         let mut body = FRAME_BODY.with(|pool| {
             pool.try_borrow_mut()
-                .map(|mut pool| std::mem::take(&mut *pool))
-                .unwrap_or_default()
+                .map_or_default(|mut pool| std::mem::take(&mut *pool))
         });
         body.clear();
         // Infallible: the sink is a `Vec`. `ok()` keeps the guard optional so

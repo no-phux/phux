@@ -123,22 +123,20 @@ pub(super) fn live_listeners(
     if any_bound {
         return Ok(live);
     }
-    let disabled = report
-        .map(|report| {
-            report
-                .unhealthy()
-                .filter(listener)
-                .map(|slot| {
-                    format!(
-                        "{} at {} {}",
-                        slot.transport,
-                        slot.addr.as_deref().unwrap_or("?"),
-                        slot.unbound_label()
-                    )
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let disabled = report.map_or_default(|report| {
+        report
+            .unhealthy()
+            .filter(listener)
+            .map(|slot| {
+                format!(
+                    "{} at {} {}",
+                    slot.transport,
+                    slot.addr.as_deref().unwrap_or("?"),
+                    slot.unbound_label()
+                )
+            })
+            .collect::<Vec<_>>()
+    });
     Err(ListenerQueryError::Unbound { disabled })
 }
 

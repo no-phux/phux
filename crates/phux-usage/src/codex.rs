@@ -253,8 +253,7 @@ fn label(plan: &str) -> String {
     let mut chars = plan.chars();
     chars
         .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
+        .map_or_default(|first| first.to_uppercase().chain(chars).collect())
 }
 
 /// A rollout reading as a plan: `ok` while recent, `stale` once old.

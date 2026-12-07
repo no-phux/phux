@@ -125,12 +125,8 @@ pub(super) async fn dispatch_local(
                 let credential = server.clients().authenticated_credential(client_id);
                 // Admission already limits this command to an owner. The empty
                 // actor is the local owner without a credential, not a socket ID.
-                let actor = credential
-                    .map(|credential| credential.id.clone())
-                    .unwrap_or_default();
-                let scopes = credential
-                    .map(|credential| credential.scopes.clone())
-                    .unwrap_or_default();
+                let actor = credential.map_or_default(|credential| credential.id.clone());
+                let scopes = credential.map_or_default(|credential| credential.scopes.clone());
                 let serving = nix::unistd::geteuid().as_raw();
                 let local_owner = credential.is_none()
                     && server

@@ -72,10 +72,7 @@ impl Draft {
     }
 
     pub fn text(&self, id: &str) -> String {
-        self.texts
-            .get(id)
-            .map(|edit| edit.text.clone())
-            .unwrap_or_default()
+        self.texts.get(id).map_or_default(|edit| edit.text.clone())
     }
 }
 

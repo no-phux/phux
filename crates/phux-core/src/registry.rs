@@ -290,14 +290,12 @@ impl Registry {
     /// A session's members as handles, in membership order.
     #[must_use]
     pub fn members(&self, session: SessionId) -> Vec<ResourceId> {
-        self.session(session)
-            .map(|s| {
-                s.members
-                    .iter()
-                    .filter_map(|k| self.resource_id(k))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.session(session).map_or_default(|s| {
+            s.members
+                .iter()
+                .filter_map(|k| self.resource_id(k))
+                .collect()
+        })
     }
 
     /// The resources bound to `parent`, in slotmap order.

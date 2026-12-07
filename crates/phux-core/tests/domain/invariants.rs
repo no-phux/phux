@@ -343,16 +343,14 @@ impl World {
                         },
                     });
                 }
-                let groups = tree
-                    .map(|tree| {
-                        vec![Group {
-                            locked: false,
-                            id: [self.entries; 16],
-                            name: None,
-                            tree,
-                        }]
-                    })
-                    .unwrap_or_default();
+                let groups = tree.map_or_default(|tree| {
+                    vec![Group {
+                        locked: false,
+                        id: [self.entries; 16],
+                        name: None,
+                        tree,
+                    }]
+                });
                 (
                     owner,
                     Op::ArrangementReplace {

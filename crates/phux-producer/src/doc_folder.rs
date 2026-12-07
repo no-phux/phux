@@ -25,7 +25,6 @@ struct Entry {
     modified: Option<SystemTime>,
 }
 
-#[must_use]
 pub fn run(
     path: &Path,
     name: Option<&str>,

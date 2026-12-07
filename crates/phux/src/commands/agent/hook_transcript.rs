@@ -146,7 +146,7 @@ fn tool_entry(payload: &Value, failed: bool, full: bool) -> Option<TranscriptEnt
     // `PHUX_AGENT_TRANSCRIPT=full` carries them.
     let output = match (full, failed) {
         (false, _) => String::new(),
-        (true, true) => payload.get("error").map(value_text).unwrap_or_default(),
+        (true, true) => payload.get("error").map_or_default(value_text),
         (true, false) => value_text(response),
     };
     Some(TranscriptEntry {

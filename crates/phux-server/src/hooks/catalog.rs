@@ -143,8 +143,7 @@ pub(super) fn offending_config_hooks(
     for (event, entries) in hooks {
         let Some(context_keys) = vocab::hook_context_keys(event) else {
             let suggestion = vocab::did_you_mean(event, vocab::HOOK_EVENTS)
-                .map(|hit| format!(" (did you mean `{hit}`?)"))
-                .unwrap_or_default();
+                .map_or_default(|hit| format!(" (did you mean `{hit}`?)"));
             problems.push(HookConfigProblem {
                 label: format!("hooks.{event}"),
                 detail: format!("unknown event `{event}`{suggestion}; its entries will never fire"),

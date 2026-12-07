@@ -207,6 +207,5 @@ pub fn members(state: &ServerState, session: SessionKey) -> Vec<ResourceKey> {
     state
         .org()
         .session(&session)
-        .map(|s| s.members.clone())
-        .unwrap_or_default()
+        .map_or_default(|s| s.members.clone())
 }

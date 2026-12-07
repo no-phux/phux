@@ -23,12 +23,7 @@ impl Program {
                 pane.foreground.as_deref(),
                 pane.cwd.as_deref(),
             ),
-            folder: pane
-                .cwd
-                .as_deref()
-                .map(folder)
-                .unwrap_or_default()
-                .to_owned(),
+            folder: pane.cwd.as_deref().map_or_default(folder).to_owned(),
         }
     }
 }
@@ -71,10 +66,7 @@ impl Addressable {
             .as_ref()
             .map_or_else(|| self.label.clone(), |p| p.name.clone());
         let detail = if self.kind.is_terminal() {
-            self.program
-                .as_ref()
-                .map(|p| p.folder.clone())
-                .unwrap_or_default()
+            self.program.as_ref().map_or_default(|p| p.folder.clone())
         } else {
             desk.connection
                 .resources

@@ -119,9 +119,7 @@ pub(super) fn restore_lines(
     let total = results.len();
     let relaunched = results.iter().filter(|(_, result)| result.is_ok()).count();
     let panes = if total == 1 { "pane" } else { "panes" };
-    let scope = session
-        .map(|name| format!(" in {name}"))
-        .unwrap_or_default();
+    let scope = session.map_or_default(|name| format!(" in {name}"));
     let mut lines = vec![if relaunched == total {
         format!("relaunched {total} {panes}{scope}")
     } else {

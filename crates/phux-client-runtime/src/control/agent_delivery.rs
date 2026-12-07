@@ -233,8 +233,7 @@ impl ControlPlane {
             agent_delivery.release(|id| {
                 subscriptions
                     .follow(id)
-                    .map(|subscription| subscription.info.clone())
-                    .unwrap_or_default()
+                    .map_or_default(|subscription| subscription.info.clone())
             })
         };
         for event in events {

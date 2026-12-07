@@ -219,7 +219,7 @@ pub(crate) fn restore_plan(
                 .or_else(|| pane.and_then(|pane| pane.command.clone())),
             agent_session: pane.and_then(|pane| pane.agent_session.clone()),
             native_launch: pane.and_then(|pane| pane.native_launch.clone()),
-            env: pane.map(|pane| pane.env.clone()).unwrap_or_default(),
+            env: pane.map_or_default(|pane| pane.env.clone()),
             seed_position,
             windows: session.windows.clone(),
         });

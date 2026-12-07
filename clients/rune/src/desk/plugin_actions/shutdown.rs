@@ -189,8 +189,7 @@ fn warn_pending(r: &mut Retirement) {
     let path = r
         .session
         .as_ref()
-        .map(|s| s.invocation_path().display().to_string())
-        .unwrap_or_default();
+        .map_or_default(|s| s.invocation_path().display().to_string());
     warning(&format!(
         "Closed window's extension {} generation {} still awaits exact original-owner cleanup; its private courier remains pinned at {path}. No numeric-handle kill, replay or successor-window fallback.",
         r.scope.plugin, r.scope.generation

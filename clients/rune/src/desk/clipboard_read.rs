@@ -59,9 +59,7 @@ fn file_policy() -> ClipboardRead {
     if cfg!(test) {
         return ClipboardRead::Deny;
     }
-    phux_config_core::loader::load_client()
-        .map(|config| config.defaults.clipboard_read)
-        .unwrap_or_default()
+    phux_config_core::loader::load_client().map_or_default(|config| config.defaults.clipboard_read)
 }
 
 impl Desk {

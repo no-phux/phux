@@ -250,12 +250,7 @@ pub(super) fn window_infos(
         .map(|(i, w)| {
             let focus = w.state.focus.as_ref();
             let active = i == workspace.active;
-            let leaves = w
-                .state
-                .tree
-                .as_ref()
-                .map(crate::layout::leaves)
-                .unwrap_or_default();
+            let leaves = w.state.tree.as_ref().map_or_default(crate::layout::leaves);
             // ANY asking leaf marks the tab, not just the focused one.
             let attention = leaves
                 .iter()
@@ -320,12 +315,7 @@ pub(super) fn agent_entries(
 ) -> Vec<AgentEntry> {
     let mut rows = Vec::new();
     for (i, w) in workspace.groups.iter().enumerate() {
-        let leaves = w
-            .state
-            .tree
-            .as_ref()
-            .map(crate::layout::leaves)
-            .unwrap_or_default();
+        let leaves = w.state.tree.as_ref().map_or_default(crate::layout::leaves);
         for (leaf, id) in leaves.iter().enumerate() {
             let base = AgentEntry {
                 session: None,

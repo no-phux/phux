@@ -63,7 +63,6 @@ pub(super) const MAX_NODES: usize = 20_000;
     clippy::needless_pass_by_value,
     reason = "one signature for every platform; the producers consume the arguments"
 )]
-#[must_use]
 pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::exit_codes::EXIT_USAGE;
     use crate::json_err;
@@ -84,7 +83,6 @@ use super::redial::Publisher;
 use macos::App;
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[must_use]
 pub fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_client::tree;
     use phux_config::socket::default_socket_path;

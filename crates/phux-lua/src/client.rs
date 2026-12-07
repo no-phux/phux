@@ -258,15 +258,13 @@ fn layer(args: &Args) -> Float {
         .and_then(|b| b.get("options"))
         .and_then(Value::as_object);
     let strings = |v: Option<&Value>| -> Vec<String> {
-        v.and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.and_then(Value::as_array).map_or_default(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
     };
     let bounds = args.get("bounds").and_then(Value::as_array).and_then(|b| {
         let n: Vec<f64> = b.iter().filter_map(Value::as_f64).collect();
@@ -275,12 +273,11 @@ fn layer(args: &Args) -> Float {
     let env = options
         .and_then(|o| o.get("env"))
         .and_then(Value::as_object)
-        .map(|env| {
+        .map_or_default(|env| {
             env.iter()
                 .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_owned())))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Float {
         command: strings(options.and_then(|o| o.get("command"))),
         cwd: options

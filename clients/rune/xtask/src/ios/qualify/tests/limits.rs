@@ -86,7 +86,7 @@ fn oversized_late_report_keeps_original_failure_other_files_and_owned_delete() {
 fn actual_collector_late_report_timeout_stays_primary_and_copies_after_shutdown() {
     for prefix in ["", "resume-"] {
         let documents = std::rc::Rc::new(std::cell::RefCell::new(PathBuf::new()));
-        let (docs, out) = (documents.clone(), documents.clone());
+        let (docs, out) = (documents.clone(), documents);
         let mut fixture = fixture(prefix, move |argv| {
             let docs = docs.borrow();
             if argv[0] == "/bin/ps" {

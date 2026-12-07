@@ -241,8 +241,7 @@ fn finish_source(source: &mut Source, ctx: &Ctx<'_>) {
 /// The shipped prefix and global tables, to tell a default from a change.
 pub(super) fn shipped_bindings() -> KeybindingsCfg {
     phux_config::parse_with_defaults("", Path::new("config.toml"))
-        .map(|cfg| cfg.keybindings)
-        .unwrap_or_default()
+        .map_or_default(|cfg| cfg.keybindings)
 }
 
 /// Inside one source, the line the program loads last wins: earlier

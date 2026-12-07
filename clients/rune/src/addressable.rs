@@ -73,8 +73,7 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
                 || {
                     sessions
                         .get(&r.session_id)
-                        .map(|name| (*name).to_owned())
-                        .unwrap_or_default()
+                        .map_or_default(|name| (*name).to_owned())
                 },
                 |host| host.as_str().to_owned(),
             );

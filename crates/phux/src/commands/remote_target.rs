@@ -345,9 +345,7 @@ fn register_over_ssh(
     // knows their listener is not on 8788 does not have to enroll
     // separately to say so.
     let endpoint_override = target.port.map(|_| target.authority());
-    let previous = existing
-        .map(host::PreviousEnrollment::of)
-        .unwrap_or_default();
+    let previous = existing.map_or_default(host::PreviousEnrollment::of);
     let remotes_dir = phux_config::instance::state_dir().join("remotes");
     let req = enroll::EnrollRequest {
         ssh_host,

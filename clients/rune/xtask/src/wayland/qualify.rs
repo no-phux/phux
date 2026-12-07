@@ -115,8 +115,7 @@ impl Run {
             .stderr(Stdio::null());
         command
             .output()
-            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-            .unwrap_or_default()
+            .map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned())
     }
 
     fn has_window(&self) -> bool {
@@ -336,9 +335,7 @@ impl Run {
 /// `sway --version | awk '{print $3}'`.
 fn sway_version() -> String {
     let out = Command::new("sway").arg("--version").output();
-    let text = out
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let text = out.map_or_default(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     text.lines()
         .map(|l| l.split_whitespace().nth(2).unwrap_or(""))
         .collect::<Vec<_>>()
@@ -363,14 +360,13 @@ fn display(runtime: &Path) -> Option<String> {
 
 fn ipc(runtime: &Path) -> String {
     let mut found: Vec<PathBuf> = std::fs::read_dir(runtime)
-        .map(|entries| entries.flatten().map(|e| e.path()).collect())
-        .unwrap_or_default();
+        .map_or_default(|entries| entries.flatten().map(|e| e.path()).collect());
     found.retain(|p| {
         let name = p.file_name().unwrap_or_default().to_string_lossy();
         name.starts_with("sway-ipc.") && name.ends_with(".sock")
     });
     found.sort();
-    found.first().map(|p| path(p)).unwrap_or_default()
+    found.first().map_or_default(|p| path(p))
 }
 
 /// Run the Wayland qualification against `socket`, leaving evidence in `scratch`.

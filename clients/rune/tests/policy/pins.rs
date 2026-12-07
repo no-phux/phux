@@ -124,8 +124,7 @@ fn manifest_pins_exactly_the_expected_crates() {
         .get("patch")
         .and_then(|patch| patch.get("crates-io"))
         .and_then(Value::as_table)
-        .map(|table| table.keys().map(String::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|table| table.keys().map(String::as_str).collect());
     let missing: Vec<_> = names(PATCHES).difference(&patched).copied().collect();
     assert!(
         missing.is_empty(),

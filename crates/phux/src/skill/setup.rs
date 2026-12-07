@@ -383,8 +383,7 @@ fn print_human(report: &Report) {
                 .hook
                 .reason
                 .as_ref()
-                .map(|reason| format!(" ({reason})"))
-                .unwrap_or_default();
+                .map_or_default(|reason| format!(" ({reason})"));
             format!("; SessionStart hook {}{reason}", agent.hook.state.word())
         } else {
             String::new()
@@ -434,8 +433,7 @@ pub(crate) fn session_start(socket: Option<PathBuf>) -> ExitCode {
     match pane {
         Some(id) => {
             let session = session_name(socket, id)
-                .map(|name| format!(" in session {}", crate::output::quoted(name)))
-                .unwrap_or_default();
+                .map_or_default(|name| format!(" in session {}", crate::output::quoted(name)));
             outln!("phux: this agent runs inside phux pane @{id}{session}. {guide}");
         }
         None => outln!("phux is installed, but this agent is not inside a phux pane. {guide}"),

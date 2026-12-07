@@ -216,15 +216,13 @@ impl RemoteClient {
     }
 
     pub fn take_file_upload_receipts(&self) -> Vec<WireFileUploadReceipt> {
-        self.runtime_client()
-            .map(|client| {
-                client
-                    .with_control(ControlPlane::take_file_upload_receipts)
-                    .into_iter()
-                    .map(Into::into)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.runtime_client().map_or_default(|client| {
+            client
+                .with_control(ControlPlane::take_file_upload_receipts)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
     }
 
     pub fn list_directory(&self, path: String) -> u32 {
@@ -234,15 +232,13 @@ impl RemoteClient {
     }
 
     pub fn take_directory_listings(&self) -> Vec<WireDirectoryListing> {
-        self.runtime_client()
-            .map(|client| {
-                client
-                    .with_control(ControlPlane::take_directory_listings)
-                    .into_iter()
-                    .map(Into::into)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.runtime_client().map_or_default(|client| {
+            client
+                .with_control(ControlPlane::take_directory_listings)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
     }
 
     /// Browse immediate children when `recursive` is false; search beneath
@@ -271,15 +267,13 @@ impl RemoteClient {
 
     /// Drain correlated answers and disconnect cancellations.
     pub fn take_path_answers(&self) -> Vec<WirePathAnswer> {
-        self.runtime_client()
-            .map(|client| {
-                client
-                    .with_control(ControlPlane::take_path_answers)
-                    .into_iter()
-                    .map(Into::into)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.runtime_client().map_or_default(|client| {
+            client
+                .with_control(ControlPlane::take_path_answers)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
     }
 
     /// Run one checkout method on the checkout `terminal_id` is in, resolved
@@ -297,15 +291,13 @@ impl RemoteClient {
 
     /// Drain correlated checkout answers, including disconnect cancellations.
     pub fn take_checkout_answers(&self) -> Vec<WireCheckoutAnswer> {
-        self.runtime_client()
-            .map(|client| {
-                client
-                    .with_control(ControlPlane::take_checkout_answers)
-                    .into_iter()
-                    .map(Into::into)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.runtime_client().map_or_default(|client| {
+            client
+                .with_control(ControlPlane::take_checkout_answers)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
     }
 
     /// Write one client-owned `Global` metadata key: the push grant
@@ -352,15 +344,13 @@ impl RemoteClient {
     /// call, read replies and live changes alike, oldest first and newest
     /// value per key. `value` is `None` when the key is absent or deleted.
     pub fn take_global_metadata(&self) -> Vec<WireGlobalMetadata> {
-        self.runtime_client()
-            .map(|client| {
-                client
-                    .with_control(ControlPlane::take_global_metadata)
-                    .into_iter()
-                    .map(Into::into)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.runtime_client().map_or_default(|client| {
+            client
+                .with_control(ControlPlane::take_global_metadata)
+                .into_iter()
+                .map(Into::into)
+                .collect()
+        })
     }
 
     /// Resize one pane exactly, without moving the client's viewport vote
@@ -428,8 +418,7 @@ impl RemoteClient {
         self.runtime_client()
             .and_then(|client| client.server())
             .as_ref()
-            .map(status::negotiated_features)
-            .unwrap_or_default()
+            .map_or_default(status::negotiated_features)
     }
 
     /// The session graph with the organization replica's records and held
