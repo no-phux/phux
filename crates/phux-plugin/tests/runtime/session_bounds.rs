@@ -1,4 +1,4 @@
-use super::session_runtime::{fixture, request};
+use super::session_runtime::{fixture, fixture_with_reply_probe, request};
 use phux_plugin::wire::{Capability, EffectReply, EffectResult, EffectValue};
 use phux_plugin::{SessionOutcome, start_action_session};
 use std::time::Duration;
@@ -49,13 +49,12 @@ printf '"complete"}\n'
 
 #[tokio::test]
 async fn invalid_success_value_never_reaches_the_child() {
-    let (_directory, config) = fixture(
+    let (_directory, config) = fixture_with_reply_probe(
         r#"
 read hello
 printf '%s\n' '{"type":"request","id":1,"effect":{"effect":"pick","title":"Pick","items":[{"id":"real","label":"Real"}]}}'
-read reply
-printf 'reply leaked' >&2
 "#,
+        "reply leaked",
     );
     let mut session =
         start_action_session(&config, &request(), &[Capability::ClientPick]).expect("start");
@@ -79,8 +78,9 @@ printf 'reply leaked' >&2
 
 #[tokio::test]
 async fn oversized_adapter_replies_fail_before_logging_or_child_delivery() {
-    let (_directory, config) = fixture(
-        "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"input\",\"title\":\"Input\"}}'; read reply; printf 'oversized reply leaked' >&2",
+    let (_directory, config) = fixture_with_reply_probe(
+        "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"input\",\"title\":\"Input\"}}'",
+        "oversized reply leaked",
     );
     let mut session =
         start_action_session(&config, &request(), &[Capability::ClientInput]).expect("start");

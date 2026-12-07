@@ -62,10 +62,26 @@ fn no_matches(p: &Look) -> El {
                 .wrap(),
         )
         .child(
-            text("Try another name or clear your search.")
-                .font(p.phone.body)
-                .color(p.roles.text.dim.paint())
-                .wrap(),
+            super::control(
+                "phone-session-show-all",
+                "Show all sessions",
+                p,
+                Desk::clear_phone_search,
+            )
+            .w_full()
+            .px(0.0)
+            .py(p.space.s1)
+            .keeps_text_selection()
+            .child(
+                text("Show all sessions")
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .shrink()
+                    .font(p.phone.label.medium())
+                    .color(p.roles.accent.accent_text.paint())
+                    .wrap()
+                    .a11y_hidden(),
+            ),
         )
 }
 

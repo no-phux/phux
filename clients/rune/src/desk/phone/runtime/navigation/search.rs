@@ -2,6 +2,8 @@
 use super::*;
 use crate::ui::element;
 
+mod recovery;
+
 fn search(
     size: (f32, f32),
     native: bool,
@@ -138,6 +140,10 @@ fn session_search_clear_reopens_a_blurred_filter_and_resets_the_old_scroll() {
 
 #[test]
 fn session_search_clear_cancels_native_composition_and_refuses_an_old_edit() {
+    clear_native_composition("phone-session-clear");
+}
+
+fn clear_native_composition(control: &str) {
     use crate::desk::native_input::{Action, Bridge, Operation};
     let (client, mut rt) = search((320.0, 340.0), true, "UICTContentSizeCategoryL", false);
     let mut bridge = Bridge::default();
@@ -161,7 +167,7 @@ fn session_search_clear_cancels_native_composition_and_refuses_an_old_edit() {
     );
     assert!(rt.state.phone.as_ref().unwrap().query.is_composing());
     let stale = bridge.snapshot(&rt);
-    tap(&mut rt, "phone-session-clear", 0.3);
+    tap(&mut rt, control, 0.3);
     assert!(!rt.state.phone.as_ref().unwrap().query.is_composing());
     let cleared = bridge.snapshot(&rt);
     assert_eq!(cleared.kind, "field");

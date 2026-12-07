@@ -274,7 +274,9 @@ fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
         .w_full()
         .gap(grid::block_gap(p))
         .children(connections)
-        .child(session_list(desk, p));
+        // Blurring search inserts Connections before this subtree. Keep its
+        // identity so keyboard focus and scroll reveal survive that insertion.
+        .child(session_list(desk, p).key("phone-session-inventory"));
     let large_text = p.large_text();
     let footer = dock::footer(desk, phone.query.text.trim(), ink, large_text, p);
     let margin = grid::margin();

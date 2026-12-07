@@ -44,10 +44,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
                     .filter(|e| e.path.starts_with(&prefix))
                     .filter_map(|e| e.text)
                     .collect();
-                assert_eq!(
-                    words,
-                    ["No matches", "Try another name or clear your search."]
-                );
+                assert_eq!(words, ["No matches", "Show all sessions"]);
                 heights.push(feedback.rect[3]);
                 let phone = rt.state.phone.as_ref().unwrap();
                 assert_eq!(phone.query.text, query);

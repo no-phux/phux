@@ -93,5 +93,23 @@ fn search_frames(
             size.0, size.1
         ),
     );
+    // Compare the old field-clear affordance with the new contextual recovery
+    // action using the same fixture on both application revisions.
+    let recovery = if rt.find("phone-session-show-all").is_some() {
+        "phone-session-show-all"
+    } else {
+        "phone-session-clear"
+    };
+    super::super::canvas::focus_by_tab(&mut rt, recovery);
+    let action = crate::ui::element(&rt, recovery);
+    assert!(action.focused && action.focus_visible, "{action:?}");
+    renderer.snap(
+        &mut rt,
+        (size.0 * 2, size.1 * 2),
+        &format!(
+            "session-search-recovery-focused-{appearance}-{text}-native-{native}-{}x{}",
+            size.0, size.1
+        ),
+    );
     no_terminal_input(&client);
 }

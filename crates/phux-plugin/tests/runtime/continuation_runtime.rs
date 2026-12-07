@@ -312,8 +312,9 @@ async fn excessive_queries_and_screen_replies_fail_at_runtime_before_delivery() 
     assert!(output.diagnostics.contains("path query exceeds limit"));
     assert!(session.try_next_request().is_err());
 
-    let (_directory, config) = fixture(
-        "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"read_screen\"}}'; read reply; printf leaked >&2",
+    let (_directory, config) = super::session_runtime::fixture_with_reply_probe(
+        "read hello; printf '%s\\n' '{\"type\":\"request\",\"id\":1,\"effect\":{\"effect\":\"read_screen\"}}'",
+        "leaked",
     );
     let mut session =
         start_action_session(&config, &request(), &[Capability::PanesRead]).expect("start");
