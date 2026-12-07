@@ -132,16 +132,17 @@ perf-icount *ARGS:
     out="${root}/target/perf-icount"
     mkdir -p "$out"
     : > "${out}/iai.jsonl"
-    cargo build --locked --profile icount \
-      -p phux-server --bench icount -p phux-terminal --bench terminal_icount
+    # Cargo names each bench executable it built; its layout (deps/ before
+    # 1.100, build/<package>/<hash>/out/ since) is not ours to guess.
+    executables="$(
+      cargo build --locked --profile icount --message-format=json-render-diagnostics \
+        -p phux-server --bench icount -p phux-terminal --bench terminal_icount \
+        | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | "\(.target.name)\t\(.executable)"'
+    )"
     for bench in icount terminal_icount; do
-      # Newest matching file: incremental builds leave earlier hashes beside it.
-      executable="$(
-        find "${root}/target/icount/deps" -type f -name "${bench}-*" -executable ! -name '*.d' -printf '%T@\t%p\n' \
-          | sort -n | tail -1 | cut -f2-
-      )"
+      executable="$(awk -F '\t' -v bench="$bench" '$1 == bench { print $2 }' <<<"$executables" | tail -1)"
       if [[ -z ${executable} || ! -x ${executable} ]]; then
-        echo "perf-icount: ${bench} bench executable not found under target/icount/deps" >&2
+        echo "perf-icount: cargo reported no ${bench} bench executable" >&2
         exit 1
       fi
       "$executable" --output-format=json --home="${out}/iai" >> "${out}/iai.jsonl"
