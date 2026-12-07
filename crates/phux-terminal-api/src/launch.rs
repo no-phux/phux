@@ -16,7 +16,8 @@ impl LaunchCommand {
     pub fn new(program: impl AsRef<OsStr>) -> Self {
         Self {
             argv: vec![program.as_ref().to_owned()],
-            env: std::env::vars_os()
+            env: inherited_env()
+                .into_iter()
                 // A nested coordinator must not advertise the outer terminal's
                 // pane-control socket. Only its own startup can install one.
                 .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV)
@@ -104,6 +105,30 @@ impl std::fmt::Debug for LaunchCommand {
             .field("controlling_tty", &self.controlling_tty)
             .finish()
     }
+}
+
+/// The environment a new command starts from: the server's own.
+fn inherited_env() -> Vec<(OsString, OsString)> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(env) = INHERITED_ENV.with(|env| env.borrow().clone()) {
+        return env;
+    }
+    std::env::vars_os().collect()
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static INHERITED_ENV: std::cell::RefCell<Option<Vec<(OsString, OsString)>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Start every [`LaunchCommand`] built on this thread from `env`.
+///
+/// Tests share one process, so they pin what a command inherits here
+/// instead of changing (or depending on) the real process environment.
+#[cfg(any(test, feature = "test-support"))]
+pub fn inherit_on_this_thread(env: Vec<(OsString, OsString)>) {
+    INHERITED_ENV.with(|inherited| *inherited.borrow_mut() = Some(env));
 }
 
 /// Baseline `TERM` for [`default_shell_command`] and [`shell_command`].

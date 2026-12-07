@@ -6,13 +6,10 @@ use phux_protocol::policy::{PeerIdentity, TransportType};
 /// document past the bounded approval payload is refused (a `nix develop`
 /// or direnv shell alone exceeds it). These authorization tests must not
 /// depend on the developer's shell, so each starts from an empty inherited
-/// environment; the budget refusal is covered on its own below.
+/// environment; the budget refusal is covered on its own below. The process
+/// environment is shared with every concurrent test, so it is never touched.
 fn hermetic_environment() {
-    for (key, _) in std::env::vars_os() {
-        // SAFETY: nextest runs each test in its own process, and no other
-        // thread is reading the environment while setup runs.
-        unsafe { std::env::remove_var(key) };
-    }
+    phux_terminal_api::launch::inherit_on_this_thread(Vec::new());
 }
 
 fn setup() -> (CommandContext, ResourceKey, Revision) {
@@ -414,8 +411,10 @@ fn an_agent_principal_cannot_approve_even_when_it_arrives_on_an_owner_socket() {
 fn a_proposal_past_the_approval_payload_is_refused_and_never_held() {
     let (ctx, resource, revision) = setup();
     let inherited = "x".repeat(phux_protocol::native_agent::MAX_NATIVE_PAYLOAD_BYTES);
-    // SAFETY: as in `hermetic_environment`; set after it, before any read.
-    unsafe { std::env::set_var("PHUX_TEST_LARGE_INHERITED", inherited) };
+    phux_terminal_api::launch::inherit_on_this_thread(vec![(
+        "PHUX_TEST_LARGE_INHERITED".into(),
+        inherited.into(),
+    )]);
     let result = prepare(&ctx, operation(61), resource, revision);
     assert!(
         matches!(
@@ -436,6 +435,9 @@ fn a_proposal_past_the_approval_payload_is_refused_and_never_held() {
 
 #[test]
 fn shell_archive_must_match_current_host_defaults_and_relaunch_keeps_the_template() {
+    // The archive is compared against a shell resolved later; a concurrent
+    // change to the real environment in between must not decide the result.
+    hermetic_environment();
     let state = SharedState::new();
     let launch = state.with(|s| {
         let mut shell = phux_terminal_api::launch::default_shell_command(
