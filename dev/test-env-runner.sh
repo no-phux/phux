@@ -16,7 +16,8 @@
 # Cargo also uses a target runner for `cargo run`, which is left alone: dev
 # recipes set PHUX_* on purpose there, and the dev/production guards in
 # phux-config-core cover it. Test binaries are the only executables Cargo
-# places directly in a `deps` directory.
+# places directly in a `deps` directory or, from Cargo 1.100, in a
+# `build/<package>/<hash>/out` directory; `cargo run` gets the uplifted copy.
 #
 # PHUX_SCRUB_CANARY is planted by `.cargo/config.toml` [env]. Its absence in
 # crates/phux-config-core/tests/test_env_runner.rs proves this runner ran.
@@ -43,6 +44,8 @@ if [[ "${1:-}" == --all ]]; then
 else
     dir="${1%/*}"
     [[ "${dir##*/}" == deps ]] && scrub=1
+    # Cargo 1.100's build-dir layout: build/<package>/<hash>/out/<test>-<hash>.
+    [[ "$dir" =~ /build/[^/]+/[^/]+/out$ ]] && scrub=1
     unset dir
 fi
 

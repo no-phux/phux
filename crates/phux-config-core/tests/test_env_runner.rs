@@ -92,6 +92,20 @@ fn a_test_binary_loses_production_addresses_and_keeps_test_knobs() {
 }
 
 #[test]
+fn a_test_binary_in_cargos_build_dir_layout_is_scrubbed_too() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let env = stdout(&run_as_test_binary(
+        dir.path(),
+        "build/phux-config-core/229521df7aa39bca/out",
+        &[("PHUX_SOCKET", "/tmp/phux-prod/phux.sock")],
+    ));
+    assert!(
+        !env.contains("PHUX_SOCKET="),
+        "PHUX_SOCKET survived:\n{env}"
+    );
+}
+
+#[test]
 fn cargo_run_keeps_its_environment() {
     let dir = tempfile::tempdir().expect("tempdir");
     let env = stdout(&run_as_test_binary(
