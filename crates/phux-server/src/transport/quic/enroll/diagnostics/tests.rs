@@ -25,7 +25,7 @@ fn fixed_server_events_are_rooted_and_capture_blocking_worker_boundaries() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
-    let dispatch = tracing::Dispatch::new(subscriber);
+    let dispatch = crate::test_support::scoped_dispatch(subscriber);
     tracing::dispatcher::with_default(&dispatch, || {
         let _sensitive = tracing::info_span!(
             target: "phux_server::enrollment_diagnostics",
@@ -83,7 +83,7 @@ fn normal_info_logging_emits_no_extra_enrollment_events() {
         .with_max_level(tracing::Level::INFO)
         .with_writer(move || writer.clone())
         .finish();
-    tracing::subscriber::with_default(subscriber, || {
+    tracing::dispatcher::with_default(&crate::test_support::scoped_dispatch(subscriber), || {
         let trace = Trace::new();
         trace.record(Phase::WorkQueued);
         trace.record_stats(Phase::DeliveryStarted, &quinn::ConnectionStats::default());
@@ -102,7 +102,7 @@ fn connection_snapshots_are_fixed_numeric_fields_without_inherited_secrets() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
-    tracing::subscriber::with_default(subscriber, || {
+    tracing::dispatcher::with_default(&crate::test_support::scoped_dispatch(subscriber), || {
         let _sensitive = tracing::info_span!(
             target: "phux_server::enrollment_diagnostics",
             "private-context-sentinel", ticket = "private-ticket-sentinel",

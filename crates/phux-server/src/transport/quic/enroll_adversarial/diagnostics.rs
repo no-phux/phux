@@ -20,7 +20,7 @@ impl std::io::Write for Capture {
 impl Capture {
     fn dispatch(&self) -> tracing::Dispatch {
         let writer = self.clone();
-        tracing::Dispatch::new(
+        crate::test_support::scoped_dispatch(
             tracing_subscriber::fmt()
                 .with_env_filter("off,phux_server::enrollment_diagnostics=debug")
                 .json()

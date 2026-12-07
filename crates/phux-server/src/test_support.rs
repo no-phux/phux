@@ -121,3 +121,57 @@ pub(crate) fn block_on_local<T>(case: impl std::future::Future<Output = T>) -> T
         .expect("runtime");
     tokio::task::LocalSet::new().block_on(&runtime, case)
 }
+
+/// A dispatch for a test's scoped (`with_default`/`with_subscriber`) capture.
+///
+/// tracing-core caches each callsite's interest process-wide. While only one
+/// dispatcher is registered it computes that interest from the default of
+/// whichever thread first reaches the callsite, so a sibling test on another
+/// thread can cache "never" under a live capture and silently drop its events.
+/// A second, process-lifetime dispatcher keeps every rebuild consulting all
+/// registered dispatchers.
+pub(crate) fn scoped_dispatch(
+    subscriber: impl tracing::Subscriber + Send + Sync + 'static,
+) -> tracing::Dispatch {
+    static ANCHOR: std::sync::LazyLock<tracing::Dispatch> = std::sync::LazyLock::new(|| {
+        tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
+    });
+    std::sync::LazyLock::force(&ANCHOR);
+    tracing::Dispatch::new(subscriber)
+}
+
+#[derive(Clone, Default)]
+struct Sink(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Sink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_scoped_capture_keeps_a_callsite_first_reached_on_another_thread() {
+    fn probe() {
+        tracing::info!(target: "phux_server::scoped_dispatch_probe", "probe");
+    }
+
+    let sink = Sink::default();
+    let writer = sink.clone();
+    let dispatch = scoped_dispatch(
+        tracing_subscriber::fmt()
+            .with_env_filter("off,phux_server::scoped_dispatch_probe=info")
+            .with_writer(move || writer.clone())
+            .finish(),
+    );
+    tracing::dispatcher::with_default(&dispatch, || {
+        // A thread outside the capture reaches the callsite first.
+        std::thread::spawn(probe).join().unwrap();
+        probe();
+    });
+    assert!(!sink.0.lock().unwrap().is_empty());
+}

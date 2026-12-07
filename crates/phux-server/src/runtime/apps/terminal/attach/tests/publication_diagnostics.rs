@@ -28,7 +28,8 @@ pub(super) fn capture() -> (Captured, tracing::subscriber::DefaultGuard) {
         .json()
         .with_writer(move || Writer(writer.clone()))
         .finish();
-    (bytes, tracing::subscriber::set_default(subscriber))
+    let dispatch = crate::test_support::scoped_dispatch(subscriber);
+    (bytes, tracing::dispatcher::set_default(&dispatch))
 }
 
 pub(super) fn assert_event(bytes: &Captured, phase: &str, outcome: &str) {

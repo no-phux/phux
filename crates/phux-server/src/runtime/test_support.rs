@@ -420,10 +420,8 @@ pub(super) fn with_info_log<T>(f: impl FnOnce() -> T) -> (T, String) {
         .with_max_level(tracing::Level::INFO)
         .with_writer(buf.clone())
         .finish();
-    let out = tracing::subscriber::with_default(subscriber, || {
-        tracing::callsite::rebuild_interest_cache();
-        f()
-    });
+    let out =
+        tracing::dispatcher::with_default(&crate::test_support::scoped_dispatch(subscriber), f);
     let log = String::from_utf8(buf.0.lock().expect("log").clone()).unwrap();
     (out, log)
 }
