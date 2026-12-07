@@ -125,3 +125,6 @@ pub(super) fn validate_reply(request: &EffectRequest, reply: &EffectReply) -> Re
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
