@@ -35,7 +35,9 @@ fn replacement_cancels_owned_process_and_future_events_use_only_new_hook() {
         let old = catalog(
             tmp.path(),
             "old",
-            "echo $$ > old.pid; echo old >> calls; exec /bin/sleep 30",
+            // Record the call before publishing the pid, and publish it whole:
+            // the test reads both as soon as `old.pid` exists.
+            "echo old >> calls; echo $$ > old.pid.tmp; mv old.pid.tmp old.pid; exec /bin/sleep 30",
         );
         let owner = spawn_hook_dispatcher(old, None, Some(tmp.path().join("plugin-runs.jsonl")));
         owner.fire(HookEvent::new(PANE_EXIT, []));
