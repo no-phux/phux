@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use phux_server_testkit::run_local;
 use tempfile::TempDir;
 
-use super::{Running, alive, catalog, dir, read_pid, sh, spec, timing_lock, wait_file};
+use super::{Running, alive, catalog, dir, sh, spec, timing_lock, wait_file, wait_pid};
 
 /// The leaders exit on `SIGTERM` immediately. One grandchild handles
 /// `SIGTERM` and must be allowed to finish; another ignores it and is
@@ -44,7 +44,7 @@ fn stop_grace_covers_a_grandchild_after_the_leader_exits() {
         // The parent publishes PIDs before the children have armed their traps.
         wait_file(&honor.join("ready")).await;
         wait_file(&ignore.join("ready")).await;
-        let ignore_grand = read_pid(&ignore.join("grand"));
+        let ignore_grand = wait_pid(&ignore.join("grand")).await;
         let started = Instant::now();
         server.stop().await;
         let elapsed = started.elapsed();

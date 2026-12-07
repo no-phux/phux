@@ -18,6 +18,9 @@ use tokio::time::timeout;
 
 mod observations;
 mod stop_grace;
+mod wait;
+
+use wait::*;
 
 fn timing_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -52,12 +55,6 @@ impl Drop for RestoreEnv {
     }
 }
 
-fn alive(pid: i32) -> bool {
-    // SAFETY: `kill` has no memory-safety preconditions, signal 0 only
-    // checks existence, and `pid > 0` keeps it off process groups.
-    pid > 0 && unsafe { libc::kill(pid, 0) == 0 }
-}
-
 fn spec(root: &Path, plugin: &str, command: Vec<String>, hash: u64) -> StartupSpec {
     StartupSpec {
         plugin_id: plugin.to_owned(),
@@ -88,14 +85,6 @@ fn sh(root: &Path, script: &str) -> Vec<String> {
     let path = root.join("run.sh");
     std::fs::write(&path, script).unwrap();
     vec!["/bin/sh".to_owned(), path.display().to_string()]
-}
-
-fn read_pid(path: &Path) -> i32 {
-    std::fs::read_to_string(path)
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap()
 }
 
 /// A plugin-supervising server under `tmp`.
@@ -181,73 +170,6 @@ impl Drop for Running {
     }
 }
 
-/// Wait until generation `n` has exited and the supervisor has waited it.
-///
-/// `kill(pid, 0)` stays true for a zombie, so `!alive` means the supervisor
-/// has already run `try_wait` and armed the next backoff. Real time is the
-/// deadline: this runs while tokio time is paused.
-async fn wait_reaped_generation(starts: &Path, live: &Path, n: usize) {
-    let ok = wait_real(Duration::from_secs(8), || {
-        read_lines(starts).len() >= n
-            && std::fs::read_to_string(live)
-                .ok()
-                .and_then(|text| text.trim().parse::<i32>().ok())
-                .is_some_and(|pid| !alive(pid))
-    })
-    .await;
-    assert!(
-        ok,
-        "generation {n} was not reaped; lines={:?} live={}",
-        read_lines(starts),
-        std::fs::read_to_string(live).unwrap_or_default()
-    );
-}
-
-async fn wait_real(limit: Duration, mut pred: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if pred() {
-            return true;
-        }
-        tokio::task::yield_now().await;
-    }
-    pred()
-}
-
-async fn wait_until(limit: Duration, mut pred: impl FnMut() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    while Instant::now() < deadline {
-        if pred() {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    pred()
-}
-
-async fn wait_file(path: &Path) {
-    assert!(
-        wait_until(Duration::from_secs(10), || path.is_file()).await,
-        "{} never appeared",
-        path.display()
-    );
-}
-
-fn read_lines(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .map(str::to_owned)
-        .collect()
-}
-
-fn fresh_pid(path: &Path, previous: i32) -> bool {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| text.trim().parse::<i32>().ok())
-        .is_some_and(|pid| pid != previous && alive(pid))
-}
-
 /// A failure after 60 seconds up resets the next delay to 1 second.
 ///
 /// Tokio time is paused, so the minute of uptime is `advance`d while the
@@ -327,9 +249,16 @@ fn clean_stop_signals_the_group() {
             &root,
             "trap 'echo termed > marker; exit 0' TERM\necho $$ > pid\nsleep 1000\n",
         );
-        wait_file(&root.join("pid")).await;
-        let pid = read_pid(&root.join("pid"));
+        let pid = wait_pid(&root.join("pid")).await;
         assert!(alive(pid));
+        // The pid is written before the shell forks `sleep`. A SIGTERM that
+        // lands while that child is still a shell copy, before its exec, is
+        // spent there, and the leader then waits on a `sleep` that never saw
+        // it. Stop only once the child is `sleep`.
+        assert!(
+            wait_until(Duration::from_secs(10), || child_named(pid, "sleep")).await,
+            "sidecar never started its sleep"
+        );
         let started = Instant::now();
         server.stop().await;
         assert!(
@@ -360,10 +289,10 @@ fn three_stubborn_sidecars_share_one_five_second_deadline() {
             })
             .collect();
         let server = Running::boot(catalog(admitted), None, None);
+        let mut pids = Vec::new();
         for root in &roots {
-            wait_file(&root.join("pid")).await;
+            pids.push(wait_pid(&root.join("pid")).await);
         }
-        let pids = roots.map(|root| read_pid(&root.join("pid")));
         assert!(pids.iter().all(|pid| alive(*pid)));
         let started = Instant::now();
         server.stop().await;
@@ -392,10 +321,8 @@ fn disable_and_manifest_change_reconcile_without_touching_unchanged() {
         let source = PluginStartupSource::new(move || Ok(source_catalog.lock().unwrap().clone()));
         let initial = shared.lock().unwrap().clone();
         let server = Running::boot(initial, Some(source), None);
-        wait_file(&a.join("pid")).await;
-        wait_file(&b.join("pid")).await;
-        let pid_a = read_pid(&a.join("pid"));
-        let pid_b = read_pid(&b.join("pid"));
+        let pid_a = wait_pid(&a.join("pid")).await;
+        let pid_b = wait_pid(&b.join("pid")).await;
         shared
             .lock()
             .unwrap()

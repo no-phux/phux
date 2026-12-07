@@ -261,8 +261,7 @@ fn config_reload_replaces_live_hook_owner_and_disabling_removes_future_events() 
         })
         .await;
         crate::common::create_seeded(&mut stream, 801, "hook-before", true).await;
-        wait_file(&tmp.path().join("hook.pid")).await;
-        let pid = read_pid(&tmp.path().join("hook.pid"));
+        let pid = wait_pid(&tmp.path().join("hook.pid")).await;
         assert_eq!(
             std::fs::read_to_string(tmp.path().join("hook.state"))
                 .unwrap()
