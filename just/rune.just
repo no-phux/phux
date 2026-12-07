@@ -60,6 +60,7 @@ rune-motion CELL="": worktree-claim
     status=0
     MOTION_GATE="{{CELL}}" MOTION_GATE_OUT="$out" \
         cargo test --locked --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
+    if [[ -s "$out.times" ]]; then sort -k 12 "$out.times"; fi
     if [[ -s "$out" ]]; then cat "$out"; else
         echo "rune-motion: the gate did not run; cargo test --lib motion_gate::motion_gate shows why" >&2
         exit 1

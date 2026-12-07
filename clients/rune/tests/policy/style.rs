@@ -46,9 +46,14 @@ pub(super) fn is_test(rel: &str) -> bool {
     let (dirs, name) = rel.rsplit_once('/').unwrap_or(("", rel));
     let in_tests = dirs
         .split('/')
-        .any(|dir| dir == "tests" || dir.ends_with("_tests"));
-    in_tests || matches!(name, "tests.rs" | "test_support.rs") || name.ends_with("_tests.rs")
+        .any(|dir| dir == "tests" || dir.ends_with("_tests") || TEST_MODULES.contains(&dir));
+    let stem = name.strip_suffix(".rs").unwrap_or(name);
+    in_tests || name == "tests.rs" || TEST_MODULES.contains(&stem) || name.ends_with("_tests.rs")
 }
+
+/// The modules `src/lib.rs` declares only under `#[cfg(test)]`: their files
+/// and folders are test code wherever they sit.
+const TEST_MODULES: [&str; 2] = ["test_support", "motion_gate"];
 
 fn exempt(rel: &str) -> bool {
     [OWNERS, ART]

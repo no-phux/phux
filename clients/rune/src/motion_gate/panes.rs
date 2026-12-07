@@ -72,7 +72,7 @@ fn one() -> LayoutNode {
     LayoutNode::Leaf(ResourceId::local(1))
 }
 
-fn two(ratio: f32) -> LayoutNode {
+pub(super) fn two(ratio: f32) -> LayoutNode {
     LayoutNode::Split {
         dir: SplitDir::Horizontal,
         ratio,

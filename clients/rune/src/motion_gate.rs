@@ -28,8 +28,10 @@ mod chrome;
 mod film;
 mod overlays;
 mod panes;
+mod phone;
 mod sidebar;
 mod tabs;
+mod times;
 
 /// Frames a second the gate records at: a 120 Hz display's.
 const HZ: f64 = 120.0;
@@ -57,13 +59,22 @@ impl Stage {
     /// [`Stage::with`], the first terminal having printed `output` after
     /// the scene's screen: history to scroll, a cursor style.
     pub(super) fn printed(split: bool, output: &str, setup: impl FnOnce(&mut Desk)) -> Self {
+        Self::shown(split, output, SIZE, setup)
+    }
+
+    /// [`Stage::with`] in a `size` point window.
+    pub(super) fn sized(split: bool, size: (f32, f32), setup: impl FnOnce(&mut Desk)) -> Self {
+        Self::shown(split, "", size, setup)
+    }
+
+    fn shown(split: bool, output: &str, size: (f32, f32), setup: impl FnOnce(&mut Desk)) -> Self {
         let mut scene = Scene::new(str::to_owned, split);
         if !output.is_empty() {
             scene.replica.feed(output);
         }
         let mut desk = scene.desk;
         setup(&mut desk);
-        Self::start(desk, scene.topology, scene.agents, false)
+        Self::start(desk, size, scene.topology, scene.agents, false)
     }
 
     /// The window over two terminals whose session stores `doc`, laid out
@@ -71,13 +82,30 @@ impl Stage {
     /// tabs (zoom, a divider, the next tab) goes through the window's own
     /// layout, and [`Stage::arrange`] is the server changing it.
     pub(super) fn arranged(doc: &ArrangementDoc) -> Self {
-        let scene = Scene::organized(str::to_owned, true);
-        arranged::arrange(&scene.replica.client, 3, doc);
-        Self::start(scene.desk, scene.topology, scene.agents, true)
+        Self::arranged_in(doc, SIZE, |_| {})
     }
 
-    fn start(desk: Desk, topology: Topology, agents: Vec<Event>, relayout: bool) -> Self {
-        let mut rt = live::live(desk, SIZE, Env::new(true, crate::test_support::SCALE));
+    /// [`Stage::arranged`] in a `size` point window, `setup` applied to
+    /// the desk before it shows.
+    pub(super) fn arranged_in(
+        doc: &ArrangementDoc,
+        size: (f32, f32),
+        setup: impl FnOnce(&mut Desk),
+    ) -> Self {
+        let mut scene = Scene::organized(str::to_owned, true);
+        arranged::arrange(&scene.replica.client, 3, doc);
+        setup(&mut scene.desk);
+        Self::start(scene.desk, size, scene.topology, scene.agents, true)
+    }
+
+    fn start(
+        desk: Desk,
+        size: (f32, f32),
+        topology: Topology,
+        agents: Vec<Event>,
+        relayout: bool,
+    ) -> Self {
+        let mut rt = live::live(desk, size, Env::new(true, crate::test_support::SCALE));
         rt.update(Scene::arrive(topology, agents));
         if relayout {
             rt.update(|d, _| d.relayout());
@@ -168,7 +196,9 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
     let named = name.to_owned();
     let job = move || {
         film::recording(&named);
-        scenario()
+        let rec = scenario();
+        times::report(&named, &rec);
+        rec
     };
     (name.to_owned(), Box::new(job))
 }
@@ -179,6 +209,7 @@ fn motion_gate() {
         chrome::cells(),
         overlays::cells(),
         panes::cells(),
+        phone::cells(),
         sidebar::cells(),
         tabs::cells(),
     ]
@@ -189,6 +220,7 @@ fn motion_gate() {
         chrome::allow(),
         overlays::allow(),
         panes::allow(),
+        phone::allow(),
         sidebar::allow(),
         tabs::allow(),
     ]
