@@ -71,6 +71,9 @@ wildcard_imports = "allow"
 # The terminal and its clients are `!Send` and run on a current-thread LocalSet;
 # the compiler still rejects a `!Send` future wherever one must be `Send`.
 future_not_send = "allow"
+# Clippy 1.100 flags the empty field enum serde's `Deserialize` derive emits for
+# an empty struct or struct variant (`Foo {}`), which is not our code.
+empty_enums = "allow"
 # Every unsafe block states the invariant it relies on.
 undocumented_unsafe_blocks = "deny"
 
