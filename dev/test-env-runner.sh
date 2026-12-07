@@ -61,6 +61,19 @@ if [[ -n "$scrub" ]]; then
         keep_phux_var "$name" || unset "$name"
     done
     unset name
+    # Each test process gets its own state directory. The developer's real
+    # $XDG_STATE_HOME holds the dev profile's plugin invocation store, whose
+    # admission bound and root lock tests otherwise share, fill and contend
+    # for. A test that needs a specific one still sets its own. Directories
+    # left by earlier runs are pruned after a day, now and then.
+    state_root="${TMPDIR:-/tmp}/phux-test-state"
+    mkdir -p "$state_root"
+    if ((RANDOM % 64 == 0)); then
+        find "$state_root" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
+    fi
+    XDG_STATE_HOME="$(mktemp -d "$state_root/XXXXXX")"
+    export XDG_STATE_HOME
+    unset state_root
 fi
 unset scrub
 

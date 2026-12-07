@@ -106,6 +106,40 @@ fn a_test_binary_in_cargos_build_dir_layout_is_scrubbed_too() {
 }
 
 #[test]
+fn a_test_binary_gets_a_private_state_home() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let real = dir.path().join("real-state");
+    let real = real.to_str().expect("utf-8 temp path");
+    let first = stdout(&run_as_test_binary(
+        dir.path(),
+        "deps",
+        &[("XDG_STATE_HOME", real)],
+    ));
+    let second = stdout(&run_as_test_binary(
+        dir.path(),
+        "deps",
+        &[("XDG_STATE_HOME", real)],
+    ));
+    let state = |env: &str| {
+        env.lines()
+            .find_map(|line| line.strip_prefix("XDG_STATE_HOME="))
+            .map(str::to_owned)
+            .expect("XDG_STATE_HOME set")
+    };
+    assert_ne!(
+        state(&first),
+        real,
+        "the developer's state dir reached a test"
+    );
+    assert_ne!(
+        state(&first),
+        state(&second),
+        "two test processes shared one"
+    );
+    assert!(Path::new(&state(&first)).is_dir());
+}
+
+#[test]
 fn cargo_run_keeps_its_environment() {
     let dir = tempfile::tempdir().expect("tempdir");
     let env = stdout(&run_as_test_binary(
