@@ -138,8 +138,8 @@ fn a_refused_end_report_backs_off_instead_of_livelocking() {
         Box::pin(async {
             let dir = tempfile::tempdir().unwrap();
             let (state, _, id, _db) = kept_terminal_refusing_reports(&dir);
-            crate::state::ServerState::reset_executor_persist_attempts();
             state.with_mut(|server| {
+                server.reset_executor_persist_attempts();
                 server.activation_ended(
                     server.activation_token(id).unwrap(),
                     ExitOutcome::UNKNOWN,
@@ -155,7 +155,7 @@ fn a_refused_end_report_backs_off_instead_of_livelocking() {
                 tokio::task::yield_now().await;
                 elapsed += Duration::from_millis(20);
             }
-            let attempts = crate::state::ServerState::executor_persist_attempts();
+            let attempts = state.with(crate::state::ServerState::executor_persist_attempts);
             // 20ms doubling to a 2s cap over 10s is 12 offers. No cap stops at
             // 10; a wake that resets the delay livelocks well past 13.
             token.cancel();

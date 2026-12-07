@@ -135,13 +135,14 @@ pub(in crate::runtime) fn spawn_activation_report_retry(
 ) {
     let state = state.clone();
     let token = root_token.clone();
+    let wake = state.with(crate::state::ServerState::activation_report_wake);
     tokio::task::spawn_local(async move {
         let mut delay = Duration::from_millis(20);
         let cap = Duration::from_secs(2);
         loop {
             tokio::select! {
                 () = token.cancelled() => return,
-                () = crate::state::activation_reports_woken() => {}
+                () = wake.notified() => {}
             }
             loop {
                 if token.is_cancelled() {
@@ -167,7 +168,7 @@ pub(in crate::runtime) fn spawn_activation_report_retry(
                 }
                 tokio::select! {
                     () = token.cancelled() => return,
-                    () = crate::state::activation_reports_woken() => {
+                    () = wake.notified() => {
                         delay = Duration::from_millis(20);
                     }
                     () = tokio::time::sleep(delay) => {

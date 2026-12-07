@@ -236,7 +236,7 @@ mod tests {
                 s.has_pending_activation_reports(),
                 "the refused end stays pending"
             );
-            ServerState::reset_executor_persist_attempts();
+            s.reset_executor_persist_attempts();
             let client = s.clients_mut().new_client_id();
             s.clients_mut()
                 .set_peer_identity(client, crate::runtime::test_support::owner_peer());
@@ -255,7 +255,7 @@ mod tests {
         out_rx.try_recv().expect("SHUTDOWN acks");
 
         assert_eq!(
-            ServerState::executor_persist_attempts(),
+            state.with(ServerState::executor_persist_attempts),
             1,
             "SHUTDOWN must offer the pending report once more"
         );

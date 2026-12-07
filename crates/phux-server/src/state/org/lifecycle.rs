@@ -7,10 +7,6 @@ use super::{
 };
 
 #[cfg(test)]
-static EXECUTOR_PERSIST_ATTEMPTS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-
-#[cfg(test)]
 mod tests;
 
 /// The execution a producer owns, captured before handing work to its engine.
@@ -101,7 +97,7 @@ impl ServerState {
         report.start.get_or_insert(StartedReport { proc });
         self.retry_activation_reports();
         if self.has_pending_activation_reports() {
-            super::super::notify_activation_reports();
+            self.org.report_wake.notify_one();
         }
     }
 
@@ -128,7 +124,7 @@ impl ServerState {
         ));
         self.retry_activation_reports();
         if self.has_pending_activation_reports() {
-            super::super::notify_activation_reports();
+            self.org.report_wake.notify_one();
         }
     }
 
@@ -173,7 +169,7 @@ impl ServerState {
         }
         self.retry_activation_reports();
         if self.has_pending_activation_reports() {
-            super::super::notify_activation_reports();
+            self.org.report_wake.notify_one();
         }
     }
 
@@ -199,7 +195,7 @@ impl ServerState {
         }
         self.retry_activation_reports();
         if self.has_pending_activation_reports() {
-            super::super::notify_activation_reports();
+            self.org.report_wake.notify_one();
         }
     }
 
@@ -210,7 +206,7 @@ impl ServerState {
         self.lifecycle_report(resource, None).retire = true;
         self.retry_activation_reports();
         if self.has_pending_activation_reports() {
-            super::super::notify_activation_reports();
+            self.org.report_wake.notify_one();
         }
     }
 
@@ -346,7 +342,9 @@ impl ServerState {
 
     fn persist_executor_op(&mut self, op: Op) -> Result<(), ()> {
         #[cfg(test)]
-        EXECUTOR_PERSIST_ATTEMPTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        {
+            self.org.persist_attempts += 1;
+        }
         match self.commit_system(op) {
             Ok(_) => Ok(()),
             Err(refusal @ Refusal::StoreFailure { .. }) => {
@@ -362,13 +360,19 @@ impl ServerState {
 
     /// Zero the test-only executor persistence counter.
     #[cfg(test)]
-    pub(crate) fn reset_executor_persist_attempts() {
-        EXECUTOR_PERSIST_ATTEMPTS.store(0, std::sync::atomic::Ordering::Relaxed);
+    pub(crate) const fn reset_executor_persist_attempts(&mut self) {
+        self.org.persist_attempts = 0;
     }
 
-    /// How many times executor evidence has been offered to the store in this process.
+    /// How many times this server has offered executor evidence to the store.
     #[cfg(test)]
-    pub(crate) fn executor_persist_attempts() -> u64 {
-        EXECUTOR_PERSIST_ATTEMPTS.load(std::sync::atomic::Ordering::Relaxed)
+    pub(crate) const fn executor_persist_attempts(&self) -> u64 {
+        self.org.persist_attempts
+    }
+
+    /// The wake this server's report retry task waits on: every commit and
+    /// every newly pending report notifies it.
+    pub(crate) fn activation_report_wake(&self) -> std::sync::Arc<tokio::sync::Notify> {
+        std::sync::Arc::clone(&self.org.report_wake)
     }
 }

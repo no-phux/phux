@@ -74,6 +74,11 @@ pub(super) struct OrgSide {
     retirement_suppressed: HashSet<ResourceKey>,
     /// Executor evidence waiting for a durable store write.
     pending_reports: std::collections::VecDeque<lifecycle::PendingActivation>,
+    /// Wakes this server's report retry task; never shared between servers.
+    report_wake: std::sync::Arc<tokio::sync::Notify>,
+    /// Executor evidence offers to the store, for backoff tests.
+    #[cfg(test)]
+    persist_attempts: u64,
     /// Operations with a stored receipt this binary could not decode, and
     /// when they committed. Whether a retry would repeat their effects is
     /// unknown, so [`ServerState::persist_command_from`] refuses their ids
@@ -91,6 +96,9 @@ impl OrgSide {
             terminating: std::collections::HashSet::new(),
             retirement_suppressed: HashSet::new(),
             pending_reports: std::collections::VecDeque::new(),
+            report_wake: std::sync::Arc::default(),
+            #[cfg(test)]
+            persist_attempts: 0,
             unreadable_receipts: BTreeMap::new(),
         }
     }
@@ -417,7 +425,7 @@ impl ServerState {
             self.org.unreadable_receipts.retain(|_, at| *at >= floor);
         }
         self.prune_activation_reports();
-        super::notify_activation_reports();
+        self.org.report_wake.notify_one();
         self.after_commit(&applied.transition, &handles);
         self.journal_org_events(&applied, actor, client);
         OrgCommit { applied, handles }
