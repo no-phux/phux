@@ -1,5 +1,10 @@
 [
   {
+    "date": "2026-12-07",
+    "title": "Keep machine setup readable at large text sizes",
+    "body": "In Rune 0.1.85."
+  },
+  {
     "date": "2026-12-06",
     "title": "Make appearance settings clear on each form",
     "body": "In Rune 0.1.84."
@@ -392,11 +397,6 @@
   {
     "date": "2026-11-28",
     "title": "Draw the phone composer as one Messages-style row",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Tuck the phone's tabs away while typing",
     "body": "In Rune 0.1.65."
   }
 ]
