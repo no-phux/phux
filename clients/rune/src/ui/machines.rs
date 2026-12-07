@@ -416,11 +416,22 @@ fn field(desk: &Desk, t: &Tokens) -> El {
         touch: phone,
         enabled: true,
     };
+    let input = field.shell(t).grow(1.0).child(field.fit(input, font, t));
+    if phone && t.large_text() {
+        // Keep the address readable at accessibility sizes instead of
+        // giving it only the space left beside the setup action.
+        return col()
+            .key("machine-setup-form")
+            .w_full()
+            .gap(t.space.s2)
+            .child(input.w_full())
+            .child(setup_action(desk, t).w_full());
+    }
     row()
         .w_full()
         .gap(t.space.s2)
         .items_center()
-        .child(field.shell(t).grow(1.0).child(field.fit(input, font, t)))
+        .child(input)
         .child(setup_action(desk, t))
 }
 

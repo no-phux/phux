@@ -252,6 +252,141 @@ fn editing_to_ready_and_back_restores_disabled_without_moving_the_controls() {
 }
 
 #[test]
+fn large_phone_setup_gives_the_address_the_full_measure() {
+    for (form, size, scale) in FORMS {
+        let rt = setup(form, size, true, scale);
+        let field = crate::ui::element(&rt, "machine-field").rect;
+        let action = crate::ui::element(&rt, "machine-add").rect;
+        if form.starts_with("native") {
+            full_measure(&rt);
+        } else {
+            assert!(
+                (field[1] + field[3] / 2.0 - action[1] - action[3] / 2.0).abs() < 0.5,
+                "ordinary phone and desktop keep their compact line"
+            );
+        }
+    }
+}
+
+fn full_measure(rt: &Runtime<Desk>) {
+    let field = crate::ui::element(rt, "machine-field");
+    let action = crate::ui::element(rt, "machine-add").rect;
+    let body = crate::ui::element(rt, "machines-body");
+    let parent = field.path.rsplit_once('/').unwrap().0;
+    let frame = rt
+        .elements()
+        .into_iter()
+        .find(|e| e.path == parent)
+        .unwrap()
+        .rect;
+    let margin = crate::ui::tokens::phone::page_margin();
+    assert!(
+        (frame[0] - body.rect[0] - margin).abs() < 0.5
+            && (frame[2] - body.rect[2] + margin + margin).abs() < 0.5,
+        "the address frame gets the full measure: {frame:?}, {body:?}"
+    );
+    let left = field.rect[0] - body.rect[0];
+    let right = body.rect[0] + body.rect[2] - field.rect[0] - field.rect[2];
+    assert!((left - right).abs() < 0.5, "{field:?}");
+    assert!(
+        action[1] >= field.rect[1] + field.rect[3],
+        "Set up follows the address: {field:?}, {action:?}"
+    );
+    // The actual focus/keyboard lifecycle reveals both controls without
+    // any test-side scroll, including the unavailable action.
+    for rect in [field.rect, action] {
+        for axis in [0, 1] {
+            assert!(
+                rect[axis] >= body.visible[axis] - 0.5
+                    && rect[axis] + rect[axis + 2]
+                        <= body.visible[axis] + body.visible[axis + 2] + 0.5,
+                "the whole form stays visible: {rect:?}, {body:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn large_phone_setup_keeps_the_draft_and_action_when_the_keyboard_room_changes() {
+    for (form, initial, rooms) in [
+        (
+            "native-keyboard",
+            (393, 759),
+            [(393.0, 480.0), (320.0, 340.0), (393.0, 759.0)],
+        ),
+        (
+            "phone",
+            (393, 852),
+            [(393.0, 852.0), (320.0, 568.0), (393.0, 852.0)],
+        ),
+    ] {
+        let mut rt = setup(form, initial, false, 2);
+        rt.update(|d, _| {
+            d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
+            d.phone.as_mut().unwrap().keyboard = true;
+            d.machines.field.replace_text(READY);
+        });
+        settle_animations(&mut rt);
+        keyboard_focus(&mut rt, "machine-field");
+        let client = rt.state.connection.client.as_ref().unwrap().clone();
+        let _ = client.take_outbound();
+        for size in rooms {
+            rt.set_viewport(size, 2.0);
+            settle_animations(&mut rt);
+            full_measure(&rt);
+            assert!(crate::ui::element(&rt, "machine-field").focused);
+            assert_eq!(rt.state.machines.field.text, READY);
+            assert!(rt.state.machines.adding.is_none());
+            assert_no_typing(&client);
+        }
+    }
+}
+
+#[test]
+fn leaving_large_phone_setup_restores_the_reading_fade_clearance() {
+    let mut rt = setup("native-small-keyboard", (320, 340), true, 2);
+    rt.update(|d, _| {
+        d.machines.field.replace_text(READY);
+        d.machines.picking = Some(LOCAL.to_owned());
+    });
+    settle_animations(&mut rt);
+    keyboard_focus(&mut rt, "machine-field");
+    full_measure(&rt);
+    let auto = format!("machine-swatch-{LOCAL}-auto");
+    rt.key(rune::KeyEvent {
+        key: rune::Key::Tab,
+        mods: rune::Mods {
+            shift: true,
+            ..rune::Mods::default()
+        },
+    });
+    settle_animations(&mut rt);
+    let auto = crate::ui::element(&rt, &auto);
+    let body = crate::ui::element(&rt, "machines-body");
+    let clearance = body.rect[1] + body.rect[3] - auto.rect[1] - auto.rect[3];
+    assert!(
+        clearance >= phux_design::tokens::SPACE.s6,
+        "{auto:?}, {body:?}"
+    );
+    assert_eq!(auto.rect, auto.visible);
+    assert!(auto.focused && auto.focus_visible);
+    rt.key(crate::keys::plain(rune::Key::Tab));
+    settle_animations(&mut rt);
+    full_measure(&rt);
+    assert!(crate::ui::element(&rt, "machine-field").focused);
+    assert_eq!(rt.state.machines.field.text, READY);
+    let field = crate::ui::element(&rt, "machine-field").rect;
+    let action = crate::ui::element(&rt, "machine-add").rect;
+    rt.key(crate::keys::plain(rune::Key::Text("x".into())));
+    settle_animations(&mut rt);
+    full_measure(&rt);
+    same_geometry(field, crate::ui::element(&rt, "machine-field").rect);
+    same_geometry(action, crate::ui::element(&rt, "machine-add").rect);
+    assert_eq!(rt.state.machines.field.text, format!("{READY}x"));
+    crate::test_support::no_terminal_input(&rt.state);
+}
+
+#[test]
 fn machine_setup_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (form, size, scale) in FORMS {
