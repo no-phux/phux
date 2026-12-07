@@ -7,7 +7,21 @@ film shows them to a person.
 just rune-motion              # every cell; prints each finding (seconds)
 just rune-motion sidebar      # the cells whose name contains "sidebar"
 just rune-film /abs/dir tabs  # contact sheets: /abs/dir/<cell>.png and .txt
+just rune-motion phone/       # the phone's cells, driven by a thumb
 ```
+
+The phone's cells (`src/motion_gate/phone.rs`) hold an iPhone-sized
+window and drive it through the native host's touch path
+(`mobile::touch`), a move every frame at 120 Hz: every page by its
+control and by its swipe, a let-go short springing home, and the
+terminal paging tabs, sessions and splits. A split cell needs the
+session laid out (`Stage::arranged_in`); unarranged, the phone has no
+pane tree and draws only the focused pane.
+
+`MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame
+times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
+virtual clock is not the same as on time, and a gesture that rebuilds
+the view per move shows here.
 
 ## The loop
 

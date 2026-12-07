@@ -113,6 +113,8 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
     } else {
         (title, Some(detail))
     };
+    // A focus or a state moving on fades each line through, the one
+    // leaving gone before the next shows, as a navigation title's.
     let lines = col()
         .min_w(0.0)
         .shrink()
@@ -123,7 +125,9 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                 .items_center()
                 .min_w(0.0)
                 .child(
-                    text(title)
+                    text(title.clone())
+                        .key(format!("phone-place-title-{title}"))
+                        .transition(crate::ui::motion::swap(p.motion.select, p))
                         .min_w(0.0)
                         .shrink()
                         .font(p.phone.lead.semibold())
@@ -139,7 +143,9 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                 .items_center()
                 .min_w(0.0)
                 .child(
-                    text(detail)
+                    text(detail.clone())
+                        .key(format!("phone-place-detail-{detail}"))
+                        .transition(crate::ui::motion::swap(p.motion.select, p))
                         .min_w(0.0)
                         .shrink()
                         .font(p.phone.caption)

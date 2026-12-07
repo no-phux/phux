@@ -560,14 +560,15 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
             d.swiped_away(f.away, tx);
         });
     } else {
-        spring_home(rt);
+        spring_home(rt, way, across.velocity(time), f.extent);
     }
     true
 }
 
-/// Let go short: the page springs back where it was, or lands there at
+/// Let go short: the page springs back from the `speed` (points a second
+/// along `way`) the finger had it at, as a system sheet does, or lands at
 /// once under Reduce Motion.
-fn spring_home(rt: &Runtime<Desk>) {
+fn spring_home(rt: &Runtime<Desk>, way: Way, speed: f32, extent: f32) {
     let still = rt.system_reduced_motion();
     let Some(phone) = rt.state.phone.as_ref() else {
         return;
@@ -577,7 +578,7 @@ fn spring_home(rt: &Runtime<Desk>) {
         shift.snap([0.0; 2]);
         shown.snap(1.0);
     } else {
-        shift.set([0.0; 2]);
-        shown.set(1.0);
+        shift.set_with_velocity([0.0; 2], way.shift(speed));
+        shown.set_with_velocity(1.0, -speed / extent.max(1.0));
     }
 }

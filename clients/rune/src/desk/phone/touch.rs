@@ -175,6 +175,11 @@ impl Desk {
             return;
         }
         touch.at = at;
+        // Rune lifts as a last move, then the release, in one frame
+        // (`Across::still`): that move must not land the release at once.
+        if matches!(touch.mode, Mode::Page | Mode::Pull) && touch.across.still(travel[0]) {
+            tx.animated();
+        }
         touch.across.sample(travel[0], self.clock);
         match touch.mode {
             Mode::Scroll => {
@@ -250,6 +255,10 @@ impl Desk {
         };
         if &touch.terminal != terminal {
             return;
+        }
+        if matches!(touch.mode, Mode::Page | Mode::Pull) {
+            // The finger hands the page or drawer to its spring.
+            tx.animated();
         }
         match (touch.mode, cancelled) {
             (Mode::Pending, false) => self.tap(terminal, at, tx),

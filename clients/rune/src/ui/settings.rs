@@ -258,8 +258,12 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
         // Every sheet's title type, capped as theirs is, so at the largest
         // text sizes the close keeps its place on the trailing margin.
         .child(
+            // The title fades through as a level goes in or out, the one
+            // leaving gone before the next shows, as a navigation bar's.
             el().grow(1.0).min_w(0.0).center().child(
                 heading(Level::Title, category.map_or("Settings", Category::name), true, t)
+                    .key(format!("settings-title-{}", category.map_or("settings", Category::name)))
+                    .transition(super::motion::swap(t.motion.select, t))
                     .min_w(0.0)
                     .truncate(),
             ),
@@ -287,8 +291,10 @@ fn scroller(desk: &Desk, t: &Tokens) -> El {
     let content = content.transition(super::phone::motion::level(deeper, t));
     if deeper {
         // A level is a page of its own: opaque, and over the list it
-        // covers as it comes in and as it goes back out.
-        return content.fill(t.roles.layer.raised.paint()).paint_order(1);
+        // covers as it comes in and as it goes back out. A swipe from the
+        // leading edge slides it, not the whole page, off the list.
+        let level = content.fill(t.roles.layer.raised.paint()).paint_order(1);
+        return super::phone::settings_level(desk, level, t);
     }
     content
         .on_scroll_offset(desk.settings_ui.list_scroll.follow())
@@ -345,7 +351,7 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
         // which also owns the dock its search is typed with. It arrives as
         // nothing, leaving the entrance to the page.
         .transition(rune::Transition::none())
-        .child(super::phone::swipeable(
+        .child(super::phone::settings_page(
             desk,
             col()
                 .key("settings")
@@ -367,7 +373,6 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                         .pb(t.space.s2)
                         .child(search(desk, t)),
                 ),
-            crate::desk::phone::dismiss::Away::Settings,
             t,
         ))
 }

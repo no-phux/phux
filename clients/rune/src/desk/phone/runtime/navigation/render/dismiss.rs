@@ -75,7 +75,8 @@ const GESTURES: [Gesture; 7] = [
             d.settings_category(crate::desk::settings::Category::Appearance);
         },
         away: Away::Settings,
-        layer: "settings",
+        // A level open, the swipe slides it off the list, not the page.
+        layer: "settings-content-appearance",
         from: [0.02, 0.5],
         mid: [80.0, 4.0],
         lift: [200.0, 6.0],

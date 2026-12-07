@@ -45,7 +45,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     let p = &super::page_look(desk);
     if page == Page::Switcher {
         let switcher = layer(desk, switcher::view(desk, top, p), page, top, p);
-        return Some(modal(switcher, page, "Switch session", p));
+        return Some(modal(switcher, page, "Switch session", true, p));
     }
     let title = match page {
         Page::Sessions => "Sessions",
@@ -72,24 +72,38 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         .child(body.max_w(column_max()))
         .children(menu::view(desk, p));
     let sheet = drawer(sheet, page, pull, phone.stage[0], p);
-    Some(match pull {
-        // Not yet open: nothing to own, and nothing it can be pressed for.
-        Some(_) => layer(desk, sheet.inert().label(title), page, top, p),
-        None => modal(layer(desk, sheet, page, top, p), page, title, p),
-    })
+    // Pulled or open, Sessions is the one element in the one frame, so a
+    // lift that opens it springs on from where the finger left it rather
+    // than swapping a pulled copy for an open one, the two crossfading.
+    // Not yet open: nothing to own, and nothing it can be pressed for.
+    let open = pull.is_none();
+    let sheet = if open { sheet } else { sheet.inert() };
+    Some(modal(
+        layer(desk, sheet, page, top, p),
+        page,
+        title,
+        open,
+        p,
+    ))
 }
 
 /// An open page's modal: the frame its layer comes and goes in, which owns
 /// the dock its search is typed with. The page goes as its layer does.
-fn modal(layer: El, page: Page, title: &'static str, p: &Look) -> El {
+/// While a finger still pulls Sessions in (not `open`), the same frame,
+/// inert.
+fn modal(layer: El, page: Page, title: &'static str, open: bool, p: &Look) -> El {
     let (key, leaving) = layer::modal_motion(page, p);
-    super::frame(key, el().child(layer))
+    let frame = super::frame(key, el().child(layer))
         .label(title)
+        .transition(super::motion::holding(leaving))
+        .paint_order(layer::frame_order(page));
+    if !open {
+        return frame.inert();
+    }
+    frame
         .modal(true, Desk::close_phone_navigation)
         .on_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
         .on_paste(|_: &mut Desk, _, _| {})
-        .transition(super::motion::holding(leaving))
-        .paint_order(layer::frame_order(page))
 }
 
 fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {

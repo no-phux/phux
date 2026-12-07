@@ -12,11 +12,13 @@ use rune::{Edge, Effect, Transition, Vec2};
 use crate::ui::tokens::Tokens;
 
 /// A sheet rises by its whole height on the drawer spring and lowers the
-/// same way. It arrives whole, never fading, so a glass sheet's blur is
-/// never flattened into a fading layer; it leaves fading, as everything
-/// does.
+/// same way, whole and opaque both ways, as a system sheet does: a sheet
+/// fading as it lowered let the terminal's text read through its own.
+/// It fades only over the last sliver, once it is nearly off the screen.
 pub(in crate::ui) fn sheet(p: &Tokens) -> Transition {
-    Transition::move_edge(Edge::Bottom).springs(p.motion.drawer)
+    Transition::move_edge(Edge::Bottom)
+        .fade_last(0.01)
+        .springs(p.motion.drawer)
 }
 
 /// A Settings level: one `deeper` than the list comes in from the trailing
@@ -36,12 +38,15 @@ pub(in crate::ui) fn level(deeper: bool, p: &Tokens) -> Transition {
             ..Effect::IDENTITY
         }
     };
-    Transition {
+    let level = Transition {
         insertion: effect,
         removal: effect,
         ..Transition::identity()
-    }
-    .springs(p.motion.page)
+    };
+    // A level is an opaque page: it goes back out whole, as it came, so the
+    // list it uncovers never reads through it.
+    let level = if deeper { level.fade_last(0.01) } else { level };
+    level.springs(p.motion.page)
 }
 
 /// Sessions' list: it drifts in from the leading edge as far as a Settings
