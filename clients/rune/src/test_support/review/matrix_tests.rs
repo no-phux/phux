@@ -45,7 +45,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
         (
             "navigation/session-search-",
-            120,
+            144,
             "phone_session_search_visual_review_frames",
         ),
         (

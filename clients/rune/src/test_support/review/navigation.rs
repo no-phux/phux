@@ -176,7 +176,14 @@ fn terminal_case(put: &mut impl FnMut(String, Geometry)) {
 
 /// Session search, the actions sheet and terminal find.
 fn sheets(put: &mut impl FnMut(String, Geometry)) {
-    for state in ["matching", "no-match", "long", "blurred", "bottom"] {
+    for state in [
+        "matching",
+        "no-match",
+        "long",
+        "blurred",
+        "bottom",
+        "recovery-focused",
+    ] {
         for theme in THEMES {
             for text in TEXT {
                 for (w, h, native) in SHEETS {
