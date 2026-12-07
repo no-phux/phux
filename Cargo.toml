@@ -85,7 +85,7 @@ phux-beneath = { path = "crates/phux-beneath" }
 # release tag; members opt into its features. To move the pin, change the tag,
 # then run `cargo update -w` here and again with
 # `--manifest-path clients/rune/Cargo.toml`.
-quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.1.0", default-features = false }
+quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.2.0", default-features = false }
 phux-plugin = { path = "crates/phux-plugin" }
 phux-lua = { path = "crates/phux-lua" }
 phux-usage = { path = "crates/phux-usage" }
