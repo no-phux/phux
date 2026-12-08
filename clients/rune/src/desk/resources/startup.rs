@@ -89,7 +89,7 @@ impl Desk {
         items.extend(
             [Source::Page, Source::Tree, Source::Surface].map(|source| Item {
                 title: format!("Start {} mirror…", source.verb()),
-                detail: "read-only, in a new terminal".to_owned(),
+                detail: "read-only, in a new pane".to_owned(),
                 kind: "action",
                 target: Target::Mirror(source),
             }),
@@ -104,7 +104,11 @@ impl Desk {
         }
         vec![Hit {
             item: Item {
-                title: format!("Start {} mirror of {target:?}", source.verb()),
+                title: format!(
+                    "Start {} mirror of {}",
+                    source.verb(),
+                    phux_protocol::text::quoted(target)
+                ),
                 detail: source.prerequisites().to_owned(),
                 kind: "action",
                 target: Target::StartMirror(source, target.to_owned()),
@@ -148,7 +152,8 @@ impl Desk {
             .is_none()
         {
             return Err(
-                "Create or select a session first; the producer needs its own terminal.".to_owned(),
+                "Create or select a session first; the mirror runs in a pane of its own."
+                    .to_owned(),
             );
         }
         argv(phux, socket, source, target)
@@ -178,7 +183,7 @@ impl Desk {
             .pending_splits
             .insert(request, (self.placement_session(&client), None));
         self.connection.resources.starting.insert(request, source);
-        self.say(NoticeKind::Info, "Starting a dedicated producer terminal. Its output shows prerequisites and failures; Ctrl-C there stops the mirror. Open the published document from the palette.");
+        self.say(NoticeKind::Info, "Starting the mirror in a pane of its own. It shows what it needs and any failure; Ctrl-C there stops it. Open the mirror from the palette.");
     }
 
     pub(in crate::desk) fn producer_ended(

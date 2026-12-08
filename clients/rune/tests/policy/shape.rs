@@ -7,7 +7,7 @@
 //! the shell names a feature module no more often either: it reaches them
 //! through the registry in `src/features.rs`.
 
-mod rust;
+pub(crate) mod rust;
 
 use rust::{fields, production, tokens};
 

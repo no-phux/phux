@@ -215,8 +215,7 @@ impl Desk {
         if let Some(page) = self.phone.as_mut().and_then(|p| p.switcher.as_mut()) {
             page.request = request;
             page.preview = None;
-            page.caption =
-                pane.map_or_else(|| "No terminal panes".into(), |pane| pane.label.clone());
+            page.caption = pane.map_or_else(|| "No panes".into(), |pane| pane.label.clone());
         }
     }
 

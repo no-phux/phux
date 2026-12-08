@@ -179,12 +179,48 @@ async fn confirm_approval(
         )
         .emit(json));
     }
-    confirm::confirmed_for(
-        json,
-        yes,
-        &format!("approve held action:\n{}", approval_line(&record, now_ms())),
-    )?;
+    confirm::confirmed_for(json, yes, &confirmation_prompt(&record, now_ms()))?;
     Ok(record.credential.is_some())
+}
+
+/// The `phux approve ID` prompt: the table row in words, then the exact
+/// method, signal and every subject, quoted. The row may count panes
+/// ("Close 4 panes"); consent names each one.
+fn confirmation_prompt(record: &Approval, now_ms: u64) -> String {
+    let mut lines = vec!["approve held action:".to_owned()];
+    lines.extend(approvals_table(std::slice::from_ref(record), now_ms).lines());
+    lines.extend(
+        exact_lines(record)
+            .into_iter()
+            .map(|line| format!("  {line}")),
+    );
+    lines.join("\n")
+}
+
+/// A non-credential held action exactly as the server will run it:
+/// method, signal and every subject, quoted.
+fn exact_lines(approval: &Approval) -> Vec<String> {
+    use crate::output::quoted;
+    if approval.credential.is_some() {
+        return Vec::new();
+    }
+    let subjects = if approval.subjects.is_empty() {
+        "none".to_owned()
+    } else {
+        let quoted: Vec<String> = approval.subjects.iter().map(quoted).collect();
+        quoted.join(", ")
+    };
+    vec![
+        format!("Method: {}", quoted(&approval.method)),
+        format!(
+            "Signal: {}",
+            approval
+                .signal
+                .as_deref()
+                .map_or_else(|| "none".to_owned(), quoted)
+        ),
+        format!("Subjects: {subjects}"),
+    ]
 }
 
 fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
@@ -205,55 +241,80 @@ fn print_approvals(json: bool, approvals: &[Approval]) {
         outln!("phux: no actions await approval");
         return;
     }
-    let now = now_ms();
-    for approval in approvals {
-        outln!("{}", approval_line(approval, now));
+    for line in approvals_table(approvals, now_ms()).lines() {
+        outln!("{line}");
     }
 }
 
-/// `ID  REQUESTER  METHOD[ SIGNAL]  SUBJECTS  expires in Ns`, tab-separated.
-fn approval_line(approval: &Approval, now_ms: u64) -> String {
-    let requester = approval.requester.credential_id.as_deref().map_or_else(
-        || format!("client {}", approval.requester.client),
-        |credential| format!("client {} ({credential})", approval.requester.client),
-    );
-    let method = approval.signal.as_deref().map_or_else(
-        || approval.method.clone(),
-        |signal| format!("{} {signal}", approval.method),
-    );
-    let left = approval.expires_at_ms.saturating_sub(now_ms) / 1000;
-    let mut line = format!(
-        "{}\t{requester}\t{method}\t{}\texpires in {left}s",
-        approval.id,
-        approval.subjects.join(",")
-    );
-    if let Some(credential) = &approval.credential {
-        use crate::output::quoted;
-        use std::fmt::Write;
-        let provider = &credential.provider;
-        let _ = write!(
-            line,
-            "\n  1Password credential request\n  Purpose (untrusted requester text): {}\n  Provider label (not identity): {}\n  Bound provider: client {} ({})\n  Announced name (not identity): {}",
-            quoted(&credential.request.purpose),
-            quoted(&credential.request.provider),
+/// `ID  ACTION  REQUESTER  EXPIRES`: what each held action would do in
+/// words ("Close pane @4"), a credential request's details indented
+/// under its row.
+fn approvals_table(approvals: &[Approval], now_ms: u64) -> crate::human::Table {
+    let mut table = crate::human::Table::new(&["ID", "ACTION", "REQUESTER", "EXPIRES"]);
+    for approval in approvals {
+        let requester = approval.requester.credential_id.as_deref().map_or_else(
+            || format!("client {}", approval.requester.client),
+            |credential| format!("client {} ({credential})", approval.requester.client),
+        );
+        let action = if approval.credential.is_some() {
+            "1Password credential request".to_owned()
+        } else {
+            phux_client::approvals::held_words(approval).line()
+        };
+        let left = approval.expires_at_ms.saturating_sub(now_ms) / 1000;
+        table.row([
+            approval.id.clone(),
+            action,
+            requester,
+            format!("in {left}s"),
+        ]);
+        for detail in credential_lines(approval) {
+            table.line(format!("  {detail}"));
+        }
+    }
+    table
+}
+
+/// A credential request's nonsecret details, values quoted.
+fn credential_lines(approval: &Approval) -> Vec<String> {
+    use crate::output::quoted;
+    let Some(credential) = &approval.credential else {
+        return Vec::new();
+    };
+    let provider = &credential.provider;
+    let mut lines = vec![
+        format!(
+            "Purpose (untrusted requester text): {}",
+            quoted(&credential.request.purpose)
+        ),
+        format!(
+            "Provider label (not identity): {}",
+            quoted(&credential.request.provider)
+        ),
+        format!(
+            "Bound provider: client {} ({})",
             provider.client,
             provider
                 .credential_id
                 .as_deref()
-                .unwrap_or("local connection; no workload credential"),
+                .unwrap_or("local connection; no workload credential")
+        ),
+        format!(
+            "Announced name (not identity): {}",
             provider
                 .client_name
                 .as_deref()
                 .map_or_else(|| "none".to_owned(), quoted)
-        );
-        for reference in &credential.request.references {
-            let _ = write!(line, "\n  Reference: {}", quoted(reference));
-        }
-        line.push_str(
-            "\n  The provider desktop must unlock 1Password locally; no secret values are shown.",
-        );
+        ),
+    ];
+    for reference in &credential.request.references {
+        lines.push(format!("Reference: {}", quoted(reference)));
     }
-    line
+    lines.push(
+        "The provider desktop must unlock 1Password locally; no secret values are shown."
+            .to_owned(),
+    );
+    lines
 }
 
 /// Run `phux approve` as parsed.
@@ -286,9 +347,62 @@ mod tests {
             expires_at_ms: 121_000,
         };
         assert_eq!(
-            approval_line(&approval, 21_000),
-            "0123456789abcdef0123456789abcdef\tclient 4 (sha256:ab)\tSIGNAL_TERMINAL kill\tterminal:3\texpires in 100s"
+            approvals_table(&[approval], 21_000).lines(),
+            [
+                "ID                                ACTION              REQUESTER             EXPIRES",
+                "0123456789abcdef0123456789abcdef  Force-quit pane @3  client 4 (sha256:ab)  in 100s",
+            ]
         );
+    }
+
+    #[test]
+    fn a_confirmation_names_every_subject_even_when_the_row_counts_them() {
+        let approval = Approval {
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            requester: Requester {
+                client: 4,
+                credential_id: None,
+                client_name: None,
+            },
+            method: "KILL_RESOURCES".to_owned(),
+            signal: None,
+            subjects: ["terminal:1", "terminal:2", "terminal:3", "terminal:5"]
+                .map(str::to_owned)
+                .to_vec(),
+            credential: None,
+            requested_at_ms: 1_000,
+            expires_at_ms: 121_000,
+        };
+        let prompt = confirmation_prompt(&approval, 21_000);
+        assert!(prompt.contains("Close 4 panes"), "{prompt}");
+        for detail in [
+            "Method: 'KILL_RESOURCES'",
+            "Signal: none",
+            "Subjects: 'terminal:1', 'terminal:2', 'terminal:3', 'terminal:5'",
+        ] {
+            assert!(prompt.contains(detail), "missing {detail}: {prompt}");
+        }
+    }
+
+    #[test]
+    fn a_confirmation_quotes_the_exact_signal() {
+        let approval = Approval {
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            requester: Requester {
+                client: 4,
+                credential_id: None,
+                client_name: None,
+            },
+            method: "SIGNAL_TERMINAL".to_owned(),
+            signal: Some("kill".to_owned()),
+            subjects: vec!["terminal:3".to_owned()],
+            credential: None,
+            requested_at_ms: 1_000,
+            expires_at_ms: 121_000,
+        };
+        let prompt = confirmation_prompt(&approval, 21_000);
+        assert!(prompt.contains("Signal: 'kill'"), "{prompt}");
+        assert!(prompt.contains("Subjects: 'terminal:3'"), "{prompt}");
     }
 
     #[test]
@@ -318,7 +432,9 @@ mod tests {
     #[test]
     fn credential_confirmation_names_exact_refs_purpose_and_bound_identity() {
         let record = br#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requester":{"client":3,"credential_id":"sha256:requester"},"method":"CREDENTIAL_REQUEST","requested_at_ms":1,"expires_at_ms":20000,"credential":{"request":{"provider":"desktop","references":["op://vault/item/field"],"purpose":"Run tests"},"provider":{"client":8,"credential_id":"sha256:bound","client_name":"a label"}}}"#;
-        let line = approval_line(&Approval::parse(record).unwrap(), 1000);
+        let line = approvals_table(&[Approval::parse(record).unwrap()], 1000)
+            .lines()
+            .join("\n");
         for detail in [
             "1Password",
             "Purpose (untrusted requester text): 'Run tests'",

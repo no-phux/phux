@@ -52,7 +52,7 @@ impl Desk {
             });
             if !available {
                 finish(Err(
-                    "The original quick terminal view is no longer available.".to_owned(),
+                    "The quick terminal's window is no longer there.".to_owned()
                 ));
                 return;
             }
@@ -80,7 +80,7 @@ impl Desk {
             .is_some_and(super::super::view_intent::ViewIntent::refused)
         {
             finish(Err(
-                "The quick terminal's original server view is no longer available.".to_owned(),
+                "The quick terminal's server is no longer the one it was on.".to_owned(),
             ));
             return;
         }
@@ -108,7 +108,7 @@ impl Desk {
         }
         if self.machines.current.is_some() {
             return Err(
-                "This window is on another machine, so the quick terminal stays where it is."
+                "This window is on another host, so the quick terminal stays where it is."
                     .to_owned(),
             );
         }
@@ -159,8 +159,8 @@ impl Desk {
             self.place_quick_tab(client, &mut pending)
         } else {
             Err(format!(
-                "Quick terminal move operation {} did not settle: {outcome:?}. Check the original operation and the server's panes before retrying.",
-                phux_protocol::ids::hex16(operation.as_bytes())
+                "The quick terminal's move didn't finish: {}. Check the server's panes before trying again.",
+                crate::desk::outcome::outcome_words(outcome)
             ))
         };
         (pending.finish)(result);
@@ -171,14 +171,16 @@ impl Desk {
     /// session while waiting. Stable identity survives a session rename.
     fn place_quick_tab(&mut self, client: &Client, pending: &mut Transfer) -> Result<(), String> {
         if pending.choice != self.connection.view_choice {
-            return Err("The terminal moved, but the window's newer selection is kept.".to_owned());
+            return Err(
+                "The pane moved, but this window stays on what you chose since.".to_owned(),
+            );
         }
         let intent = pending
             .intent
             .take()
-            .ok_or("The quick terminal has no original view scope.")?;
+            .ok_or("The quick terminal lost track of where it was going.")?;
         if !intent.select_session(client, &pending.session) {
-            return Err("The terminal moved, but its exact destination or original view scope is unavailable.".to_owned());
+            return Err("The pane moved, but where it was going is no longer there.".to_owned());
         }
         self.connection
             .view_intents
@@ -192,7 +194,7 @@ impl Desk {
             return false;
         };
         (pending.finish)(Err(format!(
-            "Quick terminal move did not settle: {reason}. Check the server's panes before retrying."
+            "The quick terminal's move didn't finish: {reason}. Check the server's panes before trying again."
         )));
         true
     }

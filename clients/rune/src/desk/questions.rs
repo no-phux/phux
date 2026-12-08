@@ -378,7 +378,7 @@ impl Questions {
     pub fn disconnected(&mut self) -> bool {
         let unknown = response::receipt(
             NativeDisposition::Unknown,
-            Some("Connection changed before receipt."),
+            Some("The connection changed before the answer arrived."),
         );
         for question in self.pending.values() {
             if self.draft(question).is_none() {
@@ -408,7 +408,9 @@ pub(crate) fn admit<'a>(
     }
     let view = view.ok_or(CLOSED)?;
     if !view.connected {
-        return Err("ACP controller disconnected. Nothing was sent; no terminal fallback.");
+        return Err(
+            "The agent is disconnected. Nothing was sent, and nothing was typed into a pane instead.",
+        );
     }
     if !view.capabilities.questions.is_supported() {
         return Err("This agent takes no answers over ACP. Nothing was sent.");

@@ -17,7 +17,7 @@ use crate::palette::Mode;
 const fn prompt(mode: Mode, phone: bool) -> &'static str {
     match mode {
         Mode::All if phone => "Search",
-        Mode::All => "Jump to a terminal, session, or action…",
+        Mode::All => "Jump to a pane, session, or action…",
         Mode::Mirror(source) => source.prompt(),
         Mode::Shortcuts => "Filter keyboard shortcuts…",
         Mode::Essentials => "The keys worth learning first; pick one to try it…",

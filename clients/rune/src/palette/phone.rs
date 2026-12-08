@@ -108,7 +108,7 @@ mod tests {
                 .all(|item| item.kind == "suggested")
         );
         assert!(titles.contains(&"Change computer"));
-        assert!(!titles.contains(&"Switch or Add Machine"));
+        assert!(!titles.contains(&"Switch or Add Host"));
         for desktop in ["Toggle Sidebar", "Keyboard Shortcuts", "Check for Updates"] {
             assert!(!titles.contains(&desktop), "{desktop}");
         }
@@ -121,7 +121,7 @@ mod tests {
         assert!(
             preview
                 .iter()
-                .any(|item| item.title == "Switch or add machine")
+                .any(|item| item.title == "Switch or add host")
         );
     }
 }

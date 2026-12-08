@@ -401,7 +401,7 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
                 .child(super::machines::switch(desk, t).grow(1.0))
                 .child(search(desk, t))
                 .children(awake_button(desk, t))
-                .child(inbox_button(waiting, t)),
+                .child(inbox_button(desk, waiting, t)),
         )
 }
 
@@ -456,7 +456,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .child(rule(t))
                 .child(foot(
                     desk,
-                    "Terminal",
+                    "Pane",
                     "new-terminal",
                     Shortcut::NewTerminal,
                     t,

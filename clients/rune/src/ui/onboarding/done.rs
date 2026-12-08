@@ -49,7 +49,7 @@ fn start_agent(desk: &Desk, t: &Tokens) -> El {
     if found.is_empty() {
         return panel
             .child(note(
-                "No coding agents found on this computer. You can open a terminal now, \
+                "No coding agents found on this computer. You can open a pane now, \
                  or take a quick tour of the controls.",
                 t,
             ))
@@ -148,7 +148,7 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
         .child(
             button(
                 "onboarding-start",
-                "Open terminal",
+                "Open a pane",
                 ButtonVariant::Submit,
                 Size::HERO,
                 t,

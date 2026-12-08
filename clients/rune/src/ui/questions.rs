@@ -18,8 +18,7 @@ use crate::desk::questions::{CLOSED, Draft, Owner, Questions, Widget, response};
 
 /// The agent session's view isn't here: only a streamed pane brings it.
 const UNLOADED: &str = "Show its pane to load this ACP question.";
-const UNSUPPORTED: &str =
-    "Unsupported native request type. No approval or terminal fallback will be sent.";
+const UNSUPPORTED: &str = "This agent asked for something phux can't show yet. Nothing was approved, and nothing was typed into a pane instead.";
 
 /// Where a control's press goes.
 struct At<'a> {
@@ -139,7 +138,7 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
 /// Why nothing can be sent, and the question's latest status or error.
 fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, t: &Tokens) -> El {
     if !view.connected {
-        panel = panel.child(note("ACP controller disconnected. Nothing can be sent.", t));
+        panel = panel.child(note("The agent is disconnected. Nothing can be sent.", t));
     } else if !view.capabilities.questions.is_supported() {
         panel = panel.child(note("This agent takes no answers over ACP.", t));
     }

@@ -92,7 +92,7 @@ fn a_connected_script_hears_what_failed() {
     };
     assert_eq!(
         desk.scripted(&run, tx),
-        Err("Terminal creation was not queued: session_unavailable".to_owned())
+        Err("The new pane didn't start: that session is gone.".to_owned())
     );
     // A folder here, while the window shows another machine.
     desk.machines.current = Some("other".to_owned());
@@ -100,11 +100,7 @@ fn a_connected_script_hears_what_failed() {
         name: None,
         folder: Some(std::env::temp_dir()),
     };
-    assert!(
-        desk.scripted(&at, tx)
-            .unwrap_err()
-            .contains("another machine")
-    );
+    assert!(desk.scripted(&at, tx).unwrap_err().contains("another host"));
 }
 
 /// `perform` runs a palette command the way its menu item does.

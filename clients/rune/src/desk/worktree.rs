@@ -28,7 +28,7 @@ impl Desk {
         else {
             return self.say(
                 NoticeKind::Info,
-                "A worktree needs a terminal open in a repository on this computer.",
+                "A worktree needs a pane open in a repository on this computer.",
             );
         };
         let socket = self.launch.socket.as_ref().ok();
@@ -64,7 +64,7 @@ impl Desk {
         let (Some(phux), true) = (self.launch.phux.clone(), local) else {
             return self.say(
                 NoticeKind::Info,
-                "Run `phux restore` on that machine to restore its sessions.",
+                "Run `phux restore` on that host to restore its sessions.",
             );
         };
         let socket = self.launch.socket.as_ref().ok();

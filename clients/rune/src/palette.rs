@@ -221,11 +221,7 @@ pub(crate) fn session_items(topology: Option<&Topology>, order: &[SessionKey]) -
         } else {
             session.members as usize
         };
-        let terminals = format!(
-            "{} terminal{}",
-            members,
-            if members == 1 { "" } else { "s" }
-        );
+        let terminals = phux_design::plural("count.panes", members as u64).unwrap_or_default();
         Item {
             title: match project {
                 Some((_, true)) => format!("└ {}", session.name),

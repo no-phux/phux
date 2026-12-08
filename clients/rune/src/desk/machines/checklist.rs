@@ -86,7 +86,7 @@ pub(crate) fn parse(doc: &Value) -> Vec<Item> {
 /// What to tell the person when there is no checklist.
 pub(crate) fn words(error: &ChecklistError) -> String {
     match error {
-        ChecklistError::NotConnected => "Not connected. Connect to this machine, then refresh.",
+        ChecklistError::NotConnected => "Not connected. Connect to this host, then refresh.",
         ChecklistError::Unsupported => {
             "This machine's phux is too old to report this. Update phux on it."
         }
@@ -204,7 +204,10 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
                     {
                         Ok(())
                     }
-                    other => Err(format!("Session creation did not settle: {other:?}")),
+                    other => Err(format!(
+                        "The session wasn't made: {}.",
+                        crate::desk::outcome::outcome_words(&other)
+                    )),
                 });
             }
         }

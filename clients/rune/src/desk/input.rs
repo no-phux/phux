@@ -22,7 +22,7 @@ pub(super) use modal::Modal;
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
-pub(super) const INPUT_PAUSED: &str = "Not connected; input isn't reaching the terminal.";
+pub(super) const INPUT_PAUSED: &str = "Not connected; input isn't reaching the pane.";
 
 /// Whether a view's frame shows a highlight.
 fn has_selection(frame: &GridFrame) -> bool {
@@ -385,10 +385,7 @@ impl Desk {
     /// To the terminal it was meant for, wherever the keyboard went since.
     pub(super) fn send_paste(&mut self, terminal: &ResourceId, text: &str) {
         if self.connection.topology.is_some() && !self.lists(terminal) {
-            self.say(
-                NoticeKind::Error,
-                "That terminal closed; nothing was pasted.",
-            );
+            self.say(NoticeKind::Error, "That pane closed; nothing was pasted.");
             return;
         }
         if let Err(why) = self.deliver_paste(terminal, text) {

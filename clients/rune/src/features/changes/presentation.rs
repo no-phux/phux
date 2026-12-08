@@ -175,7 +175,7 @@ pub(super) fn diff(answer: &CheckoutDiff, max_lines: usize) -> Diff {
 pub(super) fn refusal(refusal: &CheckoutRefusal) -> String {
     use CheckoutRefusalCode as Code;
     let words = match refusal.code {
-        Code::CwdUnknown => "The server can't tell which folder this terminal is in.",
+        Code::CwdUnknown => "The server can't tell which folder this pane is in.",
         Code::NotARepository => "Not a Git checkout: this terminal's folder is not in one.",
         Code::InvalidPath => "The server refused that path.",
         Code::NotFound => "That file is gone.",
@@ -209,8 +209,8 @@ pub(super) fn failure(failure: CheckoutFailure, message: &str) -> String {
         CheckoutFailure::PermissionDenied => {
             "Permission denied: this connection may not read that terminal's checkout."
         }
-        CheckoutFailure::TerminalNotFound => "That terminal is gone.",
-        CheckoutFailure::Unsupported => "The machine this terminal runs on doesn't serve changes.",
+        CheckoutFailure::TerminalNotFound => "That pane is gone.",
+        CheckoutFailure::Unsupported => "The host this pane runs on doesn't serve changes.",
         CheckoutFailure::Busy => "The server is busy. Refresh to try again.",
         CheckoutFailure::Unanswered => "The connection ended before the answer. Refresh to retry.",
         CheckoutFailure::Other => return with_detail("The server refused.", message),
@@ -221,7 +221,7 @@ pub(super) fn failure(failure: CheckoutFailure, message: &str) -> String {
 /// Why nothing was sent: `checkout` answered zero.
 pub(super) const fn unsent(connected: bool) -> &'static str {
     if connected {
-        "This server doesn't support changes. Update phux on that machine."
+        "This server doesn't support changes. Update phux on that host."
     } else {
         "Not connected; changes can't be read."
     }

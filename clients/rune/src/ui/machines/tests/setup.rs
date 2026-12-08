@@ -215,7 +215,7 @@ fn ready_setup_reaches_the_real_callback_without_ssh() {
         activate(&mut rt, route, true);
         assert_eq!(
             rt.state.machines.error.as_deref(),
-            Some("Install the phux CLI to add a machine."),
+            Some("Install the phux CLI to add a host."),
             "{route}"
         );
         assert!(rt.state.machines.phux.is_none());

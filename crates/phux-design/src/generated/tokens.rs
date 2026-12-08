@@ -624,7 +624,6 @@ pub struct CountPlurals {
     pub panes: &'static str,
     pub sessions: &'static str,
     pub tabs: &'static str,
-    pub terminals: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1936,7 +1935,6 @@ pub const VOCABULARY: Vocabulary = Vocabulary {
             panes: "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
             sessions: "{count, plural, one {# session} other {# sessions}}",
             tabs: "{count, plural, one {# tab} other {# tabs}}",
-            terminals: "{count, plural, one {# terminal} other {# terminals}}",
         },
     },
 };

@@ -119,9 +119,9 @@ fn sessions_group_by_project_with_linked_worktrees_marked() {
     assert_eq!(
         rows,
         [
-            ("phux".to_owned(), "phux · 1 terminal".to_owned()),
-            ("└ feat".to_owned(), "phux · 1 terminal".to_owned()),
-            ("scratch".to_owned(), "1 terminal".to_owned()),
+            ("phux".to_owned(), "phux · 1 pane".to_owned()),
+            ("└ feat".to_owned(), "phux · 1 pane".to_owned()),
+            ("scratch".to_owned(), "1 pane".to_owned()),
         ],
         "the group leads, its primary checkout first"
     );

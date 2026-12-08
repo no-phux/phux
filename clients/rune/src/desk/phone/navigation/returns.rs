@@ -71,7 +71,7 @@ impl Desk {
         }
     }
 
-    /// What's new from Terminal actions, coming back to them on closing.
+    /// What's new from Pane actions, coming back to them on closing.
     pub fn phone_news(&mut self, tx: &mut Tx) {
         let from = self.phone_page();
         self.close_phone_navigation();

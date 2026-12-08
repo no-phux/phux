@@ -53,7 +53,10 @@ impl Desk {
             return;
         }
         if !self.can_review_raw_relaunch() {
-            return self.say(NoticeKind::Error, "Raw archived execution review requires a stopped resource on this computer's local owner socket.");
+            return self.say(
+                NoticeKind::Error,
+                "Relaunching an archived command needs it stopped, on this computer's own server.",
+            );
         }
         let Some((resource, expected)) = self.raw_relaunch_target() else {
             return;
@@ -80,7 +83,7 @@ impl Desk {
 
     pub fn cancel_raw_relaunch(&mut self) {
         if self.raw_relaunch.approving.is_some() {
-            return self.say(NoticeKind::Info, "The exact operation was already submitted; waiting for its outcome, not cancelling execution.");
+            return self.say(NoticeKind::Info, "The relaunch was already sent and can't be cancelled now. Waiting to hear how it went.");
         }
         self.raw_relaunch = Review::default();
     }
@@ -149,11 +152,14 @@ impl Desk {
                             | CommandResult::OkWith(CommandValue::Committed(_)),
                         ) => self.say(
                             NoticeKind::Info,
-                            "Exact raw relaunch admitted; execution is not yet confirmed.",
+                            "Relaunch sent. The server hasn't confirmed the command started yet.",
                         ),
                         Ok(other) => self.say(
                             NoticeKind::Error,
-                            format!("Raw relaunch was not confirmed: {other:?}"),
+                            format!(
+                                "The relaunch didn't start: {}.",
+                                crate::desk::outcome::result_words(&other)
+                            ),
                         ),
                         Err(error) => self.say(NoticeKind::Error, error),
                     }

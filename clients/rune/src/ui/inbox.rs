@@ -231,7 +231,7 @@ fn waiting_card(desk: &Desk, waiting: &Waiting, picked: bool, t: &Tokens) -> El 
         );
     let Some(ask) = &waiting.ask else {
         let hint = (waiting.mark == Mark::Blocked).then(|| {
-            text("Waiting on you in its terminal.")
+            text("Waiting on you in its pane.")
                 .font(words_font(t, phone))
                 .color(r.text.text.paint())
                 .wrap()

@@ -1,6 +1,6 @@
 # Sidebar navigation
 
-The sidebar shows the work on every machine: sessions and their
+The sidebar shows the work on every host: sessions and their
 screen-addressable resources (terminals, accessibility trees, pixel
 surfaces and supported documents). See [Phux Rune](./README.md#what-it-does)
 for the rest of the app.
@@ -9,40 +9,40 @@ for the rest of the app.
 
 How the list is organized is a view, and a view is configuration
 ([Sidebar views](../../docs/config.md#sidebar-views)), not code. A view says
-what the list nests by (machine, project, session, state, kind), which
-machines and rows it shows, their order, what starts folded and how dense it
+what the list nests by (host, project, session, state, kind), which
+hosts and rows it shows, their order, what starts folded and how dense it
 draws. The shared outline engine (`phux_client_runtime::outline`) turns the
 window's facts into that tree; `src/ui/sidebar/outline.rs` draws it.
 
-Built in: **Sessions** (machine, session; other machines folded),
-**Projects**, **Machines**, **Needs attention** (by state, loudest first)
+Built in: **Sessions** (host, session; other hosts folded),
+**Projects**, **Hosts**, **Needs attention** (by state, loudest first)
 and **Flat**. "Sidebar view" in the palette lists them with every
 `[sidebar.views]` table. The pick is remembered.
 config.toml is read again when it changes, so an edited view redraws at
 once.
 
-## Machines
+## Hosts
 
-Every machine is one kind of group. This machine, a hub's satellites (live,
-over this window's connection) and every registered machine (listed when
-its group is open, or always in a view that does not nest by machine) feed
-the same outline. This machine's name heads the sidebar in its picker, so
+Every host is one kind of group. This host, a hub's satellites (live,
+over this window's connection) and every registered host (listed when
+its group is open, or always in a view that does not nest by host) feed
+the same outline. This host's name heads the sidebar in its picker, so
 its group draws no second heading. Pressing another
-machine's session moves the window there, unless its only route is ssh.
-The machine picker, search and Inbox share the header row below the native
+host's session moves the window there, unless its only route is ssh.
+The host picker, search and Inbox share the header row below the native
 window controls.
 
 ## Folding
 
-Any group folds: press a machine, project, state or kind heading; a session
+Any group folds: press a host, project, state or kind heading; a session
 folds from its chevron, or Left and Right on its header. Every heading's
 chevron sits after its counts: shown while folded, under the pointer while
-open. A folded group keeps its counts. The group holding what you are looking at and the machine
+open. A folded group keeps its counts. The group holding what you are looking at and the host
 you are on start open; a group you fold or open stays that way, per view.
 
 ## States and attention
 
-Each terminal shows what it is doing: a declared agent's name and state
+Each pane shows what it is doing: a declared agent's name and state
 (working, blocked or asking needs you, done waits until you look),
 a running command, a long command that finished or failed while you were
 elsewhere, and a bell.
@@ -75,7 +75,7 @@ double-click its name to rename it, or drag it to reorder.
 
 Drag a terminal or document row onto another session's header or rows to
 move it there; an empty session accepts drops too. Dragging a tab onto a
-session moves its members together. Moves stay on the same machine and take
+session moves its members together. Moves stay on the same host and take
 effect after the server accepts them; dropping outside the session list or
 cancelling leaves them alone.
 

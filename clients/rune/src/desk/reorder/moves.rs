@@ -192,8 +192,8 @@ impl Desk {
         };
         if !matches!(outcome, OrgOutcome::Committed(_)) {
             self.say(NoticeKind::Error, format!(
-                "Resource move operation {} did not settle: {outcome:?}. Check the original operation and the server's resources before retrying.",
-                phux_protocol::ids::hex16(operation.as_bytes())
+                "Moving it didn't finish: {}. Check the server's resources before trying again.",
+                crate::desk::outcome::outcome_words(outcome)
             ));
             return true;
         }
@@ -237,7 +237,7 @@ impl Desk {
             self.connection.layout_ops.remove(&write.operation);
         }
         self.say(NoticeKind::Error,
-            "Resource moves did not settle: the server incarnation could not be verified. Check the server's resources before retrying.");
+            "Moving didn't finish: the server restarted or couldn't be checked. Check its resources before trying again.");
         true
     }
 
@@ -260,7 +260,7 @@ impl Desk {
                 self.connection.reorder.placing = None;
             } else if write.since.elapsed() >= PLACEMENT_WAIT {
                 self.connection.reorder.placing = None;
-                self.say(NoticeKind::Error, "Resources moved, but their destination tab layout did not settle. Check the destination before retrying.");
+                self.say(NoticeKind::Error, "Moved, but the destination's tabs didn't update. Check the destination before trying again.");
                 return true;
             } else {
                 return false;

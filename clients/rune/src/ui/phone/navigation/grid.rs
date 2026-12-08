@@ -1,4 +1,4 @@
-//! The one grid Sessions and Terminal actions share, as an iOS inset
+//! The one grid Sessions and Pane actions share, as an iOS inset
 //! grouped list lays out: groups on the page margin, content inset inside
 //! them, a leading column every mark starts at, one text column, and a
 //! trailing column for chevrons, checks and the search field's clear.

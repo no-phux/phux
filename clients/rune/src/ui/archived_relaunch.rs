@@ -33,7 +33,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         let reviewed_document = detail.to_owned();
         button(
             "raw-relaunch-approve",
-            "Approve this exact raw execution",
+            "Relaunch this exact command",
             ButtonVariant::Danger,
             Size::LARGE,
             t,
@@ -47,7 +47,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .children(approve);
     let sheet = Sheet::new(
         "raw-relaunch-review",
-        "Review archived raw execution",
+        "Relaunch an archived command",
         SheetWidth::Wide,
         Desk::cancel_raw_relaunch,
     )

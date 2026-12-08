@@ -26,7 +26,7 @@ impl Desk {
         if folder.is_some() && self.machines.current.is_some() {
             self.say(
                 NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another machine.",
+                "That folder is on this Mac, and this window shows another host.",
             );
             return None;
         }
@@ -137,7 +137,8 @@ impl Desk {
                 self.link.uncertain_session = None;
             }
             phux_client_runtime::control::WorkflowSubmission::NotQueued { reason } => {
-                self.connection.error = Some(format!("Couldn't create session: {reason}"));
+                let why = crate::desk::outcome::not_queued_words(&reason);
+                self.connection.error = Some(format!("Couldn't create session: {why}."));
                 return;
             }
             phux_client_runtime::control::WorkflowSubmission::Queued { .. } => {
@@ -210,7 +211,7 @@ impl Desk {
                     self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
                     self.drop_creation_selection();
                     self.connection.error =
-                        Some("Create committed without a session receipt".into());
+                        Some("The session was made, but the server didn't say which one".into());
                 }
                 let _ = client
                     .with_control(phux_client_runtime::control::ControlPlane::refresh_topology);
@@ -224,7 +225,8 @@ impl Desk {
                 self.link.created = None;
                 self.drop_creation_selection();
                 self.connection.error = Some(format!(
-                    "Session operation {operation:?} did not settle: {other:?}"
+                    "The new session didn't finish: {}.",
+                    crate::desk::outcome::outcome_words(other)
                 ));
             }
         }

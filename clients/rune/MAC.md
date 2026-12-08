@@ -24,7 +24,7 @@ bundle's `Info.plist`.
   folder. Dropped on a pane, it pastes the path, as
   in Terminal. A window showing another machine takes no folder drops: the
   folder is on this Mac.
-- **Services.** Finder's services menu has **New phux Terminal at Folder**
+- **Services.** Finder's services menu has **New phux Tab at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).
 - **Menu bar.** File, Edit, View, Terminal, Window and Help hold every

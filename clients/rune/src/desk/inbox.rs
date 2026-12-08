@@ -481,7 +481,7 @@ pub(super) const fn decision_chord(mods: Mods, macos: bool) -> bool {
 fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
     match outcome {
         DecisionOutcome::Decided => None,
-        DecisionOutcome::Stale => Some("That action was already settled.".to_owned()),
+        DecisionOutcome::Stale => Some("That was already answered.".to_owned()),
         DecisionOutcome::Refused { message, .. } => Some(format!("Refused: {message}")),
         DecisionOutcome::Unconfirmed => {
             Some("The server never confirmed that decision; check before retrying.".to_owned())

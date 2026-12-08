@@ -297,11 +297,13 @@ fn welcome(desk: &Desk, t: &Tokens) -> El {
                 .wrap(),
         )
         .child(
-            text("Keep your terminal sessions and coding agents together. Start by choosing how phux looks.")
-                .font(t.ty.lead)
-                .color(t.roles.text.dim.paint())
-                .align(Align::Center)
-                .wrap(),
+            text(
+                "Keep your sessions and coding agents together. Start by choosing how phux looks.",
+            )
+            .font(t.ty.lead)
+            .color(t.roles.text.dim.paint())
+            .align(Align::Center)
+            .wrap(),
         )
         .child(
             row()

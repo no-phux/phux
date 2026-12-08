@@ -163,7 +163,7 @@ impl Desk {
         follow: bool,
     ) {
         let Some(session) = session else {
-            self.say(NoticeKind::Error, "The tab or split could not be queued: its destination session was not known. Open the terminal from the palette.");
+            self.say(NoticeKind::Error, "The tab or split didn't start: its session wasn't known. Open the pane from the palette.");
             return;
         };
         let server = self.connection.view_server.clone();
@@ -225,7 +225,7 @@ impl Desk {
             }
         }
         if cancelled {
-            self.say(NoticeKind::Error, "Pending tab/split placement cancelled because the selected session changed. The terminal remains in its original session; open it from the palette.");
+            self.say(NoticeKind::Error, "The new tab or split was cancelled because the selected session changed. The pane stays in its first session; open it from the palette.");
         }
     }
 
@@ -366,8 +366,8 @@ impl Desk {
         outcome: OrgOutcome,
     ) -> bool {
         match outcome {
-            OrgOutcome::Unknown { reason } | OrgOutcome::NotSent { reason } => {
-                self.abandon_layout(operation, &reason)
+            uncertain @ (OrgOutcome::Unknown { .. } | OrgOutcome::NotSent { .. }) => {
+                self.abandon_layout(operation, &super::outcome::outcome_words(&uncertain))
             }
             other => {
                 if !self.connection.layout_ops.remove(&operation) {
@@ -393,7 +393,7 @@ impl Desk {
             self.connection.split_write = None;
         }
         self.divider_answered(operation, true);
-        self.say(NoticeKind::Error, format!("Layout write did not settle: {reason}. Check the server’s panes in the palette before retrying."));
+        self.say(NoticeKind::Error, format!("The layout change didn't finish: {reason}. Check the server’s panes in the palette before trying again."));
         true
     }
 

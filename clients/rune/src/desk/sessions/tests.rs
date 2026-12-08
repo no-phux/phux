@@ -160,7 +160,7 @@ fn deferred_refusal_retires_the_create_before_the_next_hello() {
             .error
             .as_deref()
             .unwrap()
-            .contains("NameTaken")
+            .contains("another session has that name")
     );
 }
 

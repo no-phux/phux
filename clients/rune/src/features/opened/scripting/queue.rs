@@ -178,7 +178,7 @@ impl Desk {
         };
         if folder.is_some() && self.machines.current.is_some() {
             return Err(
-                "That folder is on this Mac, and this window shows another machine.".to_owned(),
+                "That folder is on this Mac, and this window shows another host.".to_owned(),
             );
         }
         let before = self.connection.error.take();

@@ -67,7 +67,7 @@ impl Desk {
             PluginLinkRunOn::PaneHost if terminal.host().is_some() => self.say(
                 NoticeKind::Error,
                 format!(
-                    "Link handler {}/{} runs on the pane's machine; open a window on {} to use it.",
+                    "Link handler {}/{} runs on the pane's host; open a window on {} to use it.",
                     handler.plugin, handler.handler.id, context.host
                 ),
             ),

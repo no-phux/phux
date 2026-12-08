@@ -13,7 +13,7 @@ impl Desk {
     pub(super) fn open_changes(&mut self) {
         let shown = self.shown_resource().cloned();
         let Some(terminal) = shown.filter(|id| !self.is_document(id)) else {
-            return self.say(NoticeKind::Error, "Focus a terminal to see its changes.");
+            return self.say(NoticeKind::Error, "Focus a pane to see its changes.");
         };
         self.close_inbox();
         self.close_settings();

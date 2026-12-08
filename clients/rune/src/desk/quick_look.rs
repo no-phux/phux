@@ -32,7 +32,7 @@ impl Desk {
         if self.remote(&terminal) {
             return self.say(
                 NoticeKind::Error,
-                "That file is on the other machine, so it can't be previewed here.",
+                "That file is on another host, so it can't be previewed here.",
             );
         }
         let cwd = self

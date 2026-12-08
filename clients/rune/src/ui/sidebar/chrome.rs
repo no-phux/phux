@@ -34,16 +34,19 @@ fn action(
 }
 
 /// The way to the palette: an icon beside the inbox, its chord waiting in
-/// the tooltip, so the list starts right under the window's top edge.
+/// the tooltip, so the list starts right under the window's top edge. It
+/// says the command's own name, as the palette and the menu bar do.
 pub(super) fn search(desk: &Desk, t: &Tokens) -> El {
+    let words = crate::keys::command(Shortcut::Palette).map_or_default(crate::keys::Command::label);
     let button = action(
         &icons::SEARCH,
-        "Jump to…",
+        "Command palette",
         "sidebar-search",
         t,
         Desk::toggle_palette,
-    );
-    tip(&desk.features.keys, button, "Jump to…", Shortcut::Palette)
+    )
+    .label(words.clone());
+    tip(&desk.features.keys, button, words, Shortcut::Palette)
 }
 
 /// Shown only while the server keeps the machine awake, saying why; a
@@ -68,21 +71,22 @@ pub(super) fn awake_button(desk: &Desk, t: &Tokens) -> Option<El> {
     Some(button.label(words.clone()).help(words))
 }
 
-/// The way into the inbox, with a dot in the needs-you tone when work waits.
-pub(super) fn inbox_button(waiting: usize, t: &Tokens) -> El {
+/// The way into the inbox, with a dot in the needs-you tone when work
+/// waits; its tooltip carries the count and the chord.
+pub(super) fn inbox_button(desk: &Desk, waiting: usize, t: &Tokens) -> El {
     let needs = t.status.tone(Tone::NeedsYou);
     let words = phux_design::plural("count.needs_you", u64::try_from(waiting).unwrap_or(0))
         .unwrap_or_else(|| waiting.to_string());
-    action(
+    let button = action(
         &icons::INBOX,
         "Inbox",
         "inbox-button",
         t,
         Desk::toggle_inbox,
     )
-    .label(format!("Inbox, {waiting} waiting"))
-    .help(format!("Inbox, {words}"))
-    .children((waiting > 0).then(|| {
+    .label(format!("Inbox, {waiting} waiting"));
+    let words = format!("Inbox, {words}");
+    tip(&desk.features.keys, button, words, Shortcut::Inbox).children((waiting > 0).then(|| {
         let size = super::super::state_marks::dot_size(t);
         el().pin(None, Some(t.space.s1), Some(t.space.s1), None)
             .size(size, size)

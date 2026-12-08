@@ -506,14 +506,14 @@ fn at_cursor(desk: &Desk, panel: El, x: f32, y: f32, t: &Tokens) -> El {
 /// What a mode lists, for the hint under a search that found nothing.
 const fn try_hint(mode: Mode) -> &'static str {
     match mode {
-        Mode::All => "Try a command, session or terminal name.",
+        Mode::All => "Try a command, session or pane name.",
         Mode::Sessions => "Try another session name, or Return to make it.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
         Mode::SplitHosts => "Try a host name, Right or Down.",
-        Mode::Mirror(_) => "Try a terminal name.",
+        Mode::Mirror(_) => "Try a pane name.",
         Mode::Popup => "Try a command to run.",
     }
 }
@@ -525,7 +525,7 @@ fn no_results(query: &str, mode: Mode, g: &Grid, t: &Tokens) -> El {
         "Nothing matches \u{201c}{query}\u{201d}. {}",
         try_hint(mode)
     );
-    empty_state(Some(&icons::SEARCH), "No Results", Some(detail), &g.ty, t)
+    empty_state(Some(&icons::SEARCH), "No results", Some(detail), &g.ty, t)
         .key("palette-no-results")
 }
 

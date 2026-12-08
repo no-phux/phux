@@ -40,7 +40,7 @@ impl Desk {
             return;
         }
         let Some((terminal, view)) = self.keyboard() else {
-            return self.say(NoticeKind::Error, "No terminal to paste into.");
+            return self.say(NoticeKind::Error, "No pane to paste into.");
         };
         if view.is_none() {
             return;
@@ -92,7 +92,7 @@ impl Desk {
         if server != self.link.server {
             return self.say(
                 NoticeKind::Error,
-                "This window moved to another machine; nothing was pasted.",
+                "This window moved to another host; nothing was pasted.",
             );
         }
         if !self.pastes_allowed() {

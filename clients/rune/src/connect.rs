@@ -30,7 +30,7 @@ pub struct Offer {
 pub(crate) fn request(url: &str) -> Result<Offer, String> {
     let link = parse_connect_link(url)
         .map_err(|why| format!("This pairing link can't be used: {why}."))?;
-    let name = name(&link).ok_or("This pairing link names no machine to register.")?;
+    let name = name(&link).ok_or("This pairing link names no host to register.")?;
     let peer = destinations(&link);
     let request = Add {
         target: name,

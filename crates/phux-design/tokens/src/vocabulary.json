@@ -19,7 +19,6 @@
     "count.done": "{count, plural, one {# done} other {# done}}",
     "count.panes": "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
     "count.sessions": "{count, plural, one {# session} other {# sessions}}",
-    "count.tabs": "{count, plural, one {# tab} other {# tabs}}",
-    "count.terminals": "{count, plural, one {# terminal} other {# terminals}}"
+    "count.tabs": "{count, plural, one {# tab} other {# tabs}}"
   }
 }

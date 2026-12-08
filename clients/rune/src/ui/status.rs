@@ -23,9 +23,10 @@ mod phone;
 pub(in crate::ui) use phone::empty as phone_empty;
 mod titlebar;
 pub(super) use confirm::confirm_bar;
-#[cfg(test)]
-use confirm::question;
 pub(in crate::ui) use confirm::question_bar;
+#[cfg(test)]
+#[cfg(test)]
+use confirm::{Names, question};
 pub(super) use titlebar::{hover_toolbar, tab_row, top};
 #[cfg(test)]
 mod chrome_gallery;
@@ -107,21 +108,21 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             format!("Nothing is running on {machine} yet."),
         ),
         Standing::NoTerminals => (
-            "No terminals",
-            "This session is empty; start a terminal in it.".to_owned(),
+            "No panes",
+            "This session is empty. Open a pane in it.".to_owned(),
         ),
         Standing::Ended(1) => (
             "The server restarted",
-            "It ended this session's terminal. Restore starts it again.".to_owned(),
+            "It ended this session's pane. Restore starts it again.".to_owned(),
         ),
         Standing::Ended(n) => (
             "The server restarted",
-            format!("It ended this session's {n} terminals. Restore starts them again."),
+            format!("It ended this session's {n} panes. Restore starts them again."),
         ),
-        Standing::Opening => ("Opening terminal…", String::new()),
+        Standing::Opening => ("Opening pane…", String::new()),
         Standing::OpeningStalled => (
-            "Terminal hasn’t opened",
-            "Refresh the connection or choose a terminal to open.".to_owned(),
+            "Pane hasn’t opened",
+            "Refresh the connection or choose a pane to open.".to_owned(),
         ),
     }
 }
@@ -233,9 +234,7 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
         }
         Standing::NoSessions => Act::new("New session", "placeholder-session", Desk::new_session),
         Standing::OpeningStalled => choose_terminal(),
-        Standing::NoTerminals => {
-            Act::new("New terminal", "placeholder-terminal", Desk::new_terminal)
-        }
+        Standing::NoTerminals => Act::new("New pane", "placeholder-terminal", Desk::new_terminal),
         Standing::Ended(_) => Act::new("Restore", "placeholder-restore", Desk::restore_session),
         Standing::Incompatible(_) if updates => {
             Act::new("Check for updates", "placeholder-update", |d| {
@@ -255,7 +254,7 @@ const fn retry() -> Act {
 
 const fn choose_terminal() -> Act {
     Act::new(
-        "Choose terminal…",
+        "Choose pane…",
         "placeholder-choose-terminal",
         Desk::choose_terminal,
     )
@@ -328,10 +327,11 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
     // The phone app has no updater, and its other computers are in its host.
     let updates = !native && updates_can_fix(standing, desk.machines.current.is_some());
     let repair = phone::repairs(desk, standing);
+    // A native phone pairs with one computer at a time, as its palette says.
     let elsewhere = if native {
         "Change computer…"
     } else {
-        "Other machines…"
+        "Other hosts…"
     };
     repair
         .then(|| phone::pair_again("placeholder-pair"))
@@ -339,7 +339,7 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
         .chain(remedy(standing, updates))
         .chain((*standing == Standing::OpeningStalled).then(refresh_streams))
         .chain(desk.can_review_raw_relaunch().then(|| {
-            Act::new("Review raw recipe…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
+            Act::new("Relaunch archived command…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
         }))
         // A server updated from elsewhere never says so.
         .chain(updates.then(retry))
@@ -417,7 +417,7 @@ pub(super) fn opening(desk: &Desk, id: &ResourceId, p: &Tokens) -> Option<El> {
         } else {
             p.ty.caption
         };
-        text("Opening terminal…")
+        text("Opening pane…")
             .key("pane-opening")
             .font(font)
             .color(p.roles.text.dim.paint())

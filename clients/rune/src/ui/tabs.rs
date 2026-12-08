@@ -441,9 +441,11 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
 
 /// The rename field: the kit field's look (the control outline,
 /// `radius.sm`) around Rune's own editor, which keeps the `rename-field`
-/// key the native input routes by.
+/// key the native input routes by. A tab's automatic name is its
+/// placeholder: what an empty name gives back.
 fn rename_field(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
+    let automatic = desk.rename_automatic().unwrap_or_default();
     row()
         .w_full()
         .min_h(s.row_h)
@@ -457,6 +459,7 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
             text_input(&desk.connection.tabs.rename_field, t.ty.body)
                 .key("rename-field")
                 .label("New name")
+                .placeholder(automatic, t.roles.text.faint.paint())
                 .single_line()
                 .grow(1.0)
                 .color(t.roles.text.text.paint())
@@ -478,13 +481,24 @@ pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
     if desk.phone.is_some() {
         return Some(phone_rename(desk, title, t));
     }
-    let save = save_button("Save (Return)", t);
-    let cancel = Button::new("Cancel (Esc)")
+    // Each key draws as its keycap beside the word, as the confirmation
+    // sheet's do (`ui/status/confirm.rs`).
+    let save = save_button(Button::new("Save").shortcut("return").show_shortcut(), t);
+    let cancel = Button::new("Cancel")
+        .shortcut("escape")
+        .show_shortcut()
         .variant(ButtonVariant::Outline)
         .on_press(Desk::cancel_rename)
         .build(&t.kit)
         .key("rename-cancel")
         .label("Cancel");
+    let caption = desk.rename_automatic().map(|_| {
+        text("Leave empty to use the automatic name.")
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint())
+            .wrap()
+            .key("rename-caption")
+    });
     let foot = row()
         .w_full()
         .gap(s.s2)
@@ -498,6 +512,7 @@ pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
         .pb(s.s4)
         .gap(s.s3)
         .child(rename_field(desk, t))
+        .children(caption)
         .child(foot);
     let mut layer = Vec::new();
     Dialog::new("rename", title)
@@ -511,8 +526,8 @@ pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
 }
 
 /// Save: the dialog's default button, Return's.
-fn save_button(words: &'static str, t: &Tokens) -> El {
-    Button::new(words)
+fn save_button(button: Button, t: &Tokens) -> El {
+    button
         .variant(ButtonVariant::Submit)
         .on_press_tx(|d: &mut Desk, tx| d.submit_rename(tx))
         .build(&t.kit)
@@ -527,7 +542,9 @@ fn save_button(words: &'static str, t: &Tokens) -> El {
 /// cancels.
 fn phone_rename(desk: &Desk, title: &'static str, t: &Tokens) -> El {
     let s = &t.space;
-    let save = save_button("Save", t).w_full().min_h(s.touch_min);
+    let save = save_button(Button::new("Save"), t)
+        .w_full()
+        .min_h(s.touch_min);
     let body = rune::col()
         .w_full()
         .px(s.s4)

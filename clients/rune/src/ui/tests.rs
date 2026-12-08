@@ -51,3 +51,59 @@ fn the_system_appearance_clears_the_bars_too() {
         }
     }
 }
+
+/// Every chrome control that runs a command shows that command's chord in
+/// its tooltip, from the window's own keymap: a rebound chord follows.
+#[test]
+fn chrome_tooltips_carry_effective_chords() {
+    use crate::keys::{Keymap, Shortcut};
+    // Each control, its command, and whether it shows with the sidebar
+    // open: the strip's new-tab button is in the title bar only while the
+    // sidebar is folded, and the search and the inbox only in the sidebar.
+    const CHROME: &[(&str, Shortcut, Option<bool>)] = &[
+        ("sidebar-search", Shortcut::Palette, Some(true)),
+        ("inbox-button", Shortcut::Inbox, Some(true)),
+        ("sidebar-toggle", Shortcut::ToggleSidebar, None),
+        ("settings-button", Shortcut::Settings, None),
+        ("tab-new", Shortcut::NewTerminal, Some(false)),
+    ];
+    let bound = std::collections::BTreeMap::from([("ctrl+alt+u".to_owned(), "inbox".to_owned())]);
+    let rebound = Keymap::new(&bound, true);
+    assert_ne!(
+        rebound.keycaps(Shortcut::Inbox),
+        Keymap::default().keycaps(Shortcut::Inbox),
+        "the rebound case shows another chord"
+    );
+    let cases = [Keymap::default(), rebound]
+        .into_iter()
+        .flat_map(|keys| [(keys.clone(), true), (keys, false)]);
+    for (keys, sidebar) in cases {
+        let mut desk = crate::test_support::settings_window();
+        desk.settings_open = false;
+        desk.sidebar_open = sidebar;
+        desk.features.keys = keys.clone();
+        desk.connection.tabs.list = (1..=2)
+            .map(|n| crate::desk::Tab {
+                id: [n; 16],
+                name: format!("tab {n}"),
+                resources: vec![phux_protocol::ids::ResourceId::local(u32::from(n))],
+                active: n == 1,
+                locked: false,
+            })
+            .collect();
+        let env = rune::Env::new(false, 1.0);
+        let mut rt = crate::test_support::runtime(desk, view, (1100.0, 700.0), env);
+        rt.frame(0.0);
+        for (key, action, with) in CHROME {
+            if with.is_some_and(|with| with != sidebar) {
+                continue;
+            }
+            let caps = keys.keycaps(*action);
+            assert!(!caps.is_empty(), "{key}: {action:?} has a chord");
+            let help = crate::ui::element(&rt, key).help.unwrap_or_default();
+            for cap in &caps {
+                assert!(help.contains(cap.as_str()), "{key}: {help:?} lacks {cap}");
+            }
+        }
+    }
+}

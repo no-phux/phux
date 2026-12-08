@@ -55,6 +55,7 @@ pub(crate) mod news;
 pub(crate) mod notice;
 pub(crate) mod onboarding;
 pub(crate) mod open_url;
+pub(crate) mod outcome;
 mod palette;
 mod pending;
 mod picks;

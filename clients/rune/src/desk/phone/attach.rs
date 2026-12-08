@@ -57,7 +57,7 @@ impl Attaching {
                 .any(|pane| pane.terminal_id == self.terminal)
         });
         if !listed || resource_key(control, &self.terminal) != self.key {
-            return Err("Not attached: that terminal closed.");
+            return Err("Not attached: that pane closed.");
         }
         Ok(control.put_file(self.terminal.clone(), extension.to_owned(), data))
     }
@@ -82,7 +82,7 @@ impl Desk {
             .filter(|(terminal, view)| view.is_some() && !self.is_document(terminal))
             .map(|(terminal, _)| terminal.clone())
         else {
-            self.say(NoticeKind::Error, "No terminal to attach to.");
+            self.say(NoticeKind::Error, "No pane to attach to.");
             return false;
         };
         let Some((key, incarnation)) = self.attaching_origin(&terminal) else {

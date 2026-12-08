@@ -124,7 +124,7 @@ impl Desk {
         {
             self.say(
                 NoticeKind::Error,
-                "That terminal hasn't opened. Choose it again or open another terminal.",
+                "That pane hasn't opened. Choose it again or open another.",
             );
         }
         changed

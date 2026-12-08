@@ -81,7 +81,7 @@ impl Chief {
         self.status = None;
         self.error = Some(response::receipt(
             NativeDisposition::Unknown,
-            Some("Connection changed before receipt."),
+            Some("The connection changed before the answer arrived."),
         ));
         true
     }
@@ -122,13 +122,12 @@ pub(crate) fn target(
     let mut refusal = None;
     for agent in agents {
         let Some(view) = view(&agent.id) else {
-            refusal
-                .get_or_insert("The chief's ACP controller hasn't reported yet. Nothing was sent.");
+            refusal.get_or_insert("The chief's agent hasn't reported yet. Nothing was sent.");
             continue;
         };
         if !view.connected {
             refusal = Some(
-                "The chief's ACP controller is disconnected. Nothing was sent; no terminal fallback.",
+                "The chief's agent is disconnected. Nothing was sent, and nothing was typed into a pane instead.",
             );
         } else if !view.capabilities.prompt.is_supported() {
             refusal = Some("The chief's agent takes no prompts over ACP. Nothing was sent.");
@@ -139,7 +138,7 @@ pub(crate) fn target(
     Err(refusal.map_or_else(
         || {
             format!(
-                "‘{name}’ runs no ACP agent, and a terminal is never typed into. \
+                "‘{name}’ runs no ACP agent, and phux never types into a pane for it. \
                  Start one: phux new --json -s {name}, then phux launch opencode --acp --session {name}"
             )
         },

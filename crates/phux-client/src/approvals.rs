@@ -18,7 +18,7 @@ use crate::attach::connection::{Connection, Refusal};
 use phux_client_runtime::approvals::DecisionOutcome;
 /// The record and the decision are the runtime's one parse, shared with the
 /// control plane's live projection.
-pub use phux_client_runtime::approvals::{Approval, Decision, Requester};
+pub use phux_client_runtime::approvals::{Approval, Decision, HeldWords, Requester, held_words};
 
 /// The correlation id of a decision's `SET_METADATA`.
 const DECIDE_ID: u32 = 1;

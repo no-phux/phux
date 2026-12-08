@@ -422,7 +422,7 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
     Some(
         button(
             "opencode-open-terminal",
-            "Open the terminal",
+            "Open its pane",
             ButtonVariant::Outline,
             size,
             t,

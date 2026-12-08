@@ -259,6 +259,23 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
         lookup(&user, true, Chord::cmd(Cap::Home)),
         Some(Shortcut::ScrollToTop)
     );
+    // The commands' pane and host words bind as well as their ids.
+    for (name, action) in [
+        ("close-pane", Shortcut::CloseTerminal),
+        ("next-pane", Shortcut::NextTerminal),
+        ("previous-pane", Shortcut::PreviousTerminal),
+        ("next-pane-in-session", Shortcut::NextTerminalInSession),
+        (
+            "previous-pane-in-session",
+            Shortcut::PreviousTerminalInSession,
+        ),
+        ("hosts", Shortcut::Machines),
+    ] {
+        let (aliased, problems) = user_keys(&[("ctrl+alt+u".to_owned(), name.to_owned())].into());
+        assert!(problems.is_empty(), "{name}: {problems:?}");
+        let chord = Chord::ctrl(Cap::Char('u')).alt();
+        assert_eq!(lookup(&aliased, true, chord), Some(action), "{name}");
+    }
     // Without the built-in chords only yours act, and the palette and
     // Settings until you bind them.
     let first = |action| command(action).expect("a row").chords()[0];

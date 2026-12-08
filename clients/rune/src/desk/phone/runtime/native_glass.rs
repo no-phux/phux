@@ -166,7 +166,7 @@ fn more_carries_whats_new_unread_dot_natively() {
         tx.instant();
     });
     settle_ticks(&mut rt);
-    assert_eq!(control(&rt, "phone-more")["label"], "Terminal actions");
+    assert_eq!(control(&rt, "phone-more")["label"], "Pane actions");
     assert_eq!(control(&rt, "phone-more")["badge"], Value::Null);
     rt.update(|d, tx| {
         d.news.unread = true;
@@ -174,7 +174,7 @@ fn more_carries_whats_new_unread_dot_natively() {
     });
     settle_ticks(&mut rt);
     let more = control(&rt, "phone-more");
-    assert_eq!(more["label"], "Terminal actions, What's new has updates");
+    assert_eq!(more["label"], "Pane actions, What's new has updates");
     assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
 }
 

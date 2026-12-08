@@ -5,6 +5,7 @@
 //! They are never typed into whatever else happens to be showing.
 use std::time::{Duration, Instant};
 
+use phux_protocol::text::quoted;
 use rune::TextEdit;
 
 use super::super::{Desk, NoticeKind};
@@ -48,8 +49,9 @@ impl Desk {
         };
         if dictation.since.elapsed() > WAIT {
             let why = format!(
-                "Dictation not sent: session {:?} didn't take it in time. It said: {}",
-                dictation.session, dictation.text
+                "Dictation not sent: session {} didn't take it in time. It said: {}",
+                quoted(&dictation.session),
+                dictation.text
             );
             self.say(NoticeKind::Error, why);
             return false;
@@ -74,9 +76,9 @@ impl Desk {
             .any(|s| s.name == dictation.session)
         {
             let why = format!(
-                "Dictation not sent: there is no session {:?}. Make one, or name another for the \
+                "Dictation not sent: there is no session {}. Make one, or name another for the \
                  Action Button in Shortcuts.",
-                dictation.session
+                quoted(&dictation.session)
             );
             self.say(NoticeKind::Error, why);
             return None;

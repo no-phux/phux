@@ -138,7 +138,10 @@ fn a_session_or_tab_is_found_exactly_or_refused() {
     desk.open_system_link("phux://session/work");
     assert_eq!((held(&desk), notice(&desk)), (None, None));
     desk.open_system_link("phux://session/gone");
-    assert!(notice(&desk).is_some_and(|n| n.contains("\"gone\"")));
+    assert_eq!(
+        notice(&desk),
+        Some("No session 'gone' on this server, so nothing was revealed.")
+    );
 
     desk.open_system_link("phux://tab/bare/1");
     assert!(

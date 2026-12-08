@@ -146,7 +146,8 @@ impl Desk {
                 {
                     // Failure can settle now, but must not retry a placement
                     // against the cached identity while HELLO is outstanding.
-                    changed |= self.abandon_layout(operation, &format!("{outcome:?}"));
+                    changed |= self
+                        .abandon_layout(operation, &crate::desk::outcome::outcome_words(&outcome));
                     changed |= self.quick_move_outcome(client, operation, &outcome);
                     changed |= self.sidebar_move_outcome(client, operation, &outcome);
                 }
@@ -178,7 +179,7 @@ impl Desk {
         self.connection.unplaced_splits.clear();
         self.connection.split_write = None;
         if pending {
-            self.say(NoticeKind::Error, "Pending pane/layout actions cancelled: the server incarnation changed or could not be verified. Check the server’s panes in the palette before retrying; a producer may already be running.");
+            self.say(NoticeKind::Error, "Pending pane and layout changes were cancelled: the server restarted or couldn't be checked. Check the server’s panes in the palette before trying again; a mirror may already be running.");
         }
         pending | quick | sidebar | popup
     }

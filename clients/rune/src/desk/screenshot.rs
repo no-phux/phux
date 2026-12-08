@@ -49,7 +49,7 @@ impl Desk {
             return self.say(NoticeKind::Info, "A screenshot is already being taken.");
         }
         let Some((terminal, view)) = self.keyboard() else {
-            return self.say(NoticeKind::Error, "No terminal to send a screenshot to.");
+            return self.say(NoticeKind::Error, "No pane to send a screenshot to.");
         };
         if view.is_none() || self.is_document(terminal) || !self.pastes_allowed() {
             return;
@@ -59,7 +59,7 @@ impl Desk {
         });
         let Some(destination) = destination else {
             return self.say(NoticeKind::Error,
-                "Screenshot not taken: this terminal's live execution cannot be verified. Reconnect to its host directly; older servers and satellite panes aren't supported.");
+                "Screenshot not taken: phux can't confirm what this pane is running. Reconnect to its host directly; older servers and satellite panes aren't supported.");
         };
         #[cfg(any(target_os = "macos", target_os = "linux"))]
         let refusal = screenshot::refusal();
@@ -116,13 +116,13 @@ impl Desk {
     /// To the terminal it was taken for, wherever the keyboard went since.
     fn send_screenshot(&mut self, capture: &Capture, png: Vec<u8>) {
         let refusal = if capture.server != self.link.server {
-            Some("This window moved to another machine; the screenshot wasn't sent.")
+            Some("This window moved to another host; the screenshot wasn't sent.")
         } else if !self.pastes_allowed() {
             Some("Another field or question has the keyboard; the screenshot wasn't sent.")
         } else if self.connection.client.is_none() {
             Some("Not connected; the screenshot wasn't sent.")
         } else if self.connection.topology.is_some() && !self.lists(&capture.terminal) {
-            Some("That terminal closed; the screenshot wasn't sent.")
+            Some("That pane closed; the screenshot wasn't sent.")
         } else {
             None
         };

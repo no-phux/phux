@@ -36,7 +36,7 @@ pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
         .min_w(0.0)
         .items_center()
         .focusable(true)
-        .label(format!("Machine: {}", desk.machines.label()))
+        .label(format!("Host: {}", desk.machines.label()))
         .on_press(|d: &mut Desk| d.toggle_machines())
         .child(el().w(s.s6).center().child(host_color::dot(
             desk.machines.label(),
@@ -51,7 +51,7 @@ pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
                 .truncate()
                 .a11y_hidden(),
         )
-        .help("Choose a machine")
+        .help("Choose a host")
 }
 
 /// A small action in a row: a kit ghost button, in the Tab order; on a
@@ -484,15 +484,12 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
             body = body.child(ssh_host(alias, desk, t));
         }
     }
-    body = body
-        .child(head("Add a machine"))
-        .child(field(desk, t))
-        .child(
-            text("Uses your ssh access, and installs phux there if it's missing.")
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .wrap(),
-        );
+    body = body.child(head("Add a host")).child(field(desk, t)).child(
+        text("Uses your ssh access, and installs phux there if it's missing.")
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint())
+            .wrap(),
+    );
     if let Some(step) = &list.adding {
         body = body.child(outcome(step.clone(), phux_design::Tone::Working, t));
     }
@@ -507,7 +504,7 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     // A phone's rests on the bottom edge, its field above the keyboard.
     let sheet = Sheet::new(
         "machines",
-        "Machines",
+        "Hosts",
         SheetWidth::Compact,
         Desk::close_machines,
     )

@@ -30,7 +30,7 @@ pub(super) fn new_terminal(key: Option<SessionKey>, name: &str, t: &Tokens) -> E
     row_action(
         &icons::PLUS,
         super::element_keys::session_new_terminal(key),
-        format!("New terminal in {name}"),
+        format!("New pane in {name}"),
         t,
         move |d: &mut Desk| d.new_terminal_in_session(key),
     )

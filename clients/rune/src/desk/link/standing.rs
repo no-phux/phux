@@ -14,12 +14,11 @@ pub(super) fn plainly(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     incompatible(error).unwrap_or_else(|| {
         if is_fatal_refusal_detail(error) {
-            "This machine no longer accepts this computer. Set it up again from Machines."
-                .to_owned()
+            "This host no longer accepts this computer. Set it up again from Hosts.".to_owned()
         } else if lower.contains("refused") || lower.contains("no such file") {
             "The server isn't answering.".to_owned()
         } else if lower.contains("no answer") || lower.contains("timed out") {
-            "No answer from the machine.".to_owned()
+            "No answer from the host.".to_owned()
         } else {
             error.to_owned()
         }

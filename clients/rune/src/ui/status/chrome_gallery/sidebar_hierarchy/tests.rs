@@ -417,7 +417,7 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
             }
             assert_eq!(
                 crate::ui::element(&rt, "machine-switch").label.as_deref(),
-                Some(format!("Machine: {}", crate::machines::LOCAL).as_str()),
+                Some(format!("Host: {}", crate::machines::LOCAL).as_str()),
             );
         }
     }
@@ -438,7 +438,7 @@ fn long_current_machine_names_do_not_cover_header_actions() {
             crate::test_support::drive::settle(&mut rt);
             let machine = crate::ui::element(&rt, "machine-switch");
             let name = crate::ui::element(&rt, "machine-switch-name");
-            assert_eq!(machine.label, Some(format!("Machine: {host}")));
+            assert_eq!(machine.label, Some(format!("Host: {host}")));
             assert!(name.rect[2] >= phux_design::tokens::SPACE.pointer_min);
             assert!(name.rect[0] >= machine.rect[0]);
             assert!(name.rect[0] + name.rect[2] <= machine.rect[0] + machine.rect[2]);

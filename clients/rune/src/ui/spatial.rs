@@ -307,8 +307,8 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     list = list.child(
         picker_button(
             "phone-picker-actions",
-            "Terminal actions",
-            "Terminal actions…",
+            "Pane actions",
+            "Pane actions…",
             p,
             |d| {
                 d.close_phone_picker();
@@ -357,16 +357,16 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
 fn directions(pinned: bool, p: &Look) -> El {
     let s = &p.space;
     let mut directions = row().w_full().gap(if pinned { s.s1 } else { 0.0 });
-    for (label, dir) in [
-        ("←", Direction::Left),
-        ("↑", Direction::Up),
-        ("↓", Direction::Down),
-        ("→", Direction::Right),
+    for (label, dir, words) in [
+        ("←", Direction::Left, "Focus pane left"),
+        ("↑", Direction::Up, "Focus pane up"),
+        ("↓", Direction::Down, "Focus pane down"),
+        ("→", Direction::Right, "Focus pane right"),
     ] {
         directions = directions.child(
             picker_button(
                 &format!("phone-direction-{dir:?}"),
-                &format!("Focus pane {dir:?}"),
+                words,
                 label,
                 p,
                 move |d| d.phone_toward(dir),

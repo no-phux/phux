@@ -108,7 +108,7 @@ fn dictation_to_a_missing_session_is_refused_aloud() {
     crate::mobile::dictate(&mut rt, "commander", "hello");
     settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
-    assert!(crate::test_support::notice(&rt.state).contains("no session \"commander\""));
+    assert!(crate::test_support::notice(&rt.state).contains("no session 'commander'"));
     assert!(rt.state.phone.as_ref().unwrap().dictation.is_none());
 }
 

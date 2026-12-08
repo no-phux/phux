@@ -519,5 +519,5 @@ fn another_machine_is_a_group_of_the_shared_outline() {
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
     settle_ticks(&mut rt);
     let line = crate::ui::element(&rt, &row);
-    assert_eq!(line.label.as_deref(), Some("work · 2 terminals"));
+    assert_eq!(line.label.as_deref(), Some("work · 2 panes"));
 }

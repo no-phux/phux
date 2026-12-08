@@ -1824,8 +1824,8 @@ List actions held for approval
 
 A workload whose grant holds `?signal`, `?terminate`, or `?input` has those
 actions held by the server until someone holding the same verbs un-held approves
-or denies them. Lists each waiting action's id, asker, method, subjects, and
-time left.
+or denies them. Lists each waiting action's id, asker, action in words ("Close
+pane @4"), and time left.
 
 Usage: phux approvals [--json]
 

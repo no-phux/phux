@@ -371,7 +371,7 @@ impl Layout<'_, '_> {
         if !matches(self.query, &[host, &glance.name]) {
             return None;
         }
-        let terminals = phux_design::plural("count.terminals", glance.terminals);
+        let terminals = phux_design::plural("count.panes", glance.terminals);
         let label = format!("{} · {}", glance.name, terminals.unwrap_or_default());
         let key = element_keys::phone_remote(machine.as_deref(), &glance.name);
         if !dial {

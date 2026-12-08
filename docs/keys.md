@@ -162,7 +162,9 @@ Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. Command
 names are the kebab-case ids of the
 [Rune command table](../clients/rune/src/keys/commands.rs) (`split-right`,
 `next-tab`, `tab-1`, `palette`, `settings`, ...); an unknown name is reported
-as `no command named NAME`. Menus still show the built-in chords.
+as `no command named NAME`. The pane and host commands also answer to the
+words they are titled with: `close-pane`, `next-pane`, `previous-pane`,
+`next-pane-in-session`, `previous-pane-in-session` and `hosts`. Menus still show the built-in chords.
 
 On macOS ⌘N is `new-window` and ⌘⇧N `new-session`, as in other Mac apps.
 To keep ⌘N for sessions, bind `"cmd+n" = "new-session"`.
