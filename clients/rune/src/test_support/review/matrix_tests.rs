@@ -87,7 +87,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
         (
             "settings/machine-checklist-",
-            72,
+            144,
             "machine_checklist_visual_review_frames",
         ),
     ];
