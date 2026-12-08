@@ -58,15 +58,6 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
                 .wrap(),
         );
     if let Some(fix) = &item.fix {
-        let (copy, run) = (item.id.clone(), item.id.clone());
-        let copy = button(
-            format!("check-copy-{}", item.id),
-            if copied { "Copied" } else { "Copy" },
-            ButtonVariant::Ghost,
-            Size::SMALL,
-            t,
-        )
-        .on_press_tx(move |d: &mut Desk, tx| d.copy_fix(&copy, tx));
         card = card
             .child(
                 el().w_full()
@@ -83,13 +74,7 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
                             .selectable(true),
                     ),
             )
-            .child(row().gap(s.s1).child(copy).child(chip(
-                "Run in a new pane",
-                format!("check-run-{}", item.id),
-                phone,
-                t,
-                move |d: &mut Desk| d.run_fix(&run),
-            )))
+            .child(fix_actions(&item.id, copied, phone, t))
             .child(
                 text(format!("Runs on {here}."))
                     .font(t.ty.caption)
@@ -97,6 +82,54 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
             );
     }
     card
+}
+
+/// Keep the compact desktop actions; phone labels can wrap without trading
+/// away their whole touch target or moving the neighbour off screen.
+fn fix_action(label: &'static str, key: String, phone: bool, t: &Tokens) -> El {
+    if !phone {
+        return button(key, label, ButtonVariant::Ghost, Size::SMALL, t);
+    }
+    rune_kit::Button::new(label)
+        .variant(ButtonVariant::Ghost)
+        .control_size(rune_kit::ControlSize::Small)
+        .label_with(move |font, ink| {
+            text(label)
+                .font(font)
+                .color(ink)
+                .grow(1.0)
+                .min_w(0.0)
+                .shrink()
+                .wrap()
+        })
+        .build(&t.kit)
+        .key(key)
+        .h_fit()
+        .py(t.space.s1)
+        .min_h(t.space.touch_min)
+        .min_w(t.space.touch_min)
+        .shrink()
+        .continuous_corners()
+        .focusable(true)
+}
+
+fn fix_actions(id: &str, copied: bool, phone: bool, t: &Tokens) -> El {
+    let (copy, run) = (id.to_owned(), id.to_owned());
+    let copy = fix_action(
+        if copied { "Copied" } else { "Copy" },
+        format!("check-copy-{id}"),
+        phone,
+        t,
+    )
+    .on_press_tx(move |d: &mut Desk, tx| d.copy_fix(&copy, tx));
+    let run = fix_action("Run in a new pane", format!("check-run-{id}"), phone, t)
+        .on_press(move |d: &mut Desk| d.run_fix(&run));
+    let actions = row().gap(t.space.s1).child(copy).child(run);
+    if phone {
+        actions.w_full().flex_wrap()
+    } else {
+        actions
+    }
 }
 
 /// `machine`'s checklist, when it is the one out.

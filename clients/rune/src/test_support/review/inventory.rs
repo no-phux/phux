@@ -237,6 +237,27 @@ pub(crate) fn settings() -> Inventory {
     cases.extend(machine_colour());
     cases.extend(machine_retry());
     cases.extend(machine_setup());
+    cases.extend(machine_checklist());
+    cases
+}
+
+/// The checklist's open, copied and keyboard-revealed action stages.
+pub(crate) fn machine_checklist() -> Inventory {
+    let mut cases = Inventory::new();
+    for (form, w, h, s) in FORMS {
+        for theme in THEMES {
+            for text in TEXT {
+                for stage in ["open", "copied", "action-revealed"] {
+                    cases.insert(
+                        format!(
+                            "settings/machine-checklist-{form}-{theme}-{text}-{stage}-{s}x.png"
+                        ),
+                        g(w, h, s),
+                    );
+                }
+            }
+        }
+    }
     cases
 }
 
@@ -380,6 +401,10 @@ pub(crate) fn exporter_for(family: &str, stem: &str) -> &'static str {
 
 fn settings_exporter(stem: &str) -> &'static str {
     let prefixes = [
+        (
+            "machine-checklist-",
+            "machine_checklist_visual_review_frames",
+        ),
         ("machine-setup-", "machine_setup_visual_review_frames"),
         ("machine-colour-", "machine_colour_visual_review_frames"),
         ("machine-retry-", "machine_retry_visual_review_frames"),
