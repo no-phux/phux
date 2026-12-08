@@ -76,8 +76,10 @@ void phux_rune_ios_zoom(void *host, bool larger);
 void phux_rune_ios_active(void *host, bool active);
 // The system's appearance and accessibility settings. content_size is a
 // UIContentSizeCategory raw value; an unknown one reads as the default.
+// assistive: VoiceOver or Switch Control runs, so the terminal's screen is
+// built as words for it.
 void phux_rune_ios_traits(void *host, bool dark, bool reduced_motion, bool increased_contrast,
-                          bool reduce_transparency, const char *content_size);
+                          bool reduce_transparency, const char *content_size, bool assistive);
 // Qualification log: the probe observed input_ready and is about to type.
 void phux_rune_ios_trace_input_ready(void *host);
 char *phux_rune_ios_report(void *host, const char *marker);

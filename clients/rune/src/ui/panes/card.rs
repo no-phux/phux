@@ -130,6 +130,7 @@ pub(super) fn phone_document_card(content: El, t: &Tokens) -> El {
 /// neighbours take its room.
 pub(super) fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
     let key = crate::ui::element_keys::pane_card(id);
+    let card = super::name::named(desk, id, card, t);
     if desk.phone.is_some() {
         return card.key(key).transition(crate::ui::motion::grow(t));
     }

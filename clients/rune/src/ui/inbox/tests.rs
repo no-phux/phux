@@ -395,9 +395,15 @@ fn suggested_answers_are_named_buttons() {
 #[test]
 fn a_screen_reader_hears_an_item_by_who_asks_and_its_state() {
     let (_, mut rt) = fixture((1100, 720), false, 1.0);
+    rt.update(|d, _| {
+        d.set_assistive_reader(true);
+    });
     rt.frame(0.0);
     let window = rt.accessibility_json().to_string();
-    assert!(window.contains("\"role\":\"terminal\""), "{window}");
+    assert!(
+        window.contains("\"roleDescription\":\"terminal\""),
+        "{window}"
+    );
     assert!(
         window.contains("native input: waiting for review"),
         "{window}"

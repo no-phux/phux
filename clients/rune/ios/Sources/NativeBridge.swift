@@ -160,11 +160,13 @@ final class NativeBridge {
     func zoom(larger: Bool) { phux_rune_ios_zoom(pointer, larger) }
     func active(_ active: Bool) { phux_rune_ios_active(pointer, active) }
     /// The system's appearance and the accessibility settings Rune has no
-    /// API for: increased contrast, Reduce Transparency and the text size.
+    /// API for: increased contrast, Reduce Transparency, the text size, and
+    /// whether VoiceOver or Switch Control reads the screen.
     func traits(dark: Bool, reducedMotion: Bool, increasedContrast: Bool,
-                reduceTransparency: Bool, contentSize: UIContentSizeCategory) {
+                reduceTransparency: Bool, contentSize: UIContentSizeCategory, assistive: Bool) {
         contentSize.rawValue.withCString {
-            phux_rune_ios_traits(pointer, dark, reducedMotion, increasedContrast, reduceTransparency, $0)
+            phux_rune_ios_traits(pointer, dark, reducedMotion, increasedContrast, reduceTransparency, $0,
+                                 assistive)
         }
     }
 

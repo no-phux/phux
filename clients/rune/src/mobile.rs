@@ -500,7 +500,8 @@ mod host;
 mod invite;
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, open_link, paste, path_changed, press,
-    set_accessibility, set_active, set_live, take_requests, touch, viewport_changed, zoom,
+    set_accessibility, set_active, set_assistive, set_live, take_requests, touch, viewport_changed,
+    zoom,
 };
 pub use invite::parse_pairing_invite;
 

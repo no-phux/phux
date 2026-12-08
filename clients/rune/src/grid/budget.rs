@@ -38,6 +38,9 @@ struct Panes {
     views: Vec<ViewId>,
     metrics: Metrics,
     tick: u64,
+    /// How the grids speak to a screen reader: none by default, as without
+    /// assistive technology.
+    reader: super::Reader,
 }
 
 fn panes(state: &Panes, _: &mut Cx<Panes>) -> El {
@@ -48,11 +51,11 @@ fn panes(state: &Panes, _: &mut Cx<Panes>) -> El {
         let selection = crate::theme::Selection::system();
         out = out.child(paint(
             &frame,
-            true,
-            true,
+            (true, true),
             &state.metrics,
             (selection, Bold::default()),
             false,
+            state.reader,
         ));
     }
     out
@@ -141,6 +144,7 @@ fn fixture(cols: u16, rows: u16, terminals: u32) -> (Replica, Runtime<Panes>) {
         views: replica.views.clone(),
         metrics: Metrics::new(DEFAULT_FONT_SIZE, SCALE),
         tick: 0,
+        reader: super::Reader::Off,
     };
     let mut runtime = crate::test_support::runtime(state, panes, SIZE, Env::new(true, SCALE));
     runtime.state.metrics =
@@ -196,11 +200,11 @@ fn with_role<'a>(tree: &'a serde_json::Value, role: &str) -> Option<&'a serde_js
 #[test]
 fn a_screen_reader_reads_the_screen_as_one_read_only_text_area() {
     let (mut replica, mut runtime) = fixture(40, 5, 1);
+    runtime.update(|state, _| state.reader = super::Reader::Value);
     replica.feed("\x1b[2J\x1b[Hhello\r\n  world");
     draw(&mut runtime);
     let tree = runtime.accessibility_json();
     let terminal = with_role(&tree, "terminal").expect("a terminal node");
-    assert_eq!(terminal["name"], "Terminal");
     assert_eq!(terminal["value"], "hello\n  world");
     let states = terminal["states"].as_array().expect("states");
     assert!(states.iter().any(|s| s == "read-only"), "{states:?}");

@@ -2,6 +2,7 @@ use super::*;
 use rune::Key;
 
 mod motion;
+mod names;
 
 fn leaf(n: u32) -> LayoutNode {
     LayoutNode::Leaf(ResourceId::local(n))

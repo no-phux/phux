@@ -272,6 +272,7 @@ impl Desk {
                     id: terminal.clone(),
                     session,
                 },
+                urgent: note.level == NoteLevel::Error,
             });
         }
         true

@@ -27,6 +27,9 @@ use crate::theme::Selection;
 
 pub(crate) use caret::{blink_phase, caret};
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
+#[cfg(test)]
+pub(crate) use reader::builds as reader_builds;
+pub(crate) use reader::{Reader, beneath as beneath_reader};
 
 mod caret;
 mod features;
@@ -34,6 +37,7 @@ mod fringe;
 mod glyphs;
 mod images;
 mod missing;
+mod reader;
 
 /// Inter, which replacing Rune's built-in fonts has to name again; a Nerd
 /// Font, for the private-use icons no system face has; and Paper Mono, the
@@ -375,14 +379,15 @@ fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
 
 /// The whole grid, sized to its cells, over the frame's default background;
 /// with the row under a scrolled-back viewport after its last when
-/// `fringe` (a trackpad holds part of a row more than the viewport).
+/// `fringe` (a trackpad holds part of a row more than the viewport); its
+/// words only for a screen `reader`.
 pub(crate) fn paint(
     frame: &GridFrame,
-    focused: bool,
-    blink_on: bool,
+    (focused, blink_on): (bool, bool),
     metrics: &Metrics,
     (selection, bold): (Selection, Bold),
     fringe: bool,
+    reader: Reader,
 ) -> El {
     let preparing = Instant::now();
     // The cursor is the caret's, never the grid's (`caret`): focus moving
@@ -399,11 +404,18 @@ pub(crate) fn paint(
         (metrics.font_size.to_bits(), metrics.cell_w.to_bits()),
         selection.key(),
         bold,
+        reader,
     );
     let mut built = false;
     let grid = memo(format!("grid-{}", frame.terminal_id), version, || {
         built = true;
-        build(frame, blink_on, metrics, (selection, bold), fringe)
+        build(
+            frame,
+            blink_on,
+            metrics,
+            (selection, bold),
+            (fringe, reader),
+        )
     });
     if built {
         if focused {
@@ -422,7 +434,7 @@ fn build(
     blink_on: bool,
     metrics: &Metrics,
     (selection, bold): (Selection, Bold),
-    fringe: bool,
+    (fringe, reader): (bool, Reader),
 ) -> El {
     let visibility = phux_client_runtime::draw::Visibility {
         focused: true,
@@ -448,20 +460,15 @@ fn build(
         .then(|| fringe::row(frame, &theme, visibility, metrics, &mut seen))
         .flatten();
     let height = list.rows + u16::from(below.is_some());
-    let mut grid = rune::col()
+    let grid = rune::col()
         .size(
             f32::from(list.cols) * metrics.cell_w,
             f32::from(height) * metrics.cell_h,
         )
         .fill(list.background)
         // A row that moves lands at once: output never slides or fades.
-        .instant_changes()
-        // A screen reader reads the screen as one read-only text area; the
-        // glyph runs under it are drawing, not words (`row_el`).
-        .role("terminal")
-        .label("Terminal")
-        .read_only(true)
-        .a11y_value(frame.text());
+        .instant_changes();
+    let mut grid = reader::dress(grid, frame, reader);
     let (under, over) = images::layers(frame, metrics);
     if let Some(under) = under {
         grid = grid.child(under);

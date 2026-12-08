@@ -488,6 +488,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
     increased_contrast: bool,
     reduce_transparency: bool,
     content_size: *const c_char,
+    assistive: bool,
 ) {
     attempt(|| {
         // An unreadable category reads as the default size.
@@ -497,6 +498,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
         rt.set_system_reduced_motion(reduced_motion);
         rt.set_system_increased_contrast(increased_contrast);
         mobile::set_accessibility(rt, reduce_transparency, content_size);
+        mobile::set_assistive(rt, assistive);
         Ok(())
     });
 }

@@ -5,6 +5,10 @@
 //! where neither can, Settings says so. An alert is posted once, when its item first appears out of sight, and
 //! taken back when it is answered or comes into view. Clicks arrive on a
 //! system thread, so they queue here for the next poll.
+//!
+//! Every alert also queues once, wherever it is, for a screen reader to say
+//! (`Alerts::take_fresh`): someone typing in one pane hears that another
+//! agent asked, finished or failed, as the badge shows it to everyone else.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -54,6 +58,9 @@ pub struct Alert {
     pub title: String,
     pub body: String,
     pub target: Target,
+    /// It blocks work (a question, a failure, a held action): a screen
+    /// reader says it at once instead of after what it is saying.
+    pub urgent: bool,
 }
 
 /// The alert an item raises. Bells stay in the app.
@@ -68,6 +75,7 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                 inbox::approval_title(approval)
             ),
             target: Target::Inbox,
+            urgent: true,
         }),
         Item::Terminal(waiting) => {
             let who = waiting.agent.as_deref().unwrap_or(&waiting.label);
@@ -89,6 +97,7 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                     id: waiting.terminal.clone(),
                     session: waiting.session.clone(),
                 },
+                urgent: waiting.mark != Mark::Done,
             })
         }
     }
@@ -113,6 +122,9 @@ pub(crate) const fn notifications_detail(available: bool, macos: bool) -> &'stat
 pub(crate) struct Changes {
     pub post: Vec<Alert>,
     pub remove: Vec<String>,
+    /// Alerts first seen this sync, posted or not: on screen, quiet or with
+    /// notifications off, a screen reader still hears them once.
+    pub fresh: Vec<Alert>,
 }
 
 /// Which alerts exist and which are in Notification Center.
@@ -150,6 +162,9 @@ impl Tracker {
             let seen = visible(&alert.target);
             let new = self.known.insert(alert.id.clone());
             self.targets.insert(alert.id.clone(), alert.target.clone());
+            if new {
+                changes.fresh.push(alert.clone());
+            }
             if seen {
                 if self.delivered.remove(&alert.id) {
                     changes.remove.push(alert.id);
@@ -176,6 +191,8 @@ pub struct Alerts {
     clicks: Arc<Mutex<Vec<String>>>,
     quiet_until: Option<Instant>,
     badge: usize,
+    /// New since a screen reader was last told, past the replay.
+    fresh: Vec<Alert>,
 }
 
 impl Default for Alerts {
@@ -186,6 +203,7 @@ impl Default for Alerts {
             clicks: Arc::new(Mutex::new(Vec::new())),
             quiet_until: None,
             badge: 0,
+            fresh: Vec::new(),
         }
     }
 }
@@ -230,8 +248,11 @@ impl Alerts {
             .filter(|item| mode_of(item).alerts())
             .filter_map(alert)
             .collect();
-        let quiet = !enabled || self.quiet_until.is_some_and(|t| Instant::now() < t);
-        let changes = self.tracker.sync(alerts, visible, quiet);
+        let replaying = self.quiet_until.is_some_and(|t| Instant::now() < t);
+        let changes = self.tracker.sync(alerts, visible, !enabled || replaying);
+        if !replaying {
+            self.fresh.extend(changes.fresh);
+        }
         for alert in changes.post {
             #[cfg(target_os = "linux")]
             linux::post(&alert.id, &alert.title, &alert.body);
@@ -261,6 +282,12 @@ impl Alerts {
         linux::post(&alert.id, &alert.title, &alert.body);
         #[cfg(not(target_os = "linux"))]
         notify::post(&Notification::new(alert.id, alert.title).body(alert.body));
+    }
+
+    /// The alerts new since the last call, past a connection's replay and
+    /// each once, for a screen reader to say.
+    pub fn take_fresh(&mut self) -> Vec<Alert> {
+        std::mem::take(&mut self.fresh)
     }
 
     /// Whether a click is waiting for `take_clicks`.
@@ -308,6 +335,7 @@ mod tests {
             title: String::new(),
             body: String::new(),
             target,
+            urgent: true,
         }
     }
 
@@ -348,6 +376,40 @@ mod tests {
         let a = raised("a", terminal(1));
         assert!(t.sync(vec![a.clone()], |_| false, true).post.is_empty());
         assert!(t.sync(vec![a], |_| false, false).post.is_empty());
+    }
+
+    #[test]
+    fn a_reader_hears_each_new_alert_once_wherever_it_is() {
+        let mut alerts = Alerts::default();
+        let item = |n: u32| {
+            Item::Terminal(inbox::Waiting {
+                terminal: ResourceId::local(n),
+                session: "s".to_owned(),
+                label: format!("agent {n}"),
+                agent: None,
+                kind: None,
+                mark: Mark::Blocked,
+                ask: None,
+                host: None,
+                background: false,
+            })
+        };
+        let on = |_: &ResourceId| PaneNotify::On;
+        alerts.connected();
+        alerts.sync(&[item(1)], |_| false, on, true);
+        assert!(alerts.take_fresh().is_empty(), "a replay is old news");
+        alerts.quiet_until = None;
+        // On screen and with notifications off, the reader still hears it.
+        alerts.sync(&[item(1), item(2)], |_| true, on, false);
+        let fresh = alerts.take_fresh();
+        assert_eq!(fresh.len(), 1, "{fresh:?}");
+        assert_eq!(fresh[0].id, format!("{}:blocked", ResourceId::local(2)));
+        assert!(fresh[0].urgent);
+        alerts.sync(&[item(1), item(2)], |_| true, on, false);
+        assert!(
+            alerts.take_fresh().is_empty(),
+            "the same item twice is said once"
+        );
     }
 
     #[test]

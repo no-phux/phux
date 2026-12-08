@@ -191,6 +191,12 @@ pub fn set_accessibility(
     });
 }
 
+/// Whether `VoiceOver` or Switch Control reads the phone: the terminal's
+/// screen is built as words only then (`grid::Reader`).
+pub fn set_assistive(rt: &mut rune::Runtime<State>, on: bool) {
+    rt.update_if(|state, _| state.set_assistive_reader(on));
+}
+
 /// One step of text size from the host's pinch, kept like any other.
 pub fn zoom(rt: &mut rune::Runtime<State>, larger: bool) {
     use crate::keys::Shortcut;

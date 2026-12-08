@@ -78,7 +78,9 @@ final class RuneView: UIView {
             (view: RuneView, _:UITraitCollection) in view.refresh()
         }
         for name in [UIAccessibility.reduceMotionStatusDidChangeNotification,
-                     UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+                     UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                     UIAccessibility.voiceOverStatusDidChangeNotification,
+                     UIAccessibility.switchControlStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self,selector:#selector(preferencesChanged),name:name,object:nil)
         }
         tick.owner = self
@@ -118,9 +120,17 @@ final class RuneView: UIView {
             bridge?.traits(dark: systemDark, reducedMotion: UIAccessibility.isReduceMotionEnabled,
                            increasedContrast: traitCollection.accessibilityContrast == .high,
                            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled,
-                           contentSize: traitCollection.preferredContentSizeCategory)
+                           contentSize: traitCollection.preferredContentSizeCategory,
+                           assistive: assistive)
             drawFrame()
         } catch { fail(error) }
+    }
+
+    /// A screen reader reads the view, so the terminal builds its screen as
+    /// words. Qualification reads them as a reader would.
+    private var assistive: Bool {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+            || qualification != nil
     }
 
     /// The system's appearance. The window takes the terminal theme's mode
