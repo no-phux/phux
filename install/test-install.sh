@@ -145,7 +145,8 @@ if installer --help | grep -Fq '\'; then fail "--help prints an escape"; fi
 package() { # ID: pack a release whose binaries say ID, and serve it
   mkdir -p "$TMP/build-$1"
   # `status` prints PHUX_STATUS (no server without it); `upgrade` exits
-  # PHUX_UPGRADE_EXIT; everything else PHUX_EXIT.
+  # PHUX_UPGRADE_EXIT; `completion` says PHUX_COMPLETION_SAYS on stderr;
+  # everything else exits PHUX_EXIT.
   for binary in phux phux-mcp; do
     {
       cat <<'EOF'
@@ -154,6 +155,7 @@ printf "%s\n" "$*" >> "${PHUX_CALLS:-/dev/null}"
 case "$1" in
   status) [ -n "${PHUX_STATUS:-}" ] || exit 1; printf "%s\n" "$PHUX_STATUS"; exit 0 ;;
   upgrade) exit "${PHUX_UPGRADE_EXIT:-0}" ;;
+  completion) printf "%b" "${PHUX_COMPLETION_SAYS:-}" >&2 ;;
 esac
 exit "${PHUX_EXIT:-0}"
 EOF

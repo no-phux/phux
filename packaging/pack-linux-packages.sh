@@ -51,17 +51,34 @@ if [[ -n ${PHUX_PACKAGES_GPG_KEY:-} ]]; then
   signer="$(gpg --list-secret-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
 fi
 
-# The man page is the same for both arches: render it with the binary this
-# host can run. A release older than `phux man` ships without one.
+# The man page and the shell completions are the same for both arches:
+# render them with the binary this host can run. A completion script asks
+# the installed binary for candidates at Tab time, so it holds no arch.
+# Debian's zsh reads vendor-completions, Fedora's site-functions.
 man_entry=""
+completion_entries=""
 host_stem="phux-${tag}-$(uname -m)-unknown-linux-gnu"
 if [[ -f "$dist/$host_stem.tar.gz" ]]; then
   tar -xzf "$dist/$host_stem.tar.gz" -C "$work"
   if "$work/$host_stem/phux" man >"$work/phux.1" 2>/dev/null; then
     man_entry="  - { src: $work/phux.1, dst: /usr/share/man/man1/phux.1 }"
   fi
+  for shell in bash zsh fish; do
+    "$work/$host_stem/phux" completion "$shell" >"$work/phux.$shell" 2>/dev/null || continue
+    case $shell in
+      bash) dsts=("/usr/share/bash-completion/completions/phux:") ;;
+      zsh) dsts=("/usr/share/zsh/vendor-completions/_phux:deb" "/usr/share/zsh/site-functions/_phux:rpm") ;;
+      fish) dsts=("/usr/share/fish/vendor_completions.d/phux.fish:") ;;
+    esac
+    for dst in "${dsts[@]}"; do
+      only="${dst#*:}"
+      completion_entries+="  - { src: $work/phux.$shell, dst: ${dst%%:*}${only:+, packager: $only} }"$'\n'
+    done
+  done
 fi
 [[ -n $man_entry ]] || phux_warn "no man page: $host_stem could not render one"
+completion_entries="${completion_entries%$'\n'}"
+[[ -n $completion_entries ]] || phux_warn "no shell completions: $host_stem could not render them"
 
 for pair in x86_64:amd64 aarch64:arm64; do
   target="${pair%%:*}-unknown-linux-gnu"
@@ -89,6 +106,7 @@ contents:
   - { src: $work/$stem/NOTICE, dst: /usr/share/doc/phux/NOTICE }
   - { src: $work/$stem/THIRD-PARTY-NOTICES.md, dst: /usr/share/doc/phux/THIRD-PARTY-NOTICES.md }
 $man_entry
+$completion_entries
 overrides:
   deb: { depends: ["libc6 (>= 2.35)"] }
   rpm: { depends: ["glibc >= 2.35"] }

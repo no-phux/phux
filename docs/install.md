@@ -191,6 +191,14 @@ manager's command instead.
 
 ## Shell completion
 
+The apt, dnf and AUR packages install completions for bash, zsh and fish
+system-wide, and the install script runs `phux completion <shell>
+--install` for your login shell. When zsh needs a line in `.zshrc` to
+find it, the installer prints that line; it never edits the file. Tab then
+offers live sessions and panes for a TARGET, registered hosts for
+`--remote`, and theme names, asking the local server with a 300 ms
+budget, and never starting one. To install or refresh by hand:
+
 ```sh
 phux completion zsh --install          # also bash, fish, elvish, nu, powershell
 phux completion zsh > ~/.zfunc/_phux   # or print it and place it yourself

@@ -51,6 +51,11 @@ package() {
   install -Dm755 phux phux-mcp -t "\$pkgdir/usr/bin"
   install -d "\$pkgdir/usr/share/man/man1"
   "\$pkgdir/usr/bin/phux" man >"\$pkgdir/usr/share/man/man1/phux.1"
+  install -d "\$pkgdir/usr/share/bash-completion/completions" \\
+    "\$pkgdir/usr/share/zsh/site-functions" "\$pkgdir/usr/share/fish/vendor_completions.d"
+  "\$pkgdir/usr/bin/phux" completion bash >"\$pkgdir/usr/share/bash-completion/completions/phux"
+  "\$pkgdir/usr/bin/phux" completion zsh >"\$pkgdir/usr/share/zsh/site-functions/_phux"
+  "\$pkgdir/usr/bin/phux" completion fish >"\$pkgdir/usr/share/fish/vendor_completions.d/phux.fish"
   install -Dm644 LICENSE NOTICE -t "\$pkgdir/usr/share/licenses/\$pkgname"
   install -Dm644 README.md THIRD-PARTY-NOTICES.md -t "\$pkgdir/usr/share/doc/\$pkgname"
 }
