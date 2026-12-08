@@ -6,6 +6,11 @@
   },
   {
     "date": "2026-12-08",
+    "title": "Smooth workspace startup and reconnect feedback",
+    "body": "In Rune 0.1.88."
+  },
+  {
+    "date": "2026-12-08",
     "title": "Make phone checklist actions touch-safe",
     "body": "In Rune 0.1.87."
   },
@@ -393,10 +398,5 @@
     "date": "2026-11-28",
     "title": "One-thumb phone navigation, sessions grid and palette makeover",
     "body": "In Rune 0.1.66."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Keep hidden-tab pane edits in their existing slots",
-    "body": "In Rune 0.1.66: pane edits retain their layout slots, and empty split dividers stay out of terminal chrome."
   }
 ]
