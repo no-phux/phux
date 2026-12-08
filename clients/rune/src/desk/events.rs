@@ -204,6 +204,7 @@ impl Desk {
                 let extension = false;
                 extension
                     | self.session_creation_outcome(client, operation, &outcome)
+                    | self.restore_outcome(operation, &outcome)
                     | self.quick_move_outcome(client, operation, &outcome)
                     | self.sidebar_move_outcome(client, operation, &outcome)
                     | self.layout_outcome(client, operation, outcome)
