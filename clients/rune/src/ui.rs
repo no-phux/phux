@@ -209,7 +209,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                             col()
                                 .key("stage")
                                 .role("main")
-                                .label("Terminals")
+                                .label("Panes")
                                 .grow(1.0)
                                 .w_full()
                                 .min_w(0.0)

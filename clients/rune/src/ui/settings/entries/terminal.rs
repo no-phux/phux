@@ -119,7 +119,7 @@ pub(super) const CURSOR_BLINK: Spec = Spec {
 pub(super) const LINE_HEIGHT: Spec = Spec {
     category: Category::Terminal,
     title: "Line height",
-    detail: |_| "Space between the terminal's lines, from 1.0 to 2.0 times the text size.",
+    detail: |_| "Space between a pane's lines, from 1.0 to 2.0 times the text size.",
     aliases: "line spacing leading cell height typography",
     shown: always,
     managed: |d| d.file.line_height.is_some(),
@@ -132,7 +132,7 @@ pub(super) const LINE_HEIGHT: Spec = Spec {
 pub(super) const FONT_WEIGHT: Spec = Spec {
     category: Category::Terminal,
     title: "Font weight",
-    detail: |_| "The stroke weight of the terminal's text. Bold text is heavier still.",
+    detail: |_| "The stroke weight of a pane's text. Bold text is heavier still.",
     aliases: "font weight light regular medium semibold bold stroke typography",
     shown: always,
     managed: |d| d.file.font_weight.is_some(),

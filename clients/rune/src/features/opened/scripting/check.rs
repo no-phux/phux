@@ -104,13 +104,13 @@ fn judge(expect: &Expect, status: Option<bool>, out: &str, err: &str) -> Result<
     };
     match (expect, succeeded) {
         (Expect::Fails(message), false) if err.contains(message) => Ok(()),
-        (Expect::Fails(message), _) => Err(format!("expected the error {message:?}")),
+        (Expect::Fails(message), _) => Err(format!("expected the error \"{message}\"")),
         (_, false) => Err(format!("failed: {err}")),
         (Expect::Prints(wanted), true) if out == wanted => Ok(()),
-        (Expect::Prints(wanted), true) => Err(format!("printed {out:?}, not {wanted:?}")),
+        (Expect::Prints(wanted), true) => Err(format!("printed \"{out}\", not \"{wanted}\"")),
         (Expect::AtLeast(least), true) => match out.parse::<usize>() {
             Ok(count) if count >= *least => Ok(()),
-            _ => Err(format!("printed {out:?}, not a count of at least {least}")),
+            _ => Err(format!("printed \"{out}\", not a count of at least {least}")),
         },
         (Expect::Succeeds, true) => Ok(()),
     }

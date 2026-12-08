@@ -5,7 +5,7 @@ pub(super) const READ_OUTPUT: Spec = Spec {
     category: Category::Notifications,
     title: "Read new output aloud",
     detail: |_| {
-        "While VoiceOver or another screen reader is on, speak the lines the focused terminal \
+        "While VoiceOver or another screen reader is on, speak the lines the focused pane \
          prints. Full-screen programs and what you type are never read."
     },
     aliases: "voiceover screen reader speech speak announce accessibility a11y output",
