@@ -15,6 +15,7 @@ use jiff::Timestamp;
 use phux_server::workload::{self, MaterialError, WorkloadError, WorkloadPaths};
 use usage::{Subcommands, ValueEnum};
 
+use super::duration::{DAY_MS, DurationArg, Secs};
 use super::json_err::{self, CliError, codes};
 
 mod add_key;
@@ -26,9 +27,6 @@ use self::registry::{authority, change_scope, list, repair_paired, revoke, rotat
 pub(crate) use self::add_key::{
     IssuedTo as ShareIssuedTo, check_cert_out, read_material, write_issued,
 };
-
-/// Default credential lifetime: 90 days.
-const DEFAULT_EXPIRY_SECONDS: i64 = 90 * 24 * 60 * 60;
 
 /// Who an enrolled credential is for: `--principal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -100,14 +98,10 @@ pub(crate) enum WorkloadAction {
         #[usage(long, value_name = "VERBS@SELECTOR")]
         scope: Vec<String>,
 
-        /// Seconds until the credential expires (at most 20 years).
-        #[usage(
-            long,
-            default = "7776000", default_value_t = DEFAULT_EXPIRY_SECONDS,
-            validate = "int(value) >= 60 && int(value) <= 630720000", validate_error = "must be between 60 and 630720000 seconds (20 years)",
-            value_name = "SECONDS"
-        )]
-        expires_in: i64,
+        /// How long until the credential expires, from 1m to 20 years
+        /// (7300d). A bare number is seconds.
+        #[usage(long, default = "90d", value_name = "DURATION")]
+        expires_in: DurationArg<Secs, 60_000, { 7_300 * DAY_MS }>,
 
         /// New file to write the certificate issued for a CSR to. A CSR
         /// needs this or `--cert-stdout`; never overwrites an existing file.
@@ -246,7 +240,7 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
             &AddKey {
                 file,
                 scopes: scope,
-                expires_in,
+                expires_in: expires_in.secs_i64(),
                 issued: match cert_out {
                     Some(path) => IssuedTo::File(path),
                     None if cert_stdout => IssuedTo::Stdout,

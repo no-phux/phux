@@ -23,7 +23,7 @@ pub(crate) fn run(args: crate::commands::WatchArgs, socket: Option<PathBuf>) -> 
     run_watch(WatchArgs {
         session: session.as_deref(),
         until: &until,
-        timeout,
+        timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
         after: after.as_deref(),
         json: json.json,
         socket,

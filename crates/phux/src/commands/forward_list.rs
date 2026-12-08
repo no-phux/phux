@@ -24,9 +24,9 @@ pub(crate) fn run(action: ForwardAction, parent: RemoteOpt, socket: Option<PathB
         ForwardAction::Ls { json, remote } => {
             ctx::run(pick(remote).with_socket(socket), "forward", json, ls)
         }
-        ForwardAction::Close { id, remote } => {
+        ForwardAction::Close { id, json, remote } => {
             let spec = pick(remote).with_socket(socket);
-            ctx::run(spec, "forward", false, |ctx| close(ctx, id))
+            ctx::run(spec, "forward", json, |ctx| close(ctx, id, json))
         }
     }
 }
@@ -49,8 +49,14 @@ fn ls(ctx: &Ctx) -> Result<ExitCode, Refusal> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn close(ctx: &Ctx, id: u64) -> Result<ExitCode, Refusal> {
+fn close(ctx: &Ctx, id: u64, json: bool) -> Result<ExitCode, Refusal> {
     ask(ctx, ForwardOp::Stop { listener: id })?;
+    if json {
+        return Ok(crate::output::json(&serde_json::json!({
+            "schema_version": 1,
+            "closed": id,
+        })));
+    }
     outln!("Closed forward listener {id}");
     Ok(ExitCode::SUCCESS)
 }

@@ -24,17 +24,37 @@ pub(crate) fn run(args: crate::commands::ThemeArgs, socket: Option<PathBuf>) -> 
     let json = match &action {
         ThemeAction::List { json }
         | ThemeAction::Show { json, .. }
-        | ThemeAction::Install { json, .. } => *json,
-        ThemeAction::Set { .. } | ThemeAction::Remove { .. } => false,
+        | ThemeAction::Install { json, .. }
+        | ThemeAction::Set { json, .. }
+        | ThemeAction::Remove { json, .. } => *json,
     };
     let result = match &action {
         ThemeAction::List { json } => list(*json),
         ThemeAction::Show { name, json } => show(name.as_deref(), *json),
-        ThemeAction::Set { name, file } => set(name.as_deref(), file.as_deref(), socket),
+        ThemeAction::Set { name, file, .. } => as_report(json, "theme set", || {
+            set(name.as_deref(), file.as_deref(), socket)
+        }),
         ThemeAction::Install { source, json } => install(source, *json),
-        ThemeAction::Remove { name } => remove(name),
+        ThemeAction::Remove { name, .. } => as_report(json, "theme remove", || remove(name)),
     };
     result.unwrap_or_else(|err| fail(json, &err))
+}
+
+/// Run a prose verb under `--json` as one report document; its error
+/// still goes through [`fail`].
+fn as_report(
+    json: bool,
+    command: &str,
+    verb: impl FnOnce() -> Result<ExitCode, String>,
+) -> Result<ExitCode, String> {
+    let mut failure = None;
+    let code = crate::output::prose_as_json(json, command, || {
+        verb().unwrap_or_else(|err| {
+            failure = Some(err);
+            ExitCode::FAILURE
+        })
+    });
+    failure.map_or(Ok(code), Err)
 }
 
 /// The config and the manifests of its enabled plugins.

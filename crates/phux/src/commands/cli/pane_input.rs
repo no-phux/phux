@@ -51,9 +51,13 @@ pub(crate) struct UploadArgs {
     /// Override the inferred extension (1–16 ASCII alphanumeric characters).
     #[usage(long)]
     pub(crate) extension: Option<String>,
-    /// Overall deadline in seconds, bounded to 1..=3600.
-    #[usage(long, default = "60", value_name = "SECS")]
-    pub(crate) timeout: u64,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    #[usage(long, default = "60s", value_name = "DURATION")]
+    pub(crate) timeout: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        1_000,
+        { crate::commands::duration::HOUR_MS },
+    >,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -120,10 +124,11 @@ pub(crate) struct RunArgs {
     #[usage(trailing_var_arg, required)]
     pub(crate) command: Vec<String>,
 
-    /// Give up after this many seconds (exit 125), counted from the start
-    /// of the command. Default: 600s. Pass 0 to wait indefinitely.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up after this long (exit 125), counted from the start of the
+    /// command. A bare number is seconds. Default: 10m. Pass 0 to wait
+    /// indefinitely.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
     /// Skip the available-shell precondition. Types the command line
     /// into the pane whatever is running there.

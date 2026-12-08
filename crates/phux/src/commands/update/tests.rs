@@ -157,6 +157,7 @@ fn run(
     let env = UpdateEnv {
         releases: fake,
         handoff: &handoff,
+        progress: &super::progress::silent,
         install,
         release_keys: &[&release_key],
         server_bundle: None,
@@ -484,4 +485,5 @@ fn fetch_build_downloads_that_build_not_the_channel_latest() {
     );
 }
 
+mod progress;
 mod releases;

@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use super::{
     Door, ENROLL_NEEDS_AUTHORITY, ENROLL_NEEDS_QUIC, Lifetime, LinkOutput, PairAction, RelayRoute,
-    bound_remote_listener, link_refusal, mint_pairing_bundle, mint_relay_link, parse_expires,
+    bound_remote_listener, link_refusal, mint_pairing_bundle, mint_relay_link,
     phone_enrollment_requested, prepare_secret_file, present_listener_credential,
     provision_pairing_certificate, resolve_certificate_paths, resolve_pair_addresses,
     run_credential_action, shows_default_qr,
@@ -90,7 +90,7 @@ fn run_pair(
     cert: Option<PathBuf>,
     qr: bool,
     secret_file: Option<PathBuf>,
-    expires: Option<String>,
+    expires: Option<super::Expiry>,
     no_qr: bool,
     host: Option<String>,
     name: Option<String>,
@@ -116,13 +116,8 @@ fn run_pair(
         error!("pair: {err}");
         return ExitCode::FAILURE;
     }
-    let expires_for = match expires.as_deref().map(parse_expires).transpose() {
-        Ok(duration) => duration,
-        Err(err) => {
-            error!("pair: {err}");
-            return ExitCode::from(2);
-        }
-    };
+    let expires_for = expires.map(|expiry| jiff::SignedDuration::from_secs(expiry.secs_i64()));
+    let expires_label = expires.map(|expiry| expiry.to_string());
     let certificate = resolve_certificate_paths(cert);
 
     // Everything that could make the credential useless is settled before
@@ -145,7 +140,7 @@ fn run_pair(
         json,
         secret_file: secret_file.as_deref(),
         expires_at,
-        expires_label: expires.as_deref(),
+        expires_label: expires_label.as_deref(),
         first_use_by,
         no_enroll: lifetime.no_enroll,
     };

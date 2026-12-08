@@ -141,12 +141,12 @@ pub(crate) fn run_host(action: &HostAction) -> ExitCode {
         } => inbound::run_ticket(
             name,
             hub.as_deref(),
-            *expires_in,
+            expires_in.secs_i64() / 60,
             inbound::TicketMode::from_flags(
                 *mail_only,
                 *share_only,
                 access.as_deref(),
-                ttl.as_deref(),
+                ttl.map(crate::commands::duration::DurationArg::secs_i64),
                 *no_expiry,
             ),
             json.json,

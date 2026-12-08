@@ -148,24 +148,26 @@ fn json_key_material_refusal_never_echoes_or_styles_the_secret() {
     assert_eq!(doc["exit_code"], 2);
 }
 
+/// Failures that once printed prose under `--json` now print the one
+/// unstyled error document, even with color forced.
 #[test]
-fn json_legacy_errors_remain_unstyled_when_color_is_forced() {
+fn json_errors_stay_one_unstyled_document_when_color_is_forced() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("phux");
     std::fs::create_dir(&config).unwrap();
     std::fs::write(config.join("config.toml"), "[defaults\n").unwrap();
     // Attached values are presence flags in usage-rs, not boolean setters.
     for json_flag in ["--json", "--json=false"] {
-        for (args, status, message) in [
+        for (args, status, code) in [
             (
                 vec!["pair", json_flag, "--expires", "nonsense"],
                 2,
-                "phux: error: pair: invalid --expires duration: 'nonsense'\n",
+                "usage_error",
             ),
             (
                 vec!["config", "show", "--layers", json_flag],
                 1,
-                "phux: error: ",
+                "invalid_config",
             ),
         ] {
             let out = phux()
@@ -180,17 +182,10 @@ fn json_legacy_errors_remain_unstyled_when_color_is_forced() {
             assert!(out.stdout.is_empty(), "{args:?}");
             assert!(!out.stderr.contains(&0x1b), "{args:?}");
             let text = String::from_utf8(out.stderr).unwrap();
-            if args[0] == "pair" {
-                assert_eq!(text, message);
-            } else {
-                assert_eq!(
-                    text,
-                    format!(
-                        "{message}{}: 1:10: unclosed table, expected `]`\n",
-                        config.join("config.toml").display()
-                    )
-                );
-            }
+            assert_eq!(text.lines().count(), 1, "{args:?}: {text}");
+            let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(doc["error"]["code"], code, "{args:?}");
+            assert_eq!(doc["exit_code"], status, "{args:?}");
         }
     }
 }

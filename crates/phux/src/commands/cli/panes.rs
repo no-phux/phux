@@ -46,11 +46,17 @@ pub(crate) struct SpawnArgs {
     #[usage(short = 'c', long = "cwd")]
     pub(crate) cwd: Option<String>,
 
-    /// Keep the pane inspectable after its process exits, for SECS seconds
-    /// (bare `--retain`: the server's default), through `phux resource
-    /// show` and `wait`. Unplaced spawn only.
-    #[usage(long, value_name = "SECS", num_args = 0..=1, default_missing = "0")]
-    pub(crate) retain: Option<u32>,
+    /// Keep the pane inspectable after its process exits, for this long
+    /// (a bare number is seconds; bare `--retain`: the server's default),
+    /// through `phux resource show` and `wait`. Unplaced spawn only.
+    #[usage(long, value_name = "DURATION", num_args = 0..=1, default_missing = "0")]
+    pub(crate) retain: Option<
+        crate::commands::duration::DurationArg<
+            crate::commands::duration::Secs,
+            0,
+            4_294_967_295_000,
+        >,
+    >,
 
     /// Make the spawn safe to retry: a repeat with the same key (32 hex
     /// digits) and the same request answers the first pane instead of
@@ -314,9 +320,14 @@ pub(crate) struct TerminalRunArgs {
     #[usage(long, short = 'c', value_name = "DIR")]
     pub(crate) cwd: Option<String>,
 
-    /// Bound the wait after the creation receipt (1..=3600 seconds).
-    #[usage(long, value_name = "SECS", default = "600")]
-    pub(crate) timeout: u32,
+    /// Bound the wait after the creation receipt, from 1s to 1h. A bare
+    /// number is seconds.
+    #[usage(long, value_name = "DURATION", default = "10m")]
+    pub(crate) timeout: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        1_000,
+        { crate::commands::duration::HOUR_MS },
+    >,
 
     /// Caller-generated operation key, or one generated and returned by phux.
     #[usage(long, value_name = "HEX32")]
@@ -397,10 +408,10 @@ pub(crate) enum ResourceAction {
     /// never existed), 124 at `--timeout`, 2 for a bad argument. `--json`
     /// carries the exit status or signal and a `cursor` for `--after`.
     Wait {
-        /// Give up after this many seconds (exit 124), counted from the start
-        /// of the command. Default: wait forever.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// Give up after this long (exit 124), counted from the start of the
+        /// command. A bare number is seconds. Default: wait forever.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<crate::commands::duration::DurationArg>,
 
         /// Resume from the cursor a previous `resource wait` or `watch`
         /// printed: a close the server still holds is replayed instead of

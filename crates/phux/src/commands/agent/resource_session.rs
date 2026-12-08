@@ -69,6 +69,9 @@ pub(crate) enum SessionAction {
     Close {
         /// The session: its resource id, the pane hosting it, or `%name`.
         target: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 }
 

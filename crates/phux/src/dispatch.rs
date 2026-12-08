@@ -76,7 +76,7 @@ pub(crate) fn dispatch(
         Some(Command::Update(args)) => commands::update::run(args, socket),
         Some(Command::Channel(args)) => commands::channel::run(args, socket),
         Some(Command::Upgrade(args)) => {
-            commands::upgrade::run_upgrade(socket, args.close_agent_sessions)
+            commands::upgrade::run_upgrade(socket, args.close_agent_sessions, args.json.json)
         }
         Some(Command::Rename(args)) => commands::rename::run(args, socket),
         Some(Command::Lock(args)) => commands::org::run_lock(
@@ -118,6 +118,7 @@ pub(crate) fn dispatch(
         Some(Command::Lua(args)) => commands::lua::run(args, socket),
         Some(Command::Theme(args)) => commands::theme::run(args, socket),
         Some(Command::Omarchy(args)) => commands::omarchy::run_omarchy(&args.action, socket),
+        Some(Command::Terminfo(args)) => commands::terminfo::run(&args.action),
         Some(Command::Archive(args)) => commands::archive::run_archive(&args.action, socket),
         Some(Command::Tag(args)) => commands::tag::run(args, socket),
         Some(Command::StdioBridge(_)) => commands::stdio_bridge::run_stdio_bridge(socket),

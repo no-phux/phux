@@ -50,10 +50,10 @@ pub(crate) struct RecArgs {
     )]
     pub(crate) from: Option<std::path::PathBuf>,
 
-    /// Stop after SECS of recording (default: until Ctrl-C or the pane
-    /// exits).
-    #[usage(long, value_name = "SECS")]
-    pub(crate) duration: Option<u64>,
+    /// Stop after this long (default: until Ctrl-C or the pane exits). A
+    /// bare number is seconds.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) duration: Option<crate::commands::duration::DurationArg>,
 
     /// Animation sample rate for GIF/APNG output.
     #[usage(
@@ -66,14 +66,10 @@ pub(crate) struct RecArgs {
     )]
     pub(crate) fps: u8,
 
-    /// Collapse any pause longer than SECS down to SECS. 0 disables.
-    #[usage(
-        long = "idle-limit",
-        value_name = "SECS",
-        default = "2.0",
-        default_value_t = 2.0
-    )]
-    pub(crate) idle_limit: f64,
+    /// Collapse any pause longer than this down to it. A bare number is
+    /// seconds. 0 disables.
+    #[usage(long = "idle-limit", value_name = "DURATION", default = "2s")]
+    pub(crate) idle_limit: crate::commands::duration::DurationArg,
 
     /// Stop encoding and warn once the output reaches BYTES.
     #[usage(long = "max-bytes", value_name = "BYTES", default = "8388608", default_value_t = 8 * 1024 * 1024)]
@@ -131,11 +127,11 @@ pub(crate) struct PlayArgs {
     #[usage(long, value_name = "N", default = "1")]
     pub(crate) speed: play::SpeedArg,
 
-    /// Collapse any pause longer than SECS down to SECS. Defaults to
-    /// the idle limit the recording itself declares; 0 plays the raw
-    /// timeline.
-    #[usage(long = "idle-limit", value_name = "SECS")]
-    pub(crate) idle_limit: Option<f64>,
+    /// Collapse any pause longer than this down to it. A bare number is
+    /// seconds. Defaults to the idle limit the recording itself declares;
+    /// 0 plays the raw timeline.
+    #[usage(long = "idle-limit", value_name = "DURATION")]
+    pub(crate) idle_limit: Option<crate::commands::duration::DurationArg>,
 
     /// Repeat the recording. Bare `--loop` repeats until the pane is
     /// killed; `--loop N` plays it N times.

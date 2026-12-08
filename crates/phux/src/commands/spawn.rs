@@ -18,7 +18,7 @@ use phux_client::spawn::{PlacedSpawn, PlacedSpawnError};
 /// (`--idempotency-key`, ADR-0126).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct SpawnDurability {
-    /// `--retain[=SECS]`; `Some(0)` asks for the server's default.
+    /// `--retain[=DURATION]`; `Some(0)` asks for the server's default.
     pub(crate) retain_secs: Option<u32>,
     /// `--idempotency-key`, already parsed.
     pub(crate) idempotency_key: Option<IdempotencyKey>,
@@ -430,7 +430,8 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
                 argv: app.unwrap_or(command),
             },
             SpawnDurability {
-                retain_secs: retain,
+                retain_secs: retain
+                    .map(|retain| u32::try_from(retain.secs_ceil()).unwrap_or(u32::MAX)),
                 idempotency_key,
             },
             parent,

@@ -12,6 +12,7 @@
 mod blocks;
 mod hyprland;
 mod keys;
+mod menu;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ use phux_config::settings::Edit;
 use phux_config::theme::{FILE_KEY, ThemeSelection};
 
 use self::hyprland::Hyprland;
+use self::menu::menu_block;
 use crate::commands::OmarchyAction;
 
 /// The layer `setup` installs as the selected distro, after its `extends`.
@@ -40,37 +42,23 @@ phux={PHUX}\n\
 [[ -x $phux ]] || phux=$(command -v phux) || exit 0\n\
 \"$phux\" config reload >/dev/null 2>&1 || true\n";
 
-/// Rows `setup` adds to Omarchy's menu: Install > AI > Phux Rune
-/// until Rune is installed, and Learn > Phux beside Omarchy's own
-/// multiplexers. Each line is one JSONC entry.
-fn menu_block(phux: &str) -> String {
-    let rune = serde_json::json!({
-        "icon": "",
-        "label": "Phux Rune",
-        "description": "phux sessions and agents in one window",
-        "when": "! omarchy-cmd-present phux-rune && [[ ! -x $HOME/.local/bin/phux-rune ]]",
-        "action": "omarchy-launch-floating-terminal-with-presentation 'curl -fsSL https://phux.sh/install | sh -s -- --rune'",
-    });
-    let keys = serde_json::json!({
-        "icon": "",
-        "label": "Phux",
-        "action": format!(
-            "sh -c '{phux} omarchy keys | omarchy-menu-select \"Phux keybindings\" -- --width 800'"
-        ),
-    });
-    format!("\"install.ai.phux-rune\": {rune},\n\"learn.phux-keybindings\": {keys},")
-}
-
 pub(crate) fn run_omarchy(action: &OmarchyAction, socket: Option<PathBuf>) -> ExitCode {
-    let result = match action {
-        OmarchyAction::Setup { dry_run } => setup(*dry_run, socket),
-        OmarchyAction::Remove { dry_run } => remove(*dry_run, socket),
-        OmarchyAction::Status { json } => status(*json),
-        OmarchyAction::Keys => keys::print(),
+    let (json, command) = match action {
+        OmarchyAction::Setup { json, .. } => (*json, "omarchy setup"),
+        OmarchyAction::Remove { json, .. } => (*json, "omarchy remove"),
+        OmarchyAction::Status { .. } | OmarchyAction::Keys => (false, "omarchy"),
     };
-    result.unwrap_or_else(|err| {
-        error!("{err}");
-        ExitCode::FAILURE
+    crate::output::prose_as_json(json, command, || {
+        let result = match action {
+            OmarchyAction::Setup { dry_run, .. } => setup(*dry_run, socket),
+            OmarchyAction::Remove { dry_run, .. } => remove(*dry_run, socket),
+            OmarchyAction::Status { json } => status(*json),
+            OmarchyAction::Keys => keys::print(),
+        };
+        result.unwrap_or_else(|err| {
+            error!("{err}");
+            ExitCode::FAILURE
+        })
     })
 }
 

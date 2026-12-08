@@ -88,15 +88,12 @@ pub(crate) struct TakeArgs {
     /// Target selector (resolves to one pane).
     pub(crate) target: String,
 
-    /// Have the server release the lease after this many seconds, if this
-    /// command has not exited first. At most 4294967.
-    #[usage(
-        long,
-        value_name = "SECS",
-        validate = "int(value) <= 4294967",
-        validate_error = "must be at most 4294967 seconds (ttl_ms is a u32)"
-    )]
-    pub(crate) ttl: Option<u32>,
+    /// Have the server release the lease after this long, if this command
+    /// has not exited first. A bare number is seconds; at most 4294967s.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) ttl: Option<
+        crate::commands::duration::DurationArg<crate::commands::duration::Secs, 0, 4_294_967_000>,
+    >,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -368,9 +365,10 @@ pub(crate) struct AskArgs {
     #[usage(long = "suggest", value_name = "TEXT")]
     pub(crate) suggestions: Vec<String>,
 
-    /// Seconds the agent has already been waiting.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) elapsed_seconds: Option<u64>,
+    /// How long the agent has already been waiting. A bare number is
+    /// seconds.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) elapsed_seconds: Option<crate::commands::duration::DurationArg>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,

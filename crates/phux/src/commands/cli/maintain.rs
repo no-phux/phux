@@ -89,6 +89,9 @@ pub(crate) struct UpgradeArgs {
     /// running.
     #[usage(long)]
     pub(crate) close_agent_sessions: bool,
+
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
 }
 
 /// Diagnose the install: config, socket, server

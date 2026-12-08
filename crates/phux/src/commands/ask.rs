@@ -22,7 +22,9 @@ pub(crate) fn run(args: crate::commands::AskArgs, socket: Option<PathBuf>) -> Ex
                 id: args.id,
                 question: args.question,
                 suggestions: args.suggestions,
-                elapsed_seconds: args.elapsed_seconds,
+                elapsed_seconds: args
+                    .elapsed_seconds
+                    .map(crate::commands::duration::DurationArg::secs),
             };
             match phux_client::ask::report(ctx.socket(), pane.clone(), payload.clone()).await {
                 Ok(()) => Ok(print_success(&pane, &payload, json)),

@@ -199,7 +199,7 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
         webtransport,
         connect,
         hub,
-        exit_after_idle,
+        exit_after_idle.map(crate::commands::duration::DurationArg::secs_ceil),
         autosave.as_deref(),
         daemonize,
         seed_command.as_deref(),

@@ -19,7 +19,7 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 const REPLY_DEADLINE: Duration = Duration::from_secs(OPEN_URL_SECS + 10);
 
 pub(crate) fn run(args: &crate::commands::OpenUrlArgs, socket: Option<PathBuf>) -> ExitCode {
-    ctx::run_local(socket, false, |ctx| {
+    ctx::run_local(socket, args.json, |ctx| {
         let pane = crate::environment::own_terminal_id_on(ctx.socket()).ok_or_else(|| {
             let remedy = "run it in a pane of the server it talks to";
             Refusal::new(
@@ -56,6 +56,11 @@ pub(crate) fn run(args: &crate::commands::OpenUrlArgs, socket: Option<PathBuf>) 
                 CommandResult::Error { message, .. } => {
                     Err(refused(codes::TRANSPORT, &format!("not opened: {message}")))
                 }
+                _ if args.json => Ok(crate::output::json(&serde_json::json!({
+                    "schema_version": 1,
+                    "url": args.url,
+                    "opened": true,
+                }))),
                 _ => Ok(ExitCode::SUCCESS),
             }
         })

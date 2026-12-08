@@ -37,9 +37,9 @@ pub(crate) struct ClickArgs {
     /// After the click, wait until a tree document contains this text.
     #[usage(long, value_name = "TEXT")]
     wait_until: Option<String>,
-    /// Give up waiting after this many seconds.
-    #[usage(long, value_name = "SECS", requires("--wait-until"))]
-    timeout: Option<u64>,
+    /// Give up waiting after this long. A bare number is seconds.
+    #[usage(long, value_name = "DURATION", requires("--wait-until"))]
+    timeout: Option<crate::commands::duration::DurationArg>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     json: bool,
@@ -115,7 +115,15 @@ pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
                 until: Some(until),
                 out: None,
             };
-            super::run_follow(Kind::Tree, &args.target, sink, args.timeout, json, socket)
+            super::run_follow(
+                Kind::Tree,
+                &args.target,
+                sink,
+                args.timeout
+                    .map(crate::commands::duration::DurationArg::secs_ceil),
+                json,
+                socket,
+            )
         })
 }
 

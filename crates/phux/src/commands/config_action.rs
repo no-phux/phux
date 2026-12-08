@@ -59,6 +59,9 @@ pub(crate) enum ConfigAction {
         /// checkout) or a path to a distro layer `.toml` / directory.
         #[usage(long, value_name = "NAME_OR_PATH")]
         distro: Option<String>,
+
+        #[usage(flatten)]
+        json: super::JsonOpt,
     },
 
     /// Print the snippet that makes a shell mark prompts and commands
@@ -83,7 +86,11 @@ pub(crate) enum ConfigAction {
     /// Print the resolved config path
     ///
     /// Pure path math: prints the path whether or not the file exists.
-    Path,
+    /// `--json` prints `{"schema_version":1,"path":"...","exists":bool}`.
+    Path {
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
 
     /// Validate the config and report every problem, with full key paths
     ///
@@ -188,7 +195,10 @@ pub(crate) enum ConfigAction {
     /// theme, and status bar without restarting. Clients whose re-read
     /// fails keep their previous config. Deliberately explicit — the
     /// config file is never watched.
-    Reload,
+    Reload {
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
 
     /// Execute one locally configured plugin action on this machine
     Run {
@@ -198,9 +208,10 @@ pub(crate) enum ConfigAction {
         /// Plugin-local action id.
         action: String,
 
-        /// Give up after this many seconds. Omit to wait indefinitely.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// Give up after this long. A bare number is seconds. Omit to wait
+        /// indefinitely.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<crate::commands::duration::DurationArg>,
 
         /// Override the action cwd. Relative paths resolve under plugin root.
         #[usage(long, value_name = "PATH")]

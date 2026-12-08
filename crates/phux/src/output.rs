@@ -14,8 +14,26 @@ use std::process::{self, ExitCode};
 /// return — see `give_up` for why they exit instead of propagating.
 const EXIT_WRITE_FAILED: i32 = 1;
 
+mod machine;
+mod report;
+
+pub(crate) use machine::{error_document, finish};
+pub(crate) use report::prose_as_json;
+
+/// Note that the verb is writing its stdout document (see [`machine`]).
+fn writing() {
+    if machine::holding() {
+        machine::started_stdout();
+    }
+}
+
 /// Write `args` to stdout, then a newline. Backs `outln!`.
 pub(crate) fn line(args: fmt::Arguments<'_>) {
+    if report::capturing() {
+        report::capture(&format!("{args}\n"));
+        return;
+    }
+    writing();
     // One lock for the payload and its newline so a line can never be split
     // by another writer. The verbs are single-threaded today; taking the
     // lock explicitly costs nothing and removes the question.
@@ -25,12 +43,22 @@ pub(crate) fn line(args: fmt::Arguments<'_>) {
 
 /// Write `args` to stdout with no trailing newline. Backs `out!`.
 pub(crate) fn fragment(args: fmt::Arguments<'_>) {
+    if report::capturing() {
+        report::capture(&args.to_string());
+        return;
+    }
+    writing();
     let mut out = io::stdout().lock();
     settle(out.write_fmt(args));
 }
 
 /// Write raw bytes to stdout (payloads rendered elsewhere).
 pub(crate) fn bytes(buf: &[u8]) {
+    if report::capturing() {
+        report::capture(&String::from_utf8_lossy(buf));
+        return;
+    }
+    writing();
     let mut out = io::stdout().lock();
     settle(out.write_all(buf));
 }
@@ -38,6 +66,7 @@ pub(crate) fn bytes(buf: &[u8]) {
 /// Write raw bytes to stdout and flush now: `phux play` feeds a PTY, and a
 /// line-buffered partial line (a prompt) would paint late.
 pub(crate) fn bytes_now(buf: &[u8]) {
+    writing();
     // One lock for the write and the flush: a second `stdout().lock()` would
     // be a second chance for another writer to interleave between a chunk
     // and the flush that reveals it.
@@ -57,6 +86,7 @@ fn settle(result: io::Result<()>) {
         Severity::Error,
         format_args!("cannot write to stdout: {err}"),
     );
+    finish(ExitCode::from(1));
     process::exit(EXIT_WRITE_FAILED);
 }
 
@@ -183,30 +213,46 @@ pub(crate) fn human_line(severity: Severity, args: fmt::Arguments<'_>, color: bo
 }
 
 pub(crate) fn diagnostic(severity: Severity, args: fmt::Arguments<'_>) {
-    use std::io::IsTerminal as _;
-    // Legacy prose errors can still be reached under --json. Keep those
-    // machine-mode exceptions unstyled without changing their shape/status.
-    let color = !crate::json_output_requested() && color_enabled(io::stderr().is_terminal());
     // A refusal carries its remedies as trailing `hint: ` lines
     // (`phux_config::production::split_hints`); they print as hints.
     let text = args.to_string();
     let (message, hints) = phux_config::production::split_hints(&text);
+    // Under `--json` the line waits to learn whether it is a failure.
+    if machine::holding() && machine::hold(severity, message, &hints) {
+        return;
+    }
+    print_diagnostic(severity, message, &hints);
+}
+
+/// Print one diagnostic and its remedies now.
+fn print_diagnostic(severity: Severity, message: &str, hints: &[impl AsRef<str>]) {
+    use std::io::IsTerminal as _;
+    // Held lines printed after a `--json` success stay unstyled.
+    let color = !machine::holding() && color_enabled(io::stderr().is_terminal());
     let line = human_line(severity, format_args!("{message}"), color);
     // A `switch-host` successor that has not attached yet is still on the
     // previous process's alt screen; the message belongs on the shell's.
     phux_tui::attach::leave_inherited_alt_screen();
     let _ = writeln!(io::stderr().lock(), "{line}");
     for remedy in hints {
-        hint(format_args!("{remedy}"));
+        print_hint(remedy.as_ref());
     }
 }
 
 /// Remedies may span lines, but every line is an unstyled hint. A line
 /// that already carries the `hint: ` marker is not marked twice.
 pub(crate) fn hint(args: fmt::Arguments<'_>) {
+    let text = args.to_string();
+    if machine::holding() && machine::hold_hint(&text) {
+        return;
+    }
+    print_hint(&text);
+}
+
+fn print_hint(text: &str) {
     phux_tui::attach::leave_inherited_alt_screen();
     let mut stderr = io::stderr().lock();
-    for line in args.to_string().lines() {
+    for line in text.lines() {
         let line = line.trim_start();
         let line = line
             .strip_prefix(phux_config::production::HINT_PREFIX)

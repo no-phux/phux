@@ -19,17 +19,13 @@ pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCo
         Ok(s) => s,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(err) => {
-            error!("could not read {}: {err}", path.display());
-            return ExitCode::FAILURE;
+            return invalid(json, format!("could not read {}: {err}", path.display()));
         }
     };
     if layers {
         let provenance = match phux_config::merged_config_with_provenance(&user_input, &path) {
             Ok((_, provenance)) => provenance,
-            Err(err) => {
-                error!("{err}");
-                return ExitCode::FAILURE;
-            }
+            Err(err) => return invalid(json, err.to_string()),
         };
         if json {
             return config_json::print_layers_json(&path, &provenance);
@@ -53,6 +49,19 @@ pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCo
             ExitCode::FAILURE
         }
     }
+}
+
+/// A config that cannot be read or merged: `invalid_config`, exit 1.
+fn invalid(json: bool, message: String) -> ExitCode {
+    let remedy = "fix the file, then run `phux config check`";
+    crate::commands::json_err::Refusal::new(
+        crate::commands::json_err::codes::INVALID_CONFIG,
+        message.clone(),
+        remedy,
+        1,
+    )
+    .with_human(vec![message])
+    .emit(json)
 }
 
 /// Render the provenance view: the layer stack, then one row per

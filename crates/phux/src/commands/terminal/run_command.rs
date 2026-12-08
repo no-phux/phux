@@ -42,7 +42,8 @@ pub(super) fn run(
         },
         None => uuid::Uuid::new_v4().simple().to_string(),
     };
-    if !(1..=MAX_EXECUTION_WAIT_SECS).contains(&args.timeout) || args.argv.is_empty() {
+    let timeout = u32::try_from(args.timeout.secs_ceil()).unwrap_or(u32::MAX);
+    if !(1..=MAX_EXECUTION_WAIT_SECS).contains(&timeout) || args.argv.is_empty() {
         return invocation_error(
             "invalid_argument",
             "supply argv and a timeout from 1 through 3600 seconds",
@@ -107,7 +108,7 @@ async fn execute(
     };
     let query = ExecutionResultRequest {
         execution: pin,
-        timeout_secs: Some(args.timeout),
+        timeout_secs: Some(u32::try_from(args.timeout.secs_ceil()).unwrap_or(u32::MAX)),
     };
     let exact = match execution::result_on(&target.dial(), &query).await {
         Ok(exact) => exact,

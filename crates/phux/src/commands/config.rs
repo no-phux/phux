@@ -35,12 +35,26 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
             json,
         } => import_tmux::run(tmux_socket.as_deref(), output.as_deref(), *apply, *json),
         ConfigAction::ShellIntegration { shell } => super::shell_integration::run(*shell),
-        ConfigAction::Path => {
-            outln!("{}", config_loader::config_path().display());
+        ConfigAction::Path { json } => {
+            let path = config_loader::config_path();
+            if json.json {
+                return crate::output::json(&serde_json::json!({
+                    "schema_version": 1,
+                    "path": path.display().to_string(),
+                    "exists": path.exists(),
+                }));
+            }
+            outln!("{}", path.display());
             ExitCode::SUCCESS
         }
         ConfigAction::Check { path, json } => run_config_check(path.as_deref(), *json),
-        ConfigAction::Init { force, distro } => run_config_init(*force, distro.as_deref()),
+        ConfigAction::Init {
+            force,
+            distro,
+            json,
+        } => crate::output::prose_as_json(json.json, "config init", || {
+            run_config_init(*force, distro.as_deref())
+        }),
         ConfigAction::Show {
             default,
             layers,
@@ -50,7 +64,9 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
         ConfigAction::Plugins { json } => run_config_plugins(*json),
         ConfigAction::Labs { action } => labs::run(action),
         ConfigAction::Agents { json } => run_config_agents(*json, socket),
-        ConfigAction::Reload => run_config_reload(socket),
+        ConfigAction::Reload { json } => {
+            crate::output::prose_as_json(json.json, "config reload", || run_config_reload(socket))
+        }
         ConfigAction::Run {
             plugin,
             action,
@@ -62,7 +78,7 @@ pub(crate) fn run_config(action: &ConfigAction, socket: Option<std::path::PathBu
         } => actions::run(
             plugin,
             action,
-            *timeout,
+            timeout.map(super::duration::DurationArg::get),
             cwd.clone(),
             target_json.as_deref(),
             input_json.as_deref(),

@@ -208,13 +208,14 @@ fn misplaced_flag_hint_follows_the_flag_position() {
     );
     assert!(!nested.contains("`phux ls`"), "{nested}");
     // A relative under the same verb that takes the flag is offered.
-    let relative = hint(&["phux", "config", "path", "--json"]).expect("hint");
+    let relative = hint(&["phux", "config", "shell-integration", "zsh", "--json"]).expect("hint");
     assert!(
-        relative.starts_with("`phux config path` does not take `--json`; `phux config "),
+        relative
+            .starts_with("`phux config shell-integration` does not take `--json`; `phux config "),
         "{relative}"
     );
     assert!(
-        relative.ends_with("see `phux config path --help`"),
+        relative.ends_with("see `phux config shell-integration --help`"),
         "{relative}"
     );
     assert!(!relative.contains("`phux ls`"), "{relative}");

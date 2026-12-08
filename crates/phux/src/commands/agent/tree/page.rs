@@ -24,9 +24,10 @@ pub(crate) enum PageAction {
         /// The pane the documents bind to; this process's own pane when absent.
         #[usage(long, value_name = "PANE")]
         pane: Option<String>,
-        /// Milliseconds between accessibility-tree reads (default 1000).
-        #[usage(long, value_name = "MS")]
-        interval: Option<u64>,
+        /// How long between accessibility-tree reads (default 1s). A bare
+        /// number is milliseconds.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
         /// Exit once this process is gone, as the app that launched the mirror passes its own.
         #[usage(long, value_name = "PID")]
         parent_pid: Option<u32>,
@@ -157,7 +158,8 @@ pub(crate) fn run_page(action: &PageAction, socket: Option<PathBuf>) -> ExitCode
                     page,
                     port: port.unwrap_or(9222),
                     pane: pane.as_deref(),
-                    interval_ms: interval.unwrap_or(1000),
+                    interval_ms: interval
+                        .map_or(1000, crate::commands::duration::DurationArg::millis),
                     frames,
                     json: *json,
                     socket,

@@ -17,7 +17,9 @@ use super::workload::Report;
 mod grant;
 mod store;
 
-pub(crate) use grant::parse_ttl;
+/// A share grant's lifetime: from 1 second through 12 hours.
+pub(crate) type ShareTtl =
+    super::duration::DurationArg<super::duration::Secs, 1_000, { 12 * super::duration::HOUR_MS }>;
 
 /// `ro` or `rw` on `phux share grant --access`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -192,10 +194,10 @@ pub(crate) enum ShareAction {
         /// Return rows with a sequence greater than this.
         #[usage(long, default = "0", default_value_t = 0)]
         after: u64,
-        /// Seconds to wait for a row. At most 60. Zero returns what is
-        /// already there.
-        #[usage(long, default = "0", default_value_t = 0)]
-        wait: u64,
+        /// How long to wait for a row, at most 1m. A bare number is
+        /// seconds. Zero returns what is already there.
+        #[usage(long, default = "0", value_name = "DURATION")]
+        wait: super::duration::DurationArg<super::duration::Secs, 0, 60_000>,
         /// Most rows to return. At most 1000.
         #[usage(long, default = "100", default_value_t = 100)]
         limit: u32,
@@ -216,10 +218,9 @@ pub(crate) enum ShareAction {
         /// `ro` or `rw`.
         #[usage(long, value_enum)]
         access: ShareAccessFlag,
-        /// Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds. Default 1h,
-        /// maximum 12h.
+        /// Lifetime, at most 12h. A bare number is seconds.
         #[usage(long, default = "1h", value_name = "DURATION")]
-        ttl: String,
+        ttl: ShareTtl,
         /// Refused. A share grant always expires.
         #[usage(long)]
         no_expiry: bool,
@@ -439,7 +440,7 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             &name,
             phux_protocol::share::ShareRequest::Changes {
                 after,
-                wait_secs: wait,
+                wait_secs: wait.secs_ceil(),
                 limit,
             },
         ),

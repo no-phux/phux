@@ -38,7 +38,7 @@ impl TicketMode {
         mail_only: bool,
         share_only: bool,
         access: Option<&str>,
-        ttl: Option<&str>,
+        ttl: Option<i64>,
         no_expiry: bool,
     ) -> Self {
         if mail_only && share_only {
@@ -83,10 +83,7 @@ impl TicketMode {
         let ttl = match ttl {
             None if no_expiry => None,
             None => Some(phux_server::workload::DEFAULT_SHARE_TTL_SECONDS),
-            Some(text) => match crate::commands::share::parse_ttl(text) {
-                Ok(seconds) => Some(seconds),
-                Err(err) => return Self::Invalid(err),
-            },
+            Some(seconds) => Some(seconds),
         };
         Self::Share { access, ttl }
     }

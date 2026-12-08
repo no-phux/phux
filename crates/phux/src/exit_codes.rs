@@ -104,7 +104,11 @@ pub(crate) const EXIT_CODES: &[ExitCodeSpec] = &[
     },
     ExitCodeSpec {
         code: EXIT_WAIT_TIMEOUT,
-        lines: &["`phux wait` gave up because `--timeout` expired."],
+        lines: &[
+            "A waiting verb (`wait`, `watch`, `resource wait`, `agent",
+            "wait`, `agent start`, `agent prompt --wait`) gave up because",
+            "`--timeout` expired.",
+        ],
     },
     ExitCodeSpec {
         code: EXIT_RUN_TIMEOUT,

@@ -72,10 +72,11 @@ pub(crate) enum SurfaceAction {
         /// The pane the surface binds to; this process's own pane when absent.
         #[usage(long, value_name = "PANE")]
         pane: Option<String>,
-        /// Milliseconds between captures while no input arrives (default
-        /// 1000). After input it captures 50ms later, then every 150ms for 2s.
-        #[usage(long, value_name = "MS")]
-        interval: Option<u64>,
+        /// How long between captures while no input arrives (default 1s). A
+        /// bare number is milliseconds. After input it captures 50ms later,
+        /// then every 150ms for 2s.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
         /// Exit once this process is gone, as the app that launched the mirror passes its own.
         #[usage(long, value_name = "PID")]
         parent_pid: Option<u32>,
@@ -114,9 +115,9 @@ pub(crate) enum SurfaceAction {
         /// Where each image goes; stdout when absent.
         #[usage(long, value_name = "PATH")]
         out: Option<PathBuf>,
-        /// Give up after this many seconds.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// Give up after this long. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<crate::commands::duration::DurationArg>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
@@ -156,7 +157,8 @@ pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> Ex
                     window,
                     window_id: *window_id,
                     pane: pane.as_deref(),
-                    interval_ms: interval.unwrap_or(1000),
+                    interval_ms: interval
+                        .map_or(1000, crate::commands::duration::DurationArg::millis),
                     frames,
                     dry_run_input: *dry_run_input,
                     json: *json,
@@ -182,7 +184,7 @@ pub(crate) fn run_surface(action: &SurfaceAction, socket: Option<PathBuf>) -> Ex
                 until: None,
                 out: out.as_deref(),
             },
-            *timeout,
+            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
             *json,
             socket,
         ),

@@ -275,6 +275,9 @@ pub const JSON_SERIALIZE: &str = "json_serialize";
 pub const IO: &str = "io";
 /// A client-side invariant this binary should never break.
 pub const INTERNAL_ERROR: &str = "internal_error";
+/// A verb failed with no more specific code; `message` says why and the
+/// exit code is the verb's own.
+pub const CLI_ERROR: &str = "cli_error";
 /// `snapshot --format html|vt` got an `Ok` reply with no rendered
 /// capture: either the server predates `--format` (its `GET_SCREEN`
 /// decoder silently drops the trailing byte, D9) or a D9-or-later

@@ -350,7 +350,10 @@ fn retain_and_key_flags_parse_before_the_command() {
     else {
         panic!("expected Spawn");
     };
-    assert_eq!(retain, Some(30));
+    assert_eq!(
+        retain.map(crate::commands::duration::DurationArg::secs),
+        Some(30)
+    );
     assert_eq!(
         idempotency_key.as_deref(),
         Some("0123456789abcdef0123456789abcdef")
@@ -363,7 +366,11 @@ fn retain_and_key_flags_parse_before_the_command() {
     else {
         panic!("expected Spawn");
     };
-    assert_eq!(retain, Some(0), "bare --retain asks for the server default");
+    assert_eq!(
+        retain.map(crate::commands::duration::DurationArg::secs),
+        Some(0),
+        "bare --retain asks for the server default"
+    );
 }
 
 #[test]

@@ -133,16 +133,18 @@ pub(crate) struct WaitArgs {
     #[usage(long)]
     pub(crate) output_only: bool,
 
-    /// Succeed once the matched lines hold still for this many
-    /// milliseconds. Default when neither `--until` nor `--regex` is given.
-    #[usage(long, value_name = "MS")]
-    pub(crate) idle: Option<u64>,
+    /// Succeed once the matched lines hold still for this long. A bare
+    /// number is milliseconds. Default when neither `--until` nor `--regex`
+    /// is given.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) idle:
+        Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
 
-    /// Give up after this many seconds (exit 124), counted from the start
-    /// of the command. The first read always gets at least 2s, so 0 checks
-    /// the condition once. Default: wait forever.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up after this long (exit 124), counted from the start of the
+    /// command. A bare number is seconds. The first read always gets at
+    /// least 2s, so 0 checks the condition once. Default: wait forever.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -157,7 +159,7 @@ pub(crate) struct WaitArgs {
             (one JSON object with `--json`). The subscription neither attaches nor \
             resizes the pane. Omit TARGET for the most-recently-focused session.\n\n\
             With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` \
-            prints the first matching event and exits 0; `--timeout SECS` exits \
+            prints the first matching event and exits 0; `--timeout DURATION` exits \
             124; a stream the server closes before an `--until` event exits 1.",
     example = "phux watch build",
     example = "phux watch --json work:1.0",
@@ -175,10 +177,11 @@ pub(crate) struct WatchArgs {
     #[usage(long, value_name = "EVENT")]
     pub(crate) until: Vec<String>,
 
-    /// Give up after this many seconds (exit 124). Subscribing always gets
-    /// at least 2 seconds. Default: stream until EOF or Ctrl-C.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up after this long (exit 124). A bare number is seconds.
+    /// Subscribing always gets at least 2s. Default: stream until EOF or
+    /// Ctrl-C.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
     /// Resume from the cursor a previous run printed as its last stderr
     /// line: events the server still holds since then are replayed first.

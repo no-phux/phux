@@ -50,7 +50,7 @@ pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) 
         } => run_wait(
             &local_socket(),
             target,
-            *timeout,
+            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
             after.as_deref(),
             json.json,
         ),

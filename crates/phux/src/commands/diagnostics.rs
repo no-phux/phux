@@ -61,12 +61,8 @@ pub(crate) fn server_pid(socket: &Path) -> Option<i32> {
 /// Print a "no server" diagnostic for a connect-time error, or a generic
 /// one otherwise. Returns the failure exit code for the caller to bubble.
 pub(crate) fn report_no_server(err: &AttachError, socket_path: &Path, verb: &str) -> ExitCode {
-    crate::output::error_block(
-        report_lines(err, socket_path, verb)
-            .iter()
-            .map(String::as_str),
-    );
-    ExitCode::from(crate::exit_codes::transport_exit(err))
+    // The same lines for a person; under `--json`, the `no_server` document.
+    super::json_err::report_no_server(crate::json_output_requested(), err, socket_path, verb)
 }
 
 /// The lines [`report_no_server`] prints, against this process's server log.

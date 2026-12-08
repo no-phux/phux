@@ -16,8 +16,10 @@ use crate::commands::sh_quote;
 mod adoption;
 mod linger;
 mod live_unit;
+mod logs;
 mod policy;
 mod reconcile;
+mod status_json;
 pub(crate) mod supervision;
 mod unit;
 
@@ -31,6 +33,7 @@ use adoption::{
 };
 pub(crate) use linger::probe_linger;
 pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};
+use logs::{count_client_logs, run_logs, run_prune_logs};
 use policy::settle_policy;
 pub(crate) use policy::write_paired_mode;
 
@@ -1529,67 +1532,6 @@ fn status_report(
     Ok(StatusReport { text, running })
 }
 
-/// `phux service logs` — tail the canonical server log (the same file the
-/// unit and the auto-spawn path write), via the same code as
-/// `phux logs --server`.
-pub(crate) fn run_logs(follow: bool, lines: u32) -> ExitCode {
-    let log = phux_config::instance::server_log_path();
-    let missing = format!(
-        "phux service: no log at {} yet.\n\
-         A server writes it when it next starts; `phux logs` lists every log path.",
-        log.display()
-    );
-    super::logs::tail_file(&log, follow, lines, &missing)
-}
-
-/// `phux service prune-logs` — delete the per-pid client logs. Explicit, never
-/// a side effect of install.
-pub(crate) fn run_prune_logs(dry_run: bool) -> ExitCode {
-    let dir = phux_config::instance::state_dir();
-    let entries = match super::logs::client_log_paths(&dir) {
-        Ok(entries) => entries,
-        Err(err) => {
-            error!("service: could not read {}: {err}", dir.display());
-            return ExitCode::FAILURE;
-        }
-    };
-
-    if entries.is_empty() {
-        outln!("No client logs in {}.", dir.display());
-        return ExitCode::SUCCESS;
-    }
-
-    if dry_run {
-        outln!(
-            "{} client logs in {} (not removed).",
-            entries.len(),
-            dir.display()
-        );
-        return ExitCode::SUCCESS;
-    }
-
-    let mut removed = 0_usize;
-    let mut failed = 0_usize;
-    for path in &entries {
-        if std::fs::remove_file(path).is_ok() {
-            removed += 1;
-        } else {
-            failed += 1;
-        }
-    }
-    outln!("Removed {removed} client logs from {}.", dir.display());
-    if failed > 0 {
-        error!("service: {failed} could not be removed.");
-        return ExitCode::FAILURE;
-    }
-    ExitCode::SUCCESS
-}
-
-/// How many client logs are in the state dir (advisory, for the install report).
-fn count_client_logs() -> std::io::Result<usize> {
-    super::logs::client_log_paths(&phux_config::instance::state_dir()).map(|paths| paths.len())
-}
-
 /// A path as a string, lossily.
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
@@ -1637,24 +1579,36 @@ pub(crate) fn run(args: crate::commands::ServiceArgs, socket: Option<PathBuf>) -
             hub,
             adopt,
             print,
-        } => run_install(
-            quic,
-            listen,
-            restore,
-            socket,
-            hub,
-            if adopt {
-                Takeover::Adopt
-            } else {
-                Takeover::Refuse
-            },
-            print,
-        ),
-        ServiceAction::Reconcile { print } => run_reconcile(print),
-        ServiceAction::Uninstall => run_uninstall(),
-        ServiceAction::Status => run_status(),
+            json,
+        } => crate::output::prose_as_json(json.json, "service install", || {
+            run_install(
+                quic,
+                listen,
+                restore,
+                socket,
+                hub,
+                if adopt {
+                    Takeover::Adopt
+                } else {
+                    Takeover::Refuse
+                },
+                print,
+            )
+        }),
+        ServiceAction::Reconcile { print, json } => {
+            crate::output::prose_as_json(json.json, "service reconcile", || run_reconcile(print))
+        }
+        ServiceAction::Uninstall { json } => {
+            crate::output::prose_as_json(json.json, "service uninstall", run_uninstall)
+        }
+        ServiceAction::Status { json } if json.json => status_json::run(),
+        ServiceAction::Status { .. } => run_status(),
         ServiceAction::Logs { follow, lines } => run_logs(follow, lines),
-        ServiceAction::PruneLogs { dry_run } => run_prune_logs(dry_run),
+        ServiceAction::PruneLogs { dry_run, json } => {
+            crate::output::prose_as_json(json.json, "service prune-logs", || {
+                run_prune_logs(dry_run)
+            })
+        }
     }
 }
 

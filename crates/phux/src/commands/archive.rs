@@ -43,11 +43,13 @@ pub(crate) fn run_archive(action: &ArchiveAction, socket: Option<PathBuf>) -> Ex
         ArchiveAction::Import {
             archive,
             plan: true,
-        } => print_plan(archive),
+            json,
+        } => crate::output::prose_as_json(*json, "archive import --plan", || print_plan(archive)),
         ArchiveAction::Import {
             archive,
             plan: false,
-        } => run_import(archive, socket),
+            json,
+        } => crate::output::prose_as_json(*json, "archive import", || run_import(archive, socket)),
     }
 }
 

@@ -95,7 +95,7 @@ pub(crate) fn run(args: crate::commands::PlayArgs, socket: Option<PathBuf>) -> E
         file: &file,
         target: target.as_deref(),
         speed: speed.0,
-        idle_limit,
+        idle_limit: idle_limit.map(|limit| limit.get().as_secs_f64()),
         // The CLI spells "repeat forever" as `--loop` with no value,
         // which clap fills in as 0; `passes` carries that as `None` so
         // the player's loop condition is a plain "count remaining".

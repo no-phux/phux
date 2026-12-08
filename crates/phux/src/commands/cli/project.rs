@@ -76,6 +76,9 @@ pub(crate) enum ProjectAction {
     Init {
         /// Project name or directory (default: the current one).
         target: Option<String>,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Validate a recipe and approve its exact bytes on this machine
@@ -85,12 +88,18 @@ pub(crate) enum ProjectAction {
     Trust {
         /// Project name or directory (default: the current one).
         target: Option<String>,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Withdraw this machine's approval of a recipe
     Untrust {
         /// Project name or directory (default: the current one).
         target: Option<String>,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Report whether a recipe is approved: exit 0 trusted, 1 untrusted or

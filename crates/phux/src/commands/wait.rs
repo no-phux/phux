@@ -30,7 +30,7 @@ pub(crate) struct WaitArgs<'a> {
     pub(crate) tail: Option<u32>,
     /// `--output-only`: skip the shell's echo of typed input.
     pub(crate) output_only: bool,
-    /// `--timeout SECS`.
+    /// `--timeout DURATION`.
     pub(crate) timeout: Option<u64>,
     /// `--json`.
     pub(crate) json: bool,
@@ -219,10 +219,10 @@ pub(crate) fn run(args: crate::commands::WaitArgs, socket: Option<PathBuf>) -> E
         session: session.as_deref(),
         until,
         regex,
-        idle,
+        idle: idle.map(crate::commands::duration::DurationArg::millis),
         tail,
         output_only,
-        timeout,
+        timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
         json: json.json,
         socket,
     })

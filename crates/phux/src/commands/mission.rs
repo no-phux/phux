@@ -137,10 +137,10 @@ pub(crate) enum MissionAction {
     /// task's agent state into the task. It exits after `--idle-exit`
     /// seconds without a request only when nothing is working or queued.
     Keeper {
-        /// Seconds without a request before exiting, when no task is working
-        /// or queued. Default 600.
-        #[usage(long, value_name = "SECS")]
-        idle_exit: Option<u64>,
+        /// How long without a request before exiting, when no task is
+        /// working or queued. Default 10m. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        idle_exit: Option<crate::commands::duration::DurationArg>,
         /// phux server socket to project from. Defaults to `PHUX_SOCKET`,
         /// then this profile's socket.
         #[usage(long, value_name = "PATH")]
@@ -198,7 +198,10 @@ fn run_action(
         server_socket,
     } = action
     {
-        return Ok(keeper(idle_exit, server_socket.or(socket)));
+        return Ok(keeper(
+            idle_exit.map(super::duration::DurationArg::secs_ceil),
+            server_socket.or(socket),
+        ));
     }
     let json = wants_json(&action);
     let store = client_watching(json, socket.clone())?;
