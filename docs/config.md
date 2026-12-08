@@ -152,12 +152,16 @@ sidebar-width = 280               # points, 160 to 480; unset follows the window
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+smooth-scroll = false             # wheel notches and Page Up/Down land whole rows
+trackpad-gestures = false         # no pinch-to-zoom or sidebar swipe over panes
 ```
 
 `quick-terminal` shows a session named `quick` over the front app; `phux
 attach quick` reaches it too. `ssh-agent` matters because an app opened from
 the Dock doesn't see your shell's `SSH_AUTH_SOCK` ([SSH](./ssh.md)). The
-right-Cmd tap is the [chief of staff](./acp.md). `[rune.keys]` binds Rune's
+right-Cmd tap is the [chief of staff](./acp.md). `smooth-scroll` and
+`trackpad-gestures` are on unless set false ([pointer and
+trackpad](../clients/rune/POINTER.md)). `[rune.keys]` binds Rune's
 shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
 
 ### Markdown viewer

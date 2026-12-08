@@ -26,6 +26,7 @@ use divider::step_of;
 pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let t = ink;
     desk.scale.set(cx.env().scale);
+    desk.ease_on(super::motion::wheel(t));
     desk.connection.painted.replace(None);
     let area = el()
         .key("terminal")
@@ -315,7 +316,8 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
     let host = headed(desk, id, several, focused, host, t);
-    let frame = framed(desk, id, host, ground, lit, t).children(joining.then(|| {
+    let frame = framed(desk, id, host, ground, lit, t);
+    let frame = super::motion::pinched(frame, desk.pinch(id), t).children(joining.then(|| {
         // Draw over the pane's rim so focus never hides the drop target.
         let radius = if desk.phone.is_some() {
             0.0
@@ -437,6 +439,7 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         id.clone(),
         id.clone(),
     );
+    let (pinched, tapped) = (id.clone(), id.clone());
     let pad = terminal_padding(desk);
     let linked = desk.pointer.hover.as_ref().is_some_and(|(t, _)| t == id);
     host.cursor(if linked {
@@ -476,11 +479,20 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
             d.pointer_left(&left);
         }
     })
-    .on_wheel(move |d: &mut Desk, event, _| {
+    .on_wheel(move |d: &mut Desk, event, tx| {
         let at = (event.x - pad, event.y - pad);
-        d.wheel_by(&wheel, at, event.dy, event.mods, event.precise);
+        d.swipe(&wheel, at.0, &event);
+        // A notch is a wheel's, whatever the platform calls its deltas.
+        if event.precise && !event.notch {
+            d.wheel_by(&wheel, at, event.dy, event.mods, true);
+        } else {
+            d.wheel_notch(&wheel, at, event.dy, event.mods);
+            d.wake_ease(tx);
+        }
         true
     })
+    .on_magnify(move |d: &mut Desk, event, _| d.magnify(&pinched, event))
+    .on_smart_magnify(move |d: &mut Desk, _, _, _| d.smart_magnify(&tapped))
     // The terminal owns the entire gesture, including stationary word holds.
     // Rune must neither add touch slop nor turn its lift into a context menu.
     .touch_drags_at_once()

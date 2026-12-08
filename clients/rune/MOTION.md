@@ -27,6 +27,12 @@ lets it go; a coast's bounce there has no cell, since a phone scrolls
 history a whole row at a time, which the gate reads as jumps, and
 `a_coast_into_history_top_bounces_there` pins it instead.
 
+The window's cells (`src/motion_gate/window.rs`) resize the window
+itself, its corner dragged a step a frame (`Runtime::set_viewport`): the
+panes stay flush with its edge every frame, while the sizes the programs
+hear are coalesced (`desk::frame::coalesce`, budgeted in
+`grid::budget`'s `window_resize` phase).
+
 `MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame
 times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
 virtual clock is not the same as on time, and a gesture that rebuilds

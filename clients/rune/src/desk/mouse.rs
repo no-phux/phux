@@ -318,7 +318,8 @@ impl Desk {
     }
 
     /// [`Self::wheel`]. `precise` deltas, a trackpad's, scroll history
-    /// point by point (`mouse::glide`).
+    /// point by point (`mouse::glide`). A mouse wheel's notches come
+    /// through [`Self::wheel_notch`], which eases them through history.
     pub fn wheel_by(
         &mut self,
         terminal: &ResourceId,
@@ -332,6 +333,10 @@ impl Desk {
         };
         let reported = self.mouse_mode(terminal) != MouseMode::None && !mods.shift;
         let history = !reported && !client.is_alt_screen(terminal);
+        // A trackpad takes over from a wheel's travel.
+        if precise {
+            self.stop_ease();
+        }
         let steps = self.wheel_steps(terminal, dy, precise && history);
         if steps == 0 {
             return;
@@ -466,12 +471,17 @@ fn cell_center(metrics: &crate::grid::Metrics, col: u16, row: u16) -> (f64, f64)
     )
 }
 
+mod ease;
+#[cfg(test)]
+mod ease_tests;
 mod glide;
 #[cfg(test)]
 mod glide_tests;
+mod rail;
 #[cfg(test)]
 mod tracking_tests;
 
+pub(crate) use ease::Ease;
 pub(crate) use glide::Wheel;
 
 #[cfg(test)]

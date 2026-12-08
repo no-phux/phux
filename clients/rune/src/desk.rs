@@ -37,6 +37,7 @@ mod find;
 mod fleet;
 mod frame;
 pub(crate) mod galaxy;
+mod gestures;
 mod home;
 mod inbox;
 mod input;
@@ -487,13 +488,13 @@ impl Desk {
         // After `open_wanted`, so a pane just shown is followed this poll.
         changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();
-        changed |= self.autoscroll(tx);
+        changed |= self.autoscroll(tx) | self.tick_wheel(tx);
         changed |= self.phone_touch_tick(tx);
         self.keep_find();
         self.keep_copy_mode();
         // Also re-snaps cells after a display-scale change.
         self.fit();
-        self.wake_phone_fit(tx);
+        self.wake_fits(tx);
         changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }
 }

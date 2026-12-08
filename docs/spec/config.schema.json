@@ -1631,6 +1631,14 @@
             "null"
           ]
         },
+        "smooth-scroll": {
+          "default": null,
+          "description": "A mouse wheel's notches and Page Up/Down ease through history point\nby point instead of landing whole rows; Reduce Motion lands them\nwhole either way. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "ssh-agent": {
           "default": null,
           "description": "Socket of the SSH agent `ssh://` hosts use, such as\n`\"~/.1password/agent.sock\"`: an app opened from the Dock does not\nsee the shell's `SSH_AUTH_SOCK`.",
@@ -1678,6 +1686,14 @@
           ],
           "default": null,
           "description": "The title bar: `\"shown\"`, `\"hover\"` (hidden until the pointer reaches\nthe window's top edge) or `\"hidden\"`."
+        },
+        "trackpad-gestures": {
+          "default": null,
+          "description": "Trackpad gestures over the panes: spread two fingers over a pane to\nzoom it and pinch to restore it, double-tap with two fingers to\ntoggle zoom, and swipe sideways from the sidebar's edge to show or\nhide it. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "wheel-arrows": {
           "default": null,
@@ -2849,11 +2865,13 @@
         "quick-terminal-size": null,
         "recent-first": null,
         "sidebar-width": null,
+        "smooth-scroll": null,
         "ssh-agent": null,
         "system-accent": null,
         "tab-bar": null,
         "theme": null,
         "title-bar": null,
+        "trackpad-gestures": null,
         "wheel-arrows": null
       },
       "description": "`[rune]`: settings the Rune desktop app reads; ignored elsewhere."

@@ -26,12 +26,15 @@ use phux_client_runtime::control::{Event, Topology};
 
 mod chrome;
 mod film;
+mod gestures;
+mod history;
 mod overlays;
 mod panes;
 mod phone;
 mod sidebar;
 mod tabs;
 mod times;
+mod window;
 
 /// Frames a second the gate records at: a 120 Hz display's.
 const HZ: f64 = 120.0;
@@ -236,22 +239,28 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
 fn motion_gate() {
     let cells: Vec<_> = [
         chrome::cells(),
+        gestures::cells(),
+        history::cells(),
         overlays::cells(),
         panes::cells(),
         phone::cells(),
         sidebar::cells(),
         tabs::cells(),
+        window::cells(),
     ]
     .into_iter()
     .flatten()
     .collect();
     let allow: Vec<_> = [
         chrome::allow(),
+        gestures::allow(),
+        history::allow(),
         overlays::allow(),
         panes::allow(),
         phone::allow(),
         sidebar::allow(),
         tabs::allow(),
+        window::allow(),
     ]
     .into_iter()
     .flatten()

@@ -6,7 +6,6 @@
 pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
 use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::{CloseAt, close_button};
-use phux_client_runtime::publication::GridFrame;
 use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{El, TextStyle, Transition, col, el, row, text, text_input};
@@ -14,7 +13,7 @@ use rune_kit::toast_stack::{PEEK, ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, ToastRegion};
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
-use super::{badge, icons, keep_from_pane, terminal_padding};
+use super::{badge, icons, keep_from_pane};
 use crate::desk::notice::ToastInput;
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
@@ -470,88 +469,8 @@ fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
     }
 }
 
-/// The pill's words: how much arrived while you were back in history.
-fn live_words(unread: u64) -> String {
-    match unread {
-        0 => "Back to live".to_owned(),
-        1 => "1 new line".to_owned(),
-        n => format!("{n} new lines"),
-    }
-}
-
-/// Where the viewport sits in history, and a pill back to the live tail,
-/// only while scrolled back. The pill is a button: the primary fill while
-/// lines wait, quiet otherwise.
-pub(super) fn history(
-    desk: &Desk,
-    id: &ResourceId,
-    frame: &GridFrame,
-    area: [f32; 2],
-    p: &Tokens,
-) -> Vec<El> {
-    let t = p;
-    let s = &t.space;
-    let bar = frame.scrollbar;
-    if bar.at_tail() || bar.total == 0 {
-        return Vec::new();
-    }
-    let track = area[1];
-    let thumb = (bar.len as f32 / bar.total as f32 * track).clamp(s.s6.min(track), track);
-    // Not at the tail, so there is history above or below to travel.
-    let travel = bar.total.saturating_sub(bar.len).max(1) as f32;
-    let top = bar.offset as f32 / travel * (track - thumb);
-    let rail_w = s.s1;
-    let pad = terminal_padding(desk);
-    // On the phone the rail sits just inside the grid's trailing edge.
-    let rail_offset = if pad == 0.0 {
-        -rail_w
-    } else {
-        (pad - rail_w) / 2.0
-    };
-    let rail = el()
-        .key(format!("rail-{id}"))
-        .absolute(
-            pad + area[0] + rail_offset,
-            pad + top.clamp(0.0, track - thumb),
-        )
-        .w(rail_w)
-        .h(thumb)
-        .radius(t.radius.full)
-        .fill(t.roles.border.strong.paint())
-        .inert();
-    let unread = desk.unread_rows(id);
-    let target = id.clone();
-    let variant = if unread > 0 {
-        ButtonVariant::Submit
-    } else {
-        ButtonVariant::GhostMuted
-    };
-    let pill = Button::new(live_words(unread))
-        .variant(variant)
-        .icon(&icons::ARROW_DOWN)
-        .on_press(move |d: &mut Desk| d.follow_live(&target))
-        .build(&t.kit)
-        .key(format!("live-{id}"))
-        .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
-        .transition(pop(t));
-    // Unread, the pill is the accent's own button; read, it is floating
-    // glass over the history it brings you back from.
-    let pill = if unread == 0 {
-        let overlay = t.roles.layer.overlay;
-        Surface::new(Tier::Floating)
-            .ground(Ground::glass(
-                Glass::Floating,
-                overlay,
-                desk.phone.is_some(),
-            ))
-            .edge(Edging::Sheen)
-    } else {
-        Surface::new(Tier::Floating).edge(Edging::Shadow)
-    }
-    .dress(pill, t);
-    let pill = pill.min_h(t.touch_min()).min_w(t.touch_min());
-    vec![rail, pill]
-}
+mod history;
+pub(super) use history::history;
 
 #[cfg(test)]
 mod tests;

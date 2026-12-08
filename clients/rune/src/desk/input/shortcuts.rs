@@ -43,10 +43,10 @@ impl Desk {
             Shortcut::InterfaceReset => self.set_interface_size(None),
             Shortcut::ScrollToTop => self.scroll(Scroll::Top),
             Shortcut::ScrollToBottom => self.scroll(Scroll::Bottom),
-            Shortcut::ScrollPageUp => self.scroll_page(-2),
-            Shortcut::ScrollPageDown => self.scroll_page(2),
-            Shortcut::ScrollHalfPageUp => self.scroll_page(-1),
-            Shortcut::ScrollHalfPageDown => self.scroll_page(1),
+            Shortcut::ScrollPageUp => self.page(-2, tx),
+            Shortcut::ScrollPageDown => self.page(2, tx),
+            Shortcut::ScrollHalfPageUp => self.page(-1, tx),
+            Shortcut::ScrollHalfPageDown => self.page(1, tx),
             Shortcut::ClearSelection => {
                 self.clear_copy_selection();
             }

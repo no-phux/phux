@@ -42,6 +42,10 @@ pub(crate) static SHAPED: Counter = Counter::new();
 /// Kitty image contents handed to the GPU: one per image change, not per frame.
 pub(crate) static IMAGE_UPLOADS: Counter = Counter::new();
 
+/// Terminal sizes sent to the server: a live resize or a divider drag
+/// sends a few a second, not one a frame (`desk::frame::coalesce`).
+pub(crate) static RESIZES_SENT: Counter = Counter::new();
+
 /// The table, in render order.
 pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.render", Unit::Count, &RENDERS),
@@ -53,6 +57,7 @@ pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.rows_built", Unit::Count, &ROWS_BUILT),
     Metric::counter("rune.shaped", Unit::Count, &SHAPED),
     Metric::counter("rune.image_uploads", Unit::Count, &IMAGE_UPLOADS),
+    Metric::counter("rune.resizes_sent", Unit::Count, &RESIZES_SENT),
 ];
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);

@@ -11,6 +11,7 @@ mod continuity;
 mod geometry;
 mod ownership;
 mod pointer;
+mod resize;
 
 /// Ordinary shared edits preserve entry identities, like native writers do.
 /// The general spatial fixture mints fresh entries for each installation;

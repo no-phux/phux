@@ -370,3 +370,32 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
     assert_eq!(focus(&rt), id(2));
     no_input(&client);
 }
+
+#[test]
+fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
+    let (client, mut rt) = fixture(true);
+    let (x, y) = in_grid(&rt);
+    // Back into history with a slow lift, so nothing coasts.
+    swipe(&mut rt, (x, y), 80.0, 3.0);
+    assert!(!coasting(&rt));
+    let back = offset(&client, &rt);
+    assert!(
+        rt.find(&format!("rail-hit-{}", id(1))).is_some(),
+        "scrolled back, the rail shows"
+    );
+    // The rail lies over the grid's last points. Near the track's top it is
+    // well above the thumb, where a press on a desktop pages older.
+    let [ox, oy] = rt.state.connection.origins[&id(1)];
+    let [w, _] = rt.state.pane_area(&id(1)).unwrap();
+    swipe(&mut rt, (ox + w - 3.0, oy + 10.0), -40.0, 5.0);
+    let after = offset(&client, &rt);
+    assert!(
+        after > back,
+        "a finger moving up from the edge shows newer rows: {back} -> {after}"
+    );
+    assert!(
+        rt.state.connection.pointer.rail.is_none(),
+        "a touch does not widen the rail"
+    );
+    no_input(&client);
+}

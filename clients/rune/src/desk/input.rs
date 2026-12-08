@@ -456,6 +456,12 @@ impl Desk {
     /// Scroll the focused pane by `halves` half pages; a page is its height
     /// less a row, as copy mode pages.
     pub(super) fn scroll_page(&mut self, halves: i64) {
+        self.scroll(Scroll::Delta(self.page_rows(halves)));
+    }
+
+    /// The rows `halves` half pages scroll the focused pane, negative
+    /// toward older rows.
+    pub(super) fn page_rows(&self, halves: i64) -> i64 {
         let view = self.connection.shown.as_ref().and_then(|s| s.view);
         let rows = view
             .and_then(|view| self.connection.client.as_ref()?.acquire_view(view))
@@ -466,7 +472,7 @@ impl Desk {
         } else {
             (page / 2).max(1)
         };
-        self.scroll(Scroll::Delta(rows * halves.signum()));
+        rows * halves.signum()
     }
 
     /// Back to the live tail of a pane scrolled into history.

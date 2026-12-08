@@ -53,6 +53,7 @@ mod labs;
 mod levels;
 mod look;
 pub(super) mod pair;
+mod pointer;
 mod sidebar;
 mod sidebar_edge;
 
@@ -105,6 +106,10 @@ pub struct Settings {
     pub copy_on_select: bool,
     /// The wheel over a full-screen program sends arrows (DEC 1007 permitting).
     pub wheel_arrows: bool,
+    /// A wheel's notches and the page keys ease through history.
+    pub smooth_scroll: bool,
+    /// Pinch to zoom a pane, and swipe the sidebar in and out.
+    pub trackpad_gestures: bool,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: bool,
     /// How much Liquid Glass shows through the window chrome, 0 to 100.
@@ -152,6 +157,8 @@ impl Settings {
             option_as_meta: prefs.get("option_as_meta").unwrap_or(false),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
             wheel_arrows: prefs.get("wheel_arrows").unwrap_or(true),
+            smooth_scroll: prefs.get("smooth_scroll").unwrap_or(true),
+            trackpad_gestures: prefs.get("trackpad_gestures").unwrap_or(true),
             confirm_close: prefs.get("confirm_close").unwrap_or(false),
             glass: prefs.get::<u8>("glass").unwrap_or(0).min(100),
             title_bar: bars::saved(prefs),
@@ -183,6 +190,8 @@ impl Settings {
             option_as_meta: file.option_as_meta.unwrap_or(self.option_as_meta),
             copy_on_select: file.copy_on_select.unwrap_or(self.copy_on_select),
             wheel_arrows: file.wheel_arrows.unwrap_or(self.wheel_arrows),
+            smooth_scroll: file.smooth_scroll.unwrap_or(self.smooth_scroll),
+            trackpad_gestures: file.trackpad_gestures.unwrap_or(self.trackpad_gestures),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
             glass: file.glass.map_or(self.glass, |g| g.min(100)),
             title_bar: file.title_bar.unwrap_or(self.title_bar),
@@ -260,6 +269,8 @@ impl Desk {
             option_as_meta: Some(settings.option_as_meta),
             copy_on_select: Some(settings.copy_on_select),
             wheel_arrows: Some(settings.wheel_arrows),
+            smooth_scroll: (!settings.smooth_scroll).then_some(false),
+            trackpad_gestures: (!settings.trackpad_gestures).then_some(false),
             confirm_close: Some(settings.confirm_close),
             tab_bar: Some(settings.tab_bar),
             title_bar: Some(settings.title_bar),
@@ -458,14 +469,6 @@ impl Desk {
         let _ = self
             .prefs
             .set("copy_on_select", &self.settings.copy_on_select);
-    }
-
-    pub fn toggle_wheel_arrows(&mut self) {
-        if self.file_managed(self.file.wheel_arrows.is_some()) {
-            return;
-        }
-        self.settings.wheel_arrows = !self.settings.wheel_arrows;
-        let _ = self.prefs.set("wheel_arrows", &self.settings.wheel_arrows);
     }
 
     pub fn toggle_confirm_close(&mut self) {
