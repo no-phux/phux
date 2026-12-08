@@ -101,16 +101,21 @@ impl ServerState {
         out
     }
 
-    /// Cold start: each Terminal record gets back the `@N` its pane last had
-    /// when it next launches, so ids held by scripts and agents keep naming
-    /// the same pane across a restart and `phux restore`.
+    /// Cold start and upgrade: each Terminal record without a live id gets
+    /// back the `@N` its pane last had when it next launches, so ids held by
+    /// scripts and agents keep naming the same pane across a restart, an
+    /// upgrade and `phux restore`. A pane an upgrade carried keeps its id.
     pub(crate) fn reserve_pane_ids(&mut self) {
         let saved: Vec<(ResourceId, u32)> = self
             .org()
             .resources()
             .filter_map(|r| match r.launch.as_ref()? {
                 LaunchSpec::Terminal(launch) => {
-                    Some((self.sessions.registry.resource_id(&r.key)?, launch.pane_id?))
+                    let terminal = self.sessions.registry.resource_id(&r.key)?;
+                    self.idspace
+                        .resource_wire(terminal)
+                        .is_none()
+                        .then_some((terminal, launch.pane_id?))
                 }
                 _ => None,
             })

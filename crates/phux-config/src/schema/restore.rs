@@ -28,6 +28,10 @@ pub struct RestoreCfg {
     /// no built-in rules; an empty list resumes nothing.
     #[serde(deserialize_with = "trust")]
     pub trust: Vec<RestoreTrust>,
+    /// Environment variables copied from a trusted OSC 7577 reporter and set
+    /// again when its command resumes, besides `CLAUDE_CONFIG_DIR`,
+    /// `CODEX_HOME` and `OPENCODE_CONFIG`. No other variable is copied.
+    pub program_env: Vec<String>,
     /// Lines of each pane's output to keep on disk, at most 10000, and show
     /// above a divider when the pane starts again after the server stopped.
     /// `0`, the default, keeps nothing, and deletes what an earlier setting
@@ -40,6 +44,10 @@ pub struct RestoreCfg {
     /// pane's name (`phux rename`), or the program a pane was started with.
     pub scrollback_exclude: Vec<String>,
 }
+
+/// Variables [`RestoreCfg::program_env_names`] always includes: where an
+/// agent keeps its account and settings.
+const DEFAULT_PROGRAM_ENV: [&str; 3] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG"];
 
 /// Most lines [`RestoreCfg::scrollback`] keeps: what one screen read covers.
 const MAX_RESTORE_SCROLLBACK: u32 = 10_000;
@@ -71,6 +79,16 @@ impl RestoreCfg {
             return false;
         };
         self.trust.iter().any(|entry| entry.command == *program)
+    }
+
+    /// The variables a trusted OSC 7577 record carries: the defaults, then
+    /// [`Self::program_env`].
+    #[must_use]
+    pub fn program_env_names(&self) -> Vec<&str> {
+        DEFAULT_PROGRAM_ENV
+            .into_iter()
+            .chain(self.program_env.iter().map(String::as_str))
+            .collect()
     }
 
     /// The argv that resumes `app` with `token`, when the user listed one.

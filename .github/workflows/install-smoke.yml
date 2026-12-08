@@ -2,15 +2,12 @@ name: install smoke
 
 on:
   pull_request:
-    paths: &installer_paths
+    paths:
       - scripts/install.sh
       - install/src/**
       - install/generate.sh
       - install/smoke.sh
       - .github/workflows/install-smoke.yml
-  push:
-    branches: [main]
-    paths: *installer_paths
   schedule:
     - cron: "29 4 * * *"
   workflow_dispatch:

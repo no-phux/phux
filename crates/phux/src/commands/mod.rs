@@ -120,6 +120,7 @@ pub(crate) mod rename;
 pub(crate) mod report;
 pub(crate) mod resize;
 pub(crate) mod resource;
+pub(crate) mod resume_then_shell;
 pub(crate) mod run;
 pub(crate) mod runtime_info;
 pub(crate) mod satellite;

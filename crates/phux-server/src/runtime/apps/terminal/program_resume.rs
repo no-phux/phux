@@ -49,9 +49,12 @@ fn apply(server: &mut ServerState, terminal: &ResourceId, update: ProgramResumeU
     }
 }
 
-fn put(server: &mut ServerState, terminal: &ResourceId, record: ProgramResume) -> bool {
+fn put(server: &mut ServerState, terminal: &ResourceId, mut record: ProgramResume) -> bool {
     if !record.is_valid() {
         return false;
+    }
+    if record.trusted {
+        record.env = owner_env(&record, &server.config().restore.program_env_names());
     }
     let stale = current(server, terminal)
         .is_some_and(|stored| stored.pid == record.pid && record.time < stored.time);
@@ -59,9 +62,21 @@ fn put(server: &mut ServerState, terminal: &ResourceId, record: ProgramResume) -
         return false;
     }
     super::resume::update_launch(server, terminal, |launch| {
+        settle(launch);
         launch.program_resume = Some(Box::new(record));
     })
     .is_ok()
+}
+
+/// The owner's `names`, read only while `record.pid` is still that process.
+fn owner_env(record: &ProgramResume, names: &[&str]) -> Vec<(String, String)> {
+    let Ok(pid) = i32::try_from(record.pid) else {
+        return Vec::new();
+    };
+    if phux_resource::proc_query::process_start_time(pid) != Some(record.started) {
+        return Vec::new();
+    }
+    phux_resource::proc_query::process_env(pid, names).unwrap_or_default()
 }
 
 fn clear(server: &mut ServerState, terminal: &ResourceId, pid: u32) -> bool {
@@ -69,7 +84,24 @@ fn clear(server: &mut ServerState, terminal: &ResourceId, pid: u32) -> bool {
     if !matches {
         return false;
     }
-    super::resume::update_launch(server, terminal, |launch| launch.program_resume = None).is_ok()
+    super::resume::update_launch(server, terminal, |launch| {
+        settle(launch);
+        launch.program_resume = None;
+    })
+    .is_ok()
+}
+
+/// A resumed command's pane continues as its shell, so once its tried record
+/// is replaced or cleared a later restore starts that shell, not the argv.
+fn settle(launch: &mut phux_core::TerminalLaunch) {
+    if launch
+        .program_resume
+        .as_ref()
+        .is_some_and(|record| record.tried && record.argv == launch.argv)
+    {
+        launch.argv.clear();
+        launch.env.clear();
+    }
 }
 
 fn current(server: &ServerState, terminal: &ResourceId) -> Option<ProgramResume> {
@@ -151,6 +183,7 @@ mod tests {
             time: 1_795_543_200,
             tried: false,
             trusted,
+            env: Vec::new(),
         }
     }
 
@@ -209,6 +242,98 @@ mod tests {
             apply(server, &wire, ProgramResumeUpdate::Put(record(false)));
         });
         assert!(saved(&state, pane).expect("unchanged").trusted);
+    }
+
+    #[test]
+    fn a_resumed_pane_becomes_its_shell_once_its_record_changes() {
+        let state = SharedState::new();
+        let mut tried = record(true);
+        tried.tried = true;
+        tried.env = vec![("CLAUDE_CONFIG_DIR".into(), "/tmp/x".into())];
+        let resumed = TerminalLaunch {
+            argv: tried.argv.clone(),
+            env: tried.env.clone(),
+            program_resume: Some(Box::new(tried)),
+            ..TerminalLaunch::default()
+        };
+        let (pane, wire) = state.with_mut(|server| {
+            server.config_mut().restore.program_resume = true;
+            let (_, id) = server
+                .create_terminal(
+                    crate::state::TerminalTarget::NewSession {
+                        name: "resumed",
+                        lifetime: phux_core::SessionLifetime::Persistent,
+                    },
+                    resumed,
+                    ExitPolicy::Retain,
+                    &Actor::owner(),
+                )
+                .expect("create");
+            (id, server.idspace.intern_resource(id))
+        });
+        let launch = |state: &SharedState| {
+            state.with(
+                |server| match server.registry().record(pane)?.launch.clone() {
+                    Some(LaunchSpec::Terminal(launch)) => Some(launch),
+                    _ => None,
+                },
+            )
+        };
+        state.with_mut(|server| apply(server, &wire, ProgramResumeUpdate::Clear { pid: 7 }));
+        let settled = launch(&state).unwrap();
+        assert!(settled.argv.is_empty() && settled.env.is_empty());
+        assert!(settled.program_resume.is_none());
+    }
+
+    /// Linux only: macOS hides a platform binary's environment, `sleep`'s too.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_trusted_report_keeps_only_the_listed_environment_of_its_owner() {
+        let state = SharedState::new();
+        let (pane, wire) = state.with_mut(|server| {
+            server.config_mut().restore.program_resume = true;
+            server.config_mut().restore.program_env = vec!["AGENT_PROFILE".into()];
+            let (_, id) = server
+                .create_terminal(
+                    crate::state::TerminalTarget::NewSession {
+                        name: "env",
+                        lifetime: phux_core::SessionLifetime::Persistent,
+                    },
+                    TerminalLaunch::default(),
+                    ExitPolicy::Retain,
+                    &Actor::owner(),
+                )
+                .expect("create");
+            (id, server.idspace.intern_resource(id))
+        });
+        let mut owner = std::process::Command::new("sleep")
+            .arg("30")
+            .env("CLAUDE_CONFIG_DIR", "/tmp/x")
+            .env("AGENT_PROFILE", "kept")
+            .env("UNLISTED_SECRET", "dropped")
+            .spawn()
+            .expect("owner");
+        let pid = owner.id();
+        let mut report = record(true);
+        report.pid = pid;
+        report.started =
+            phux_resource::proc_query::process_start_time(i32::try_from(pid).unwrap()).unwrap();
+        state.with_mut(|server| apply(server, &wire, ProgramResumeUpdate::Put(report.clone())));
+        let kept = saved(&state, pane).unwrap().env;
+        report.trusted = false;
+        report.time += 1;
+        state.with_mut(|server| apply(server, &wire, ProgramResumeUpdate::Put(report)));
+        let untrusted = saved(&state, pane).unwrap().env;
+        let _ = owner.kill();
+        let _ = owner.wait();
+        assert_eq!(
+            kept,
+            [
+                ("CLAUDE_CONFIG_DIR".to_owned(), "/tmp/x".to_owned()),
+                ("AGENT_PROFILE".to_owned(), "kept".to_owned()),
+            ]
+        );
+        assert!(untrusted.is_empty(), "an untrusted report carries nothing");
     }
 
     #[test]

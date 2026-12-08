@@ -169,7 +169,10 @@ The token is only in the first process's environment and, across
 `phux upgrade`, in the upgrade handoff. It is not metadata, `--json`, or a
 log line. The command itself is stored with the pane and shown, escaped, by
 `phux ls -l` and `phux restore --dry-run`. Treat that command like a shell
-startup file: it can name files you had open.
+startup file: it can name files you had open. A trusted record also keeps
+the reporter's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `OPENCODE_CONFIG`, and
+the variables `[restore] program-env` lists; none is shown, and no other
+variable is read. Do not list one that holds a secret.
 
 Nothing runs unless `[[restore.trust]]` lists the program. There are no
 built-in entries. phux never resumes one when it is running as root. A record
