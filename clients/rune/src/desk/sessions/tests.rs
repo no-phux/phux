@@ -337,8 +337,50 @@ fn restore_relaunches_every_session_the_selected_one_first() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        restart_order(&records, Some(session(2))),
+        restore::restart_order(&records, Some(session(2))),
         keys(&[2, 6, 1, 5])
     );
-    assert_eq!(restart_order(&records, None), keys(&[1, 2, 5, 6]));
+    assert_eq!(restore::restart_order(&records, None), keys(&[1, 2, 5, 6]));
+}
+
+/// phux-61lu0.2: a pane the server refuses to restore says why where Restore
+/// was pressed; a race with the server's own restore says nothing.
+#[test]
+fn a_refused_restore_says_why_and_a_race_is_silent() {
+    use phux_protocol::wire::frame::Refusal;
+    let why = restore::refusal_words(&Refusal::InvalidArgument {
+        field: "archived_recipe".into(),
+        reason: "no current trusted host template admits this recipe".into(),
+    });
+    assert_eq!(
+        why.as_deref(),
+        Some("no current trusted host template admits this recipe")
+    );
+    assert_eq!(
+        restore::refusal_words(&Refusal::Conflict {
+            current: Revision::new(2)
+        }),
+        None
+    );
+}
+
+#[test]
+fn restores_own_refusal_is_shown_and_others_are_left_alone() {
+    use phux_protocol::wire::frame::Refusal;
+    let mut desk = crate::test_support::window();
+    let ours = OperationId::new([7; 16]).unwrap();
+    let theirs = OperationId::new([8; 16]).unwrap();
+    desk.link.restore_ops.insert(ours);
+    let refused = OrgOutcome::Refused(Refusal::InvalidArgument {
+        field: "archived_recipe".into(),
+        reason: "opencode session ses_1 can't resume".into(),
+    });
+    assert!(!desk.restore_outcome(theirs, &refused));
+    assert!(desk.restore_outcome(ours, &refused));
+    assert!(
+        crate::test_support::notice(&desk).contains("opencode session ses_1 can't resume"),
+        "{}",
+        crate::test_support::notice(&desk)
+    );
+    assert!(desk.link.restore_ops.is_empty());
 }
