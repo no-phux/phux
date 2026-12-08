@@ -40,7 +40,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens, g: &Grid, results: El, top: f32) -> 
         "palette-scrim",
         "Command palette",
         Desk::close_palette,
-        false,
+        None,
         t,
         room,
     )

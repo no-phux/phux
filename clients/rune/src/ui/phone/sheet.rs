@@ -152,7 +152,7 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
         &format!("{key}-scrim"),
         &sheet.title,
         sheet.close,
-        true,
+        Some((desk, away)),
         p,
         stack,
     )
@@ -160,7 +160,8 @@ pub(in crate::ui) fn bottom(desk: &Desk, sheet: BottomSheet, p: &Tokens) -> El {
 
 /// What a phone sheet sits in: the modal that traps focus and closes on
 /// Escape or a press beside the sheet, and, with `dim`, the scrim that
-/// fades in under it. The holder itself neither fades nor moves, so the
+/// fades in under it: `dim` names the page whose swipe lowers the sheet,
+/// and the scrim lifts with it as the finger takes the sheet. The holder itself neither fades nor moves, so the
 /// sheet it holds rises whole and opaque rather than fading in as one
 /// layer with it. It leaves lowering and fading, the sheet in it.
 ///
@@ -176,21 +177,21 @@ pub(in crate::ui) fn holder(
     key: &str,
     label: &str,
     close: fn(&mut Desk),
-    dim: bool,
+    dim: Option<(&Desk, Away)>,
     p: &Tokens,
     sheet: El,
 ) -> El {
-    let scrim = el()
-        .key(format!("{key}-dim"))
-        .cover()
-        .fill(p.roles.layer.scrim.paint())
-        .transition(crate::ui::motion::fade_on(p.motion.drawer, p))
-        .inert()
-        .a11y_hidden();
-    let room = el()
-        .clip_rounded(0.0)
-        .children(dim.then_some(scrim))
-        .child(sheet);
+    let scrim = dim.map(|(desk, away)| {
+        let scrim = el()
+            .key(format!("{key}-dim"))
+            .cover()
+            .fill(p.roles.layer.scrim.paint())
+            .transition(crate::ui::motion::fade_on(p.motion.drawer, p))
+            .inert()
+            .a11y_hidden();
+        super::lifts_with_swipe(desk, scrim, away, p)
+    });
+    let room = el().clip_rounded(0.0).children(scrim).child(sheet);
     super::frame(key, room)
         .label(label.to_owned())
         // It arrives as nothing, leaving the entrance to the sheet; the

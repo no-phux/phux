@@ -10,8 +10,8 @@ use rune::Live;
 
 use super::swipe::PULL_COMMIT;
 
-/// How far Sessions' list drifts in behind a pulling finger, as far as a
-/// Settings level's cover drifts out (`ui/phone/motion.rs`, `drift`).
+/// How far Sessions' list drifts in behind a pulling finger, as far as it
+/// drifts in on its control (`ui/phone/motion.rs`, `drift`).
 pub(crate) const DRIFT: f32 = SPACE.s16;
 
 #[derive(Clone)]
