@@ -1,6 +1,6 @@
 //! The `Machines` verbs that pair, enroll, and reach other machines.
 
-use crate::commands::{RemoteOpt, host, pair::PairAction, workload};
+use crate::commands::{JsonOpt, RemoteOpt, host, pair::PairAction, workload};
 use usage::Args;
 
 /// Copy one file from one host to another host's upload sandbox.
@@ -61,6 +61,21 @@ pub(crate) struct DownloadArgs {
     pub(crate) json: bool,
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
+}
+
+/// Show what this machine's administrator turned off
+///
+/// Reads the machine policy at `/etc/phux/policy.toml`, which only root
+/// can write and no user config overrides, and prints each feature it
+/// covers as allowed or locked, with the key that locked it and who
+/// manages the machine. Exits 1 when the file cannot be trusted (not owned
+/// by root, or writable by other users), which locks every feature, and
+/// prints the command that fixes it. Needs no server.
+#[derive(Debug, Args)]
+#[usage(example = "phux policy", example = "phux policy --json")]
+pub(crate) struct PolicyArgs {
+    #[usage(flatten)]
+    pub(crate) json: JsonOpt,
 }
 
 /// Forward ports or your ssh-agent to or from the server

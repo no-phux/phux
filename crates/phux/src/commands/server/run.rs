@@ -11,6 +11,7 @@ use crate::print_banner;
 
 mod config;
 pub(super) use config::build_server_config;
+mod machine_policy;
 
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the server log.
@@ -240,6 +241,10 @@ fn open_autosave(path: Option<&Path>) -> Result<Option<phux_server::autosave::Au
     clippy::fn_params_excessive_bools,
     reason = "1:1 mirror of the `phux server` clap surface; bundling into a struct would just restate the clap enum"
 )]
+#[allow(
+    clippy::too_many_lines,
+    reason = "startup applies each config section once, in order"
+)]
 pub(crate) fn run_server(
     session: Option<&str>,
     socket: Option<PathBuf>,
@@ -266,11 +271,14 @@ pub(crate) fn run_server(
         Err(code) => return code,
     };
 
-    let config = match load_config() {
+    let mut config = match load_config() {
         Ok(config) => config,
         Err(code) => return code,
     };
-
+    // The administrator's policy overrides the user's config and flags.
+    let policy = phux_config::machine_policy::MachinePolicy::read();
+    let ([listen, quic, webtransport], connect) =
+        machine_policy::apply(&policy, &mut config, [listen, quic, webtransport], connect);
     // Config hooks plus enabled plugin manifests' events feed the server-side
     // hook dispatcher.
     let hook_catalog =
@@ -303,6 +311,7 @@ pub(crate) fn run_server(
         seed_cwd,
         exit_after_idle,
     );
+    machine_policy::apply_env(&policy, &mut cfg.env);
     cfg.policy_mode = config.policy.mode;
     cfg.tailnet_owner = config.policy.tailnet_owner;
     cfg.restore = config.restore.clone();
@@ -403,7 +412,10 @@ fn with_config_reload(
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
             config_loader::load()
-                .map(|config| config.uplink)
+                .map(|config| {
+                    let policy = phux_config::machine_policy::MachinePolicy::read();
+                    machine_policy::uplinks(&policy, config.uplink)
+                })
                 .map_err(|err| err.to_string())
         }));
     // Standing mirrors and producers: the config-reload doorbell re-reads

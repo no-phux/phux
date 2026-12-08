@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_config::machine_policy::Feature;
+
 use super::{
     Door, ENROLL_NEEDS_AUTHORITY, ENROLL_NEEDS_QUIC, Lifetime, LinkOutput, PairAction, RelayRoute,
     bound_remote_listener, link_refusal, mint_pairing_bundle, mint_relay_link, parse_expires,
@@ -42,6 +44,12 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         enable,
         iroh,
     } = args;
+    // Rotating hands out a new secret too.
+    if matches!(action, None | Some(PairAction::Rotate { .. }))
+        && let Some(err) = crate::commands::policy::locked(Feature::Pairing)
+    {
+        return crate::commands::json_err::emit(json, &err, 2);
+    }
     let door = match (relay_route, iroh) {
         (Some(route), _) => Door::Relay {
             route: RelayRoute { route, relay },

@@ -17,6 +17,7 @@ pub mod integration;
 pub mod json_schema;
 pub mod keybind;
 pub mod loader;
+pub mod machine_policy;
 pub mod mirror;
 pub mod onboarding;
 pub mod open_url;

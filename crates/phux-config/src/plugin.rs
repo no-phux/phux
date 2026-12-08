@@ -8,7 +8,7 @@ mod loader;
 mod profile;
 mod ui;
 mod validate;
-mod version;
+pub(crate) mod version;
 
 use std::path::{Path, PathBuf};
 
