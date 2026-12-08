@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-08",
+    "title": "Keep the terminal steady when its connection recovers",
+    "body": "In Rune 0.1.88: automatic connection feedback appears immediately and clears as soon as the terminal is usable, without shrinking the phone page or overlapping desktop titles."
+  },
+  {
+    "date": "2026-12-08",
     "title": "Keep machine health feedback readable at large text",
     "body": "In Rune 0.1.88."
   },
@@ -393,10 +398,5 @@
     "date": "2026-11-28",
     "title": "Show when the phone composer is sending",
     "body": "In Rune 0.1.66: a progress indicator marks pending delivery without hiding your draft or shrinking Send. Unconfirmed and refused deliveries keep the draft."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "One-thumb phone navigation, sessions grid and palette makeover",
-    "body": "In Rune 0.1.66."
   }
 ]

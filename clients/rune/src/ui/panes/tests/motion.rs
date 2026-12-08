@@ -22,7 +22,11 @@ fn card(n: u32) -> String {
 /// arrives from the server.
 fn stage(layout: LayoutNode, reduced: bool) -> (Replica, Runtime<Desk>) {
     let replica = Replica::new(80, 24, 2);
-    let mut desk = crate::test_support::window();
+    let mut desk = replica.window();
+    assert_eq!(
+        desk.connection.status,
+        phux_client_runtime::control::Status::Attached
+    );
     replica.show(&mut desk);
     desk.connection
         .others
