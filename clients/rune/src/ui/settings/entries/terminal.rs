@@ -27,7 +27,7 @@ pub(super) const PADDING: Spec = Spec {
     title: "Fill padding with program colors",
     detail: |_| {
         "Extends a full-screen program's background into the space around the text. \
-         Automatic does it when the program's edges are one colour."
+         Automatic does it beside each row the program colored edge to edge."
     },
     aliases: "padding background extend border margin colour vim htop",
     shown: always,

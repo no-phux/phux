@@ -64,8 +64,9 @@ pub struct RuneCfg {
     /// macOS Increase Contrast raises it to 4.5.
     pub minimum_contrast: Option<f32>,
     /// Whether a full-screen program's background fills the pane's padding:
-    /// `"auto"` (when its edge rows and columns are one colour), `"always"`
-    /// or `"off"`. `"auto"` when unset.
+    /// `"auto"` (beside each row the program colored edge to edge, no cell
+    /// a Powerline glyph), `"always"` (every edge cell's color) or `"off"`.
+    /// `"auto"` when unset.
     pub padding_color: Option<PaddingColor>,
     /// Generate palette colours 16 to 255 from the theme, so 256-colour
     /// programs match it. On when unset; `false` keeps xterm's palette.
@@ -164,7 +165,9 @@ pub struct RuneCfg {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum PaddingColor {
-    /// When the grid's edge is one background a program painted.
+    /// Beside each row the program colored edge to edge, no cell a
+    /// Powerline glyph: a full-screen program's ground, not a prompt's
+    /// segment.
     #[default]
     Auto,
     /// Every edge cell's background, whatever it is.

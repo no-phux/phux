@@ -1262,7 +1262,7 @@
       "oneOf": [
         {
           "const": "auto",
-          "description": "When the grid's edge is one background a program painted.",
+          "description": "Beside each row the program colored edge to edge, no cell a\nPowerline glyph: a full-screen program's ground, not a prompt's\nsegment.",
           "type": "string"
         },
         {
@@ -1948,7 +1948,7 @@
             }
           ],
           "default": null,
-          "description": "Whether a full-screen program's background fills the pane's padding:\n`\"auto\"` (when its edge rows and columns are one colour), `\"always\"`\nor `\"off\"`. `\"auto\"` when unset."
+          "description": "Whether a full-screen program's background fills the pane's padding:\n`\"auto\"` (beside each row the program colored edge to edge, no cell\na Powerline glyph), `\"always\"` (every edge cell's color) or `\"off\"`.\n`\"auto\"` when unset."
         },
         "quick-terminal": {
           "default": null,

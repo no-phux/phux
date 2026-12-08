@@ -4,7 +4,7 @@
 //!
 //! Under `auto`, as Ghostty decides it, a row's edge extends only when the
 //! program painted every cell of the row and none is a Powerline glyph: a
-//! shell prompt with one coloured segment keeps the theme's padding. The
+//! shell prompt with one colored segment keeps the theme's padding. The
 //! top and bottom padding follow the first and last rows column by column;
 //! the sides follow each row's edge cells. `always` extends every edge
 //! cell's background; `off` keeps the theme's.
@@ -24,7 +24,7 @@ pub(crate) struct Span {
     pub color: Color,
 }
 
-/// The colours the padding takes on each side; an empty side keeps the
+/// The colors the padding takes on each side; an empty side keeps the
 /// pane's ground.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Edges {
@@ -165,7 +165,8 @@ fn strip(x: f32, y: f32, (w, h): (Option<f32>, Option<f32>), color: Color) -> El
     if let Some(h) = h {
         strip = strip.h(h);
     }
-    strip.fill(color)
+    // A program's new background lands with its rows, never fading in.
+    strip.fill(color).motion(rune::Spring::NONE)
 }
 
 /// `edges` as strips over a pane's padding box, which is `pad` points
@@ -196,14 +197,18 @@ fn strips(edges: &Edges, m: &Metrics, (cols, rows): (u16, u16), pad: f32) -> El 
         let (y, h) = across(span, rows, m.cell_h, pad, corners);
         out.push(strip(beside, y, (None, h), span.color));
     }
+    // As the grid's rows do, the padding lands at once: it comes, goes and
+    // follows the program's output in the frame the output does.
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .inert()
         .a11y_hidden()
+        .transition(rune::Transition::none())
+        .instant_changes()
         .children(out)
 }
 
-/// The pane's padding in `frame`'s edge colours under `mode`, drawn under
-/// the grid; rebuilt only when the frame or what colours it changes.
+/// The pane's padding in `frame`'s edge colors under `mode`, drawn under
+/// the grid; rebuilt only when the frame or what colors it changes.
 pub(crate) fn padding(
     frame: &GridFrame,
     metrics: &Metrics,
