@@ -301,40 +301,63 @@ fn terminal_recipe(
             .ok_or_else(deny)?;
         admitted.resume = None;
     } else {
-        let mut shell = phux_terminal_api::launch::default_shell_command(
-            s.config().shell.as_str(),
-            s.config().login_shell,
-        );
-        phux_terminal_api::launch::apply_term(&mut shell, s.config().term.as_str());
-        let current_argv = shell.get_argv();
-        let same_shell = launch.argv.is_empty()
-            || (launch.argv.len() == current_argv.len()
-                && launch
-                    .argv
-                    .iter()
-                    .zip(current_argv)
-                    .all(|(saved, current)| std::ffi::OsStr::new(saved) == current.as_os_str()));
-        let current_env = launch
-            .env
-            .iter()
-            .all(|(key, value)| shell.get_env(key) == Some(std::ffi::OsStr::new(value)));
-        let already_tried = launch.program_resume.as_ref().is_some_and(|record| {
-            record.tried && launch.env.is_empty() && launch.argv == record.argv
-        });
-        if already_tried {
-            admitted.argv.clear();
-            admitted.env.clear();
-            return Ok(LaunchSpec::Terminal(admitted));
-        }
-        if !same_shell || !current_env {
-            return Err(deny());
-        }
-        // The current host's shell template owns these defaults. Retain the
-        // semantic template, not its archived executable or injected environment.
-        admitted.argv.clear();
-        admitted.env.clear();
+        return shell_recipe(s, launch, admitted).ok_or_else(deny);
     }
     Ok(LaunchSpec::Terminal(admitted))
+}
+
+/// A plain shell pane: the current shell template, another listed interactive
+/// shell, or a shell after a resume that was already tried. `None` is a refusal.
+fn shell_recipe(
+    s: &ServerState,
+    launch: &phux_core::TerminalLaunch,
+    mut admitted: phux_core::TerminalLaunch,
+) -> Option<LaunchSpec> {
+    let mut shell = phux_terminal_api::launch::default_shell_command(
+        s.config().shell.as_str(),
+        s.config().login_shell,
+    );
+    phux_terminal_api::launch::apply_term(&mut shell, s.config().term.as_str());
+    let current_argv = shell.get_argv();
+    let same_shell = launch.argv.is_empty()
+        || (launch.argv.len() == current_argv.len()
+            && launch
+                .argv
+                .iter()
+                .zip(current_argv)
+                .all(|(saved, current)| std::ffi::OsStr::new(saved) == current.as_os_str()));
+    let current_env = launch
+        .env
+        .iter()
+        .all(|(key, value)| shell.get_env(key) == Some(std::ffi::OsStr::new(value)));
+    let already_tried = launch
+        .program_resume
+        .as_ref()
+        .is_some_and(|record| record.tried && launch.env.is_empty() && launch.argv == record.argv);
+    if already_tried {
+        admitted.argv.clear();
+        admitted.env.clear();
+        return Some(LaunchSpec::Terminal(admitted));
+    }
+    if !same_shell
+        && listed_shell(
+            &launch.argv,
+            &std::fs::read_to_string("/etc/shells").unwrap_or_default(),
+        )
+    {
+        // Another interactive shell is a session, not a one-shot command:
+        // keep its argv, never its saved environment.
+        admitted.env.clear();
+        return Some(LaunchSpec::Terminal(admitted));
+    }
+    if !same_shell || !current_env {
+        return None;
+    }
+    // The current host's shell template owns these defaults. Retain the
+    // semantic template, not its archived executable or injected environment.
+    admitted.argv.clear();
+    admitted.env.clear();
+    Some(LaunchSpec::Terminal(admitted))
 }
 
 /// A trusted, allowlisted, not-yet-tried OSC 7577 record, launched as argv
@@ -365,6 +388,28 @@ fn program_resume_launch(
     next.tried = true;
     admitted.program_resume = Some(Box::new(next));
     Some(LaunchSpec::Terminal(admitted))
+}
+
+/// Whether `argv` is one program listed in `shells` (the text of
+/// `/etc/shells`) followed by nothing but login or interactive flags. A bare
+/// name matches a listed path's file name.
+fn listed_shell(argv: &[String], shells: &str) -> bool {
+    let Some((program, flags)) = argv.split_first() else {
+        return false;
+    };
+    flags
+        .iter()
+        .all(|flag| matches!(flag.as_str(), "-l" | "--login" | "-i"))
+        && shells
+            .lines()
+            .map(str::trim)
+            .filter(|listed| listed.starts_with('/'))
+            .any(|listed| {
+                listed == program
+                    || (!program.contains('/')
+                        && std::path::Path::new(listed).file_name()
+                            == Some(std::ffi::OsStr::new(program)))
+            })
 }
 
 fn uid_changed(launch: &phux_core::TerminalLaunch, uid: u32) -> bool {

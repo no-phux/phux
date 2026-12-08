@@ -148,7 +148,10 @@ execution; it never resurrects the old PTY.
 - **Plain shell restore** admits only the current host's default-shell argv
   and its current injected defaults. Matching records return to the semantic
   shell template; a changed shell binary, extra task arguments or foreign
-  environment requires exact raw approval.
+  environment requires exact raw approval. A pane started as another
+  interactive shell, one program listed in `/etc/shells` with at most `-l`,
+  `--login` or `-i`, returns as that shell in its last directory, without
+  its saved environment.
 - **Terminal `agent_session` resume** keeps inert integration provenance and
   native identity. The executing host resolves its currently enabled template;
   a disabled template, changed owner, invalid identity or archived environment
