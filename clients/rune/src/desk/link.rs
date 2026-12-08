@@ -102,6 +102,11 @@ pub struct Link {
     handoff_until: Option<Instant>,
     /// When typing last probed the link, on the app clock.
     nudged: Option<f64>,
+    /// When a phone in front last cut the reconnect backoff short.
+    hurried: Option<Instant>,
+    /// The connection on which the phone started bringing back what a
+    /// server restart ended, and since when.
+    pub(super) restoring: Option<(u64, Instant)>,
     /// Until when (app clock) a new connection's picture lands as it is.
     pub(super) settling_until: f64,
 }
@@ -138,6 +143,8 @@ impl Default for Link {
             server: 0,
             handoff_until: None,
             nudged: None,
+            hurried: None,
+            restoring: None,
         }
     }
 }
@@ -170,6 +177,7 @@ impl Link {
         self.ended = None;
         self.incompatible = None;
         self.handoff_until = None;
+        self.hurried = None;
     }
 
     fn handing_off(&self) -> bool {

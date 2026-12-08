@@ -6,6 +6,12 @@ use std::time::Duration;
 
 /// The longest wait between automatic attempts on an ended connection.
 const RETRY_CEILING: Duration = Duration::from_secs(30);
+/// While a phone app is in front, the link is redialed at least this often
+/// for the first [`HURRY_FOR`] of an outage, whatever the runtime's ladder
+/// has widened to: a restarted server answers within a second of
+/// listening, not at the ladder's next 8 s step.
+const HURRY_EVERY: Duration = Duration::from_secs(1);
+const HURRY_FOR: Duration = Duration::from_secs(30);
 /// The wait before automatic attempt `tries`: 2 s doubling to the ceiling.
 fn backoff(tries: u32) -> Duration {
     Duration::from_secs(2u64.saturating_mul(1u64 << tries.min(8))).min(RETRY_CEILING)
@@ -20,7 +26,7 @@ impl Desk {
         if self.link_is_up() {
             let was_down = self.link.down_since.is_some();
             self.link.up();
-            return was_down;
+            return was_down | self.restore_on_return();
         }
         let now = Instant::now();
         if self.link.down_since.is_none() {
@@ -41,8 +47,30 @@ impl Desk {
             warn | self.tend_dead(now, tx)
         } else {
             self.tend_dialing();
+            self.hurry_phone(tx);
             warn
         }
+    }
+
+    /// A phone in front, early in an outage: cut the backoff short about
+    /// once a second. A redial in flight carries on; the next wait is
+    /// skipped.
+    pub(super) fn hurry_phone(&mut self, tx: &mut Tx) {
+        let Some(client) = &self.connection.client else {
+            return;
+        };
+        if self.phone.is_none() || !self.focused || self.link.is_down_for(HURRY_FOR) {
+            return;
+        }
+        if self
+            .link
+            .hurried
+            .is_none_or(|at| at.elapsed() >= HURRY_EVERY)
+        {
+            client.nudge();
+            self.link.hurried = Some(Instant::now());
+        }
+        tx.wake_after(HURRY_EVERY);
     }
 
     /// An ended connection: a new one on a widening schedule.
@@ -87,6 +115,35 @@ mod tests {
         assert_eq!(backoff(3), Duration::from_secs(16));
         assert_eq!(backoff(9), RETRY_CEILING);
         assert_eq!(backoff(u32::MAX), RETRY_CEILING);
+    }
+
+    #[test]
+    fn a_phone_in_front_cuts_the_backoff_short_early_in_an_outage() {
+        use crate::test_support::terminal::Replica;
+        use phux_client_runtime::control::Status;
+
+        let hurried = |phone: bool, focused: bool, down: Duration| {
+            let replica = Replica::new(80, 24, 1);
+            let mut desk = replica.window().with_phone(phone);
+            desk.focused = focused;
+            desk.connection.status = Status::Connecting;
+            desk.link.down_for(down);
+            desk.tend_link(&mut Tx::default());
+            desk.link.hurried.is_some()
+        };
+        assert!(hurried(true, true, Duration::from_secs(2)));
+        assert!(
+            !hurried(true, false, Duration::from_secs(2)),
+            "in the background"
+        );
+        assert!(
+            !hurried(false, true, Duration::from_secs(2)),
+            "a desktop window"
+        );
+        assert!(
+            !hurried(true, true, HURRY_FOR),
+            "a long outage keeps the ladder"
+        );
     }
 
     #[test]

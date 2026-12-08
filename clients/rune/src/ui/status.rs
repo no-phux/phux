@@ -118,6 +118,14 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             "The server restarted",
             format!("It ended this session's {n} terminals. Restore starts them again."),
         ),
+        Standing::Restoring(1) => (
+            "Restoring terminal…",
+            "The server restarted; this session's terminal is starting again.".to_owned(),
+        ),
+        Standing::Restoring(n) => (
+            "Restoring terminals…",
+            format!("The server restarted; this session's {n} terminals are starting again."),
+        ),
         Standing::Opening => ("Opening terminal…", String::new()),
         Standing::OpeningStalled => (
             "Terminal hasn’t opened",
@@ -224,7 +232,9 @@ fn said(desk: &Desk, standing: &Standing) -> (String, String) {
 /// whether this computer's can fix it.
 fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
     Some(match standing {
-        Standing::Starting | Standing::Installing | Standing::Opening => return None,
+        Standing::Starting | Standing::Installing | Standing::Opening | Standing::Restoring(_) => {
+            return None;
+        }
         Standing::NoCli(None) => {
             Act::new("Install phux", "placeholder-install", Desk::install_phux)
         }
