@@ -347,6 +347,48 @@ export function applyRuneGate(
   return { ...plan, publish, blocked };
 }
 
+/** How release.yml's scheduled plan treats one draft. */
+export type DraftFate =
+  /** The plan would publish it now: ci.yml and full rune-macos proof are green on its commit. */
+  | "ship"
+  /** The newest draft of its component, but ci.yml or rune-macos has not proved its commit. */
+  | "held"
+  /** Not the component's newest draft ahead of its published release; the plan never ships it. */
+  | "superseded";
+
+/**
+ * Classify every draft the way the scheduled `plan` job does, reusing `decide`
+ * and `applyRuneGate` without publishing or deleting anything. Drafts that are
+ * not component versions (the moving `next` prerelease, for one) are left out.
+ */
+export function draftFates(
+  releases: readonly Release[],
+  ciState: CiState,
+  rune: (sha: string) => { evidence: string; state: string },
+): Map<string, DraftFate> {
+  const shaOf = (tag: string): string => releases.find((release) => release.tag === tag)?.sha ?? "";
+  // With every commit green, the plan's publish list is exactly its candidates.
+  const candidates = new Set(decide(releases, () => "success").publish);
+  const plan = applyRuneGate(decide(releases, ciState), undefined, rune, shaOf);
+  const ship = new Set(plan.publish);
+  const fates = new Map<string, DraftFate>();
+  for (const release of releases) {
+    if (!release.draft || parseTag(release.tag) === undefined) continue;
+    if (ship.has(release.tag)) fates.set(release.tag, "ship");
+    else fates.set(release.tag, candidates.has(release.tag) ? "held" : "superseded");
+  }
+  return fates;
+}
+
+/** `draftFates` from GitHub's current state, reading the same evidence as the plan job. */
+export function scheduledDraftFates(repository: string): Map<string, DraftFate> {
+  return draftFates(
+    releases(repository),
+    (commit) => ciConclusion(repository, commit),
+    (commit) => runeMacosOn(repository, commit),
+  );
+}
+
 /** Fail a tag whose commit main hasn't proved: rune-client.yml's preflight. */
 export function ciGreen(sha: string): number {
   const repository = process.env["GITHUB_REPOSITORY"];

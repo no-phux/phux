@@ -95,6 +95,11 @@ function downloadReceipt(source: Source, runId: string, name: string): unknown {
     if (readdirSync(dir).join("/") !== "receipt.json") return undefined;
     const stat = lstatSync(path);
     return stat.isFile() && stat.size <= 4096 ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+  } catch (error) {
+    // A failed download (an artifact-storage 503, say) is no proof, not a crash:
+    // the release plan then holds the draft instead of failing the run.
+    console.error(`Validation receipt download failed; no proof: ${describe(error)}`);
+    return undefined;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
