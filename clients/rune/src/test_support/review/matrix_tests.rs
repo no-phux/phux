@@ -12,7 +12,7 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 16] = [
+    let matrices: [(&str, usize, &str); 17] = [
         (
             "navigation/actions-",
             216,
@@ -84,6 +84,11 @@ fn each_matrix_keeps_its_size_and_exporter() {
             "settings/machine-colour-",
             72,
             "machine_colour_visual_review_frames",
+        ),
+        (
+            "settings/machine-checklist-",
+            72,
+            "machine_checklist_visual_review_frames",
         ),
     ];
     for (prefix, count, exporter) in matrices {
@@ -160,6 +165,11 @@ fn stems_dispatch_to_their_exporters() {
             "settings",
             "machine-colour-small-large-keyboard-light-2x-focused",
             "machine_colour_visual_review_frames",
+        ),
+        (
+            "settings",
+            "machine-checklist-native-small-dark-ax5-action-revealed-2x",
+            "machine_checklist_visual_review_frames",
         ),
         (
             "navigation",
