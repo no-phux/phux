@@ -328,6 +328,46 @@ fn a_tag_on_two_panes_reaches_both_or_is_refused() {
     assert!(stderr.contains(&want), "{stderr}");
 }
 
+/// `spawn --target` and the agent verbs refuse a tag on two panes with the
+/// same sentence, and still act on a tag with one match.
+#[test]
+fn spawn_and_agent_verbs_refuse_a_tag_on_two_panes() {
+    let server = ServerGuard::start("tag-pickers");
+    // Before the spawns, `work` is the seed pane alone: a leaf a placed spawn
+    // can split.
+    assert_eq!(run_status(&server, &["tag", "add", SESSION, "solo"]), 0);
+    let ids = [
+        server.spawn_pane(Path::new("/bin/cat")),
+        server.spawn_pane(Path::new("/bin/cat")),
+    ]
+    .map(|id| format!("@{id}"));
+    for id in &ids {
+        assert_eq!(run_status(&server, &["tag", "add", id, "tests"]), 0);
+    }
+    let want = format!(
+        "#tests matches 2 panes ({} in work, {} in work); name one",
+        ids[0], ids[1]
+    );
+
+    for args in [
+        &["spawn", "--target", "#tests", "--", "/bin/cat"][..],
+        &["agent", "show", "#tests"],
+        &["agent", "set", "#tests", "--name", "x"],
+        &["agent", "emit", "#tests", "--type", "stop", "--data", "{}"],
+    ] {
+        let (code, _, stderr) = server.run(args);
+        assert_eq!(code, 2, "{args:?}: {stderr}");
+        assert!(stderr.contains(&want), "{args:?}: {stderr}");
+    }
+
+    assert_eq!(
+        run_status(&server, &["agent", "set", "#solo", "--name", "x"]),
+        0
+    );
+    let (code, _, stderr) = server.run(&["spawn", "--target", "#solo", "--", "/bin/cat"]);
+    assert_eq!(code, 0, "{stderr}");
+}
+
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn snapshot_format_html_writes_a_document() {

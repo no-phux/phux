@@ -315,13 +315,28 @@ impl Scope {
         })
     }
 
-    /// The resource a non-`%name` selector picks, of any kind. Callers branch
-    /// `%name` first, since a session verb needs the resolved session too.
-    async fn pick(&self, socket_path: &Path, selector: &Selector) -> Option<ResourceId> {
-        let candidates = phux_client::state::resolve_targets(socket_path, selector, &self.snapshot)
-            .await
-            .ok()?;
-        phux_client::selector::pick_target_pane(&candidates, &self.snapshot.focused_resource)
+    /// The resource a non-`%name` selector picks, of any kind, or the
+    /// refusal for a `#tag` matching several. Callers branch `%name` first,
+    /// since a session verb needs the resolved session too.
+    async fn pick(
+        &self,
+        socket_path: &Path,
+        selector: &Selector,
+    ) -> Result<Option<ResourceId>, String> {
+        let Ok(candidates) =
+            phux_client::state::resolve_targets(socket_path, selector, &self.snapshot).await
+        else {
+            return Ok(None);
+        };
+        if let Some(message) =
+            phux_client::selector::ambiguous_tag(selector, &candidates, &self.snapshot)
+        {
+            return Err(message);
+        }
+        Ok(phux_client::selector::pick_target_pane(
+            &candidates,
+            &self.snapshot.focused_resource,
+        ))
     }
 
     async fn resolve(
@@ -346,7 +361,11 @@ impl Scope {
                 }),
             }
         } else {
-            let picked = self.pick(socket_path, selector).await.ok_or_else(|| {
+            let picked = self
+                .pick(socket_path, selector)
+                .await
+                .map_err(|message| crate::commands::ambiguous_target(message).emit(json))?;
+            let picked = picked.ok_or_else(|| {
                 let degraded_status = if keep_status {
                     EXIT_FAILURE
                 } else {
