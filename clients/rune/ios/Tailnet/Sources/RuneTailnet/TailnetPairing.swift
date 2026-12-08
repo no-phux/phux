@@ -4,6 +4,10 @@ import Foundation
 public enum TailnetPairingError: Error, Sendable, Equatable, LocalizedError {
     case systemTunnelRequired, otherTailnet, invalidPeer, invalidUsername
     case phuxNotInstalled, pairFailed, quicRequired, invalidPairing, destinationMismatch
+    /// The jump host, named by its machine name, failed before the computer was tried.
+    case jumpHost(String, SSHFailure)
+    /// The jump host signed in but could not reach the computer's SSH.
+    case unreachableThroughJumpHost(String)
 
     public var errorDescription: String? {
         switch self {
@@ -25,7 +29,46 @@ public enum TailnetPairingError: Error, Sendable, Equatable, LocalizedError {
             "The computer returned an unsupported pairing document. Update phux on the computer."
         case .destinationMismatch:
             "The pairing destination does not match the computer selected from your tailnet."
+        case let .jumpHost(name, .authenticationFailed):
+            "The jump host \(name) refused that sign-in. Check its account name, and its password if it doesn't use Tailscale SSH."
+        case let .jumpHost(name, .hostKeyMismatch):
+            "The jump host \(name)'s SSH host key did not match your tailnet map."
+        case let .jumpHost(name, _):
+            "Rune couldn't reach the jump host \(name). Check that it's online, on this tailnet, and has SSH on."
+        case let .unreachableThroughJumpHost(name):
+            "The jump host \(name) couldn't reach this computer's SSH."
         }
+    }
+}
+
+/// A computer to sign in to first, reaching the chosen one through it (one
+/// hop, as `ssh -J`). It is a peer from the same netmap, so it is checked,
+/// and its host key held, exactly as a chosen computer's would be.
+public struct TailnetJumpHost: Sendable, Equatable {
+    public var peer: TailnetPeer
+    public var username: String
+    public var password: String?
+
+    public init(peer: TailnetPeer, username: String, password: String? = nil) {
+        self.peer = peer
+        self.username = username
+        self.password = password
+    }
+
+    /// `account@machine` (or `machine`, signing in as `fallbackUser`) as the
+    /// peer it names, by machine or MagicDNS name. Nil when nothing
+    /// in `peers` matches or the account is not a valid login.
+    public static func parse(
+        _ spec: String, fallbackUser: String, among peers: [TailnetPeer]
+    ) -> TailnetJumpHost? {
+        let spec = spec.trimmingCharacters(in: .whitespaces)
+        let at = spec.lastIndex(of: "@")
+        let user = at.map { String(spec[..<$0]) } ?? fallbackUser
+        let name = (at.map { String(spec[spec.index(after: $0)...]) } ?? spec).lowercased()
+        guard TailnetPairing.validUsername(user), !name.isEmpty,
+              let peer = peers.first(where: { $0.name.lowercased() == name || $0.dnsName.lowercased() == name })
+        else { return nil }
+        return TailnetJumpHost(peer: peer, username: user)
     }
 }
 
@@ -45,25 +88,29 @@ public enum TailnetPairing {
     /// it is persisted or dialed. Never log it or remote command output.
     public static func bootstrap(
         peer: TailnetPeer, username: String, password: String? = nil,
+        through jump: TailnetJumpHost? = nil,
         onBanner: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> String {
         let target = try await validatedTarget(
             peer: peer, username: username,
             tunnelUp: hasSystemTunnel, resolve: SystemTailnet.resolve
         )
-        let policy: SSHHostKeyPolicy = peer.servesTailscaleSSH
-            ? .pinned(peer.sshHostKeys) : .tailnetPeer
-        let shell = try await SSHConnection.connect(
-            to: target, password: password.flatMap { $0.isEmpty ? nil : $0 }, hostKeys: policy,
-            onBanner: { banner in
-                // Only an authenticated netmap-pinned Tailscale SSH check
-                // URL reaches the UI, never arbitrary banner text/passwords.
-                guard peer.servesTailscaleSSH,
-                      let url = checkURL(in: banner, password: password)
-                else { return }
-                onBanner(url.absoluteString)
+        var hop: SSHConnection?
+        if let jump { hop = try await signIn(to: jump, onBanner: onBanner) }
+        let shell: SSHConnection
+        do {
+            shell = try await SSHConnection.connect(
+                to: target, password: password.flatMap { $0.isEmpty ? nil : $0 },
+                hostKeys: policy(for: peer), via: hop,
+                onBanner: checkBanner(peer: peer, password: password, onBanner)
+            )
+        } catch {
+            await hop?.close()
+            if let jump, case .unreachable? = error as? SSHFailure {
+                throw TailnetPairingError.unreachableThroughJumpHost(jump.peer.name)
             }
-        )
+            throw error
+        }
         do {
             let link = try await pair(on: shell, peer: peer)
             await shell.close()
@@ -72,6 +119,42 @@ public enum TailnetPairing {
         } catch {
             await shell.close()
             throw error
+        }
+    }
+
+    /// The jump host's connection; every way it fails names it.
+    private static func signIn(
+        to jump: TailnetJumpHost, onBanner: @escaping @Sendable (String) -> Void
+    ) async throws -> SSHConnection {
+        do {
+            let target = try await validatedTarget(
+                peer: jump.peer, username: jump.username,
+                tunnelUp: hasSystemTunnel, resolve: SystemTailnet.resolve
+            )
+            return try await SSHConnection.connect(
+                to: target, password: jump.password.flatMap { $0.isEmpty ? nil : $0 },
+                hostKeys: policy(for: jump.peer),
+                onBanner: checkBanner(peer: jump.peer, password: jump.password, onBanner)
+            )
+        } catch let failure as SSHFailure {
+            throw TailnetPairingError.jumpHost(jump.peer.name, failure)
+        } catch is TailnetPairingError {
+            throw TailnetPairingError.jumpHost(jump.peer.name, .unreachable("not on this tailnet"))
+        }
+    }
+
+    private static func policy(for peer: TailnetPeer) -> SSHHostKeyPolicy {
+        peer.servesTailscaleSSH ? .pinned(peer.sshHostKeys) : .tailnetPeer
+    }
+
+    /// Only an authenticated netmap-pinned Tailscale SSH check URL reaches
+    /// the UI, never arbitrary banner text/passwords.
+    private static func checkBanner(
+        peer: TailnetPeer, password: String?, _ onBanner: @escaping @Sendable (String) -> Void
+    ) -> @Sendable (String) -> Void {
+        { banner in
+            guard peer.servesTailscaleSSH, let url = checkURL(in: banner, password: password) else { return }
+            onBanner(url.absoluteString)
         }
     }
 

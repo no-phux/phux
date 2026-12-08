@@ -5,7 +5,9 @@ import NIOSSH
 
 // The phone's one SSH use (ADR-0065): log in to a computer on the person's
 // tailnet and run the POSIX scripts that locate and pair existing phux there.
-// Exec only — no PTY, no shell, no forwarding — over SwiftNIO SSH.
+// Exec only — no PTY, no shell, no forwarding — over SwiftNIO SSH. A
+// connection may run through one jump host, as `ssh -J` does: a direct-tcpip
+// channel on the jump host's connection carries the second handshake.
 //
 // Authentication tries `none` first, which is how Tailscale SSH admits a
 // tailnet identity, then the password the person typed, if any. A
@@ -84,17 +86,23 @@ public enum SSHFailure: Error, Sendable, Equatable, LocalizedError {
 /// A live, authenticated SSH connection.
 final class SSHConnection: Sendable {
     private let channel: any Channel
+    /// The jump host this connection runs through; closed with it.
+    private let hop: SSHConnection?
 
-    private init(channel: any Channel) {
+    private init(channel: any Channel, hop: SSHConnection?) {
         self.channel = channel
+        self.hop = hop
     }
 
     /// Connect and authenticate. `onBanner` receives any banner the server
     /// sends while authenticating (Tailscale SSH's check-mode login URL).
+    /// With `hop`, `target` is dialed from that connection, which the new
+    /// one then owns; on failure the caller still owns and closes it.
     public static func connect(
         to target: SSHTarget,
         password: String?,
         hostKeys: SSHHostKeyPolicy,
+        via hop: SSHConnection? = nil,
         authenticationTimeout: TimeAmount = .seconds(180),
         onBanner: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> SSHConnection {
@@ -103,36 +111,41 @@ final class SSHConnection: Sendable {
         let userAuth = OfferingUserAuth(username: target.username, password: password)
         let serverAuth = HostKeyCheck(policy: hostKeys)
         let attempt = SSHAttempt()
-        let bootstrap = ClientBootstrap(group: group)
-            .connectTimeout(.seconds(10))
-            .channelOption(.socketOption(.tcp_nodelay), value: 1)
-            .channelInitializer { channel in
-                attempt.store(channel)
-                return channel.eventLoop.makeCompletedFuture {
-                    let ssh = NIOSSHHandler(
-                        role: .client(.init(
-                            userAuthDelegate: userAuth,
-                            serverAuthDelegate: serverAuth
-                        )),
-                        allocator: channel.allocator,
-                        inboundChildChannelInitializer: nil
+        let initialize: @Sendable (any Channel) -> EventLoopFuture<Void> = { channel in
+            attempt.store(channel)
+            return channel.eventLoop.makeCompletedFuture {
+                let ssh = NIOSSHHandler(
+                    role: .client(.init(
+                        userAuthDelegate: userAuth,
+                        serverAuthDelegate: serverAuth
+                    )),
+                    allocator: channel.allocator,
+                    inboundChildChannelInitializer: nil
+                )
+                try channel.pipeline.syncOperations.addHandler(ssh)
+                try channel.pipeline.syncOperations.addHandler(
+                    AuthenticationWatch(
+                        authenticated: authenticated, onBanner: onBanner,
+                        failure: { serverAuth.rejected ? .hostKeyMismatch : userAuth.failure }
                     )
-                    try channel.pipeline.syncOperations.addHandler(ssh)
-                    try channel.pipeline.syncOperations.addHandler(
-                        AuthenticationWatch(
-                            authenticated: authenticated, onBanner: onBanner,
-                            failure: { serverAuth.rejected ? .hostKeyMismatch : userAuth.failure }
-                        )
-                    )
-                }
+                )
             }
+        }
 
         let channel: any Channel
         do {
             channel = try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                return try await bootstrap.connect(host: target.host, port: target.port).get()
-            } onCancel: { attempt.cancel() }
+                if let hop { return try await hop.tunnel(to: target, initialize) }
+                return try await ClientBootstrap(group: group)
+                    .connectTimeout(.seconds(10))
+                    .channelOption(.socketOption(.tcp_nodelay), value: 1)
+                    .channelInitializer(initialize)
+                    .connect(host: target.host, port: target.port).get()
+            } onCancel: {
+                attempt.cancel()
+                hop?.channel.close(promise: nil)
+            }
         } catch {
             authenticated.fail(error)
             if Task.isCancelled { throw CancellationError() }
@@ -156,7 +169,38 @@ final class SSHConnection: Sendable {
             if error is CancellationError { throw error }
             throw error as? SSHFailure ?? userAuth.failure
         }
-        return SSHConnection(channel: channel)
+        return SSHConnection(channel: channel, hop: hop)
+    }
+
+    /// A direct-tcpip channel to `target`, carrying raw bytes for the SSH
+    /// handler `initialize` installs on it. Fails when the far side refuses
+    /// or cannot reach `target`, or after the same 10 seconds a dial gets.
+    private func tunnel(
+        to target: SSHTarget,
+        _ initialize: @escaping @Sendable (any Channel) -> EventLoopFuture<Void>
+    ) async throws -> any Channel {
+        let opened = channel.eventLoop.makePromise(of: (any Channel).self)
+        let request = try SSHChannelType.DirectTCPIP(
+            targetHost: target.host, targetPort: target.port,
+            originatorAddress: SocketAddress(ipAddress: "127.0.0.1", port: 0)
+        )
+        channel.pipeline.handler(type: NIOSSHHandler.self).whenComplete { lookup in
+            switch lookup {
+            case let .failure(error):
+                opened.fail(error)
+            case let .success(ssh):
+                ssh.createChannel(opened, channelType: .directTCPIP(request)) { child, _ in
+                    child.eventLoop.makeCompletedFuture {
+                        try child.pipeline.syncOperations.addHandler(TunnelBytes())
+                    }.flatMap { initialize(child) }
+                }
+            }
+        }
+        let deadline = channel.eventLoop.scheduleTask(in: .seconds(10)) {
+            opened.fail(SSHFailure.unreachable("the jump host did not open a channel"))
+        }
+        defer { deadline.cancel() }
+        return try await opened.futureResult.get()
     }
 
     /// Run `command` (handed to the login shell, as `ssh host command` is),
@@ -207,6 +251,7 @@ final class SSHConnection: Sendable {
 
     public func close() async {
         try? await channel.close()
+        await hop?.close()
     }
 }
 
@@ -329,6 +374,26 @@ enum SSHHostKeyPolicyCheck {
         let fields = openSSH.split(separator: " ", omittingEmptySubsequences: true)
         guard fields.count >= 2 else { return nil }
         return "\(fields[0]) \(fields[1])"
+    }
+}
+
+/// Carries a direct-tcpip channel's data as the plain bytes an SSH handler
+/// reads and writes.
+private final class TunnelBytes: ChannelDuplexHandler, Sendable {
+    typealias InboundIn = SSHChannelData
+    typealias InboundOut = ByteBuffer
+    typealias OutboundIn = ByteBuffer
+    typealias OutboundOut = SSHChannelData
+
+    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+        let message = unwrapInboundIn(data)
+        guard message.type == .channel, case let .byteBuffer(bytes) = message.data else { return }
+        context.fireChannelRead(wrapInboundOut(bytes))
+    }
+
+    func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
+        let bytes = SSHChannelData(type: .channel, data: .byteBuffer(unwrapOutboundIn(data)))
+        context.write(wrapOutboundOut(bytes), promise: promise)
     }
 }
 

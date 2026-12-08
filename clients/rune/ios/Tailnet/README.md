@@ -34,6 +34,14 @@ second factor after the password). Authentication always tries `none` first.
 URL for netmap-pinned Tailscale SSH, never arbitrary SSH output. Other failures
 implement `LocalizedError` and contain no remote output or pairing secrets.
 
+`through: TailnetJumpHost` reaches the computer through one jump host, as
+`ssh -J` does: Rune signs in to the jump host, opens a direct-tcpip channel to
+the computer's netmap IP and runs the second SSH session over it. The jump
+host is a peer from the same netmap (`TailnetJumpHost.parse` takes
+`account@machine`), checked and host-key-pinned exactly as a chosen computer
+is, with its own `none`-then-password sign-in. Its failures are
+`TailnetPairingError.jumpHost` and `.unreachableThroughJumpHost`, which name it.
+
 The embedded node is a directory, not a system VPN. Pairing requires a system
 `utun` interface carrying `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Ordinary
 SSH additionally requires the selected MagicDNS name to resolve to the same
@@ -90,7 +98,8 @@ notices. No worktree `.build` is created.
 network or Apple credentials. Swift package tests cover directory JSON,
 tunnel/netmap guards, bounded script parsing, safe POSIX quoting, destination
 binding, and real local SSH exchanges: `none`/password authentication, pins,
-exec input/output/status, refusal, output limits, deadlines and cancellation.
+exec input/output/status, refusal, output limits, deadlines and cancellation,
+and a session through a jump host.
 Run Swift tests using a source mirror and explicit scratch/cache paths just
 as the helper does; use a macOS SDK/triple for the host tests. No sign-in or
 production phux process is needed.
