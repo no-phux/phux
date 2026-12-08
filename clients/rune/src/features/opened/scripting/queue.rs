@@ -1,14 +1,24 @@
 //! The window's side of a script's command: it waits for the server's
-//! sessions, runs, and answers done or why it couldn't be done.
+//! sessions, runs, and answers with its result or why it couldn't be done.
+//! A new session is answered once the server lists it, so the script can
+//! use the session it gets back straight away.
 
-use super::Request;
+use rune::Tx;
+
+use super::{Request, Session, View};
 use crate::desk::Desk;
+use crate::palette::Target;
 
-/// How a waiting script is answered: done, or its error.
-pub(super) type Reply = Box<dyn FnOnce(Result<(), String>) + Send>;
+/// How a script's command went: its result (a session, or nothing), or
+/// the script's error.
+pub(super) type Answer = Result<Option<Session>, String>;
 
-/// How long a script waits for the server's sessions, in seconds; under
-/// the Apple event's own two minutes, so the script hears why.
+/// How a waiting script is answered.
+pub(crate) type Reply = Box<dyn FnOnce(Answer) + Send>;
+
+/// How long a script waits for the server's sessions, or for the session it
+/// created to be listed, in seconds; under the Apple event's own two
+/// minutes, so the script hears why.
 const PATIENCE: f64 = 30.0;
 
 /// A script's command waiting for the server's sessions. Dropped
@@ -16,15 +26,32 @@ const PATIENCE: f64 = 30.0;
 pub(crate) struct Script {
     request: Request,
     reply: Option<Reply>,
-    /// The clock when it was first seen waiting.
+    /// The clock when it was first seen waiting, or when its session was
+    /// asked for.
     since: Option<f64>,
+    /// The session it asked the server for, until the server lists it.
+    creating: Option<String>,
+}
+
+/// What running a script's command did.
+#[derive(Debug, PartialEq, Eq)]
+enum Ran {
+    Done(Option<Session>),
+    /// Asked the server for this session; answered once it is listed.
+    Creating(String),
 }
 
 impl Script {
-    fn answer(mut self, result: Result<(), String>) {
+    fn answer(&mut self, answer: Answer) {
         if let Some(reply) = self.reply.take() {
-            reply(result);
+            reply(answer);
         }
+    }
+
+    /// Whether it has waited `PATIENCE` by `clock`, counting from now when
+    /// it hadn't started.
+    fn late(&mut self, clock: f64) -> bool {
+        clock - *self.since.get_or_insert(clock) >= PATIENCE
     }
 }
 
@@ -41,6 +68,7 @@ impl std::fmt::Debug for Script {
         f.debug_struct("Script")
             .field("request", &self.request)
             .field("since", &self.since)
+            .field("creating", &self.creating)
             .finish_non_exhaustive()
     }
 }
@@ -54,43 +82,99 @@ impl Desk {
             request,
             reply: Some(reply),
             since: None,
+            creating: None,
         };
         self.features.opened.scripts.push(script);
     }
 
     /// Run the scripts waiting once the sessions are known, and answer
     /// each; one that waited too long hears so. True when any was answered.
-    pub(in crate::features::opened) fn follow_scripts(&mut self, clock: f64) -> bool {
+    pub(in crate::features::opened) fn follow_scripts(&mut self, clock: f64, tx: &mut Tx) -> bool {
         let scripts = std::mem::take(&mut self.features.opened.scripts);
-        let answered = !scripts.is_empty();
-        if self.connection.topology.is_some() {
-            for script in scripts {
-                let result = self.scripted(&script.request);
-                script.answer(result);
-            }
-            return answered;
-        }
-        let mut late = false;
+        let mut answered = false;
         for mut script in scripts {
-            let since = *script.since.get_or_insert(clock);
-            if clock - since < PATIENCE {
+            let kept = if let Some(name) = script.creating.clone() {
+                self.follow_created(&mut script, &name, clock)
+            } else if self.connection.topology.is_some()
+                && (self.ready_for(&script.request) || script.late(clock))
+            {
+                self.run_script(&mut script, clock, tx)
+            } else if script.late(clock) {
+                script.answer(Err("phux couldn't reach its server.".to_owned()));
+                false
+            } else {
+                true
+            };
+            if kept {
                 self.features.opened.scripts.push(script);
             } else {
-                late = true;
-                script.answer(Err("phux couldn't reach its server.".to_owned()));
+                answered = true;
             }
         }
-        late
+        answered
+    }
+
+    /// Whether the window can do `request` now: a new tab needs a session
+    /// attached, which a session just created or shown is not yet. One
+    /// that waited too long runs anyway, and says why it couldn't.
+    fn ready_for(&self, request: &Request) -> bool {
+        if !matches!(request, Request::Run { .. }) {
+            return true;
+        }
+        self.connection.client.as_ref().is_none_or(|client| {
+            client.with_control(|control| {
+                control.status() == phux_client_runtime::control::Status::Attached
+                    && control
+                        .attached_session()
+                        .or_else(|| control.selected_session())
+                        .is_some()
+            })
+        })
+    }
+
+    /// Run `script`, and answer it unless it waits for its session; true
+    /// when it is kept waiting.
+    fn run_script(&mut self, script: &mut Script, clock: f64, tx: &mut Tx) -> bool {
+        match self.scripted(&script.request, tx) {
+            Ok(Ran::Creating(name)) => {
+                script.creating = Some(name);
+                script.since = Some(clock);
+                true
+            }
+            Ok(Ran::Done(session)) => {
+                script.answer(Ok(session));
+                false
+            }
+            Err(why) => {
+                script.answer(Err(why));
+                false
+            }
+        }
+    }
+
+    /// A created session's script: answered with the session once the
+    /// server lists it; true while it is kept waiting.
+    fn follow_created(&self, script: &mut Script, name: &str, clock: f64) -> bool {
+        if let Some(session) = self.script_session(name) {
+            script.answer(Ok(Some(session)));
+            return false;
+        }
+        if script.late(clock) {
+            let why = format!("phux asked for session {name}, but its server never listed it.");
+            script.answer(Err(why));
+            return false;
+        }
+        true
     }
 
     /// Do what a script asked, or say why it couldn't be done.
-    fn scripted(&mut self, request: &Request) -> Result<(), String> {
+    fn scripted(&mut self, request: &Request, tx: &mut Tx) -> Result<Ran, String> {
         if self.connection.client.is_none() {
             return Err("phux isn't connected to its server.".to_owned());
         }
         let folder = match request {
             Request::Run { folder, .. } | Request::NewSession { folder, .. } => folder.as_deref(),
-            Request::Show { .. } => None,
+            Request::Show { .. } | Request::Perform(_) => None,
         };
         if folder.is_some() && self.machines.current.is_some() {
             return Err(
@@ -98,143 +182,70 @@ impl Desk {
             );
         }
         let before = self.connection.error.take();
-        match request {
-            Request::Run { line, folder } => self.run_in_new_tab(line, folder.as_deref()),
+        let ran = match request {
+            Request::Run { line, folder } => {
+                let session = self.selected_session_name();
+                self.run_in_new_tab(line, folder.as_deref());
+                Ran::Done(session.and_then(|name| self.script_session(&name)))
+            }
             Request::NewSession { name, folder } => {
-                self.session_at_folder(folder.as_deref(), name.as_deref());
+                let asked = self.session_at_folder(folder.as_deref(), name.as_deref());
+                asked.map_or(Ran::Done(None), Ran::Creating)
             }
             Request::Show {
                 session: Some(name),
             } => {
-                let known = self.connection.topology.as_ref().is_some_and(|topology| {
-                    topology
-                        .sessions
-                        .iter()
-                        .any(|session| &session.name == name)
-                });
-                if !known {
+                if self.script_session(name).is_none() {
                     self.connection.error = before;
                     return Err(format!("No session is named {name}."));
                 }
                 self.show_session(name);
+                Ran::Done(None)
             }
-            Request::Show { session: None } => {}
-        }
+            Request::Show { session: None } => Ran::Done(None),
+            Request::Perform(action) => {
+                self.menu_command(*action, tx);
+                Ran::Done(None)
+            }
+        };
         // The window's error line is where creating a tab or a session
         // says it failed.
         if let Some(error) = &self.connection.error {
             return Err(error.clone());
         }
         self.connection.error = before;
-        Ok(())
+        Ok(ran)
+    }
+
+    /// The listed session named `name`, as a script sees it.
+    fn script_session(&self, name: &str) -> Option<Session> {
+        let topology = self.connection.topology.as_ref()?;
+        let session = topology.session_named(name)?;
+        Some(Session {
+            id: session.id.to_string(),
+            name: session.name.clone(),
+        })
+    }
+
+    /// What scripts read: the sessions as the palette lists them, and the
+    /// one on screen.
+    pub(in crate::features::opened) fn script_view(&self) -> View {
+        let topology = self.connection.topology.as_ref();
+        let order = self.connection.reorder.order();
+        let sessions = crate::palette::session_items(topology, order)
+            .into_iter()
+            .filter_map(|item| match item.target {
+                Target::Session(name) => self.script_session(&name),
+                _ => None,
+            })
+            .collect();
+        View {
+            sessions,
+            current: self.selected_session_name(),
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// What queued scripts heard, in order.
-    type Heard = std::sync::Arc<std::sync::Mutex<Vec<Result<(), String>>>>;
-
-    /// The answers queued scripts hear, gathered, and a reply maker.
-    fn replies() -> (Heard, impl Fn() -> Reply) {
-        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let sink = heard.clone();
-        let reply = move || -> Reply {
-            let sink = sink.clone();
-            Box::new(move |result| sink.lock().unwrap().push(result))
-        };
-        (heard, reply)
-    }
-
-    /// A script that launched the app waits for the server's sessions,
-    /// then each command is answered: done, or why it couldn't be.
-    #[test]
-    fn scripts_wait_for_the_sessions_then_answer() {
-        use crate::test_support::server::bare_session;
-        let mut desk = crate::test_support::window();
-        let (heard, reply) = replies();
-        desk.queue_script(
-            Request::Show {
-                session: Some("work".to_owned()),
-            },
-            reply(),
-        );
-        assert!(!desk.follow_scripts(0.0), "no sessions known yet");
-        assert!(heard.lock().unwrap().is_empty(), "still waiting");
-        assert_eq!(desk.features.opened.scripts.len(), 1);
-
-        let sessions = vec![bare_session(1, "work")];
-        desk.connection.topology = Some(crate::desk::topology(sessions, Vec::new()));
-        assert!(desk.follow_scripts(1.0));
-        // The test window has no server connection: the command can't be
-        // done, and the script hears so rather than success.
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [Err("phux isn't connected to its server.".to_owned())]
-        );
-        assert!(desk.features.opened.scripts.is_empty());
-        assert!(!desk.follow_scripts(2.0), "once");
-    }
-
-    /// Connected, a command is done or the script hears why not: a session
-    /// that isn't there, or a tab the window couldn't create.
-    #[test]
-    fn a_connected_script_hears_what_failed() {
-        use crate::test_support::server::bare_session;
-        let mut desk = crate::test_support::window();
-        desk.connection.client = Some(std::sync::Arc::new(phux_client_runtime::Runtime::embedded(
-            phux_client_runtime::control::ControlOptions::default(),
-        )));
-        let sessions = vec![bare_session(1, "work")];
-        desk.connection.topology = Some(crate::desk::topology(sessions, Vec::new()));
-        let show = |name: &str| Request::Show {
-            session: Some(name.to_owned()),
-        };
-        assert_eq!(desk.scripted(&show("work")), Ok(()));
-        assert_eq!(
-            desk.scripted(&show("missing")),
-            Err("No session is named missing.".to_owned())
-        );
-        // Nothing attached: the window can't create the tab, and the
-        // script hears the window's own error line.
-        let run = Request::Run {
-            line: "make".to_owned(),
-            folder: None,
-        };
-        assert_eq!(
-            desk.scripted(&run),
-            Err("Terminal creation was not queued: session_unavailable".to_owned())
-        );
-        // A folder here, while the window shows another machine.
-        desk.machines.current = Some("other".to_owned());
-        let at = Request::NewSession {
-            name: None,
-            folder: Some(std::env::temp_dir()),
-        };
-        assert!(desk.scripted(&at).unwrap_err().contains("another machine"));
-    }
-
-    #[test]
-    fn a_script_that_waits_too_long_hears_why() {
-        let mut desk = crate::test_support::window();
-        let (heard, reply) = replies();
-        desk.queue_script(Request::Show { session: None }, reply());
-        assert!(!desk.follow_scripts(100.0));
-        assert!(!desk.follow_scripts(100.0 + PATIENCE - 1.0));
-        assert!(heard.lock().unwrap().is_empty());
-        assert!(desk.follow_scripts(100.0 + PATIENCE));
-        assert_eq!(
-            *heard.lock().unwrap(),
-            [Err("phux couldn't reach its server.".to_owned())]
-        );
-        desk.queue_script(Request::Show { session: None }, reply());
-        drop(desk);
-        assert_eq!(
-            heard.lock().unwrap().last(),
-            Some(&Err("phux closed before it could do that.".to_owned())),
-            "a window closing answers what waits"
-        );
-    }
-}
+#[path = "queue_tests.rs"]
+mod tests;

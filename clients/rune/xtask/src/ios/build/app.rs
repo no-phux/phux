@@ -25,7 +25,7 @@ pub(super) const WIDGETS: &str = "PhuxWidgets";
 pub(super) const WIDGET_SUFFIX: &str = ".agentstatus";
 /// What the compiler records constant values for: the App Intents types the
 /// metadata processor reads (Xcode passes the same list).
-pub(super) const PROTOCOLS: &str = "AppIntent EntityQuery AppEntity TransientEntity AppEnum \
+pub(crate) const PROTOCOLS: &str = "AppIntent EntityQuery AppEntity TransientEntity AppEnum \
     AppShortcutProviding AppShortcutsProvider AnyResolverProviding AppIntentsPackage \
     DynamicOptionsProvider IntentValueQuery Resolver";
 

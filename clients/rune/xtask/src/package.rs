@@ -8,7 +8,8 @@
 //! phux-rune-VERSION-macos-arm64.zip. With `APP_DIR` the app is also left
 //! there for packaging/sign-macos-desktop.sh, which releases replace the
 //! ad-hoc zip with (Developer ID, notarized, stapled) and add the download
-//! DMG beside. Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary,
+//! DMG beside. The app links its Shortcuts actions and carries their App
+//! Intents metadata (`intents`). Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary,
 //! README, licenses, and the menu entry and icon the installer registers.
 //! Each archive gets a `.sha256` beside it. `PHUX_RUNE_FEATURES` names
 //! optional Cargo features (`opencode-view`, `plugin-ui`); the notices
@@ -19,6 +20,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow};
 
 use crate::process::{Cmd, Runner as _, System};
+
+mod intents;
 
 const USAGE: &str = "usage: cargo xtask package VERSION OUT_DIR [APP_DIR]";
 
@@ -97,6 +100,8 @@ struct Build {
     features: String,
     binary: PathBuf,
     stage: PathBuf,
+    /// The compiled Shortcuts actions, on macOS.
+    intents: Option<intents::Intents>,
 }
 
 impl Build {
@@ -109,6 +114,9 @@ impl Build {
         std::fs::create_dir_all(&macos)?;
         std::fs::create_dir_all(&resources)?;
         copy(&self.binary, &macos.join("phux-rune"))?;
+        if let Some(actions) = &self.intents {
+            intents::metadata(&mut System, actions, &macos.join("phux-rune"), &resources)?;
+        }
         notices(
             &self.rune,
             &self.repo,
@@ -131,7 +139,9 @@ impl Build {
             .replace("@VERSION@", &self.version)
             .replace("@BUILD@", build);
         std::fs::write(app.join("Contents/Info.plist"), info)?;
-        // AppleScript's dictionary (OSAScriptingDefinition in the Info.plist).
+        // AppleScript's dictionary (OSAScriptingDefinition in the Info.plist),
+        // checked as the system will read it.
+        crate::qualify::sdef(&self.rune.join("packaging/phux.sdef"), &self.stage)?;
         std::fs::copy(
             self.rune.join("packaging/phux.sdef"),
             resources.join("phux.sdef"),
@@ -221,6 +231,18 @@ impl Build {
     }
 }
 
+/// Link the Shortcuts actions into the executable, built for the app's
+/// floor: below macOS 12 the Swift concurrency runtime would be linked by
+/// `@rpath`, which a stock Mac doesn't resolve, rather than from the OS.
+fn cargo_link(build: &mut Cmd, actions: &intents::Intents) {
+    build.argv.push("--".to_owned());
+    build.argv.extend(intents::link_args(actions));
+    build.env.push((
+        "MACOSX_DEPLOYMENT_TARGET".to_owned(),
+        intents::MIN_MACOS.to_owned(),
+    ));
+}
+
 pub(crate) fn main(args: &[String]) -> Result<u8> {
     let (version, out, keep) = match args {
         [v, o] => (v.clone(), o.clone(), None),
@@ -240,19 +262,37 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
     let out = PathBuf::from(&out).canonicalize()?;
     let features = std::env::var("PHUX_RUNE_FEATURES").unwrap_or_default();
     let manifest = path(&rune.join("Cargo.toml"));
-    let mut cargo = vec![
+    let stage = tempfile::tempdir()?;
+    let (system, machine) = crate::tmd::host();
+    // The Shortcuts actions are compiled first: the executable links them.
+    let actions = match system.as_str() {
+        "Darwin" => Some(intents::compile(
+            &mut System,
+            &rune,
+            &stage.path().join("intents"),
+        )?),
+        _ => None,
+    };
+    let mut cargo: Vec<String> = [
         "cargo",
-        "build",
+        "rustc",
         "--locked",
         "--release",
         "--manifest-path",
         manifest.as_str(),
-    ];
+        "--bin",
+        "phux-rune",
+    ]
+    .map(str::to_owned)
+    .to_vec();
     if !features.is_empty() {
-        cargo.extend(["--features", features.as_str()]);
+        cargo.extend(["--features".to_owned(), features.clone()]);
     }
-    sh(&cargo)?;
-    let stage = tempfile::tempdir()?;
+    let mut build = Cmd::new(&cargo).check();
+    if let Some(actions) = &actions {
+        cargo_link(&mut build, actions);
+    }
+    System.must(&build)?;
     let build = Build {
         version,
         out,
@@ -262,8 +302,8 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
         repo,
         features,
         stage: stage.path().to_path_buf(),
+        intents: actions,
     };
-    let (system, machine) = crate::tmd::host();
     let archive = match system.as_str() {
         "Darwin" => build.macos(&machine)?,
         "Linux" => build.linux(&machine)?,

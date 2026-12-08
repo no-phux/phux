@@ -33,6 +33,11 @@ impl Command {
         sentence_case(self.title)
     }
 
+    /// Its name in `[rune.keys]` and in `AppleScript`: `split-right`.
+    pub(crate) fn id(&self) -> String {
+        id(self.action)
+    }
+
     /// This platform's chords.
     pub(crate) const fn chords(&self) -> &'static [Chord] {
         if cfg!(any(target_os = "macos", target_os = "ios")) {
