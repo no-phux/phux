@@ -19,8 +19,9 @@ impl LaunchCommand {
             env: inherited_env()
                 .into_iter()
                 // A nested coordinator must not advertise the outer terminal's
-                // pane-control socket. Only its own startup can install one.
-                .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV)
+                // pane-control socket, nor pass on its OSC 7577 token (the spec
+                // forbids it). Only this server installs its own.
+                .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV && key != OSC7577_TOKEN)
                 .chain(pane_env())
                 .collect(),
             removed: BTreeSet::new(),
@@ -332,6 +333,18 @@ pub fn shell_command(shell: &str, text: &str, login: bool) -> LaunchCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inherited_token_is_dropped_and_only_this_servers_token_is_set() {
+        inherit_on_this_thread(vec![(OSC7577_TOKEN.into(), "outer-terminal".into())]);
+        let mut command = LaunchCommand::new("sh");
+        assert_eq!(command.get_env(OSC7577_TOKEN), None);
+        apply_program_resume_token(&mut command, "this-server");
+        assert_eq!(
+            command.get_env(OSC7577_TOKEN),
+            Some(OsStr::new("this-server"))
+        );
+    }
 
     #[test]
     fn two_panes_get_distinct_tokens_and_debug_hides_them() {
