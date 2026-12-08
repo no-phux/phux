@@ -11,6 +11,7 @@ mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
 pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, Keymap, bind, command, display};
+pub(crate) use commands::{canonical, id as command_id};
 pub(crate) mod sequence;
 pub(crate) use commands::{Cap, Chord};
 

@@ -203,7 +203,7 @@ session (or `--session NAME`). It never creates a session on its own.
   pill back to the live tail that counts the lines that arrived meanwhile.
 - **Settings.** The sliders button at the right of the desktop title bar,
   ⌘, (Ctrl-Shift-, on Linux) or **Settings** in the palette opens Settings:
-  appearance, terminal, notifications, remote hosts and more,
+  appearance, terminal, keyboard, notifications, remote hosts and more,
   searchable by name and value ([SETTINGS.md](./SETTINGS.md)).
 - **Themes.** The palette switches themes by name (`nord`) and **Change
   Theme** lists them with each one shown live as the highlight moves:

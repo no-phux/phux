@@ -42,6 +42,13 @@ impl Command {
         }
     }
 
+    /// Its built-in chords here, as `[rune.keys]` spells them.
+    pub(crate) fn defaults(&self) -> Vec<String> {
+        (self.chords().iter())
+            .map(|chord| canonical(&chord.accelerator()))
+            .collect()
+    }
+
     /// Every chord that reaches it, for the shortcut list.
     pub(crate) fn hints(&self) -> String {
         let chords = self.chords().iter();
@@ -449,7 +456,7 @@ pub(crate) fn command(action: Shortcut) -> Option<&'static Command> {
 
 /// A command's name in `[rune.keys]`: `SplitRight` is `split-right`, and
 /// the tabs are `tab-1` to `tab-9`.
-fn id(action: Shortcut) -> String {
+pub(crate) fn id(action: Shortcut) -> String {
     let name = match action {
         Shortcut::Tab(index) => return format!("tab-{}", index + 1),
         action => format!("{action:?}"),
@@ -467,7 +474,7 @@ fn id(action: Shortcut) -> String {
 mod user;
 #[cfg(test)]
 pub(crate) use user::action_of;
-pub(crate) use user::{Keymap, bind, display, named};
+pub(crate) use user::{Keymap, bind, canonical, display, named};
 #[cfg(test)]
 use user::{lookup, user_keys};
 

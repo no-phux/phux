@@ -13,6 +13,7 @@ use crate::ui::tokens::{Paint, Tokens};
 mod choice;
 mod developer;
 mod ergonomics;
+mod keyboard;
 mod theme;
 use choice::{Choice, DENSITY, FONT, FONT_FEATURES};
 use developer::{diagnostics, lab_detail, lab_toggle};
@@ -493,19 +494,24 @@ pub(super) enum Entry {
     Fixed(&'static Spec),
     /// One row per `[labs]` flag.
     Lab(&'static Lab),
+    /// One row per command, to record its shortcut.
+    Key(crate::keys::Shortcut),
 }
 
 impl Entry {
     /// Every row this window has: the fixed ones, then one per lab.
     fn every(desk: &Desk) -> impl Iterator<Item = Self> + '_ {
         let fixed = SPECS.iter().filter(move |spec| (spec.shown)(desk));
-        (fixed.map(|spec| Self::Fixed(spec))).chain(LABS.iter().map(Self::Lab))
+        (fixed.map(|spec| Self::Fixed(spec)))
+            .chain(LABS.iter().map(Self::Lab))
+            .chain(keyboard::commands(desk).map(Self::Key))
     }
 
     const fn category(self) -> Category {
         match self {
             Self::Fixed(spec) => spec.category,
             Self::Lab(_) => Category::Labs,
+            Self::Key(_) => Category::Keyboard,
         }
     }
 
@@ -524,6 +530,7 @@ impl Entry {
                     .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),
+            Self::Key(action) => keyboard::searched(action, desk),
         };
         let category = self.category().name();
         let haystack = format!("{title} {detail} {category} {value} {aliases}").to_lowercase();
@@ -534,6 +541,7 @@ impl Entry {
         match self {
             Self::Fixed(spec) => spec.view(desk, t),
             Self::Lab(lab) => lab_toggle(lab, desk, t),
+            Self::Key(action) => keyboard::key_row(action, desk, t),
         }
     }
 }
@@ -542,6 +550,7 @@ pub(super) fn category_value(category: Category, desk: &Desk) -> String {
     match category {
         Category::Appearance => theme_name(desk),
         Category::Terminal => font_size(desk),
+        Category::Keyboard => keyboard::value(desk),
         Category::Notifications => NOTIFICATIONS.value(desk),
         Category::RemoteHosts => HOSTS.value(desk),
         Category::Developer => DEVELOPER_MODE.value(desk),

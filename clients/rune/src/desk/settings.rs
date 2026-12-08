@@ -49,6 +49,7 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 mod bars;
 mod category;
 mod ergonomics;
+mod keyboard;
 mod labs;
 mod levels;
 mod look;
@@ -56,6 +57,7 @@ pub(super) mod pair;
 mod sidebar;
 
 pub(crate) use category::Category;
+pub(crate) use keyboard::KeyboardUi;
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -80,6 +82,8 @@ pub struct SettingsUi {
     /// The choice row whose in-app picker is open, where the platform has
     /// no native pop-up menu (`rune::popup_menu_supported`).
     pub choice_menu: Option<&'static str>,
+    /// Keyboard: the shortcut recorders and a chord waiting on a conflict.
+    pub keyboard: KeyboardUi,
 }
 
 /// What the person chose, as stored: each saved choice with

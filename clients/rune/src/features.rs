@@ -265,6 +265,23 @@ impl Features {
     }
 }
 
+impl Desk {
+    /// The window's keys from `[rune]` as it now stands, plugins' own
+    /// shortcuts kept where they still fit.
+    pub(crate) fn reload_keys(&mut self) {
+        #[cfg_attr(
+            not(any(target_os = "linux", target_os = "macos")),
+            expect(unused_mut, reason = "plugins add keys on the desktop")
+        )]
+        let mut keys = crate::keys::Keymap::from_file(&self.file);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(snapshot) = &self.plugins.actions.snapshot {
+            plugins::catalog::plugin_defaults(&mut keys, snapshot);
+        }
+        self.features.keys = keys;
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,

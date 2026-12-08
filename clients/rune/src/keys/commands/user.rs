@@ -127,6 +127,17 @@ impl Keymap {
         chords
     }
 
+    /// The command `chord` (any spelling) runs here, if any.
+    pub(crate) fn owner_of(&self, chord: &str) -> Option<Shortcut> {
+        let spelled = canonical(chord);
+        if let Some((_, action)) = self.user.iter().find(|(key, _)| canonical(key) == spelled) {
+            return *action;
+        }
+        (COMMANDS.iter().flat_map(super::Command::chords))
+            .find(|c| canonical(&c.accelerator()) == spelled)
+            .and_then(|c| self.action(*c))
+    }
+
     pub(crate) fn hint(&self, action: Shortcut) -> String {
         self.chords(action)
             .first()
@@ -205,7 +216,7 @@ fn plugin_name(name: &str) -> Option<(String, String)> {
 const ESCAPE_HATCH: [Shortcut; 2] = [Shortcut::Palette, Shortcut::Settings];
 
 /// Rune's canonical aliases share the portable ctrl/alt/shift/super ordering.
-fn canonical(chord: &str) -> String {
+pub(crate) fn canonical(chord: &str) -> String {
     chord.parse::<rune::Shortcut>().map_or_else(
         |_| chord.trim().to_ascii_lowercase(),
         |chord| chord.to_string(),

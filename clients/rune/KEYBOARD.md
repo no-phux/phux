@@ -57,3 +57,23 @@ Other Panes are also in the palette with no chord of their own; bind one in
 `[rune.keys]` binds sequences such as `"ctrl+b>v"` and key modes such as a
 resize mode, with a which-key panel after the first key; see
 [Rune sequences and modes](../../docs/keys.md#rune-sequences-and-modes).
+
+## Settings → Keyboard
+
+Every command the palette lists has a row with its shortcut. Click the
+shortcut and press the new keys: Escape cancels, Backspace removes the
+shortcut, and a chord needs ⌘, ⌃ or ⌥ (Ctrl, Alt or Super off macOS).
+Chords the system keeps for itself, such as ⌘Q, ⌘H and ⌘Tab, are refused
+with the reason.
+
+A recorded shortcut replaces the command's old one. When another command
+already answers to the chord, the row asks first: **Use New Shortcut** moves
+the chord to this command, **Keep Previous** leaves both as they were. A
+changed row has a **Restore Default Shortcut** button.
+
+Each change is saved under `[rune.keys]` in `config.toml` at once, the rest
+of the file untouched, so every window, the next launch and `phux config`
+see it: a new chord is a line such as `"super+u" = "close-tab"`, and an
+old built-in chord let go is `"shift+super+w" = "none"`. Restoring removes
+those lines. Sequences such as `ctrl+b>v` stay in the file; the recorders
+take single chords.

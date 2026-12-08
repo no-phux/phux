@@ -4,8 +4,8 @@ The sliders button at the right of the desktop title bar opens Settings, even
 with the sidebar folded. ⌘, (Ctrl-Shift-, on Linux) and **Settings** in the
 command palette open it too.
 
-It has grouped Appearance, Terminal, Notifications, Remote Hosts, Developer,
-and About & Updates sections, with local navigation on desktop and category
+It has grouped Appearance, Terminal, Keyboard, Notifications, Remote Hosts,
+Labs, Developer, and About & Updates sections, with local navigation on desktop and category
 drilldown on phone. Search Settings matches names, descriptions, categories
 and current values across all sections, including useful aliases such as
 **font**, **zoom**, and **colours**.
@@ -23,6 +23,9 @@ and current values across all sections, including useful aliases such as
   system's.
 - **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
   palette and Settings and leaves the terminal's text alone.
+- **Keyboard** lists every command with its shortcut; see
+  [KEYBOARD.md](./KEYBOARD.md#settings--keyboard). Search finds a command by
+  name, by its keys, or by **shortcut** and **keybinding**.
 
 Font, text size, interface size, glass, notifications, Option as Meta (macOS),
 copy on select, wheel arrows, and close confirmation are remembered
