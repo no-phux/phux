@@ -59,7 +59,8 @@ fn pair_without_a_terminal_names_enable_and_leaves_the_config() {
 }
 
 /// `--json` on a terminal does not ask, even though stdin is a tty. The
-/// refusal is the one line naming `--enable`, and the config is unchanged.
+/// refusal is the one JSON error naming `--enable`, and the config is
+/// unchanged.
 #[test]
 #[ignore = "spawns a real phux server and a pty; run via `just e2e`."]
 fn pair_json_on_a_terminal_names_enable_and_leaves_the_config() {
@@ -73,9 +74,11 @@ fn pair_json_on_a_terminal_names_enable_and_leaves_the_config() {
         !transcript.contains("phones need paired mode"),
         "json prompted:\n{transcript}"
     );
+    // Under --json the refusal is a JSON error, its quotes escaped.
     assert!(
-        transcript.contains("phux pair --enable")
-            && transcript.contains("[policy] mode = \"paired\""),
+        transcript.contains(r#""error":{"code":"cli_error""#)
+            && transcript.contains("phux pair --enable")
+            && transcript.contains(r#"[policy] mode = \"paired\""#),
         "{transcript}"
     );
     assert_config_unchanged(&path);
