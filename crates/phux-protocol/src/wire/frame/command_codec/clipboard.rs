@@ -1,5 +1,5 @@
 //! The `CLIPBOARD_COPY`, `CLIPBOARD_PASTE` and `CLIPBOARD_REFUSE` bodies
-//! (`crate::clipboard`).
+//! and the `clipboard` event's (`crate::clipboard`).
 
 use crate::clipboard::{ClipboardOp, ClipboardRefusal};
 use crate::ids::ResourceId;
@@ -8,7 +8,8 @@ use crate::wire::encode::Encoder;
 use crate::wire::error::DecodeError;
 use crate::wire::frame::command_codec::unknown_command;
 use crate::wire::frame::{
-    COMMAND_TAG_CLIPBOARD_COPY, COMMAND_TAG_CLIPBOARD_PASTE, COMMAND_TAG_CLIPBOARD_REFUSE, Command,
+    AgentEvent, COMMAND_TAG_CLIPBOARD_COPY, COMMAND_TAG_CLIPBOARD_PASTE,
+    COMMAND_TAG_CLIPBOARD_REFUSE, Command, EVENT_TAG_CLIPBOARD,
 };
 
 pub(super) fn encode(terminal_id: &ResourceId, op: &ClipboardOp, enc: &mut Encoder<'_>) {
@@ -38,4 +39,15 @@ pub(super) fn decode(tag: u8, dec: &mut Decoder<'_>) -> Result<Command, DecodeEr
         _ => return Err(unknown_command(tag)),
     };
     Ok(Command::Clipboard { terminal_id, op })
+}
+
+/// A `clipboard` event body; `None` for another tag or a malformed body.
+pub(super) fn decode_event(tag: u8, body: &[u8]) -> Option<AgentEvent> {
+    if tag != EVENT_TAG_CLIPBOARD {
+        return None;
+    }
+    let text = Decoder::new(body)
+        .read_option("Clipboard.text", |dec| dec.read_str().map(str::to_owned))
+        .ok()?;
+    Some(AgentEvent::Clipboard { text })
 }

@@ -13,7 +13,7 @@ fn round_trip(frame: &FrameKind) -> FrameKind {
     decoded
 }
 
-fn command(op: ClipboardOp) -> FrameKind {
+const fn command(op: ClipboardOp) -> FrameKind {
     FrameKind::Command {
         request_id: 2,
         command: Command::Clipboard {
