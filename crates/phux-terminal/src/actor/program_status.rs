@@ -145,18 +145,37 @@ impl ProgramStatus {
     }
 
     /// Priority descending, then most recently updated; apps resolve at read.
+    ///
+    /// A `working` child ranks below an `idle` root: a program waiting for
+    /// its user while background work it started still runs (Claude Code
+    /// reports each background shell as a child) is waiting, not working.
     pub(crate) fn snapshot(&self) -> Vec<Record> {
-        let mut records = Vec::with_capacity(self.records.len());
-        for row in &STATES {
-            for stored in self.records.iter().rev().filter(|r| r.state == row.name) {
+        let idle_root = self
+            .records
+            .iter()
+            .any(|r| r.id.is_empty() && r.state == "idle");
+        let rank = |r: &Record| {
+            if idle_root && !r.id.is_empty() && r.state == "working" {
+                return STATES.len();
+            }
+            STATES
+                .iter()
+                .position(|row| row.name == r.state)
+                .unwrap_or(STATES.len())
+        };
+        let mut ranked: Vec<&Record> = self.records.iter().rev().collect();
+        // Stable, so recency still orders records of equal rank.
+        ranked.sort_by_key(|r| rank(r));
+        ranked
+            .into_iter()
+            .map(|stored| {
                 let mut record = stored.clone();
                 if record.app.is_none() {
                     record.app = self.inherited_app(&record.id).map(str::to_owned);
                 }
-                records.push(record);
-            }
-        }
-        records
+                record
+            })
+            .collect()
     }
 
     /// Upgrade seed: reports oldest-to-newest, with stored (not inherited) app.
@@ -403,6 +422,39 @@ mod tests {
         assert!(!report(&mut status, "state=blocked:id=r2:msg=YR"));
         assert!(report(&mut status, "state=done:id=newer"));
         assert!(!status.records.iter().any(|r| r.id == "r2"));
+    }
+
+    /// Claude Code 2.1.332 in a phux pane, captured: a turn starts a
+    /// background server (a `working` child), the turn ends (`done`), and
+    /// the next turn is interrupted with Esc (root `idle`). The server must
+    /// not make the waiting agent read as working.
+    #[test]
+    fn a_working_child_ranks_below_an_idle_root() {
+        let mut status = ProgramStatus::default();
+        restore(
+            &mut status,
+            b"\x1b]7501;state=working:app=claude-code\x07\
+              \x1b]7501;state=working:app=claude-code:id=bbnmk08r5:title=U2VydmVy\x07\
+              \x1b]7501;state=done:app=claude-code\x07",
+        );
+        assert_eq!(status.snapshot()[0].state, "done");
+        report(&mut status, "state=working:app=claude-code");
+        assert!(report(&mut status, "state=idle:app=claude-code"));
+        let records = status.snapshot();
+        assert_eq!((records[0].id.as_str(), records[0].state), ("", "idle"));
+        assert_eq!(
+            (records[1].id.as_str(), records[1].state),
+            ("bbnmk08r5", "working")
+        );
+
+        // Children still outrank the root in every other state, and a
+        // working child still shows when there is no root.
+        report(&mut status, "state=blocked:id=agent");
+        assert_eq!(status.snapshot()[0].id, "agent");
+        let mut rootless = ProgramStatus::default();
+        report(&mut rootless, "state=idle:id=a");
+        report(&mut rootless, "state=working:id=b");
+        assert_eq!(rootless.snapshot()[0].id, "b");
     }
 
     #[test]
