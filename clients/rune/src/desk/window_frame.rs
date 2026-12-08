@@ -2,7 +2,7 @@
 //! opens on (`[rune] new-window-screen`).
 
 use crate::num;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use phux_config_core::rune::NewWindowScreen;
 use rune::prefs::Prefs;
@@ -15,31 +15,74 @@ const KEY: &str = "window_frame";
 /// its top edge (clear of a menu bar), centred across it.
 const FROM_TOP: f32 = 64.0;
 
+/// The main window's size when nothing says better: a window that has only
+/// ever been full screen leaves it at this.
+pub(crate) const DEFAULT_SIZE: (f32, f32) = (1100.0, 720.0);
+
 thread_local! {
     /// The main window, from its creation, for the frame its close saves.
     static MAIN: RefCell<Option<WindowHandle>> = const { RefCell::new(None) };
+    /// The main window's last ordinary frame this run: what a window closed
+    /// full screen or zoomed returns to.
+    static WINDOWED: Cell<Option<Frame>> = const { Cell::new(None) };
 }
 
 /// Where the main window was when it closed: its content size in points and
-/// its frame's top-left in physical desktop pixels.
+/// its frame's top-left in physical desktop pixels, and whether it was full
+/// screen or zoomed. Size and position are always the ordinary frame, the
+/// one leaving full screen returns to.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Frame {
     pub size: (f32, f32),
     pub position: (i32, i32),
+    /// Older saves have neither, and reopen as an ordinary window.
+    #[serde(default)]
+    pub full_screen: bool,
+    #[serde(default)]
+    pub maximized: bool,
 }
 
 impl Frame {
-    /// The frame to reopen at; none while minimized or full screen.
-    fn of(at: &WindowPlacement) -> Option<Self> {
-        if at.minimized || at.full_screen || at.scale <= 0.0 {
+    /// The frame to reopen at; none while minimized. A window full screen
+    /// or zoomed keeps the ordinary frame it returns to: the system's record
+    /// of it (Windows), else `windowed`, else the default size where it is.
+    fn of(at: &WindowPlacement, windowed: Option<Self>) -> Option<Self> {
+        if at.minimized || at.scale <= 0.0 {
             return None;
         }
-        let (position, (w, h)) = at.restore.unwrap_or((at.position, at.content_size));
         let points = |px: u32| num::narrow(f64::from(px) / at.scale);
-        Some(Self {
+        let sized = |(position, (w, h)): ((i32, i32), (u32, u32))| Self {
             size: (points(w), points(h)),
             position,
+            full_screen: false,
+            maximized: false,
+        };
+        let ordinary = if at.full_screen || at.maximized {
+            at.restore.map(sized).or(windowed).unwrap_or(Self {
+                size: DEFAULT_SIZE,
+                position: at.position,
+                full_screen: false,
+                maximized: false,
+            })
+        } else {
+            sized((at.position, at.content_size))
+        };
+        Some(Self {
+            full_screen: at.full_screen,
+            maximized: at.maximized && !at.full_screen,
+            ..ordinary
         })
+    }
+}
+
+/// The main window's placement changed: remember an ordinary frame, the one
+/// a later full-screen or zoomed close saves.
+pub(crate) fn placed(at: &WindowPlacement) {
+    if at.full_screen || at.maximized {
+        return;
+    }
+    if let Some(frame) = Frame::of(at, None) {
+        WINDOWED.set(Some(frame));
     }
 }
 
@@ -52,7 +95,12 @@ impl super::Desk {
     /// Remember the main window's frame for the next launch.
     pub fn save_frame(&mut self) {
         let placement = MAIN.with_borrow(|main| main.as_ref().and_then(WindowHandle::placement));
-        if let Some(frame) = placement.as_ref().and_then(Frame::of) {
+        let windowed = WINDOWED.get().or_else(saved).map(|f| Frame {
+            full_screen: false,
+            maximized: false,
+            ..f
+        });
+        if let Some(frame) = placement.as_ref().and_then(|at| Frame::of(at, windowed)) {
             let _ = self.prefs.set(KEY, &frame);
         }
     }
@@ -116,22 +164,65 @@ mod tests {
     #[test]
     fn a_frame_is_saved_in_points_and_found_off_a_display_that_is_gone() {
         let display = Some(((0, 0), (5120, 2880)));
-        let frame = Frame::of(&at((100, 80), display)).expect("a frame");
-        assert_eq!(
-            frame,
-            Frame {
-                size: (1100.0, 720.0),
-                position: (100, 80)
-            }
-        );
+        let frame = Frame::of(&at((100, 80), display), None).expect("a frame");
+        assert_eq!(frame, windowed((100, 80)));
         assert!(on_display(&at((100, 80), display)));
         // Restored to a display left of this one that is unplugged.
         assert!(!on_display(&at((-3000, 80), display)));
         assert!(!on_display(&at((100, 80), None)));
-        let full = WindowPlacement {
-            full_screen: true,
+        let minimized = WindowPlacement {
+            minimized: true,
             ..at((0, 0), display)
         };
-        assert_eq!(Frame::of(&full), None);
+        assert_eq!(Frame::of(&minimized, None), None);
+    }
+
+    fn windowed(position: (i32, i32)) -> Frame {
+        Frame {
+            size: (1100.0, 720.0),
+            position,
+            full_screen: false,
+            maximized: false,
+        }
+    }
+
+    #[test]
+    fn a_full_screen_close_reopens_full_screen_over_its_ordinary_frame() {
+        let full = WindowPlacement {
+            full_screen: true,
+            ..at((0, 0), None)
+        };
+        // Windows keeps the ordinary frame itself.
+        let restored = WindowPlacement {
+            restore: Some(((100, 80), (2200, 1440))),
+            ..full
+        };
+        let frame = Frame::of(&restored, None).expect("a frame");
+        assert_eq!(
+            frame,
+            Frame {
+                full_screen: true,
+                ..windowed((100, 80))
+            }
+        );
+        // macOS doesn't: the frame this run last saw it at.
+        let seen = Frame::of(&full, Some(windowed((40, 30)))).expect("a frame");
+        assert_eq!((seen.position, seen.full_screen), ((40, 30), true));
+        // Never ordinary: the default size where it is.
+        let never = Frame::of(&full, None).expect("a frame");
+        assert_eq!((never.size, never.full_screen), (DEFAULT_SIZE, true));
+        let zoomed = WindowPlacement {
+            maximized: true,
+            ..at((0, 0), None)
+        };
+        let frame = Frame::of(&zoomed, Some(windowed((40, 30)))).expect("a frame");
+        assert_eq!((frame.position, frame.maximized), ((40, 30), true));
+    }
+
+    #[test]
+    fn an_older_save_reopens_as_an_ordinary_window() {
+        let old = r#"{"size":[1100.0,720.0],"position":[100,80]}"#;
+        let frame: Frame = serde_json::from_str(old).expect("parses");
+        assert_eq!(frame, windowed((100, 80)));
     }
 }

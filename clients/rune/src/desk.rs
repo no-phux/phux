@@ -252,6 +252,8 @@ pub struct Desk {
     pub quick: Option<quick::Panel>,
     /// The quick terminal's chord, which the main window registers.
     pub quick_chord: quick::Chord,
+    /// The macOS menu bar as last handed to Rune.
+    pub(crate) menu_bar: palette::MenuBar,
     pub native: Option<crate::mobile::Platform>,
 }
 
@@ -370,6 +372,7 @@ impl Desk {
             bare: None,
             quick: None,
             quick_chord: quick::Chord::default(),
+            menu_bar: palette::MenuBar::default(),
             native: None,
             predictive_echo,
             developer_mode,
@@ -428,6 +431,7 @@ impl Desk {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
         let updated = updated | crate::features::before_poll(self);
+        self.sync_menu();
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {

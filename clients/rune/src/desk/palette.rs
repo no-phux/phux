@@ -11,7 +11,7 @@ mod extensions;
 mod menus;
 mod paths;
 mod split_hosts;
-pub(crate) use menus::with_menus;
+pub(crate) use menus::{MenuBar, with_menus};
 pub(super) use paths::PathSearch;
 
 /// What right-clicking a tab offers, in order.
@@ -52,14 +52,6 @@ impl Desk {
         match self.modal() {
             Some(modal @ super::input::Modal::Popup) => self.modal_command(modal, action, tx),
             _ => self.shortcut(action, tx),
-        }
-    }
-
-    /// A menu pick: the same rule as the chord.
-    pub(crate) fn menu_command(&mut self, action: Shortcut, tx: &mut Tx) {
-        match self.modal() {
-            Some(modal) => self.modal_command(modal, action, tx),
-            None => self.shortcut(action, tx),
         }
     }
 

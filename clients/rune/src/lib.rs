@@ -130,7 +130,7 @@ pub fn run_desktop() {
     let (size, min_size) = if phone {
         ((393.0, 852.0), (320.0, 568.0))
     } else {
-        ((1100.0, 720.0), (640.0, 360.0))
+        (desk::window_frame::DEFAULT_SIZE, (640.0, 360.0))
     };
     // The desktop window reopens at the size it closed at, and where it was
     // unless `new-window-screen` names a display.
@@ -138,15 +138,17 @@ pub fn run_desktop() {
     let size = frame.map_or(size, |f| {
         (f.size.0.max(min_size.0), f.size.1.max(min_size.1))
     });
-    let screen = (phux_config_core::loader::load_client().ok())
-        .and_then(|config| config.rune.new_window_screen)
-        .unwrap_or_default();
-    let position = frame
-        .filter(|_| screen == NewWindowScreen::Current)
-        .map(|f| f.position);
+    let file = phux_config_core::loader::load_client().map_or_default(|config| config.rune);
+    let screen = file.new_window_screen.unwrap_or_default();
+    // Where it was, as it was: full screen or zoomed comes back so too.
+    let restored = frame.filter(|_| screen == NewWindowScreen::Current);
+    let position = restored.map(|f| f.position);
     let spec = app_spec(size, min_size);
     perf::report_to_file();
-    let mut app = desk::with_menus(rune::App::new(spec));
+    let keys = keys::Keymap::new(&file.keys, file.key_defaults != Some(false));
+    let mut app = desk::with_menus(rune::App::new(spec), &keys)
+        .full_screen(restored.is_some_and(|f| f.full_screen))
+        .maximized(restored.is_some_and(|f| f.maximized));
     let window = prepare_window(&mut app, &resolved, phone);
     // Linux: the titlebar is the app's own. Where the compositor draws no
     // frame (GNOME), Rune takes its bar away and adds the caption buttons;
@@ -192,6 +194,7 @@ pub fn run_desktop() {
         .modifier_keys()
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
         .on_focus(|desk: &mut Desk, focused, _| desk.focus_changed(focused))
+        .on_placement(|desk: &mut Desk, placement, _| desk.window_placed(placement))
         .on_open_url(|desk: &mut Desk, url, tx| desk.open_from_system(url, tx))
         // Finder's Open With, a drop on the Dock icon, `open -a`: a tab at
         // each folder (`CFBundleDocumentTypes` in the bundle's Info.plist).

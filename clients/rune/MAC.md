@@ -10,6 +10,15 @@ bundle's `Info.plist`.
 - **Services.** Finder's services menu has **New phux Terminal at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).
+- **Menu bar.** File, Edit, View, Terminal, Window and Help hold every
+  command in groups, each with the chord `[rune.keys]` gives it now; a chord
+  you rebind shows its new keys, and one set to `"none"` shows none. Find is
+  under Edit. Toggles say what they will do (**Show Sidebar**, **Exit Full
+  Screen**), Zoom Pane and Lock Tab are checked while on, and a command with
+  nothing to act on is greyed out.
+- **Full screen.** A window closed full screen or zoomed reopens that way, on
+  the display it was on, unless `new-window-screen` names another one.
+  Leaving full screen returns to its last ordinary size.
 - **Dock menu.** **New Tab**, **New Session** and your sessions, or
   **Open Inbox** when there are none.
 - **AppleScript.** Script Editor's **Open Dictionary** lists three commands:
