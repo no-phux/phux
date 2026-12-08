@@ -164,6 +164,7 @@ fn record_from(parsed: Parsed, trusted: bool) -> ProgramResume {
         time: parsed.time,
         tried: false,
         trusted: trusted && uid != 0,
+        env: Vec::new(),
     }
 }
 

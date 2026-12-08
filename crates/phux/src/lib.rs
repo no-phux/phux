@@ -177,6 +177,11 @@ fn preparse_endpoint(args: &[std::ffi::OsString]) -> Option<ExitCode> {
     if args.first().is_some_and(|arg| arg == "mcp") {
         return Some(commands::mcp::run(&args[1..]));
     }
+    // Hidden: a server starts a resumed OSC 7577 command under it. Every byte
+    // after it belongs to the shell and the program, `--` included.
+    if args.first().is_some_and(|arg| arg == "resume-then-shell") {
+        return Some(commands::resume_then_shell::run(&args[1..]));
+    }
 
     let flags = || args.iter().take_while(|arg| arg.as_os_str() != "--");
     let wants_capabilities = flags().any(|arg| arg == "--capabilities");

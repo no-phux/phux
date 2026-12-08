@@ -145,11 +145,14 @@ pub(crate) fn seed_initial_session(
 /// never substitutes an archived fallback or re-resolves a template.
 pub(crate) fn spec_command(s: &ServerState, launch: &phux_core::TerminalLaunch) -> LaunchCommand {
     let cwd = launch.relaunch_cwd().map(std::path::Path::to_path_buf);
+    let resumed = resumed_command(s, launch);
     let launch = launch.clone();
     let argv = launch.argv;
-    let mut cmd = argv_command((!argv.is_empty()).then_some(argv)).unwrap_or_else(|| {
-        engine_launch::default_shell_command(s.config().shell.as_str(), s.config().login_shell)
-    });
+    let mut cmd = resumed
+        .or_else(|| argv_command((!argv.is_empty()).then_some(argv)))
+        .unwrap_or_else(|| {
+            engine_launch::default_shell_command(s.config().shell.as_str(), s.config().login_shell)
+        });
     // A recorded launch directory is intent, not a hint. If it disappears
     // after validation, fail the activation rather than execute elsewhere.
     // The last reported directory is used only while it still exists.
@@ -161,4 +164,27 @@ pub(crate) fn spec_command(s: &ServerState, launch: &phux_core::TerminalLaunch) 
     }
     engine_launch::apply_term(&mut cmd, s.config().term.as_str());
     cmd
+}
+
+/// A resumed OSC 7577 command runs under `phux resume-then-shell`, which
+/// stands where the pane's shell stood and becomes that shell when the
+/// command exits. The command itself still gets no shell. `None` for any
+/// other launch, or when this server cannot name its own executable.
+fn resumed_command(s: &ServerState, launch: &phux_core::TerminalLaunch) -> Option<LaunchCommand> {
+    let record = launch.program_resume.as_deref()?;
+    if !record.tried || launch.argv.is_empty() || launch.argv != record.argv {
+        return None;
+    }
+    let executable = s.config().native_host_executable().ok()?;
+    let shell =
+        engine_launch::default_shell_command(s.config().shell.as_str(), s.config().login_shell);
+    let mut command = LaunchCommand::new(executable);
+    command.arg("resume-then-shell");
+    command.arg(shell.get_argv().len().to_string());
+    command.args(shell.get_argv());
+    command.args(&launch.argv);
+    for (key, value) in shell.environment() {
+        command.env(key, value);
+    }
+    Some(command)
 }

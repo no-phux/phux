@@ -391,6 +391,7 @@ mod tests {
             time: 10,
             tried: false,
             trusted: true,
+            env: Vec::new(),
         };
         let launch = TerminalLaunch {
             program_resume: Some(Box::new(good.clone())),

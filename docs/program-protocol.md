@@ -313,6 +313,7 @@ and the alternate screen do not clear it.
 ```toml
 [restore]
 program-resume = true
+program-env = ["AWS_PROFILE"]
 
 [[restore.trust]]
 command = "nvim"
@@ -322,7 +323,11 @@ command = "nvim"
 A record runs only when it is trusted, its first argument is listed, its
 working directory still exists, it has not already been tried, and phux is not
 running as root. The command is the reported argv with no shell, as the same
-user. An untrusted record or a missing directory starts a shell instead.
+user, with the reporter's `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OPENCODE_CONFIG`
+and any variable listed in `[restore] program-env`, copied when the trusted
+report was accepted. No other variable is kept. When the command exits, the
+pane's shell starts in its place, in the same directory. An untrusted record
+or a missing directory starts a shell instead.
 `tried` is saved before the command starts, so a crash during resume does not
 retry it. An agent integration's own resume is first, then a trusted OSC 7577
 record, then a legacy `resume=` entry, then the shell.

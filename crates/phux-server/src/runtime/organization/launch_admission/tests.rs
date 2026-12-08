@@ -2,6 +2,7 @@ use super::*;
 use crate::state::SharedState;
 use phux_protocol::policy::{PeerIdentity, TransportType};
 
+mod program_env;
 mod shells;
 
 /// The proposal binds the server's whole inherited environment, and a
@@ -247,6 +248,7 @@ fn resume_record(trusted: bool, cwd: Option<&str>, tried: bool) -> phux_core::Pr
         time: 1_795_543_200,
         tried,
         trusted,
+        env: Vec::new(),
     }
 }
 

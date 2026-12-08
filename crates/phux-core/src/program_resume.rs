@@ -34,6 +34,10 @@ pub struct ProgramResume {
     pub tried: bool,
     /// The reporter was a same-uid direct child of the pane's shell.
     pub trusted: bool,
+    /// The owner's variables named in `[restore] program-env`, set again when
+    /// the command resumes. Never shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<(String, String)>,
 }
 
 impl ProgramResume {
@@ -44,6 +48,9 @@ impl ProgramResume {
             && self.time >= 1
             && valid_argv(&self.argv)
             && self.cwd.as_deref().is_none_or(valid_cwd)
+            && self.env.iter().all(|(name, value)| {
+                !name.is_empty() && !name.contains('=') && !has_control(name) && !has_control(value)
+            })
     }
 
     /// The command as text a person can read: controls and bidi overrides are escaped.
