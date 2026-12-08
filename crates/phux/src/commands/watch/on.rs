@@ -18,7 +18,7 @@ use phux_protocol::{
 use tokio::signal::unix::{SignalKind, signal};
 
 use super::render::watch_event_json;
-use super::{AGENT_STATE_EVENT, WATCH_EVENT_NAMES};
+use super::{AGENT_STATE_EVENT, SERVER_EVENT_NAMES, WATCH_EVENT_NAMES};
 use crate::commands::{OnArgs, cli_runtime, json_err, parse_selector, resolve_target};
 
 mod handler;
@@ -26,24 +26,45 @@ mod handler;
 const HANDLER_TIMEOUT: Duration = Duration::from_secs(30);
 const GAPS: [&str; 2] = ["journal_gap", "source_gap"];
 
+/// Whether `phux on` can fire for `name`: a journal event one pane's
+/// subscription carries. Gaps stop the subscription, metadata items are
+/// not journal events, and server-wide events never reach a pane's stream.
 fn dispatchable(name: &str) -> bool {
-    !GAPS.contains(&name) && ![AGENT_STATE_EVENT, CONTROLLER_EVENT, PORTS_EVENT].contains(&name)
+    !GAPS.contains(&name)
+        && ![AGENT_STATE_EVENT, CONTROLLER_EVENT, PORTS_EVENT].contains(&name)
+        && !SERVER_EVENT_NAMES.contains(&name)
+}
+
+/// Why `phux on EVENT` can never fire, before touching the network; a
+/// server-wide name is pointed at `phux watch --all`.
+fn event_refusal(event: &str) -> Option<json_err::Refusal> {
+    if WATCH_EVENT_NAMES.contains(&event) && dispatchable(event) {
+        return None;
+    }
+    if SERVER_EVENT_NAMES.contains(&event) {
+        return Some(json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            format!("'{event}' is a server-wide event; `phux on` follows one pane"),
+            format!("wait for it with `phux watch --all --until {event}`"),
+            crate::exit_codes::EXIT_USAGE,
+        ));
+    }
+    let names: Vec<_> = WATCH_EVENT_NAMES
+        .iter()
+        .copied()
+        .filter(|name| dispatchable(name))
+        .collect();
+    Some(json_err::Refusal::new(
+        json_err::codes::UNKNOWN_EVENT_NAME,
+        format!("'{event}' is not a dispatchable event"),
+        format!("use one of: {}", names.join(", ")),
+        crate::exit_codes::EXIT_USAGE,
+    ))
 }
 
 pub(crate) fn run(args: &OnArgs, socket: Option<PathBuf>) -> ExitCode {
-    if !WATCH_EVENT_NAMES.contains(&args.event.as_str()) || !dispatchable(&args.event) {
-        let names: Vec<_> = WATCH_EVENT_NAMES
-            .iter()
-            .copied()
-            .filter(|name| dispatchable(name))
-            .collect();
-        return json_err::Refusal::new(
-            json_err::codes::UNKNOWN_EVENT_NAME,
-            format!("'{}' is not a dispatchable event", args.event),
-            format!("use one of: {}", names.join(", ")),
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(false);
+    if let Some(refusal) = event_refusal(&args.event) {
+        return refusal.emit(false);
     }
     let rt = match cli_runtime() {
         Ok(rt) => rt,
@@ -170,6 +191,27 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+
+    /// A server-wide event never reaches one pane's stream, so `phux on`
+    /// refuses it at once instead of waiting forever.
+    #[test]
+    fn a_server_wide_event_is_a_usage_error() {
+        for event in SERVER_EVENT_NAMES {
+            let args = OnArgs {
+                event: (*event).to_owned(),
+                target: Some("@1".to_owned()),
+                command: vec!["/usr/bin/true".into()],
+            };
+            let code = run(&args, Some(PathBuf::from("/nonexistent/phux.sock")));
+            assert_eq!(
+                code,
+                ExitCode::from(crate::exit_codes::EXIT_USAGE),
+                "{event}"
+            );
+        }
+        assert!(event_refusal("command_finished").is_none());
+        assert!(event_refusal("no_such_event").is_some());
+    }
 
     #[tokio::test]
     async fn an_executable_text_file_without_a_shebang_is_not_run_in_a_shell() {

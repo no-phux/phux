@@ -8,6 +8,7 @@ use std::path::PathBuf;
 pub(crate) struct ExplainFlags {
     /// Target selector (resolves to one pane). Omit for the focused
     /// pane. Not used in offline (`--file`) mode.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
@@ -168,7 +169,7 @@ pub(crate) struct StartFlags {
     #[usage(long, value_name = "KIND")]
     pub(crate) kind: String,
     /// Existing pane to start into. Never created, split, or moved.
-    #[usage(long, value_name = "TARGET")]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// Launch integration id. Defaults to the unique enabled
     /// integration whose `[agent_identity] kind` matches `--kind`

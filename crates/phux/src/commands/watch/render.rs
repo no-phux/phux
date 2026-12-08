@@ -175,6 +175,33 @@ pub(super) fn human_detail(event: &AgentEvent) -> String {
         AgentEvent::ApprovalRequested { id } => format!(" {id}"),
         AgentEvent::ApprovalDecided { id, outcome } => format!(" {id} {}", outcome.as_str()),
         AgentEvent::Unknown { tag, .. } => format!(" tag={tag}"),
+        _ => org_detail(event),
+    }
+}
+
+/// The human suffix for the organization and delivery events: the name or
+/// value a reader scans for. Keys stay in `--json`.
+fn org_detail(event: &AgentEvent) -> String {
+    match event {
+        AgentEvent::SessionCreated { name, .. }
+        | AgentEvent::SessionRenamed { name, .. }
+        | AgentEvent::SessionDeleted { name, .. }
+        | AgentEvent::ResourceRenamed {
+            name: Some(name), ..
+        } => format!(" {}", crate::output::quoted(name)),
+        AgentEvent::SessionProjectSet {
+            project: Some(project),
+            ..
+        } => format!(" {}", crate::output::quoted(project)),
+        AgentEvent::ResourceCreated { kind, .. } | AgentEvent::ResourceRemoved { kind, .. } => {
+            format!(" {}", kind.as_str())
+        }
+        AgentEvent::InputActivity { origin } => format!(" {origin}"),
+        AgentEvent::OpenUrl { url, .. } => format!(" {url}"),
+        AgentEvent::ForwardAccepted { listener, forward } => {
+            format!(" listener={listener} forward={forward}")
+        }
+        AgentEvent::ForwardStopped { listener } => format!(" listener={listener}"),
         _ => String::new(),
     }
 }

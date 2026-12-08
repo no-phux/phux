@@ -46,6 +46,7 @@ pub(crate) enum TreeAction {
     /// Open a tree under the pane its producer runs in
     Open {
         /// The parent pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The application the tree mirrors.
         #[usage(long, value_name = "APP")]
@@ -57,6 +58,7 @@ pub(crate) enum TreeAction {
     /// Replace the tree's document from a file, or stdin
     Publish {
         /// The tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The document; stdin when absent.
         #[usage(long, value_name = "PATH")]
@@ -68,6 +70,7 @@ pub(crate) enum TreeAction {
     /// Print the tree's newest document, control characters shown as signs
     Snapshot {
         /// The tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -106,6 +109,7 @@ pub(crate) enum TreeAction {
     /// Print every document as it arrives
     Follow {
         /// The tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Stop as soon as a document contains this text.
         #[usage(long, value_name = "TEXT")]

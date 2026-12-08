@@ -6,15 +6,17 @@ use usage::Args;
 /// List sessions
 ///
 /// Prints one line per session: how many panes run, and only what needs
-/// you. Sessions that need you come first; past twenty lines the quiet
-/// ones collapse into a count. `SESSION` lists that session's panes. Does
-/// not start a server: with none running it says so and exits non-zero.
-/// `--json` is always complete.
+/// you. Sessions that need you come first; on a terminal, past twenty
+/// lines the quiet ones collapse into a count (a pipe gets every line).
+/// `SESSION` lists that session's panes. Does not start a server: with
+/// none running it says so and exits non-zero. `--json` is always
+/// complete.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux ls",
     example = "phux ls -l work",
     example = "phux ls --all",
+    example = "phux ls -q",
     after_help = "See also: `phux status` reports on the server itself."
 )]
 pub(crate) struct LsArgs {
@@ -25,6 +27,11 @@ pub(crate) struct LsArgs {
     /// Show keys, lifetimes, tabs, and runs; never collapse.
     #[usage(short = 'l', long, conflicts("--json"))]
     pub(crate) detail: bool,
+
+    /// Print only names, one per line: session names, a SESSION's pane
+    /// ids (`@N`), or with `--all` `HOST<TAB>SESSION`.
+    #[usage(short = 'q', long, conflicts("--json", "--detail"))]
+    pub(crate) quiet: bool,
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
@@ -129,7 +136,7 @@ pub(crate) struct NewArgs {
 )]
 pub(crate) struct KillArgs {
     /// What to kill (selector).
-    #[usage(group = "kill_what", required_unless = "--server")]
+    #[usage(complete = crate::commands::completers::targets, group = "kill_what", required_unless = "--server")]
     pub(crate) target: Option<String>,
     /// Stop the running server, ending every session it holds. The next
     /// `phux attach`/`new` starts a fresh one.
@@ -163,6 +170,7 @@ pub(crate) struct KillArgs {
 #[usage(example = "phux rename work build", example = "phux rename @7 server")]
 pub(crate) struct RenameArgs {
     /// Current session name, or a pane selector.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// New name.
@@ -225,6 +233,7 @@ pub(crate) struct UnlockArgs {
 )]
 pub(crate) struct RmArgs {
     /// The pane or session to remove.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// Remove without asking. Without it, `phux rm` asks on a terminal and
     /// refuses with exit 2 when stdin is not one.
@@ -249,6 +258,7 @@ pub(crate) struct RmArgs {
 )]
 pub(crate) struct RelaunchArgs {
     /// The pane to start again.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// Review the complete raw archived recipe and explicitly approve this one
     /// operation interactively. Local owner only; never implied by --json.

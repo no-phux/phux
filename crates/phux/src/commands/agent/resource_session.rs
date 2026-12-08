@@ -51,6 +51,7 @@ pub(crate) enum SessionAction {
     Open {
         /// The parent pane: a selector resolving to one pane (`@N`,
         /// `%name`, `session:tab.pane`).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Agent provider slug, e.g. `claude`.
         #[usage(long, value_name = "P")]
@@ -68,6 +69,7 @@ pub(crate) enum SessionAction {
     /// Prints `@N<TAB>closed`.
     Close {
         /// The session: its resource id, the pane hosting it, or `%name`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
     },
 }

@@ -216,6 +216,16 @@ install_man_page() {
   fi
 }
 
+# Best effort, like the man page: Tab completion for the login shell, in the
+# user directory that shell reads (`phux completion SHELL --install`). No
+# startup file is edited; when zsh needs a line in one, say which, once.
+install_completions() {
+  shell="${SHELL##*/}"
+  case "$shell" in bash | zsh | fish) ;; *) return 0 ;; esac
+  said="$("${install_dir}/phux" completion "$shell" --install 2>&1 >/dev/null)" || return 0
+  case "$said" in *"add this"*) phux_message info "for Tab completion, add this${said#*add this}" ;; esac
+}
+
 # PIN and PIN_SHA256 pin the CLI; empty follows the channel.
 install_cli() {
   if [ "$repo" -eq 1 ] && [ "$channel" = stable ] && [ -z "$1" ] && manager="$(repo_manager)"; then
@@ -240,6 +250,7 @@ install_cli() {
   unpack_cli
   publish_cli
   install_man_page
+  install_completions
   detail ok "installed phux ${build_id} for ${target} to ${install_dir}"
   if [ "$target" = aarch64-apple-darwin ] && [ "$channel" != next ]; then
     # Best effort, in a subshell so a failure cannot undo the CLI install.

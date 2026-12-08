@@ -62,12 +62,17 @@ fn run_list(json: bool) -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    if let Some(latest) = latest_report(&root) {
-        outln!("latest\t{}", latest.dir.display());
-    }
+    let latest = latest_report(&root).map(|latest| latest.id);
+    let mut table = crate::human::Table::new(&["REPORT", "DIRECTORY"]);
     for report in &reports {
-        outln!("{}\t{}", report.id, report.dir.display());
+        let id = if latest.as_ref() == Some(&report.id) {
+            format!("{} (latest)", report.id)
+        } else {
+            report.id.clone()
+        };
+        table.row([id, report.dir.display().to_string()]);
     }
+    table.print();
     ExitCode::SUCCESS
 }
 

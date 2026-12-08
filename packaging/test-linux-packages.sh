@@ -93,6 +93,15 @@ for host in ubuntu fedora; do
   on "$host" 'phux --version' | grep -q " $want_new" || fail "$host did not upgrade to $new"
   on "$host" 'phux-mcp --help >/dev/null' || fail "$host phux-mcp does not run"
 done
+# Tab works on the first shell: the packages ship the completion scripts.
+on ubuntu 'dpkg -L phux' >"$TMP/deb.list"
+on fedora 'rpm -ql phux' >"$TMP/rpm.list"
+for path in /usr/share/bash-completion/completions/phux /usr/share/fish/vendor_completions.d/phux.fish; do
+  grep -qx "$path" "$TMP/deb.list" || fail "the .deb does not ship $path"
+  grep -qx "$path" "$TMP/rpm.list" || fail "the .rpm does not ship $path"
+done
+grep -qx /usr/share/zsh/vendor-completions/_phux "$TMP/deb.list" || fail "the .deb does not ship zsh completion"
+grep -qx /usr/share/zsh/site-functions/_phux "$TMP/rpm.list" || fail "the .rpm does not ship zsh completion"
 
 # makepkg refuses root, and Arch publishes x86_64 images only.
 bash "$ROOT/packaging/aur-pkgbuild.sh" "$new" "$TMP/dist" "$TMP/aur"
@@ -103,6 +112,9 @@ docker run --rm --platform linux/amd64 -v "$TMP/aur:/aur:ro" archlinux:base-deve
   su builder -c "makepkg --noconfirm" >/dev/null
   pacman -U --noconfirm ./phux-bin-*.pkg.tar.zst >/dev/null
   phux --version
+  test -s /usr/share/bash-completion/completions/phux
+  test -s /usr/share/zsh/site-functions/_phux
+  test -s /usr/share/fish/vendor_completions.d/phux.fish
   pacman -Qo /usr/bin/phux
 ' | grep -q "owned by phux-bin" || fail "the AUR PKGBUILD did not build and install on Arch"
-echo "ok: install.sh added the repositories; apt and dnf upgraded $old to $new; phux-bin built on Arch"
+echo "ok: install.sh added the repositories; apt and dnf upgraded $old to $new with completions; phux-bin built on Arch"

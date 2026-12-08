@@ -142,7 +142,15 @@ pub async fn subscribe_fleet_after(
     socket: &Path,
     after_seq: Option<u64>,
 ) -> Result<FleetSubscription, AttachError> {
-    let mut conn = Connection::connect(socket).await?;
+    subscribe_fleet_on(Connection::connect(socket).await?, after_seq).await
+}
+
+/// [`subscribe_fleet_after`] on a connection the caller already opened, so
+/// it can plan `after_seq` from that connection's server identity.
+pub(super) async fn subscribe_fleet_on(
+    mut conn: Connection,
+    after_seq: Option<u64>,
+) -> Result<FleetSubscription, AttachError> {
     conn.send(&FrameKind::SubscribeEvents {
         terminal: None,
         after_seq,

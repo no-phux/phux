@@ -49,6 +49,7 @@ pub(crate) enum ProjectAction {
     /// session is built without attaching and its document printed.
     Open {
         /// Project name or directory.
+        #[usage(complete = crate::commands::completers::projects)]
         target: Option<String>,
 
         /// Print JSON instead of text (`phux help json`).
@@ -75,6 +76,7 @@ pub(crate) enum ProjectAction {
     /// written; editing it makes it untrusted until `phux project trust`.
     Init {
         /// Project name or directory (default: the current one).
+        #[usage(complete = crate::commands::completers::projects)]
         target: Option<String>,
     },
 
@@ -84,12 +86,14 @@ pub(crate) enum ProjectAction {
     /// the moment one byte of the recipe changes.
     Trust {
         /// Project name or directory (default: the current one).
+        #[usage(complete = crate::commands::completers::projects)]
         target: Option<String>,
     },
 
     /// Withdraw this machine's approval of a recipe
     Untrust {
         /// Project name or directory (default: the current one).
+        #[usage(complete = crate::commands::completers::projects)]
         target: Option<String>,
     },
 
@@ -97,6 +101,7 @@ pub(crate) enum ProjectAction {
     /// absent, 2 undeterminable
     Status {
         /// Project name or directory (default: the current one).
+        #[usage(complete = crate::commands::completers::projects)]
         target: Option<String>,
 
         /// Print JSON instead of text (`phux help json`).

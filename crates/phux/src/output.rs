@@ -85,6 +85,14 @@ macro_rules! out {
     };
 }
 
+/// `outln!` for a verb that created something: the sentence on a
+/// terminal, only the id (the first argument) when piped. See [`created`].
+macro_rules! created {
+    ($id:expr, $($arg:tt)*) => {
+        $crate::output::created(&$id, ::core::format_args!($($arg)*))
+    };
+}
+
 /// Print `value` as one pretty-printed JSON document. phux's own documents
 /// always serialize, so a failure is reported as a bug on the `--json` error
 /// contract.
@@ -101,6 +109,31 @@ pub(crate) fn json(value: &impl serde::Serialize) -> ExitCode {
             1,
         )
         .emit(true),
+    }
+}
+
+/// Report something a verb created. On a terminal, `sentence` (what was
+/// made and what to do next). Piped, only `id`, so `P=$(phux spawn ...)`
+/// captures `@7`; the sentence then goes to stderr as an `info` line, and
+/// only when a person is watching it.
+pub(crate) fn created(id: &str, sentence: fmt::Arguments<'_>) {
+    use std::io::IsTerminal as _;
+    let stdout_terminal = io::stdout().is_terminal();
+    line(format_args!(
+        "{}",
+        created_stdout(stdout_terminal, id, sentence)
+    ));
+    if !stdout_terminal && io::stderr().is_terminal() {
+        diagnostic(Severity::Info, sentence);
+    }
+}
+
+/// The stdout half of [`created`].
+fn created_stdout(stdout_terminal: bool, id: &str, sentence: fmt::Arguments<'_>) -> String {
+    if stdout_terminal {
+        sentence.to_string()
+    } else {
+        id.to_owned()
     }
 }
 
@@ -142,16 +175,83 @@ impl Severity {
     }
 }
 
+/// The global `--color WHEN` flag: `auto` follows the environment and the
+/// stream, `always` and `never` override both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum ColorWhen {
+    /// Colour a terminal, unless `NO_COLOR`, `CLICOLOR` or `TERM` say not.
+    #[default]
+    Auto,
+    /// Colour even when piped, and even under `NO_COLOR`.
+    Always,
+    /// Never colour.
+    Never,
+}
+
+impl ColorWhen {
+    /// The word `--color` takes, or `None` for any other.
+    pub(crate) fn parse(word: &str) -> Option<Self> {
+        match word {
+            "auto" => Some(Self::Auto),
+            "always" => Some(Self::Always),
+            "never" => Some(Self::Never),
+            _ => None,
+        }
+    }
+}
+
+/// The `--color` this process was given. Read from argv rather than the
+/// parsed command line, so a usage error and `-h` honour it too.
+fn color_when() -> ColorWhen {
+    static WHEN: std::sync::OnceLock<ColorWhen> = std::sync::OnceLock::new();
+    *WHEN.get_or_init(|| color_when_in(std::env::args_os().skip(1)))
+}
+
+/// The last `--color WHEN` or `--color=WHEN` before `--`; `auto` when there
+/// is none or its value is not one of the three (the parser reports that).
+pub(crate) fn color_when_in<I, S>(args: I) -> ColorWhen
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<std::ffi::OsStr>,
+{
+    let mut when = ColorWhen::Auto;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let arg = arg.as_ref();
+        if arg == "--" {
+            break;
+        }
+        let value = if arg == "--color" {
+            args.next().map(|value| value.as_ref().to_os_string())
+        } else {
+            arg.to_str()
+                .and_then(|arg| arg.strip_prefix("--color="))
+                .map(std::ffi::OsString::from)
+        };
+        if let Some(value) = value {
+            when = value
+                .to_str()
+                .and_then(ColorWhen::parse)
+                .unwrap_or_default();
+        }
+    }
+    when
+}
+
 /// One policy, evaluated for the stream being written (help/doctor stdout,
 /// diagnostics stderr). Empty `NO_COLOR` does not disable color.
 pub(crate) fn color_enabled(terminal: bool) -> bool {
-    color_policy(
-        terminal,
-        std::env::var_os("NO_COLOR").as_deref(),
-        std::env::var_os("TERM").as_deref(),
-        std::env::var_os("CLICOLOR_FORCE").as_deref(),
-        std::env::var_os("CLICOLOR").as_deref(),
-    )
+    match color_when() {
+        ColorWhen::Always => true,
+        ColorWhen::Never => false,
+        ColorWhen::Auto => color_policy(
+            terminal,
+            std::env::var_os("NO_COLOR").as_deref(),
+            std::env::var_os("TERM").as_deref(),
+            std::env::var_os("CLICOLOR_FORCE").as_deref(),
+            std::env::var_os("CLICOLOR").as_deref(),
+        ),
+    }
 }
 
 fn color_policy(
@@ -245,8 +345,34 @@ pub(crate) fn error_block<'a>(lines: impl IntoIterator<Item = &'a str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Severity, color_policy, human_line};
+    use super::{ColorWhen, Severity, color_policy, color_when_in, human_line};
     use std::ffi::OsStr;
+
+    #[test]
+    fn a_created_id_is_bare_on_a_pipe_and_a_sentence_on_a_terminal() {
+        let sentence =
+            |terminal| super::created_stdout(terminal, "@7", format_args!("Created pane @7."));
+        assert_eq!(sentence(false), "@7");
+        assert_eq!(sentence(true), "Created pane @7.");
+    }
+
+    #[test]
+    fn color_flag_is_read_from_argv_last_one_wins() {
+        let when = |args: &[&str]| color_when_in(args.iter().copied());
+        assert_eq!(when(&[]), ColorWhen::Auto);
+        assert_eq!(when(&["--color=always", "doctor"]), ColorWhen::Always);
+        assert_eq!(when(&["ls", "--color", "never"]), ColorWhen::Never);
+        assert_eq!(
+            when(&["--color=never", "--color=always"]),
+            ColorWhen::Always
+        );
+        assert_eq!(when(&["--color=bogus"]), ColorWhen::Auto);
+        // After `--` the words belong to another program.
+        assert_eq!(
+            when(&["run", "--", "ls", "--color=always"]),
+            ColorWhen::Auto
+        );
+    }
 
     #[test]
     fn color_policy_respects_precedence_and_stream_terminal() {

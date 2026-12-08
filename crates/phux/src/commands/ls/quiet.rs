@@ -1,0 +1,62 @@
+//! `phux ls -q`: names only, one per line, for `for s in $(phux ls -q)`.
+//!
+//! Bare: every session name, sorted. With SESSION: that session's pane ids
+//! (`@N`). With `--all`: `HOST<TAB>SESSION` for every reachable machine.
+//! Never collapsed, never decorated.
+
+use std::process::ExitCode;
+
+use phux_client::resource;
+use phux_client::selector::format_terminal_id;
+use phux_core::host_list::HostListJson;
+use phux_protocol::wire::info::SessionSnapshot;
+
+use crate::commands::json_err::{self, codes};
+
+/// The lines `phux ls -q [SESSION]` prints, or the refusal for a session
+/// that does not exist.
+pub(super) fn quiet_lines(
+    snapshot: &SessionSnapshot,
+    session: Option<&str>,
+) -> Result<Vec<String>, ExitCode> {
+    let Some(name) = session else {
+        let mut names: Vec<String> = snapshot.sessions.iter().map(|s| s.name.clone()).collect();
+        names.sort();
+        names.dedup();
+        return Ok(names);
+    };
+    let Some(session) = snapshot.sessions.iter().find(|s| s.name == name) else {
+        return Err(json_err::Refusal::new(
+            codes::NO_SUCH_TARGET,
+            format!("no such session: {name}"),
+            "run `phux ls -q` to see sessions",
+            crate::exit_codes::EXIT_FAILURE,
+        )
+        .emit(false));
+    };
+    Ok(resource::terminals_in(snapshot, session.id)
+        .map(|pane| format_terminal_id(&pane.id))
+        .collect())
+}
+
+/// `phux ls --all -q`: `HOST<TAB>SESSION` for every session of every
+/// machine that answered, in host order then name order.
+pub(super) fn quiet_host_lines(doc: &HostListJson) -> Vec<String> {
+    doc.hosts
+        .iter()
+        .filter(|host| host.reachable)
+        .flat_map(|host| {
+            host.sessions
+                .iter()
+                .map(move |session| format!("{}\t{}", host.name, session.name))
+        })
+        .collect()
+}
+
+/// Print `lines`, one per line.
+pub(super) fn print(lines: &[String]) -> ExitCode {
+    for line in lines {
+        outln!("{line}");
+    }
+    ExitCode::SUCCESS
+}

@@ -19,6 +19,7 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 #[derive(Debug, usage::Args)]
 pub(crate) struct ClickArgs {
     /// The tree.
+    #[usage(complete = crate::commands::completers::targets)]
     target: String,
     /// The node's `id`, as the tree document gives it.
     #[usage(long, value_name = "ID")]

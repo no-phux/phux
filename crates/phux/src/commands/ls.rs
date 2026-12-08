@@ -10,6 +10,7 @@ use phux_protocol::wire::info::SessionSnapshot;
 mod all_hosts;
 mod glance_rows;
 mod lines;
+mod quiet;
 mod session_view;
 
 #[cfg(test)]
@@ -60,8 +61,9 @@ const AGENT_READ_FIRST_REQUEST_ID: u32 = 0x8000_0000;
 /// [`partial`]).
 pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathBuf>) -> ExitCode {
     let json = args.json.json;
+    let quiet = args.quiet;
     if args.all {
-        return run_ls_all(json, socket);
+        return run_ls_all(json, quiet, socket);
     }
     let depth = &Depth::of(args.session, args.detail);
     let (rt, target) = match args.remote.with_socket(socket).prepare("ls", json) {
@@ -81,7 +83,7 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
         } else {
             std::collections::BTreeMap::new()
         };
-        let agents = if json || !depth.reads_agents() {
+        let agents = if json || quiet || !depth.reads_agents() {
             HashMap::new()
         } else {
             let panes = agent_panes(view.snapshot(), depth.session.as_deref());
@@ -99,9 +101,28 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
         Ok::<_, phux_client::attach::AttachError>((view, agents, resumes))
     });
     match listing {
+        Ok((view, _, _)) if quiet => print_quiet(view, depth.session.as_deref()),
         Ok((view, agents, resumes)) => render_listing(json, depth, view, &agents, &resumes),
         Err(err) => target.report_unreachable(json, &err, "ls"),
     }
+}
+
+/// `phux ls -q [SESSION]`: names only; a partial view still warns on
+/// stderr.
+fn print_quiet(view: phux_client::state::StateView, session: Option<&str>) -> ExitCode {
+    let (snapshot, degradation) = view.into_parts();
+    let code = match quiet::quiet_lines(&snapshot, session) {
+        Ok(lines) => quiet::print(&lines),
+        Err(code) => code,
+    };
+    crate::commands::partial::warn_partial_view("ls", &degradation);
+    code
+}
+
+/// Whether stdout is a terminal: the glance collapses quiet sessions only
+/// there, so a pipe sees every session.
+fn stdout_is_terminal() -> bool {
+    std::io::IsTerminal::is_terminal(&std::io::stdout())
 }
 
 /// The panes whose agent records the text needs: one session's, or

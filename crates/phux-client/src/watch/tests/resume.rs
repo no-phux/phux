@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use crate::resource::cursor::ResumeState;
 use crate::testkit::{EndOfScript, ScriptSpec, ScriptedServer, serve_one};
-use crate::watch::{WatchItem, WatchOutcome, watch_live_async, watch_resumable};
+use crate::watch::{
+    WatchItem, WatchOutcome, watch_fleet_resumable, watch_live_async, watch_resumable,
+};
 use phux_protocol::ids::{SessionId, WindowId};
 use phux_protocol::wire::frame::{AgentEvent, EventStamp};
 use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
@@ -221,4 +223,52 @@ async fn a_zero_timeout_against_a_silent_server_ends_at_the_floor() {
     assert_eq!(started.elapsed(), crate::wait::FIRST_READ_FLOOR);
     assert!(resume.cursor().is_none());
     peer.abort();
+}
+
+/// `phux watch --all`: a server-wide subscription resumes from its cursor,
+/// delivers server-scoped organization events, and advances the cursor.
+#[tokio::test]
+async fn a_fleet_watch_resumes_and_delivers_server_events() {
+    use crate::resource::cursor::Cursor;
+    use phux_protocol::ids::{Revision, SessionKey};
+    use phux_protocol::wire::frame::SessionLifetime;
+
+    let created = FrameKind::Event {
+        terminal: None,
+        event: AgentEvent::SessionCreated {
+            session: SessionKey::new([1; 16]).expect("non-zero"),
+            name: "x".to_owned(),
+            lifetime: SessionLifetime::Persistent,
+            revision: Revision::new(1),
+        },
+        stamp: Some(Box::new(EventStamp::new(12, 1_012))),
+    };
+    let dir = tempfile::tempdir().expect("temp dir");
+    let spec = ScriptSpec::new()
+        .server_id(vec![0x01, 0x02])
+        .state(snapshot(Vec::new()))
+        .push(created)
+        .end(EndOfScript::ServeUntilDetach);
+    let (socket, server) = serve_one(dir.path(), spec);
+    let mut resume = ResumeState::new(Cursor::new(vec![0x01, 0x02], 10));
+    let mut names = Vec::new();
+    let outcome = watch_fleet_resumable(&socket, &mut resume, None, |item| {
+        if let WatchItem::Event(event) = &item {
+            names.push(crate::watch::event_name(&event.event));
+        }
+        names.is_empty()
+    })
+    .await
+    .expect("scripted transport");
+    let seen = server.await.expect("scripted server task");
+    assert_eq!(outcome, WatchOutcome::Stopped);
+    assert!(seen.iter().any(|frame| matches!(
+        frame,
+        FrameKind::SubscribeEvents {
+            terminal: None,
+            after_seq: Some(10),
+        }
+    )));
+    assert_eq!(names, ["session_created"]);
+    assert_eq!(resume.cursor().expect("cursor").to_string(), "0102:12");
 }

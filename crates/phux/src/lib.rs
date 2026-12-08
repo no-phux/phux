@@ -93,6 +93,13 @@ struct Cli {
     #[usage(long, global, value_name = "PATH")]
     socket: Option<std::path::PathBuf>,
 
+    /// Colour: auto (default), always, never
+    // Read from argv by `output::color_enabled`, so usage errors honour it.
+    // Text, not an enum: a choices list would put a second line under this
+    // row in the one-line-per-flag global block. `usage_refusal` checks it.
+    #[usage(long, global, value_name = "WHEN")]
+    color: Option<String>,
+
     /// Print agent guidance and exit
     #[usage(
         long,
@@ -104,10 +111,9 @@ struct Cli {
     )]
     skill: Option<skill::SkillScope>,
 
-    /// Attach to a phux server on another machine
     // The naked attach's copy; verbs that take `--remote` carry their own.
-    #[usage(long, value_name = "HOST")]
-    remote: Option<String>,
+    #[usage(flatten)]
+    root_remote: RootRemote,
 
     /// Print machine-readable capabilities (with --json)
     #[usage(long)]
@@ -116,6 +122,15 @@ struct Cli {
     /// Subcommand. Defaults to attaching to the last session if omitted.
     #[usage(subcommand)]
     command: Option<Command>,
+}
+
+/// The naked attach's `--remote`, in a group of its own: a completer is
+/// handed its command's half-parsed arguments, which the root has none of.
+#[derive(Debug, usage::Args)]
+struct RootRemote {
+    /// Attach to a phux server on another machine
+    #[usage(long, value_name = "HOST", complete = commands::completers::hosts)]
+    remote: Option<String>,
 }
 
 /// Print the one-line build banner to stderr. Only the human-watched
@@ -377,13 +392,14 @@ fn run_cli() -> ExitCode {
     let Cli {
         rec: root_rec,
         skill: _,
-        remote: root_remote,
+        root_remote,
         capabilities: _,
+        color: _,
         socket,
         command,
     } = cli;
 
-    dispatch(command, socket, &root_rec, root_remote)
+    dispatch(command, socket, &root_rec, root_remote.remote)
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ pub(crate) struct LaunchArgs {
     pub(crate) json: JsonOpt,
 
     /// Existing local pane beside which to place the launched pane.
-    #[usage(long, value_name = "TARGET", conflicts("--list", "--print", "--acp"))]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets, conflicts("--list", "--print", "--acp"))]
     pub(crate) target: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
@@ -86,6 +86,7 @@ pub(crate) struct LaunchArgs {
 )]
 pub(crate) struct TakeArgs {
     /// Target selector (resolves to one pane).
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// Have the server release the lease after this many seconds, if this
@@ -116,6 +117,7 @@ pub(crate) struct TakeArgs {
 )]
 pub(crate) struct GiveArgs {
     /// Target selector (resolves to one pane).
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     #[usage(flatten)]
@@ -146,7 +148,7 @@ pub(crate) struct NotifyArgs {
     pub(crate) level: NoteLevelArg,
 
     /// The pane the note is about (a selector). Default: this pane.
-    #[usage(long, value_name = "TARGET")]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) pane: Option<String>,
 
     #[usage(flatten)]
@@ -168,6 +170,7 @@ pub(crate) struct NotifyArgs {
 )]
 pub(crate) struct NotifyModeArgs {
     /// The pane, or the session, tab or tag whose panes to set.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// The mode.
@@ -193,6 +196,7 @@ pub(crate) struct NotifyModeArgs {
 )]
 pub(crate) struct SeenArgs {
     /// The pane, or the session, tab or tag whose panes to clear.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     #[usage(flatten)]
@@ -213,6 +217,7 @@ pub(crate) struct SeenArgs {
 )]
 pub(crate) struct SignalArgs {
     /// Target selector (resolves to one pane).
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// Which signal to deliver.
@@ -358,6 +363,7 @@ pub(crate) struct DenyArgs {
 pub(crate) struct AskArgs {
     /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// Stable question id for answer correlation.

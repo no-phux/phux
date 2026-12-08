@@ -23,6 +23,7 @@ use usage::Args;
 pub(crate) struct SendKeysArgs {
     /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// Keys to send: named keys and/or literal strings, in order.
@@ -45,6 +46,7 @@ The file is read from this client's filesystem, not the pane's working directory
 )]
 pub(crate) struct UploadArgs {
     /// Target selector: session, session:tab.pane, @id, or `.`.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// File on this client's filesystem.
     pub(crate) file: std::path::PathBuf,
@@ -79,6 +81,7 @@ pub(crate) struct UploadArgs {
 pub(crate) struct PasteArgs {
     /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// Text to paste. Omit to read the payload from stdin.
@@ -114,6 +117,7 @@ pub(crate) struct PasteArgs {
 pub(crate) struct RunArgs {
     /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// The command line: all trailing args, joined with spaces.

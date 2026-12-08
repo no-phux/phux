@@ -50,6 +50,7 @@ struct CreateArgs {
 #[derive(Debug, Args)]
 struct AttachArgs {
     /// Exact terminal address, as printed by `phux ls omarchy` (for example @3).
+    #[usage(complete = crate::commands::completers::targets)]
     target: String,
 }
 

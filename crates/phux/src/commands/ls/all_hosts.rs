@@ -37,7 +37,7 @@ pub(super) const HOST_DEADLINE: std::time::Duration = std::time::Duration::from_
 /// cannot be planned, dialed, or listed keeps its row with the reason. The
 /// exit status is 0 whenever the listing itself could be produced: "mini is
 /// down" is a true answer about mini, not a failure of `ls`.
-pub(crate) fn run_ls_all(json: bool, socket: Option<std::path::PathBuf>) -> ExitCode {
+pub(crate) fn run_ls_all(json: bool, quiet: bool, socket: Option<std::path::PathBuf>) -> ExitCode {
     let rt = match super::super::cli_runtime() {
         Ok(rt) => rt,
         Err(code) => return code,
@@ -100,8 +100,11 @@ pub(crate) fn run_ls_all(json: bool, socket: Option<std::path::PathBuf>) -> Exit
             }
         };
     }
+    if quiet {
+        return super::quiet::print(&super::quiet::quiet_host_lines(&doc));
+    }
     let mut table = glance_table();
-    table.extend(host_list_rows(&doc));
+    table.extend(host_list_rows(&doc, super::stdout_is_terminal()));
     table.print();
     ExitCode::SUCCESS
 }
@@ -188,7 +191,7 @@ pub(crate) fn local_hostname() -> String {
 /// The human `--all` listing: one heading per machine, its sessions' glance
 /// rows indented beneath, and an unreachable machine's reason in place of
 /// its sessions.
-pub(super) fn host_list_rows(doc: &HostListJson) -> Vec<Row> {
+pub(super) fn host_list_rows(doc: &HostListJson, on_terminal: bool) -> Vec<Row> {
     let mut lines = Vec::new();
     for host in &doc.hosts {
         let header = match host.kind {
@@ -216,7 +219,7 @@ pub(super) fn host_list_rows(doc: &HostListJson) -> Vec<Row> {
             })
             .collect();
         lines.extend(
-            collapse_by_project(rows)
+            collapse_by_project(rows, on_terminal)
                 .into_iter()
                 .map(|row| row.indented(1)),
         );
@@ -251,7 +254,10 @@ pub(super) fn render_listing(
     if depth.detail {
         print_sessions(&snapshot, organization.as_ref(), resumes);
     } else {
-        print_table(glance_table(), glance_rows(sources));
+        print_table(
+            glance_table(),
+            glance_rows(sources, super::stdout_is_terminal()),
+        );
     }
     partial::warn_partial_view("ls", &degradation);
     ExitCode::SUCCESS

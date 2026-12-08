@@ -29,3 +29,17 @@ out="$(PHUX_NO_MODIFY_PATH=1 install_to "$off" 2>/dev/null)"
 grep -Fq "Add it to PATH with export PATH=$off:" <<<"$out" || fail "opted out: $out"
 install_to "$off" --no-modify-path >/dev/null 2>&1
 [[ ! -e $HOME/.zshrc ]] || fail "an opted-out install edited the profile"
+
+# Tab completion: the login shell's script goes in through `phux completion
+# --install`; another shell gets none, and zsh's one startup line is said.
+calls="$TMP/completion-calls"
+: > "$calls"
+PHUX_CALLS="$calls" SHELL=/bin/bash install_to "$off" --no-modify-path >/dev/null 2>&1
+grep -Fxq 'completion bash --install' "$calls" || fail "bash completion: $(cat "$calls")"
+: > "$calls"
+PHUX_CALLS="$calls" SHELL=/bin/tcsh install_to "$off" --no-modify-path >/dev/null 2>&1
+if grep -q '^completion' "$calls"; then fail "completion for tcsh: $(cat "$calls")"; fi
+says='installed /h/_phux\nno user directory is on fpath; add this to ~/.zshrc, once:\nfpath+=(/h)\n'
+out="$(PHUX_COMPLETION_SAYS="$says" install_to "$off" --no-modify-path 2>&1 >/dev/null)"
+grep -Fq 'for Tab completion, add this to ~/.zshrc, once:' <<<"$out" && grep -Fxq 'fpath+=(/h)' <<<"$out" \
+  || fail "zsh completion line: $out"

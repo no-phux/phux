@@ -23,7 +23,7 @@ pub(crate) const fn root_rec_before_verb(cli: &Cli) -> Option<&'static str> {
 /// The teaching error for a root `--remote` in front of a verb (same scope
 /// rule as the root `--rec`).
 pub(crate) const fn root_remote_before_verb(cli: &Cli) -> Option<&'static str> {
-    if cli.command.is_some() && cli.remote.is_some() {
+    if cli.command.is_some() && cli.root_remote.remote.is_some() {
         Some(
             "a root `--remote` belongs to the naked `phux` attach alone; \
              place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, \
@@ -58,7 +58,7 @@ pub(crate) const fn forward_flags_with_action(cli: &Cli) -> Option<&'static str>
 fn invocation_remote(cli: &Cli) -> Option<&str> {
     cli.command
         .as_ref()
-        .map_or(cli.remote.as_deref(), commands::verb_remote)
+        .map_or(cli.root_remote.remote.as_deref(), commands::verb_remote)
 }
 
 /// Whether this invocation pairs the local-UDS `--socket` with the network
@@ -69,10 +69,19 @@ fn socket_and_remote_collide(cli: &Cli) -> bool {
 }
 
 /// The usage refusals the grammar cannot express, checked after parsing and
-/// before any global setup: `--capabilities` without `--json`, the root
+/// before any global setup: a `--color` that is not one of its three
+/// words, `--capabilities` without `--json`, the root
 /// `--rec`/`--remote` scope rules, a malformed `--remote`, `--socket` with
 /// `--remote`, and `--socket` on a verb that never dials. Each exits 2.
 pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
+    if let Some(when) = cli.color.as_deref()
+        && crate::output::ColorWhen::parse(when).is_none()
+    {
+        return Some(emit_usage_error(format!(
+            "--color takes auto, always, or never, not {}",
+            crate::output::quoted(when)
+        )));
+    }
     if cli.capabilities {
         return Some(emit_usage_error(
             "--capabilities requires --json".to_owned(),

@@ -517,7 +517,8 @@ fn emit_mutation(
         );
         ExitCode::SUCCESS
     } else {
-        outln!("{human} {}", applied.objective.alias.display());
+        let alias = applied.objective.alias.display();
+        created!(alias, "{human} {alias}");
         ExitCode::SUCCESS
     }
 }

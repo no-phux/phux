@@ -82,6 +82,7 @@ pub(crate) struct AttachArgs {
     #[usage(
         long,
         value_name = "HOST",
+        complete = crate::commands::completers::hosts,
         conflicts("--quic", "--ws", "--ssh"),
         help_heading = "Remote host"
     )]

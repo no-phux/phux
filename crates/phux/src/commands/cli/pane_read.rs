@@ -22,7 +22,7 @@ use usage::Args;
 )]
 pub(crate) struct SnapshotArgs {
     /// Target selector. Omit for the most-recently-focused session.
-    #[usage(value_name = "TARGET")]
+    #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) session: Option<String>,
 
     #[usage(flatten)]
@@ -106,7 +106,7 @@ pub(crate) struct SnapshotArgs {
 )]
 pub(crate) struct WaitArgs {
     /// Target selector. Omit for the most-recently-focused session.
-    #[usage(value_name = "TARGET")]
+    #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) session: Option<String>,
 
     /// Succeed once any line contains this substring, including the echo
@@ -156,22 +156,34 @@ pub(crate) struct WaitArgs {
             Subscribes to the server's event stream and prints one event per line \
             (one JSON object with `--json`). The subscription neither attaches nor \
             resizes the pane. Omit TARGET for the most-recently-focused session.\n\n\
+            `--all` follows the whole server instead: every pane's events, and \
+            sessions and panes being created, renamed, moved and removed. Each \
+            line names its pane, or `server` for a server-wide event.\n\n\
             With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` \
             prints the first matching event and exits 0; `--timeout SECS` exits \
-            124; a stream the server closes before an `--until` event exits 1.",
+            124; a stream the server closes before an `--until` event exits 1.\n\n\
+            See also: `phux wait` blocks on a pane's screen, and `phux on` runs a \
+            command for each event.",
     example = "phux watch build",
     example = "phux watch --json work:1.0",
-    example = "phux watch --until asked --timeout 120 reviewer"
+    example = "phux watch --until asked --timeout 120 reviewer",
+    example = "phux watch --all --json | jq -c 'select(.event == \"asked\")'"
 )]
 pub(crate) struct WatchArgs {
     /// Target selector. Omit for the most-recently-focused session.
-    #[usage(value_name = "TARGET")]
+    #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) session: Option<String>,
+
+    /// Follow every pane and session on the server instead of one pane.
+    #[usage(long, conflicts("session"))]
+    pub(crate) all: bool,
 
     /// Exit 0 as soon as an event with this name arrives. Repeatable. The
     /// names are the ones this stream prints, such as `agent_state`,
-    /// `asked`, `bell`, `command_finished`, `idle`, and `pane_closed`; an
-    /// unrecognized name is a usage error (exit 2).
+    /// `asked`, `bell`, `command_finished`, `idle`, and `pane_closed`.
+    /// Server-wide events such as `session_created` and `session_renamed`
+    /// need `--all`. An unrecognized name, or a server-wide one without
+    /// `--all`, is a usage error (exit 2).
     #[usage(long, value_name = "EVENT")]
     pub(crate) until: Vec<String>,
 
@@ -201,12 +213,13 @@ pub(crate) struct WatchArgs {
     example = "phux on command_finished --target build -- say done"
 )]
 pub(crate) struct OnArgs {
-    /// Exact journal event name from `phux watch`; metadata and gap notices are not dispatched.
+    /// Exact journal event name from `phux watch`; metadata, gap notices
+    /// and server-wide events (`phux watch --all`) are not dispatched.
     #[usage(value_name = "EVENT")]
     pub(crate) event: String,
 
     /// Target selector. Omit for the most-recently-focused session.
-    #[usage(long, value_name = "TARGET")]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
 
     /// The executable and its literal arguments.

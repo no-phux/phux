@@ -222,10 +222,12 @@ fn run_list(config_path: &std::path::Path, mode: LaunchMode, json: bool) -> Exit
         outln!("No agent integrations available. {GET_INTEGRATIONS}");
         return ExitCode::SUCCESS;
     }
+    let mut table = crate::human::Table::new(&["INTEGRATION", "NAME", "PLUGIN"]);
     for item in &integrations {
         let name = item.display_name.as_deref().unwrap_or(&item.integration_id);
-        outln!("{}\t{}\t{}", item.integration_id, name, item.plugin_id);
+        table.row([item.integration_id.as_str(), name, item.plugin_id.as_str()]);
     }
+    table.print();
     ExitCode::SUCCESS
 }
 
@@ -256,6 +258,7 @@ fn print_launched(
     terminal_id: &phux_protocol::ids::ResourceId,
     json: bool,
 ) -> ExitCode {
+    let selector = phux_client::selector::format_terminal_id(terminal_id);
     let id = match terminal_id {
         phux_protocol::ids::ResourceId::Local { id }
         | phux_protocol::ids::ResourceId::Satellite { id, .. } => *id,
@@ -270,8 +273,9 @@ fn print_launched(
         });
         return crate::output::json(&payload);
     }
-    outln!(
-        "Launched {} in pane @{id}. Next: `phux agent show @{id}`.",
+    created!(
+        selector,
+        "Launched {} in pane {selector}. Next: `phux agent show {selector}`.",
         resolved.integration_id
     );
     ExitCode::SUCCESS

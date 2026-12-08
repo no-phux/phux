@@ -217,6 +217,18 @@ fn event_vocabulary_covers_every_rendered_name() {
     );
 }
 
+/// Every event name the client library prints is waitable, and the list
+/// stays sorted so `--until`'s error message reads well.
+#[test]
+fn vocabulary_is_sorted_and_covers_every_client_event_name() {
+    for name in phux_client::watch::EVENT_NAMES {
+        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+    }
+    let mut sorted = WATCH_EVENT_NAMES.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, WATCH_EVENT_NAMES);
+}
+
 /// The name `--until` matches is byte-for-byte the `event` value on the
 /// `--json` line.
 #[test]
@@ -315,6 +327,7 @@ fn a_stamped_line_carries_seq_ts_and_actor() {
 fn a_malformed_after_cursor_is_a_usage_error_before_any_connection() {
     let code = super::run_watch(super::WatchArgs {
         session: Some("@1"),
+        all: false,
         until: &[],
         timeout: Some(1),
         after: Some("nope"),
@@ -325,6 +338,41 @@ fn a_malformed_after_cursor_is_a_usage_error_before_any_connection() {
         code,
         std::process::ExitCode::from(crate::exit_codes::EXIT_USAGE)
     );
+}
+
+/// A server-wide event never reaches one pane's stream: `--until` refuses
+/// it without `--all`, before any connection, and accepts it with `--all`.
+#[test]
+fn a_server_wide_until_needs_all() {
+    let until = ["session_created".to_owned()];
+    let code = super::run_watch(super::WatchArgs {
+        session: Some("@1"),
+        all: false,
+        until: &until,
+        timeout: Some(1),
+        after: None,
+        json: true,
+        socket: Some(std::path::PathBuf::from("/nonexistent/phux.sock")),
+    });
+    assert_eq!(
+        code,
+        std::process::ExitCode::from(crate::exit_codes::EXIT_USAGE)
+    );
+    for name in super::SERVER_EVENT_NAMES {
+        let until = [(*name).to_owned(), "bell".to_owned()];
+        assert!(super::gate_refusal(&until, false).is_some(), "{name}");
+        assert!(super::gate_refusal(&until, true).is_none(), "{name}");
+    }
+    assert!(super::gate_refusal(&["bell".to_owned()], false).is_none());
+}
+
+/// The server-wide names are sorted waitable names.
+#[test]
+fn server_event_names_are_sorted_and_waitable() {
+    for name in super::SERVER_EVENT_NAMES {
+        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+    }
+    assert!(super::SERVER_EVENT_NAMES.is_sorted());
 }
 
 /// ADR-0071 point 6 froze these gate names; the list must not drift, and

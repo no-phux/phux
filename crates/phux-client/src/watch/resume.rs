@@ -14,6 +14,7 @@ use crate::selector::format_terminal_id;
 use crate::state::get_state_on_with_interleaved;
 use crate::wait::FIRST_READ_FLOOR;
 
+use super::fleet::{FleetSubscription, stream_fleet_items, subscribe_fleet_on};
 use super::{WatchEvent, WatchItem, send_subscriptions, stream_items};
 
 /// How a [`watch_resumable`] run ended: the gate was met, it had not been
@@ -75,6 +76,61 @@ where
     // The connection is the subscription: it ends with the stream.
     drop(conn);
     Ok(watch_outcome(finished.is_none(), stopped))
+}
+
+/// [`watch_resumable`] for the whole server (`phux watch --all`).
+///
+/// Every event the server journals, every session and resource change, and
+/// the record items of every local Terminal, followed as Terminals spawn
+/// and close.
+///
+/// # Errors
+///
+/// [`AttachError`] on connect/transport/protocol failure; a clean EOF is
+/// [`WatchOutcome::Ended`].
+pub async fn watch_fleet_resumable<F>(
+    socket: &Path,
+    resume: &mut ResumeState,
+    timeout: Option<Duration>,
+    mut sink: F,
+) -> Result<WatchOutcome, AttachError>
+where
+    F: FnMut(WatchItem) -> bool,
+{
+    let deadline = Deadline::new(timeout);
+    let subscribing = subscribe_fleet_resumable(socket, resume);
+    let Some(subscribed) = deadline.floored(FIRST_READ_FLOOR).run(subscribing).await else {
+        return Ok(WatchOutcome::TimedOut);
+    };
+    let mut subscription = subscribed?;
+    let mut stopped = false;
+    let stream = stream_fleet_items(&mut subscription, |item| {
+        if let Some(seq) = event_seq(&item) {
+            resume.note(seq);
+        }
+        let keep_going = sink(item);
+        stopped |= !keep_going;
+        keep_going
+    });
+    let finished = deadline.run(stream).await.transpose()?;
+    drop(subscription);
+    Ok(watch_outcome(finished.is_none(), stopped))
+}
+
+/// Connect and subscribe the whole server from `resume`'s cursor, anchoring
+/// a live start at the journal head as [`subscribe_resumable`] does.
+async fn subscribe_fleet_resumable(
+    socket: &Path,
+    resume: &mut ResumeState,
+) -> Result<FleetSubscription, AttachError> {
+    let mut conn = Connection::connect(socket).await?;
+    let mut after_seq = resume.bind(&conn);
+    if after_seq == Some(NO_REPLAY) {
+        after_seq = anchor_live_start(&mut conn, resume, None)
+            .await?
+            .or(after_seq);
+    }
+    subscribe_fleet_on(conn, after_seq).await
 }
 
 /// Watch live Terminal journal events, not lossy metadata notifications.
