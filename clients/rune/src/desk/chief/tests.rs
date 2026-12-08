@@ -61,7 +61,10 @@ fn only_a_connected_prompting_acp_agent_in_the_named_session_is_a_target() {
     let unsupported = target(Some(&topology), "chief", |_| Some(view(true, false)));
     assert!(unsupported.unwrap_err().contains("takes no prompts"));
     let gone = target(Some(&topology), "chief", |_| Some(view(false, true)));
-    assert!(gone.unwrap_err().contains("nothing was typed into a pane instead"));
+    assert!(
+        gone.unwrap_err()
+            .contains("nothing was typed into a pane instead")
+    );
     let quiet = target(Some(&topology), "chief", |_| None);
     assert!(quiet.unwrap_err().contains("hasn't reported"));
 

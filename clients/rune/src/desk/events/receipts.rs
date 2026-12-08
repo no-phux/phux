@@ -146,7 +146,8 @@ impl Desk {
                 {
                     // Failure can settle now, but must not retry a placement
                     // against the cached identity while HELLO is outstanding.
-                    changed |= self.abandon_layout(operation, &format!("{outcome:?}"));
+                    changed |= self
+                        .abandon_layout(operation, &crate::desk::outcome::outcome_words(&outcome));
                     changed |= self.quick_move_outcome(client, operation, &outcome);
                     changed |= self.sidebar_move_outcome(client, operation, &outcome);
                 }

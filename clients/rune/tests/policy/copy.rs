@@ -3,7 +3,9 @@
 //!
 //! It reads the string literals handed to the places words reach a person
 //! (a toast, a button, a label, a tooltip, a heading, a command's title, a
-//! setting's detail) in every non-test file under `src/`, and fails on:
+//! setting's detail) in every non-test file under `src/`, and the literals
+//! of a `let` the same function hands to one (`let why = format!(..);`
+//! then `say(.., why)`), and fails on:
 //!
 //! - Rust `Debug` text (`{:?}`, `{name:?}`): quote a value with
 //!   `phux_protocol::text::quoted` or say it in words.
@@ -35,6 +37,8 @@ const CALLS: &[&str] = &[
     "empty_state",
     "refused",
     "text",
+    // A layout change that didn't finish says its reason in a toast.
+    "abandon_layout",
     // A failure or a reason, which a toast or a status line says.
     "Err",
     "Some",
@@ -106,8 +110,8 @@ fn faults(copy: &str) -> Vec<String> {
     }
     let words = prose(copy);
     let mut faults = Vec::new();
-    if copy.contains(":?}") || copy.contains(":#?}") {
-        faults.push("Rust Debug text; quote the value or say it in words".to_owned());
+    if debug(copy) {
+        faults.push(DEBUG.to_owned());
     }
     if copy.contains("No Results") {
         faults.push("\"No Results\"; say \"No results\"".to_owned());
@@ -120,6 +124,24 @@ fn faults(copy: &str) -> Vec<String> {
         faults.push("\"machine\"; say \"host\" (or \"this Mac\")".to_owned());
     }
     faults
+}
+
+const DEBUG: &str = "Rust Debug text; quote the value or say it in words";
+
+/// Whether `copy` formats a value with `Debug`.
+fn debug(copy: &str) -> bool {
+    copy.contains(":?}") || copy.contains(":#?}")
+}
+
+/// [`faults`] for a literal handed to a named sink outside the views
+/// (not `Some`, which also wraps identity keys). There no literal is an
+/// element key, so one that is only holes (`"{outcome:?}"`) is still words
+/// a person reads.
+fn sink_faults(copy: &str) -> Vec<String> {
+    if code(copy) && debug(copy) {
+        return vec![DEBUG.to_owned()];
+    }
+    faults(copy)
 }
 
 /// Whether `words` (lower-cased [`prose`]) has `word` whole.
@@ -233,18 +255,23 @@ fn check(rel: &str, text: &str) -> Vec<String> {
     let all = tokens_and_strings(text);
     let tokens = without_attributes(&production(&all));
     let mut problems = Vec::new();
-    let mut say = |token: &str| {
+    let mut say = |token: &str, sink: bool| {
         let Some(copy) = unquote(token) else { return };
         let offset = token.as_ptr() as usize - text.as_ptr() as usize;
         let line = text[..offset].matches('\n').count() + 1;
-        for fault in faults(copy) {
+        let found = if sink {
+            sink_faults(copy)
+        } else {
+            faults(copy)
+        };
+        for fault in found {
             let shown: String = copy.chars().take(60).collect();
             problems.push(format!("{rel}:{line}: \"{shown}\" -- {fault}"));
         }
     };
     if VIEWS.iter().any(|view| rel.starts_with(view)) {
         for token in &tokens {
-            say(token);
+            say(token, false);
         }
         return problems;
     }
@@ -254,12 +281,57 @@ fn check(rel: &str, text: &str) -> Vec<String> {
             at += 1;
             continue;
         };
-        tokens[at..end.min(tokens.len())]
-            .iter()
-            .for_each(|token| say(token));
+        let sink = &tokens[at..end.min(tokens.len())];
+        let named = tokens[at] != "Some";
+        for token in sink {
+            say(token, named);
+        }
+        for name in sink.iter().filter(|token| local(token)) {
+            for token in binding(&tokens, at, name).map_or(&[][..], |value| &tokens[value]) {
+                say(token, named);
+            }
+        }
         at = end.max(at + 1);
     }
     problems
+}
+
+/// Whether `token` could name a local: a lower-case word.
+fn local(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_ascii_lowercase() || c == '_')
+        && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The value of the nearest `let name = ..;` (or `let mut name`) before
+/// `at` in the same function: copy built ahead of the sink that says it.
+fn binding(tokens: &[&str], at: usize, name: &str) -> Option<std::ops::Range<usize>> {
+    for start in (0..at).rev() {
+        match tokens[start] {
+            "fn" => return None,
+            "let" => {}
+            _ => continue,
+        }
+        let named = start + 1 + usize::from(tokens.get(start + 1) == Some(&"mut"));
+        if tokens.get(named) == Some(&name) && tokens.get(named + 1) == Some(&"=") {
+            return Some(named + 2..statement_end(tokens, named + 2));
+        }
+    }
+    None
+}
+
+/// The index of the `;` that ends the statement whose value starts at
+/// `from`, or the end of `tokens`.
+fn statement_end(tokens: &[&str], from: usize) -> usize {
+    let mut depth = 0_usize;
+    for (end, token) in tokens.iter().enumerate().skip(from) {
+        match *token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            ";" if depth == 0 => return end,
+            _ => {}
+        }
+    }
+    tokens.len()
 }
 
 /// `tokens` without attributes (`#[expect(.., reason = "..")]`): a reason
@@ -392,4 +464,21 @@ fn only_what_a_person_reads_is_checked() {
     let found = check("src/x.rs", text);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].starts_with("src/x.rs:2: "), "{found:?}");
+}
+
+#[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "the fixture is the source text the policy reads"
+)]
+fn copy_built_ahead_of_its_sink_is_checked() {
+    let text = "fn f(d: &mut Desk) {\n    let why = format!(\"no session {:?}\", s);\n    \
+                d.say(NoticeKind::Error, why);\n    \
+                d.abandon_layout(op, &format!(\"{outcome:?}\"));\n}\n\
+                fn g(d: &mut Desk) {\n    d.say(NoticeKind::Info, why);\n    \
+                let key = format!(\"{k:?}\");\n    d.key(key);\n}\n";
+    let found = check("src/x.rs", text);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("src/x.rs:2: "), "{found:?}");
+    assert!(found[1].starts_with("src/x.rs:4: "), "{found:?}");
 }

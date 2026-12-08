@@ -122,8 +122,7 @@ pub(crate) fn target(
     let mut refusal = None;
     for agent in agents {
         let Some(view) = view(&agent.id) else {
-            refusal
-                .get_or_insert("The chief's agent hasn't reported yet. Nothing was sent.");
+            refusal.get_or_insert("The chief's agent hasn't reported yet. Nothing was sent.");
             continue;
         };
         if !view.connected {

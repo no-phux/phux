@@ -227,7 +227,7 @@ impl Desk {
             && let Some(machine) = &self.machines.current
         {
             let why = format!(
-                "This window is on {machine}; phux links name this machine's panes, sessions, \
+                "This window is on {machine}; phux links name this host's panes, sessions, \
                  tabs and folders."
             );
             self.say(NoticeKind::Error, why);

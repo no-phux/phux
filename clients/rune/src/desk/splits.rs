@@ -366,8 +366,8 @@ impl Desk {
         outcome: OrgOutcome,
     ) -> bool {
         match outcome {
-            OrgOutcome::Unknown { reason } | OrgOutcome::NotSent { reason } => {
-                self.abandon_layout(operation, &reason)
+            uncertain @ (OrgOutcome::Unknown { .. } | OrgOutcome::NotSent { .. }) => {
+                self.abandon_layout(operation, &super::outcome::outcome_words(&uncertain))
             }
             other => {
                 if !self.connection.layout_ops.remove(&operation) {
