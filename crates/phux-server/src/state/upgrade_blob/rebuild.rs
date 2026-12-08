@@ -58,6 +58,9 @@ impl ServerState {
         for kind in kinds.iter_mut() {
             kind.restore(self, blob);
         }
+        // The blob carries live panes' ids but not what a cold start set
+        // aside for panes still waiting for restore: set those aside again.
+        self.reserve_pane_ids();
         Ok(RebuiltTree { exit_watchers })
     }
 

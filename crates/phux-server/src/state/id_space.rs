@@ -33,7 +33,7 @@ pub struct IdSpace {
     /// The terminal id space's instance token (ADR-0109), minted with the
     /// allocator; an upgrade restores both.
     instance: phux_protocol::ids::ServerInstance,
-    /// Pane ids a cold start set aside for the panes that last had them,
+    /// Pane ids a start set aside for the panes that last had them,
     /// taken by each pane's first intern ([`Self::reserve_terminals`]).
     reserved: std::collections::HashMap<ResourceId, u32>,
 }
@@ -142,8 +142,8 @@ impl IdSpace {
 
     /// Set each pane's saved id aside for its next launch, before anything
     /// else allocates: fresh ids then start past all of them, so none is
-    /// handed to another pane first. For a cold start only; a duplicate or
-    /// out-of-range id is dropped.
+    /// handed to another pane first. Only for panes without a bound id; a
+    /// duplicate or out-of-range id is dropped.
     pub(crate) fn reserve_terminals(&mut self, saved: impl IntoIterator<Item = (ResourceId, u32)>) {
         let mut taken = std::collections::HashSet::new();
         for (terminal, raw) in saved {

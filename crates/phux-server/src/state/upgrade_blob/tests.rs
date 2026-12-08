@@ -168,6 +168,76 @@ async fn rebuild_from_blob_round_trips_the_tree() {
     .await;
 }
 
+/// phux-dsako.11: a cold start sets each waiting pane's saved `@N` aside,
+/// but an upgrade before `phux restore` used to drop those reservations,
+/// so every restored pane got a new id.
+#[tokio::test(flavor = "current_thread")]
+async fn a_pane_waiting_for_restore_keeps_its_saved_id_across_an_upgrade() {
+    let local = tokio::task::LocalSet::new();
+    Box::pin(local.run_until(async {
+        let mut state = ServerState::new();
+        let (sid, live) = state.seed_session("main");
+        state.idspace.intern_session(sid);
+        state.idspace.intern_window(sid);
+        let bundle = seeded_terminal(20, 5, b"hello");
+        tokio::task::spawn_local(bundle.actor.run());
+        state
+            .register_resource_handle(live, bundle.handle, bundle.token)
+            .unwrap();
+        let live_wire = state.idspace.intern_resource(live);
+
+        let (_, waiting) = state.seed_session("waiting");
+        let record = state.registry().record(waiting).unwrap().clone();
+        let Some(phux_core::LaunchSpec::Terminal(launch)) = record.launch else {
+            panic!("terminal launch");
+        };
+        let activation = record.activation.unwrap().id;
+        state
+            .commit_system(phux_core::Op::ResourceLaunchReported {
+                resource: record.key,
+                activation,
+                launch: phux_core::LaunchSpec::Terminal(phux_core::TerminalLaunch {
+                    pane_id: Some(7),
+                    ..launch
+                }),
+            })
+            .unwrap();
+        // A cold start left it without a process, waiting for restore.
+        state.reserve_pane_ids();
+
+        let blob = state.build_upgrade_blob(7).await;
+        let mut fresh = ServerState::new();
+        let mut terminal = TerminalResume::new(|core, pane, scrollback| {
+            crate::runtime::upgrade::kinds::terminal::rebuild_pane(
+                core,
+                pane,
+                scrollback,
+                |pane, actor| (pane, actor.has_pty()),
+            )
+        });
+        fresh
+            .rebuild_from_blob(&blob, &mut [&mut terminal])
+            .expect("rebuild");
+
+        let waiting = fresh.registry().resource_id(&record.key).unwrap();
+        let (_, created) = fresh.seed_session("fresh");
+        assert!(
+            fresh.idspace.intern_resource(created).local_id().unwrap() > 7,
+            "a pane created after the upgrade must not take a saved id"
+        );
+        assert_eq!(
+            fresh.idspace.intern_resource(waiting),
+            WireResourceId::local(7)
+        );
+        let carried = fresh
+            .idspace
+            .resource_from_wire(&live_wire)
+            .expect("the live pane keeps its id");
+        assert_eq!(fresh.idspace.intern_resource(carried), live_wire);
+    }))
+    .await;
+}
+
 /// ADR-0109: the instance token changes exactly when ids can repeat.
 #[tokio::test(flavor = "current_thread")]
 async fn the_instance_token_survives_an_upgrade_and_only_an_upgrade() {
