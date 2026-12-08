@@ -6,12 +6,13 @@ use serde::{Deserialize, Serialize};
 pub const RESUME_TOKEN_PLACEHOLDER: &str = "${PHUX_RESUME_TOKEN}";
 
 /// `[restore]` table: bringing panes back after a reboot or a crash.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct RestoreCfg {
     /// Run `phux restore` when the server starts: relaunch every pane a
-    /// server stop ended, and resume agents whose integration supports it.
-    /// Nothing is typed into a relaunched program.
+    /// server stop ended, in every session, and resume agents whose
+    /// integration supports it. Nothing is typed into a relaunched program.
+    /// On by default; `false` leaves panes ended until `phux restore`.
     pub on_start: bool,
     /// `[[restore.program]]`: the command a relaunch runs for a pane whose
     /// program handed over a resume token (OSC 7501 `resume=`), by `app`.
@@ -69,6 +70,19 @@ pub struct RestoreProgram {
 pub struct RestoreTrust {
     /// Program a resume command may relaunch: a bare name or an absolute path.
     pub command: String,
+}
+
+impl Default for RestoreCfg {
+    fn default() -> Self {
+        Self {
+            on_start: true,
+            program: Vec::new(),
+            program_resume: false,
+            trust: Vec::new(),
+            scrollback: 0,
+            scrollback_exclude: Vec::new(),
+        }
+    }
 }
 
 impl RestoreCfg {
@@ -239,6 +253,13 @@ command = ["nvim", "-S", "${PHUX_RESUME_TOKEN}", "$HOME", "${PHUX_RESUME_TOKEN}"
         );
         assert_eq!(restore.resume_argv("vim", "abc"), None);
         assert!(load("").expect("defaults").program.is_empty());
+    }
+
+    #[test]
+    fn a_starting_server_restores_unless_turned_off() {
+        assert!(load("").expect("defaults").on_start);
+        assert!(load("[restore]\nscrollback = 5\n").expect("valid").on_start);
+        assert!(!load("[restore]\non-start = false\n").expect("valid").on_start);
     }
 
     #[test]

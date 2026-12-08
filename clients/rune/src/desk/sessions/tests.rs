@@ -281,3 +281,64 @@ fn a_terminal_connection_retires_creation_without_waiting_for_another_socket() {
     assert!(!desk.session_creation_outcome(&client, operation, &OrgOutcome::Accepted));
     assert!(sent(&client).is_empty());
 }
+
+/// phux-61lu0.4: Restore used to relaunch only the selected session, so the
+/// others stayed empty until visited.
+#[test]
+fn restore_relaunches_every_session_the_selected_one_first() {
+    use phux_protocol::ResourceKind;
+    use phux_protocol::ids::{ActivationId, ResourceKey, ServerInstance};
+    use phux_protocol::wire::frame::{ActivationInfo, ExecState, Outcome, ResourceRecord};
+    let session = |n: u8| SessionKey::new([n; 16]).unwrap();
+    let record = |n: u8, s: u8, kind: ResourceKind, state: ExecState, outcome| {
+        let mut activation =
+            ActivationInfo::new(ActivationId::new(1), ServerInstance::new([1; 16]), state);
+        activation.outcome = outcome;
+        ResourceRecord::new(
+            ResourceKey::new([n; 16]).unwrap(),
+            session(s),
+            Revision::new(1),
+        )
+        .with_kind(kind)
+        .with_activation(Some(activation))
+    };
+    let ended = |n, s| {
+        record(
+            n,
+            s,
+            ResourceKind::Terminal,
+            ExecState::Completed,
+            Some(Outcome::Unobserved),
+        )
+    };
+    let records = [
+        ended(1, 1),
+        ended(2, 2),
+        record(
+            3,
+            2,
+            ResourceKind::Terminal,
+            ExecState::Completed,
+            Some(Outcome::Exited(0)),
+        ),
+        record(
+            4,
+            2,
+            ResourceKind::AccessibilityTree,
+            ExecState::Completed,
+            Some(Outcome::Unobserved),
+        ),
+        ended(5, 3),
+        ended(6, 2),
+    ];
+    let keys = |ns: &[u8]| {
+        ns.iter()
+            .map(|&n| ResourceKey::new([n; 16]).unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        restart_order(&records, Some(session(2))),
+        keys(&[2, 6, 1, 5])
+    );
+    assert_eq!(restart_order(&records, None), keys(&[1, 2, 5, 6]));
+}

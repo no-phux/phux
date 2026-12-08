@@ -68,12 +68,15 @@ impl Desk {
             .collect()
     }
 
-    /// Relaunch what a server restart ended in the selected session.
+    /// Relaunch what a server restart ended, the selected session's first
+    /// and then every other session's, so no session is left empty until
+    /// someone visits it.
     pub fn restore_session(&mut self) {
         let Some(client) = &self.connection.client else {
             return;
         };
-        for key in self.ended_by_restart() {
+        let selected = self.selected_entry(client).and_then(|s| s.key);
+        for key in restart_order(client.organization().resources(), selected) {
             if let Err(error) = client.with_control(|control| control.relaunch_resource(key)) {
                 self.connection.error = Some(format!("Couldn't restore a terminal: {error}"));
             }
@@ -439,6 +442,21 @@ pub(super) fn connect(target: Target) -> Result<Client, String> {
         },
     )
     .map_err(|error| format!("could not connect: {error}"))
+}
+
+/// Every Terminal a server restart ended, in every session: `selected`'s
+/// first, so the session on screen comes back before the rest.
+fn restart_order(
+    resources: &[phux_protocol::wire::frame::ResourceRecord],
+    selected: Option<SessionKey>,
+) -> Vec<phux_protocol::ids::ResourceKey> {
+    let mut ended: Vec<_> = resources
+        .iter()
+        .filter(|r| r.kind == phux_protocol::ResourceKind::Terminal && r.live.is_none())
+        .filter(|r| r.ended_by_restart())
+        .collect();
+    ended.sort_by_key(|r| Some(r.session) != selected);
+    ended.iter().map(|r| r.key).collect()
 }
 
 #[cfg(test)]
