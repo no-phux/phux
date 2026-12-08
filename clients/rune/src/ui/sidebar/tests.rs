@@ -512,6 +512,10 @@ fn a_screen_reader_walks_the_sidebar_as_a_tree_of_named_items() {
     assert_eq!(session["name"], "Session work, 1 needs you");
     assert!(lists(session, "states", "expanded"), "{session}");
     assert!(lists(session, "actions", "click"), "{session}");
+    let moves: Vec<_> = (session["customActions"].as_array().into_iter().flatten())
+        .filter_map(|a| a["description"].as_str())
+        .collect();
+    assert_eq!(moves, ["Move session up", "Move session down"], "{session}");
     // A row is named by its title and its state's word, whatever its
     // badge shows; where it is and who works it follow.
     for (id, name) in [

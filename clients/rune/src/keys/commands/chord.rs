@@ -15,6 +15,8 @@ pub(crate) enum Cap {
     PageUp,
     PageDown,
     Insert,
+    /// F1 to F24.
+    Function(u8),
 }
 
 impl Cap {
@@ -32,6 +34,7 @@ impl Cap {
             Self::PageUp => "pageup".to_owned(),
             Self::PageDown => "pagedown".to_owned(),
             Self::Insert => "insert".to_owned(),
+            Self::Function(n) => format!("f{n}"),
         }
     }
 
@@ -48,6 +51,7 @@ impl Cap {
             Self::PageUp => "⇞".to_owned(),
             Self::PageDown => "⇟".to_owned(),
             Self::Insert => "Insert".to_owned(),
+            Self::Function(n) => format!("F{n}"),
         }
     }
 

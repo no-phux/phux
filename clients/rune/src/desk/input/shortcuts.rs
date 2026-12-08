@@ -46,9 +46,7 @@ impl Desk {
             Shortcut::ScrollPageDown => self.scroll_page(2),
             Shortcut::ScrollHalfPageUp => self.scroll_page(-1),
             Shortcut::ScrollHalfPageDown => self.scroll_page(1),
-            Shortcut::ClearSelection => {
-                self.clear_copy_selection();
-            }
+            Shortcut::ClearSelection => _ = self.clear_copy_selection(),
             Shortcut::PromptUp => self.scroll(Scroll::Prompt(-1)),
             Shortcut::PromptDown => self.scroll(Scroll::Prompt(1)),
             Shortcut::Palette => self.toggle_palette(),
@@ -105,6 +103,25 @@ impl Desk {
             Shortcut::SyncPanes => self.toggle_sync(),
             Shortcut::LastPane => self.last_pane(),
             Shortcut::LastTab => self.last_tab(),
+            Shortcut::FocusNextRegion
+            | Shortcut::FocusPreviousRegion
+            | Shortcut::MoveTabLeft
+            | Shortcut::MoveTabRight
+            | Shortcut::MoveSessionUp
+            | Shortcut::MoveSessionDown => self.step_shortcut(action, tx),
+        }
+    }
+
+    /// A shortcut that moves the keyboard, a tab or a session a step along.
+    fn step_shortcut(&mut self, action: Shortcut, tx: &mut Tx) {
+        match action {
+            Shortcut::FocusNextRegion => self.focus_region(1, tx),
+            Shortcut::FocusPreviousRegion => self.focus_region(-1, tx),
+            Shortcut::MoveTabLeft => self.move_active_tab(-1, tx),
+            Shortcut::MoveTabRight => self.move_active_tab(1, tx),
+            Shortcut::MoveSessionUp => self.move_shown_session(-1, tx),
+            Shortcut::MoveSessionDown => self.move_shown_session(1, tx),
+            _ => {}
         }
     }
 

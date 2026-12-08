@@ -299,9 +299,8 @@ each line; the window asks first (Return pastes, Esc cancels).
 - The ACP host supports permission requests and Cursor's explicit ask/plan
   extensions, not optional form elicitation. The generic structured-form
   renderer and its controlled captures do not advertise that provider capability.
-- Screen readers get a terminal's visible screen, no caret,
-  selection or scrollback; a phone, only native controls
-  ([more](MOBILE_GAPS.md)).
+- Screen readers get no selection or scrollback; a phone,
+  only native controls ([more](ACCESSIBILITY.md)).
 - A GIF with no loop extension loops in a typed document instead of
   playing once: `image` reads it as an infinite loop, and Rune trusts it.
 - On Wayland there is no middle-click paste, and only sway is checked; see

@@ -98,7 +98,11 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
             &icons::REFRESH
         }
         S::Screenshot => &icons::CAMERA,
-        S::KeyboardShortcuts | S::EssentialShortcuts | S::SyncPanes => &icons::KEYBOARD,
+        S::KeyboardShortcuts
+        | S::EssentialShortcuts
+        | S::SyncPanes
+        | S::FocusNextRegion
+        | S::FocusPreviousRegion => &icons::KEYBOARD,
         S::InsertPath => &icons::FOLDER,
         S::ReviewRawRelaunch | S::Changes | S::QuickLook => &icons::DOCUMENT,
         S::Popup => &icons::BOLT,
@@ -117,13 +121,15 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::ScrollHalfPageUp
         | S::PromptUp
         | S::FocusUp
-        | S::PreviousSession => &icons::ARROW_UP,
+        | S::PreviousSession
+        | S::MoveSessionUp => &icons::ARROW_UP,
         S::ScrollToBottom
         | S::ScrollPageDown
         | S::ScrollHalfPageDown
         | S::PromptDown
         | S::FocusDown
         | S::NextSession
+        | S::MoveSessionDown
         | S::InstallUpdate => &icons::ARROW_DOWN,
         S::PreviousTerminal
         | S::PreviousTerminalInSession
@@ -131,12 +137,14 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::PreviousSlotTab
         | S::LastPane
         | S::LastTab
+        | S::MoveTabLeft
         | S::FocusLeft => &icons::ARROW_LEFT,
         S::NextTerminal
         | S::NextTerminalInSession
         | S::NextTab
         | S::NextSlotTab
         | S::FocusRight
+        | S::MoveTabRight
         | S::Tab(_) => &icons::ARROW_RIGHT,
         _ => &icons::COMMAND,
     }

@@ -206,6 +206,8 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                             // What floats here never takes rows from a terminal.
                             col()
                                 .key("stage")
+                                .role("main")
+                                .label("Terminals")
                                 .grow(1.0)
                                 .w_full()
                                 .min_w(0.0)
@@ -281,6 +283,9 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
     let band = s.titlebar_h.max(chrome.height);
     let host = el()
         .key("sidebar-host")
+        // A landmark Focus Next Region (⌃F6) and a reader's rotor reach.
+        .role("navigation")
+        .label("Sessions")
         .w(if desk.sidebar_shown() {
             desk.sidebar_width()
         } else {

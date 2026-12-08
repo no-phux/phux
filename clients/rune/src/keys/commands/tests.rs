@@ -24,6 +24,7 @@ fn press(chord: Chord) -> (Key, Mods) {
         Cap::PageUp => Key::PageUp,
         Cap::PageDown => Key::PageDown,
         Cap::Insert => Key::Insert,
+        Cap::Function(n) => Key::Function(n),
     };
     (key, mods)
 }
@@ -140,6 +141,12 @@ every_shortcut!(
     SyncPanes,
     LastPane,
     LastTab,
+    FocusNextRegion,
+    FocusPreviousRegion,
+    MoveTabLeft,
+    MoveTabRight,
+    MoveSessionUp,
+    MoveSessionDown,
 );
 
 /// An essential with no chord here would teach a key that does nothing.

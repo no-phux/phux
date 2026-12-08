@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn grouping_cannot_evict_a_stronger_match_past_the_visible_row_cap() {
         let mut hits = vec![terminal("top", 1), terminal("second", 2), command("strong")];
-        hits.extend((3..=70).map(|id| terminal(&format!("weak {id}"), id)));
+        hits.extend((3..=80).map(|id| terminal(&format!("weak {id}"), id)));
         for (index, hit) in hits.iter_mut().enumerate() {
             hit.score = 1000 - i32::try_from(index).unwrap();
         }

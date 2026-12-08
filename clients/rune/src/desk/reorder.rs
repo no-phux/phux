@@ -19,6 +19,7 @@ use super::Desk;
 use crate::creature::{self, Stats};
 
 mod carried;
+mod keyed;
 mod lift;
 mod moves;
 pub(crate) use lift::{Lift, Stance};
