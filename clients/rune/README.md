@@ -136,7 +136,8 @@ session (or `--session NAME`). It never creates a session on its own.
   [Sidebar navigation](./SIDEBAR.md) covers states, child panes, session actions
   and moving work between sessions.
 - **Command palette.** ⌘K (or ⌘P) reaches every pane, session and
-  action by fuzzy search. **Keyboard Shortcuts: Essentials** lists the keys
+  action by fuzzy search ([keys, menus and sequences](./KEYBOARD.md)).
+  **Keyboard Shortcuts: Essentials** lists the keys
   worth learning first, each row runnable, with every chord one row further;
   the first time a window connects, a tip offers it. Hovering **+ Terminal**
   or **+ Session** at the foot of the sidebar shows their keys in a tooltip,
@@ -202,29 +203,10 @@ session (or `--session NAME`). It never creates a session on its own.
   `text` widgets show plain words in the title bar.
 - **History.** Scrolled back, a pane shows where it is in its history and a
   pill back to the live tail that counts the lines that arrived meanwhile.
-- **Settings.** The sliders button at the right of the desktop title bar
-  opens Settings, even with the sidebar folded. ⌘, (Ctrl-Shift-, on Linux)
-  and **Settings** in the command palette open it too. It has grouped
-  Appearance, Terminal, Notifications,
-  Remote Hosts, Developer, and About & Updates sections, with local navigation
-  on desktop and category drilldown on phone. Search Settings matches names,
-  descriptions, categories and current values across all sections, including
-  useful aliases such as **font**, **zoom**, and **colours**. **Theme**
-  opens the existing live-preview palette; Return keeps a choice and Escape
-  restores the old theme, both returning to Settings. **Font** steps through
-  the system monospace, the bundled JetBrains Mono and two the platform ships;
-  `font_family` in Rune's prefs can name any installed family, and one that
-  isn't installed shows the system's. **Interface size** (Appearance, 80% to
-  200%) scales the sidebar, tabs, palette and Settings and leaves the
-  terminal's text alone. Font, text size, interface size, glass,
-  notifications, Option as Meta (macOS), copy on select, wheel arrows, and
-  close confirmation are remembered immediately. A `[rune]` table in
-  `config.toml` overrides any of them, and sets the sidebar's width
-  ([config](../../docs/config.md#rune)). Diagnostics stays available in development builds; update errors
-  and protocol warnings remain visible during search. A program's own OSC
-  colours beat the theme. A soft upper edge and wider lower fade show where
-  more settings are hidden. Keyboard-revealed controls stay clear of the fades;
-  an edge with no hidden content stays opaque.
+- **Settings.** The sliders button at the right of the desktop title bar,
+  ⌘, (Ctrl-Shift-, on Linux) or **Settings** in the palette opens Settings:
+  appearance, terminal, keyboard, notifications, remote hosts and more,
+  searchable by name and value ([SETTINGS.md](./SETTINGS.md)).
 - **Themes.** The palette switches themes by name (`nord`) and **Change
   Theme** lists them with each one shown live as the highlight moves:
   Return keeps it, Escape puts the old one back. Your Ghostty config is

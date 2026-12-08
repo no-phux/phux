@@ -1,0 +1,39 @@
+# Settings
+
+The sliders button at the right of the desktop title bar opens Settings, even
+with the sidebar folded. ⌘, (Ctrl-Shift-, on Linux) and **Settings** in the
+command palette open it too.
+
+It has grouped Appearance, Terminal, Keyboard, Notifications, Remote Hosts,
+Labs, Developer, and About & Updates sections, with local navigation on desktop and category
+drilldown on phone. Search Settings matches names, descriptions, categories
+and current values across all sections, including useful aliases such as
+**font**, **zoom**, and **colours**.
+
+- **Theme** opens the existing live-preview palette; Return keeps a choice and
+  Escape restores the old theme, both returning to Settings.
+- **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
+  buttons: a press opens the platform's menu over the row with the current
+  value checked, and any value is one pick away. Where there is no native
+  pop-up menu (Linux, the phone) the same choices open in the app's own menu
+  at the row.
+- **Font** offers the system monospace, the bundled JetBrains Mono and two the
+  platform ships; `font_family` in Rune's prefs can name any installed family,
+  which the menu then lists too, and one that isn't installed shows the
+  system's.
+- **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
+  palette and Settings and leaves the terminal's text alone.
+- **Keyboard** lists every command with its shortcut; see
+  [KEYBOARD.md](./KEYBOARD.md#settings--keyboard). Search finds a command by
+  name, by its keys, or by **shortcut** and **keybinding**.
+
+Font, text size, interface size, glass, notifications, Option as Meta (macOS),
+copy on select, wheel arrows, and close confirmation are remembered
+immediately. A `[rune]` table in `config.toml` overrides any of them, and sets
+the sidebar's width ([config](../../docs/config.md#rune)).
+
+Diagnostics stays available in development builds; update errors and protocol
+warnings remain visible during search. A program's own OSC colours beat the
+theme. A soft upper edge and wider lower fade show where more settings are
+hidden. Keyboard-revealed controls stay clear of the fades; an edge with no
+hidden content stays opaque.

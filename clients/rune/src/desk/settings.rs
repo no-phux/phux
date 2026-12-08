@@ -50,6 +50,7 @@ mod bars;
 mod category;
 mod ergonomics;
 mod file;
+mod keyboard;
 mod labs;
 mod levels;
 mod login;
@@ -64,6 +65,7 @@ mod terminal;
 
 pub(crate) use category::Category;
 pub(super) use file::load_file;
+pub(crate) use keyboard::KeyboardUi;
 pub(crate) use login::{can_change as login_can_change, detail as login_detail};
 pub(crate) use terminal::{FONT_WEIGHTS, Terminal, display_p3_at_launch};
 
@@ -89,6 +91,11 @@ pub struct SettingsUi {
     restore_list: Option<f32>,
     /// When the page last closed, on the app clock.
     closed_at: Option<f64>,
+    /// The choice row whose in-app picker is open, where the platform has
+    /// no native pop-up menu (`rune::popup_menu_supported`).
+    pub choice_menu: Option<&'static str>,
+    /// Keyboard: the shortcut recorders and a chord waiting on a conflict.
+    pub keyboard: KeyboardUi,
 }
 
 /// What the person chose, as stored: each saved choice with
@@ -263,21 +270,6 @@ impl Desk {
         let _ = self.prefs.set("font_size", &self.settings.font_size);
         self.connection.fitted.clear();
         self.fit();
-    }
-
-    /// Step to the next family in `grid::FONT_CHOICES`; one from prefs
-    /// that isn't listed steps to the default.
-    pub fn next_font(&mut self) {
-        if self.file_managed(self.file.font_family.is_some()) {
-            return;
-        }
-        let at = grid::FONT_CHOICES
-            .iter()
-            .position(|f| *f == self.settings.font_family);
-        let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
-        grid::FONT_CHOICES[next].clone_into(&mut self.settings.font_family);
-        let _ = self.prefs.set("font_family", &self.settings.font_family);
-        self.font.due = true;
     }
 
     /// Put a chosen family behind the mono slot, then refit the panes once

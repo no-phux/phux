@@ -44,7 +44,7 @@ pub use loader::ClientConfig;
 pub use lua::LuaCfg;
 pub use pane_icon::IconConfigEntry;
 pub use remote::RemoteConfigEntry;
-pub use rune::RuneCfg;
+pub use rune::{RuneCfg, RuneKeys};
 pub use session_color::SessionConfigEntry;
 
 /// Whether `path` is a regular file with an execute bit (any file off Unix).

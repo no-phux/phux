@@ -87,7 +87,14 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
         | S::InterfaceReset => &icons::TEXT_SIZE,
         S::Settings => &icons::SETTINGS,
         S::Machines | S::PairPhone | S::SplitOnHost => &icons::MACHINES,
-        S::CloseTerminal | S::CloseTab | S::CloseSession | S::ClearSelection => &icons::CLOSE,
+        S::CloseTerminal
+        | S::CloseTab
+        | S::CloseOtherTabs
+        | S::CloseTabsToRight
+        | S::CloseOtherPanes
+        | S::CloseSession
+        | S::ClearSelection => &icons::CLOSE,
+        S::BreakPaneToTab => &icons::WINDOW,
         S::Inbox => &icons::INBOX,
         S::JumpToAttention => &icons::BELL,
         S::ChangeTheme => &icons::PALETTE,
@@ -121,6 +128,7 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::ScrollHalfPageUp
         | S::PromptUp
         | S::FocusUp
+        | S::ResizeUp
         | S::PreviousSession
         | S::MoveSessionUp => &icons::ARROW_UP,
         S::ScrollToBottom
@@ -128,6 +136,7 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::ScrollHalfPageDown
         | S::PromptDown
         | S::FocusDown
+        | S::ResizeDown
         | S::NextSession
         | S::MoveSessionDown
         | S::InstallUpdate => &icons::ARROW_DOWN,
@@ -138,13 +147,15 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::LastPane
         | S::LastTab
         | S::MoveTabLeft
-        | S::FocusLeft => &icons::ARROW_LEFT,
+        | S::FocusLeft
+        | S::ResizeLeft => &icons::ARROW_LEFT,
         S::NextTerminal
         | S::NextTerminalInSession
         | S::NextTab
         | S::NextSlotTab
         | S::FocusRight
         | S::MoveTabRight
+        | S::ResizeRight
         | S::Tab(_) => &icons::ARROW_RIGHT,
         _ => &icons::COMMAND,
     }

@@ -24,6 +24,8 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("palette/arrows", palette_arrows),
         cell("settings/sections", settings_sections),
         cell("inbox/answered", inbox_answered),
+        cell("which-key/waited", which_key_waited),
+        cell("which-key/fast", which_key_fast),
     ]
 }
 
@@ -185,5 +187,51 @@ fn inbox_answered() -> Recording {
     s.arrive(reports(6, "opencode", "blocked"), 0.6)
         .press(Shortcut::Inbox, 1.0)
         .arrive(reports(3, "codex", "working"), 1.2);
+    s.done()
+}
+
+/// `ctrl+b` starts a sequence with two ways on.
+fn sequences(d: &mut Desk) {
+    let mut file = phux_config_core::RuneCfg::default();
+    for (key, name) in [("ctrl+b>v", "split-right"), ("ctrl+b>%", "split-down")] {
+        file.keys.chords.insert(key.to_owned(), name.to_owned());
+    }
+    d.features.keys = crate::keys::Keymap::from_file(&file);
+}
+
+/// A person presses Control-B.
+fn ctrl_b(rt: &mut Runtime<Desk>) {
+    let mods = Mods {
+        ctrl: true,
+        ..Mods::default()
+    };
+    rt.key(KeyEvent {
+        key: Key::Text("b".into()),
+        mods,
+    });
+}
+
+/// Control-B, then a wait: the which-key panel fades in after its delay,
+/// and Escape takes it away.
+fn which_key_waited() -> Recording {
+    let mut s = Stage::with(false, sequences);
+    s.run.act("ctrl+b", ctrl_b);
+    s.run.play(1.0);
+    s.run.act("look", |rt| {
+        assert!(rt.find("which-key").is_some(), "shown");
+    });
+    s.tap_key(Key::Escape, 1.0);
+    s.done()
+}
+
+/// Control-B and the next key quickly: the panel never shows.
+fn which_key_fast() -> Recording {
+    let mut s = Stage::with(false, sequences);
+    s.run.act("ctrl+b", ctrl_b);
+    s.run.play(0.1);
+    s.run.act("look", |rt| {
+        assert!(rt.find("which-key").is_none(), "too soon");
+    });
+    s.tap_key(Key::Escape, 1.0);
     s.done()
 }

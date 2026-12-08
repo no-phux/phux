@@ -174,7 +174,9 @@ impl Desk {
             event.mods,
             cfg!(any(target_os = "macos", target_os = "ios")),
         ) && !tx.key_repeat();
-        if let Some(next) = super::input::list_nav(count, at, &event.key) {
+        if let Some(next) =
+            super::input::list_nav(count, at, event, !self.inbox.reply.text.is_empty())
+        {
             self.pick_item(next, tx);
             return true;
         }

@@ -12,7 +12,7 @@ use phux_client_core::layout::SplitDir;
 use phux_client_runtime::ViewId;
 use phux_client_runtime::runtime::PresentationEvidence;
 use phux_protocol::ids::ResourceId;
-use rune::{Tx, Waker};
+use rune::Waker;
 
 use crate::grid::Metrics;
 use crate::launch::Resolved;
@@ -61,6 +61,7 @@ mod pending;
 mod picks;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod plugin_actions;
+mod poll;
 pub(crate) use pending::Pending;
 mod archived_relaunch;
 pub(crate) mod phone;
@@ -94,7 +95,9 @@ mod worktree;
 
 pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
-pub(crate) use palette::{CONTEXT_MENU, MenuBar, TAB_MENU, with_menus};
+#[cfg(test)]
+pub(crate) use palette::CONTEXT_MENU;
+pub(crate) use palette::{MenuBar, MenuEntry, MenuFor, MenuRow, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::{FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch};
@@ -407,105 +410,6 @@ impl Desk {
             .terminal
             .typography(self.settings.font_features);
         Metrics::set(self.settings.font_size, self.scale.get() / k, typography).zoomed(k)
-    }
-
-    /// Drain the runtime once. True when anything on screen may have changed.
-    pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        self.clock = clock;
-        self.follow_font(tx);
-        self.machines.tick_glances(clock, tx);
-        self.follow_path(tx);
-        let updated = self.tick_views(tx)
-            | self.return_keyboard(tx)
-            | self.pump_updates(tx)
-            | self.finish_document_images()
-            | self.finish_document_viewers(tx)
-            | self.pump_machines()
-            | self.pump_checklist()
-            | self.tick_fleet()
-            | self.pump_link()
-            | self.pump_links()
-            | self.pump_forwards()
-            | self.finish_screenshot()
-            | self.pump_raw_relaunch()
-            | self.pump_settings(tx)
-            | self.follow_host_theme()
-            | self.pump_onboarding(tx)
-            | self.follow_accessibility()
-            | self.follow_reader(tx)
-            | self.phone_return(tx)
-            | self.settle_switcher()
-            | self.settle_landings(tx);
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        let updated = updated | self.pump_plugins(tx);
-        let updated = updated | crate::features::before_poll(self);
-        self.sync_menu();
-        let mut arrived = self.expire_notice(tx);
-        let updated = updated | arrived;
-        let Some(client) = self.connection.client.clone() else {
-            self.animate_arrivals(arrived, false, tx);
-            return updated | self.tend_link(tx);
-        };
-        let epoch = self.connection.view_epoch;
-        let keyboard = self.shown_resource().cloned();
-        let observed = self.observe(&client, client.take_activity(), tx);
-        let mut changed = updated | observed.changed | self.take_globals(&client);
-        let held = self.connection.reveal.is_some();
-        if self.follow_reveal() {
-            tx.wake_after(Duration::from_millis(250));
-        } else {
-            changed |= held && self.connection.reveal.is_none();
-        }
-        let dictating = self.phone.as_ref().is_some_and(|p| p.dictation.is_some());
-        if self.follow_dictation() {
-            tx.wake_after(Duration::from_millis(250));
-        } else {
-            changed |= dictating;
-        }
-        let rearrange = updated || observed.rearrange;
-        changed |= self.drop_dead_views(&client) | self.tend_popup(&client, tx);
-        let opened = self.settle_home(&client) | self.open_wanted(&client);
-        changed |= opened;
-        let unfocused = self.sync_focus(&client);
-        self.title(tx);
-        self.handoff();
-        if rearrange || opened || self.layout_is_stale() {
-            let laid_out = self.refresh_layout(&client);
-            changed |= laid_out;
-            arrived |= laid_out;
-        }
-        arrived |= observed.reshaped || self.shown_resource() != keyboard.as_ref();
-        self.remember_place(&client);
-        self.report_in_view(&client);
-        changed |= self.tend_opening(&client, tx);
-        self.reveal_active_tab(tx);
-        // The replica's news may never come, and a split only waits so long.
-        if unfocused || self.splits_waiting() {
-            tx.wake_after(Duration::from_millis(250));
-        }
-        changed |= self.finish_uploads(&client);
-        changed |= self.pump_agent(&client);
-        changed |= self.take_paths(&client) | self.take_screens();
-        changed |= self.take_changes(&client);
-        let alerts = self.sync_alerts();
-        self.speak(tx);
-        changed |= alerts | self.tick_inbox(tx);
-        arrived |= alerts;
-        self.animate_arrivals(arrived, self.connection.view_epoch != epoch, tx);
-        changed |= self.tick_open_url(tx);
-        changed |= self.tick_galaxy(tx);
-        self.expire_closed_tabs(tx);
-        // After `open_wanted`, so a pane just shown is followed this poll.
-        changed |= crate::features::poll(self, clock, tx);
-        self.settle_pointer();
-        changed |= self.autoscroll(tx) | self.tick_wheel(tx);
-        changed |= self.phone_touch_tick(tx);
-        self.keep_find();
-        self.keep_copy_mode();
-        // Also re-snaps cells after a display-scale change.
-        self.fit();
-        self.wake_fits(tx);
-        changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }
 }
 

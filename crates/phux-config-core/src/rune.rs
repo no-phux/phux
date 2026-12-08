@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 mod activity;
+mod keys;
 pub use activity::{ActivityCfg, ActivityChannels, ActivitySound};
+pub use keys::RuneKeys;
 
 /// `[rune]` table: settings the Rune app otherwise keeps in its own prefs.
 ///
@@ -145,10 +147,14 @@ pub struct RuneCfg {
     /// `bell` do: `notify`, `badge`, `bounce` and `sound`.
     #[serde(skip_serializing_if = "ActivityCfg::is_empty")]
     pub activity: ActivityCfg,
-    /// `[rune.keys]`: a chord such as `"cmd+shift+d"` and the command it
-    /// runs, or `"none"` to take a built-in chord away.
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub keys: std::collections::BTreeMap<String, String>,
+    /// Milliseconds after the first key of a `[rune.keys]` sequence before
+    /// a panel lists the keys that can follow; 400 when unset.
+    pub which_key_delay_ms: Option<u64>,
+    /// `[rune.keys]`: a chord such as `"cmd+shift+d"`, or a sequence such
+    /// as `"ctrl+b>v"`, and the command it runs, or `"none"` to take a
+    /// built-in chord away. `[rune.keys.modes.NAME]` holds a key mode.
+    #[serde(skip_serializing_if = "RuneKeys::is_empty")]
+    pub keys: RuneKeys,
 }
 
 /// `[rune] padding-color`: whether a program's background fills the
@@ -310,7 +316,15 @@ impl RuneCfg {
     /// This table as a `[rune]` block to paste into `config.toml`.
     #[must_use]
     pub fn to_toml(&self) -> String {
-        format!("[rune]\n{}", toml::to_string(self).unwrap_or_default())
+        // Nested under `rune`, so its keys and modes come out as
+        // `[rune.keys]` tables, never a bare `[keys]`.
+        let text = toml::to_string(&std::collections::BTreeMap::from([("rune", self)]));
+        let text = text.unwrap_or_default();
+        if text.starts_with("[rune]") {
+            text
+        } else {
+            format!("[rune]\n{text}")
+        }
     }
 }
 
@@ -333,9 +347,6 @@ mod tests {
         );
         let parsed = crate::loader::parse_client(&text, std::path::Path::new("config.toml"));
         assert_eq!(parsed.expect("parses").rune, cfg);
-        let keyed = "[rune.keys]\n\"cmd+d\" = \"none\"\n";
-        let parsed = crate::loader::parse_client(keyed, std::path::Path::new("config.toml"));
-        assert_eq!(parsed.expect("parses").rune.keys["cmd+d"], "none");
         let quick = "[rune]\nquick-terminal-size = 0.5\nquick-terminal-edge = \"bottom\"\n";
         let parsed = crate::loader::parse_client(quick, std::path::Path::new("config.toml"));
         let rune = parsed.expect("parses").rune;
@@ -372,6 +383,37 @@ mod tests {
         let auto = "[rune]\ntab-bar = \"auto\"\n";
         let auto = crate::loader::parse_client(auto, std::path::Path::new("config.toml"));
         assert_eq!(auto.expect("parses").rune.tab_bar, Some(TabBar::Auto));
+        let mac = "[rune]\nquick-terminal-private = false\nmenu-bar-icon = true\n";
+        let rune = crate::loader::parse_client(mac, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(
+            (rune.quick_terminal_private, rune.menu_bar_icon),
+            (Some(false), Some(true))
+        );
+        let sideways = "[rune]\nquick-terminal-edge = \"left\"\n";
+        assert!(crate::loader::parse_client(sideways, std::path::Path::new("c.toml")).is_err());
+    }
+
+    #[test]
+    fn keys_hold_chords_sequences_and_modes() {
+        let keyed = "[rune.keys]\n\"cmd+d\" = \"none\"\n";
+        let parsed = crate::loader::parse_client(keyed, std::path::Path::new("config.toml"));
+        assert_eq!(parsed.expect("parses").rune.keys["cmd+d"], "none");
+        let moded = "[rune]\nwhich-key-delay-ms = 250\n[rune.keys]\n\"ctrl+b>r\" = \"enter-mode:resize\"\n\
+                     [rune.keys.modes.resize]\nleft = \"resize-left\"\n";
+        let rune = crate::loader::parse_client(moded, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(rune.which_key_delay_ms, Some(250));
+        assert_eq!(rune.keys["ctrl+b>r"], "enter-mode:resize");
+        assert_eq!(rune.keys.modes["resize"]["left"], "resize-left");
+        assert!(!rune.keys.contains_key("modes"), "a mode is not a chord");
+        let text = rune.to_toml();
+        let again = crate::loader::parse_client(&text, std::path::Path::new("config.toml"));
+        assert_eq!(again.expect("round trips").rune, rune, "{text}");
+    }
+
+    #[test]
+    fn the_terminal_keys_parse_and_round_trip() {
         let terminal = "[rune]\nminimum-contrast = 3.0\npadding-color = \"always\"\n\
                         cursor-style = \"bar\"\ncursor-blink = \"fast\"\nline-height = 1.5\n\
                         font-weight = 300\nfont-features = [\"zero\", \"cv02 1\"]\n\
@@ -405,14 +447,5 @@ mod tests {
         };
         let parsed = crate::loader::parse_client(&round.to_toml(), std::path::Path::new("c.toml"));
         assert_eq!(parsed.expect("parses").rune, round);
-        let mac = "[rune]\nquick-terminal-private = false\nmenu-bar-icon = true\n";
-        let rune = crate::loader::parse_client(mac, std::path::Path::new("config.toml"));
-        let rune = rune.expect("parses").rune;
-        assert_eq!(
-            (rune.quick_terminal_private, rune.menu_bar_icon),
-            (Some(false), Some(true))
-        );
-        let sideways = "[rune]\nquick-terminal-edge = \"left\"\n";
-        assert!(crate::loader::parse_client(sideways, std::path::Path::new("c.toml")).is_err());
     }
 }

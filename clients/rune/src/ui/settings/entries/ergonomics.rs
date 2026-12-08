@@ -22,18 +22,7 @@ pub(super) const GLASS: Spec = Spec {
     aliases: "glass transparency material native macos blur",
     shown: |d| cfg!(target_os = "macos") && desktop_only(d),
     managed: |d| d.file.glass.is_some(),
-    row: Row::Link {
-        key: "settings-glass",
-        value: |d| {
-            if d.settings.glass == 0 {
-                "Solid".to_owned()
-            } else {
-                format!("{}%", d.settings.glass)
-            }
-        },
-        press: Desk::next_glass,
-        opens: false,
-    },
+    row: Row::Choice(super::choice::GLASS_CHOICE),
 };
 
 pub(super) const MOTION: Spec = Spec {

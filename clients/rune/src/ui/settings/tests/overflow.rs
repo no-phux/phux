@@ -83,9 +83,9 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
         settle_frames(&mut rt, 2, 1.0);
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         let mut visited = std::collections::HashSet::new();
-        // Every row matching "a" is a stop or more: enough Tabs to pass them
-        // all, stopping once each target has been seen.
-        for _ in 0..60 {
+        // Every row matching "a" is a stop or more, every shortcut row too:
+        // Tab on until each target has had focus.
+        for _ in 0..400 {
             if targets.iter().all(|key| visited.contains(*key)) {
                 break;
             }

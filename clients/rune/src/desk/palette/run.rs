@@ -1,0 +1,130 @@
+//! Moving the palette's pick from its field and running the picked row.
+
+use rune::{Key, KeyEvent, Tx};
+
+use super::PathSearch;
+use crate::desk::input::list_nav;
+use crate::desk::{Desk, NoticeKind};
+use crate::palette::{self, Mode, Target};
+
+impl Desk {
+    /// Put a picked path at its pane's prompt as one shell word.
+    fn insert_path(&mut self, path: &str, search: &PathSearch) {
+        let still_there = self
+            .connection
+            .topology
+            .as_ref()
+            .is_some_and(|t| t.pane(&search.terminal).is_some());
+        let word = crate::paths::shell_word(path, &search.origin);
+        match word.filter(|_| still_there) {
+            Some(word) => self.paste(&search.terminal, &word),
+            None => self.say(
+                NoticeKind::Error,
+                "That pane is gone; nothing was inserted.",
+            ),
+        }
+    }
+
+    /// Arrow keys and Escape inside the palette's field.
+    pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
+        // Only the rendered rows can be highlighted.
+        let count = self.palette_hits().len().min(palette::ROWS);
+        let typed = !self.palette_query.text.is_empty();
+        let moved = list_nav(count, self.palette_picked, event, typed);
+        match (&event.key, moved) {
+            // The first press on a phone's touch list shows the row Return
+            // runs before it moves anything.
+            (_, Some(_)) if !self.palette_pick_shown() => self.palette_keyed = true,
+            (_, Some(next)) => self.palette_picked = next,
+            (Key::Escape, None) => {
+                self.close_palette();
+                tx.blur();
+            }
+            _ => return false,
+        }
+        tx.scroll_into_view(format!("palette-row-{}", self.palette_picked));
+        self.preview_picked();
+        true
+    }
+
+    /// Whether the picked row is drawn as picked. A phone's touch list
+    /// shows none until a query, an arrow or the Themes preview makes one
+    /// the row Return runs.
+    pub fn palette_pick_shown(&self) -> bool {
+        self.phone.is_none()
+            || self.palette_keyed
+            || self.palette_mode == Mode::Themes
+            || !self.palette_query.text.trim().is_empty()
+    }
+
+    /// Run the highlighted row, or the row at `index`. Return never runs a
+    /// row nobody can see picked: on a phone's untouched list it shows the
+    /// first one instead, and a second Return runs it.
+    pub fn palette_run(&mut self, index: Option<usize>, tx: &mut Tx) {
+        if index.is_none() && !self.palette_pick_shown() {
+            self.palette_keyed = true;
+            return;
+        }
+        let hits = self.palette_hits();
+        let picked = self.palette_picked.min(hits.len().saturating_sub(1));
+        let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {
+            return;
+        };
+        self.commit_palette(hit.item.target, tx);
+    }
+
+    /// Pointer events name the row drawn, never the row at a now-stale index.
+    pub fn palette_run_target(&mut self, target: Target, tx: &mut Tx) {
+        if self.palette_open
+            && self
+                .palette_hits()
+                .iter()
+                .any(|hit| hit.item.target == target)
+        {
+            self.commit_palette(target, tx);
+        }
+    }
+
+    fn commit_palette(&mut self, target: Target, tx: &mut Tx) {
+        if matches!(target, Target::Theme(_)) {
+            // Chosen, so closing doesn't put the old one back.
+            self.theme_before = None;
+        }
+        let search = self.connection.paths.take();
+        self.close_palette();
+        tx.blur();
+        self.run_palette_target(target, search, tx);
+    }
+
+    fn run_palette_target(&mut self, target: Target, search: Option<PathSearch>, tx: &mut Tx) {
+        match target {
+            Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
+            Target::StartMirror(source, target) => self.ask_mirror(source, target),
+            Target::Screens => self.open_screens(),
+            Target::Screen(host, target) => self.start_screen(host, &target),
+            Target::SplitHost(host, dir) => self.split_on(dir, host),
+            Target::Terminal { id, session } => self.show(&id, &session),
+            Target::Session(name) => self.show_session(&name),
+            Target::Action(action) => self.shortcut(action, tx),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            Target::Extension(action, generation) => self.run_plugin_action(action, generation),
+            Target::Feature(id) => crate::features::palette_run(self, &id, tx),
+            Target::MoveToTab => self.move_to_tab(),
+            Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
+            Target::NewSession(name) => self.create_session(name),
+            Target::NewWorktree(branch) => self.new_worktree(&branch),
+            Target::Popup(line) => self.open_popup(&line),
+            Target::KeepAwake(mode) => self.set_keep_awake(mode),
+            Target::SidebarView(name) => self.pick_sidebar_view(&name),
+            Target::SizeLock(locked) => self.set_size_lock(locked),
+            Target::StopForward(local) => self.stop_forward(Some(local)),
+            Target::StopForwards => self.stop_forward(None),
+            Target::ForwardPort(terminal, port) => self.forward_port(&terminal, port),
+            Target::Path(path) => {
+                if let Some(search) = search {
+                    self.insert_path(&path, &search);
+                }
+            }
+        }
+    }
+}

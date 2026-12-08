@@ -64,6 +64,7 @@ mod tile;
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values
 pub(crate) mod tokens;
 mod updates;
+mod which_key;
 
 pub(crate) use tokens::{Paint, Tokens};
 
@@ -215,6 +216,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                                 .min_h(0.0)
                                 .child(onboarding::stage(desk, p, cx))
                                 .children(status::confirm_bar(desk, p))
+                                .children(which_key::view(desk, p))
                                 .children(overlay::toast(desk, p)),
                         ),
                 )
@@ -440,6 +442,7 @@ fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Des
         .min_h(0.0)
         .child(panes::view(desk, p, cx))
         .children(status::confirm_bar(desk, p))
+        .children(which_key::view(desk, p))
         .children(overlay::toast(desk, p));
     let main = col().key("main").w_full().h_full().child(band).child(stage);
     let fill = panes::bare_ground(desk, p);

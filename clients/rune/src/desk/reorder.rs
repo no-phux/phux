@@ -380,6 +380,20 @@ impl Desk {
         moved
     }
 
+    /// Move session `key` one place up (`by` -1) or down (1) the sidebar's
+    /// order, as its menu's Move Up and Move Down do.
+    pub(in crate::desk) fn step_session_order(&mut self, key: SessionKey, by: isize) {
+        let keys: Vec<_> = (self.ordered_sessions().iter())
+            .filter_map(|s| s.key)
+            .collect();
+        let neighbour = (keys.iter().position(|k| *k == key))
+            .and_then(|at| at.checked_add_signed(by))
+            .and_then(|at| keys.get(at).copied());
+        if let Some(to) = neighbour {
+            self.move_session(key, to);
+        }
+    }
+
     /// Move a session to where `to` is, writing the whole order back. The
     /// sidebar takes the new order at once, so the dropped session lands
     /// where it was let go rather than going back until the server echoes;

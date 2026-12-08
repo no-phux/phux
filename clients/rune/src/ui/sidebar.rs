@@ -322,6 +322,13 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
                 .as_ref()
                 .map(|(path, folded)| fold_button(path, *folded, t)),
         );
+    // A local session's right-click menu; a satellite has nothing to offer.
+    let header = match key {
+        Some(key) => header.on_secondary_press_local(move |d: &mut Desk, event, _| {
+            d.open_session_menu(key, event.window());
+        }),
+        None => header,
+    };
     drag::reorderable(header, key, session.target, t)
 }
 

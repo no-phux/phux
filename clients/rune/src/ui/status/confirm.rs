@@ -115,7 +115,11 @@ fn pane_ids(message: &str) -> Vec<rune::Span> {
 pub(super) const fn destructive(pending: &Pending) -> bool {
     matches!(
         pending,
-        Pending::Close(_) | Pending::CloseTab(_) | Pending::CloseSession(..)
+        Pending::Close(_)
+            | Pending::CloseTab(_)
+            | Pending::CloseTabs(_)
+            | Pending::ClosePanes(_)
+            | Pending::CloseSession(..)
     )
 }
 

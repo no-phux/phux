@@ -10,13 +10,16 @@ use super::controls;
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
+mod choice;
 mod developer;
 mod ergonomics;
+mod keyboard;
 mod mac;
 mod pointer;
 mod reading;
 mod terminal;
 mod theme;
+use choice::{Choice, DENSITY, FONT, FONT_FEATURES};
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
@@ -55,7 +58,7 @@ enum Row {
         on: fn(&Desk) -> bool,
         press: fn(&mut Desk),
     },
-    /// A row that opens something (with a chevron) or cycles in place
+    /// A row that opens something (with a chevron) or acts in place
     /// (without): its key, its value and its press.
     Link {
         key: &'static str,
@@ -63,6 +66,8 @@ enum Row {
         press: fn(&mut Desk),
         opens: bool,
     },
+    /// A row that picks one of a few values from a pop-up menu.
+    Choice(Choice),
     /// A row drawn its own way, and the value search reads in it.
     Own {
         value: fn(&Desk) -> String,
@@ -147,25 +152,6 @@ const INTERFACE_SIZE: Spec = Spec {
     },
 };
 
-const DENSITY: Spec = Spec {
-    category: Category::Appearance,
-    title: "Density",
-    detail: |_| {
-        "Comfortable rows show where each pane is; compact rows and pane headers are \
-         tighter."
-    },
-    aliases: "compact comfortable spacing rows tight dense",
-    shown: desktop_only,
-    managed: never,
-    // Density cycles in place, so it has nowhere to point.
-    row: Row::Link {
-        key: "settings-density",
-        value: Desk::density_label,
-        press: Desk::next_density,
-        opens: false,
-    },
-};
-
 const TEXT_SIZE: Spec = Spec {
     category: Category::Terminal,
     title: "Text size",
@@ -176,40 +162,6 @@ const TEXT_SIZE: Spec = Spec {
     row: Row::Own {
         value: font_size,
         view: |_, d, t| controls::text_size(d, t),
-    },
-};
-
-const FONT: Spec = Spec {
-    category: Category::Terminal,
-    title: "Font",
-    detail: |_| "Terminal font. One that isn't installed shows the system's.",
-    aliases: "typeface family monospace",
-    shown: always,
-    managed: never,
-    // Font cycles in place, so it has nowhere to point.
-    row: Row::Link {
-        key: "settings-font",
-        value: |d| match d.settings.font_family.as_str() {
-            "" => "System".to_owned(),
-            family => family.to_owned(),
-        },
-        press: Desk::next_font,
-        opens: false,
-    },
-};
-
-const FONT_FEATURES: Spec = Spec {
-    category: Category::Terminal,
-    title: "Font features",
-    detail: |_| "OpenType features the terminal's font draws with, where it has them.",
-    aliases: "opentype stylistic set slashed zero ss01 typography",
-    shown: always,
-    managed: |d| d.file.font_features.is_some(),
-    row: Row::Link {
-        key: "settings-font-features",
-        value: terminal::font_features,
-        press: Desk::next_font_features,
-        opens: false,
     },
 };
 
@@ -478,6 +430,7 @@ impl Spec {
         match &self.row {
             Row::Switch { on, .. } => on_off(on(desk)),
             Row::Link { value, .. } | Row::Own { value, .. } => value(desk),
+            Row::Choice(choice) => (choice.value)(desk),
         }
     }
 
@@ -500,6 +453,7 @@ impl Spec {
                 press,
                 opens,
             } => self.link(key, value(desk), press, opens, desk, t),
+            Row::Choice(choice) => choice.view(self, desk, t),
             Row::Own { view, .. } => view(self, desk, t),
         }
     }
@@ -513,9 +467,16 @@ impl Spec {
         desk: &Desk,
         t: &Tokens,
     ) -> El {
+        let row = self.link_row(key, &value, desk, t);
+        let row = if opens { row.disclosure() } else { row };
+        row.on_press(press).build(t).a11y_value(value)
+    }
+
+    /// A link's row before its press: the title, the detail and the value.
+    fn link_row(&self, key: &'static str, value: &str, desk: &Desk, t: &Tokens) -> ListRow {
         let detail = (self.detail)(desk);
         let phone = t.touch();
-        let shown = text(value.clone())
+        let shown = text(value.to_owned())
             .font(super::secondary(t))
             .color(t.roles.text.dim.paint());
         // A phone sets the value beside the title, wrapping under it; a
@@ -530,11 +491,7 @@ impl Spec {
         } else {
             row.trailing(shown.max_w(GEOMETRY.value_max).truncate().a11y_hidden())
         };
-        let row = if opens { row.disclosure() } else { row };
         row.description(detail)
-            .on_press(press)
-            .build(t)
-            .a11y_value(value)
     }
 }
 
@@ -544,19 +501,24 @@ pub(super) enum Entry {
     Fixed(&'static Spec),
     /// One row per `[labs]` flag.
     Lab(&'static Lab),
+    /// One row per command, to record its shortcut.
+    Key(crate::keys::Shortcut),
 }
 
 impl Entry {
     /// Every row this window has: the fixed ones, then one per lab.
     fn every(desk: &Desk) -> impl Iterator<Item = Self> + '_ {
         let fixed = SPECS.iter().filter(move |spec| (spec.shown)(desk));
-        (fixed.map(|spec| Self::Fixed(spec))).chain(LABS.iter().map(Self::Lab))
+        (fixed.map(|spec| Self::Fixed(spec)))
+            .chain(LABS.iter().map(Self::Lab))
+            .chain(keyboard::commands(desk).map(Self::Key))
     }
 
     const fn category(self) -> Category {
         match self {
             Self::Fixed(spec) => spec.category,
             Self::Lab(_) => Category::Labs,
+            Self::Key(_) => Category::Keyboard,
         }
     }
 
@@ -575,6 +537,7 @@ impl Entry {
                     .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),
+            Self::Key(action) => keyboard::searched(action, desk),
         };
         let category = self.category().name();
         let haystack = format!("{title} {detail} {category} {value} {aliases}").to_lowercase();
@@ -585,6 +548,7 @@ impl Entry {
         match self {
             Self::Fixed(spec) => spec.view(desk, t),
             Self::Lab(lab) => lab_toggle(lab, desk, t),
+            Self::Key(action) => keyboard::key_row(action, desk, t),
         }
     }
 }
@@ -593,6 +557,7 @@ pub(super) fn category_value(category: Category, desk: &Desk) -> String {
     match category {
         Category::Appearance => theme_name(desk),
         Category::Terminal => font_size(desk),
+        Category::Keyboard => keyboard::value(desk),
         Category::Notifications => NOTIFICATIONS.value(desk),
         Category::RemoteHosts => HOSTS.value(desk),
         Category::Developer => DEVELOPER_MODE.value(desk),

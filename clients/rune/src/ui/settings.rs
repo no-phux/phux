@@ -73,6 +73,7 @@ fn category_icon(category: Category, t: &Tokens) -> El {
     let glyph = match category {
         Category::Appearance => &icons::SIDEBAR,
         Category::Terminal => &icons::PROMPT,
+        Category::Keyboard => &icons::COMMAND,
         Category::Notifications => &icons::INBOX,
         Category::RemoteHosts => &icons::PAD,
         Category::Developer => &icons::KEYBOARD,

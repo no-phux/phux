@@ -15,6 +15,7 @@ use rune::TextEdit;
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
+mod bulk;
 mod close;
 mod rename;
 mod reopen;
@@ -426,16 +427,8 @@ impl Desk {
 
     /// Lock the active tab, or unlock it if it is locked.
     pub fn toggle_tab_lock(&mut self) {
-        let Some(tab) = self.connection.tabs.list.iter().find(|t| t.active) else {
-            return;
-        };
-        let (group, locked) = (tab.id, !tab.locked);
-        let session = self.selected_key();
-        let (Some(client), Some(session)) = (&self.connection.client, session) else {
-            return;
-        };
-        if let Err(error) = client.with_control(|c| c.lock_group(session, group, locked)) {
-            self.say(NoticeKind::Error, format!("Tab unchanged: {error}"));
+        if let Some(tab) = self.connection.tabs.list.iter().find(|t| t.active) {
+            self.toggle_lock_of(tab.id);
         }
     }
 

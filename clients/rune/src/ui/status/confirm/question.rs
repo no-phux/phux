@@ -111,6 +111,21 @@ pub(in crate::ui) fn question(pending: &Pending, touch: bool, names: &dyn Names)
             "Close",
         ),
         Pending::CloseTab(panes) => close_tab(panes, names),
+        Pending::CloseTabs(tabs) => Question::new(
+            format!("Close {} tabs?", tabs.len()),
+            Some("Anything running in them ends.".to_owned()),
+            "Close",
+        ),
+        Pending::ClosePanes(panes) if panes.len() == 1 => Question::new(
+            "Close the other pane?".to_owned(),
+            Some("Anything running in it ends.".to_owned()),
+            "Close",
+        ),
+        Pending::ClosePanes(panes) => Question::new(
+            format!("Close the other {} panes?", panes.len()),
+            Some("Anything running in them ends.".to_owned()),
+            "Close",
+        ),
         Pending::ClipboardRead(terminal, _) => ask(
             format!(
                 "{} wants to read your clipboard.{}",

@@ -17,16 +17,20 @@ impl Loaded {
             return Err(format!("[rune.keys] {}", problems.join("; ")));
         }
         let snapshot = CatalogSnapshot::from_entries(path, &config.plugins, generation);
-        let mut keys =
-            crate::keys::Keymap::new(&config.rune.keys, config.rune.key_defaults != Some(false));
-        for portable in snapshot.effective_shortcuts(&keys.occupied()) {
-            keys.plugin_default(
-                &portable.shortcut,
-                &portable.action.plugin,
-                &portable.action.local,
-            );
-        }
+        let mut keys = crate::keys::Keymap::from_file(&config.rune);
+        plugin_defaults(&mut keys, &snapshot);
         Ok(Self { snapshot, keys })
+    }
+}
+
+/// Each plugin's portable shortcut, where `keys` leaves its chord free.
+pub(crate) fn plugin_defaults(keys: &mut crate::keys::Keymap, snapshot: &CatalogSnapshot) {
+    for portable in snapshot.effective_shortcuts(&keys.occupied()) {
+        keys.plugin_default(
+            &portable.shortcut,
+            &portable.action.plugin,
+            &portable.action.local,
+        );
     }
 }
 

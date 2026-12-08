@@ -13,7 +13,7 @@ pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) 
     // does not forward a child button's gesture to its draggable parent.
     // Pointer only: the list's arrows press what they reach, so a Tab stop
     // here would ask to end the session as focus passed. The palette and
-    // the session's menu close it from the keyboard.
+    // the session's right-click menu close it too.
     close_button(
         super::element_keys::session_close(key),
         format!("Close session {name}"),

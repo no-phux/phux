@@ -273,15 +273,34 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
 impl Features {
     pub(crate) fn with_keys(file: &phux_config_core::RuneCfg) -> Self {
         Self {
-            keys: crate::keys::Keymap::new(&file.keys, file.key_defaults != Some(false)),
+            keys: crate::keys::Keymap::from_file(file),
             ..Default::default()
         }
+    }
+}
+
+impl Desk {
+    /// The window's keys from `[rune]` as it now stands, plugins' own
+    /// shortcuts kept where they still fit.
+    pub(crate) fn reload_keys(&mut self) {
+        #[cfg_attr(
+            not(any(target_os = "linux", target_os = "macos")),
+            expect(unused_mut, reason = "plugins add keys on the desktop")
+        )]
+        let mut keys = crate::keys::Keymap::from_file(&self.file);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(snapshot) = &self.plugins.actions.snapshot {
+            plugins::catalog::plugin_defaults(&mut keys, snapshot);
+        }
+        self.features.keys = keys;
     }
 }
 
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
+    /// Where a `[rune.keys]` sequence has got to, and the key mode on.
+    pub(crate) typing: crate::keys::sequence::Typing,
     #[cfg_attr(
         not(feature = "opencode-view"),
         expect(dead_code, reason = "empty without opencode-view")

@@ -8,8 +8,10 @@ use crate::desk::updates::Work;
 use crate::test_support::drive::rect;
 
 mod a11y;
+mod choices;
 mod descriptions;
 mod editing;
+mod keyboard;
 mod mac;
 mod modes;
 mod motion;
@@ -77,6 +79,7 @@ fn phone_categories_search_close_and_back_have_44_point_targets() {
         let mut rt = runtime(size, true);
         for key in Category::ALL
             .into_iter()
+            .filter(|c| c.on_phone())
             .map(Category::key)
             .chain(["settings-close", "settings-query"])
         {
@@ -154,7 +157,7 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     assert_eq!(super::primary(&t), t.ty.lead);
     assert_eq!(super::secondary(&t), t.ty.body);
     assert!(super::primary(&t).size > t.ty.body.size);
-    for category in Category::ALL {
+    for category in Category::ALL.into_iter().filter(|c| c.on_phone()) {
         let [x, _, width, height] = rect(&rt, category.key());
         assert!(height >= 44.0, "{}", category.name());
         assert!(x >= 0.0 && x + width <= 320.0);

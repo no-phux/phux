@@ -47,6 +47,13 @@ impl Command {
         }
     }
 
+    /// Its built-in chords here, as `[rune.keys]` spells them.
+    pub(crate) fn defaults(&self) -> Vec<String> {
+        (self.chords().iter())
+            .map(|chord| canonical(&chord.accelerator()))
+            .collect()
+    }
+
     /// Every chord that reaches it, for the shortcut list.
     pub(crate) fn hints(&self) -> String {
         let chords = self.chords().iter();
@@ -201,6 +208,16 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('w').shift()],
         [l('w').alt()]
     ),
+    // Bound in `[rune.keys]`, or reached from the palette and the menus.
+    row!(Shortcut::CloseOtherTabs, "Close Other Tabs", [], []),
+    row!(
+        Shortcut::CloseTabsToRight,
+        "Close Tabs to the Right",
+        [],
+        []
+    ),
+    row!(Shortcut::BreakPaneToTab, "Move Pane to New Tab", [], []),
+    row!(Shortcut::CloseOtherPanes, "Close Other Panes", [], []),
     row!(
         Shortcut::ReopenClosedTab,
         "Reopen Closed Tab",
@@ -239,6 +256,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         [Chord::cmd(Cap::Down).alt()],
         [Chord::ctrl(Cap::Down).alt()]
     ),
+    // A resize mode's keys: bound in `[rune.keys]`, or from the palette.
+    row!(Shortcut::ResizeLeft, "Resize Pane Left", [], []),
+    row!(Shortcut::ResizeRight, "Resize Pane Right", [], []),
+    row!(Shortcut::ResizeUp, "Resize Pane Up", [], []),
+    row!(Shortcut::ResizeDown, "Resize Pane Down", [], []),
     row!(Shortcut::NextTerminal, "Next Pane", [m(']')], [l(']')]),
     row!(
         Shortcut::PreviousTerminal,
@@ -480,7 +502,7 @@ pub(crate) fn command(action: Shortcut) -> Option<&'static Command> {
 
 /// A command's name in `[rune.keys]`: `SplitRight` is `split-right`, and
 /// the tabs are `tab-1` to `tab-9`.
-fn id(action: Shortcut) -> String {
+pub(crate) fn id(action: Shortcut) -> String {
     let name = match action {
         Shortcut::Tab(index) => return format!("tab-{}", index + 1),
         action => format!("{action:?}"),
@@ -498,7 +520,7 @@ fn id(action: Shortcut) -> String {
 mod user;
 #[cfg(test)]
 pub(crate) use user::action_of;
-pub(crate) use user::{Keymap, bind};
+pub(crate) use user::{Keymap, bind, canonical, display, named};
 #[cfg(test)]
 use user::{lookup, user_keys};
 

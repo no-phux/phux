@@ -197,6 +197,30 @@ impl Desk {
         self.fit();
     }
 
+    /// Move the focused pane's nearest divider across (`horizontal`) or
+    /// down the window by `step` of its split, as an arrow on the
+    /// focused divider does. Nothing when no such divider holds the pane.
+    pub(crate) fn nudge_divider(&mut self, horizontal: bool, step: f32) {
+        let Some(client) = self.connection.client.clone() else {
+            return;
+        };
+        let Some(focused) = self.shown_resource().cloned() else {
+            return;
+        };
+        let Some((_, doc)) = self.divider_arrangement(&client) else {
+            return;
+        };
+        let tree = doc
+            .groups
+            .get(doc.active)
+            .and_then(|g| g.state.tree.as_ref());
+        let Some((path, ratio)) = tree.and_then(|tree| nearest_split(tree, &focused, horizontal))
+        else {
+            return;
+        };
+        self.drag_divider(path, ratio + step, true);
+    }
+
     fn divider_arrangement(&mut self, client: &Client) -> Option<(SessionKey, ArrangementDoc)> {
         let was_dragging = self.connection.divider.dragging();
         let arrangement = self.effective_arrangement(client);
@@ -259,4 +283,33 @@ fn ratio_at(tree: &LayoutNode, path: &[bool]) -> Option<f32> {
         Some((false, rest)) => ratio_at(left, rest),
         Some((true, rest)) => ratio_at(right, rest),
     }
+}
+
+/// The deepest split over `leaf` that lies across (`horizontal`: side by
+/// side) or stacks, with its path and ratio.
+fn nearest_split(
+    tree: &LayoutNode,
+    leaf: &phux_protocol::ids::ResourceId,
+    horizontal: bool,
+) -> Option<(SplitPath, f32)> {
+    let mut at = tree;
+    let mut path = SplitPath::new();
+    let mut found = None;
+    while let LayoutNode::Split {
+        dir,
+        ratio,
+        left,
+        right,
+    } = at
+    {
+        if (*dir == phux_client_core::layout::SplitDir::Horizontal) == horizontal {
+            found = Some((path.clone(), *ratio));
+        }
+        let right_side = !super::leaves(left).contains(leaf);
+        path.push(right_side);
+        at = if right_side { right } else { left };
+    }
+    (at == &LayoutNode::Leaf(leaf.clone()))
+        .then_some(found)
+        .flatten()
 }

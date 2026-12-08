@@ -5,6 +5,8 @@
 pub enum Category {
     Appearance,
     Terminal,
+    /// Each command's shortcut, to record, steal and restore.
+    Keyboard,
     Notifications,
     RemoteHosts,
     Developer,
@@ -14,9 +16,10 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Appearance,
         Self::Terminal,
+        Self::Keyboard,
         Self::Notifications,
         Self::RemoteHosts,
         Self::Labs,
@@ -28,6 +31,7 @@ impl Category {
         match self {
             Self::Appearance => "Appearance",
             Self::Terminal => "Terminal",
+            Self::Keyboard => "Keyboard",
             Self::Notifications => "Notifications",
             Self::RemoteHosts => "Remote hosts",
             Self::Developer => "Developer",
@@ -40,6 +44,7 @@ impl Category {
         match self {
             Self::Appearance => "settings-appearance",
             Self::Terminal => "settings-terminal",
+            Self::Keyboard => "settings-keyboard",
             Self::Notifications => "settings-notifications",
             Self::RemoteHosts => "settings-hosts",
             Self::Developer => "settings-developer",
@@ -54,12 +59,19 @@ impl Category {
         match self {
             Self::Appearance => "settings-content-appearance",
             Self::Terminal => "settings-content-terminal",
+            Self::Keyboard => "settings-content-keyboard",
             Self::Notifications => "settings-content-notifications",
             Self::RemoteHosts => "settings-content-hosts",
             Self::Developer => "settings-content-developer",
             Self::Labs => "settings-content-labs",
             Self::About => "settings-content-about",
         }
+    }
+
+    /// Whether a phone's Settings has this destination: Keyboard is the
+    /// desktop's alone.
+    pub const fn on_phone(self) -> bool {
+        !matches!(self, Self::Keyboard)
     }
 
     /// The destinations Settings lists: every one, Labs included.

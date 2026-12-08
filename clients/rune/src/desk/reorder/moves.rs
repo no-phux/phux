@@ -86,7 +86,7 @@ impl Desk {
         }
     }
 
-    pub(super) fn move_sidebar_tab(&mut self, id: [u8; 16], to: SessionKey) {
+    pub(in crate::desk) fn move_sidebar_tab(&mut self, id: [u8; 16], to: SessionKey) {
         let Some(client) = self.attached_client().cloned() else {
             return;
         };

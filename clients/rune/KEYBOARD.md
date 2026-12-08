@@ -1,0 +1,81 @@
+# Keys, lists and menus
+
+How the desktop app's lists, pickers and menus answer the keyboard and the
+pointer. The chords themselves are in the [README](./README.md) table and in
+**Keyboard Shortcuts** in the palette.
+
+## Moving through a list
+
+The command palette and the pickers built on it (Insert Path, Change Theme,
+Switch Session, the inbox) share these keys:
+
+| Keys | Moves the pick |
+| --- | --- |
+| ↓, Tab | to the next row, round from the end |
+| ↑, ⇧Tab | to the row before, round from the start |
+| ⌃N, ⌃J (macOS) | to the next row |
+| ⌃P, ⌃K (macOS) | to the row before |
+| Page Down / Page Up | a page down or up, stopping at the ends |
+| Home / End | to the first or last row, while the field is empty |
+
+With text in the field, Home and End move the caret instead. Off macOS,
+Control is the command key, so the Control letters stay with their commands.
+
+Typing in the general palette never re-themes the window. A theme row shows
+its theme only once the pick moves onto it; typing again puts the old theme
+back, and Escape always does. **Change Theme** previews as the highlight
+moves, as before.
+
+## Right-click menus
+
+Each menu opens at the pointer, takes the arrows, Home, End, Return and
+Escape, and acts on what was right-clicked, never on whatever is selected.
+
+- **A pane**: Copy, Paste, Screenshot to Terminal and Select All; Find; Split
+  Right, Split Down, Split on Another Host, **Zoom Pane** and **Move Pane to
+  New Tab** (out of its split, into a tab just after its own); **Close Other
+  Panes** and Close Terminal.
+- **A tab**: **Rename Tab…**, **Lock Tab** or **Unlock Tab**, **Move to
+  Session ▸** (the other local sessions, in the sidebar's order), then
+  **Close Other Tabs**, **Close Tabs to the Right** and **Close Tab**.
+  Right-clicking a tab in the background leaves the tab on screen where it
+  is, as Safari and Finder do. A row shows its chord only on the active
+  tab's menu, since the chord acts there.
+- **A sidebar session**: see [Sidebar navigation](./SIDEBAR.md).
+
+Closing several tabs asks once when any of them is busy. Locked tabs stay
+open. Each closed tab keeps the usual 30-second reopen grace, so ⇧⌘T brings
+them back one at a time, leftmost first, each where it stood.
+
+Close Other Tabs, Close Tabs to the Right, Move Pane to New Tab and Close
+Other Panes are also in the palette with no chord of their own; bind one in
+`[rune.keys]` as `close-other-tabs`, `close-tabs-to-right`,
+`break-pane-to-tab` or `close-other-panes`.
+
+## Key sequences and modes
+
+`[rune.keys]` binds sequences such as `"ctrl+b>v"` and key modes such as a
+resize mode, with a which-key panel after the first key; see
+[Rune sequences and modes](../../docs/keys.md#rune-sequences-and-modes).
+
+## Settings → Keyboard
+
+Every command the palette lists has a row with its shortcut. Click the
+shortcut and press the new keys: Escape cancels, Backspace removes the
+shortcut, and a chord needs ⌘, ⌃ or ⌥ (Ctrl, Alt or Super off macOS).
+Chords the system keeps for itself, such as ⌘Q, ⌘H and ⌘Tab, are refused
+with the reason.
+
+A recorded shortcut replaces the command's old one. When another command or
+a plugin action already answers to the chord, the row asks first: **Use New
+Shortcut** moves the chord to this command, **Keep Previous** leaves both as
+they were. A plugin's chord counts even while the plugin is not loaded. A
+changed row has a **Restore Default Shortcut** button.
+
+Each change is saved under `[rune.keys]` in `config.toml` at once, the rest
+of the file untouched, so every window, the next launch and `phux config`
+see it: a new chord is a line such as `"super+u" = "close-tab"`, and an
+old built-in chord let go is `"shift+super+w" = "none"`. Restoring removes
+those lines. Sequences such as `"ctrl+b>v" = "split-right"` stay in the
+file through every record, Backspace and restore; the recorders take single
+chords.

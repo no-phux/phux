@@ -247,6 +247,8 @@ impl Desk {
             ) = held;
             return;
         }
+        self.pointer.menu_for = super::MenuFor::Pane;
+        self.pointer.submenu = false;
         self.pointer.menu = Some(window);
     }
 
