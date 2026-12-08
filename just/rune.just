@@ -99,6 +99,33 @@ rune-motion-budget CELL="": worktree-claim
     fi
     exit $status
 
+# Launch to an interactive terminal (clients/rune/src/perf/launch.rs): an
+# optimized phux-rune launched headless RUNS times against a fresh
+# same-source server, each mark's median printed and written to
+# OUT/launch.json, gated on clients/rune/launch-budget.toml.
+[group('rune')]
+[doc('Time Rune from launch to an interactive terminal, RUNS times, and fail past launch-budget.toml')]
+rune-launch RUNS="10" OUT="": worktree-claim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
+    cargo build --locked --quiet -p phux
+    phux="$PWD/target/debug/phux"
+    cd clients/rune
+    cargo build --locked --quiet --release --bin phux-rune
+    # Launch times are wall time: on a machine busier than its cores they
+    # measure the machine. Say so rather than judge.
+    load="$( (cut -d' ' -f1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg | tr -d '{}' | awk '{print $1}') )"
+    cores="$(getconf _NPROCESSORS_ONLN)"
+    if awk -v l="$load" -v c="$cores" 'BEGIN { exit !(l > c) }'; then
+        echo "rune-launch: load $load on $cores cores; launch times would measure the machine" >&2
+        exit 3
+    fi
+    out="{{OUT}}"
+    [[ -n "$out" ]] || out="$(mktemp -d)/rune-launch"
+    cargo xtask launch "$PWD/target/release/phux-rune" "$phux" "{{RUNS}}" "$out"
+    echo "rune-launch: $out/launch.json"
+
 # Each cell's frames as the app paints them, the ones that changed, four to
 # a row: DIR/<cell>.png and DIR/<cell>.txt (each frame's number and time).
 [group('rune')]

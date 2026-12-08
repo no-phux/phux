@@ -85,6 +85,8 @@ const INSTANCE_ID: &str = if cfg!(debug_assertions) {
     reason = "command-line output before any window exists"
 )]
 pub fn run_desktop() {
+    // Every launch mark counts from here (`perf::launch`).
+    perf::launch::start();
     // Before any write: the log's first line can already be past the limit.
     file_size::fail_writes_past_the_limit();
     // ssh runs this executable to ask for a password or 2FA code.
@@ -220,6 +222,7 @@ fn prepare_window(
 fn run_app(app: rune::App<Desk>, options: &launch::Options, screen: NewWindowScreen) {
     let phone = options.phone;
     let opened = move |window: &rune::WindowHandle| {
+        perf::launch::mark(perf::launch::Mark::WindowShown);
         if !phone {
             desk::window_frame::opened(window);
             desk::window_frame::place(window, screen);

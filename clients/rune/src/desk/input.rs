@@ -301,6 +301,7 @@ impl Desk {
             return self.say(NoticeKind::Error, INPUT_PAUSED);
         }
         phux_perf::echo_hop::record("send");
+        crate::perf::launch::key_sent();
         // A remote server would stall every key for nothing.
         if let Some(before) = frame.as_ref().filter(|_| local) {
             echo::await_echo(&client, view, before);

@@ -108,6 +108,7 @@ impl Desk {
                     .to_owned(),
             ),
             ("update work", format!("{:?}", updater.work)),
+            ("launch", crate::perf::launch::summary()),
             (
                 "update message",
                 updater.message.clone().unwrap_or_default(),

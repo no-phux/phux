@@ -14,6 +14,7 @@ mod demo;
 mod feed;
 mod ios;
 mod isolated;
+mod launch;
 mod package;
 mod paths;
 mod process;
@@ -34,6 +35,7 @@ const USAGE: &str = "usage: cargo xtask <command> [args...]
   configure-ubuntu-archive [APT_DIR]       use Ubuntu's canonical HTTPS archive
   package VERSION OUT_DIR [APP_DIR]        build and package Rune for this host
   qualify ARCHIVE PHUX [EVIDENCE_DIR]      launch a packaged archive, isolated
+  launch BINARY PHUX [RUNS] [OUT_DIR]      time launch to an interactive terminal, gated
   qualify-wayland BINARY PHUX SOCKET SCRATCH   use the app on a headless sway
   wayland-pointer WIDTH HEIGHT WORDS...    a virtual pointer on a wlroots compositor
   wayland-ime SCRATCH BINARY PHUX SOCKET SESSION   the private-bus IME diagnostic
@@ -74,6 +76,7 @@ fn run(command: &str, args: Vec<String>) -> anyhow::Result<u8> {
         "configure-ubuntu-archive" => Ok(archive::main(&args)?),
         "package" => Ok(package::main(&args)?),
         "qualify" => Ok(qualify::main(&args)?),
+        "launch" => Ok(launch::main(&args)?),
         "qualify-wayland" => Ok(wayland::qualify::main(&args)?),
         "wayland-pointer" => Ok(wayland::pointer::main(args)?),
         "wayland-ime" => Ok(wayland::ime::main(args)?),

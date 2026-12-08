@@ -13,6 +13,10 @@
 //! `RUNE_PERF_JSON=FILE` keeps a report in `FILE`, and `RUNE_PERF_DIR=DIR`
 //! records every frame's timing there with `rune-perf`. `PHUX_ECHO_HOPS`
 //! adds Rune's hops to the keystroke-echo trace (DEVELOP.md).
+//! `RUNE_LAUNCH_JSON=FILE` keeps the launch's marks, from process start to
+//! the first key's echo, in `FILE` ([`launch`], `just rune-launch`).
+
+pub(crate) mod launch;
 
 use crate::ui::Paint;
 use std::path::PathBuf;
@@ -114,9 +118,12 @@ static BUILT_SEQ: AtomicU64 = AtomicU64::new(u64::MAX);
 static UNDRAWN: AtomicBool = AtomicBool::new(false);
 
 /// The focused pane built a frame: `build` when it carries a publication
-/// the last build didn't, so a cursor blink is not an echo.
+/// the last build didn't, so a cursor blink is not an echo. The launch's
+/// first terminal frame and first echo too ([`launch`]).
 pub(crate) fn built(last_seq: u64) {
-    if BUILT_SEQ.swap(last_seq, Ordering::Relaxed) != last_seq {
+    let new = BUILT_SEQ.swap(last_seq, Ordering::Relaxed) != last_seq;
+    launch::terminal_built(new);
+    if new {
         phux_perf::echo_hop::record("build");
         UNDRAWN.store(true, Ordering::Relaxed);
     }
