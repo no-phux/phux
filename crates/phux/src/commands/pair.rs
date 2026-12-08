@@ -27,8 +27,8 @@ mod endpoint_tests;
 mod iroh_door;
 mod link_name;
 mod mint;
-pub(crate) use door::{Door, Lifetime, RelayRoute};
 use door::LINK_SECONDS;
+pub(crate) use door::{Door, Lifetime, RelayRoute};
 pub(crate) use mint::run;
 #[cfg(test)]
 mod link_tests;
