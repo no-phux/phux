@@ -241,13 +241,20 @@ pub(crate) fn settings() -> Inventory {
     cases
 }
 
-/// The checklist's open, copied and keyboard-revealed action stages.
+/// The checklist's open, readable feedback/command and action stages.
 pub(crate) fn machine_checklist() -> Inventory {
     let mut cases = Inventory::new();
     for (form, w, h, s) in FORMS {
         for theme in THEMES {
             for text in TEXT {
-                for stage in ["open", "copied", "action-revealed"] {
+                for stage in [
+                    "open",
+                    "heading-revealed",
+                    "title-revealed",
+                    "command-revealed",
+                    "copied",
+                    "action-revealed",
+                ] {
                     cases.insert(
                         format!(
                             "settings/machine-checklist-{form}-{theme}-{text}-{stage}-{s}x.png"

@@ -3,6 +3,8 @@ use super::*;
 use crate::desk::machines::checklist::{Item, Verdict};
 use crate::test_support::drive::settle_ticks;
 
+mod readability;
+
 const COPY: &str = "check-copy-restore";
 const RUN: &str = "check-run-restore";
 const FIX: &str = "phux service install --adopt";
@@ -368,6 +370,7 @@ fn machine_checklist_visual_review_frames() {
         );
         renderer.set_srgb_blend(true);
         capture(gpu, &mut renderer, &mut rt, case, "open");
+        readability::capture_stages(gpu, &mut renderer, &mut rt, case);
         keyboard_focus(&mut rt, COPY);
         assert!(rt.accessibility_action(COPY, rune::accesskit::Action::Click, None));
         settle_animations(&mut rt);

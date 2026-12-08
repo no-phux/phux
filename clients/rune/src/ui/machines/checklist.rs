@@ -3,7 +3,7 @@
 
 use crate::ui::tokens::Voice;
 use phux_design::State;
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 use rune_kit::ButtonVariant;
 
 use super::{GEOMETRY, chip};
@@ -48,7 +48,10 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
                     text(item.title.clone())
                         .font(t.ty.label.semibold())
                         .color(r.text.text.paint())
-                        .wrap(),
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .shrink()
+                        .wrap_anywhere(),
                 ),
         )
         .child(
@@ -60,7 +63,8 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
     if let Some(fix) = &item.fix {
         card = card
             .child(
-                el().w_full()
+                col()
+                    .w_full()
                     .mt(s.s0_5)
                     .px(s.s2)
                     .py(s.s1)
@@ -70,7 +74,9 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
                         text(fix.clone())
                             .font(t.ty.caption.machine())
                             .color(r.text.text.paint())
-                            .wrap()
+                            .w_full()
+                            .min_w(0.0)
+                            .wrap_anywhere()
                             .selectable(true),
                     ),
             )
@@ -78,7 +84,8 @@ fn item(item: &Item, here: &str, copied: bool, phone: bool, t: &Tokens) -> El {
             .child(
                 text(format!("Runs on {here}."))
                     .font(t.ty.caption)
-                    .color(r.text.dim.paint()),
+                    .color(r.text.dim.paint())
+                    .wrap_anywhere(),
             );
     }
     card
@@ -132,6 +139,35 @@ fn fix_actions(id: &str, copied: bool, phone: bool, t: &Tokens) -> El {
     }
 }
 
+/// At accessibility sizes, give the feedback heading and its Refresh action
+/// separate lines, rather than pushing either beyond the sheet.
+fn header(machine: Option<String>, phone: bool, t: &Tokens) -> El {
+    let title = text("What works here")
+        .font(t.ty.label.semibold())
+        .color(t.roles.text.text.paint())
+        .min_w(0.0)
+        .wrap_anywhere();
+    let refresh = chip(
+        "Refresh",
+        "check-refresh".to_owned(),
+        phone,
+        t,
+        move |d: &mut Desk| d.ask_checklist(machine.clone()),
+    );
+    if phone && t.large_text() {
+        return col()
+            .w_full()
+            .gap(t.space.s1)
+            .child(title.w_full())
+            .child(refresh.self_start());
+    }
+    row()
+        .w_full()
+        .items_center()
+        .child(title.grow(1.0).shrink())
+        .child(refresh)
+}
+
 /// `machine`'s checklist, when it is the one out.
 pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Option<El> {
     let shown = desk.machines.checklist.as_ref()?;
@@ -140,32 +176,13 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
     }
     let s = &t.space;
     let here = machine.unwrap_or(crate::machines::LOCAL);
-    let held = shown.machine.clone();
-    let header = row()
-        .w_full()
-        .items_center()
-        .child(
-            text("What works here")
-                .font(t.ty.label.semibold())
-                .color(t.roles.text.text.paint()),
-        )
-        .child(el().grow(1.0))
-        .child(chip(
-            "Refresh",
-            "check-refresh".to_owned(),
-            desk.phone.is_some(),
-            t,
-            move |d: &mut Desk| {
-                d.ask_checklist(held.clone());
-            },
-        ));
     let body = col()
         .key("checklist")
         .w_full()
         .pl(GEOMETRY.nested)
         .pb(s.s2)
         .gap(s.s1)
-        .child(header);
+        .child(header(shown.machine.clone(), desk.phone.is_some(), t));
     let note = |words: String| {
         text(words)
             .font(t.ty.caption)
