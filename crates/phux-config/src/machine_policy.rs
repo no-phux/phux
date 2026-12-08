@@ -1,0 +1,352 @@
+//! The machine policy: what an administrator of this machine turned off, in
+//! a root-owned file no user config can override
+//! (`docs/security.md#machine-policy`).
+//!
+//! The file is trusted only when root owns it and its directory and no one
+//! else can write either. A file that fails that, or does not parse, locks
+//! every feature, so a broken deploy fails closed.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use crate::plugin::CURRENT_PHUX_VERSION;
+use crate::plugin::version::parse_version;
+
+/// Where the machine policy lives. Fixed: a user cannot point phux elsewhere.
+pub const PATH: &str = "/etc/phux/policy.toml";
+
+/// The next step every refusal names.
+pub const REMEDY: &str = "only an administrator of this machine can change its policy, so ask \
+                          whoever manages it; `phux policy` shows it";
+
+/// A policy file larger than this is refused rather than read.
+#[cfg(unix)]
+const MAX_BYTES: u64 = 64 * 1024;
+
+/// A feature the machine policy can lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Feature {
+    /// Any way in from another machine: network listeners, the tailnet and
+    /// iroh doors, relay tunnels, and hub uplinks.
+    Remote,
+    /// Minting credentials with `phux pair`.
+    Pairing,
+    /// Relay tunnels (`[[connector]]`, `phux relay`).
+    Relay,
+    /// `phux forward`: TCP ports and the ssh-agent.
+    Forwarding,
+}
+
+impl Feature {
+    /// Every feature, in the order `phux policy` lists them.
+    pub const ALL: [Self; 4] = [Self::Remote, Self::Pairing, Self::Relay, Self::Forwarding];
+
+    /// The key in the policy file that turns it off.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Remote => "allow-remote",
+            Self::Pairing => "allow-pairing",
+            Self::Relay => "allow-relay",
+            Self::Forwarding => "allow-forwarding",
+        }
+    }
+
+    /// Its stable name in `phux policy --json`.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Remote => "remote",
+            Self::Pairing => "pairing",
+            Self::Relay => "relay",
+            Self::Forwarding => "forwarding",
+        }
+    }
+
+    /// Its name in a sentence.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Remote => "remote access",
+            Self::Pairing => "pairing",
+            Self::Relay => "relaying",
+            Self::Forwarding => "forwarding",
+        }
+    }
+}
+
+/// The policy file's keys. Each `allow-*` defaults to `true`.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one independent switch per feature, as the file spells them"
+)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct PolicyFile {
+    /// `false` locks [`Feature::Remote`], and with it pairing and relays.
+    pub allow_remote: bool,
+    /// `false` locks [`Feature::Pairing`].
+    pub allow_pairing: bool,
+    /// `false` locks [`Feature::Relay`].
+    pub allow_relay: bool,
+    /// `false` locks [`Feature::Forwarding`].
+    pub allow_forwarding: bool,
+    /// Who manages this machine, named in every refusal.
+    pub managed_by: Option<String>,
+    /// Below this phux version every feature is locked.
+    pub min_version: Option<String>,
+    /// Keys this version does not know: warned about, never fatal, so a
+    /// policy written for a newer phux still applies what it can.
+    #[serde(flatten)]
+    unknown: BTreeMap<String, toml::Value>,
+}
+
+impl Default for PolicyFile {
+    fn default() -> Self {
+        Self {
+            allow_remote: true,
+            allow_pairing: true,
+            allow_relay: true,
+            allow_forwarding: true,
+            managed_by: None,
+            min_version: None,
+            unknown: BTreeMap::new(),
+        }
+    }
+}
+
+impl PolicyFile {
+    const fn allows(&self, feature: Feature) -> bool {
+        match feature {
+            Feature::Remote => self.allow_remote,
+            Feature::Pairing => self.allow_pairing,
+            Feature::Relay => self.allow_relay,
+            Feature::Forwarding => self.allow_forwarding,
+        }
+    }
+}
+
+/// What reading the policy file found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Store {
+    /// No file: nothing is locked.
+    Absent,
+    /// A trusted file that parsed.
+    Valid(PolicyFile),
+    /// A file that cannot be trusted: every feature is locked.
+    Untrusted {
+        /// What is wrong with it.
+        reason: String,
+        /// The command that fixes it, when there is one.
+        fix: Option<String>,
+    },
+}
+
+/// The machine policy as read from one path.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MachinePolicy {
+    /// The file it was read from.
+    pub path: PathBuf,
+    /// What was there.
+    pub store: Store,
+}
+
+impl MachinePolicy {
+    /// Read [`PATH`], which root must own.
+    #[must_use]
+    pub fn read() -> Self {
+        Self::read_from(Path::new(PATH), 0)
+    }
+
+    /// Read `path`, which the user `owner` must own (root, outside tests).
+    #[must_use]
+    pub fn read_from(path: &Path, owner: u32) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            store: load(path, owner),
+        }
+    }
+
+    /// Who manages this machine, from a trusted file.
+    #[must_use]
+    pub fn managed_by(&self) -> Option<&str> {
+        match &self.store {
+            Store::Valid(file) => file.managed_by.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Keys the file set that this version ignores, one warning each.
+    #[must_use]
+    pub fn warnings(&self) -> Vec<String> {
+        let Store::Valid(file) = &self.store else {
+            return Vec::new();
+        };
+        file.unknown
+            .keys()
+            .map(|key| {
+                format!(
+                    "{}: this phux does not know `{key}` and ignores it (the policy may be \
+                     written for a newer phux)",
+                    self.path.display()
+                )
+            })
+            .collect()
+    }
+
+    /// Why `feature` is locked, or `None` when the policy allows it.
+    #[must_use]
+    pub fn lock(&self, feature: Feature) -> Option<String> {
+        let file = match &self.store {
+            Store::Absent => return None,
+            Store::Untrusted { .. } => return Some("the policy file cannot be trusted".to_owned()),
+            Store::Valid(file) => file,
+        };
+        if let Some(min) = &file.min_version
+            && parse_version(min) > parse_version(CURRENT_PHUX_VERSION)
+        {
+            return Some(format!(
+                "min-version is {min}, newer than this phux ({CURRENT_PHUX_VERSION}); upgrade \
+                 phux to turn it on"
+            ));
+        }
+        let parent = matches!(feature, Feature::Pairing | Feature::Relay) && !file.allow_remote;
+        if parent {
+            return Some(format!("{} is false", Feature::Remote.key()));
+        }
+        (!file.allows(feature)).then(|| format!("{} is false", feature.key()))
+    }
+
+    /// The sentence a command that would turn `feature` on refuses with:
+    /// what is off, why, and who manages it. Pair it with [`REMEDY`].
+    #[must_use]
+    pub fn refusal(&self, feature: Feature) -> Option<String> {
+        let cause = self.lock(feature)?;
+        let by = self
+            .managed_by()
+            .map_or_else(String::new, |who| format!(" that {who} manages"));
+        Some(format!(
+            "{} is turned off by the machine policy{by} on this machine: {cause} in {}",
+            feature.name(),
+            self.path.display()
+        ))
+    }
+}
+
+#[cfg(unix)]
+const fn untrusted(reason: String, fix: Option<String>) -> Store {
+    Store::Untrusted { reason, fix }
+}
+
+/// The ownership and mode a policy file and its directory need: owned by
+/// `owner`, writable by no one else.
+#[cfg(unix)]
+fn check_owner_and_mode(path: &Path, meta: &std::fs::Metadata, owner: u32) -> Option<Store> {
+    use std::os::unix::fs::MetadataExt as _;
+    let shown = path.display();
+    if meta.uid() != owner {
+        return Some(untrusted(
+            format!(
+                "{shown} is owned by uid {}, but must be owned by root",
+                meta.uid()
+            ),
+            Some(format!("sudo chown root {shown}")),
+        ));
+    }
+    let mode = meta.mode() & 0o7777;
+    (mode & 0o022 != 0).then(|| {
+        untrusted(
+            format!("{shown} has mode {mode:04o}, which lets other users write it"),
+            Some(format!("sudo chmod go-w {shown}")),
+        )
+    })
+}
+
+#[cfg(unix)]
+fn load(path: &Path, owner: u32) -> Store {
+    use std::io::{ErrorKind, Read as _};
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    let shown = path.display();
+    if let Some(dir) = path.parent() {
+        match std::fs::metadata(dir) {
+            Err(err) if err.kind() == ErrorKind::NotFound => return Store::Absent,
+            Err(err) => return untrusted(format!("{} cannot be read: {err}", dir.display()), None),
+            Ok(meta) => {
+                if let Some(bad) = check_owner_and_mode(dir, &meta, owner) {
+                    return bad;
+                }
+            }
+        }
+    }
+    let mut options = std::fs::OpenOptions::new();
+    // A link could hand the check a file root does not control; a FIFO must
+    // not block the read.
+    options
+        .read(true)
+        .custom_flags(nix::libc::O_NONBLOCK | nix::libc::O_NOFOLLOW);
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Store::Absent,
+        Err(err) if err.raw_os_error() == Some(nix::libc::ELOOP) => {
+            return untrusted(
+                format!("{shown} is a symbolic link"),
+                Some(format!(
+                    "copy the file into place at {shown} instead of linking it"
+                )),
+            );
+        }
+        Err(err) => return untrusted(format!("{shown} cannot be read: {err}"), None),
+    };
+    let meta = match file.metadata() {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return untrusted(format!("{shown} is not a regular file"), None),
+        Err(err) => return untrusted(format!("{shown} cannot be read: {err}"), None),
+    };
+    if let Some(bad) = check_owner_and_mode(path, &meta, owner) {
+        return bad;
+    }
+    let mut text = String::new();
+    if let Err(err) = file.take(MAX_BYTES + 1).read_to_string(&mut text) {
+        return untrusted(format!("{shown} cannot be read: {err}"), None);
+    }
+    if u64::try_from(text.len()).unwrap_or(u64::MAX) > MAX_BYTES {
+        return untrusted(format!("{shown} is larger than {MAX_BYTES} bytes"), None);
+    }
+    parse(path, &text)
+}
+
+/// No machine policy outside Unix: phux serves remotely only from Unix.
+#[cfg(not(unix))]
+fn load(_path: &Path, _owner: u32) -> Store {
+    Store::Absent
+}
+
+#[cfg(unix)]
+fn parse(path: &Path, text: &str) -> Store {
+    let file = match toml::from_str::<PolicyFile>(text) {
+        Ok(file) => file,
+        Err(err) => {
+            let err = err.to_string();
+            return untrusted(format!("{}: {}", path.display(), err.trim_end()), None);
+        }
+    };
+    if let Some(min) = &file.min_version
+        && parse_version(min).is_none()
+    {
+        return untrusted(
+            format!(
+                "{}: min-version must be a version like 1.2.3, not {}",
+                path.display(),
+                phux_protocol::text::quoted(min)
+            ),
+            None,
+        );
+    }
+    Store::Valid(file)
+}
+
+#[cfg(test)]
+mod tests;

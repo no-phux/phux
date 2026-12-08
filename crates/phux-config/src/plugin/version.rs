@@ -37,7 +37,7 @@ pub(super) fn enforce_min_phux_version(
 }
 
 /// Parse `"X"`, `"X.Y"`, or `"X.Y.Z"` (missing components are zero).
-fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let mut parts = [0_u64; 3];
     let mut count = 0;
     for part in text.trim().split('.') {

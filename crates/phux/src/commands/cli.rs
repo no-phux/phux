@@ -362,6 +362,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Machines", display_order = 92)]
     Service(ServiceArgs),
+
+    #[usage(help_heading = "Machines", display_order = 96, surface = "extended")]
+    Policy(PolicyArgs),
     #[usage(help_heading = "Scripting", display_order = 143)]
     Completion(CompletionArgs),
 

@@ -124,6 +124,7 @@ pub(crate) fn dispatch(
         Some(Command::Bootstrap(args)) => commands::bootstrap::run(args, socket),
         Some(Command::Relay(args)) => commands::relay::run(args, socket),
         Some(Command::Pair(args)) => commands::pair::run(args, socket),
+        Some(Command::Policy(args)) => commands::policy::run(&args),
         Some(Command::Workload(args)) => commands::workload::run(args),
         Some(Command::Completion(args)) => commands::completion::run(args),
         Some(Command::Man(_)) => commands::man::run(),

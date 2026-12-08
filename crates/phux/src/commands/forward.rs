@@ -171,6 +171,9 @@ pub(crate) fn run(
     if let Some(action) = args.action {
         return super::forward_list::run(action, args.remote, socket);
     }
+    if let Some(err) = super::policy::locked(phux_config::machine_policy::Feature::Forwarding) {
+        return super::json_err::emit(false, &err, 2);
+    }
     let mut plan = match Plan::parse(&args) {
         Ok(plan) => plan,
         Err(code) => return code,

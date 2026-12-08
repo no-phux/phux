@@ -72,6 +72,13 @@ pub(super) fn ensure_paired_policy(
     config: &Path,
     inherited_env: bool,
 ) -> Result<bool, String> {
+    use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY};
+    let machine = MachinePolicy::read();
+    if (plan.quic.is_some() || plan.listen.is_some())
+        && let Some(refusal) = machine.refusal(Feature::Remote)
+    {
+        return Err(format!("{refusal}; {REMEDY}"));
+    }
     let loaded = phux_config::loader::load_from(config)
         .map_err(|err| format!("{}: {err}; run `phux config check`", config.display()));
     let direct = plan.quic.is_some() || plan.listen.is_some() || inherited_env;
@@ -85,6 +92,10 @@ pub(super) fn ensure_paired_policy(
     let Some(entry) = remote_entry_point(plan, &loaded, inherited_env) else {
         return Ok(false);
     };
+    // The server leaves it closed, so it needs no mode.
+    if machine.lock(Feature::Remote).is_some() {
+        return Ok(false);
+    }
     match loaded.policy.mode {
         Some(phux_config::PolicyMode::Paired) => Ok(false),
         Some(phux_config::PolicyMode::Local) => Err(format!(

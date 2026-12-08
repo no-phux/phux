@@ -6047,6 +6047,33 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
 ```
 
+## `phux policy`
+
+```text
+Show what this machine's administrator turned off
+
+Reads the machine policy at `/etc/phux/policy.toml`, which only root can write
+and no user config overrides, and prints each feature it covers as allowed or
+locked, with the key that locked it and who manages the machine. Exits 1 when
+the file cannot be trusted (not owned by root, or writable by other users),
+which locks every feature, and prints the command that fixes it. Needs no
+server.
+
+Usage: phux policy [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+
+Examples:
+    $ phux policy
+
+    $ phux policy --json
+```
+
 ## `phux project`
 
 ```text
