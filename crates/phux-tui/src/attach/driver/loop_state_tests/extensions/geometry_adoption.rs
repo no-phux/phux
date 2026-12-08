@@ -160,7 +160,7 @@ fn portable_geometry_arrangement_read_retires_old_motion_and_preserves_metadata_
         let cfg = std::fs::read_to_string(&package.config).unwrap();
         std::fs::write(
             &package.config,
-            format!("{cfg}\n[keybindings.prefix-table]\nt = 'next-slot-tab'\n"),
+            format!("{cfg}\n[keybindings.prefix-table]\nt = 'next-split-tab'\n"),
         )
         .unwrap();
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;

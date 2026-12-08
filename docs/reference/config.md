@@ -330,7 +330,7 @@ which-key-delay-ms = 400
 # (no key; in the palette and context menu) hides a pane without ending
 # it, and reopen-views brings hidden panes back.
 "x" = "kill-pane"
-"X" = "kill-window"
+"X" = "close-tab"
 
 # Move between panes: h j k l like vim, o / ; in order, = back to the
 # last one.
@@ -345,9 +345,9 @@ which-key-delay-ms = 400
 "i" = "display-panes"
 
 # Tabs inside one split (`phux slot add` makes them): } and { show the
-# focused slot's next or previous tab, in this client only.
-"}" = "next-slot-tab"
-"{" = "previous-slot-tab"
+# focused split's next or previous tab, in this client only.
+"}" = "next-split-tab"
+"{" = "previous-split-tab"
 
 # Zoom the focused pane to fill the tab, and back.
 "z" = "toggle-zoom"
@@ -361,26 +361,26 @@ which-key-delay-ms = 400
 # copies, Esc leaves.
 "[" = "copy-mode"
 
-# Tabs. Actions keep tmux's word "window" for a tab. 0-9 jump to the tab
+# Tabs (tmux's names, like new-window, still work). 0-9 jump to the tab
 # with that number in the status bar; < and > move the tab left or right.
-"c" = "new-window"
-"n" = "next-window"
-"p" = "previous-window"
+"c" = "new-tab"
+"n" = "next-tab"
+"p" = "previous-tab"
 # t toggles between this tab and the one you were on before it.
-"t" = "last-window"
-"Tab" = "next-window"
-"0" = { action = "select-window", index = 0 }
-"1" = { action = "select-window", index = 1 }
-"2" = { action = "select-window", index = 2 }
-"3" = { action = "select-window", index = 3 }
-"4" = { action = "select-window", index = 4 }
-"5" = { action = "select-window", index = 5 }
-"6" = { action = "select-window", index = 6 }
-"7" = { action = "select-window", index = 7 }
-"8" = { action = "select-window", index = 8 }
-"9" = { action = "select-window", index = 9 }
-"<" = { action = "move-window", delta = -1 }
-">" = { action = "move-window", delta = 1 }
+"t" = "last-tab"
+"Tab" = "next-tab"
+"0" = { action = "select-tab", index = 0 }
+"1" = { action = "select-tab", index = 1 }
+"2" = { action = "select-tab", index = 2 }
+"3" = { action = "select-tab", index = 3 }
+"4" = { action = "select-tab", index = 4 }
+"5" = { action = "select-tab", index = 5 }
+"6" = { action = "select-tab", index = 6 }
+"7" = { action = "select-tab", index = 7 }
+"8" = { action = "select-tab", index = 8 }
+"9" = { action = "select-tab", index = 9 }
+"<" = { action = "move-tab", delta = -1 }
+">" = { action = "move-tab", delta = 1 }
 
 # Open a new tab in a directory you pick (G), or find a path and type it
 # into the pane (F).
@@ -388,8 +388,8 @@ which-key-delay-ms = 400
 "F" = "find-path"
 
 # Rename the tab (,) or the session ($). Give a name to skip the prompt:
-#   "," = { action = "rename-window", name = "build" }
-"," = "rename-window"
+#   "," = { action = "rename-tab", name = "build" }
+"," = "rename-tab"
 "$" = "rename-session"
 
 # The command palette: every action, searchable, with its key. Space is
@@ -399,7 +399,7 @@ which-key-delay-ms = 400
 "?" = "command-palette"
 
 # Pick a tab from every session (w), or a session (s).
-"w" = "window-picker"
+"w" = "tab-picker"
 "s" = "session-picker"
 
 # Agents. A opens every agent with its state and whether it needs you;
@@ -714,8 +714,8 @@ exclusive = true
 # cwd = "~/work/*"
 
 [status]
-# Left: the window/tab bar. The `windows` widget renders one tab per
-# window from `format` (`{index}` and `{name}`); a window running an agent
+# Left: the tab bar. The `windows` widget renders one entry per tab from
+# `format` (`{index}` and `{name}`); a tab running an agent
 # shows that agent's state glyph before its name. Every part is
 # restylable — `active`/`inactive`/`index` take a style table (fg/bg color
 # strings + bold/dim/italic/underline/reverse), and `separator`/`format`
@@ -724,7 +724,7 @@ exclusive = true
 # Right: session name + clock (the leading space in the time format keeps
 # them apart).
 #
-# The shipped lineup: padded window tabs left, empty center, session name
+# The shipped lineup: padded tabs left, empty center, session name
 # + clock right. Destinations live on the prefix, the command palette
 # (`prefix Space` / `:`), and the context menu — not as a permanent hint
 # strip. `help-hints` remains available if you want the teaching bar back:
@@ -753,7 +753,7 @@ exclusive = true
 # so they read as part of the strip rather than as alerts.
 left = [
   { kind = "windows", format = " {index} {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" }, index = { fg = "theme.border" } },
-  { kind = "button", label = "+", action = "new-window", style = { fg = "theme.dim", bold = true } },
+  { kind = "button", label = "+", action = "new-tab", style = { fg = "theme.dim", bold = true } },
 ]
 center = []
 # The right slot changes shape with the terminal, via the universal

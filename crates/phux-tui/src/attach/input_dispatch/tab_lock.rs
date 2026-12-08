@@ -1,4 +1,4 @@
-//! `lock-window` / `unlock-window` and the refusal a locked tab's close
+//! `lock-tab` / `unlock-tab` and the refusal a locked tab's close
 //! gets; the lock is server state written on the control dial.
 
 use phux_client::layout_ops::LayoutOps;
@@ -10,12 +10,12 @@ use super::ctx::DispatchCtx;
 use super::effects::ActionEffects;
 use super::run_action::ActionCall;
 
-/// `lock-window`: lock the active tab against close.
+/// `lock-tab`: lock the active tab against close.
 pub(in crate::attach) fn lock_window(call: ActionCall<'_, '_>) {
     queue(call, true);
 }
 
-/// `unlock-window`: let the active tab close again.
+/// `unlock-tab`: let the active tab close again.
 pub(in crate::attach) fn unlock_window(call: ActionCall<'_, '_>) {
     queue(call, false);
 }
@@ -48,7 +48,7 @@ pub(super) fn refuse_locked(
     effects.bell = true;
     ctx.overlays.push(Box::new(ToastOverlay::new(
         "Tab is locked",
-        vec!["Unlock it first: Unlock in the tab's menu, or `unlock-window`.".to_owned()],
+        vec!["Unlock it first: Unlock in the tab's menu, or `unlock-tab`.".to_owned()],
         ctx.theme,
     )));
     true

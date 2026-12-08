@@ -75,17 +75,17 @@ pub(super) fn window_menu(
     locked: bool,
 ) -> MenuSpec {
     let mut rows = vec![
-        row(keybindings, "New tab", "new-window", &[]),
-        row(keybindings, "Rename…", "rename-window", &[]),
-        int_row(keybindings, "Move left", "move-window", ("delta", -1)),
-        int_row(keybindings, "Move right", "move-window", ("delta", 1)),
+        row(keybindings, "New tab", "new-tab", &[]),
+        row(keybindings, "Rename…", "rename-tab", &[]),
+        int_row(keybindings, "Move left", "move-tab", ("delta", -1)),
+        int_row(keybindings, "Move right", "move-tab", ("delta", 1)),
         MenuRow::Separator,
     ];
     if locked {
-        rows.push(row(keybindings, "Unlock", "unlock-window", &[]));
+        rows.push(row(keybindings, "Unlock", "unlock-tab", &[]));
     } else {
-        rows.push(row(keybindings, "Lock", "lock-window", &[]));
-        rows.push(row(keybindings, "Kill…", "kill-window", &[]));
+        rows.push(row(keybindings, "Lock", "lock-tab", &[]));
+        rows.push(row(keybindings, "Kill…", "close-tab", &[]));
     }
     MenuSpec {
         title: if label.is_empty() {
@@ -101,7 +101,7 @@ pub(super) fn window_menu(
 /// status bar outside the tabs. The broad "what can I do here" menu.
 pub(super) fn session_menu(keybindings: Option<&KeybindingsCfg>, session: &str) -> MenuSpec {
     let rows = vec![
-        row(keybindings, "New tab", "new-window", &[]),
+        row(keybindings, "New tab", "new-tab", &[]),
         row(keybindings, "Sessions", "session-picker", &[]),
         row(keybindings, "Rename…", "rename-session", &[]),
         row(keybindings, "Organize", "organize", &[]),

@@ -3,7 +3,7 @@
 //! from phux-tui's action registry `ACTIONS` (a phux-tui test pins the two
 //! to the same names).
 
-use phux_config::vocab::ACTION_NAMES;
+use phux_config::vocab::{ACTION_NAMES, action_synonyms};
 use phux_tui::attach::action_registry::{ACTIONS, Palette, find};
 
 use super::Page;
@@ -28,7 +28,9 @@ pub(crate) fn page() -> Page {
          The **Palette** column is the command-palette section the action \
          is offered under; a dash means the palette deliberately has no \
          row for it (reasons follow the table). An empty **Parameters** \
-         cell means the action takes none.\n\n\
+         cell means the action takes none. An older name after a \
+         description (tmux's `new-window` for `new-tab`) still works in \
+         config, Lua, and `phux config keys`.\n\n\
          | Action | Palette | Parameters | Description |\n\
          |---|---|---|---|\n",
     );
@@ -38,9 +40,17 @@ pub(crate) fn page() -> Page {
         let placement = spec
             .palette_row()
             .map_or("—", |(_, category)| category.header());
+        let older: Vec<String> = action_synonyms(spec.name)
+            .map(|old| format!("`{old}`"))
+            .collect();
+        let also = if older.is_empty() {
+            String::new()
+        } else {
+            format!(" (also {})", older.join(", "))
+        };
         let _ = writeln!(
             body,
-            "| `{}` | {placement} | {} | {} |",
+            "| `{}` | {placement} | {} | {}{also} |",
             spec.name,
             cell(spec.params),
             cell(spec.description),

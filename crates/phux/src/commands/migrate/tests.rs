@@ -283,10 +283,7 @@ fn tmux_lines_are_decided_one_by_one() {
     let Verdict::Write { value, .. } = verdict("bind -n M-1 select-window -t :1") else {
         panic!("select-window is written");
     };
-    assert_eq!(
-        value.to_string(),
-        r#"{ action = "select-window", index = 0 }"#
-    );
+    assert_eq!(value.to_string(), r#"{ action = "select-tab", index = 0 }"#);
 }
 
 #[test]

@@ -78,7 +78,7 @@ fn typing_then_enter_commits_resolved_action() {
     let OverlayCommand::Commit(action) = cmd else {
         panic!("expected Commit, got {cmd:?}");
     };
-    assert_eq!(action.action, "rename-window");
+    assert_eq!(action.action, "rename-tab");
     assert_eq!(
         action.args.get("name"),
         Some(&toml::Value::String("build".to_owned()))

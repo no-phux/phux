@@ -23,8 +23,8 @@ prefix = "C-Space"
 "v" = { action = "split-pane", direction = "vertical" }
 
 # tmux: r renames the window, c makes one, k kills it.
-"r" = "rename-window"
-"k" = "kill-window"
+"r" = "rename-tab"
+"k" = "close-tab"
 
 # tmux: R renames the session, K kills it. C, P and N keep their phux
 # meaning, which is already tmux's: new, previous and next session.
@@ -53,20 +53,20 @@ prefix = "C-Space"
 "C-M-S-Right" = { action = "resize-pane", direction = "right", amount = 5 }
 
 # Tabs: tmux numbers windows from 1, so Alt+1 is the first tab.
-"M-1" = { action = "select-window", index = 0 }
-"M-2" = { action = "select-window", index = 1 }
-"M-3" = { action = "select-window", index = 2 }
-"M-4" = { action = "select-window", index = 3 }
-"M-5" = { action = "select-window", index = 4 }
-"M-6" = { action = "select-window", index = 5 }
-"M-7" = { action = "select-window", index = 6 }
-"M-8" = { action = "select-window", index = 7 }
-"M-9" = { action = "select-window", index = 8 }
+"M-1" = { action = "select-tab", index = 0 }
+"M-2" = { action = "select-tab", index = 1 }
+"M-3" = { action = "select-tab", index = 2 }
+"M-4" = { action = "select-tab", index = 3 }
+"M-5" = { action = "select-tab", index = 4 }
+"M-6" = { action = "select-tab", index = 5 }
+"M-7" = { action = "select-tab", index = 6 }
+"M-8" = { action = "select-tab", index = 7 }
+"M-9" = { action = "select-tab", index = 8 }
 
-"M-Left" = "previous-window"
-"M-Right" = "next-window"
-"M-S-Left" = { action = "move-window", delta = -1 }
-"M-S-Right" = { action = "move-window", delta = 1 }
+"M-Left" = "previous-tab"
+"M-Right" = "next-tab"
+"M-S-Left" = { action = "move-tab", delta = -1 }
+"M-S-Right" = { action = "move-tab", delta = 1 }
 
 # Sessions.
 "M-Up" = "previous-session"

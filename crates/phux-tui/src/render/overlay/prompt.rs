@@ -55,7 +55,7 @@ enum Msg {
 pub(crate) struct PromptOverlay {
     /// Modal title (e.g. `"Rename tab"`).
     title: String,
-    /// The action name to run on commit (e.g. `"rename-window"`).
+    /// The action name to run on commit (e.g. `"rename-tab"`).
     action: String,
     /// The committing button's label, naming what Enter does (`Rename`).
     verb: &'static str,
@@ -113,14 +113,14 @@ impl PromptOverlay {
         }
     }
 
-    /// The `rename-window` prompt, pre-filled with the window's current
+    /// The `rename-tab` prompt, pre-filled with the window's current
     /// name (empty for an auto-named tab) and styled with `theme`.
     #[must_use]
     pub(crate) fn rename_window(current_name: &str, theme: &Theme) -> Self {
         Self {
             verb: "Rename",
             placeholder: "Tab name".into(),
-            ..Self::new("Rename tab", "rename-window", "name", current_name, theme)
+            ..Self::new("Rename tab", "rename-tab", "name", current_name, theme)
         }
     }
 

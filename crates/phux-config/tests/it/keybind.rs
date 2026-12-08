@@ -92,7 +92,7 @@ fn parse_errors_for_malformed_specs() {
 fn resolver_walks_prefix_tables_and_globals() {
     let c = cfg(
         "C-b",
-        &[("c", "new-window"), ("d", "detach")],
+        &[("c", "new-tab"), ("d", "detach")],
         &[("M-q", "toggle-zoom")],
     );
     let mut r = Resolver::new(&c).unwrap();
@@ -102,7 +102,7 @@ fn resolver_walks_prefix_tables_and_globals() {
     };
 
     assert_eq!(r.feed(ck("C-b")), Feed::Partial);
-    assert_eq!(resolved(r.feed(ck("c"))), "new-window");
+    assert_eq!(resolved(r.feed(ck("c"))), "new-tab");
     assert_eq!(r.feed(ck("C-b")), Feed::Partial);
     assert_eq!(resolved(r.feed(ck("d"))), "detach");
     assert_eq!(resolved(r.feed(ck("M-q"))), "toggle-zoom");
@@ -122,8 +122,8 @@ fn resolver_walks_prefix_tables_and_globals() {
 fn pending_at_prefix_tracks_only_the_prefix_state() {
     let c = cfg(
         "C-b",
-        &[("c", "new-window"), ("n x", "kill-window")],
-        &[("M-g g", "next-window")],
+        &[("c", "new-tab"), ("n x", "close-tab")],
+        &[("M-g g", "next-tab")],
     );
     let mut r = Resolver::new(&c).unwrap();
     let state = |r: &Resolver| (r.is_pending(), r.pending_at_prefix());

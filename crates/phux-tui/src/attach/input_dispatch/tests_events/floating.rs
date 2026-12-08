@@ -103,7 +103,7 @@ async fn a_blocked_layout_action_repaints_when_it_dismisses_the_floating_overlay
         .dispatch(vec![ctrl_a(), press(PhysicalKey::C, Some("c"))])
         .await;
     assert_eq!(kills(&sent.frames), vec![tid(9)]);
-    assert_eq!(sent.frames.len(), 1, "new-window must stay blocked");
+    assert_eq!(sent.frames.len(), 1, "new-tab must stay blocked");
     assert!(!env.panes.contains_key(&tid(9)));
     assert_eq!(
         crate::attach::arrangement_shape(&env.fx.workspace),

@@ -14,7 +14,7 @@ pub use phux_plugin::sidebar::{
 pub(crate) struct PluginSectionRow {
     /// The section's `format` with every token resolved for this pane.
     pub(crate) text: String,
-    /// `select-window` index of the window holding the pane.
+    /// `select-tab` index of the window holding the pane.
     pub(crate) window: usize,
     /// The pane's DFS leaf ordinal in that window (`focus-pane`'s `pane`).
     pub(crate) pane: usize,

@@ -32,7 +32,7 @@ pub(in crate::attach) fn previous_pane(ActionCall { ctx, effects, .. }: ActionCa
     cycle_pane(ctx, effects, actions::apply_previous_pane);
 }
 
-/// `next-slot-tab`: show the next tab of the focused pane's slot. Which tab
+/// `next-split-tab`: show the next tab of the focused pane's slot. Which tab
 /// shows is this client's own, so nothing is written.
 pub(in crate::attach) fn next_slot_tab(call: ActionCall<'_, '_>) {
     cycle_slot_tab(call, 1);

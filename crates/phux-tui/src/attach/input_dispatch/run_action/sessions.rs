@@ -5,7 +5,7 @@ use phux_protocol::ResourceId;
 
 use crate::attach::actions::{Adopt, PendingWindow};
 use crate::attach::input_dispatch::args::{
-    name_arg, resource_id_arg, session_id_arg, str_arg, usize_arg,
+    name_arg, resource_id_arg, session_id_arg, str_arg, tab_arg, usize_arg,
 };
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::effects::{ActionEffects, ReattachTarget};
@@ -73,7 +73,7 @@ pub(in crate::attach) fn switch_session(
         open_satellite_session(ctx, effects, &host, &name);
         return;
     }
-    let window = usize_arg(resolved, "window");
+    let window = tab_arg(resolved);
     let pane = usize_arg(resolved, "pane");
     effects.reattach = Some(ReattachTarget::Existing {
         name,

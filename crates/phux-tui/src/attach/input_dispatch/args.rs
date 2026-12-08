@@ -12,7 +12,7 @@ pub(super) fn bare_action(action: &str) -> phux_config::keybind::ResolvedAction 
 }
 
 pub(super) fn select_window_action(index: usize) -> Option<phux_config::keybind::ResolvedAction> {
-    let mut action = bare_action("select-window");
+    let mut action = bare_action("select-tab");
     action.args.insert(
         "index".to_owned(),
         toml::Value::Integer(i64::try_from(index).ok()?),
@@ -20,7 +20,7 @@ pub(super) fn select_window_action(index: usize) -> Option<phux_config::keybind:
     Some(action)
 }
 
-/// A click on tab `index`: `select-window { index, toggle = true }`, which
+/// A click on tab `index`: `select-tab { index, toggle = true }`, which
 /// goes back to the last tab when `index` is the one shown.
 pub(super) fn tab_click_action(index: usize) -> Option<phux_config::keybind::ResolvedAction> {
     let mut action = select_window_action(index)?;
@@ -30,15 +30,15 @@ pub(super) fn tab_click_action(index: usize) -> Option<phux_config::keybind::Res
     Some(action)
 }
 
-/// `focus-pane { window, pane }`: the pane at DFS leaf ordinal `pane` of
-/// window `window`.
+/// `focus-pane { tab, pane }`: the pane at DFS leaf ordinal `pane` of
+/// tab `window`.
 pub(super) fn focus_pane_action(
     window: usize,
     pane: usize,
 ) -> Option<phux_config::keybind::ResolvedAction> {
     let mut action = bare_action("focus-pane");
     action.args.insert(
-        "window".to_owned(),
+        "tab".to_owned(),
         toml::Value::Integer(i64::try_from(window).ok()?),
     );
     action.args.insert(
@@ -101,6 +101,17 @@ pub(super) fn amount_arg(resolved: &phux_config::keybind::ResolvedAction) -> Opt
 /// Negative or non-integer values yield `None` (the caller bells).
 pub(super) fn index_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<usize> {
     usize_arg(resolved, "index")
+}
+
+/// The tab index of `focus-pane` and `switch-session`: `tab = N`, or the
+/// older `window = N` a config may still write.
+pub(super) fn tab_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<usize> {
+    let key = if resolved.args.contains_key("tab") {
+        "tab"
+    } else {
+        "window"
+    };
+    usize_arg(resolved, key)
 }
 
 /// A non-negative integer arg `key = N`; anything else is `None`.

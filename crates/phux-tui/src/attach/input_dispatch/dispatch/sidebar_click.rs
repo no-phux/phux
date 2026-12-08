@@ -37,7 +37,7 @@ pub(in crate::attach::input_dispatch) fn sidebar_click_action(
         SidebarHit::AgentFilter(chip) => return Some(agents_filter_action(chip)),
         SidebarHit::Sessions => "session-picker",
         SidebarHit::Fleet => "agent-fleet",
-        SidebarHit::NewWindow => "new-window",
+        SidebarHit::NewWindow => "new-tab",
         SidebarHit::Collapse => "toggle-sidebar",
     };
     Some(bare_action(action))
@@ -110,7 +110,7 @@ fn sidebar_agent_action(
     // both so a click cannot fabricate a TUI index.
     if let Some(window) = *window {
         args.insert(
-            "window".to_owned(),
+            "tab".to_owned(),
             toml::Value::Integer(i64::try_from(window).ok()?),
         );
     }

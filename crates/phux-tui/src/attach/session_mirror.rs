@@ -48,7 +48,7 @@ pub(in crate::attach) struct SessionMirror {
     pub(in crate::attach) predict: PredictionState,
     /// Parked split actions awaiting their `RESOURCE_SPAWNED` reply.
     pub(in crate::attach) pending_splits: HashMap<u32, PendingSplit>,
-    /// Parked `new-window` actions awaiting their `RESOURCE_SPAWNED` reply.
+    /// Parked `new-tab` actions awaiting their `RESOURCE_SPAWNED` reply.
     pub(in crate::attach) pending_windows: HashMap<u32, PendingWindow>,
     /// Floating plugin overlay spawns awaiting their reply, by
     /// request id, with the box title.

@@ -84,12 +84,12 @@ pub enum KeybindError {
 
 /// Refuse an action name no dispatcher knows, naming the nearest known one.
 fn known_action(name: &str) -> Result<(), KeybindError> {
-    if crate::vocab::ACTION_NAMES.contains(&name) {
+    if crate::vocab::ACTION_NAMES.contains(&crate::vocab::canonical_action(name)) {
         return Ok(());
     }
     Err(KeybindError::UnknownAction {
         name: name.to_owned(),
-        suggestion: crate::vocab::did_you_mean(name, crate::vocab::ACTION_NAMES),
+        suggestion: crate::vocab::suggest_action(name),
     })
 }
 
@@ -130,11 +130,11 @@ impl From<&Action> for ResolvedAction {
     fn from(action: &Action) -> Self {
         match action {
             Action::Bare(name) => Self {
-                action: name.clone(),
+                action: crate::vocab::canonical_action(name).to_owned(),
                 args: BTreeMap::new(),
             },
             Action::Parameterized(p) => Self {
-                action: p.action.clone(),
+                action: crate::vocab::canonical_action(&p.action).to_owned(),
                 args: p.args.clone(),
             },
         }

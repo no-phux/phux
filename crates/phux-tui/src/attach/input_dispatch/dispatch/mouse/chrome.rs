@@ -93,7 +93,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 "session-actions".clone_into(&mut row.action);
                 layout_changed = self.run_resolved(&row).await?;
             } else {
-                let window_row = hit.filter(|r| r.action == "select-window");
+                let window_row = hit.filter(|r| r.action == "select-tab");
                 layout_changed = self
                     .open_chrome_context_menu(window_row, (cell_x, cell_y))
                     .await?;
@@ -245,7 +245,7 @@ const fn strip_contains(rect: crate::layout::Rect, x: u16, y: u16) -> bool {
 }
 
 /// Map a press on the status-bar row to its action: a tab commits
-/// `select-window`, the `switch` chip the fleet, a navigation hint its
+/// `select-tab`, the `switch` chip the fleet, a navigation hint its
 /// action. The hit test lives with the painter, so targets match the paint.
 pub(in crate::attach::input_dispatch) fn bar_click_action(
     painter: Option<&crate::render::chrome::status_bar::StatusBarPainter>,

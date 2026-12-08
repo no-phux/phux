@@ -33,7 +33,7 @@ pub(super) async fn send_detach(
     Ok(())
 }
 
-/// Send the parked split/new-window `SPAWN_RESOURCE`s and remember them.
+/// Send the parked split/new-tab `SPAWN_RESOURCE`s and remember them.
 pub(super) async fn send_parked_spawns(
     spawn_terminal: Option<(u32, PendingSplit, FrameKind)>,
     spawn_window: Option<(u32, PendingWindow, FrameKind)>,
@@ -67,7 +67,7 @@ pub(super) async fn send_directory_request(
     conn.send(&frame).await
 }
 
-/// Send kill-pane/kill-window `KILL_RESOURCE`s, parking targets and request
+/// Send kill-pane/close-tab `KILL_RESOURCE`s, parking targets and request
 /// ids first: the close or refusal can race back before the send returns.
 pub(super) async fn send_kill_frames(
     kill_frames: Vec<FrameKind>,

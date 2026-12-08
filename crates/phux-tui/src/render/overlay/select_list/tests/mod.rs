@@ -43,7 +43,7 @@ fn list(items: Vec<SelectItem>) -> SelectList {
 fn sample() -> SelectList {
     list(vec![
         SelectItem::new("split-pane", action("split-pane")).secondary("C-a |"),
-        SelectItem::new("new-window", action("new-window")).secondary("C-a c"),
+        SelectItem::new("new-tab", action("new-tab")).secondary("C-a c"),
         SelectItem::new("detach", action("detach")).secondary("C-a d"),
     ])
 }
@@ -53,7 +53,7 @@ fn grouped() -> SelectList {
         SelectItem::header("Pane"),
         SelectItem::new("split-pane", action("split-pane")).indented(),
         SelectItem::header("Window"),
-        SelectItem::new("new-window", action("new-window")).indented(),
+        SelectItem::new("new-tab", action("new-tab")).indented(),
     ])
 }
 
@@ -145,9 +145,9 @@ fn empty_inventory_and_status_rows_have_no_selection_hint() {
 fn fuzzy_score_matches_ordered_subsequences_and_ranks_them() {
     assert_eq!(fuzzy_score("", "anything"), Some(0));
     assert!(fuzzy_score("spn", "split-pane").is_some());
-    assert!(fuzzy_score("nw", "new-window").is_some());
-    assert_eq!(fuzzy_score("zzz", "new-window"), None);
-    assert_eq!(fuzzy_score("wen", "new-window"), None, "order matters");
+    assert!(fuzzy_score("nw", "new-tab").is_some());
+    assert_eq!(fuzzy_score("zzz", "new-tab"), None);
+    assert_eq!(fuzzy_score("wen", "new-tab"), None, "order matters");
     // A contiguous front-anchored run beats a scattered match, and a
     // word-boundary hit beats a mid-word one.
     assert!(fuzzy_score("sp", "split-pane") > fuzzy_score("sp", "previous-pane"));
@@ -245,7 +245,7 @@ fn filtering_ranks_best_first_and_keeps_ties_in_source_order() {
     // the query is non-empty.
     let mut sl = sample();
     type_str(&mut sl, "nw");
-    assert_eq!(labels(&sl), vec!["new-window"]);
+    assert_eq!(labels(&sl), vec!["new-tab"]);
     let mut sl = sample();
     sl.handle_key(&press(PhysicalKey::A, Some("d")));
     sl.handle_key(&press(PhysicalKey::J, Some("j")));
@@ -260,7 +260,7 @@ fn headers_group_results_and_follow_their_best_row() {
     // Opens on the first selectable row; Down skips the next header.
     assert_eq!(commit(&mut sl).as_deref(), Some("split-pane"));
     key(&mut sl, PhysicalKey::ArrowDown);
-    assert_eq!(commit(&mut sl).as_deref(), Some("new-window"));
+    assert_eq!(commit(&mut sl).as_deref(), Some("new-tab"));
     // A typed query keeps the bands: each match under its own header, and
     // the band holding the best match first.
     type_str(&mut sl, "window");
@@ -306,12 +306,12 @@ fn keys_navigate_saturate_and_dismiss() {
     }
     assert_eq!(commit(&mut sl).as_deref(), Some("detach"), "no wrap");
     sl.handle_key(&ctrl(PhysicalKey::P));
-    assert_eq!(commit(&mut sl).as_deref(), Some("new-window"));
+    assert_eq!(commit(&mut sl).as_deref(), Some("new-tab"));
     let mut sl = sample();
     sl.handle_key(&press(PhysicalKey::J, Some("j")));
     assert_eq!(
         commit(&mut sl).as_deref(),
-        Some("new-window"),
+        Some("new-tab"),
         "j on an empty query"
     );
     assert_eq!(key(&mut sl, PhysicalKey::Escape), OverlayCommand::Dismiss);

@@ -1,6 +1,6 @@
 //! Input dispatcher: parser events to wire frames or layout-action effects,
 //! including the predictive-echo feed and the parked spawns that bridge a
-//! `split-pane` / `new-window` to its `SPAWN_RESOURCE` reply.
+//! `split-pane` / `new-tab` to its `SPAWN_RESOURCE` reply.
 
 pub(in crate::attach) mod approvals;
 mod args;

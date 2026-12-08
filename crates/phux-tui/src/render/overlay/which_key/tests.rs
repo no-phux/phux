@@ -79,10 +79,7 @@ fn numeric_tab_jumps_collapse_to_one_row() {
     for i in 0..10u8 {
         cfg.prefix_table.insert(
             i.to_string(),
-            param(
-                "select-window",
-                &[("index", toml::Value::Integer(i.into()))],
-            ),
+            param("select-tab", &[("index", toml::Value::Integer(i.into()))]),
         );
     }
     let overlay = WhichKeyOverlay::from_config(&cfg, &Theme::default());
@@ -136,7 +133,7 @@ fn labels_read_as_phrases() {
     let cases = [
         (bare("kill-pane"), "Kill pane…"),
         (bare("take-input"), "Take the wheel"),
-        (bare("window-picker"), "Go to tab…"),
+        (bare("tab-picker"), "Go to tab…"),
         (
             param(
                 "resize-pane",
@@ -144,7 +141,7 @@ fn labels_read_as_phrases() {
             ),
             "Grow pane left",
         ),
-        (param("move-window", &[("delta", int(-1))]), "Move tab left"),
+        (param("move-tab", &[("delta", int(-1))]), "Move tab left"),
         (
             param("signal-terminal", &[("signal", s("freeze"))]),
             "Freeze pane",
@@ -291,7 +288,7 @@ fn bindings_render_under_group_headers() {
             &[
                 ("s", "session-picker"),
                 ("x", "kill-pane"),
-                ("c", "new-window"),
+                ("c", "new-tab"),
                 ("S", "settings"),
             ],
         ),
@@ -357,8 +354,8 @@ fn a_cramped_popup_keeps_every_group_and_points_at_the_palette() {
 /// from its name: `}` is a pane's next tab, `T` a new worktree's session.
 #[test]
 fn a_binding_takes_the_palette_section() {
-    assert_eq!(Group::of("next-slot-tab"), Group::Pane);
-    assert_eq!(Group::of("previous-slot-tab"), Group::Pane);
+    assert_eq!(Group::of("next-split-tab"), Group::Pane);
+    assert_eq!(Group::of("previous-split-tab"), Group::Pane);
     assert_eq!(Group::of("new-worktree"), Group::Session);
     assert_eq!(Group::of("settings"), Group::Phux);
     // Detach is phux's own chrome in the palette, so here too.

@@ -109,7 +109,7 @@ async fn an_adopted_stray_is_not_killed_on_retry() {
     }
 }
 
-/// Feed a satellite `new-window` spawn (request 901) its reply: `edge`
+/// Feed a satellite `new-tab` spawn (request 901) its reply: `edge`
 /// minted `edge/@{id}`.
 async fn answer_edge_spawn(state: &mut SessionLoop, client: &mut Connection, id: u32) {
     use phux_protocol::wire::frame::SpawnResult;

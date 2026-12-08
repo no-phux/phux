@@ -37,7 +37,7 @@ pub(super) fn handle_terminal_spawned<W: crate::attach::RenderSink>(
     {
         ctx.members.insert(id.clone());
     }
-    // A parked new-window takes priority (ids are unique across both maps).
+    // A parked new-tab takes priority (ids are unique across both maps).
     if let Some(pending) = ctx.pending_windows.remove(&request_id) {
         return handle_window_spawned(
             ctx.out,

@@ -1,6 +1,6 @@
 //! Yes/no confirmation modals on ratcn's [`Dialog`](ratcn::Dialog): paste
 //! protection, clipboard writes under `clipboard-write = "ask"`, and
-//! `kill-window` / `kill-pane`, which name the terminals that end.
+//! `close-tab` / `kill-pane`, which name the terminals that end.
 //!
 //! Enter presses the focused button, initially Cancel or Deny. Tab or the
 //! mouse selects an action; `y` confirms, Esc or `n` drops the held command.
@@ -25,7 +25,7 @@ use super::{OverlayCommand, RenderOverlay};
 use crate::render::Theme;
 use crate::render::kit;
 
-/// The arg `kill-window` and `kill-pane` carry once confirmed: the selectors
+/// The arg `close-tab` and `kill-pane` carry once confirmed: the selectors
 /// of exactly the terminals the confirm named.
 pub(crate) const KILL_TARGETS_ARG: &str = "terminals";
 
@@ -169,7 +169,7 @@ impl ConfirmOverlay {
         } else {
             format!("End {count} {noun} in tab {window}.")
         };
-        Self::kill("kill-window", "Kill tab", targets, line, shared, theme)
+        Self::kill("close-tab", "Kill tab", targets, line, shared, theme)
     }
 
     /// Ask before terminating `target`, the focused pane's terminal, named
@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(
             kill_args(kill_window(&[]).handle_key(&press(PhysicalKey::Y))),
             (
-                "kill-window".to_owned(),
+                "close-tab".to_owned(),
                 Some(toml::Value::Array(vec![
                     toml::Value::String("@1".to_owned()),
                     toml::Value::String("edge/@9".to_owned()),

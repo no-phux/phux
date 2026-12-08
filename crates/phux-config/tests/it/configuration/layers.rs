@@ -21,7 +21,7 @@ history-limit = 1111
 mouse         = false
 
 [keybindings.prefix-table]
-"b" = "new-window"
+"b" = "new-tab"
 "#,
     );
     write(

@@ -5,7 +5,7 @@
     "Action": {
       "anyOf": [
         {
-          "description": "`\"detach\"`.",
+          "description": "`\"detach\"`. An older name (`new-window`) reads as the one it stands\nfor (`new-tab`).",
           "type": "string"
         },
         {
@@ -1064,7 +1064,7 @@
       "description": "Parameterized action. Per-action argument validation lives in the\ndispatcher, not here.",
       "properties": {
         "action": {
-          "description": "The action name. Hooks spell it `kind`; both are accepted.",
+          "description": "The action name. Hooks spell it `kind`; both are accepted. An older\nname (`new-window`) reads as the one it stands for (`new-tab`).",
           "type": "string"
         }
       },

@@ -37,8 +37,8 @@ bind-key -T prefix , command-prompt -I "#W" { rename-window "%%" }
     assert_eq!(keys["C-b"].as_str(), Some("none"));
     assert_eq!(keys["q"].as_str(), Some("none"));
     assert_eq!(keys["x"].as_str(), Some("kill-pane"));
-    assert_eq!(keys["&"].as_str(), Some("kill-window"));
-    assert_eq!(keys[","].as_str(), Some("rename-window"));
+    assert_eq!(keys["&"].as_str(), Some("close-tab"));
+    assert_eq!(keys[","].as_str(), Some("rename-tab"));
     assert_eq!(
         table["keybindings"]["global"]["M-Up"]["amount"].as_integer(),
         Some(5)
@@ -101,7 +101,7 @@ bind-key -T root C-b new-window
     let keys = &table["keybindings"]["prefix-table"];
     assert_eq!(keys["\""]["direction"].as_str(), Some("horizontal"));
     assert_eq!(keys["Backspace"].as_str(), Some("last-pane"));
-    assert_eq!(keys["Space"].as_str(), Some("new-window"));
+    assert_eq!(keys["Space"].as_str(), Some("new-tab"));
     assert_eq!(keys[";"].as_str(), Some("last-pane"));
     assert!(
         table["keybindings"]["global"]

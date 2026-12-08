@@ -171,7 +171,7 @@ async fn dragging_a_tab_reorders_windows() {
     }
 }
 
-/// A tab column commits a dispatched `select-window`; non-tab columns and a
+/// A tab column commits a dispatched `select-tab`; non-tab columns and a
 /// missing painter commit nothing; every painted navigation hint dispatches.
 #[test]
 fn bar_click_action_maps_tabs_and_hints_to_dispatched_actions() {
@@ -180,7 +180,7 @@ fn bar_click_action_maps_tabs_and_hints_to_dispatched_actions() {
     let resolved = bar_click_action(Some(&painter), 8).expect("tab column hits");
     assert_eq!(
         (resolved.action.as_str(), index_arg(&resolved)),
-        ("select-window", Some(1))
+        ("select-tab", Some(1))
     );
     assert!(ACTION_NAMES.contains(&resolved.action.as_str()));
     assert!(

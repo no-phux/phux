@@ -1,6 +1,6 @@
 //! Real-QUIC acceptance for a pane spawned by an attached multi-stream client.
 //!
-//! The TUI's `new-window` and splits are `SPAWN_RESOURCE` from an attached
+//! The TUI's `new-tab` and splits are `SPAWN_RESOURCE` from an attached
 //! connection. Under `QUIC_STREAMS` every frame rides the pane's own
 //! Terminal stream, so the spawned pane's content must wait for the
 //! client's `STREAM_BIND` rather than leak onto control, and once bound the
@@ -68,7 +68,7 @@ async fn attach_and_bind(connection: &mut Connection) {
     }
 }
 
-/// Spawn a pane the way the TUI's `new-window` does and return its id,
+/// Spawn a pane the way the TUI's `new-tab` does and return its id,
 /// failing if any of its content reaches the client before it is bound.
 async fn spawn_unbound_pane(connection: &mut Connection) -> ResourceId {
     connection

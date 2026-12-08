@@ -40,10 +40,7 @@ fn the_curated_opinions_are_shipped_defaults() {
         table.get("Space"),
         Some(&Action::Bare("command-palette".to_owned()))
     );
-    assert_eq!(
-        table.get("Tab"),
-        Some(&Action::Bare("next-window".to_owned()))
-    );
+    assert_eq!(table.get("Tab"), Some(&Action::Bare("next-tab".to_owned())));
     for chord in ["|", "-", "c", "%", ":"] {
         assert!(table.contains_key(chord), "{chord}");
     }

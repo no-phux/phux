@@ -229,12 +229,12 @@ fn ghostty_action(action: &str) -> Option<Value> {
             )
         }
         ("toggle_split_zoom", "") => bare("toggle-zoom"),
-        ("new_tab", "") => bare("new-window"),
-        ("next_tab", "") => bare("next-window"),
-        ("previous_tab", "") => bare("previous-window"),
+        ("new_tab", "") => bare("new-tab"),
+        ("next_tab", "") => bare("next-tab"),
+        ("previous_tab", "") => bare("previous-tab"),
         ("goto_tab", n) => {
             let index = n.parse::<i64>().ok().filter(|n| *n > 0)? - 1;
-            with("select-window", vec![("index", index.into())])
+            with("select-tab", vec![("index", index.into())])
         }
         ("reload_config", "") => bare("reload-config"),
         ("toggle_command_palette", "") => bare("command-palette"),

@@ -14,7 +14,7 @@ use crate::attach::pane_state::PaneSlot;
 use crate::attach::surface_leaf::SurfaceLeaves;
 use crate::layout::{ArrangementDoc, LayoutState};
 
-/// Apply a `RESOURCE_SPAWNED` reply for a parked `new-window`: append an
+/// Apply a `RESOURCE_SPAWNED` reply for a parked `new-tab`: append an
 /// active window on the new pane, seed its slot, focus it, and request
 /// repaint, broadcast, and reflow.
 pub(in crate::attach::server_frame) fn handle_window_spawned<W: crate::attach::RenderSink>(
@@ -45,13 +45,13 @@ pub(in crate::attach::server_frame) fn handle_window_spawned<W: crate::attach::R
             open_window(workspace, focused_resource, panes, &pending.name, new_id)
         }
         SpawnResult::Err(err) => {
-            tracing::warn!(error = ?err, "new-window: server-side spawn failed");
+            tracing::warn!(error = ?err, "new-tab: server-side spawn failed");
             let _ = actions::write_bell(out);
             Ok(FrameOutcome::default())
         }
         // SpawnResult is #[non_exhaustive] — tolerate future variants.
         _ => {
-            tracing::warn!("new-window: unknown SpawnResult variant");
+            tracing::warn!("new-tab: unknown SpawnResult variant");
             Ok(FrameOutcome::default())
         }
     }

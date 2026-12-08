@@ -21,7 +21,7 @@ pub const SPEC: WidgetKindSpec = WidgetKindSpec {
               on a human answer (unless its badge already says so), ` ×N` \
               for a retained pane that failed and ` –` for one that exited \
               cleanly (` *`, ` xN` and ` -` in the ASCII column), and every \
-              tab is a click target committing `select-window` \
+              tab is a click target committing `select-tab` \
               for its index (the shown tab's goes back to the last one) \
               — in any slot, top or bottom bar. Overflow \
               arrows select the nearest hidden window; long active labels \
@@ -57,7 +57,7 @@ pub const SPEC: WidgetKindSpec = WidgetKindSpec {
             aliases: &[],
             doc: "string, default `\"{index}:{name}\"` — per-segment \
                   template; `{index}` (0-based position, the \
-                  `select-window` selector) and `{name}` (the editable \
+                  `select-tab` selector) and `{name}` (the editable \
                   label) are substituted.",
         },
     ],

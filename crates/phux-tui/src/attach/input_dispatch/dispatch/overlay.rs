@@ -42,7 +42,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let was_active = self.ctx.overlays.is_active();
         let was_copy = self.ctx.overlays.copy_selection().is_some();
         // An overlay may commit an action (e.g. the
-        // rename prompt returning `rename-window { name }`); run
+        // rename prompt returning `rename-tab { name }`); run
         // it through the same path as a keybinding.
         let outcome = self.ctx.overlays.handle_key(key_event);
         self.release_abandoned_listing();

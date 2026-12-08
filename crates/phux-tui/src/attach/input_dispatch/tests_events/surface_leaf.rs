@@ -130,12 +130,12 @@ fn kill_pane_on_a_placeholder_closes_its_view_only() {
     assert_eq!(active_leaves(&f), vec![tid(1)]);
 }
 
-/// kill-window counts and kills only the tab's terminals; committing it
+/// close-tab counts and kills only the tab's terminals; committing it
 /// closes the placeholders' views instead of ending them.
 #[test]
 fn kill_window_kills_terminals_and_only_closes_placeholder_views() {
     let mut f = terminal_beside_document(1);
-    f.run(&bare_action("kill-window"));
+    f.run(&bare_action("close-tab"));
     let confirm = crate::attach::input_dispatch::run_action::kill_window_confirm(&f.ctx())
         .expect("a terminal to end");
     assert_eq!(confirm.lines(), ["End 1 terminal in this tab."]);
@@ -156,7 +156,7 @@ fn kill_window_kills_terminals_and_only_closes_placeholder_views() {
     // A tab holding only placeholders ends nothing: no confirm, views close.
     let mut f = fx(crate::layout::ArrangementDoc::single(tid(3)));
     learn_kind(&mut f, tid(3), phux_protocol::ResourceKind::PixelSurface);
-    let effects = f.run(&bare_action("kill-window"));
+    let effects = f.run(&bare_action("close-tab"));
     assert!(!f.overlays.is_active() && effects.kill_frames.is_empty());
     assert!(effects.set_metadata && !effects.bell);
     assert!(f.workspace.groups.is_empty());

@@ -122,10 +122,9 @@ pub(super) fn run_config_keys(filter: Option<&str>, json: bool) -> ExitCode {
     let mut files = LayerFiles::new(&path, &user_input);
     let (prefix_source, prefix_line) =
         binding_source(&provenance, "keybindings", "prefix", None, &mut files);
-    let rows: Vec<Row> = rows(&keybindings, &provenance, &mut files)
-        .into_iter()
-        .filter(|row| filter.is_none_or(|action| row.action == action))
-        .collect();
+    // `new-window` finds the bindings of `new-tab`, the name it stands for.
+    let filter = filter.map(phux_config::vocab::canonical_action);
+    let rows = bound_to(rows(&keybindings, &provenance, &mut files), filter);
     if json {
         return print_json(&keybindings.prefix, &prefix_source, &rows, &skipped);
     }
@@ -225,6 +224,13 @@ fn render_args(args: &BTreeMap<String, toml::Value>) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The rows bound to the canonical action `filter`, or all of them.
+fn bound_to(rows: Vec<Row>, filter: Option<&str>) -> Vec<Row> {
+    rows.into_iter()
+        .filter(|row| filter.is_none_or(|action| row.action == action))
+        .collect()
 }
 
 fn print_human(prefix: &str, prefix_source: &str, rows: &[Row], filter: Option<&str>) {
@@ -327,6 +333,18 @@ mod tests {
                 .any(|l| l.starts_with("M-Enter") && l.ends_with("config.toml:3")),
             "{lines:#?}"
         );
+    }
+
+    /// tmux's `new-window` reads as `new-tab`, whether you bind it or ask
+    /// which keys run it.
+    #[test]
+    fn an_older_action_name_reads_as_its_tab_name() {
+        let rows = rows_for("[keybindings.global]\n\"M-n\" = \"new-window\"\n");
+        let filter = Some(phux_config::vocab::canonical_action("new-window"));
+        let bound = bound_to(rows, filter);
+        assert!(bound.iter().all(|r| r.action == "new-tab"), "only new-tab");
+        assert!(bound.iter().any(|r| r.keys == "M-n"), "yours, renamed");
+        assert!(bound.iter().any(|r| r.keys == "C-a c"), "the shipped one");
     }
 
     #[test]

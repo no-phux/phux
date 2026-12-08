@@ -1,6 +1,6 @@
 //! Rows for the `go-to-directory` picker over one `DIRECTORY_LISTING` reply.
 //! A satellite pane's listing is relayed from that satellite and every row
-//! carries `host`. "Open new tab here" commits `new-window { cwd }`; `..`
+//! carries `host`. "Open new tab here" commits `new-tab { cwd }`; `..`
 //! and children commit `go-to-directory { path }`.
 
 use std::collections::BTreeMap;
@@ -166,7 +166,7 @@ fn go_to(path: &str, host: Option<&SatelliteHost>) -> ResolvedAction {
 }
 
 fn open_window_at(path: &str, host: Option<&SatelliteHost>) -> ResolvedAction {
-    action_on("new-window", "cwd", path, host)
+    action_on("new-tab", "cwd", path, host)
 }
 
 /// `action { key = value }`, plus `host` when the rows list a satellite, so
@@ -232,7 +232,7 @@ mod tests {
             labels,
             ["Open a new tab here", "..", "src/", "www/", ".cache/"]
         );
-        assert_eq!(committed(&items[0]), ("new-window", Some("/home/u")));
+        assert_eq!(committed(&items[0]), ("new-tab", Some("/home/u")));
         assert_eq!(committed(&items[1]), ("go-to-directory", Some("/home")));
         assert_eq!(
             committed(&items[2]),
@@ -312,7 +312,7 @@ mod tests {
             "/home/e",
             "a satellite's home is not this client's"
         );
-        assert_eq!(items[0].action.action, "new-window");
+        assert_eq!(items[0].action.action, "new-tab");
         assert_eq!(arg(&items[0], "cwd"), Some("/home/e"));
         assert_eq!(arg(&items[1], "path"), Some("/home"));
         assert_eq!(arg(&items[2], "path"), Some("/home/e/src"));

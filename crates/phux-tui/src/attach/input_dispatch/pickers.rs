@@ -87,7 +87,7 @@ fn append_move_destinations(
 }
 
 /// The grouped window picker: one header per session (current first, then
-/// stored order, then name). Current windows commit `select-window`; a peer
+/// stored order, then name). Current windows commit `select-tab`; a peer
 /// with a cached layout lists `switch-session { name, window }` rows, else
 /// one "switch to this session" row. `terminals` is `Some` only when the
 /// cached graph reports each resource's session.
@@ -188,7 +188,7 @@ fn session_tab_count(
 
 /// The indented, selectable window rows for the locally-attached session,
 /// drawn from the client's [`ArrangementDoc`], labelled as the tab bar
-/// labels them. Each commits `select-window { index }`.
+/// labels them. Each commits `select-tab { index }`.
 pub(super) fn current_session_window_rows(
     workspace: &ArrangementDoc,
     names: &WindowNames<'_>,
@@ -214,7 +214,7 @@ pub(super) fn current_session_window_rows(
             // the only one that can fire in practice.
             let idx_i64 = i64::try_from(index).unwrap_or(i64::MAX);
             args.insert("index".to_owned(), toml::Value::Integer(idx_i64));
-            SelectItem::new(label, crate::attach::resolved("select-window", args))
+            SelectItem::new(label, crate::attach::resolved("select-tab", args))
                 .secondary(secondary)
                 .indented()
         })
@@ -247,7 +247,7 @@ pub(super) fn foreign_session_window_rows(
             // Window counts never approach i64::MAX; the lossless path is
             // the only one that can fire in practice.
             let idx_i64 = i64::try_from(index).unwrap_or(i64::MAX);
-            args.insert("window".to_owned(), toml::Value::Integer(idx_i64));
+            args.insert("tab".to_owned(), toml::Value::Integer(idx_i64));
             SelectItem::new(label, crate::attach::resolved("switch-session", args))
                 .secondary(secondary)
                 .indented()

@@ -124,7 +124,7 @@ fn merge_drops_ambiguous_prefix_binding_without_panicking() {
     // `g` would shadow it (ambiguous prefix). The plugin loses.
     let mut kb = base_kb();
     kb.prefix_table
-        .insert("g s".to_owned(), Action::Bare("new-window".to_owned()));
+        .insert("g s".to_owned(), Action::Bare("new-tab".to_owned()));
     merge_plugin_bindings(&mut kb, &[entry("p", "a", Some("g"))]);
     assert!(
         !kb.prefix_table.contains_key("g"),

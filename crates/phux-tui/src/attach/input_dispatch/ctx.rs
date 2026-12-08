@@ -68,7 +68,7 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     pub slot_tabs: bool,
     /// Parked `split-pane`s awaiting `RESOURCE_SPAWNED`, by request id.
     pub pending_splits: &'a mut HashMap<u32, PendingSplit>,
-    /// Parked `new-window`s awaiting `RESOURCE_SPAWNED`, same id space.
+    /// Parked `new-tab`s awaiting `RESOURCE_SPAWNED`, same id space.
     pub pending_windows: &'a mut HashMap<u32, PendingWindow>,
     /// Floating overlay spawns awaiting `RESOURCE_SPAWNED`, with
     /// the box title.

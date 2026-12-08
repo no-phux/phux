@@ -243,3 +243,27 @@ fn plugin_panes_inject_namespaced_rows_under_shared_plugin_header() {
         Some(&toml::Value::String("board".to_owned()))
     );
 }
+
+/// Every row's description, parameters, palette title and hidden reason say
+/// tab and pane: the generated actions reference renders from them.
+#[test]
+fn registry_text_uses_the_tab_and_pane_vocabulary() {
+    let mut problems = Vec::new();
+    for spec in ACTIONS {
+        let mut texts = vec![spec.description, spec.params];
+        match spec.palette {
+            Palette::Row { title, .. } => texts.push(title),
+            Palette::Hidden { reason } => texts.push(reason),
+        }
+        for text in texts {
+            for old in phux_design::vocabulary::old_names(text) {
+                problems.push(format!("{}: {old}", spec.name));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "action text uses an old name for a tab or a pane:\n{}",
+        problems.join("\n")
+    );
+}
