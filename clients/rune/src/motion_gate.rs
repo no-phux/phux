@@ -32,6 +32,7 @@ mod phone;
 mod sidebar;
 mod tabs;
 mod times;
+mod window;
 
 /// Frames a second the gate records at: a 120 Hz display's.
 const HZ: f64 = 120.0;
@@ -212,6 +213,7 @@ fn motion_gate() {
         phone::cells(),
         sidebar::cells(),
         tabs::cells(),
+        window::cells(),
     ]
     .into_iter()
     .flatten()
@@ -223,6 +225,7 @@ fn motion_gate() {
         phone::allow(),
         sidebar::allow(),
         tabs::allow(),
+        window::allow(),
     ]
     .into_iter()
     .flatten()

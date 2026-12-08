@@ -294,13 +294,36 @@ fn window_phase() {
     // A live resize: the window's corner dragged a point a frame, in and
     // back. The chrome lays out again every frame; the grid keeps its rows
     // until the server answers with the new size, so the drag itself never
-    // rebuilds or reshapes a terminal. `tick_us` is the jank record.
+    // rebuilds or reshapes a terminal. `tick_us` is the jank record. The
+    // programs hear a few sizes a second, not one a frame, and the exact
+    // last one once the corner rests (`desk::frame::coalesce`).
+    let sent = perf::RESIZES_SENT.get();
     let resize = phase("window_resize", FRAMES, |index| {
         let step = f32::from(u8::try_from(index % 32).expect("under 32"));
+        runtime.update(|desk, _| desk.set_clock(2.0 + index as f64 / 60.0));
         runtime.set_viewport((SIZE.0 - step, SIZE.1 - step / 2.0), SCALE);
         runtime.frame(1.0 / 60.0);
     });
     assert_eq!((resize.rows, resize.shaped), (0, 0), "window_resize");
+    let during = perf::RESIZES_SENT.get() - sent;
+    let seconds = FRAMES as f64 / 60.0;
+    let most = crate::num::sat_u64(seconds / crate::desk::Desk::RESIZE_EVERY) + 2;
+    assert!(
+        (1..=most).contains(&during),
+        "{during} sizes sent, {most} at most"
+    );
+    runtime.update(|desk, _| {
+        desk.set_clock(3.0 + seconds);
+        desk.fit_now();
+    });
+    let desk = &runtime.state;
+    let terminal = desk.shown_resource().expect("a terminal");
+    let area = desk.pane_area(terminal).expect("laid out");
+    assert_eq!(
+        desk.last_fit(terminal),
+        Some(desk.metrics().fit(area)),
+        "the size at rest is the window's"
+    );
 }
 
 /// A Kitty transmit-and-place of a 128x128 image whose colour `index` picks,

@@ -176,12 +176,10 @@ impl Desk {
 
     /// Propose every pane's size from its grid area. The runtime refuses it
     /// for observers and before a terminal is ready; a later drain retries.
+    /// While the window or a divider is on the move, a changed size waits
+    /// for the throttle (`frame::coalesce`).
     pub(super) fn fit(&mut self) {
-        // A divider on the move resizes only what is drawn; the programs get
-        // one resize on release, not a redraw per frame of the drag.
-        if self.connection.divider.dragging() {
-            return;
-        }
+        self.resize_begin();
         let Some(client) = self.connection.client.clone() else {
             return;
         };
@@ -194,8 +192,9 @@ impl Desk {
         on_screen.extend(self.connection.popup.terminal().cloned());
         let metrics = self.metrics();
         let cell = metrics.cell_px();
+        let held = self.resize_held();
         for terminal in on_screen {
-            self.fit_terminal(&client, terminal, &metrics, cell);
+            self.fit_terminal(&client, terminal, (&metrics, cell), held);
         }
     }
 
@@ -230,8 +229,8 @@ impl Desk {
         &mut self,
         client: &Client,
         terminal: ResourceId,
-        metrics: &crate::grid::Metrics,
-        cell: (u16, u16),
+        (metrics, cell): (&crate::grid::Metrics, (u16, u16)),
+        held: bool,
     ) {
         if self.view_of(&terminal).is_none() {
             return;
@@ -249,11 +248,16 @@ impl Desk {
         {
             return;
         }
+        if held {
+            self.resize_owed();
+            return;
+        }
         let outcome = client.with_control(|control| {
             control.resize_terminal_with_cell(&terminal, size.0.into(), size.1.into(), Some(cell))
         });
         if outcome == phux_client_runtime::control::TerminalResizeOutcome::Queued {
             self.connection.fitted.insert(terminal, (size, cell));
+            self.resize_sent();
         }
     }
 
@@ -287,6 +291,7 @@ impl Desk {
 
 #[cfg(test)]
 mod blink_tests;
+pub(crate) mod coalesce;
 
 #[cfg(test)]
 mod tests {

@@ -113,6 +113,7 @@ impl Desk {
         }
         if resized {
             self.glance_resize();
+            self.resize_live();
         }
         let sidebar_changed = (self.sidebar_width() - previous_sidebar).abs() > f32::EPSILON;
         if (crossed || resized || sidebar_changed || self.sidebar_compact() != was_compact)

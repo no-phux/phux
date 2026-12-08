@@ -491,7 +491,7 @@ impl Desk {
         self.keep_copy_mode();
         // Also re-snaps cells after a display-scale change.
         self.fit();
-        self.wake_phone_fit(tx);
+        self.wake_fits(tx);
         changed | self.blink(&client, tx) | self.glance_size(&client, tx) | self.tend_link(tx)
     }
 }

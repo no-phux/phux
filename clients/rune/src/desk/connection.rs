@@ -119,7 +119,7 @@ pub struct Connection {
     pub(super) split_sizes: HashMap<SplitPath, [f32; 2]>,
     pub(super) fetched: HashSet<ArrangementKey>,
     pub(super) gesture: u64,
-    pub(super) wheel: mouse::Wheel,
+    pub(super) pointer: Pointer,
     pub(super) sessions_seq: u32,
     /// The exact fenced frame awaiting Rune's drawn receipt.
     pub painted: RefCell<Option<Painted>>,
@@ -194,7 +194,7 @@ impl Default for Connection {
             split_sizes: HashMap::new(),
             fetched: HashSet::new(),
             gesture: 0,
-            wheel: mouse::Wheel::default(),
+            pointer: Pointer::default(),
             sessions_seq: 0,
             painted: RefCell::new(None),
             focus_told: None,
@@ -212,6 +212,15 @@ pub(super) struct CallbackFence {
     serial: u64,
     epoch: u64,
     server: Option<Vec<u8>>,
+}
+
+/// What the pointer is doing to the panes.
+#[derive(Debug, Default)]
+pub(crate) struct Pointer {
+    pub(super) wheel: mouse::Wheel,
+    /// When the panes' sizes were last sent, while the pointer drags a
+    /// divider or the window's edge.
+    pub(super) resize: super::frame::coalesce::Coalesce,
 }
 
 #[derive(Debug)]
