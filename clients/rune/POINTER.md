@@ -43,3 +43,20 @@ While the window is being resized or a divider dragged, panes redraw at
 every frame, but the programs in them are told their new size at most ten
 times a second, and the exact final size once the edge stops. A shell or
 an editor redraws a few times instead of once a frame.
+
+## Trackpad gestures
+
+On a Mac trackpad, over the panes:
+
+- **Spread two fingers** over a pane to zoom it; **pinch** to restore the
+  split. The pane follows the fingers until the pinch counts, and settles
+  back if they lift before. One pinch toggles once, however far it goes.
+- **Double-tap with two fingers** (smart zoom) to zoom a pane or restore
+  the split.
+- **Swipe sideways** with two fingers, starting at the sidebar's edge, to
+  show (rightward) or hide (leftward) the sidebar. A swipe that starts
+  elsewhere scrolls as usual.
+
+Settings → **Trackpad gestures** (`[rune] trackpad-gestures = false`) turns
+these off. Ctrl and the wheel is not a pinch here, and a phone keeps its
+own touch gestures.

@@ -1687,6 +1687,14 @@
           "default": null,
           "description": "The title bar: `\"shown\"`, `\"hover\"` (hidden until the pointer reaches\nthe window's top edge) or `\"hidden\"`."
         },
+        "trackpad-gestures": {
+          "default": null,
+          "description": "Trackpad gestures over the panes: spread two fingers over a pane to\nzoom it and pinch to restore it, double-tap with two fingers to\ntoggle zoom, and swipe sideways from the sidebar's edge to show or\nhide it. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "wheel-arrows": {
           "default": null,
           "description": "The wheel over a full-screen program that doesn't use the mouse sends\narrow keys, unless the program resets DEC 1007. On when unset.",
@@ -2863,6 +2871,7 @@
         "tab-bar": null,
         "theme": null,
         "title-bar": null,
+        "trackpad-gestures": null,
         "wheel-arrows": null
       },
       "description": "`[rune]`: settings the Rune desktop app reads; ignored elsewhere."

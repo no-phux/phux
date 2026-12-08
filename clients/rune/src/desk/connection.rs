@@ -222,6 +222,8 @@ pub(crate) struct Pointer {
     pub(super) ease: mouse::Ease,
     /// The pane whose history rail is under the pointer or in its hand.
     pub(super) rail: Option<ResourceId>,
+    /// Trackpad gestures over the panes under way.
+    pub(super) gestures: super::gestures::Gestures,
     /// When the panes' sizes were last sent, while the pointer drags a
     /// divider or the window's edge.
     pub(super) resize: super::frame::coalesce::Coalesce,

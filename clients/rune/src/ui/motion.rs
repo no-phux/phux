@@ -211,6 +211,17 @@ pub(crate) fn rail_thumb(e: El, t: &Tokens) -> El {
         .offset_motion(rune::Anim::INSTANT)
 }
 
+/// A pane under a pinch (`desk::gestures`): `Some((scale, true))` follows
+/// the fingers at once; `Some((1.0, false))` settles back on the stage's
+/// spring once they let go or the zoom takes over.
+pub(crate) fn pinched(e: El, pinch: Option<(f32, bool)>, t: &Tokens) -> El {
+    match pinch {
+        Some((scale, true)) => e.scale(scale).scale_motion(rune::Anim::INSTANT),
+        Some((scale, false)) => e.scale(scale).scale_motion(stage(t)),
+        None => e,
+    }
+}
+
 /// A blinking cursor's opacity, fading between its phases on the fade
 /// curve; under Reduce Motion it flips, as the Mac's cursor blinks on.
 pub(crate) fn caret(glow: &rune::Live<f32>, t: &Tokens) -> rune::live::Binding<f32> {

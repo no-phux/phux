@@ -19,7 +19,7 @@ use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
-use pointer::{SMOOTH_SCROLL, WHEEL_ARROWS};
+use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
 use theme::THEME;
 
 /// One Settings row, whole: where it lives, what it says, what search
@@ -414,7 +414,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 29] = [
+static SPECS: [&Spec; 30] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -432,6 +432,7 @@ static SPECS: [&Spec; 29] = [
     &OPTION_META,
     &WHEEL_ARROWS,
     &SMOOTH_SCROLL,
+    &TRACKPAD_GESTURES,
     &PIN_ARROWS,
     &ACCESSORY_SYMBOLS,
     &ACCESSORY_NAVIGATION,

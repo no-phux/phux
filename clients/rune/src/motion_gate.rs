@@ -26,6 +26,7 @@ use phux_client_runtime::control::{Event, Topology};
 
 mod chrome;
 mod film;
+mod gestures;
 mod history;
 mod overlays;
 mod panes;
@@ -209,6 +210,7 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
 fn motion_gate() {
     let cells: Vec<_> = [
         chrome::cells(),
+        gestures::cells(),
         history::cells(),
         overlays::cells(),
         panes::cells(),
@@ -222,6 +224,7 @@ fn motion_gate() {
     .collect();
     let allow: Vec<_> = [
         chrome::allow(),
+        gestures::allow(),
         history::allow(),
         overlays::allow(),
         panes::allow(),

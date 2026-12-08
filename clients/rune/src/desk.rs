@@ -37,6 +37,7 @@ mod find;
 mod fleet;
 mod frame;
 pub(crate) mod galaxy;
+mod gestures;
 mod home;
 mod inbox;
 mod input;

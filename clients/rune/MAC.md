@@ -33,7 +33,8 @@ bundle's `Info.plist`.
 - **Accent colour.** Settings → **Use the system accent colour**
   (`[rune] system-accent = true`) tints buttons, switches and focus rings
   with the accent picked in System Settings. Off by default.
-- **Trackpad and wheel.** Eased wheel notches and Page Up/Down, and a
+- **Trackpad and wheel.** Pinch to zoom a pane, double-tap with two fingers,
+  swipe the sidebar in from its edge, and eased wheel notches with a
   draggable history rail: [Pointer, wheel and trackpad](./POINTER.md).
 
 ## Not yet
