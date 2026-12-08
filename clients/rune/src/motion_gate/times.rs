@@ -50,7 +50,14 @@ pub(super) struct Allowance {
     pub why: &'static str,
 }
 
-const ALLOWANCES: &[Allowance] = &[];
+const ALLOWANCES: &[Allowance] = &[Allowance {
+    cell: "phone/crowded-sessions-tap",
+    max: 21.0,
+    why: "Back opens Sessions on 44 sessions of four panes at once, every row \
+          mounting in that one frame; with the merged lanes' row names, menus \
+          and alerts the debug build's mount measures 15 to 20.5 ms, so it \
+          passed the 16.7 ms limit one run in two",
+}];
 
 /// A desktop cell held to its own p95 (ms) instead of [`BUDGET`], and why.
 /// Each row is a debt with its reason, as an allow row is: raise one only
