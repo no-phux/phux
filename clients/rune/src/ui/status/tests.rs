@@ -17,7 +17,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
         let replica = Replica::new(80, 24, 1);
         let mut desk = replica.window().with_phone(phone);
         replica.show(&mut desk);
-        desk.window_laid_out([size.0, size.1]);
+        desk.window_laid_out(size.into());
         desk.sidebar_open = sidebar;
         let shown = desk.connection.shown.take();
         let layout = desk.connection.layout.take();
