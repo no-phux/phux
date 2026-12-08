@@ -60,6 +60,7 @@ mod spatial;
 mod state_marks;
 mod status;
 mod tabs;
+#[allow(clippy::disallowed_methods)] // illustration art
 mod texture;
 mod tile;
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values

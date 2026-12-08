@@ -32,8 +32,8 @@ fn field(w: f32, h: f32, ink: Color, accent: Color) -> Shape {
     if w <= 0.0 || h <= 0.0 {
         return shape;
     }
-    let cols = (w / CELL).ceil() as i32;
-    let rows = (h / CELL).ceil() as i32;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (cols, rows) = ((w / CELL).ceil() as u32, (h / CELL).ceil() as u32);
     for gy in 0..rows {
         for gx in 0..cols {
             let (x, y) = (gx as f32 * CELL, gy as f32 * CELL);
@@ -80,7 +80,12 @@ pub(super) fn plate(t: &Tokens, w: f32, h: f32) -> Option<El> {
     }
     let ink = t.roles.text.text.paint();
     let accent = t.roles.accent.accent.paint();
-    Some(canvas(field(w, h, ink, accent)).key("plate").cover().inert())
+    Some(
+        canvas(field(w, h, ink, accent))
+            .key("plate")
+            .cover()
+            .inert(),
+    )
 }
 
 #[cfg(test)]
