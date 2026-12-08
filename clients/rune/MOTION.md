@@ -33,13 +33,19 @@ just rune-motion-budget sidebar/   # the cells whose name contains "sidebar/"
 `MOTION_GATE_TIMES=strict` turns those times into a gate
 (`src/motion_gate/times.rs`): cells run one at a time, and a desktop cell
 fails when its p95 frame runs past 8.33 ms (120 Hz) or more than one frame
-in fifty runs past twice that. A cell that rebuilds the world each frame
-(the palette, a sidebar fold, a divider drag) fails here though it moves
-smoothly on the virtual clock. A cell slower by design gets a row in
-`OVERRIDES` with its reason, as an allow row does. The phone's cells are
-printed, not held. The times are wall time, so the recipe refuses to judge
-(exit 3) on a machine whose load is past its core count; CI runs it on the
-macOS host without blocking until its baseline has held for a week.
+in fifty runs past twice that. The recipe builds the gate under its own
+`motion-budget` profile (`Cargo.toml`: optimized, no debug assertions), as
+a release build runs: the ordinary test build leaves this crate at
+opt-level 0, where the trackpad fling's p95 is past 30 ms and a divider
+drag's past 20. Optimized, every desktop cell's p95 came in within the
+budget (slowest: the trackpad fling at 5.6 ms and a divider drag at 5.0,
+best of three runs at four times the cores' load), so `OVERRIDES` is
+empty. A cell slower by design gets a row there with its measured p95 and
+its reason, as an allow row does. The phone's cells are printed, not held.
+The times are wall time, and on a loaded machine a preempted frame reads
+as a stutter, so the recipe refuses to judge (exit 3) on a machine whose
+load is past its core count; CI runs it on the macOS host without blocking
+until its baseline has held for a week.
 
 ## Animation styles
 

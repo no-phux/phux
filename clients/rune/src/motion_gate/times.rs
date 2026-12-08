@@ -11,7 +11,10 @@
 //! one in [`SLOW_ONE_IN`] of its frames past twice it, fails the run. A cell that
 //! is slower by design says why in [`OVERRIDES`].
 //!
-//! Read it from an optimized build: the gate's own profile is one.
+//! Read it from an optimized build: the ordinary test build runs this
+//! crate at opt-level 0, so `just rune-motion-budget` builds the gate
+//! under its own `motion-budget` profile (`Cargo.toml`), optimized and
+//! without debug assertions, as a release build runs.
 
 use std::sync::{Mutex, PoisonError};
 
@@ -26,6 +29,11 @@ const SLOW_ONE_IN: usize = 50;
 /// A desktop cell held to its own p95 (ms) instead of [`BUDGET`], and why.
 /// Each row is a debt with its reason, as an allow row is: raise one only
 /// with the cause named.
+///
+/// Empty because none is due: under the `motion-budget` profile every
+/// desktop cell's p95 came in within [`BUDGET`], the slowest the trackpad
+/// fling (5.6 ms) and a divider drag (5.0 ms), best of three runs
+/// (MOTION.md, "The frame budget").
 const OVERRIDES: &[(&str, f32, &str)] = &[];
 
 /// One cell at a time under `strict`.

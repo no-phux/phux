@@ -68,7 +68,8 @@ rune-motion CELL="": worktree-claim
     exit $status
 
 # The motion gate's frame times as a gate (clients/rune/MOTION.md): cells one
-# at a time, each desktop cell's p95 frame within a 120 Hz budget and no more
+# at a time, built optimized (the motion-budget profile), each desktop cell's
+# p95 frame within a 120 Hz budget and no more
 # than one frame in fifty past twice it. A line a cell; exits non-zero
 # naming each cell over its budget.
 [group('rune')]
@@ -89,8 +90,8 @@ rune-motion-budget CELL="": worktree-claim
     out="$(mktemp -d)/motion-gate"
     status=0
     MOTION_GATE="{{CELL}}" MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
-        cargo test --locked --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
-    [[ -s "$out.times" ]] || { echo "rune-motion-budget: the gate did not run; cargo test --lib motion_gate::motion_gate shows why" >&2; exit 1; }
+        cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
+    [[ -s "$out.times" ]] || { echo "rune-motion-budget: the gate did not run; cargo test --profile motion-budget --lib motion_gate::motion_gate shows why" >&2; exit 1; }
     grep -v '  phone/' "$out.times" | sort -k 12 || true
     if [[ $status -ne 0 ]]; then
         if grep -q 'OVER BUDGET' "$out.times"; then
