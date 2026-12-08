@@ -114,7 +114,9 @@ the programs in panes.
 ## Windows (WSL)
 
 The server, panes, config, and agents live inside a WSL 2 distribution
-(Ubuntu 22.04 or newer). In an administrator PowerShell, if you have no WSL
+(Ubuntu 22.04 or newer), and you attach with the TUI in Windows Terminal.
+There is no native Windows desktop app
+([decision](./decisions.md#not-doing)). In an administrator PowerShell, if you have no WSL
 yet:
 
 ```powershell
