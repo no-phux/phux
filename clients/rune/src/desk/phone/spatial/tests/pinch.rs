@@ -20,7 +20,7 @@ fn resizes(client: &Client) -> usize {
 }
 
 fn width(rt: &Runtime<Desk>) -> f32 {
-    rt.presented("phone-canvas").expect("a canvas").0[2]
+    rt.presented("phone-canvas-zoom").expect("a canvas").0[2]
 }
 
 fn pinch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, scale: f32, at: (f32, f32)) {

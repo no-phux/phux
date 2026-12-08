@@ -87,7 +87,7 @@ fn canvas(
 ) -> El {
     let fallback = spatial::camera_fallback(focus, phone.stage);
     let [cw, ch, x, y] = spatial::camera(focus, phone.stage);
-    let mut canvas = el()
+    let canvas = el()
         .key("phone-canvas")
         .absolute(x, y)
         .size(cw, ch)
@@ -97,8 +97,13 @@ fn canvas(
         } else {
             page_spring(p)
         })
-        .motion(page_spring(p))
-        // A pinch scales the text live about the fingers; the viewport clips.
+        .motion(page_spring(p));
+    // A pinch scales the text live about the fingers, inside the canvas a
+    // drag carries; the viewport clips.
+    let mut zoom = el()
+        .key("phone-canvas-zoom")
+        .absolute(0.0, 0.0)
+        .size(cw, ch)
         .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
         .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter));
     for (id, rect) in all {
@@ -124,7 +129,7 @@ fn canvas(
         };
         let pane = panes::pane(desk, id, false, ink);
         let pane = if focused { pane } else { pane.inert() };
-        canvas = canvas.child(
+        zoom = zoom.child(
             el().key(format!("phone-spatial-pane-{id}"))
                 .absolute(r.x * cw, r.y * ch)
                 .size(r.w * cw, r.h * ch)
@@ -133,7 +138,7 @@ fn canvas(
                 .child(pane),
         );
     }
-    canvas
+    canvas.child(zoom)
 }
 
 /// One tab's page of the stage ([`Desk::page_key`]). A sideways finger
