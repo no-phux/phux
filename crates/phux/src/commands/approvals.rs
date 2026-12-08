@@ -182,7 +182,12 @@ async fn confirm_approval(
     confirm::confirmed_for(
         json,
         yes,
-        &format!("approve held action:\n{}", approval_line(&record, now_ms())),
+        &format!(
+            "approve held action:\n{}",
+            approvals_table(std::slice::from_ref(&record), now_ms())
+                .lines()
+                .join("\n")
+        ),
     )?;
     Ok(record.credential.is_some())
 }
@@ -205,55 +210,80 @@ fn print_approvals(json: bool, approvals: &[Approval]) {
         outln!("phux: no actions await approval");
         return;
     }
-    let now = now_ms();
-    for approval in approvals {
-        outln!("{}", approval_line(approval, now));
+    for line in approvals_table(approvals, now_ms()).lines() {
+        outln!("{line}");
     }
 }
 
-/// `ID  REQUESTER  METHOD[ SIGNAL]  SUBJECTS  expires in Ns`, tab-separated.
-fn approval_line(approval: &Approval, now_ms: u64) -> String {
-    let requester = approval.requester.credential_id.as_deref().map_or_else(
-        || format!("client {}", approval.requester.client),
-        |credential| format!("client {} ({credential})", approval.requester.client),
-    );
-    let method = approval.signal.as_deref().map_or_else(
-        || approval.method.clone(),
-        |signal| format!("{} {signal}", approval.method),
-    );
-    let left = approval.expires_at_ms.saturating_sub(now_ms) / 1000;
-    let mut line = format!(
-        "{}\t{requester}\t{method}\t{}\texpires in {left}s",
-        approval.id,
-        approval.subjects.join(",")
-    );
-    if let Some(credential) = &approval.credential {
-        use crate::output::quoted;
-        use std::fmt::Write;
-        let provider = &credential.provider;
-        let _ = write!(
-            line,
-            "\n  1Password credential request\n  Purpose (untrusted requester text): {}\n  Provider label (not identity): {}\n  Bound provider: client {} ({})\n  Announced name (not identity): {}",
-            quoted(&credential.request.purpose),
-            quoted(&credential.request.provider),
+/// `ID  ACTION  REQUESTER  EXPIRES`: what each held action would do in
+/// words ("Close pane @4"), a credential request's details indented
+/// under its row.
+fn approvals_table(approvals: &[Approval], now_ms: u64) -> crate::human::Table {
+    let mut table = crate::human::Table::new(&["ID", "ACTION", "REQUESTER", "EXPIRES"]);
+    for approval in approvals {
+        let requester = approval.requester.credential_id.as_deref().map_or_else(
+            || format!("client {}", approval.requester.client),
+            |credential| format!("client {} ({credential})", approval.requester.client),
+        );
+        let action = if approval.credential.is_some() {
+            "1Password credential request".to_owned()
+        } else {
+            phux_client::approvals::held_words(approval).line()
+        };
+        let left = approval.expires_at_ms.saturating_sub(now_ms) / 1000;
+        table.row([
+            approval.id.clone(),
+            action,
+            requester,
+            format!("in {left}s"),
+        ]);
+        for detail in credential_lines(approval) {
+            table.line(format!("  {detail}"));
+        }
+    }
+    table
+}
+
+/// A credential request's nonsecret details, values quoted.
+fn credential_lines(approval: &Approval) -> Vec<String> {
+    use crate::output::quoted;
+    let Some(credential) = &approval.credential else {
+        return Vec::new();
+    };
+    let provider = &credential.provider;
+    let mut lines = vec![
+        format!(
+            "Purpose (untrusted requester text): {}",
+            quoted(&credential.request.purpose)
+        ),
+        format!(
+            "Provider label (not identity): {}",
+            quoted(&credential.request.provider)
+        ),
+        format!(
+            "Bound provider: client {} ({})",
             provider.client,
             provider
                 .credential_id
                 .as_deref()
-                .unwrap_or("local connection; no workload credential"),
+                .unwrap_or("local connection; no workload credential")
+        ),
+        format!(
+            "Announced name (not identity): {}",
             provider
                 .client_name
                 .as_deref()
                 .map_or_else(|| "none".to_owned(), quoted)
-        );
-        for reference in &credential.request.references {
-            let _ = write!(line, "\n  Reference: {}", quoted(reference));
-        }
-        line.push_str(
-            "\n  The provider desktop must unlock 1Password locally; no secret values are shown.",
-        );
+        ),
+    ];
+    for reference in &credential.request.references {
+        lines.push(format!("Reference: {}", quoted(reference)));
     }
-    line
+    lines.push(
+        "The provider desktop must unlock 1Password locally; no secret values are shown."
+            .to_owned(),
+    );
+    lines
 }
 
 /// Run `phux approve` as parsed.
@@ -286,8 +316,11 @@ mod tests {
             expires_at_ms: 121_000,
         };
         assert_eq!(
-            approval_line(&approval, 21_000),
-            "0123456789abcdef0123456789abcdef\tclient 4 (sha256:ab)\tSIGNAL_TERMINAL kill\tterminal:3\texpires in 100s"
+            approvals_table(&[approval], 21_000).lines(),
+            [
+                "ID                                ACTION              REQUESTER             EXPIRES",
+                "0123456789abcdef0123456789abcdef  Force-quit pane @3  client 4 (sha256:ab)  in 100s",
+            ]
         );
     }
 
@@ -318,7 +351,9 @@ mod tests {
     #[test]
     fn credential_confirmation_names_exact_refs_purpose_and_bound_identity() {
         let record = br#"{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","requester":{"client":3,"credential_id":"sha256:requester"},"method":"CREDENTIAL_REQUEST","requested_at_ms":1,"expires_at_ms":20000,"credential":{"request":{"provider":"desktop","references":["op://vault/item/field"],"purpose":"Run tests"},"provider":{"client":8,"credential_id":"sha256:bound","client_name":"a label"}}}"#;
-        let line = approval_line(&Approval::parse(record).unwrap(), 1000);
+        let line = approvals_table(&[Approval::parse(record).unwrap()], 1000)
+            .lines()
+            .join("\n");
         for detail in [
             "1Password",
             "Purpose (untrusted requester text): 'Run tests'",

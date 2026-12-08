@@ -42,7 +42,7 @@ pub(in crate::attach) fn push_actions(
     .map(|(label, verb)| SelectItem::new(label, crate::attach::resolved(verb, action.args.clone())))
     .collect();
     ctx.overlays.push(Box::new(SelectList::new(
-        format!("Session {name:?}"),
+        format!("Session {}", phux_protocol::text::quoted(&name)),
         items,
         ctx.theme,
     )));

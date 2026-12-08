@@ -131,7 +131,7 @@ impl Scene {
                 assert!(
                     rt.accessibility_json()
                         .to_string()
-                        .contains("Signal terminal")
+                        .contains("Send TERM to pane")
                 );
             }
             Self::Empty => {

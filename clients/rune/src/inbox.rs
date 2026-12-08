@@ -156,25 +156,12 @@ pub(crate) fn next_jump<'a>(
     order.get(next).copied()
 }
 
-/// A held command's catalog name in words: `KILL_RESOURCE` is "Kill resource".
-pub(crate) fn method_words(method: &str) -> String {
-    let lower = method.replace('_', " ").to_lowercase();
-    let mut chars = lower.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-/// What a held action asks to do: its verb and signal.
+/// What a held action asks to do, to what: "Close pane @4".
 pub(crate) fn approval_title(approval: &Approval) -> String {
     if approval.credential.is_some() {
         return "1Password credential request".to_owned();
     }
-    let words = method_words(&approval.method);
-    match &approval.signal {
-        Some(signal) => format!("{words} ({signal})"),
-        None => words,
-    }
+    phux_client_runtime::approvals::held_words(approval).line()
 }
 
 /// Who wants it: the name the connection announced, else its client id.
@@ -254,12 +241,13 @@ mod tests {
 
     #[test]
     fn a_held_action_reads_as_words() {
-        assert_eq!(method_words("KILL_RESOURCE"), "Kill resource");
-        assert_eq!(method_words(""), "");
-        let held = approval("SIGNAL_TERMINAL", Some("TERM"), None);
-        assert_eq!(approval_title(&held), "Signal terminal (TERM)");
+        let mut held = approval("SIGNAL_TERMINAL", Some("TERM"), None);
+        held.subjects = vec!["terminal:4".to_owned()];
+        assert_eq!(approval_title(&held), "Send TERM to pane @4");
         assert_eq!(approval_requester(&held), "client 7");
-        let named = approval("KILL_RESOURCE", None, Some("claude"));
+        let mut named = approval("KILL_RESOURCE", None, Some("claude"));
+        named.subjects = vec!["terminal:4".to_owned()];
+        assert_eq!(approval_title(&named), "Close pane @4");
         assert_eq!(approval_requester(&named), "claude");
     }
 

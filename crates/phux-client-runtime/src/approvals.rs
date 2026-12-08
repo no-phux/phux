@@ -6,8 +6,11 @@
 //! connection. The one-shot verbs and the control plane's live projection share
 //! this one parse.
 
+mod words;
+
 pub use phux_client_core::approvals::{Approval, CredentialApproval, Requester};
 use phux_protocol::wire::frame::{APPROVAL_APPROVE, APPROVAL_DENY, ErrorCode};
+pub use words::{HeldWords, held_words, method_words};
 
 /// A decision on one held action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

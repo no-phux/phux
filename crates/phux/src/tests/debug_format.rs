@@ -3,8 +3,8 @@
 //! [`crate::output::quoted`]), and on anything else it prints Rust syntax
 //! (`Refused { code: 3 }`) at a person. Every format string inside a
 //! user-facing sink is checked: phux's errors and output lines, and the
-//! messages the MCP tools, config findings and server refusals carry. Test
-//! code is not.
+//! messages the MCP tools, config findings, server refusals and the terminal
+//! UI's pickers carry. Test code is not.
 
 use std::path::{Path, PathBuf};
 
@@ -36,6 +36,15 @@ const SIBLING_SINKS: &[(&str, &[&str])] = &[
     (
         "phux-server",
         &["send_error(", "push_error(", "CommandResult::error("],
+    ),
+    // The terminal UI's pickers: approvals, sessions.
+    (
+        "phux-tui",
+        &[
+            "SelectItem::new(",
+            "SelectItem::header(",
+            "SelectList::new(",
+        ],
     ),
 ];
 
