@@ -18,6 +18,7 @@ pub(crate) mod changes;
 pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
+pub(crate) mod status_item;
 
 /// Every feature, in the order each seam asks them: where one answer is
 /// wanted (a pane, the keyboard, a sheet) the first feature to give one
@@ -28,6 +29,7 @@ const ALL: &[&dyn Feature] = &[
     &plugins::ui::Hooks,
     &changes::Hooks,
     &opened::Hooks,
+    &status_item::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -280,4 +282,9 @@ pub(crate) struct Features {
     pub(crate) plugin_ui: plugins::ui::PluginUi,
     /// Folders the system opened the app with, and the Dock menu.
     pub(crate) opened: opened::Opened,
+    /// The macOS menu bar as last handed to Rune: the window's commands
+    /// under the keymap above.
+    pub(crate) menu_bar: crate::desk::MenuBar,
+    /// The menu bar icon and the picks from its menu.
+    pub(crate) status_item: status_item::StatusItem,
 }

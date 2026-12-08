@@ -238,7 +238,7 @@ impl Desk {
         let tab = self.connection.tabs.list.iter().find(|tab| tab.active);
         MenuState {
             sidebar: self.sidebar_shown(),
-            full_screen: self.menu_bar.full_screen,
+            full_screen: self.features.menu_bar.full_screen,
             zoomed: self.connection.zoomed.is_some(),
             terminal: self.shown_resource().is_some(),
             tab: tab.is_some(),
@@ -262,7 +262,7 @@ impl Desk {
         };
         let state = self.menu_state();
         let keys = &self.features.keys;
-        if (self.menu_bar.shown.as_ref()).is_some_and(|(k, s)| k == keys && *s == state) {
+        if (self.features.menu_bar.shown.as_ref()).is_some_and(|(k, s)| k == keys && *s == state) {
             return;
         }
         let now = (keys.clone(), state);
@@ -274,13 +274,13 @@ impl Desk {
             }
             Ok(()) => {}
         }
-        self.menu_bar.shown = Some(now);
+        self.features.menu_bar.shown = Some(now);
     }
 
     /// The main window moved, resized or changed full screen.
     pub fn window_placed(&mut self, placement: rune::WindowPlacement) -> bool {
         super::super::window_frame::placed(&placement);
         let full_screen = placement.full_screen;
-        std::mem::replace(&mut self.menu_bar.full_screen, full_screen) != full_screen
+        std::mem::replace(&mut self.features.menu_bar.full_screen, full_screen) != full_screen
     }
 }

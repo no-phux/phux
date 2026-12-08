@@ -15,7 +15,7 @@ use phux_protocol::wire::frame::PaneNotify;
 use rune::{Key, KeyEvent, Mods, TextEdit, Tx};
 
 use super::{Desk, NoticeKind};
-use crate::alerts::{Alerts, Target};
+use crate::alerts::Alerts;
 use crate::inbox::{self, Item, Key as ItemKey};
 
 /// An answer whose fate no receipt will tell: only the pane can.
@@ -470,50 +470,6 @@ impl Desk {
         self.inbox.clocks = clocks;
         moved
     }
-
-    /// Post, take back, and count when what they read from moved; then
-    /// follow any notification clicked.
-    pub(super) fn sync_alerts(&mut self) -> bool {
-        // The main window posts them; a second poster would double each.
-        if self.quick.is_some() {
-            return false;
-        }
-        let relisted = self.relist();
-        let inputs = self.alert_inputs();
-        if self.inbox.synced.as_ref() == Some(&inputs) && !self.inbox.alerts.clicked() {
-            return relisted;
-        }
-        let items = self.inbox_items();
-        self.keep_pick(&items);
-        let (focused, open) = (inputs.focused, inputs.open);
-        let (on_screen, enabled) = (&inputs.on_screen, inputs.enabled);
-        let muted = &self.inbox.muted;
-        self.inbox.alerts.sync(
-            &items,
-            |target| match target {
-                Target::Inbox => focused && open,
-                Target::Terminal { id, .. } => focused && on_screen.contains(id),
-            },
-            |id| muted.get(id).copied().unwrap_or_default(),
-            enabled,
-        );
-        self.inbox.synced = Some(inputs);
-        relisted | self.follow_clicks()
-    }
-
-    fn follow_clicks(&mut self) -> bool {
-        let clicks = self.inbox.alerts.take_clicks();
-        let clicked = !clicks.is_empty();
-        for target in clicks {
-            crate::alerts::bring_to_front();
-            match target {
-                Target::Inbox if !self.inbox.open => self.toggle_inbox(),
-                Target::Inbox => {}
-                Target::Terminal { id, session } => self.show(&id, &session),
-            }
-        }
-        clicked
-    }
 }
 
 /// The exact chord a decision takes: ⌘ on macOS, Ctrl+Shift elsewhere, where
@@ -533,5 +489,6 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
     }
 }
 
+mod notify;
 #[cfg(test)]
 mod tests;

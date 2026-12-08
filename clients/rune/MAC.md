@@ -19,8 +19,29 @@ bundle's `Info.plist`.
 - **Full screen.** A window closed full screen or zoomed reopens that way, on
   the display it was on, unless `new-window-screen` names another one.
   Leaving full screen returns to its last ordinary size.
+- **Open at login.** Settings → Notifications → **Open at login** registers
+  the app with System Settings → General → Login Items, so the quick
+  terminal's chord, notifications and the Dock's count work from boot. The
+  system owns the choice: when it waits for your approval the row says so
+  and opens Login Items; a build outside the app bundle can't register.
+- **Quick terminal privacy.** Screen sharing, recordings and screenshots
+  leave the quick terminal out (`[rune] quick-terminal-private`, on by
+  default; Settings → Terminal). This is the system's best effort, not a
+  guarantee against every capture tool.
 - **Dock menu.** **New Tab**, **New Session** and your sessions, or
   **Open Inbox** when there are none.
+- **Menu bar icon.** Settings → Notifications → **Menu bar icon** (`[rune]
+  menu-bar-icon`, off by default) puts a prompt glyph in the menu bar with
+  how many things wait on you beside it. Its menu lists them (a pick goes
+  there), then your sessions, **New Session** and **Show phux**.
+- **Actionable notifications.** A held action's notification has
+  **Approve** and **Deny**; an agent's typed question has **Reply**, whose
+  text goes to that question through the stale-question gate. Neither
+  brings the window forward; a plain click does.
+- **Attention.** A blocked agent bounces the Dock icon until you look
+  (critical), a failed command bounces it once; `[rune.activity]` turns
+  each status's notification, Dock count, bounce and sound on or off
+  ([config](../../docs/config.md#program-activity)).
 - **AppleScript.** Script Editor's **Open Dictionary** lists three commands:
 
   ```applescript

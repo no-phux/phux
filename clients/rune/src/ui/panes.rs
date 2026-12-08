@@ -203,7 +203,7 @@ fn viewless_pane(desk: &Desk, id: &ResourceId, several: bool, content: El, t: &T
         let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
         let lit = Lit::of(desk, several, focused);
         let content = headed(desk, id, several, focused, content, t);
-        pane_card(id, content, t.roles.layer.ground.paint(), lit, t)
+        pane_card(desk, id, content, t.roles.layer.ground.paint(), lit, t)
     };
     keyed(desk, id, card, t)
 }
@@ -348,7 +348,7 @@ fn framed(desk: &Desk, id: &ResourceId, content: El, ground: Color, lit: Lit, t:
     if desk.phone.is_some() {
         return content.fill(ground);
     }
-    pane_card(id, content, ground, lit, t)
+    pane_card(desk, id, content, ground, lit, t)
 }
 
 fn terminal_layer(

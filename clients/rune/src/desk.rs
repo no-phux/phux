@@ -90,10 +90,11 @@ mod worktree;
 
 pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
-pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
+pub(crate) use palette::{CONTEXT_MENU, MenuBar, TAB_MENU, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::INTERFACE_SIZES;
+pub(crate) use settings::{login_can_change, login_detail};
 pub(crate) use tabs::{Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
@@ -252,8 +253,6 @@ pub struct Desk {
     pub quick: Option<quick::Panel>,
     /// The quick terminal's chord, which the main window registers.
     pub quick_chord: quick::Chord,
-    /// The macOS menu bar as last handed to Rune.
-    pub(crate) menu_bar: palette::MenuBar,
     pub native: Option<crate::mobile::Platform>,
 }
 
@@ -305,6 +304,7 @@ impl Desk {
         let sidebar_views = config.sidebar.clone();
         let launch =
             launch_with_defaults(resolved, machine.is_some(), config.defaults.attach_session);
+        let tui_notifications = config.notifications;
         let file = config.rune;
         let key_error = apply_file_keys(&file);
         let file_error = file_error.or(key_error);
@@ -372,13 +372,14 @@ impl Desk {
             bare: None,
             quick: None,
             quick_chord: quick::Chord::default(),
-            menu_bar: palette::MenuBar::default(),
             native: None,
             predictive_echo,
             developer_mode,
             labs,
             file,
         };
+        desk.inbox.alerts.policy =
+            crate::alerts::Policy::new(&desk.file.activity, tui_notifications);
         if let Some(error) = file_error {
             desk.say(NoticeKind::Error, error);
         }

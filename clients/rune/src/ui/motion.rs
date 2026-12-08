@@ -169,6 +169,12 @@ pub(crate) fn focus_edge(t: &Tokens) -> Transition {
     fade_on(pair(stage(t), stage(t)), t)
 }
 
+/// The visible bell's lit edge over a pane: on and off on the press
+/// springs, a blink you catch rather than watch.
+pub(crate) fn bell(t: &Tokens) -> Transition {
+    fade_on(t.motion.press, t)
+}
+
 /// A split's container and the sides in it: no entrance of their own, so
 /// a pane growing in (`pane`) or flying in shows at its own opacity. One
 /// a close or zoom takes fades on the stage's exit, as every removal

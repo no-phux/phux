@@ -202,7 +202,7 @@ fn a_bar_the_app_has_not_taken_yet_is_offered_again() {
     desk.machines.window = Some(app.handle());
     // No loop runs it: Rune says so, and the next poll tries again.
     desk.sync_menu();
-    assert!(desk.menu_bar.shown.is_none());
+    assert!(desk.features.menu_bar.shown.is_none());
     // The window reports placements; only full screen changes the bar.
     assert!(!desk.window_placed(rune::WindowPlacement::default()));
     let full = rune::WindowPlacement {

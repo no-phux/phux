@@ -263,7 +263,7 @@ impl Desk {
         self.say(kind, text);
         let seen = self.focused && self.on_screen().contains(terminal);
         if note.level != NoteLevel::Info && !seen && self.settings.notifications {
-            self.inbox.alerts.post_now(Alert {
+            self.inbox.alerts.post_now(&Alert {
                 // One per pane, so a newer note replaces the last.
                 id: format!("{terminal}:note"),
                 title: format!("{who}: {}", note.title),
@@ -272,6 +272,8 @@ impl Desk {
                     id: terminal.clone(),
                     session,
                 },
+                status: None,
+                actions: crate::alerts::Actions::None,
             });
         }
         true

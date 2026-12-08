@@ -51,11 +51,15 @@ mod category;
 mod ergonomics;
 mod labs;
 mod levels;
+mod login;
 mod look;
+mod mac;
 pub(super) mod pair;
 mod sidebar;
+mod switches;
 
 pub(crate) use category::Category;
+pub(crate) use login::{can_change as login_can_change, detail as login_detail};
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -70,6 +74,8 @@ pub struct SettingsUi {
     pub back_from_themes: bool,
     /// Pair a phone: the code on screen and the devices that can connect.
     pub pairing: pair::Pairing,
+    /// Open at login, as the system last said.
+    pub login: login::LoginItem,
     /// How far down a phone's category list is, as it reports.
     pub list_scroll: crate::desk::phone::navigation::Offset,
     /// Where the list goes back to once it is laid out again: where a
@@ -126,6 +132,8 @@ pub struct Settings {
     pub session_actions: bool,
     pub session_indicators: bool,
     pub square_phone_corners: bool,
+    /// The quick terminal's privacy and the menu bar icon.
+    pub mac: mac::MacSettings,
 }
 
 impl Settings {
@@ -145,6 +153,7 @@ impl Settings {
             session_actions: prefs.get("session_actions").unwrap_or(true),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
+            mac: mac::MacSettings::load(prefs),
             // Only `[rune] sidebar-width` sets it so far.
             sidebar_width: None,
             notifications: prefs.get("notifications").unwrap_or(true),
@@ -187,6 +196,7 @@ impl Settings {
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),
+            mac: self.mac.over(file),
             density: self.density,
             pin_arrows: self.pin_arrows,
             accessory_symbols: self.accessory_symbols,
@@ -246,9 +256,9 @@ impl Desk {
     /// The `[rune]` table `copy_config` writes. A key newer builds added
     /// is written only when it isn't its default, so the table still
     /// loads in an older phux, whose `[rune]` refuses keys it doesn't know.
-    pub(super) fn config_table(&self) -> RuneCfg {
+    pub(crate) fn config_table(&self) -> RuneCfg {
         let settings = &self.settings;
-        RuneCfg {
+        let mut table = RuneCfg {
             theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
             font_size: Some(settings.font_size),
             interface_size: Some(settings.interface_size),
@@ -264,7 +274,9 @@ impl Desk {
             title_bar: Some(settings.title_bar),
             system_accent: settings.system_accent.then_some(true),
             ..RuneCfg::default()
-        }
+        };
+        settings.mac.table(&mut table);
+        table
     }
 
     /// Set the interface size; `None` is 100%. Like `zoom`, a file's
@@ -384,7 +396,10 @@ impl Desk {
     /// Omarchy's theme, Pair a phone's answers and the end of a closed
     /// page's exit. True when any changed what is on screen.
     pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
-        self.follow_omarchy() | self.pump_pairing(tx) | self.settle_settings(tx)
+        self.follow_omarchy()
+            | self.pump_pairing(tx)
+            | self.pump_login_item()
+            | self.settle_settings(tx)
     }
 
     fn follow_omarchy(&mut self) -> bool {
@@ -427,64 +442,6 @@ impl Desk {
             .prefs
             .set("theme", &theme.map_or(String::new(), |t| t.id.to_owned()));
         self.apply_theme();
-    }
-
-    pub fn toggle_notifications(&mut self) {
-        if self.file_managed(self.file.notifications.is_some()) {
-            return;
-        }
-        self.settings.notifications = !self.settings.notifications;
-        let _ = self
-            .prefs
-            .set("notifications", &self.settings.notifications);
-    }
-
-    pub fn toggle_option_as_meta(&mut self) {
-        if self.file_managed(self.file.option_as_meta.is_some()) {
-            return;
-        }
-        self.settings.option_as_meta = !self.settings.option_as_meta;
-        let _ = self
-            .prefs
-            .set("option_as_meta", &self.settings.option_as_meta);
-    }
-
-    pub fn toggle_copy_on_select(&mut self) {
-        if self.file_managed(self.file.copy_on_select.is_some()) {
-            return;
-        }
-        self.settings.copy_on_select = !self.settings.copy_on_select;
-        let _ = self
-            .prefs
-            .set("copy_on_select", &self.settings.copy_on_select);
-    }
-
-    pub fn toggle_wheel_arrows(&mut self) {
-        if self.file_managed(self.file.wheel_arrows.is_some()) {
-            return;
-        }
-        self.settings.wheel_arrows = !self.settings.wheel_arrows;
-        let _ = self.prefs.set("wheel_arrows", &self.settings.wheel_arrows);
-    }
-
-    pub fn toggle_confirm_close(&mut self) {
-        if self.file_managed(self.file.confirm_close.is_some()) {
-            return;
-        }
-        self.settings.confirm_close = !self.settings.confirm_close;
-        let _ = self
-            .prefs
-            .set("confirm_close", &self.settings.confirm_close);
-    }
-
-    pub fn toggle_system_accent(&mut self) {
-        if self.file_managed(self.file.system_accent.is_some()) {
-            return;
-        }
-        self.settings.system_accent = !self.settings.system_accent;
-        let _ = self
-            .prefs
-            .set("system_accent", &self.settings.system_accent);
     }
 
     /// Selection finished: hand it to the clipboard when asked to.

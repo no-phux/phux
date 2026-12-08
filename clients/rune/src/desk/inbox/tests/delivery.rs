@@ -174,3 +174,62 @@ fn a_successful_manual_retry_replaces_the_previous_failure_feedback() {
     assert_eq!(crate::test_support::notice(&rt.state), "Answer sent.");
     assert!(rt.state.inbox.reply.text.is_empty());
 }
+
+#[test]
+fn a_reply_from_a_notification_answers_where_the_question_is() {
+    let (_client, mut rt) = fixture();
+    let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    // Out of sight, so the question raises its alert.
+    rt.update(|d, _| d.focused = false);
+    rt.update(|d, _| {
+        d.sync_alerts();
+    });
+    let before = crate::alerts::BROUGHT.get();
+    rt.update(|d, _| {
+        d.inbox.alerts.deliver(rune_notify::Click {
+            id: format!("{terminal}:ask:first"),
+            info: vec![
+                ("rune.action".into(), "reply".into()),
+                ("rune.input.reply".into(), "yes".into()),
+            ],
+        });
+        d.sync_alerts();
+    });
+    assert!(
+        rt.state.answering(&terminal),
+        "the answer went to the terminal that asked"
+    );
+    assert_eq!(
+        crate::alerts::BROUGHT.get(),
+        before,
+        "answering from the notification leaves the window where it is"
+    );
+}
+
+#[test]
+fn a_bell_in_view_lights_its_pane_and_one_out_of_view_does_not() {
+    let (client, mut rt) = fixture();
+    let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    rt.update(|d, tx| {
+        d.focused = true;
+        let bell = Event::Bell {
+            terminal_id: terminal.clone(),
+        };
+        assert!(d.apply(&client, bell, tx));
+    });
+    assert!(rt.state.inbox.alerts.bell.lit(&terminal));
+    rt.update(|d, _| {
+        d.clock += crate::alerts::bell::FLASH_SECS;
+        d.sync_alerts();
+    });
+    assert!(!rt.state.inbox.alerts.bell.lit(&terminal));
+    // In a window in the background, the bell is the inbox's.
+    rt.update(|d, tx| {
+        d.focused = false;
+        let bell = Event::Bell {
+            terminal_id: terminal.clone(),
+        };
+        d.apply(&client, bell, tx);
+    });
+    assert!(!rt.state.inbox.alerts.bell.lit(&terminal));
+}

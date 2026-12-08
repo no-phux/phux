@@ -214,7 +214,7 @@ fn prepare_window(
     let window = app.handle();
     features::launch(&window);
     if let Some(panel) = panel {
-        window.update(move |desk, _| desk.arm_quick(panel));
+        window.update(move |desk, _| desk.arm_quick(panel.0, panel.1));
     }
     window
 }

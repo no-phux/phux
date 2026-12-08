@@ -46,9 +46,26 @@ pub(in crate::ui) fn card(content: El, ground: Color, lit: Lit, t: &Tokens) -> E
     rimmed(None, content, ground, lit, t)
 }
 
-/// [`card`] for the pane `id`, whose edge flies with it (see [`keyed`]).
-pub(super) fn pane_card(id: &ResourceId, content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
-    rimmed(Some(id), content, ground, lit, t)
+/// [`card`] for the pane `id`, whose edge flies with it (see [`keyed`]),
+/// lit for a moment when a program rings its bell where you can see it.
+pub(super) fn pane_card(
+    desk: &Desk,
+    id: &ResourceId,
+    content: El,
+    ground: Color,
+    lit: Lit,
+    t: &Tokens,
+) -> El {
+    let card = rimmed(Some(id), content, ground, lit, t);
+    if !desk.inbox.alerts.bell.lit(id) {
+        return card;
+    }
+    card.child(
+        rim(lit.radius(t))
+            .key("rim-bell")
+            .border(t.space.focus_ring.width, t.roles.status.needs_you.paint())
+            .transition(crate::ui::motion::bell(t)),
+    )
 }
 
 fn rimmed(id: Option<&ResourceId>, content: El, ground: Color, lit: Lit, t: &Tokens) -> El {

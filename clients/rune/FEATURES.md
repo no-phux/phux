@@ -29,7 +29,8 @@ picker/input and diagnostics sheet, and manifest pane/profile palette discovery
 `plugins::ui`, the in-app plugin UI ([PLUGIN_UI.md](PLUGIN_UI.md)),
 lifecycle, the sheet, the sidebar, the title bar and the palette; and
 `opened` lifecycle, for what macOS hands the app (folders, services,
-AppleScript, the Dock menu).
+AppleScript, the Dock menu); and `status_item` lifecycle, for the menu bar
+icon and its menu.
 
 ## Left direct
 
