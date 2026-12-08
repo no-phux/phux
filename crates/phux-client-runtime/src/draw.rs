@@ -13,7 +13,9 @@
 //! rectangle and draw a string at a point can paint a terminal from it.
 //! Paint in this order: the default background, `backgrounds`, a
 //! [`CursorPaint::solid`] cursor, `texts`, `blocks`, `decorations`, then any
-//! other cursor. A faint item paints at half alpha.
+//! other cursor. A faint item paints at half alpha. [`boxes`] turns drawn
+//! characters and block cells into device-pixel pieces, and [`underline`]
+//! turns decorations into device-pixel marks at a face's own lines.
 
 use phux_client_core::grid::{
     CELL_BLINK, CELL_BOLD, CELL_FAINT, CELL_INVERSE, CELL_INVISIBLE, CELL_ITALIC, CELL_SELECTED,
@@ -24,6 +26,7 @@ use crate::publication::{Cell, CellMetadata, CursorStyle, CursorWidth, GridFrame
 
 pub mod boxes;
 mod list;
+pub mod underline;
 
 pub use list::{BackgroundRun, BlockCell, Decoration, DrawList, TextRun};
 
