@@ -51,10 +51,10 @@ fn palette_rows() -> Vec<AllowRow> {
                         runs that twice, once to type it and once as it hands \
                         over to the sheet the command opens";
     vec![
-        AllowRow::new("ink-overlap", "grid-@", "rename/", READ).max(66),
+        AllowRow::new("ink-overlap", "grid-@", "rename/", READ).max(70),
         AllowRow::new("ink-overlap", "grid-@", "machines/", READ).max(29),
         AllowRow::new("ink-overlap", "grid-@", "popup/", READ).max(15),
-        AllowRow::new("ink-overlap", "grid-@", "help/", READ).max(13),
+        AllowRow::new("ink-overlap", "grid-@", "help/", READ).max(14),
         AllowRow::new(
             "ink-overlap",
             "palette",
@@ -66,7 +66,7 @@ fn palette_rows() -> Vec<AllowRow> {
         AllowRow::new(
             "jerk",
             "palette-scrim/#0/palette",
-            "popup/|rename/|help/",
+            "popup/|rename/|help/|machines/",
             "the palette's height eases to the rows each key leaves; a \
              command's name typed whole narrows them to one in a few keys, \
              and the next key retargets the ease while it is still closing",
@@ -94,7 +94,15 @@ fn find_rows() -> Vec<AllowRow> {
             "the history rail marks where the rows on screen stand, so it \
              lands with them at the match",
         )
-        .max(3),
+        .max(4),
+        AllowRow::new(
+            "pop-in",
+            "rail-hit-@1",
+            "find/",
+            "the rail's track arrives with the jump into history it marks, \
+             as the pill back to the live tail does",
+        )
+        .max(1),
         AllowRow::new(
             "",
             "live-@1",
