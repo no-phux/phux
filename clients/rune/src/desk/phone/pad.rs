@@ -158,13 +158,16 @@ impl Desk {
             return;
         };
         let sent = pad.moved([dx, dy], now);
-        let (_, wake) = pad.tick(now);
+        // A move during a repeat steers it, and the tick has already moved
+        // past the repeats come due: send them, or jitter eats the repeat.
+        let (due, wake) = pad.tick(now);
         if phase == Phase::Up {
             phone.pad = None;
         } else if let Some(wake) = wake {
             tx.wake_after(Duration::from_secs_f64(wake));
         }
-        let sent = [arrows(0, sent[0]), arrows(1, sent[1])];
+        let mut sent = vec![arrows(0, sent[0]), arrows(1, sent[1])];
+        sent.extend(due.map(|(axis, count)| arrows(axis, count)));
         self.send_arrows(&sent, tx);
     }
 

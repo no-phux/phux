@@ -62,6 +62,43 @@ fn a_finger_resting_out_on_the_pad_repeats_its_arrow_until_it_lifts() {
 }
 
 #[test]
+fn a_repeat_keeps_coming_through_a_resting_finger_s_jitter() {
+    let (client, mut rt) = fixture(true);
+    // No poll: every repeat that comes due reaches a move first, as one
+    // does whenever the host hands a touch over before the frame's poll.
+    rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
+    settle_springs(&mut rt);
+    let (x, y) = rt.find("phone-pad").unwrap();
+    let mut seconds = 10.0;
+    let mut finger = |rt: &mut Runtime<Desk>, phase, dx: f32| {
+        seconds += FRAME;
+        crate::mobile::touch(rt, 1, phase, x + dx, y, seconds);
+        rt.frame(FRAME);
+    };
+    finger(&mut rt, Started, 0.0);
+    for dx in 1..=40 {
+        finger(&mut rt, Moved, dx as f32);
+    }
+    let _ = arrows(&client);
+    // A real finger never holds still: it reports a fraction of a point
+    // of travel every frame it rests. The repeat still comes, both while
+    // it waits to start and once it runs.
+    for frame in 0..120u8 {
+        finger(&mut rt, Moved, 40.0 + f32::from(frame % 2) * 0.4);
+    }
+    let held = arrows(&client);
+    assert!(held.len() >= 6, "{held:?}");
+    // Steered further out, a move every frame: faster, none of it lost.
+    for frame in 0..60u8 {
+        finger(&mut rt, Moved, 100.0 + f32::from(frame % 2) * 0.4);
+    }
+    let fast = arrows(&client);
+    assert!(fast.len() >= 13, "{fast:?} at the full rate");
+    assert!(fast.iter().all(|key| *key == PhysicalKey::ArrowRight));
+    finger(&mut rt, Ended, 100.0);
+}
+
+#[test]
 fn a_latch_ticks_as_it_toggles() {
     let (_, mut rt) = fixture(true);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
