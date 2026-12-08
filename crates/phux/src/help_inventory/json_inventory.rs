@@ -78,6 +78,14 @@ const NO_JSON: &[(&str, &str)] = &[
     ("phux attach", "an interactive terminal client"),
     ("phux chat open", "an interactive terminal client"),
     ("phux chat run", "an interactive terminal client"),
+    (
+        "phux clipboard copy",
+        "reads the text to copy from standard input",
+    ),
+    (
+        "phux clipboard paste",
+        "prints the clipboard's text as it is",
+    ),
     ("phux completion", "prints a shell script"),
     ("phux config shell-integration", "prints a shell script"),
     (
