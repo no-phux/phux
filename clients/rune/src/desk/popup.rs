@@ -296,7 +296,7 @@ impl Desk {
                     self.connection.popup.server.clone(),
                     self.connection.popup.origin_epoch,
                 );
-                let view = intent.open(client, id);
+                let view = intent.open(client, id, self.connection.view_epoch);
                 if intent.refused() {
                     self.close_popup(client, false);
                     return true;
@@ -330,7 +330,7 @@ impl Desk {
             self.close_popup(client, false);
             return true;
         };
-        *view = intent.open(client, id);
+        *view = intent.open(client, id, self.connection.view_epoch);
         let opened = view.is_some();
         if intent.refused() {
             self.close_popup(client, false);

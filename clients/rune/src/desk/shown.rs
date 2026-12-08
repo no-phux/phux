@@ -297,7 +297,7 @@ impl Desk {
             .or_insert_with(|| {
                 super::view_intent::ViewIntent::new(client, terminal, server, epoch)
             });
-        if let Some(view) = intent.open(client, terminal) {
+        if let Some(view) = intent.open(client, terminal, epoch) {
             return Some(view);
         }
         if intent.refused() {
@@ -413,6 +413,9 @@ mod reconnect;
 
 #[cfg(test)]
 mod unstreamed;
+
+#[cfg(test)]
+mod resubscribed;
 
 #[cfg(test)]
 mod tests {
