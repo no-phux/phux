@@ -85,9 +85,11 @@ fn print_list(dirs: &[std::path::PathBuf], json: bool) -> Result<(), String> {
             &serde_json::json!({"schema_version": 1, "distros": distros, "search_dirs": dirs}),
         );
     }
+    let mut table = crate::human::Table::new(&["DISTRO", "PATH"]);
     for distro in distros {
-        outln!("{}\t{}", distro.name, distro.path.display());
+        table.row([distro.name, distro.path.display().to_string()]);
     }
+    table.print();
     Ok(())
 }
 

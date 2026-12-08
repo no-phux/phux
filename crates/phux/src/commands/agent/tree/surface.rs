@@ -21,6 +21,7 @@ pub(crate) enum SurfaceAction {
     /// Open a surface under the pane its producer runs in
     Open {
         /// The parent pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The window or display the surface mirrors.
         #[usage(long, value_name = "WINDOW")]
@@ -37,6 +38,7 @@ pub(crate) enum SurfaceAction {
     /// Replace the surface's image from a PNG or JPEG file, or stdin
     Publish {
         /// The surface.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The PNG or JPEG; stdin when absent.
         #[usage(long, value_name = "PATH")]
@@ -48,6 +50,7 @@ pub(crate) enum SurfaceAction {
     /// Write the surface's newest image to a file
     Snapshot {
         /// The surface.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Where the image goes; stdout when absent, unless stdout is a
         /// terminal.
@@ -110,6 +113,7 @@ pub(crate) enum SurfaceAction {
     /// Write every image as it arrives, each replacing the file
     Follow {
         /// The surface.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Where each image goes; stdout when absent.
         #[usage(long, value_name = "PATH")]

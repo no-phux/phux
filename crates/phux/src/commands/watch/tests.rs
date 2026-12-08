@@ -217,6 +217,18 @@ fn event_vocabulary_covers_every_rendered_name() {
     );
 }
 
+/// Every event name the client library prints is waitable, and the list
+/// stays sorted so `--until`'s error message reads well.
+#[test]
+fn vocabulary_is_sorted_and_covers_every_client_event_name() {
+    for name in phux_client::watch::EVENT_NAMES {
+        assert!(WATCH_EVENT_NAMES.contains(name), "{name}");
+    }
+    let mut sorted = WATCH_EVENT_NAMES.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(sorted, WATCH_EVENT_NAMES);
+}
+
 /// The name `--until` matches is byte-for-byte the `event` value on the
 /// `--json` line.
 #[test]
@@ -315,6 +327,7 @@ fn a_stamped_line_carries_seq_ts_and_actor() {
 fn a_malformed_after_cursor_is_a_usage_error_before_any_connection() {
     let code = super::run_watch(super::WatchArgs {
         session: Some("@1"),
+        all: false,
         until: &[],
         timeout: Some(1),
         after: Some("nope"),

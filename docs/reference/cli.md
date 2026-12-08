@@ -83,6 +83,7 @@ Flags:
       --rec-format <FMT>  Recording format, overriding PATH's extension
                           [possible values: cast, gif, apng]
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
       --skill [SCOPE]     Print agent guidance and exit
                           [possible values: quick, agent, terminal, full]
       --remote <HOST>     Attach to a phux server on another machine
@@ -164,6 +165,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux agent list
@@ -205,6 +207,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux agent app`
@@ -226,6 +229,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent app run`
@@ -268,6 +272,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent clear`
@@ -290,6 +295,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc`
@@ -319,6 +325,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc folder`
@@ -342,6 +349,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux agent doc follow`
@@ -363,6 +371,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux agent doc notifications`
@@ -382,6 +391,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc open`
@@ -402,6 +412,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc publish`
@@ -421,6 +432,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc serve`
@@ -441,6 +453,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent doc snapshot`
@@ -463,6 +476,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent emit`
@@ -493,6 +507,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent explain`
@@ -530,6 +545,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux agent install-claude`
@@ -548,6 +564,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent install-shim`
@@ -575,6 +592,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent list`
@@ -600,6 +618,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent log`
@@ -625,6 +644,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent native-command`
@@ -652,6 +672,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 ```
 
 ## `phux agent page`
@@ -685,6 +706,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page click`
@@ -705,6 +727,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page copy`
@@ -723,6 +746,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page drag`
@@ -747,6 +771,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page key`
@@ -766,6 +791,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page mirror`
@@ -799,6 +825,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent page navigate`
@@ -818,6 +845,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page paste`
@@ -840,6 +868,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page scroll`
@@ -860,6 +889,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent page type`
@@ -879,6 +909,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent prompt`
@@ -921,6 +952,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent question-receipt`
@@ -937,6 +969,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux agent questions`
@@ -954,6 +987,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent report-state`
@@ -973,6 +1007,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent respond-question`
@@ -989,6 +1024,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 ```
 
 ## `phux agent send-keys`
@@ -1020,6 +1056,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent session`
@@ -1043,6 +1080,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent session close`
@@ -1063,6 +1101,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent session open`
@@ -1091,6 +1130,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux agent set`
@@ -1124,6 +1164,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux agent show`
@@ -1142,6 +1183,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent start`
@@ -1186,6 +1228,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent stats`
@@ -1205,6 +1248,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent surface`
@@ -1233,6 +1277,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent surface follow`
@@ -1253,6 +1298,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux agent surface mirror`
@@ -1296,6 +1342,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent surface open`
@@ -1320,6 +1367,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux agent surface publish`
@@ -1339,6 +1387,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent surface snapshot`
@@ -1359,6 +1408,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent surface standing`
@@ -1379,6 +1429,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent surface targets`
@@ -1394,6 +1445,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent tree`
@@ -1424,6 +1476,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent tree click`
@@ -1453,6 +1506,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 ```
 
 ## `phux agent tree follow`
@@ -1473,6 +1527,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux agent tree mirror`
@@ -1500,6 +1555,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux agent tree open`
@@ -1519,6 +1575,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent tree publish`
@@ -1538,6 +1595,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent tree snapshot`
@@ -1556,6 +1614,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent uninstall-claude`
@@ -1570,6 +1629,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent uninstall-shim`
@@ -1587,6 +1647,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent usage`
@@ -1615,6 +1676,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux agent wait`
@@ -1649,6 +1711,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux api`
@@ -1677,6 +1740,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux api list
@@ -1703,6 +1767,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux api describe`
@@ -1721,6 +1786,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux api list`
@@ -1735,6 +1801,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux approvals`
@@ -1755,6 +1822,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux approvals
@@ -1783,6 +1851,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux approve 7
@@ -1812,6 +1881,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux archive export -o sessions.json
@@ -1836,6 +1906,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux archive import`
@@ -1859,6 +1930,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux ask`
@@ -1888,6 +1960,7 @@ Flags:
 
 Global flags:
       --socket <PATH>           Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>            Colour: auto (default), always, never
 
 Examples:
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
@@ -1992,6 +2065,7 @@ Recording:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux attach
@@ -2025,6 +2099,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux audit tail
@@ -2048,6 +2123,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux audit verify`
@@ -2064,6 +2140,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux channel`
@@ -2089,6 +2166,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux channel
@@ -2125,6 +2203,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux chat invite ana
@@ -2155,6 +2234,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux chat invite`
@@ -2180,6 +2260,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux chat join`
@@ -2202,6 +2283,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux chat open`
@@ -2224,6 +2306,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux chat read`
@@ -2244,6 +2327,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux chat run`
@@ -2268,6 +2352,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux chat send`
@@ -2291,6 +2376,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux chat status`
@@ -2311,6 +2397,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux claim`
@@ -2341,6 +2428,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux claim take src/auth --note "rewriting login"
@@ -2367,6 +2455,7 @@ Flags:
 
 Global flags:
       --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 ```
 
 ## `phux claim release`
@@ -2386,6 +2475,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux claim renew`
@@ -2407,6 +2497,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux claim take`
@@ -2431,6 +2522,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux completion`
@@ -2459,6 +2551,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux completion zsh --install
@@ -2509,6 +2602,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux config check
@@ -2533,6 +2627,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config check`
@@ -2562,6 +2657,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config distro`
@@ -2586,6 +2682,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config distro current`
@@ -2601,6 +2698,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config distro list`
@@ -2616,6 +2714,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config distro off`
@@ -2631,6 +2730,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config distro use`
@@ -2651,6 +2751,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config import-tmux`
@@ -2681,6 +2782,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux config init`
@@ -2709,6 +2811,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux config keys`
@@ -2732,6 +2835,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config labs`
@@ -2760,6 +2864,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux config labs list
@@ -2786,6 +2891,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config labs list`
@@ -2801,6 +2907,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config labs set`
@@ -2825,6 +2932,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config path`
@@ -2841,6 +2949,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config plugins`
@@ -2856,6 +2965,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config reload`
@@ -2877,6 +2987,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux config run`
@@ -2903,6 +3014,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux config shell-integration`
@@ -2927,6 +3039,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ eval "$(phux config shell-integration zsh)"
@@ -2958,6 +3071,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux cp`
@@ -2992,6 +3106,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux cp /srv/logs/app.log mini:
@@ -3024,6 +3139,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux credentials serve --name op
@@ -3054,6 +3170,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 ```
 
 ## `phux credentials serve`
@@ -3072,6 +3189,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 ```
 
 ## `phux deny`
@@ -3093,6 +3211,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux deny 7
@@ -3123,6 +3242,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux detach work
@@ -3149,6 +3269,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux doctor
@@ -3186,6 +3307,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux download /srv/logs/app.log
@@ -3253,6 +3375,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux forward -L 3000:localhost:8080
@@ -3278,6 +3401,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux forward ls`
@@ -3294,6 +3418,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git`
@@ -3324,6 +3449,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux git status @7
@@ -3349,6 +3475,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git diff`
@@ -3370,6 +3497,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git log`
@@ -3393,6 +3521,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git pr`
@@ -3411,6 +3540,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git show`
@@ -3430,6 +3560,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux git status`
@@ -3449,6 +3580,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux give`
@@ -3471,6 +3603,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux give work:1.0
@@ -3519,6 +3652,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux host add me@mini
@@ -3621,6 +3755,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 ```
 
 ## `phux host attach`
@@ -3638,6 +3773,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host color`
@@ -3666,6 +3802,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host disable`
@@ -3687,6 +3824,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host discover`
@@ -3709,6 +3847,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host enable`
@@ -3728,6 +3867,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host join`
@@ -3756,6 +3896,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host ls`
@@ -3776,6 +3917,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host minimal`
@@ -3802,6 +3944,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host minimal remove`
@@ -3819,6 +3962,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host minimal setup`
@@ -3850,6 +3994,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux host minimal sync`
@@ -3873,6 +4018,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux host minimal watch`
@@ -3893,6 +4039,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 ```
 
 ## `phux host rename`
@@ -3914,6 +4061,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host renew`
@@ -3945,6 +4093,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux host rm`
@@ -3969,6 +4118,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host show`
@@ -3989,6 +4139,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux host ticket`
@@ -4030,6 +4181,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux host upgrade`
@@ -4053,6 +4205,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux insert-pane`
@@ -4083,6 +4236,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux insert-pane work:1.0 @9
@@ -4124,6 +4278,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux kill work:1.0
@@ -4178,6 +4333,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 
 Examples:
     $ phux launch --list
@@ -4208,6 +4364,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux lock work:1
@@ -4242,6 +4399,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux logs
@@ -4257,9 +4415,10 @@ Examples:
 List sessions
 
 Prints one line per session: how many panes run, and only what needs you.
-Sessions that need you come first; past twenty lines the quiet ones collapse
-into a count. `SESSION` lists that session's panes. Does not start a server:
-with none running it says so and exits non-zero. `--json` is always complete.
+Sessions that need you come first; on a terminal, past twenty lines the quiet
+ones collapse into a count (a pipe gets every line). `SESSION` lists that
+session's panes. Does not start a server: with none running it says so and exits
+non-zero. `--json` is always complete.
 
 Usage: phux ls [FLAGS] [SESSION]
 
@@ -4268,6 +4427,9 @@ Arguments:
 
 Flags:
   -l, --detail         Show keys, lifetimes, tabs, and runs; never collapse.
+  -q, --quiet          Print only names, one per line: session names, a
+                       SESSION's pane ids (`@N`), or with `--all`
+                       `HOST<TAB>SESSION`.
       --json           Print JSON instead of text (`phux help json`).
       --remote <HOST>  Use the server on another machine (`phux help remote`).
   -a, --all            List this machine and every registered host (`phux host
@@ -4277,6 +4439,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux ls
@@ -4284,6 +4447,8 @@ Examples:
     $ phux ls -l work
 
     $ phux ls --all
+
+    $ phux ls -q
 
 See also: `phux status` reports on the server itself.
 ```
@@ -4313,6 +4478,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux lua check
@@ -4336,6 +4502,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux lua check`
@@ -4356,6 +4523,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux lua do`
@@ -4396,6 +4564,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 
 Examples:
     $ phux lua do dev_layout file=app.log
@@ -4421,6 +4590,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mail`
@@ -4454,6 +4624,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux mail send @749 -t login -m "tests pass on main"
@@ -4482,6 +4653,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mail hook-context`
@@ -4505,6 +4677,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mail read`
@@ -4524,6 +4697,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mail release`
@@ -4546,6 +4720,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mail send`
@@ -4572,6 +4747,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux mail wait`
@@ -4601,6 +4777,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux man`
@@ -4617,6 +4794,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux man | man -l -
@@ -4644,6 +4822,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux mcp
@@ -4681,6 +4860,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 
 Examples:
     $ phux migrate
@@ -4720,6 +4900,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux mission add "fix the login redirect"
@@ -4755,6 +4936,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 ```
 
 ## `phux mission archive`
@@ -4777,6 +4959,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 See also: `phux archive` exports sessions to a file.
 ```
@@ -4803,6 +4986,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 ```
 
 ## `phux mission keeper`
@@ -4827,6 +5011,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 ```
 
 ## `phux mission list`
@@ -4844,6 +5029,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mission restore`
@@ -4866,6 +5052,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 See also: `phux restore` and `phux relaunch` start panes again; this brings back
 a task.
@@ -4887,6 +5074,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux mission start`
@@ -4911,6 +5099,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux mv`
@@ -4941,6 +5130,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux mv @7 review
@@ -4967,6 +5157,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux native create -- htop
@@ -4990,6 +5181,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux native create`
@@ -5011,6 +5203,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 ```
 
 ## `phux new`
@@ -5057,6 +5250,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux new work
@@ -5093,6 +5287,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux notify "formatted 3 files"
@@ -5123,6 +5318,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux notify-mode @4 off
@@ -5154,6 +5350,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux omarchy setup --dry-run
@@ -5178,6 +5375,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux omarchy remove`
@@ -5195,6 +5393,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux omarchy setup`
@@ -5215,6 +5414,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux omarchy status`
@@ -5230,6 +5430,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux on`
@@ -5256,6 +5457,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 
 Examples:
     $ phux on bell --target @7 -- ./notify 'build pane'
@@ -5286,6 +5488,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux open-url https://phux.sh
@@ -5322,6 +5525,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux organize --dry-run
@@ -5411,6 +5615,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 
 Examples:
     $ phux pair
@@ -5432,6 +5637,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
       --json           Print JSON instead of text (`phux help json`).
 ```
@@ -5452,6 +5658,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
       --tokens <PATH>          Credential store (default: `$PHUX_WS_TOKENS`).
       --json                   Print JSON instead of text (`phux help json`).
 ```
@@ -5476,6 +5683,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --tokens <PATH>  Credential store (default: `$PHUX_WS_TOKENS`).
       --json           Print JSON instead of text (`phux help json`).
 ```
@@ -5502,6 +5710,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
       --tokens <PATH>             Credential store (default: `$PHUX_WS_TOKENS`).
       --json                      Print JSON instead of text (`phux help json`).
 ```
@@ -5537,6 +5746,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux paste demo 'SELECT count(*) FROM users;'
@@ -5571,6 +5781,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux perf
@@ -5601,6 +5812,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux perf trace`
@@ -5624,6 +5836,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux pick`
@@ -5648,6 +5861,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux pick mini macbook powerhouse-1
@@ -5709,6 +5923,7 @@ Flags:
 
 Global flags:
       --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>       Colour: auto (default), always, never
 
 Examples:
     $ phux play demo.cast
@@ -5752,6 +5967,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux plugin list
@@ -5777,6 +5993,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin enable`
@@ -5795,6 +6012,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin inspect`
@@ -5816,6 +6034,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin install`
@@ -5850,6 +6069,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin link`
@@ -5869,6 +6089,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin list`
@@ -5884,6 +6105,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin log`
@@ -5911,6 +6133,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin new`
@@ -5936,6 +6159,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin restore`
@@ -5960,6 +6184,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin state-path`
@@ -5980,6 +6205,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux plugin unlink`
@@ -5998,6 +6224,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin update`
@@ -6027,6 +6254,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux plugin validate`
@@ -6045,6 +6273,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project`
@@ -6079,6 +6308,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux project open
@@ -6108,6 +6338,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project inspect`
@@ -6131,6 +6362,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project link`
@@ -6155,6 +6387,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project list`
@@ -6170,6 +6403,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project open`
@@ -6197,6 +6431,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project status`
@@ -6216,6 +6451,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project trust`
@@ -6236,6 +6472,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project unlink`
@@ -6258,6 +6495,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux project untrust`
@@ -6275,6 +6513,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux rec`
@@ -6342,6 +6581,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 Examples:
     $ phux rec -o demo.gif
@@ -6369,6 +6609,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux relaunch`
@@ -6395,6 +6636,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux relaunch @7
@@ -6429,6 +6671,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux relay run --listen 0.0.0.0:7443
@@ -6465,6 +6708,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux relay pair`
@@ -6493,6 +6737,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux relay run`
@@ -6524,6 +6769,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux rename`
@@ -6548,6 +6794,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux rename work build
@@ -6577,6 +6824,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux report
@@ -6605,6 +6853,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux report show`
@@ -6625,6 +6874,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux resize`
@@ -6652,6 +6902,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux resize demo 120x40
@@ -6683,6 +6934,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux resource show @7
@@ -6708,6 +6960,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux resource methods`
@@ -6729,6 +6982,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux resource show`
@@ -6754,6 +7008,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux resource wait`
@@ -6783,6 +7038,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux restore`
@@ -6810,6 +7066,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux restore
@@ -6842,6 +7099,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux rm @7
@@ -6883,6 +7141,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux run build "cargo test"
@@ -6903,6 +7162,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux runtime-info
@@ -6930,6 +7190,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux seen @4
@@ -6965,6 +7226,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux send-keys demo "echo hi" Enter
@@ -7033,6 +7295,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 
 Examples:
     $ phux server
@@ -7068,6 +7331,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux service`
@@ -7095,6 +7359,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux service install
@@ -7141,6 +7406,7 @@ Flags:
 
 Global flags:
       --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux service logs`
@@ -7158,6 +7424,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux service prune-logs`
@@ -7173,6 +7440,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux service reconcile`
@@ -7193,6 +7461,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux service status`
@@ -7207,6 +7476,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux service uninstall`
@@ -7221,6 +7491,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux share`
@@ -7260,6 +7531,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux share create --path /srv/docs docs
@@ -7294,6 +7566,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7312,6 +7585,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7332,6 +7606,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7354,6 +7629,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
       --json                 Print JSON instead of text (`phux help json`).
 ```
 
@@ -7391,6 +7667,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
       --json             Print JSON instead of text (`phux help json`).
 ```
 
@@ -7406,6 +7683,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7435,6 +7713,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
       --json                      Print JSON instead of text (`phux help json`).
 ```
 
@@ -7455,6 +7734,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
       --json             Print JSON instead of text (`phux help json`).
 ```
 
@@ -7479,6 +7759,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
       --json                 Print JSON instead of text (`phux help json`).
 ```
 
@@ -7503,6 +7784,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7526,6 +7808,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7545,6 +7828,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7564,6 +7848,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7586,6 +7871,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -7606,6 +7892,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
       --json                 Print JSON instead of text (`phux help json`).
 ```
 
@@ -7634,6 +7921,7 @@ Flags:
 
 Global flags:
       --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
       --json                      Print JSON instead of text (`phux help json`).
 ```
 
@@ -7667,6 +7955,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux signal build freeze
@@ -7707,6 +7996,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux skill
@@ -7739,6 +8029,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux skill setup`
@@ -7769,6 +8060,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux skill status`
@@ -7788,6 +8080,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux slot`
@@ -7814,6 +8107,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux slot add --to work:0.0 @9
@@ -7842,6 +8136,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux slot next`
@@ -7861,6 +8156,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux slot out`
@@ -7885,6 +8181,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux slot prev`
@@ -7904,6 +8201,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux snapshot`
@@ -7959,6 +8257,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux snapshot work
@@ -8023,6 +8322,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 
 Examples:
     $ phux spawn -- htop
@@ -8050,6 +8350,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux status
@@ -8079,6 +8380,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux swap-pane work:0.0 work:0.1
@@ -8109,6 +8411,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux tag add @7 build
@@ -8135,6 +8438,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux tag ls`
@@ -8153,6 +8457,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux tag rm`
@@ -8172,6 +8477,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux take`
@@ -8197,6 +8503,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux take work:1.0
@@ -8229,6 +8536,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux terminal run --session work -- cargo test
@@ -8254,6 +8562,7 @@ Flags:
 
 Global flags:
       --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux terminal operation`
@@ -8273,6 +8582,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 ```
 
 ## `phux terminal run`
@@ -8306,6 +8616,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
 ```
 
 ## `phux theme`
@@ -8335,6 +8646,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux theme list
@@ -8366,6 +8678,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux theme list`
@@ -8381,6 +8694,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux theme remove`
@@ -8400,6 +8714,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux theme set`
@@ -8422,6 +8737,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux theme show`
@@ -8443,6 +8759,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux unlock`
@@ -8464,6 +8781,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux unlock work:1
@@ -8521,6 +8839,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 
 Examples:
     $ phux update --check
@@ -8556,6 +8875,7 @@ Flags:
 
 Global flags:
       --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>          Colour: auto (default), always, never
 
 Examples:
     $ phux upgrade
@@ -8594,6 +8914,7 @@ Flags:
 
 Global flags:
       --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 Examples:
     $ phux upload @7 ./screenshot.png
@@ -8622,6 +8943,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux version
@@ -8680,6 +9002,7 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
 
 Examples:
     $ phux wait --until "BUILD SUCCESSFUL" build
@@ -8698,9 +9021,16 @@ Subscribes to the server's event stream and prints one event per line (one JSON
 object with `--json`). The subscription neither attaches nor resizes the pane.
 Omit TARGET for the most-recently-focused session.
 
+`--all` follows the whole server instead: every pane's events, and sessions and
+panes being created, renamed, moved and removed. Each line names its pane, or
+`server` for a server-wide event.
+
 With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the
 first matching event and exits 0; `--timeout SECS` exits 124; a stream the
 server closes before an `--until` event exits 1.
+
+See also: `phux wait` blocks on a pane's screen, and `phux on` runs a command
+for each event.
 
 Usage: phux watch [FLAGS] [TARGET]
 
@@ -8708,11 +9038,15 @@ Arguments:
   [TARGET]  Target selector. Omit for the most-recently-focused session.
 
 Flags:
+      --all             Follow every pane and session on the server instead of
+                        one pane.
       --until <EVENT>   Exit 0 as soon as an event with this name arrives.
                         Repeatable. The names are the ones this stream prints,
                         such as `agent_state`, `asked`, `bell`,
-                        `command_finished`, `idle`, and `pane_closed`; an
-                        unrecognized name is a usage error (exit 2).
+                        `command_finished`, `idle`, `pane_closed`,
+                        `session_created`, and `session_renamed`; an
+                        unrecognized name is a usage error (exit 2) that lists
+                        them all.
       --timeout <SECS>  Give up after this many seconds (exit 124). Subscribing
                         always gets at least 2 seconds. Default: stream until
                         EOF or Ctrl-C.
@@ -8724,6 +9058,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux watch build
@@ -8731,6 +9066,8 @@ Examples:
     $ phux watch --json work:1.0
 
     $ phux watch --until asked --timeout 120 reviewer
+
+    $ phux watch --all --json | jq -c 'select(.event == "asked")'
 ```
 
 ## `phux whoami`
@@ -8752,6 +9089,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux whoami
@@ -8790,6 +9128,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux workload list
@@ -8862,6 +9201,7 @@ Flags:
 
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>             Colour: auto (default), always, never
       --json                     Print JSON instead of text (`phux help json`).
 ```
 
@@ -8888,6 +9228,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -8915,6 +9256,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -8931,6 +9273,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -8955,6 +9298,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -8980,6 +9324,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -9009,6 +9354,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -9032,6 +9378,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
       --json           Print JSON instead of text (`phux help json`).
 ```
 
@@ -9057,6 +9404,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 
 Examples:
     $ phux worktree new feature/login
@@ -9087,6 +9435,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux worktree new`
@@ -9119,6 +9468,7 @@ Flags:
 
 Global flags:
       --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux worktree open`
@@ -9143,6 +9493,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux worktree remove`
@@ -9168,4 +9519,5 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```

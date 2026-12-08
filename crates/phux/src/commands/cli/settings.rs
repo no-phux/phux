@@ -72,6 +72,7 @@ pub(crate) enum ThemeAction {
     /// ratio.
     Show {
         /// Catalog name. Omit for the theme `config.toml` selects.
+        #[usage(complete = crate::commands::completers::themes)]
         name: Option<String>,
 
         /// Print JSON instead of text (`phux help json`).
@@ -86,6 +87,7 @@ pub(crate) enum ThemeAction {
     /// removed so exactly one selects.
     Set {
         /// Catalog name (see `phux theme list`).
+        #[usage(complete = crate::commands::completers::themes)]
         name: Option<String>,
 
         /// A `colors.toml` to follow instead of a catalog name.
@@ -117,6 +119,7 @@ pub(crate) enum ThemeAction {
     #[usage(visible_aliases = ["rm"])]
     Remove {
         /// Catalog name.
+        #[usage(complete = crate::commands::completers::themes)]
         name: String,
     },
 }

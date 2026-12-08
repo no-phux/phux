@@ -44,9 +44,9 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 | `PHUX_LOG_FORMAT` | `text` (default) or `json`: the log line format. |
 | `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
-| `NO_COLOR` | Set (non-empty) to keep human output plain, including help and diagnostics. Overrides CLICOLOR_FORCE. |
+| `NO_COLOR` | Set (non-empty) to keep human output plain, including help and diagnostics. Overrides CLICOLOR_FORCE; `--color=always` overrides it. |
 | `CLICOLOR_FORCE` | Set (non-empty, not `0`) to colour human output even when piped. NO_COLOR and TERM=dumb still win. |
-| `CLICOLOR` | Set to `0` to disable colour in human output unless forced. Otherwise colour follows each destination stream's terminal. |
+| `CLICOLOR` | Set to `0` to disable colour in human output unless forced. Otherwise colour follows each destination stream's terminal. `--color=always\|never` overrides every colour variable. |
 | `TERM` | Set to `dumb` to keep human output plain, even when forced. |
 
 Run `phux server --listen 127.0.0.1:8787` to expose a port, with `[policy] mode = "paired"` in config.toml; see `phux server --help` for the remote and TLS details.

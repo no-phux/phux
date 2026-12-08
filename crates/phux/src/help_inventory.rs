@@ -8,6 +8,7 @@
 
 use crate::Cli;
 
+mod completers;
 mod pages;
 
 /// Concatenate the long help of every command in the tree (root + all

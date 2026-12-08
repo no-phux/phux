@@ -100,7 +100,7 @@ fn all_hosts_listing_groups_by_machine_and_keeps_a_down_host() {
         },
     ]);
     let mut table = super::glance_rows::glance_table();
-    table.extend(super::all_hosts::host_list_rows(&doc));
+    table.extend(super::all_hosts::host_list_rows(&doc, true));
     assert_eq!(
         table.lines(),
         [

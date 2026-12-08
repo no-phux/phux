@@ -262,8 +262,8 @@ pub(crate) fn split_dir(split: SpawnSplit) -> SplitDir {
     Direction::from(split).wire()
 }
 
-/// Print the freshly spawned Terminal id — human line or the stable JSON
-/// document ([`phux_client::spawn::spawned_document`], the builder the MCP
+/// Print the freshly spawned Terminal id — human line (the bare id when
+/// piped, [`crate::output::created`]) or the stable JSON document ([`phux_client::spawn::spawned_document`], the builder the MCP
 /// `phux_spawn` tool also returns).
 fn print_spawned(terminal_id: &ResourceId, replayed: bool, json: bool) -> ExitCode {
     if json {
@@ -276,7 +276,10 @@ fn print_spawned(terminal_id: &ResourceId, replayed: bool, json: bool) -> ExitCo
     } else {
         "Created pane"
     };
-    outln!("{verb} {selector}. Next: `phux snapshot {selector}`.");
+    created!(
+        selector,
+        "{verb} {selector}. Next: `phux snapshot {selector}`."
+    );
     ExitCode::SUCCESS
 }
 

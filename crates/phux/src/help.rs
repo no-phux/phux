@@ -121,12 +121,13 @@ where
         let arg = arg.as_ref();
         if arg == "-h" {
             requested = true;
-        } else if arg == "--socket" || arg == "--rec" {
+        } else if arg == "--socket" || arg == "--rec" || arg == "--color" {
             if args.next().is_none() {
                 return false;
             }
         } else if !arg.to_string_lossy().starts_with("--socket=")
             && !arg.to_string_lossy().starts_with("--rec=")
+            && !arg.to_string_lossy().starts_with("--color=")
         {
             return false;
         }
@@ -227,18 +228,20 @@ pub(crate) fn rewrite_help_verb(mut raw: Vec<std::ffi::OsString>) -> Vec<std::ff
 }
 
 /// Where the `help` word sits in argv (after the binary), looking past a
-/// leading global `--socket PATH` the way `-h` detection does, so
-/// `phux --socket X help ls` reads the same as `phux help ls`. `None` when
-/// the first verb-position word is anything else.
+/// leading global `--socket PATH` or `--color WHEN` the way `-h`
+/// detection does, so `phux --socket X help ls` reads the same as `phux
+/// help ls`. `None` when the first verb-position word is anything else.
 pub(crate) fn help_word_index(args: &[std::ffi::OsString]) -> Option<usize> {
     let mut at = 0;
     while let Some(arg) = args.get(at) {
         if arg == "help" {
             return Some(at);
         }
-        if arg == "--socket" {
+        if arg == "--socket" || arg == "--color" {
             at += 2;
-        } else if arg.to_string_lossy().starts_with("--socket=") {
+        } else if arg.to_string_lossy().starts_with("--socket=")
+            || arg.to_string_lossy().starts_with("--color=")
+        {
             at += 1;
         } else {
             return None;

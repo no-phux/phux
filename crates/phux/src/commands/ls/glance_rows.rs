@@ -24,10 +24,10 @@ pub(crate) fn glance_table() -> Table {
 }
 
 /// The default `phux ls` body: one glance row per session, sessions that
-/// need you first, collapsed past [`GLANCE_ROWS`] ([`collapse`]), grouped
-/// by host like the `-l` listing. Intake is left out while it holds
-/// nothing.
-pub(super) fn glance_rows(sources: Sources<'_>) -> Vec<Row> {
+/// need you first, collapsed past [`GLANCE_ROWS`] on a terminal
+/// ([`collapse`]), grouped by host like the `-l` listing. Intake is left
+/// out while it holds nothing.
+pub(super) fn glance_rows(sources: Sources<'_>, on_terminal: bool) -> Vec<Row> {
     let rows = glance::sessions(sources)
         .into_iter()
         .map(|(row, _)| row)
@@ -47,14 +47,16 @@ pub(super) fn glance_rows(sources: Sources<'_>) -> Vec<Row> {
             (row, project)
         })
         .collect();
-    let local = collapse_by_project(rows);
+    let local = collapse_by_project(rows, on_terminal);
     let snapshot = sources.snapshot;
     if snapshot.hosts().is_empty() {
         let mut rows = local;
         rows.extend(satellite_pane_glance_rows(sources));
         return rows;
     }
-    host_grouped_rows(snapshot, local, |host| satellite_glance_rows(sources, host))
+    host_grouped_rows(snapshot, local, |host| {
+        satellite_glance_rows(sources, host, on_terminal)
+    })
 }
 
 /// `local` (this host's rows) placed in the listing's host shape: flat,
@@ -69,7 +71,11 @@ pub(super) fn with_hosts(snapshot: &SessionSnapshot, local: Vec<Row>) -> Vec<Row
 /// One satellite's glance group: its header, then its sessions under the
 /// same rules as this host's ([`collapse`]). Its panes are left to
 /// `phux ls -l`.
-pub(super) fn satellite_glance_rows(sources: Sources<'_>, host: &HostInventory) -> Vec<Row> {
+pub(super) fn satellite_glance_rows(
+    sources: Sources<'_>,
+    host: &HostInventory,
+    on_terminal: bool,
+) -> Vec<Row> {
     if !host.is_reachable() {
         return vec![Row::line(format!("{} (unreachable)", host.host))];
     }
@@ -104,7 +110,11 @@ pub(super) fn satellite_glance_rows(sources: Sources<'_>, host: &HostInventory) 
             row
         })
         .collect();
-    rows.extend(collapse(glances).into_iter().map(|row| row.indented(1)));
+    rows.extend(
+        collapse(glances, on_terminal)
+            .into_iter()
+            .map(|row| row.indented(1)),
+    );
     rows
 }
 
@@ -147,13 +157,16 @@ pub(super) fn satellite_terminals<'a>(
 pub(super) const GLANCE_ROWS: usize = 20;
 
 /// `rows` as glance rows: sessions that need you first, then the rest,
-/// each group name-sorted. Past [`GLANCE_ROWS`], one line counts what was
-/// left out; a quiet session never displaces one that needs you.
-pub(super) fn collapse(rows: Vec<SessionGlance>) -> Vec<Row> {
+/// each group name-sorted. On a terminal, past [`GLANCE_ROWS`], one line
+/// counts what was left out; a quiet session never displaces one that
+/// needs you. Piped, every row is kept, so `phux ls | wc -l` and `grep`
+/// see every session.
+pub(super) fn collapse(rows: Vec<SessionGlance>, on_terminal: bool) -> Vec<Row> {
     collapse_by_project(
         rows.into_iter()
             .map(|row| (row, RowProject::default()))
             .collect(),
+        on_terminal,
     )
 }
 
@@ -168,13 +181,17 @@ pub(super) struct RowProject {
 /// [`collapse`], then the shown rows of one project grouped under a
 /// `NAME  project` row: the primary checkout one level in, its linked
 /// worktrees two. A project with one shown session stays a plain row.
-pub(super) fn collapse_by_project(mut rows: Vec<(SessionGlance, RowProject)>) -> Vec<Row> {
+pub(super) fn collapse_by_project(
+    mut rows: Vec<(SessionGlance, RowProject)>,
+    on_terminal: bool,
+) -> Vec<Row> {
     rows.sort_by(|(a, _), (b, _)| {
         (a.needs_you() == 0)
             .cmp(&(b.needs_you() == 0))
             .then_with(|| a.name.cmp(&b.name))
     });
-    let shown_len = rows.len().min(GLANCE_ROWS);
+    let limit = if on_terminal { GLANCE_ROWS } else { rows.len() };
+    let shown_len = rows.len().min(limit);
     let (shown, hidden) = rows.split_at(shown_len);
     let mut lines = project_grouped_glance(shown);
     if hidden.is_empty() {

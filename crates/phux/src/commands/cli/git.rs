@@ -28,6 +28,7 @@ pub(crate) enum GitAction {
     Status {
         /// Target selector: session, session:tab, session:tab.pane,
         /// @id, or `.` (focused).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         json: JsonOpt,
@@ -35,6 +36,7 @@ pub(crate) enum GitAction {
     /// One file's unified diff (unstaged unless --staged or --untracked)
     Diff {
         /// Target selector, as for `status`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Checkout-relative path.
         path: String,
@@ -50,6 +52,7 @@ pub(crate) enum GitAction {
     /// One page of history, newest first
     Log {
         /// Target selector, as for `status`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Only commits touching this checkout-relative path.
         path: Option<String>,
@@ -65,6 +68,7 @@ pub(crate) enum GitAction {
     /// Local and remote-tracking branches
     Branches {
         /// Target selector, as for `status`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         json: JsonOpt,
@@ -72,6 +76,7 @@ pub(crate) enum GitAction {
     /// The current branch's pull request and its checks, from the host's `gh`
     Pr {
         /// Target selector, as for `status`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         json: JsonOpt,
@@ -79,6 +84,7 @@ pub(crate) enum GitAction {
     /// One commit: message, files with line counts, and the patch
     Show {
         /// Target selector, as for `status`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// A commit id or a prefix of one (4 to 64 hex digits).
         sha: String,

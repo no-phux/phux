@@ -29,7 +29,7 @@ pub(crate) struct RecArgs {
 
     /// Pane selector, or the session to composite. Defaults to the
     /// focused pane, or the attached session with --composited.
-    #[usage(value_name = "TARGET")]
+    #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
 
     /// Output path. The extension picks the format unless --format is
@@ -123,7 +123,7 @@ pub(crate) struct PlayArgs {
 
     /// Selector for the pane the playback pane is created beside.
     /// Defaults to `.` (the focused pane). Never written to.
-    #[usage(value_name = "TARGET")]
+    #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) target: Option<String>,
 
     /// Playback rate. 1 is real time, 2 is twice as fast, 0.5 half

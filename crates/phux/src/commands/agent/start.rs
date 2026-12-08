@@ -34,7 +34,7 @@ use phux_protocol::wire::frame::{FrameKind, OrgFilter, Scope};
 
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::{json_err, parse_selector, resolve_target_for_input, sh_quote};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// First request id of the delegation round trips, clear of the ids the
 /// bind and the input batch use on the same connection.
@@ -1098,8 +1098,8 @@ fn report_submitted(req: &StartRequest<'_>, plan: &Plan, terminal: &ResourceId) 
         });
         return crate::output::json(&document);
     }
-    outln!("{label}\t{}\t{}\tsubmitted", req.name, plan.kind);
-    ExitCode::from(EXIT_SUCCESS)
+    created!(label, "{label}\t{}\t{}\tsubmitted", req.name, plan.kind);
+    ExitCode::SUCCESS
 }
 
 /// The success path: a qualifying publication arrived.
@@ -1164,14 +1164,15 @@ async fn report_ready(
         });
         return crate::output::json(&document);
     }
-    outln!(
+    created!(
+        label,
         "{label}\t{}\t{}\t{}\tready in {}ms",
         req.name,
         plan.kind,
         result.last.as_str(),
         latency.as_millis()
     );
-    ExitCode::from(EXIT_SUCCESS)
+    ExitCode::SUCCESS
 }
 
 /// The `readiness` sub-document: provenance, not a word.

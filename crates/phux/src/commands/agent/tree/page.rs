@@ -39,6 +39,7 @@ pub(crate) enum PageAction {
     /// Load a URL in a mirrored page
     Navigate {
         /// The page's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The URL to load.
         url: String,
@@ -49,6 +50,7 @@ pub(crate) enum PageAction {
     /// Click a mirrored page at a point of its surface image, in image pixels
     Click {
         /// The page's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Pixels from the image's left edge.
         #[usage(value_name = "X")]
@@ -66,6 +68,7 @@ pub(crate) enum PageAction {
     /// text.
     Drag {
         /// The document's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Where the press lands: pixels from the image's left edge.
         #[usage(value_name = "X1")]
@@ -86,6 +89,7 @@ pub(crate) enum PageAction {
     /// Type text into a mirrored page's focused field
     Type {
         /// The page's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The text to insert.
         text: String,
@@ -96,6 +100,7 @@ pub(crate) enum PageAction {
     /// Press one key in a mirrored page: Enter, Tab, Backspace, Escape, or an arrow
     Key {
         /// The page's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The key, e.g. `Enter` or `ArrowDown`.
         key: String,
@@ -106,6 +111,7 @@ pub(crate) enum PageAction {
     /// Scroll a mirrored page or screen by a delta in surface image pixels
     Scroll {
         /// The document's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Horizontal pixels; positive scrolls right.
         #[usage(value_name = "DX", allow_negative_numbers)]
@@ -123,6 +129,7 @@ pub(crate) enum PageAction {
     /// the paste chord.
     Paste {
         /// The document's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The text to paste.
         text: String,
@@ -133,6 +140,7 @@ pub(crate) enum PageAction {
     /// Print the host clipboard's text, read by a mirrored page's or screen's producer
     Copy {
         /// The document's surface or tree.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]

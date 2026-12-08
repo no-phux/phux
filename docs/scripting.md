@@ -121,12 +121,14 @@ resource instead. Terminal-only verbs refuse other resource kinds with
 ## Watching events
 
 `phux watch` streams a pane's events, one per line, or JSON lines with
-`--json`. `--until EVENT` exits 0 at the first match; the event names are in
+`--json`; `phux watch --all` streams every pane's and session's events at
+once. `--until EVENT` exits 0 at the first match; the event names are in
 the [CLI reference](./reference/cli.md#phux-watch).
 
 ```sh
 phux watch --until command_finished --timeout 600 @7
 phux watch --until asked --timeout 600 @7    # the agent asked a question
+phux watch --all --until session_created     # any new session
 phux resource wait --timeout 60 @7           # until the process exits
 ```
 

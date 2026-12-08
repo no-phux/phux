@@ -23,7 +23,7 @@ pub(crate) struct CpArgs {
     /// Destination host, written `HOST:` with no path.
     pub(crate) dst: String,
     /// Pane on the destination host. Without it, any live pane there.
-    #[usage(long, value_name = "TARGET")]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) pane: Option<String>,
     /// Overall deadline in seconds, bounded to 1..=3600.
     #[usage(long, default = "60", value_name = "SECS")]

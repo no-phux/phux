@@ -321,7 +321,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         name: "NO_COLOR",
         lines: &[
             "Set (non-empty) to keep human output plain, including help",
-            "and diagnostics. Overrides CLICOLOR_FORCE.",
+            "and diagnostics. Overrides CLICOLOR_FORCE; `--color=always`",
+            "overrides it.",
         ],
     },
     EnvVarSpec {
@@ -336,6 +337,7 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         lines: &[
             "Set to `0` to disable colour in human output unless forced.",
             "Otherwise colour follows each destination stream's terminal.",
+            "`--color=always|never` overrides every colour variable.",
         ],
     },
     EnvVarSpec {

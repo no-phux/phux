@@ -17,6 +17,7 @@ pub(crate) enum DocAction {
     /// Open a document under the pane its producer runs in
     Open {
         /// The parent pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The content type, a MIME type such as `text/markdown`.
         #[usage(long = "type", value_name = "MIME")]
@@ -31,6 +32,7 @@ pub(crate) enum DocAction {
     /// Replace the document from a file, or stdin
     Publish {
         /// The document resource.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The document; stdin when absent.
         #[usage(long, value_name = "PATH")]
@@ -45,6 +47,7 @@ pub(crate) enum DocAction {
     /// document goes only into a pipe.
     Snapshot {
         /// The document resource.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Where the document goes; stdout when absent.
         #[usage(long, value_name = "PATH")]
@@ -102,6 +105,7 @@ pub(crate) enum DocAction {
     /// Write every document as it arrives
     Follow {
         /// The document resource.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Where each document goes, replacing the file; stdout when absent.
         #[usage(long, value_name = "PATH")]

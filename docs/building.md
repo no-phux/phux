@@ -180,8 +180,10 @@ its last stderr line is the resume cursor:
 
 Pass `cursor` to `--after` to replay held events first. `cursor_void: true`
 (a previous server run) or a `journal_gap` event means events were missed:
-re-read `phux agent list`. `phux watch` takes one target; for a fleet, poll
-`phux agent list` and watch the panes you show.
+re-read `phux agent list`. For a fleet, `phux watch --all --json` streams
+every pane's events and the server's own (`session_created`,
+`resource_removed`, ...) on one connection, with the same cursor; each
+line's `event` names its kind, never `unknown` for one this phux knows.
 [`examples/agents/06-client.sh`](../examples/agents/06-client.sh) runs this
 whole loop against a throwaway server.
 

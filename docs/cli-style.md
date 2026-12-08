@@ -36,7 +36,8 @@ beside each rule. Pull requests are reviewed against the rest.
 - Every `--json` flag uses the same doc string, which points at
   `phux help json`. `--remote` takes `<HOST>` and points at
   `phux help remote`.
-- Global flags appear in one block, one line per flag.
+- Global flags appear in one block, one line per flag: `--socket` and
+  `--color`.
 - Every page and topic fits 80 columns.
 - A short summary has no trailing period. A long page opens with that
   summary.
@@ -73,4 +74,15 @@ beside each rule. Pull requests are reviewed against the rest.
 - Sentence case: "All checks passed".
 - Say what a number measures: "Serving since … (across upgrades)" and
   "Process uptime" are different clocks.
+- A verb that creates something prints only its id when stdout is not
+  a terminal, so `P=$(phux spawn ...)` captures `@7`. On a terminal it
+  prints the sentence, with the next command to run. Use `created!`
+  (`crates/phux/src/output.rs`).
+- A list that collapses or truncates for a person does so only on a
+  terminal. A pipe gets every row, and `-q` prints bare names, one per
+  line (`phux ls -q`).
+- Colour follows `--color auto|always|never`. With `auto`, a terminal is
+  coloured unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` says not;
+  `--color=always` wins over all of them. Every coloured stream goes
+  through `output::color_enabled`.
 - `--json` output is a contract. A human-output change never changes it.

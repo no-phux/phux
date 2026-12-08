@@ -18,6 +18,7 @@ pub(crate) enum AgentAction {
     /// assumes that a queued dialog response was consumed.
     NativeCommand {
         /// `AgentSession` resource @N, not the pane it belongs to.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         flags: NativeCommandFlags,
@@ -25,6 +26,7 @@ pub(crate) enum AgentAction {
     /// Read current questions from the server, without reading a title or transcript
     Questions {
         /// Exact local @N or AUTHORITY/^RESOURCE, not a focus selector.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
     },
     /// Respond to an exact structured question as a human; never types into a pane
@@ -57,6 +59,7 @@ pub(crate) enum AgentAction {
     Show {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -81,6 +84,7 @@ pub(crate) enum AgentAction {
     Set {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         #[usage(flatten)]
         flags: SetFlags,
@@ -88,6 +92,7 @@ pub(crate) enum AgentAction {
     /// Report hook-sourced lifecycle evidence to the pane's detector
     ReportState {
         /// Target selector (resolves to one pane).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Lifecycle evidence from the integration hook.
         #[usage(choices("working", "blocked", "done"))]
@@ -104,7 +109,7 @@ pub(crate) enum AgentAction {
     Wait {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
-        #[usage(conflicts("--any"))]
+        #[usage(complete = crate::commands::completers::targets, conflicts("--any"))]
         target: Option<String>,
         #[usage(flatten)]
         flags: super::action_flags::WaitFlags,
@@ -124,6 +129,7 @@ pub(crate) enum AgentAction {
     /// later one is refused as busy.
     Prompt {
         /// Target selector (resolves to one pane).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// The prompt text. Single-line: a raw newline is refused.
         text: String,
@@ -139,6 +145,7 @@ pub(crate) enum AgentAction {
     /// an agent to act on, use `phux agent prompt`.
     SendKeys {
         /// Target selector (resolves to one pane).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal
         /// text. A literal run immediately before `Enter` is sent as one
@@ -157,6 +164,7 @@ pub(crate) enum AgentAction {
     /// written. The answer rides one acknowledged, idempotent input batch.
     Answer {
         /// Target selector (resolves to one pane).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         flags: AnswerFlags,
@@ -188,6 +196,7 @@ pub(crate) enum AgentAction {
     Clear {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
+        #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
@@ -259,6 +268,7 @@ pub(crate) enum AgentAction {
     /// Prints nothing on success.
     Emit {
         /// The session: its resource id, the pane hosting it, or `%name`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         flags: EmitFlags,
@@ -271,6 +281,7 @@ pub(crate) enum AgentAction {
     /// already evicted exits 1 rather than skip them.
     Log {
         /// The session: its resource id, the pane hosting it, or `%name`.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         #[usage(flatten)]
         flags: LogFlags,

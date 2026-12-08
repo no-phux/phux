@@ -160,7 +160,7 @@ pub(crate) struct JsonOpt {
 #[derive(Debug, Args)]
 pub(crate) struct RemoteOpt {
     /// Use the server on another machine (`phux help remote`).
-    #[usage(long, value_name = "HOST")]
+    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
     pub(crate) remote: Option<String>,
 }
 

@@ -15,6 +15,7 @@ mod render;
 pub(crate) fn run(args: crate::commands::WatchArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::WatchArgs {
         session,
+        all,
         until,
         timeout,
         after,
@@ -22,6 +23,7 @@ pub(crate) fn run(args: crate::commands::WatchArgs, socket: Option<PathBuf>) -> 
     } = args;
     run_watch(WatchArgs {
         session: session.as_deref(),
+        all,
         until: &until,
         timeout,
         after: after.as_deref(),
@@ -40,13 +42,17 @@ const AGENT_STATE_EVENT: &str = "agent_state";
 
 /// The `event` names this stream emits, and so exactly the words `--until`
 /// accepts. The stream carries no `schema_version`, so this vocabulary is its
-/// compatibility unit (frozen by ADR-0071). Keep it sorted and in step with
-/// [`watch_event_kind`] and [`AGENT_STATE_EVENT`]; `unknown` is included because
-/// the stream really prints it for an event tag this binary predates.
+/// compatibility unit (frozen by ADR-0071): names are only ever added. Keep
+/// it sorted and a superset of [`phux_client::watch::EVENT_NAMES`] plus the
+/// record items; `unknown` is included because the stream really prints it
+/// for an event tag this binary predates.
 pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
+    "activation_changed",
+    "agent_request",
     AGENT_STATE_EVENT,
     "approval_decided",
     "approval_requested",
+    "arrangement_changed",
     "asked",
     "bell",
     "command_finished",
@@ -54,11 +60,28 @@ pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
     "controller_changed",
     "cwd_changed",
     "dirty",
+    "document_input",
+    "forward_accepted",
+    "forward_stopped",
     "idle",
+    "input_activity",
+    "intake_changed",
     "journal_gap",
+    "lease_changed",
+    "membership_changed",
+    "native_agent_result",
+    "open_url",
     "pane_closed",
     "pane_spawned",
     "ports_changed",
+    "resource_created",
+    "resource_removed",
+    "resource_renamed",
+    "session_created",
+    "session_deleted",
+    "session_lifetime_changed",
+    "session_project_set",
+    "session_renamed",
     "source_gap",
     "terminal_control",
     "title_changed",
@@ -94,6 +117,8 @@ pub(crate) fn gate_matches(name: &str, item: &WatchItem) -> bool {
 pub(crate) struct WatchArgs<'a> {
     /// Target selector; `None` means the most-recently-focused session.
     pub(crate) session: Option<&'a str>,
+    /// `--all`: follow the whole server rather than one pane.
+    pub(crate) all: bool,
     /// Event names that satisfy the watch. Empty streams until EOF/Ctrl-C.
     pub(crate) until: &'a [String],
     /// Seconds after which an unsatisfied watch gives up (exit 124).
@@ -112,6 +137,7 @@ pub(crate) struct WatchArgs<'a> {
 pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
     let WatchArgs {
         session,
+        all,
         until,
         timeout,
         after,
@@ -138,12 +164,15 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
         Err(err) => return crate::commands::resource::invalid_cursor(json, &err),
     };
 
+    let deadline = timeout.map(Duration::from_secs);
+    let socket_path = socket.unwrap_or_else(default_socket_path);
+    if all {
+        return watch_all(&socket_path, until, deadline, after, json);
+    }
     let selector = match parse_selector(session) {
         Ok(sel) => sel,
         Err(code) => return code,
     };
-    let deadline = timeout.map(Duration::from_secs);
-    let socket_path = socket.unwrap_or_else(default_socket_path);
     block_on(async move {
         // A resumed `@N` needs no live inventory: the replay can reach the
         // events of a pane that has since closed and was not retained.
@@ -178,6 +207,38 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
             tokio::pin!(stream);
             tokio::select! {
                 result = &mut stream => watch_exit(result, until, deadline, json, &socket_path),
+                _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
+            }
+        };
+        report_cursor(&resume, json);
+        code
+    })
+}
+
+/// `phux watch --all`: the server-wide stream under the same gate,
+/// deadline, Ctrl-C and resume-cursor rules as one pane's watch.
+fn watch_all(
+    socket_path: &Path,
+    until: &[String],
+    deadline: Option<Duration>,
+    after: Option<Cursor>,
+    json: bool,
+) -> ExitCode {
+    block_on(async move {
+        let mut resume = ResumeState::new(after);
+        let code = {
+            let stream = phux_client::watch::watch_fleet_resumable(
+                socket_path,
+                &mut resume,
+                deadline,
+                |item| {
+                    print_watch_item(&item, json);
+                    !until.iter().any(|name| gate_matches(name, &item))
+                },
+            );
+            tokio::pin!(stream);
+            tokio::select! {
+                result = &mut stream => watch_exit(result, until, deadline, json, socket_path),
                 _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
             }
         };

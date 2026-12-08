@@ -92,7 +92,7 @@ fn a_swarm_collapses_its_quiet_sessions() {
         .collect();
     rows[700].failed = 1;
     rows[900].waiting = 1;
-    let lines = flat(&super::glance_rows::collapse(rows));
+    let lines = flat(&super::glance_rows::collapse(rows, true));
     assert_eq!(
         lines.len(),
         super::glance_rows::GLANCE_ROWS + 1,
@@ -113,7 +113,7 @@ fn a_swarm_collapses_its_quiet_sessions() {
         })
         .collect();
     assert_eq!(
-        super::glance_rows::collapse(few).len(),
+        super::glance_rows::collapse(few, true).len(),
         3,
         "no count line when it fits"
     );
@@ -140,12 +140,15 @@ fn a_linked_session_glances_under_its_project() {
         identity,
         link: link.map(str::to_owned),
     };
-    let lines = flat(&super::glance_rows::collapse_by_project(vec![
-        (glance("main"), row(Some(phux), None)),
-        (glance("notes"), row(None, Some("phux"))),
-        (glance("ops-a"), row(None, Some("ops"))),
-        (glance("ops-b"), row(None, Some("ops"))),
-    ]));
+    let lines = flat(&super::glance_rows::collapse_by_project(
+        vec![
+            (glance("main"), row(Some(phux), None)),
+            (glance("notes"), row(None, Some("phux"))),
+            (glance("ops-a"), row(None, Some("ops"))),
+            (glance("ops-b"), row(None, Some("ops"))),
+        ],
+        true,
+    ));
     assert_eq!(
         lines,
         [
@@ -186,12 +189,15 @@ fn the_glance_groups_sessions_by_project() {
         identity,
         link: None,
     };
-    let rows = super::glance_rows::collapse_by_project(vec![
-        (glance("feat-auth", 1), of(Some(feat))),
-        (glance("scratch", 0), of(None)),
-        (glance("phux", 0), of(Some(main))),
-        (glance("other", 0), of(Some(lone))),
-    ]);
+    let rows = super::glance_rows::collapse_by_project(
+        vec![
+            (glance("feat-auth", 1), of(Some(feat))),
+            (glance("scratch", 0), of(None)),
+            (glance("phux", 0), of(Some(main))),
+            (glance("other", 0), of(Some(lone))),
+        ],
+        true,
+    );
     let mut table = super::glance_rows::glance_table();
     table.extend(rows);
     assert_eq!(
@@ -233,7 +239,7 @@ fn the_collapse_line_agrees_with_its_count() {
             row.waiting = 0;
             row.running = 1;
         }
-        flat(&super::glance_rows::collapse(rows))
+        flat(&super::glance_rows::collapse(rows, true))
             .pop()
             .unwrap_or_default()
     };
@@ -292,7 +298,7 @@ fn a_satellite_swarm_collapses_like_this_host() {
         organization: None,
         agents: &agents,
     };
-    let lines = flat(&super::glance_rows::glance_rows(sources));
+    let lines = flat(&super::glance_rows::glance_rows(sources, true));
     assert_eq!(
         lines[..4],
         [
@@ -359,7 +365,7 @@ fn unjoined_satellite_panes_glance_as_one_row_per_host() {
         agents: &agents,
     };
     assert_eq!(
-        flat(&super::glance_rows::glance_rows(sources)),
+        flat(&super::glance_rows::glance_rows(sources, true)),
         [
             "work | empty",
             "edge panes | needs you (1 failed), 299 running"
@@ -409,7 +415,7 @@ fn a_session_view_lists_panes_exceptions_first() {
         agents: &agents,
     };
     assert_eq!(
-        flat(&super::glance_rows::glance_rows(sources)),
+        flat(&super::glance_rows::glance_rows(sources, true)),
         ["api | needs you (1 agent waiting, 1 failed), 1 running"]
     );
     assert_eq!(
@@ -446,4 +452,43 @@ fn titles_and_directories_print_safely() {
             format!("{home}x")
         );
     }
+}
+
+/// Piped, the glance is never folded: a script reading `phux ls` sees
+/// every session, not the first twenty and a count.
+#[test]
+fn a_pipe_gets_every_session_uncollapsed() {
+    use phux_client::glance::SessionGlance;
+    let rows: Vec<SessionGlance> = (0..super::glance_rows::GLANCE_ROWS + 5)
+        .map(|n| SessionGlance {
+            name: format!("s{n:02}"),
+            running: 1,
+            ..SessionGlance::default()
+        })
+        .collect();
+    let lines = flat(&super::glance_rows::collapse(rows, false));
+    assert_eq!(
+        lines.len(),
+        super::glance_rows::GLANCE_ROWS + 5,
+        "{lines:?}"
+    );
+    assert!(
+        lines.iter().all(|line| !line.contains("quiet")),
+        "{lines:?}"
+    );
+}
+
+/// `phux ls -q` prints bare names: sessions, or one session's pane ids.
+#[test]
+fn quiet_lists_bare_names() {
+    let snapshot = federated_snapshot();
+    assert_eq!(
+        super::quiet::quiet_lines(&snapshot, None).ok(),
+        Some(vec!["work".to_owned()])
+    );
+    assert_eq!(
+        super::quiet::quiet_lines(&snapshot, Some("work")).ok(),
+        Some(vec!["@7".to_owned()])
+    );
+    assert!(super::quiet::quiet_lines(&snapshot, Some("nope")).is_err());
 }

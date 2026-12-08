@@ -23,7 +23,7 @@ pub(crate) struct SpawnArgs {
     pub(crate) satellite: Option<String>,
 
     /// Existing local pane beside which to place the new pane.
-    #[usage(long, value_name = "TARGET", conflicts("--satellite"))]
+    #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets, conflicts("--satellite"))]
     pub(crate) target: Option<String>,
 
     /// Placement axis: `horizontal` stacks the panes, `vertical`
@@ -105,6 +105,7 @@ pub(crate) struct SpawnArgs {
 )]
 pub(crate) struct InsertPaneArgs {
     /// Existing layout leaf beside which `NEW_PANE` is inserted.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
     /// Already-created pane to insert; no implicit spawn occurs.
     pub(crate) new_pane: String,
@@ -198,6 +199,7 @@ pub(crate) struct SwapPaneArgs {
 pub(crate) struct ResizeArgs {
     /// Target selector: session, session:tab, session:tab.pane,
     /// @id, or `.` (focused). `=` is unsupported by headless commands.
+    #[usage(complete = crate::commands::completers::targets)]
     pub(crate) target: String,
 
     /// New grid size, e.g. 120x40. Both axes are whole numbers of
@@ -237,7 +239,7 @@ pub(crate) struct TerminalArgs {
 )]
 pub(crate) struct ApiArgs {
     /// Registered phux host to connect to instead of the local server.
-    #[usage(long, value_name = "HOST")]
+    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
     pub(crate) remote: Option<String>,
     #[usage(subcommand)]
     pub(crate) action: ApiAction,
@@ -280,7 +282,7 @@ pub(crate) enum TerminalAction {
         #[usage(long = "idempotency-key", value_name = "HEX32")]
         idempotency_key: String,
         /// Read the receipt on a registered remote owner.
-        #[usage(long, value_name = "HOST")]
+        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
         remote: Option<String>,
     },
     /// Create, place, and start a pane from one strict JSON intention
@@ -307,7 +309,7 @@ pub(crate) struct TerminalRunArgs {
     pub(crate) session: String,
 
     /// Use a registered remote owner instead of the local socket.
-    #[usage(long, value_name = "HOST")]
+    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
     pub(crate) remote: Option<String>,
 
     /// Absolute directory on the owner. Defaults to the session's recorded directory.
@@ -370,7 +372,7 @@ pub(crate) enum ResourceAction {
         #[usage(long, value_name = "JSON")]
         request_json: String,
         /// Read from a registered remote host instead of the local socket.
-        #[usage(long, value_name = "HOST")]
+        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
         remote: Option<String>,
     },
 
@@ -387,7 +389,7 @@ pub(crate) enum ResourceAction {
         /// Target selector. A direct id (`@N`, `host/@N`) is read as given.
         /// Omit it inside a pane to show that pane (`$PHUX_TERMINAL_ID`);
         /// elsewhere the default is the most-recently-focused pane.
-        #[usage(value_name = "TARGET")]
+        #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
         target: Option<String>,
     },
 
@@ -413,7 +415,7 @@ pub(crate) enum ResourceAction {
 
         /// Target selector. A direct id (`@N`) is used as given, so a
         /// resource that already exited can still be waited on.
-        #[usage(value_name = "TARGET")]
+        #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
         target: String,
     },
 
@@ -427,7 +429,7 @@ pub(crate) enum ResourceAction {
         json: JsonOpt,
 
         /// Target selector. A direct id (`@N`, `host/@N`) is read as given.
-        #[usage(value_name = "TARGET")]
+        #[usage(value_name = "TARGET", complete = crate::commands::completers::targets)]
         target: String,
     },
 }
@@ -439,6 +441,7 @@ pub(crate) enum TagAction {
     #[usage(alias = "list")]
     Ls {
         /// Target selector (session, `session:tab`, `@id`, `.`, `#tag`).
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
 
         #[usage(flatten)]
@@ -448,6 +451,7 @@ pub(crate) enum TagAction {
     /// Add one or more tags to each pane a selector resolves to
     Add {
         /// Target selector.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Tags to add (the leading `#` is optional).
         #[usage(required)]
@@ -461,6 +465,7 @@ pub(crate) enum TagAction {
     #[usage(alias = "remove")]
     Rm {
         /// Target selector.
+        #[usage(complete = crate::commands::completers::targets)]
         target: String,
         /// Tags to remove (the leading `#` is optional).
         #[usage(required)]

@@ -45,6 +45,16 @@ fn load_config() -> Result<(phux_config::Config, Vec<PluginManifest>), String> {
     Ok((cfg, manifests))
 }
 
+/// Every catalog name, for shell completion; empty when the config does
+/// not load.
+pub(crate) fn catalog_names() -> Vec<String> {
+    load_config()
+        .map_or_else(|_| Vec::new(), |(_, manifests)| theme::catalog(&manifests))
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect()
+}
+
 fn list(json: bool) -> Result<ExitCode, String> {
     let (cfg, manifests) = load_config()?;
     let entries = theme::catalog(&manifests);
