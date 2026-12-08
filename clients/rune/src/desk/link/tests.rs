@@ -425,6 +425,18 @@ fn a_failed_search_keeps_the_last_known_server() {
 }
 
 #[test]
+fn only_the_main_window_starts_the_updater() {
+    // No waker, so nothing runs: the flag says whether it would.
+    let mut main = desk();
+    main.start_updater();
+    assert!(main.link.updater_started);
+    let mut extra = desk();
+    extra.machines.extra = Some("window-2".to_owned());
+    extra.start_updater();
+    assert!(!extra.link.updater_started, "one updater for the app");
+}
+
+#[test]
 fn a_failed_search_keeps_what_the_updater_manages() {
     let mut desk = desk();
     let target = (PathBuf::from("/phux"), PathBuf::from("/sock"));

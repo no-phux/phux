@@ -128,10 +128,18 @@ impl Desk {
         self.machines.extra.as_deref().unwrap_or(MAIN)
     }
 
+    /// Whether this is the main window, which keeps the run's one-per-app
+    /// duties: the updater, notifications and the Dock's badge. The quick
+    /// terminal and every New Window leave them to it, so nothing runs or
+    /// posts twice.
+    pub(crate) const fn is_main(&self) -> bool {
+        self.quick.is_none() && self.machines.extra.is_none()
+    }
+
     /// Whether this window posts the app's notifications and counts the
     /// Dock's badge: the main window, so no alert is posted twice.
     pub(crate) const fn posts_alerts(&self) -> bool {
-        self.quick.is_none() && self.machines.extra.is_none()
+        self.is_main()
     }
 
     /// Hear notification clicks, in the window that posts them only: the
