@@ -222,7 +222,9 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                     [0.0, s.titlebar_h],
                 ))
                  .children(status::hover_toolbar(desk, p, chrome)),
-        );
+        )
+        // Over both sides of the sidebar's edge, so after the stage.
+        .children(sidebar::edge::grip(desk, p));
     // No root paste hook: it would read the clipboard before anything here
     // saw the key. ⌘V and Edit ▸ Paste come to `Desk::key` instead, which
     // answers to the modal and keeps the terminal asked for.

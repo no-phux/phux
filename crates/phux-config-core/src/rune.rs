@@ -26,7 +26,8 @@ pub struct RuneCfg {
     /// percent: 0 is solid, 100 the most the chrome allows. 0 when unset.
     pub glass: Option<u8>,
     /// The sidebar's width in points, 160 to 480. Unset, it follows the
-    /// window: about a quarter of its width, 208 to 264.
+    /// window: about a quarter of its width, 208 to 264. Dragging the
+    /// sidebar's edge sets it too; this key wins when a window opens.
     pub sidebar_width: Option<f32>,
     /// Post desktop notifications for agents that need attention.
     pub notifications: Option<bool>,

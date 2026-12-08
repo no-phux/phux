@@ -38,6 +38,7 @@ pub(in crate::ui) use row::doing;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
+pub(super) mod edge;
 mod heading;
 pub(crate) use heading::Level as Heading;
 mod hosts;
@@ -464,6 +465,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         )
 }
 
+#[cfg(test)]
+mod edge_tests;
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]

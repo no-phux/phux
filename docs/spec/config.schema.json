@@ -1624,7 +1624,7 @@
         },
         "sidebar-width": {
           "default": null,
-          "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264.",
+          "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264. Dragging the\nsidebar's edge sets it too; this key wins when a window opens.",
           "format": "float",
           "type": [
             "number",

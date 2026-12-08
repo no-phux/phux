@@ -54,6 +54,7 @@ mod levels;
 mod look;
 pub(super) mod pair;
 mod sidebar;
+mod sidebar_edge;
 
 pub(crate) use category::Category;
 
@@ -145,8 +146,8 @@ impl Settings {
             session_actions: prefs.get("session_actions").unwrap_or(true),
             session_indicators: prefs.get("session_indicators").unwrap_or(true),
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
-            // Only `[rune] sidebar-width` sets it so far.
-            sidebar_width: None,
+            // The sidebar's dragged edge (`sidebar_edge`).
+            sidebar_width: prefs.get(sidebar_edge::PREF),
             notifications: prefs.get("notifications").unwrap_or(true),
             option_as_meta: prefs.get("option_as_meta").unwrap_or(false),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
