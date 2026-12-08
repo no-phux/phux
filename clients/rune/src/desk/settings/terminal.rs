@@ -113,16 +113,21 @@ impl Terminal {
         }
     }
 
-    /// Each blink phase in seconds; `None` never blinks.
-    pub(crate) fn blink_phase(&self) -> Option<f64> {
-        let millis = match self.cursor_blink {
+    /// Each blink phase in milliseconds, a configured one held to 100 to
+    /// 2000; `None` never blinks. What the cursor does and Settings says.
+    pub(crate) fn blink_millis(&self) -> Option<u16> {
+        Some(match self.cursor_blink {
             CursorBlink::Speed(BlinkSpeed::Off) => return None,
             CursorBlink::Speed(BlinkSpeed::Slow) => 900,
             CursorBlink::Speed(BlinkSpeed::Program | BlinkSpeed::Normal) => 600,
             CursorBlink::Speed(BlinkSpeed::Fast) => 350,
             CursorBlink::Millis(ms) => ms.clamp(100, 2000),
-        };
-        Some(f64::from(millis) / 1000.0)
+        })
+    }
+
+    /// Each blink phase in seconds; `None` never blinks.
+    pub(crate) fn blink_phase(&self) -> Option<f64> {
+        self.blink_millis().map(|ms| f64::from(ms) / 1000.0)
     }
 
     /// The `[rune]` keys these choices differ from the defaults in, laid

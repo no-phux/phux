@@ -96,6 +96,22 @@ fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
     }
 }
 
+/// A blink set in milliseconds reads as the cursor blinks it: held to its
+/// range, not as written.
+#[test]
+fn cursor_blink_says_the_phase_the_cursor_keeps() {
+    let mut rt = runtime((900.0, 720.0), false);
+    rt.update(|d, tx| {
+        d.settings_category(Category::Terminal);
+        d.settings.terminal.cursor_blink = phux_config_core::rune::CursorBlink::Millis(5000);
+        tx.instant();
+    });
+    rt.frame(1.0);
+    let tree = rt.accessibility_json();
+    let row = keyed(&tree, "settings-cursor-blink").expect("the row");
+    assert_eq!(row["value"], "2000 ms", "{row}");
+}
+
 #[test]
 fn theme_is_one_named_button_with_its_current_value_and_help_on_both_forms() {
     for phone in [false, true] {

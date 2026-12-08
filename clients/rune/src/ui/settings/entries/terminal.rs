@@ -105,7 +105,11 @@ pub(super) const CURSOR_BLINK: Spec = Spec {
                 BlinkSpeed::Fast => "Fast",
             }
             .to_owned(),
-            CursorBlink::Millis(ms) => format!("{ms} ms"),
+            // As the cursor blinks: held to 100 to 2000 ms.
+            CursorBlink::Millis(_) => {
+                let ms = d.settings.terminal.blink_millis().unwrap_or_default();
+                format!("{ms} ms")
+            }
         },
         press: Desk::next_cursor_blink,
         opens: false,
