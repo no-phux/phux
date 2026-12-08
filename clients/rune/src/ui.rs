@@ -60,6 +60,7 @@ mod spatial;
 mod state_marks;
 mod status;
 mod tabs;
+mod texture;
 mod tile;
 #[allow(clippy::disallowed_methods)] // owner path: the tokens' own raw values
 pub(crate) mod tokens;
@@ -228,6 +229,9 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // answers to the modal and keeps the terminal asked for.
     let root = ground(el().w_full().h_full(), desk.glass(), &t)
         .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
+        // The dither plate on the ground, under the chrome and panes:
+        // the texture language the themes and the site share (`texture`).
+        .children(texture::plate(p, desk.window_w, desk.window_height()))
         .child(main);
     crate::features::overlays(desk, p, cx);
     floating(root, desk, p, band, cx)
