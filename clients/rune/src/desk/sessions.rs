@@ -386,6 +386,8 @@ impl Desk {
             }
             self.hurry_link();
             self.recheck_pairing();
+            // Back from System Settings, maybe having approved Open at login.
+            self.settings_ui.login.lapse();
         }
         self.generation += 1;
     }

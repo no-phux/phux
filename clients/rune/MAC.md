@@ -27,8 +27,42 @@ bundle's `Info.plist`.
 - **Services.** Finder's services menu has **New phux Terminal at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).
+- **Menu bar.** File, Edit, View, Terminal, Window and Help hold every
+  command in groups, each with the chord `[rune.keys]` gives it now; a chord
+  you rebind shows its new keys, and one set to `"none"` shows none. Find is
+  under Edit. Toggles say what they will do (**Show Sidebar**, **Exit Full
+  Screen**), Zoom Pane and Lock Tab are checked while on, and a command with
+  nothing to act on is greyed out.
+- **Full screen.** A window closed full screen or zoomed reopens that way, on
+  the display it was on, unless `new-window-screen` names another one.
+  Leaving full screen returns to its last ordinary size.
+- **Open at login.** Settings → Notifications → **Open at login** registers
+  the app with System Settings → General → Login Items, so the quick
+  terminal's chord, notifications and the Dock's count work from boot. The
+  system owns the choice: when it waits for your approval the row says so
+  and opens Login Items, and it reads the system again each time Settings
+  shows or the window comes back, so an approval given there shows at once.
+  A build outside the app bundle can't register.
+- **Quick terminal privacy.** Screen sharing, recordings and screenshots
+  leave the quick terminal out (`[rune] quick-terminal-private`, on by
+  default; Settings → Terminal). This is the system's best effort, not a
+  guarantee against every capture tool.
 - **Dock menu.** **New Window**, **New Tab**, **New Session** and the front
   window's sessions, or **Open Inbox** when there are none.
+- **Menu bar icon.** Settings → Notifications → **Show in menu bar**
+  (`[rune] menu-bar-icon`, off by default) puts a prompt glyph in the menu
+  bar with how many things wait on you beside it. Its menu lists them (a
+  pick goes there), then your sessions, **New Session** and **Show phux**.
+  While it is up, closing the window keeps the app running, so the icon
+  stays; **Show phux** or the Dock brings the window back.
+- **Actionable notifications.** A held action's notification has
+  **Approve** and **Deny**; an agent's typed question has **Reply**, whose
+  text goes to that question through the stale-question gate. Neither
+  brings the window forward; a plain click does.
+- **Attention.** A blocked agent bounces the Dock icon until you look
+  (critical), a failed command bounces it once; `[rune.activity]` turns
+  each status's notification, Dock count, bounce and sound on or off
+  ([config](../../docs/config.md#program-activity)).
 - **AppleScript.** Script Editor's **Open Dictionary** lists three commands:
 
   ```applescript

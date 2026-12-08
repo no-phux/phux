@@ -66,7 +66,7 @@ const APP_ID: &str = "sh.phux.rune";
 const TRAFFIC_LIGHT_TOP: f32 = 14.0;
 /// A desktop window's size when nothing says otherwise, and its smallest,
 /// in points.
-const DESKTOP_SIZE: (f32, f32) = (1100.0, 720.0);
+const DESKTOP_SIZE: (f32, f32) = desk::window_frame::DEFAULT_SIZE;
 const DESKTOP_MIN_SIZE: (f32, f32) = (640.0, 360.0);
 const DESKTOP_CHROME: Chrome = Chrome {
     full_size_content: true,
@@ -144,19 +144,20 @@ pub fn run_desktop() {
     let size = frame.map_or(size, |f| {
         (f.size.0.max(min_size.0), f.size.1.max(min_size.1))
     });
-    let config = phux_config_core::loader::load_client().ok();
-    let screen = (config.as_ref())
-        .and_then(|config| config.rune.new_window_screen)
-        .unwrap_or_default();
+    let file = phux_config_core::loader::load_client().map_or_default(|config| config.rune);
+    let screen = file.new_window_screen.unwrap_or_default();
     // Display P3 is the window's colour space, fixed as it opens.
-    let p3 = desk::display_p3_at_launch(config.as_ref().map(|config| &config.rune));
+    let p3 = desk::display_p3_at_launch(Some(&file));
     grid::read_as_p3(p3);
-    let position = frame
-        .filter(|_| screen == NewWindowScreen::Current)
-        .map(|f| f.position);
+    // Where it was, as it was: full screen or zoomed comes back so too.
+    let restored = frame.filter(|_| screen == NewWindowScreen::Current);
+    let position = restored.map(|f| f.position);
     let spec = app_spec(size, min_size);
     perf::report_to_file();
-    let mut app = desk::with_menus(rune::App::new(spec).wide_color(p3));
+    let keys = keys::Keymap::new(&file.keys, file.key_defaults != Some(false));
+    let mut app = desk::with_menus(rune::App::new(spec).wide_color(p3), &keys)
+        .full_screen(restored.is_some_and(|f| f.full_screen))
+        .maximized(restored.is_some_and(|f| f.maximized));
     let window = prepare_window(&mut app, &resolved, phone);
     let app = app.init(move || {
         let mut desk = Desk::new(&resolved).with_phone(phone);
@@ -170,9 +171,10 @@ pub fn run_desktop() {
         desk
     });
     let app = ordinary(app, position)
-        // With the quick terminal's chord set, closing the window keeps the
-        // app for the chord; the Dock brings the window back. While another
-        // window is open, closing this one only hides it.
+        // With the quick terminal's chord set or the menu bar icon up,
+        // closing the window keeps the app for them; the Dock (or the icon's
+        // Show phux) brings the window back. While another window is open,
+        // closing this one only hides it.
         .keep_running()
         // What the system opens with the app reaches this, the first window,
         // and goes on to the window in front.
@@ -215,18 +217,20 @@ fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Des
         .modifier_keys()
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
         .on_focus(|desk: &mut Desk, focused, _| desk.window_focus(focused))
+        .on_placement(|desk: &mut Desk, placement, _| desk.window_placed(placement))
         .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn())
 }
 
-/// A window New Window opens, at `size` points and `position` pixels, whose
-/// `Desk` `init` makes from the window's own handle as it starts. Closing it
-/// ends it, unlike the main window.
+/// A window New Window opens, at `size` points and `position` pixels, its
+/// menu bar showing `keys`, whose `Desk` `init` makes from the window's own
+/// handle as it starts. Closing it ends it, unlike the main window.
 pub(crate) fn extra_window(
     size: (f32, f32),
     position: Option<(i32, i32)>,
+    keys: &keys::Keymap,
     init: impl FnOnce(rune::AppHandle<Desk>) -> Desk + 'static,
 ) -> rune::App<Desk> {
-    let app = desk::with_menus(rune::App::new(app_spec(size, DESKTOP_MIN_SIZE)));
+    let app = desk::with_menus(rune::App::new(app_spec(size, DESKTOP_MIN_SIZE)), keys);
     let me = app.handle();
     ordinary(app.init(move || init(me)), position)
 }
@@ -243,7 +247,7 @@ fn prepare_window(
     desk::windows::register(desk::windows::MAIN, window.clone());
     features::launch(&window);
     if let Some(panel) = panel {
-        window.update(move |desk, _| desk.arm_quick(panel));
+        window.update(move |desk, _| desk.arm_quick(panel.0, panel.1));
     }
     window
 }

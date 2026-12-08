@@ -70,3 +70,17 @@ pub struct OrganizeCfg {
     /// Decide by repository matching only and send nothing off the machine.
     pub offline: bool,
 }
+
+/// The `[notifications]` keys the desktop app falls back to where
+/// `[rune.activity]` leaves a status unset. The terminal UI owns the table
+/// and checks the rest of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct ClientNotifications {
+    /// `[notifications] blocked`.
+    pub blocked: Option<bool>,
+    /// `[notifications] done`.
+    pub done: Option<bool>,
+    /// `[notifications] sound`.
+    pub sound: Option<bool>,
+}

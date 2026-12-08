@@ -1,9 +1,9 @@
 //! The settings window's state: what is remembered between launches and how
 //! changing it reaches the runtime.
 
+use phux_config_core::RuneCfg;
 use phux_config_core::rune::{MotionStyle, TabBar, TitleBar};
 use phux_config_core::views::Density;
-use phux_config_core::RuneCfg;
 use rune::Tx;
 use rune::prefs::Prefs;
 
@@ -52,15 +52,19 @@ mod ergonomics;
 mod file;
 mod labs;
 mod levels;
+mod login;
 mod look;
+mod mac;
 pub(super) mod pair;
 mod pointer;
 mod sidebar;
 mod sidebar_edge;
+mod switches;
 mod terminal;
 
 pub(crate) use category::Category;
 pub(super) use file::load_file;
+pub(crate) use login::{can_change as login_can_change, detail as login_detail};
 pub(crate) use terminal::{FONT_WEIGHTS, Terminal, display_p3_at_launch};
 
 #[derive(Default, Debug)]
@@ -76,6 +80,8 @@ pub struct SettingsUi {
     pub back_from_themes: bool,
     /// Pair a phone: the code on screen and the devices that can connect.
     pub pairing: pair::Pairing,
+    /// Open at login, as the system last said.
+    pub login: login::LoginItem,
     /// How far down a phone's category list is, as it reports.
     pub list_scroll: crate::desk::phone::navigation::Offset,
     /// Where the list goes back to once it is laid out again: where a
@@ -141,6 +147,8 @@ pub struct Settings {
     pub session_actions: bool,
     pub session_indicators: bool,
     pub square_phone_corners: bool,
+    /// The quick terminal's privacy and the menu bar icon.
+    pub mac: mac::MacSettings,
 }
 
 impl Settings {
@@ -162,6 +170,7 @@ impl Settings {
             square_phone_corners: prefs.get("square_phone_corners").unwrap_or(false),
             // The sidebar's dragged edge (`sidebar_edge`).
             sidebar_width: prefs.get(sidebar_edge::PREF),
+            mac: mac::MacSettings::load(prefs),
             notifications: prefs.get("notifications").unwrap_or(true),
             option_as_meta: prefs.get("option_as_meta").unwrap_or(false),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
@@ -208,6 +217,7 @@ impl Settings {
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),
+            mac: self.mac.over(file),
             density: self.density,
             motion: file.motion.unwrap_or(self.motion),
             pin_arrows: self.pin_arrows,
@@ -346,7 +356,10 @@ impl Desk {
     /// Omarchy's theme, Pair a phone's answers and the end of a closed
     /// page's exit. True when any changed what is on screen.
     pub(super) fn pump_settings(&mut self, tx: &mut Tx) -> bool {
-        self.follow_omarchy() | self.pump_pairing(tx) | self.settle_settings(tx)
+        self.follow_omarchy()
+            | self.pump_pairing(tx)
+            | self.pump_login_item()
+            | self.settle_settings(tx)
     }
 
     fn follow_omarchy(&mut self) -> bool {
@@ -370,56 +383,6 @@ impl Desk {
             .prefs
             .set("theme", &theme.map_or(String::new(), |t| t.id.to_owned()));
         self.apply_theme();
-    }
-
-    pub fn toggle_notifications(&mut self) {
-        if self.file_managed(self.file.notifications.is_some()) {
-            return;
-        }
-        self.settings.notifications = !self.settings.notifications;
-        let _ = self
-            .prefs
-            .set("notifications", &self.settings.notifications);
-    }
-
-    pub fn toggle_option_as_meta(&mut self) {
-        if self.file_managed(self.file.option_as_meta.is_some()) {
-            return;
-        }
-        self.settings.option_as_meta = !self.settings.option_as_meta;
-        let _ = self
-            .prefs
-            .set("option_as_meta", &self.settings.option_as_meta);
-    }
-
-    pub fn toggle_copy_on_select(&mut self) {
-        if self.file_managed(self.file.copy_on_select.is_some()) {
-            return;
-        }
-        self.settings.copy_on_select = !self.settings.copy_on_select;
-        let _ = self
-            .prefs
-            .set("copy_on_select", &self.settings.copy_on_select);
-    }
-
-    pub fn toggle_confirm_close(&mut self) {
-        if self.file_managed(self.file.confirm_close.is_some()) {
-            return;
-        }
-        self.settings.confirm_close = !self.settings.confirm_close;
-        let _ = self
-            .prefs
-            .set("confirm_close", &self.settings.confirm_close);
-    }
-
-    pub fn toggle_system_accent(&mut self) {
-        if self.file_managed(self.file.system_accent.is_some()) {
-            return;
-        }
-        self.settings.system_accent = !self.settings.system_accent;
-        let _ = self
-            .prefs
-            .set("system_accent", &self.settings.system_accent);
     }
 
     /// Selection finished: hand it to the clipboard when asked to.

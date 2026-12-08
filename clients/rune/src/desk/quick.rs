@@ -107,8 +107,12 @@ impl Desk {
     }
 }
 
-/// Add the panel to `app`. The main window registers its chord.
-pub(crate) fn add(app: &mut rune::App<Desk>, resolved: Resolved) -> AppHandle<Desk> {
+/// Add the panel to `app`: its state's handle and its window's. The main
+/// window registers its chord and keeps it private.
+pub(crate) fn add(
+    app: &mut rune::App<Desk>,
+    resolved: Resolved,
+) -> (AppHandle<Desk>, rune::WindowHandle) {
     let main = app.handle();
     let panel = rune::App::new(crate::app_spec(SIZE, MIN_SIZE)).windowless();
     let me = panel.handle();
@@ -127,7 +131,6 @@ pub(crate) fn add(app: &mut rune::App<Desk>, resolved: Resolved) -> AppHandle<De
     let options = WindowOptions::launcher_panel()
         .macos(|native| native.collection_behavior(ALL_SPACES).corner_radius(12.0));
     app.window(WindowSpec::from_app("quick", panel).configured_options(options))
-        .0
 }
 
 /// The chord: hide the panel while it has the keyboard, else bring it in at

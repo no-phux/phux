@@ -19,6 +19,109 @@
       ],
       "description": "An action attached to a binding, hook, or status slot: a bare name or an\ninline table (`docs/config.md`)."
     },
+    "ActivityCfg": {
+      "additionalProperties": false,
+      "description": "`[rune.activity]`: one table per program status. A key left unset keeps\nthe app's default, or `[notifications]`' `blocked`, `done` and `sound`\nwhere the terminal UI's table sets them.",
+      "properties": {
+        "bell": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActivityChannels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A program rang the bell. Counts when unset; in the pane you are\nlooking at, the pane's border flashes and `sound` plays."
+        },
+        "blocked": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActivityChannels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An agent is blocked or asking you something. Notifies, counts on\nthe Dock and bounces its icon until you look when unset."
+        },
+        "done": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActivityChannels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An agent finished. Notifies and counts when unset."
+        },
+        "failed": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActivityChannels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A command failed. Notifies, counts and bounces the icon once when\nunset."
+        }
+      },
+      "type": "object"
+    },
+    "ActivityChannels": {
+      "additionalProperties": false,
+      "description": "What one status does. Each key left unset keeps the default.",
+      "properties": {
+        "badge": {
+          "description": "Count it on the Dock icon's badge.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "bounce": {
+          "description": "Bounce the Dock icon while another app is in front (macOS).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "notify": {
+          "description": "Post a system notification.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sound": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ActivitySound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Play a sound: `true` for the system's alert sound, a macOS system\nsound's name (`\"Glass\"`, `\"Ping\"`), or a path to a sound file."
+        }
+      },
+      "type": "object"
+    },
+    "ActivitySound": {
+      "anyOf": [
+        {
+          "description": "`false` is silent; `true` plays the system's alert sound.",
+          "type": "boolean"
+        },
+        {
+          "description": "A macOS system sound's name, or a path to a sound file.",
+          "type": "string"
+        }
+      ],
+      "description": "`sound`: off, the system's alert sound, or a named or file sound."
+    },
     "BlinkSpeed": {
       "description": "A named cursor blink speed.",
       "oneOf": [
@@ -1560,6 +1663,14 @@
       "additionalProperties": false,
       "description": "`[rune]` table: settings the Rune app otherwise keeps in its own prefs.\n\nA key set here wins over the app's saved choice and cannot be changed\nfrom Settings; an unset key stays the app's to remember.",
       "properties": {
+        "activity": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ActivityCfg"
+            }
+          ],
+          "description": "`[rune.activity.<status>]`: what `blocked`, `failed`, `done` and\n`bell` do: `notify`, `badge`, `bounce` and `sound`."
+        },
         "bold-is-bright": {
           "default": null,
           "description": "Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to\n15, like xterm's `boldColors`. Off when unset; true colour never\nbrightens.",
@@ -1753,6 +1864,14 @@
             "null"
           ]
         },
+        "menu-bar-icon": {
+          "default": null,
+          "description": "macOS: an icon in the menu bar with how many agents wait on you, and\na menu of them and your sessions. Off when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "minimum-contrast": {
           "default": null,
           "description": "The least contrast terminal text may have on its background, as\nWCAG's ratio from 1 to 21, like Ghostty's `minimum-contrast`: dimmer\ntext is lightened or darkened until it reads. 1 (off) when unset;\nmacOS Increase Contrast raises it to 4.5.",
@@ -1833,6 +1952,14 @@
           ],
           "default": null,
           "description": "The display edge the quick terminal drops from: `\"top\"` or `\"bottom\"`."
+        },
+        "quick-terminal-private": {
+          "default": null,
+          "description": "macOS: keep the quick terminal out of screen sharing, recordings and\nscreenshots. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "quick-terminal-size": {
           "default": null,
@@ -3094,6 +3221,7 @@
         "key-defaults": null,
         "line-height": null,
         "markdown-viewer": null,
+        "menu-bar-icon": null,
         "minimum-contrast": null,
         "motion": null,
         "new-window-screen": null,
@@ -3102,6 +3230,7 @@
         "padding-color": null,
         "quick-terminal": null,
         "quick-terminal-edge": null,
+        "quick-terminal-private": null,
         "quick-terminal-size": null,
         "recent-first": null,
         "sidebar-width": null,

@@ -93,10 +93,11 @@ mod worktree;
 
 pub(crate) use layout::SplitPath;
 pub(crate) use notice::{Notice, NoticeKind};
-pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
+pub(crate) use palette::{CONTEXT_MENU, MenuBar, TAB_MENU, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::{FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch};
+pub(crate) use settings::{login_can_change, login_detail};
 pub(crate) use tabs::{Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
@@ -306,6 +307,7 @@ impl Desk {
         let sidebar_views = config.sidebar.clone();
         let launch =
             launch_with_defaults(resolved, machine.is_some(), config.defaults.attach_session);
+        let tui_notifications = config.notifications;
         let file = config.rune;
         let key_error = apply_file_keys(&file);
         let file_error = file_error.or(key_error);
@@ -379,6 +381,8 @@ impl Desk {
             labs,
             file,
         };
+        desk.inbox.alerts.policy =
+            crate::alerts::Policy::new(&desk.file.activity, tui_notifications);
         if let Some(error) = file_error {
             desk.say(NoticeKind::Error, error);
         }
@@ -433,6 +437,7 @@ impl Desk {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
         let updated = updated | crate::features::before_poll(self);
+        self.sync_menu();
         let mut arrived = self.expire_notice(tx);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {

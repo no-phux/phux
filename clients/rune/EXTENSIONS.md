@@ -35,10 +35,13 @@ Confined `[ui]` scripts watch their files under the admitted native snapshot;
 they retain their existing explicit trust/capability checks, not an independent
 manifest identity registry.
 
-The palette, tabs, tooltips and context menus show effective chords. Rune's
-app-global macOS menu currently has no per-window accelerator provider, so it
-shows command names **without** potentially false default key equivalents.
-Keys-first dispatch still reaches the active window's effective map.
+The palette, tabs, tooltips, context menus and the macOS menu bar show
+effective chords. The menu bar takes each built-in command's first chord from
+the main window's `[rune.keys]` map and is handed to Rune again whenever that
+map reloads; a chord set to `"none"` shows no key equivalent. Plugin actions'
+chords stay out of the menu bar: plugins come and go per window, and the bar
+is the app's. Its items are keys-first, so a press still reaches the active
+window's effective map before the menu.
 
 ## Dialogue and ownership
 

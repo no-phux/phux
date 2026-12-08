@@ -151,6 +151,8 @@ glass = 40                        # macOS Liquid Glass behind the chrome, 0 to 1
 motion = "snappy"                 # "natural" (default), "snappy" or "off"
 sidebar-width = 280               # points, 160 to 480; unset follows the window or the dragged edge
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
+quick-terminal-private = true     # macOS: keep it out of screen sharing (default)
+menu-bar-icon = true              # macOS: a menu bar icon counting what waits on you
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 smooth-scroll = false             # wheel notches and Page Up/Down land whole rows
@@ -197,6 +199,31 @@ right-Cmd tap is the [chief of staff](./acp.md). `smooth-scroll` and
 `trackpad-gestures` are on unless set false ([pointer and
 trackpad](../clients/rune/POINTER.md)). `[rune.keys]` binds Rune's
 shortcuts ([Key bindings](./keys.md#rune-shortcuts)).
+
+### Program activity
+
+What Rune does when a terminal you aren't looking at reaches a status:
+one table per status, each key optional. A key left unset keeps Rune's
+default; `blocked`, `done` and `sound` in the terminal UI's
+`[notifications]` carry over until `[rune.activity]` sets them.
+
+```toml
+[rune.activity.blocked]   # an agent blocked or asking you
+notify = true             # system notification (default)
+badge = true              # counted on the Dock icon (default)
+bounce = true             # Dock icon bounces until you look (default)
+sound = "Glass"           # true: the alert sound; a system sound or a file
+
+[rune.activity.failed]    # a long command failed: notify, badge, one bounce
+[rune.activity.done]      # an agent finished: notify, badge
+notify = false
+
+[rune.activity.bell]      # a bell: counted; in view, the pane's edge flashes
+sound = true
+```
+
+`working` has no table: work under way never interrupts. Settings →
+Notifications turns all of them off at once.
 
 ### Markdown viewer
 

@@ -67,6 +67,8 @@ pub struct ClientConfig {
     pub sidebar: crate::views::SidebarViews,
     /// `[lua]`: the Rex-compatible Lua file this client loads.
     pub lua: crate::LuaCfg,
+    /// `[notifications]`: what the desktop app falls back to.
+    pub notifications: crate::ClientNotifications,
 }
 
 impl ClientConfig {
@@ -119,6 +121,14 @@ mod tests {
     use std::path::Path;
 
     use super::{ClientConfig, parse_client};
+
+    #[test]
+    fn reads_the_notification_keys_the_desktop_app_falls_back_to() {
+        let input = "[notifications]\ndone = false\nmode = \"system\"\n";
+        let config = parse_client(input, Path::new("config.toml")).expect("parses");
+        assert_eq!(config.notifications.done, Some(false));
+        assert_eq!(config.notifications.blocked, None);
+    }
 
     #[test]
     fn reads_its_tables_through_extends_and_ignores_the_rest() {

@@ -21,6 +21,8 @@ const CHORD: &str = "quick_terminal_chord";
 pub struct Chord {
     /// The panel the chord shows; `None` where there is none (the phone).
     pub(super) panel: Option<AppHandle<Desk>>,
+    /// The panel's window, kept out of captures while that's chosen.
+    window: Option<rune::WindowHandle>,
     /// The registration, while one holds.
     id: Option<ShortcutId>,
     /// Whether the quick terminal is on, as chosen or as the file says.
@@ -87,16 +89,19 @@ pub(crate) fn refusal(
 }
 
 impl Desk {
-    /// Launch: take the panel, and register the chord when it's on.
-    pub fn arm_quick(&mut self, panel: AppHandle<Self>) {
+    /// Launch: take the panel, keep it private as chosen, and register the
+    /// chord when it's on.
+    pub fn arm_quick(&mut self, panel: AppHandle<Self>, window: rune::WindowHandle) {
         let (on, chord) = at_launch(&self.file, &self.prefs);
         let shortcut = chord.parse::<Shortcut>();
         self.quick_chord = Chord {
             panel: Some(panel),
+            window: Some(window),
             on,
             recorder: ShortcutRecorderState::new(shortcut.clone().ok()),
             ..Chord::default()
         };
+        self.keep_quick_private();
         if !on {
             return;
         }
@@ -114,10 +119,19 @@ impl Desk {
         }
     }
 
+    /// Keep the panel out of screen sharing, recordings and screenshots
+    /// (`[rune] quick-terminal-private`), or let them see it.
+    pub(in crate::desk) fn keep_quick_private(&self) {
+        if let Some(window) = &self.quick_chord.window {
+            window.set_exclude_from_capture(self.settings.mac.quick_terminal_private);
+        }
+    }
+
     /// Closing the main window keeps the app while the chord can still bring
-    /// the panel: on macOS, where the Dock brings the window back.
+    /// the panel, or while the menu bar icon is up to count what waits and
+    /// bring the window back: on macOS, where the Dock brings it back too.
     pub const fn keeps_running(&self) -> bool {
-        cfg!(target_os = "macos") && self.quick_chord.id.is_some()
+        cfg!(target_os = "macos") && (self.quick_chord.id.is_some() || self.wants_status_item())
     }
 
     /// Settings' switch: register the recorded chord, or let it go.

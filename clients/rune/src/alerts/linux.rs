@@ -30,8 +30,21 @@ pub(super) fn on_click(f: impl Fn(String) + Send + Sync + 'static) {
     let _ = CLICK.set(Box::new(f));
 }
 
-pub(super) fn post(id: &str, title: &str, body: &str) {
+/// The freedesktop sound hint for `sound`: a theme sound's name, or a file.
+fn sound_hint(sound: &super::Sound) -> Option<String> {
+    match sound {
+        super::Sound::Off => None,
+        super::Sound::Alert => Some("--hint=string:sound-name:message-new-instant".to_owned()),
+        super::Sound::Named(path) if path.contains('/') => {
+            Some(format!("--hint=string:sound-file:{path}"))
+        }
+        super::Sound::Named(name) => Some(format!("--hint=string:sound-name:{name}")),
+    }
+}
+
+pub(super) fn post(id: &str, title: &str, body: &str, sound: &super::Sound) {
     let Ok(mut child) = Command::new("notify-send")
+        .args(sound_hint(sound))
         .args([
             "--app-name=Phux Rune",
             // Names the app to the daemon: its icon, and who to raise.

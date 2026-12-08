@@ -54,7 +54,7 @@ impl Desk {
     /// The `[rune]` table `copy_config` writes. A key newer builds added
     /// is written only when it isn't its default, so the table still
     /// loads in an older phux, whose `[rune]` refuses keys it doesn't know.
-    pub(in crate::desk) fn config_table(&self) -> RuneCfg {
+    pub(crate) fn config_table(&self) -> RuneCfg {
         let settings = &self.settings;
         let mut table = RuneCfg {
             theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
@@ -79,6 +79,7 @@ impl Desk {
             ..RuneCfg::default()
         };
         settings.terminal.table(&mut table);
+        settings.mac.table(&mut table);
         table
     }
 }

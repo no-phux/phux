@@ -12,6 +12,7 @@ use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
 mod ergonomics;
+mod mac;
 mod pointer;
 mod terminal;
 mod theme;
@@ -20,6 +21,7 @@ use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
+use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE};
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
 use terminal::{
     CONTRAST, CURSOR, CURSOR_BLINK, DISPLAY_P3, EXTENDED_PALETTE, FONT_WEIGHT, LINE_HEIGHT, PADDING,
@@ -413,7 +415,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 39] = [
+static SPECS: [&Spec; 42] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -446,7 +448,10 @@ static SPECS: [&Spec; 39] = [
     &ACCESSORY_NAVIGATION,
     &QUICK_TERMINAL,
     &QUICK_CHORD,
+    &QUICK_PRIVATE,
     &NOTIFICATIONS,
+    &MENU_BAR_ICON,
+    &LOGIN_ITEM,
     &HOSTS,
     &PAIR_PHONE,
     &DEVELOPER_MODE,

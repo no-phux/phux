@@ -1,10 +1,13 @@
 //! System notifications for what needs you while you are looking elsewhere,
-//! and the Dock's count.
+//! and the Dock's count, bounce and sounds ([`policy`]).
 //!
 //! macOS posts through `rune_notify`, Linux through `notify-send`;
-//! where neither can, Settings says so. An alert is posted once, when its item first appears out of sight, and
-//! taken back when it is answered or comes into view. Clicks arrive on a
-//! system thread, so they queue here for the next poll.
+//! where neither can, Settings says so. An alert is raised once, when its
+//! item first appears out of sight, and taken back when it is answered or
+//! comes into view. A held action's notification approves or denies it, and
+//! an agent's question takes an answer, where the system offers buttons
+//! ([`actions`]). Clicks arrive on a system thread, so they queue here for
+//! the next poll.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -14,13 +17,20 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::PaneNotify;
 use rune::Waker;
 #[cfg(not(target_os = "linux"))]
-use rune_notify::{self as notify, Notification};
+use rune_notify as notify;
+use rune_notify::Click;
 
 use crate::activity::Mark;
 use crate::inbox::{self, Item};
 
+mod actions;
+pub(crate) mod bell;
 #[cfg(target_os = "linux")]
 mod linux;
+mod policy;
+
+pub(crate) use actions::{Actions, Picked};
+pub(crate) use policy::{Policy, Sound, Status};
 
 /// Whether this build can post at all.
 pub(crate) fn available() -> bool {
@@ -31,11 +41,24 @@ pub(crate) fn available() -> bool {
 }
 
 /// Raise the window for a clicked alert, where the platform lets an app.
+#[cfg(not(test))]
 pub(crate) fn bring_to_front() {
     #[cfg(target_os = "linux")]
     linux::bring_to_front();
     #[cfg(not(target_os = "linux"))]
     notify::bring_to_front();
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often a test's window would have come forward.
+    pub(crate) static BROUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Tests count the window coming forward instead.
+#[cfg(test)]
+pub(crate) fn bring_to_front() {
+    BROUGHT.set(BROUGHT.get() + 1);
 }
 
 /// How long after a connection opens items count as old news: the server
@@ -54,9 +77,13 @@ pub struct Alert {
     pub title: String,
     pub body: String,
     pub target: Target,
+    /// The status it reports, which [`Policy`] reads; `None` for a
+    /// program's own note.
+    pub status: Option<Status>,
+    pub actions: Actions,
 }
 
-/// The alert an item raises. Bells stay in the app.
+/// The alert an item raises.
 pub(crate) fn alert(item: &Item) -> Option<Alert> {
     match item {
         Item::Approval(approval) => Some(Alert {
@@ -68,6 +95,10 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                 inbox::approval_title(approval)
             ),
             target: Target::Inbox,
+            status: Some(Status::Blocked),
+            actions: Actions::Decide {
+                approval: approval.id.clone(),
+            },
         }),
         Item::Terminal(waiting) => {
             let who = waiting.agent.as_deref().unwrap_or(&waiting.label);
@@ -79,7 +110,17 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                 (Mark::Blocked, None) => ("blocked".to_owned(), said, waiting.label.clone()),
                 (Mark::Done, _) => ("done".to_owned(), said, waiting.label.clone()),
                 (Mark::Failed, _) => ("failed".to_owned(), said, waiting.label.clone()),
+                (Mark::Bell, _) => ("bell".to_owned(), said, waiting.label.clone()),
                 _ => return None,
+            };
+            // Typing answers a question the terminal asks; the agent
+            // protocol's own questions are answered where they're asked.
+            let actions = match &waiting.ask {
+                Some(ask) if waiting.mark == Mark::Blocked && ask.typed() => Actions::Reply {
+                    terminal: waiting.terminal.clone(),
+                    question: ask.id.clone(),
+                },
+                _ => Actions::None,
             };
             Some(Alert {
                 id: format!("{}:{key}", waiting.terminal),
@@ -89,6 +130,8 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                     id: waiting.terminal.clone(),
                     session: waiting.session.clone(),
                 },
+                status: Status::of(waiting.mark),
+                actions,
             })
         }
     }
@@ -115,12 +158,12 @@ pub(crate) struct Changes {
     pub remove: Vec<String>,
 }
 
-/// Which alerts exist and which are in Notification Center.
+/// Which alerts exist and which were raised.
 #[derive(Debug, Default)]
 pub(crate) struct Tracker {
     known: HashSet<String>,
     delivered: HashSet<String>,
-    targets: HashMap<String, Target>,
+    targets: HashMap<String, (Target, Actions)>,
 }
 
 impl Tracker {
@@ -149,7 +192,8 @@ impl Tracker {
         for alert in alerts {
             let seen = visible(&alert.target);
             let new = self.known.insert(alert.id.clone());
-            self.targets.insert(alert.id.clone(), alert.target.clone());
+            let led = (alert.target.clone(), alert.actions.clone());
+            self.targets.insert(alert.id.clone(), led);
             if seen {
                 if self.delivered.remove(&alert.id) {
                     changes.remove.push(alert.id);
@@ -162,8 +206,13 @@ impl Tracker {
         changes
     }
 
+    #[cfg(test)]
     pub(crate) fn target(&self, id: &str) -> Option<Target> {
-        self.targets.get(id).cloned()
+        self.targets.get(id).map(|(target, _)| target.clone())
+    }
+
+    fn led(&self, id: &str) -> Option<&(Target, Actions)> {
+        self.targets.get(id)
     }
 }
 
@@ -173,9 +222,15 @@ pub struct Alerts {
     tracker: Tracker,
     /// Where each alert posted outside the list leads, by id.
     posted: HashMap<String, Target>,
-    clicks: Arc<Mutex<Vec<String>>>,
+    clicks: Arc<Mutex<Vec<Click>>>,
     quiet_until: Option<Instant>,
     badge: usize,
+    /// What each status does (`[rune.activity]`).
+    pub(crate) policy: Policy,
+    /// The Dock's bounce for each raised alert, until it's seen.
+    bouncing: HashMap<String, isize>,
+    /// The pane a bell lit where you can see it.
+    pub(crate) bell: bell::Bell,
 }
 
 impl Default for Alerts {
@@ -186,25 +241,53 @@ impl Default for Alerts {
             clicks: Arc::new(Mutex::new(Vec::new())),
             quiet_until: None,
             badge: 0,
+            policy: Policy::default(),
+            bouncing: HashMap::new(),
+            bell: bell::Bell::default(),
         }
     }
+}
+
+/// Post `alert`, with `sound` where the system plays it with the
+/// notification (Linux); elsewhere the sound plays on its own.
+fn post(alert: &Alert, sound: &Sound) {
+    #[cfg(target_os = "linux")]
+    linux::post(&alert.id, &alert.title, &alert.body, sound);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = sound;
+        notify::post(&actions::notification(alert));
+    }
+}
+
+fn take_back(ids: &[String]) {
+    let gone: Vec<&str> = ids.iter().map(String::as_str).collect();
+    #[cfg(target_os = "linux")]
+    linux::remove(&gone);
+    #[cfg(not(target_os = "linux"))]
+    notify::remove(&gone);
 }
 
 impl Alerts {
     /// Hear clicks, waking the app's loop for each.
     pub fn listen(&self, waker: Waker) {
         let clicks = self.clicks.clone();
-        let click = move |id: String| {
+        let click = move |click: Click| {
             clicks
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(id);
+                .push(click);
             waker();
         };
         #[cfg(target_os = "linux")]
-        linux::on_click(click);
+        linux::on_click(move |id| {
+            click(Click {
+                id,
+                info: Vec::new(),
+            });
+        });
         #[cfg(not(target_os = "linux"))]
-        notify::on_click(move |c| click(c.id));
+        notify::on_click(click);
     }
 
     /// A connection opened: what it replays is not news.
@@ -233,19 +316,17 @@ impl Alerts {
         let quiet = !enabled || self.quiet_until.is_some_and(|t| Instant::now() < t);
         let changes = self.tracker.sync(alerts, visible, quiet);
         for alert in changes.post {
-            #[cfg(target_os = "linux")]
-            linux::post(&alert.id, &alert.title, &alert.body);
-            #[cfg(not(target_os = "linux"))]
-            notify::post(&Notification::new(alert.id, alert.title).body(alert.body));
+            self.raise(alert);
         }
-        let gone: Vec<&str> = changes.remove.iter().map(String::as_str).collect();
-        #[cfg(target_os = "linux")]
-        linux::remove(&gone);
-        #[cfg(not(target_os = "linux"))]
-        notify::remove(&gone);
+        for id in &changes.remove {
+            if let Some(request) = self.bouncing.remove(id) {
+                crate::dock::stop_attention(request);
+            }
+        }
+        take_back(&changes.remove);
         let counted = items
             .iter()
-            .filter(|item| mode_of(item) != PaneNotify::Off)
+            .filter(|item| mode_of(item) != PaneNotify::Off && self.counts(item))
             .count();
         if counted != self.badge {
             self.badge = counted;
@@ -253,14 +334,50 @@ impl Alerts {
         }
     }
 
+    /// What one newly raised alert does: a notification, a bounce, a
+    /// sound, as its status's channels say.
+    fn raise(&mut self, alert: Alert) {
+        let Some(status) = alert.status else {
+            return post(&alert, &Sound::Off);
+        };
+        let channels = self.policy.of(status);
+        if channels.notify {
+            post(&alert, &channels.sound);
+        }
+        // Linux plays a notification's sound with it.
+        if !(cfg!(target_os = "linux") && channels.notify) {
+            crate::dock::play(&channels.sound);
+        }
+        if channels.bounce
+            && let Some(request) = crate::dock::attention(status == Status::Blocked)
+        {
+            self.bouncing.insert(alert.id, request);
+        }
+    }
+
+    /// Whether `item` counts on the Dock's badge.
+    fn counts(&self, item: &Item) -> bool {
+        let status = match item {
+            Item::Approval(_) => Some(Status::Blocked),
+            Item::Terminal(waiting) => Status::of(waiting.mark),
+        };
+        status.is_some_and(|status| self.policy.of(status).badge)
+    }
+
     /// Post one alert now, outside the list: an edge, such as a program's
     /// note, with nothing to take back. Posting the same id replaces it.
-    pub fn post_now(&mut self, alert: Alert) {
-        self.posted.insert(alert.id.clone(), alert.target);
-        #[cfg(target_os = "linux")]
-        linux::post(&alert.id, &alert.title, &alert.body);
-        #[cfg(not(target_os = "linux"))]
-        notify::post(&Notification::new(alert.id, alert.title).body(alert.body));
+    pub fn post_now(&mut self, alert: &Alert) {
+        self.posted.insert(alert.id.clone(), alert.target.clone());
+        post(alert, &Sound::Off);
+    }
+
+    /// A click as the system would deliver it.
+    #[cfg(test)]
+    pub(crate) fn deliver(&self, click: Click) {
+        self.clicks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(click);
     }
 
     /// Whether a click is waiting for `take_clicks`.
@@ -272,8 +389,8 @@ impl Alerts {
             .is_empty()
     }
 
-    /// Where the clicks since the last call lead.
-    pub fn take_clicks(&self) -> Vec<Target> {
+    /// What the clicks since the last call ask for.
+    pub fn take_clicks(&self) -> Vec<Picked> {
         let clicks = std::mem::take(
             &mut *self
                 .clicks
@@ -282,80 +399,16 @@ impl Alerts {
         );
         clicks
             .iter()
-            .filter_map(|id| {
-                self.tracker
-                    .target(id)
-                    .or_else(|| self.posted.get(id).cloned())
+            .filter_map(|click| {
+                if let Some((target, actions)) = self.tracker.led(&click.id) {
+                    return Some(actions::picked(click, target, actions));
+                }
+                let target = self.posted.get(&click.id)?;
+                Some(Picked::Open(target.clone()))
             })
             .collect()
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn terminal(n: u32) -> Target {
-        Target::Terminal {
-            id: ResourceId::local(n),
-            session: "s".to_owned(),
-        }
-    }
-
-    fn raised(id: &str, target: Target) -> Alert {
-        Alert {
-            id: id.to_owned(),
-            title: String::new(),
-            body: String::new(),
-            target,
-        }
-    }
-
-    #[test]
-    fn posts_once_and_takes_it_back_when_gone() {
-        let mut t = Tracker::default();
-        let a = raised("a", terminal(1));
-        let first = t.sync(vec![a.clone()], |_| false, false);
-        assert_eq!(first.post, vec![a.clone()]);
-        assert!(t.sync(vec![a], |_| false, false).post.is_empty());
-        assert_eq!(t.target("a"), Some(terminal(1)));
-        let gone = t.sync(Vec::new(), |_| false, false);
-        assert_eq!(gone.remove, vec!["a".to_owned()]);
-        assert!(t.target("a").is_none());
-    }
-
-    #[test]
-    fn nothing_posts_for_what_you_can_see() {
-        let mut t = Tracker::default();
-        let a = raised("a", terminal(1));
-        assert!(t.sync(vec![a.clone()], |_| true, false).post.is_empty());
-        // Looking away from something already known does not raise it.
-        assert!(t.sync(vec![a], |_| false, false).post.is_empty());
-    }
-
-    #[test]
-    fn looking_at_a_delivered_alert_takes_it_back() {
-        let mut t = Tracker::default();
-        let a = raised("a", terminal(1));
-        t.sync(vec![a.clone()], |_| false, false);
-        let seen = t.sync(vec![a], |_| true, false);
-        assert_eq!(seen.remove, vec!["a".to_owned()]);
-    }
-
-    #[test]
-    fn a_replay_while_quiet_stays_quiet_afterwards() {
-        let mut t = Tracker::default();
-        let a = raised("a", terminal(1));
-        assert!(t.sync(vec![a.clone()], |_| false, true).post.is_empty());
-        assert!(t.sync(vec![a], |_| false, false).post.is_empty());
-    }
-
-    #[test]
-    fn a_new_question_is_a_new_alert() {
-        let mut t = Tracker::default();
-        t.sync(vec![raised("a", terminal(1))], |_| false, false);
-        let next = t.sync(vec![raised("b", terminal(1))], |_| false, false);
-        assert_eq!(next.post.len(), 1);
-        assert_eq!(next.remove, vec!["a".to_owned()]);
-    }
-}
+mod tests;

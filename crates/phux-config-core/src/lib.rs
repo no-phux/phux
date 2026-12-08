@@ -31,7 +31,8 @@ pub mod socket;
 pub mod views;
 
 pub use client_tables::{
-    ClientDefaults, ClipboardRead, ClipboardWrite, ExperimentalCfg, OrganizeCfg,
+    ClientDefaults, ClientNotifications, ClipboardRead, ClipboardWrite, ExperimentalCfg,
+    OrganizeCfg,
 };
 pub use error::{ConfigError, byte_offset_to_line_col};
 pub use labs::{DeveloperCfg, LabsCfg};

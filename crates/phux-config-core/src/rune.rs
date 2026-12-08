@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod activity;
+pub use activity::{ActivityCfg, ActivityChannels, ActivitySound};
+
 /// `[rune]` table: settings the Rune app otherwise keeps in its own prefs.
 ///
 /// A key set here wins over the app's saved choice and cannot be changed
@@ -119,6 +122,12 @@ pub struct RuneCfg {
     pub quick_terminal_size: Option<f32>,
     /// The display edge the quick terminal drops from: `"top"` or `"bottom"`.
     pub quick_terminal_edge: Option<QuickTerminalEdge>,
+    /// macOS: keep the quick terminal out of screen sharing, recordings and
+    /// screenshots. On when unset.
+    pub quick_terminal_private: Option<bool>,
+    /// macOS: an icon in the menu bar with how many agents wait on you, and
+    /// a menu of them and your sessions. Off when unset.
+    pub menu_bar_icon: Option<bool>,
     /// Socket of the SSH agent `ssh://` hosts use, such as
     /// `"~/.1password/agent.sock"`: an app opened from the Dock does not
     /// see the shell's `SSH_AUTH_SOCK`.
@@ -132,6 +141,10 @@ pub struct RuneCfg {
     /// `false` drops the built-in chords: only `[rune.keys]` acts, plus the
     /// palette and Settings chords until you bind those commands.
     pub key_defaults: Option<bool>,
+    /// `[rune.activity.<status>]`: what `blocked`, `failed`, `done` and
+    /// `bell` do: `notify`, `badge`, `bounce` and `sound`.
+    #[serde(skip_serializing_if = "ActivityCfg::is_empty")]
+    pub activity: ActivityCfg,
     /// `[rune.keys]`: a chord such as `"cmd+shift+d"` and the command it
     /// runs, or `"none"` to take a built-in chord away.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -392,6 +405,13 @@ mod tests {
         };
         let parsed = crate::loader::parse_client(&round.to_toml(), std::path::Path::new("c.toml"));
         assert_eq!(parsed.expect("parses").rune, round);
+        let mac = "[rune]\nquick-terminal-private = false\nmenu-bar-icon = true\n";
+        let rune = crate::loader::parse_client(mac, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(
+            (rune.quick_terminal_private, rune.menu_bar_icon),
+            (Some(false), Some(true))
+        );
         let sideways = "[rune]\nquick-terminal-edge = \"left\"\n";
         assert!(crate::loader::parse_client(sideways, std::path::Path::new("c.toml")).is_err());
     }

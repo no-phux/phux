@@ -262,7 +262,7 @@ impl Desk {
         };
         self.say(kind, text);
         if self.posts_note(terminal, note.level) {
-            self.inbox.alerts.post_now(Alert {
+            self.inbox.alerts.post_now(&Alert {
                 // One per pane, so a newer note replaces the last.
                 id: format!("{terminal}:note"),
                 title: format!("{who}: {}", note.title),
@@ -271,6 +271,8 @@ impl Desk {
                     id: terminal.clone(),
                     session,
                 },
+                status: None,
+                actions: crate::alerts::Actions::None,
             });
         }
         true

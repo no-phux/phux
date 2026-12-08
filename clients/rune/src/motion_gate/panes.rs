@@ -23,6 +23,7 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("panes/trackpad-history", trackpad_history),
         cell("panes/trackpad-fling", trackpad_fling),
         cell("panes/caret-blinks", caret_blinks),
+        cell("panes/visible-bell", visible_bell),
     ]
 }
 
@@ -159,6 +160,29 @@ fn focus_moves() -> Recording {
     let mut s = side_by_side();
     s.press(Shortcut::FocusRight, 0.8)
         .press(Shortcut::FocusLeft, 0.8);
+    s.done()
+}
+
+/// A program rings the bell in a pane on screen: its edge lights and goes
+/// out (the poll puts it out; the live window has none, so the cell does).
+fn visible_bell() -> Recording {
+    let mut s = Stage::new(true);
+    let policy = crate::alerts::Policy::default();
+    s.arrive(
+        |d| {
+            d.inbox
+                .alerts
+                .bell
+                .ring(&ResourceId::local(1), 0.0, &policy);
+        },
+        0.6,
+    )
+    .arrive(
+        |d| {
+            d.inbox.alerts.bell.settle(f64::MAX);
+        },
+        0.6,
+    );
     s.done()
 }
 

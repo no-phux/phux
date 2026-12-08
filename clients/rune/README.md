@@ -121,8 +121,8 @@ session (or `--session NAME`). It never creates a session on its own.
   installed app posts a notification once (macOS, or on Linux through
   `notify-send`); clicking it goes there, and it is withdrawn when answered
   or seen. The Dock icon counts what's waiting.
-- **On the Mac.** Open With, Finder services, a Dock menu, AppleScript and
-  the privacy prompts: [MAC.md](./MAC.md).
+- **On the Mac.** Open With, services, Dock, menu bar, notification
+  replies, AppleScript, privacy: [MAC.md](./MAC.md).
 - **Tabs.** The session's arrangement groups, shared with the terminal UI.
   ⌘T opens a terminal in a new tab, ⌘1–⌘9 switch, clicking the shown tab
   goes back, double-click renames, and a drag reorders them on the server. The strip appears from two tabs up; a

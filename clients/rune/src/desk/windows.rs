@@ -230,7 +230,10 @@ impl Desk {
             key: key.clone(),
             size,
         };
-        let app = crate::extra_window(size, position, move |me| Self::extra_window(opening, me));
+        let keys = &self.features.keys;
+        let app = crate::extra_window(size, position, keys, move |me| {
+            Self::extra_window(opening, me)
+        });
         register(&key, app.handle());
         let window = rune::open_window(WindowSpec::from_app(key.clone(), app));
         window_frame::place(&window, screen);
