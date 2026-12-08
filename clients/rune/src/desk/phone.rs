@@ -10,12 +10,14 @@ use super::input::Modal;
 use crate::keys::{self, Typed};
 
 pub(crate) mod attach;
+mod coast;
 pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
 pub(crate) mod navigation;
 mod refit;
 pub(crate) mod spatial;
+pub(crate) mod stamps;
 pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod touch;
@@ -66,7 +68,9 @@ pub struct Phone {
     navigation: Option<spatial::Axis>,
     /// The finger on the terminal, and the coast it left behind.
     touch: Option<touch::Touch>,
-    fling: Option<touch::Fling>,
+    fling: Option<coast::Fling>,
+    /// When the host saw its latest touches, to time a lift's speed by.
+    pub(crate) stamps: stamps::Stamps,
     /// The changed grid waiting for the keyboard or sheet layout to settle.
     refit: Option<refit::Refit>,
     /// What a native host should play next (a haptic).
@@ -114,6 +118,7 @@ impl Default for Phone {
             navigation: None,
             touch: None,
             fling: None,
+            stamps: stamps::Stamps::default(),
             refit: None,
             feedback: None,
             swipe: swipe::Swipe::default(),

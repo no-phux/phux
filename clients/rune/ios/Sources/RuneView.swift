@@ -246,6 +246,8 @@ final class RuneView: UIView {
     private func scheduleFrame(_ frame: [String: Any]) {
         timer?.cancel(); timer = nil
         let drew = frame["drew"] as? Bool == true
+        // `animating` also holds while a finger moves the terminal or a
+        // coast it threw is live, so each step lands on a vsync.
         displayLink?.isPaused = !drew || !(frame["animating"] as? Bool ?? false)
         guard let after = cadence.nextWake(drew: drew, after: frame["wake_after_secs"] as? Double) else { return }
         let work = DispatchWorkItem { [weak self] in self?.resumeDrawing() }
@@ -378,19 +380,26 @@ final class RuneView: UIView {
         failed?(error.localizedDescription)
     }
 
-    private func touches(_ touches: Set<UITouch>, phase: UInt32) {
+    /// Each touch with its own timestamp, which Rune times a lift's speed by.
+    /// A move also sends the samples UIKit coalesced into it, in order: on a
+    /// 120 Hz screen the digitizer reports more often than the event is
+    /// delivered, and a least-squares speed wants every one.
+    private func touches(_ touches: Set<UITouch>, phase: UInt32, event: UIEvent? = nil) {
         guard active else { return }
         for touch in touches {
             let key = ObjectIdentifier(touch)
             if phase == 0 { nextIdentity += 1; identities[key] = nextIdentity }
             guard let identity = identities[key] else { continue }
-            bridge?.touch(identity, phase:phase, point:touch.location(in:self), seconds:touch.timestamp)
+            let samples = phase == 1 ? (event?.coalescedTouches(for: touch) ?? [touch]) : [touch]
+            for sample in samples.isEmpty ? [touch] : samples {
+                bridge?.touch(identity, phase:phase, point:sample.location(in:self), seconds:sample.timestamp)
+            }
             if phase >= 2 { identities.removeValue(forKey:key) }
         }
         wake()
     }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { self.touches(touches,phase:0) }
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { self.touches(touches,phase:1) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { self.touches(touches,phase:1,event:event) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { self.touches(touches,phase:2) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { self.touches(touches,phase:3) }
 }

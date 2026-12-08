@@ -1,6 +1,7 @@
 use super::*;
 
 mod axis;
+mod coast;
 mod divider;
 mod fixture;
 mod ime;

@@ -3692,6 +3692,7 @@ dependencies = [
  "rune",
  "rune-kit",
  "rune-knobs",
+ "rune-motion",
  "rune-notify",
  "rune-perf",
  "rune-psychoscript",

@@ -50,8 +50,9 @@ impl std::fmt::Debug for Slide {
     }
 }
 
-/// The card under a finger: the stage it pages across, the frame's clock,
-/// and which of how many sessions it previews.
+/// The card under a finger: the stage it pages across, when the step
+/// happened ([`Desk::touch_time`]), and which of how many sessions it
+/// previews.
 #[derive(Debug, Clone, Copy)]
 struct Card {
     w: f32,
@@ -118,7 +119,7 @@ impl Card {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Finger {
     across: Across,
     /// Its first movement was sideways: the card's to follow.
@@ -303,9 +304,9 @@ impl Desk {
         };
         let card = Card {
             w: self.stage_w(),
-            // The frame's clock, which a handler runs on: what a flick is
-            // timed by.
-            clock: tx.clock(),
+            // The touch's own time, else the frame's clock a handler runs
+            // on: what a flick is timed by.
+            clock: self.touch_stamp(drag).unwrap_or_else(|| tx.clock()),
             index,
             len,
         };

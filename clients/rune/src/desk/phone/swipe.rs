@@ -6,9 +6,10 @@
 //! rather than slid into. Nowhere to go resists like a rubber band. A quick
 //! flick does for a long drag, as a phone's pager and its edge drawers do.
 
+use rune_motion::VelocityTracker;
+
 use super::super::Desk;
 use super::touch::Feedback;
-use crate::num;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
 /// in Settings, goes back): a thumb's reach past a case's lip and a little
@@ -71,25 +72,29 @@ impl Beside {
     }
 }
 
-/// Sideways travel and its speed, sampled on the app clock.
-#[derive(Debug, Clone, Copy)]
+/// Travel along one axis and its speed: a least-squares fit over the last
+/// 100 ms of samples, each at its own touch's time ([`Desk::touch_time`]),
+/// as a phone's own scroll views and pagers estimate a lift. The same
+/// flick then commits and coasts alike however frames happened to land.
+#[derive(Debug, Clone)]
 pub(crate) struct Across {
     dx: f32,
-    /// Position paired with `sampled`, independent of later same-frame moves.
-    sampled_dx: f32,
-    velocity: f32,
+    /// The fit, and when its newest sample was taken.
+    tracker: VelocityTracker<f32>,
     sampled: f64,
     /// Past the commit point, so the detent ticks once per crossing.
     past: bool,
 }
 
 impl Across {
-    pub(super) const fn new(clock: f64) -> Self {
+    /// A finger landing at `time`: no travel yet, itself a sample.
+    pub(super) fn new(time: f64) -> Self {
+        let mut tracker = VelocityTracker::new();
+        tracker.add(time, 0.0);
         Self {
             dx: 0.0,
-            sampled_dx: 0.0,
-            velocity: 0.0,
-            sampled: clock,
+            tracker,
+            sampled: time,
             past: false,
         }
     }
@@ -107,45 +112,39 @@ impl Across {
         dx == self.dx
     }
 
-    pub(super) fn sample(&mut self, dx: f32, clock: f64) {
-        let dt = num::narrow(clock - self.sampled);
-        // A finger that rested has no speed left to throw with, whatever
-        // the roll-off of its lift adds.
-        if f64::from(dt) > SETTLE {
-            self.velocity = 0.0;
-        }
-        if dt > 0.0 {
-            let now = (dx - self.sampled_dx) / dt;
-            self.velocity = f32::midpoint(self.velocity, now);
-            self.sampled = clock;
-            self.sampled_dx = dx;
-        }
-        // A frame can deliver several moves before the lift. Distance always
-        // follows the last one, even when no further time can sample velocity.
+    /// The finger at `dx` at `time`. Moves one frame delivers together may
+    /// share a time: each still counts toward the fit, and distance always
+    /// follows the last.
+    pub(super) fn sample(&mut self, dx: f32, time: f64) {
+        self.tracker.add(time, dx);
+        self.sampled = self.sampled.max(time);
         self.dx = dx;
     }
 
-    /// The lift's speed along the drag, points a second: none after the
-    /// finger rested.
-    pub(super) fn velocity(&self, clock: f64) -> f32 {
-        if clock - self.sampled > SETTLE {
+    /// The lift's speed along the drag, points a second, at `time` on the
+    /// samples' clock. A finger that rested has none left to throw with,
+    /// whatever the roll-off of its lift adds: the fit stops at a 40 ms
+    /// gap between samples, and nothing is thrown [`SETTLE`] after the
+    /// last.
+    pub(super) fn velocity(&self, time: f64) -> f32 {
+        if time - self.sampled > SETTLE {
             0.0
         } else {
-            self.velocity
+            self.tracker.velocity()
         }
     }
 
     /// A slow drag past `fraction` of `w`, or a flick along it at least
-    /// `flick_min` points long.
+    /// `flick_min` points long, lifted at `time`.
     pub(super) fn commits(
         &self,
         dx: f32,
         w: f32,
         fraction: f32,
         flick_min: f32,
-        clock: f64,
+        time: f64,
     ) -> bool {
-        let v = self.velocity(clock);
+        let v = self.velocity(time);
         let flicked = v.abs() >= FLICK && v.signum() == dx.signum() && dx.abs() >= flick_min;
         // A flick back against the drag cancels it, however far it went.
         let reversed = v.abs() >= FLICK && v.signum() != dx.signum();
@@ -263,7 +262,7 @@ impl Desk {
 
     /// Lift while paging: on to the neighbour, or back where it was. A
     /// flick into another session must still have crossed a tab's worth.
-    pub(super) fn page_release(&mut self, across: &Across) {
+    pub(super) fn page_release(&mut self, across: &Across, time: f64) {
         let dx = across.dx;
         let w = self.stage_w();
         let next = self.page_target(dx).filter(|next| {
@@ -271,7 +270,7 @@ impl Desk {
                 Beside::Tab(_) => FLICK_MIN,
                 Beside::Session(_) => w * PAGE_COMMIT,
             };
-            across.commits(dx, w, next.commit(), flick_min, self.clock)
+            across.commits(dx, w, next.commit(), flick_min, time)
         });
         self.settle_swipe();
         let Some(next) = next else { return };
@@ -314,9 +313,9 @@ impl Desk {
     }
 
     /// Lift while pulling: the drawer opens, or slides back out.
-    pub(super) fn pull_release(&mut self, across: &Across) {
-        let (w, clock) = (self.stage_w(), self.clock);
-        let open = across.commits(across.dx, w, PULL_COMMIT, FLICK_MIN, clock) && across.dx > 0.0;
+    pub(super) fn pull_release(&mut self, across: &Across, time: f64) {
+        let w = self.stage_w();
+        let open = across.commits(across.dx, w, PULL_COMMIT, FLICK_MIN, time) && across.dx > 0.0;
         self.settle_swipe();
         if open {
             self.open_phone_sessions();
@@ -373,24 +372,51 @@ mod tests {
         assert!(!across.commits(across.dx, 400.0, SESSION_COMMIT, 132.0, 0.3));
     }
 
+    /// The two-sample average this replaced, fed the same samples: it
+    /// weighs the last interval's jitter as heavily as everything before.
+    fn midpoint_estimate(samples: &[(f64, f32)]) -> f32 {
+        let mut velocity = 0.0;
+        for pair in samples.windows(2) {
+            let ((t0, x0), (t1, x1)) = (pair[0], pair[1]);
+            let now = (x1 - x0) / crate::num::narrow(t1 - t0);
+            velocity = f32::midpoint(velocity, now);
+        }
+        velocity
+    }
+
     #[test]
-    fn untimed_moves_preserve_the_velocity_baseline_without_double_counting() {
+    fn a_steady_drag_on_irregular_touch_times_reads_its_true_speed() {
+        // 1200 pt/s, sampled 4 to 12 ms apart, as coalesced touches and a
+        // busy frame deliver them, each on a whole point and half a point
+        // of a fingertip's tremor either side.
+        let gaps = [0.008, 0.004, 0.012, 0.006, 0.010, 0.004, 0.012, 0.005];
         let mut across = Across::new(0.0);
-        across.sample(-20.0, 0.02);
-        assert!((across.velocity + 500.0).abs() < 0.1);
-        across.sample(-60.0, 0.02);
-        assert!((across.velocity + 500.0).abs() < 0.1);
-        across.sample(-100.0, 0.04);
-        assert!((across.velocity + 2250.0).abs() < 0.1);
-        across.sample(-100.0, 0.06);
-        assert!((across.velocity + 1125.0).abs() < 0.1);
-        across.sample(200.0, 0.06);
-        assert_eq!(across.dx, 200.0, "a reversal updates distance, not time");
-        assert_eq!(
-            across.velocity(0.3),
-            0.0,
-            "untimed moves cannot revive a flick"
+        let (mut t, mut samples) = (0.0, vec![(0.0, 0.0)]);
+        for (k, gap) in gaps.iter().cycle().take(16).enumerate() {
+            t += gap;
+            let tremor = if k % 2 == 0 { 0.5 } else { -0.5 };
+            let x = (crate::num::narrow(t) * -1200.0).round() + tremor;
+            across.sample(x, t);
+            samples.push((t, x));
+        }
+        let fitted = across.velocity(t);
+        assert!((fitted + 1200.0).abs() < 1200.0 * 0.05, "{fitted}");
+        let averaged = midpoint_estimate(&samples);
+        assert!(
+            (averaged + 1200.0).abs() >= 1200.0 * 0.05,
+            "the old estimate reads the last jitter as speed: {averaged}"
         );
+    }
+
+    #[test]
+    fn a_reversal_updates_distance_and_a_rest_cannot_revive_a_flick() {
+        let mut across = Across::new(0.0);
+        across.sample(-40.0, 0.02);
+        across.sample(-80.0, 0.04);
+        assert!(across.velocity(0.04) < -1500.0);
+        across.sample(200.0, 0.3);
+        assert_eq!(across.dx, 200.0, "a reversal updates distance");
+        assert_eq!(across.velocity(0.3), 0.0, "a lone sample throws nothing");
     }
 
     #[test]
@@ -400,7 +426,7 @@ mod tests {
         assert!(!across.commits(across.dx, 400.0, PAGE_COMMIT, FLICK_MIN, 1.0));
         across.sample(-240.0, 1.0);
         assert!(across.commits(across.dx, 400.0, SESSION_COMMIT, 132.0, 1.0));
-        assert_eq!(across.velocity, 0.0);
+        assert_eq!(across.velocity(1.0), 0.0);
     }
 
     #[test]

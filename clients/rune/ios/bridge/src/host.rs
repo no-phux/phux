@@ -245,13 +245,15 @@ pub unsafe extern "C" fn phux_rune_ios_frame(pointer: *mut c_void) -> *mut c_cha
             host.layer.runtime().state.drawn();
         }
         let reconciled = host.input.reconcile(host.layer.runtime_mut());
+        // A coast or a moving finger steps on every vsync, not on a timer.
+        let driving = mobile::wants_frames(host.layer.runtime());
         let input = host.input.snapshot(host.layer.runtime());
         let requests = mobile::take_requests(host.layer.runtime_mut());
         let ground = mobile::edge_srgb(host.layer.runtime());
         // Only a drawn frame moves them; otherwise UIKit keeps the last.
         let controls = frame.drew.then(|| mobile::controls(host.layer.runtime()));
         string(
-            json!({"drew":frame.drew,"animating":frame.animating || reconciled,
+            json!({"drew":frame.drew,"animating":frame.animating || reconciled || driving,
             "wake_after_secs":frame.wake_after_secs,"input":input,"requests":requests,
             "ground":ground,"controls":controls}),
         )
