@@ -149,7 +149,7 @@ fn compile_into(dir: &Path) -> Result<(), Refusal> {
     pipe_source(tic).map_err(|why| failed(&format!("tic could not compile {NAME}: {why}")))
 }
 
-/// Run `command` with [`SOURCE`] on stdin; its stderr when it fails.
+/// Run local `command` with [`SOURCE`] on stdin; its stderr when it fails.
 fn pipe_source(mut command: Command) -> Result<(), String> {
     let mut child = command
         .stdin(Stdio::piped())
@@ -166,12 +166,31 @@ fn pipe_source(mut command: Command) -> Result<(), String> {
     if output.status.success() {
         return Ok(());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    Err(if stderr.is_empty() {
-        output.status.to_string()
+    Err(failure_detail(
+        &String::from_utf8_lossy(&output.stderr),
+        output.status,
+    ))
+}
+
+/// A failed command's stderr, trimmed, or its exit status when it said nothing.
+fn failure_detail(stderr: &str, status: std::process::ExitStatus) -> String {
+    let stderr = stderr.trim();
+    if stderr.is_empty() {
+        status.to_string()
     } else {
-        stderr
-    })
+        stderr.to_owned()
+    }
+}
+
+/// Compile [`SOURCE`] into the far host's `~/.terminfo` over phux's batch
+/// ssh; its stderr when it fails.
+fn compile_on(ssh_destination: &str) -> Result<(), String> {
+    let output =
+        super::enroll::ssh_run_with_stdin(ssh_destination, &[REMOTE_TIC], SOURCE.as_bytes())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    Err(failure_detail(&output.stderr, output.status))
 }
 
 fn host(destination: &str, json: bool) -> Result<ExitCode, Refusal> {
@@ -190,10 +209,11 @@ fn host(destination: &str, json: bool) -> Result<ExitCode, Refusal> {
         || destination.to_owned(),
         |entry| entry.ssh.clone().unwrap_or_else(|| entry.ssh_destination()),
     );
+    // Opens phux's ssh master (one password or 2FA prompt) that the batch
+    // run below rides; that run has a connect timeout, so a dead host fails
+    // in seconds.
     super::enroll::login(&ssh_destination);
-    let mut ssh = Command::new(super::enroll::ssh_program());
-    ssh.args(["-T", "--", &ssh_destination, REMOTE_TIC]);
-    if let Err(why) = pipe_source(ssh) {
+    if let Err(why) = compile_on(&ssh_destination) {
         return Err(Refusal::new(
             codes::TRANSPORT,
             format!("could not install {NAME} on {ssh_destination}: {why}"),

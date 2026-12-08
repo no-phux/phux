@@ -99,3 +99,61 @@ fn terminfo_status_follows_setup() {
     let entry = after["entry"].as_str().expect("entry path");
     assert!(entry.starts_with(env.dir.path().join("home").to_str().expect("utf-8")), "{after}");
 }
+
+/// A fake `ssh` that records its argv and stdin under `dir`, then runs `tail`.
+fn fake_ssh(dir: &std::path::Path, tail: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let script = dir.join("fake-ssh");
+    let body = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\ncat > '{stdin}'\n{tail}\n",
+        args = dir.join("ssh-args").display(),
+        stdin = dir.join("ssh-stdin").display(),
+    );
+    std::fs::write(&script, body).expect("write fake ssh");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    script
+}
+
+#[test]
+fn terminfo_host_rides_the_batch_ssh_path_with_the_source_on_stdin() {
+    let env = SweepEnv::new();
+    let ssh = fake_ssh(env.dir.path(), "exit 0");
+    let out = env
+        .command(&["terminfo", "host", "me@box", "--json"])
+        .env("PHUX_SSH", &ssh)
+        .output()
+        .expect("run phux");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).expect("host JSON");
+    assert_eq!(doc["host"], "me@box", "{doc}");
+    assert_eq!(doc["installed"], "xterm-phux", "{doc}");
+
+    // The shared batch path: it also carries the ControlPath of the master
+    // `login` opened, and a dead host fails in seconds instead of hanging.
+    let args = std::fs::read_to_string(env.dir.path().join("ssh-args")).expect("ssh args");
+    for option in ["BatchMode=yes", "ConnectTimeout=10"] {
+        assert!(args.lines().any(|arg| arg == option), "{option} missing: {args}");
+    }
+    assert!(args.lines().any(|arg| arg == "me@box"), "{args}");
+    assert!(args.trim_end().ends_with("tic -x -o \"$HOME/.terminfo\" -"), "{args}");
+    let stdin = std::fs::read_to_string(env.dir.path().join("ssh-stdin")).expect("ssh stdin");
+    assert!(stdin.contains("xterm-phux|"), "the terminfo source rides stdin: {stdin:?}");
+}
+
+#[test]
+fn terminfo_host_reports_an_unreachable_host_as_a_transport_refusal() {
+    let env = SweepEnv::new();
+    let tail = "echo 'ssh: connect to host box port 22: Operation timed out' >&2\nexit 255";
+    let ssh = fake_ssh(env.dir.path(), tail);
+    let out = env
+        .command(&["terminfo", "host", "box", "--json"])
+        .env("PHUX_SSH", &ssh)
+        .output()
+        .expect("run phux");
+    assert_eq!(out.status.code(), Some(4), "unreachable is exit 4: {out:?}");
+    assert!(out.stdout.is_empty(), "{:?}", String::from_utf8_lossy(&out.stdout));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stderr).expect("error JSON");
+    assert_eq!(doc["error"]["code"], "transport", "{doc}");
+    let message = doc["error"]["message"].as_str().expect("message");
+    assert!(message.contains("Operation timed out"), "{doc}");
+}
