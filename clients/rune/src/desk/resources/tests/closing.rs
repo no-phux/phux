@@ -202,3 +202,85 @@ fn the_last_tab_closes_at_once() {
     assert_eq!(journaled(&client), before + 1, "closed at once");
     assert!(!rt.state.recently_closed(&id(1)));
 }
+
+/// The server cuts `n`'s stream anew, as a resize, a lagged reader or a
+/// fresh subscription makes it: the same terminal on a new generation.
+fn restreamed(client: &Client, n: u32) {
+    let stream = StreamId::new(u64::from(100 + n)).unwrap();
+    publish_on(client, n, stream, ResourceKind::Terminal, b"restreamed");
+}
+
+/// The panes on screen without a first frame, or that gave up waiting.
+fn unopened(rt: &Runtime<Desk>, client: &Client) -> Vec<ResourceId> {
+    let tree = rt.state.connection.layout.clone().expect("a layout");
+    leaves(&tree)
+        .into_iter()
+        .filter(|leaf| {
+            let view = if focus(rt).as_ref() == Some(leaf) {
+                rt.state.connection.shown.as_ref().and_then(|s| s.view)
+            } else {
+                rt.state.connection.others.get(leaf).copied().flatten()
+            };
+            let framed = view.and_then(|v| client.view_generation(v)).unwrap_or(0) > 0;
+            !framed || rt.state.opening_stalled(Some(leaf))
+        })
+        .collect()
+}
+
+/// [`two_tabs`] with a split second tab, `3` and `4`, on screen.
+fn split_second_tab() -> (Arc<Client>, Runtime<Desk>) {
+    let records = mirrors([ResourceKind::Terminal; 4]);
+    let mut arrangement = doc(split(1, 2));
+    arrangement.add_group("other".to_owned(), id(3));
+    arrangement.groups[1].state.tree = Some(split(3, 4));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture(&records, &arrangement);
+    rt.update(|d, _| d.focus_pane(&id(2)));
+    step(&mut rt);
+    rt.update(|d, _| d.select_tab(1));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    assert_eq!(unopened(&rt, &client), []);
+    (client, rt)
+}
+
+#[test]
+fn closing_a_split_tab_opens_the_tab_used_before_it_after_its_panes_restreamed() {
+    let (client, mut rt) = split_second_tab();
+    // The first tab's panes resized while the second was in front.
+    restreamed(&client, 1);
+    restreamed(&client, 2);
+    step(&mut rt);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(2)), "the tab used before it");
+    assert_eq!(unopened(&rt, &client), [], "every pane of it opens");
+}
+
+#[test]
+fn cmd_w_on_a_plain_tab_opens_the_tab_used_before_it_after_its_panes_restreamed() {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, _| d.select_tab(1));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    restreamed(&client, 1);
+    restreamed(&client, 2);
+    step(&mut rt);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTerminal, tx));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(2)), "the tab used before it");
+    assert_eq!(unopened(&rt, &client), [], "every pane of it opens");
+}
+
+#[test]
+fn a_reopened_split_tab_opens_every_pane_after_they_restreamed() {
+    let (client, mut rt) = split_second_tab();
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::CloseTab, tx));
+    step(&mut rt);
+    restreamed(&client, 3);
+    restreamed(&client, 4);
+    rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::ReopenClosedTab, tx));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    assert_eq!(unopened(&rt, &client), [], "both panes come back");
+}
