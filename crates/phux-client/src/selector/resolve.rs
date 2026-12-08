@@ -195,6 +195,37 @@ pub fn pick_target_pane(candidates: &[ResourceId], focused: &ResourceId) -> Opti
         .cloned()
 }
 
+/// The refusal for a `#tag` matching more than one pane, for a verb that
+/// acts on one pane: `#tests matches 2 panes (@2 in build, @27 in b2); name
+/// one`. `None` for any other selector or a single match.
+///
+/// Every single-pane resolver asks this before [`pick_target_pane`], which
+/// would otherwise act on the first match while the help says a tag
+/// addresses every pane that has it.
+#[must_use]
+pub fn ambiguous_tag(
+    selector: &Selector,
+    candidates: &[ResourceId],
+    snapshot: &SessionSnapshot,
+) -> Option<String> {
+    if !matches!(selector, Selector::Tag(_)) || candidates.len() < 2 {
+        return None;
+    }
+    let panes: Vec<String> = candidates
+        .iter()
+        .map(|id| {
+            let pane = format_terminal_id(id);
+            crate::spawn::session_name_for_terminal(snapshot, id)
+                .map_or_else(|| pane.clone(), |session| format!("{pane} in {session}"))
+        })
+        .collect();
+    Some(format!(
+        "{selector} matches {} panes ({}); name one",
+        candidates.len(),
+        panes.join(", ")
+    ))
+}
+
 fn resolve_wire_id(snapshot: &SessionSnapshot, wanted: ResourceId) -> Vec<ResourceId> {
     snapshot
         .resources

@@ -8,7 +8,7 @@ use phux_protocol::input::paste::PasteTrust;
 use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
 use crate::commands::send_keys::{input_failure, report_receipt};
-use crate::commands::{parse_target, resolve_target_for_input};
+use crate::commands::{parse_target, resolve_targets_for_input};
 
 /// `phux paste TARGET [TEXT]` — paste `TEXT` (or all of stdin) into one pane
 /// as a single `InputEvent::Paste` over `ROUTE_INPUT`, without attaching; the
@@ -33,12 +33,15 @@ pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> 
             PasteTrust::Trusted
         };
         ctx.rt.block_on(async {
-            let pane = resolve_target_for_input(ctx.socket(), &selector, Verb::Paste).await?;
-            // One event: it either reached the pane or was refused whole.
-            phux_client::send_keys::paste_to(ctx.socket(), pane.clone(), data, trust)
-                .await
-                .map_err(|err| input_failure(ctx, target, "paste", 0, &err))?;
-            Ok(report_receipt(json, &pane, 1))
+            // A `#tag` reaches every pane that has it.
+            let panes = resolve_targets_for_input(ctx.socket(), &selector, Verb::Paste).await?;
+            for (reached, pane) in panes.iter().enumerate() {
+                // One event: it either reached the pane or was refused whole.
+                phux_client::send_keys::paste_to(ctx.socket(), pane.clone(), data.clone(), trust)
+                    .await
+                    .map_err(|err| input_failure(ctx, target, "paste", reached, &err))?;
+            }
+            Ok(report_receipt(json, &panes, 1))
         })
     })
 }

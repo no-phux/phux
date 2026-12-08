@@ -286,6 +286,48 @@ fn tag_round_trips_and_drives_the_hash_selector() {
     assert_eq!(run_status(&server, &["kill", "--yes", "#build"]), 0);
 }
 
+/// `#tag` addresses every pane that has it: `send-keys` writes to each, and
+/// a verb that reads one screen refuses to pick one of them.
+#[test]
+fn a_tag_on_two_panes_reaches_both_or_is_refused() {
+    let server = ServerGuard::start("tag-every-match");
+    let panes = [
+        server.spawn_pane(Path::new("/bin/cat")),
+        server.spawn_pane(Path::new("/bin/cat")),
+    ];
+    let ids = panes.map(|id| format!("@{id}"));
+    for id in &ids {
+        assert_eq!(run_status(&server, &["tag", "add", id, "tests"]), 0);
+    }
+
+    let receipt = run_stdout(
+        &server,
+        &["send-keys", "--json", "#tests", "tagged-line", "Enter"],
+    );
+    let receipt: serde_json::Value = serde_json::from_str(&receipt).expect("receipt");
+    assert_eq!(
+        receipt["terminal_ids"],
+        serde_json::json!(panes),
+        "{receipt}"
+    );
+    for id in &ids {
+        common::await_value(
+            "the line in every tagged pane",
+            Duration::from_secs(20),
+            || run_stdout(&server, &["snapshot", id]),
+            |screen| screen.contains("tagged-line"),
+        );
+    }
+
+    let (code, _, stderr) = server.run(&["snapshot", "#tests"]);
+    assert_eq!(code, 2, "{stderr}");
+    let want = format!(
+        "#tests matches 2 panes ({} in work, {} in work); name one",
+        ids[0], ids[1]
+    );
+    assert!(stderr.contains(&want), "{stderr}");
+}
+
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn snapshot_format_html_writes_a_document() {
