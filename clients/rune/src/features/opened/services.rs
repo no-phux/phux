@@ -2,7 +2,7 @@
 //! the `NSServices` entries in the bundle's Info.plist name
 //! `newTerminalAtFolder:userData:error:` and
 //! `newSessionAtFolder:userData:error:`, and the provider here answers them
-//! with a new tab in that folder, in this window's session, or a new
+//! with a new tab in that folder, in the front window's session, or a new
 //! session there.
 
 use std::path::PathBuf;
@@ -29,15 +29,13 @@ mod mac {
     use objc2::runtime::{AnyObject, NSObject};
     use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, msg_send};
     use objc2_foundation::NSString;
-    use rune::AppHandle;
 
     use super::super::At;
-    use crate::desk::Desk;
 
     thread_local! {
-        /// The window the service opens in, and the provider AppKit holds
-        /// weakly; set once, on the main thread.
-        static PROVIDER: OnceCell<(AppHandle<Desk>, Retained<Provider>)> = const { OnceCell::new() };
+        /// The provider, which AppKit holds weakly; set once, on the main
+        /// thread.
+        static PROVIDER: OnceCell<Retained<Provider>> = const { OnceCell::new() };
     }
 
     define_class!(
@@ -69,18 +67,17 @@ mod mac {
         }
     );
 
-    /// Each folder on the service's pasteboard, opened as `at`.
+    /// Each folder on the service's pasteboard, opened as `at` in the
+    /// window in front.
     fn open(pasteboard: &AnyObject, at: At) {
         let folders = super::folders(file_urls(pasteboard));
-        PROVIDER.with(|provider| {
-            let Some((app, _)) = provider.get() else {
-                return;
-            };
-            app.update(move |desk, _| {
-                for folder in folders {
-                    desk.open_at_folder(at, folder);
-                }
-            });
+        let Some(app) = crate::desk::windows::front() else {
+            return;
+        };
+        app.update(move |desk, _| {
+            for folder in folders {
+                desk.open_at_folder(at, folder);
+            }
         });
     }
 
@@ -107,7 +104,7 @@ mod mac {
 
     /// Make this process the bundle's service provider. Call on the main
     /// thread once the app runs; headless runs have no services.
-    pub(crate) fn register(app: AppHandle<Desk>) {
+    pub(crate) fn register() {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
@@ -120,7 +117,7 @@ mod mac {
             let _: () = msg_send![&ns_app, setServicesProvider: &*provider];
         }
         PROVIDER.with(|cell| {
-            let _ = cell.set((app, provider));
+            let _ = cell.set(provider);
         });
     }
 }

@@ -61,6 +61,7 @@ every_shortcut!(
     Paste,
     NewTerminal,
     NewSession,
+    NewWindow,
     NextTerminal,
     PreviousTerminal,
     NextTerminalInSession,
@@ -269,6 +270,25 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
     let count = ids.len();
     ids.dedup();
     assert_eq!(ids.len(), count);
+}
+
+/// ⌘N is a new window, as in every Mac app, and ⌘⇧N a session; binding
+/// `cmd+n` to `new-session` (docs/keys.md) brings the old chord back.
+#[cfg(target_os = "macos")]
+#[test]
+fn command_n_opens_a_window_and_can_go_back_to_sessions() {
+    assert_eq!(id(Shortcut::NewWindow), "new-window");
+    let n = Chord::cmd(Cap::Char('n'));
+    assert_eq!(command(Shortcut::NewWindow).expect("a row").mac, [n]);
+    assert_eq!(
+        command(Shortcut::NewSession).expect("a row").mac,
+        [n.shift()]
+    );
+    assert_eq!(lookup(&[], true, n), Some(Shortcut::NewWindow));
+    assert_eq!(lookup(&[], true, n.shift()), Some(Shortcut::NewSession));
+    let (back, problems) = user_keys(&[("cmd+n".to_owned(), "new-session".to_owned())].into());
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(lookup(&back, true, n), Some(Shortcut::NewSession));
 }
 
 /// The string lint for the chrome's casing: every in-app command label is

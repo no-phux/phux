@@ -881,7 +881,7 @@
       "oneOf": [
         {
           "const": "current",
-          "description": "Where the window was when it closed, on a display still connected.",
+          "description": "Where the window was when it closed, on a display still connected;\nNew Window opens beside the window in front.",
           "type": "string"
         },
         {
@@ -1567,7 +1567,7 @@
             }
           ],
           "default": null,
-          "description": "The display a new window opens on: `\"current\"` (where the window was\nwhen it closed), `\"mouse\"` (the one under the pointer) or `\"main\"`."
+          "description": "The display a new window opens on: `\"current\"` (where the window was\nwhen it closed; New Window, beside the window in front), `\"mouse\"`\n(the one under the pointer) or `\"main\"`."
         },
         "notifications": {
           "default": null,

@@ -2,7 +2,7 @@
 //! `new session`, `show`), each an `NSScriptCommand` subclass named in the
 //! sdef's `<cocoa class>`. Cocoa scripting makes one per Apple event and
 //! calls `performDefaultImplementation`, on the main thread; each hands the
-//! window the same call its palette command or Finder service makes.
+//! window in front the same call its palette command or Finder service makes.
 //!
 //! Folders and session names come from another process, so a folder must be
 //! a directory here, and a command line only ever runs as typed into a new
@@ -60,7 +60,7 @@ pub(crate) use mac::register;
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
 mod mac {
-    use std::cell::{Cell, OnceCell, RefCell};
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
     use std::ffi::CStr;
 
@@ -68,14 +68,10 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, ClassBuilder, Sel};
     use objc2::{Message as _, class, msg_send, sel};
     use objc2_foundation::NSString;
-    use rune::AppHandle;
 
     use super::{Request, folder, words};
-    use crate::desk::Desk;
 
     thread_local! {
-        /// The window scripts act on; set once, on the main thread.
-        static WINDOW: OnceCell<AppHandle<Desk>> = const { OnceCell::new() };
         /// Suspended commands, by the number their reply carries.
         static SUSPENDED: RefCell<HashMap<u64, Retained<AnyObject>>> =
             RefCell::new(HashMap::new());
@@ -137,29 +133,26 @@ mod mac {
         std::ptr::null_mut()
     }
 
-    /// Suspend `command` and queue `request` in the window, which resumes
-    /// it once it ran.
+    /// Suspend `command` and queue `request` in the window in front, which
+    /// resumes it once it ran.
     fn act(command: &AnyObject, request: Request) -> Result<(), String> {
-        WINDOW.with(|window| {
-            let app = window
-                .get()
-                .ok_or_else(|| "phux has no window to do that in.".to_owned())?;
-            let id = NEXT.with(|next| {
-                next.set(next.get() + 1);
-                next.get()
-            });
-            // Safety: `NSScriptCommand`'s own suspension, on the main
-            // thread, inside its `performDefaultImplementation`.
-            unsafe {
-                let _: () = msg_send![command, suspendExecution];
-            }
-            SUSPENDED.with(|suspended| suspended.borrow_mut().insert(id, command.retain()));
-            app.open();
-            app.update(move |desk, _| {
-                desk.queue_script(request, Box::new(move |result| resume(id, result)));
-            });
-            Ok(())
-        })
+        let app = crate::desk::windows::front()
+            .ok_or_else(|| "phux has no window to do that in.".to_owned())?;
+        let id = NEXT.with(|next| {
+            next.set(next.get() + 1);
+            next.get()
+        });
+        // Safety: `NSScriptCommand`'s own suspension, on the main thread,
+        // inside its `performDefaultImplementation`.
+        unsafe {
+            let _: () = msg_send![command, suspendExecution];
+        }
+        SUSPENDED.with(|suspended| suspended.borrow_mut().insert(id, command.retain()));
+        app.open();
+        app.update(move |desk, _| {
+            desk.queue_script(request, Box::new(move |result| resume(id, result)));
+        });
+        Ok(())
     }
 
     /// Answer suspended command `id`: its error, if any, then resume it.
@@ -227,16 +220,13 @@ mod mac {
     }
 
     /// Make the sdef's command classes, so Cocoa scripting finds them by
-    /// name, and remember the window they act on. Main thread, once the
-    /// app runs; headless runs have no scripting.
-    pub(crate) fn register(app: AppHandle<Desk>) {
+    /// name; each acts on the window in front. Main thread, once the app
+    /// runs; headless runs have no scripting.
+    pub(crate) fn register() {
         if objc2::MainThreadMarker::new().is_none() {
             return;
         }
         make_classes();
-        WINDOW.with(|cell| {
-            let _ = cell.set(app);
-        });
     }
 
     /// The sdef's command classes, made once.

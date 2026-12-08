@@ -1,8 +1,7 @@
-//! The main window's frame across launches, and the display a new window
-//! opens on (`[rune] new-window-screen`).
+//! The main window's frame across launches, the display a new window opens
+//! on (`[rune] new-window-screen`), and where New Window puts the next one.
 
 use crate::num;
-use std::cell::RefCell;
 
 use phux_config_core::rune::NewWindowScreen;
 use rune::prefs::Prefs;
@@ -15,10 +14,9 @@ const KEY: &str = "window_frame";
 /// its top edge (clear of a menu bar), centred across it.
 const FROM_TOP: f32 = 64.0;
 
-thread_local! {
-    /// The main window, from its creation, for the frame its close saves.
-    static MAIN: RefCell<Option<WindowHandle>> = const { RefCell::new(None) };
-}
+/// How far down and right of the window in front New Window opens the next,
+/// in points: the title bar's height, so each title stays in sight.
+const CASCADE: f64 = 22.0;
 
 /// Where the main window was when it closed: its content size in points and
 /// its frame's top-left in physical desktop pixels.
@@ -49,9 +47,15 @@ pub(crate) fn saved() -> Option<Frame> {
 }
 
 impl super::Desk {
-    /// Remember the main window's frame for the next launch.
+    /// Remember the main window's frame for the next launch. Other windows
+    /// aren't reopened, so theirs aren't kept.
     pub fn save_frame(&mut self) {
-        let placement = MAIN.with_borrow(|main| main.as_ref().and_then(WindowHandle::placement));
+        if self.machines.extra.is_some() {
+            return;
+        }
+        let placement = super::windows::window(super::windows::MAIN)
+            .as_ref()
+            .and_then(WindowHandle::placement);
         if let Some(frame) = placement.as_ref().and_then(Frame::of) {
             let _ = self.prefs.set(KEY, &frame);
         }
@@ -64,7 +68,28 @@ pub(crate) fn opened(window: &WindowHandle) {
     if window.placement().is_some_and(|at| !on_display(&at)) {
         place(window, NewWindowScreen::Main);
     }
-    MAIN.set(Some(window.clone()));
+    super::windows::placed(super::windows::MAIN, window.clone());
+}
+
+/// Where New Window opens beside a window at `at`: as large, [`CASCADE`]
+/// points down and right, or at the top-left of the display's free area
+/// when that would run off it. None while it is full screen or minimized.
+pub(crate) fn cascade(at: &WindowPlacement) -> Option<Frame> {
+    let mut frame = Frame::of(at)?;
+    let step = num::sat_i32((CASCADE * at.scale).round());
+    let (x, y) = (frame.position.0 + step, frame.position.1 + step);
+    frame.position = (x, y);
+    let Some(((left, top), (w, h))) = at.work_area.or(at.display) else {
+        return Some(frame);
+    };
+    let (size_w, size_h) = at.restore.map_or(at.content_size, |(_, size)| size);
+    let past = |from: i32, length: u32, edge: i32, span: u32| {
+        i64::from(from) + i64::from(length) > i64::from(edge) + i64::from(span)
+    };
+    if past(x, size_w, left, w) || past(y, size_h, top, h) {
+        frame.position = (left + step, top + step);
+    }
+    Some(frame)
 }
 
 /// Open centred near the top of the display `screen` names. `Current` keeps
@@ -133,5 +158,32 @@ mod tests {
             ..at((0, 0), display)
         };
         assert_eq!(Frame::of(&full), None);
+    }
+
+    #[test]
+    fn a_new_window_opens_a_step_down_and_right_until_it_would_run_off() {
+        let display = Some(((0, 0), (5120, 2880)));
+        let next = cascade(&at((100, 80), display)).expect("a frame");
+        assert_eq!(next.size, (1100.0, 720.0), "as large");
+        assert_eq!(next.position, (144, 124), "22 points at 2x");
+        // Near the bottom-right corner, the next starts over at the top-left.
+        let corner = cascade(&at((2900, 1400), display)).expect("a frame");
+        assert_eq!(corner.position, (44, 44));
+        // The free area, past the menu bar, wins over the display.
+        let below_menu = WindowPlacement {
+            work_area: Some(((0, 50), (5120, 2830))),
+            ..at((2900, 1400), display)
+        };
+        assert_eq!(cascade(&below_menu).expect("a frame").position, (44, 94));
+        // An unknown display keeps the step.
+        assert_eq!(
+            cascade(&at((10, 10), None)).expect("a frame").position,
+            (54, 54)
+        );
+        let full = WindowPlacement {
+            full_screen: true,
+            ..at((0, 0), display)
+        };
+        assert_eq!(cascade(&full), None);
     }
 }

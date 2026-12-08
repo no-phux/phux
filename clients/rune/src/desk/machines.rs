@@ -73,6 +73,9 @@ pub struct Machines {
     waker: Option<Waker>,
     /// The window, brought forward when a pairing link arrives.
     pub window: Option<rune::AppHandle<Desk>>,
+    /// Its key when New Window opened it, on another window's machine;
+    /// `None` in the main window (`desk::windows`).
+    pub(crate) extra: Option<String>,
     /// Links from the command line, opened once the window starts.
     pub pending: Vec<String>,
     /// A link waiting for the person to accept pairing with it.
@@ -114,6 +117,7 @@ impl Machines {
             done: channel(),
             waker: None,
             window: None,
+            extra: None,
             pending: Vec::new(),
             offer: None,
             checklist: None,

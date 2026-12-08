@@ -247,7 +247,7 @@ session (or `--session NAME`). It never creates a session on its own.
 | ⌘J | Jump to the next terminal that needs you |
 | ⌘I | Inbox |
 | ⌘, | Settings |
-| ⌘T / ⌘N | New tab / new session |
+| ⌘N / ⌘T / ⌘⇧N | New window / tab / session |
 | ⌘⇧S, a branch name | New git worktree and its session |
 | ⌘1–⌘9 | Switch tab (in the inbox: pick a suggested answer) |
 | ⌘D / ⌘⇧D | Split right / down |
@@ -286,7 +286,7 @@ each line; the window asks first (Return pastes, Esc cancels).
 
 ## Known gaps
 
-- One window, and the server has no call to rename a single terminal.
+- The server has no call to rename a single terminal.
 - Plugin sections and widgets are desktop only: the phone form's sessions
   sheet and status draw neither. Plugin `[[panes]]` are not offered yet, and
   widget kinds other than `exec` and `text` (a clock, the tab list) stay the
@@ -308,7 +308,7 @@ each line; the window asks first (Return pastes, Esc cancels).
   [Linux qualification](LINUX.md).
 - The update check draws off-screen, so a build that only fails when opening a
   real window can still install.
-- More on macOS (more windows, Shortcuts) in [MAC.md](./MAC.md#not-yet).
+- More on macOS (windows, Shortcuts) in [MAC.md](./MAC.md#not-yet).
 
 ## Read-only mirrors
 

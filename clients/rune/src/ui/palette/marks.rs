@@ -69,7 +69,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
 pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
     use Shortcut as S;
     match action {
-        S::NewTerminal | S::NewSession => &icons::PLUS,
+        S::NewTerminal | S::NewSession | S::NewWindow => &icons::PLUS,
         S::Paste | S::Copy | S::CopyConfig | S::CopyDiagnostics | S::CopyMode | S::SelectAll => {
             &icons::CLIPBOARD
         }

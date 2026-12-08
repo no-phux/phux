@@ -164,6 +164,9 @@ names are the kebab-case ids of the
 `next-tab`, `tab-1`, `palette`, `settings`, ...); an unknown name is reported
 as `no command named NAME`. Menus still show the built-in chords.
 
+On macOS ⌘N is `new-window` and ⌘⇧N `new-session`, as in other Mac apps.
+To keep ⌘N for sessions, bind `"cmd+n" = "new-session"`.
+
 ## Inspecting and debugging
 
 `phux config keys [ACTION]` prints every binding in effect, merged exactly as

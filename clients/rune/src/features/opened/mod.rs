@@ -1,9 +1,9 @@
-//! What the system hands the window from outside it: folders and files
-//! opened with the app (Finder's Open With, a drop on the Dock icon,
-//! `open -a`), Finder's services (`services`) and `AppleScript`
-//! (`scripting`), and the Dock menu's picks. A folder waits until the
-//! server's sessions are known, so the one that launched the app still
-//! opens; so does an `AppleScript` command.
+//! What the system hands the app from outside it, for the window in front
+//! (`desk::windows`): folders and files opened with the app (Finder's Open
+//! With, a drop on the Dock icon, `open -a`), Finder's services (`services`)
+//! and `AppleScript` (`scripting`), and the Dock menu's picks. A folder
+//! waits until the server's sessions are known, so the one that launched the
+//! app still opens; so does an `AppleScript` command.
 
 use std::path::{Path, PathBuf};
 
@@ -26,10 +26,9 @@ impl super::Feature for Hooks {
         if !rune::is_headless() {
             // Before the loop starts, so the Apple event that launched the
             // app finds the command classes.
-            scripting::register(window.clone());
+            scripting::register();
             // The services provider needs the running app.
-            let services = window.clone();
-            window.update(move |_, _| services::register(services));
+            window.update(|_, _| services::register());
         }
         #[cfg(not(target_os = "macos"))]
         let _ = window;
@@ -77,9 +76,10 @@ pub(crate) fn folder_of(path: &Path) -> Option<PathBuf> {
 const DOCK: &str = "phux://dock/";
 
 /// The palette command a Dock menu pick runs. Anyone can open a link, so
-/// only these three, which create or show and never run anything given.
+/// only these four, which create or show and never run anything given.
 fn dock_command(url: &str) -> Option<Shortcut> {
     match url.strip_prefix(DOCK)? {
+        "new-window" => Some(Shortcut::NewWindow),
         "new-terminal" => Some(Shortcut::NewTerminal),
         "new-session" => Some(Shortcut::NewSession),
         "inbox" => Some(Shortcut::Inbox),
@@ -87,7 +87,7 @@ fn dock_command(url: &str) -> Option<Shortcut> {
     }
 }
 
-/// The Dock icon's menu: a new tab and a new session, then the sessions
+/// The Dock icon's menu: a new window, tab and session, then the sessions
 /// as the palette lists them, or the Inbox when there are none. Each title
 /// and the session it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,6 +103,7 @@ impl DockMenu {
             (title.to_owned(), format!("{DOCK}{link}"))
         };
         let mut tasks = vec![
+            task(Shortcut::NewWindow, "new-window"),
             task(Shortcut::NewTerminal, "new-terminal"),
             task(Shortcut::NewSession, "new-session"),
         ];
@@ -200,10 +201,16 @@ impl Desk {
         DockMenu::new(sessions)
     }
 
-    /// Keep the Dock icon's menu current. Only the main window speaks for
-    /// the app: not the quick terminal, nor a phone.
+    /// Keep the Dock icon's menu current. Only the window in front speaks
+    /// for the app: not the quick terminal, nor a phone. A window behind
+    /// forgets what it handed over, so it hands its own over again once it
+    /// comes to the front.
     fn sync_dock_menu(&mut self) {
         if self.quick.is_some() || self.phone.is_some() || self.native.is_some() {
+            return;
+        }
+        if !self.in_front() {
+            self.features.opened.dock = None;
             return;
         }
         let menu = self.dock_menu();
