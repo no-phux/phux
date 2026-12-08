@@ -29,9 +29,10 @@ pub(crate) const SIZE_ERROR: &str = "forensic source exceeds 16 MiB limit";
 const UNSAFE: &str = "unsafe source, changed bytes, or exclusive copy failed";
 /// Only files the qualification probes write, never pairing or preferences.
 #[rustfmt::skip]
-const NATIVE_FILES: [&str; 8] = [
+const NATIVE_FILES: [&str; 9] = [
     "rune-qualification.json", "rune-tree.json", "rune-input-gate.json", "rune-glass.json",
-    "rune-background.json", "rune-foreground.json", "rune-lifecycle.json", "rune-probe-state.json",
+    "rune-reader.json", "rune-background.json", "rune-foreground.json", "rune-lifecycle.json",
+    "rune-probe-state.json",
 ];
 const SEAL_FILES: [&str; 2] = ["status.json", "status.pending"];
 const BACKGROUND: &str = "rune-background.json";

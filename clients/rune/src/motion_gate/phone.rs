@@ -18,12 +18,23 @@ const HOLDER: &str = "a page's holder (its modal frame, its scrim's frame) arriv
      `holding`); what mounts whole with it is its copy of the dock, where \
      the background's stands";
 
+/// Why the dock may hand over in one frame.
+const DOCK: &str = "the background's dock hands over to the top modal's copy of it, \
+     standing where it does with the same keys, in one frame \
+     (`ui/phone.rs`, `dock`): nothing on screen changes";
+
+/// Why Sessions' frost may read as ink under its list.
+const FROST_INK: &str = "Sessions comes up on frost: the terminal and its bar blur in \
+     place under the list (`navigation/layer.rs`, `frost`), which the gate \
+     reads as ink; the list trails the frost in and leaves ahead of it";
+
 /// An iPhone's screen, in points.
 pub(super) const PHONE: (f32, f32) = (393.0, 852.0);
 
 pub(super) fn cells() -> Vec<(String, Job)> {
     vec![
         cell("phone/sessions-tap", sessions_tap),
+        cell("phone/crowded-sessions-tap", crowded_sessions_tap),
         cell("phone/sessions-edge-swipe", sessions_edge_swipe),
         cell("phone/sessions-let-go-short", sessions_let_go_short),
         cell("phone/actions-tap", actions_tap),
@@ -47,7 +58,8 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
-    vec![
+    let mut rows = crowded();
+    rows.extend([
         AllowRow::new(
             "excursion",
             "pane-host-",
@@ -86,15 +98,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
              keyboard sets off, whole at the screen's foot, and rides it up",
         )
         .max(1),
-        AllowRow::new(
-            "fade-snap",
-            "phone/phone-dock",
-            "phone/",
-            "the background's dock hands over to the top modal's copy of it, \
-             standing where it does with the same keys, in one frame \
-             (`ui/phone.rs`, `dock`): nothing on screen changes",
-        )
-        .max(24),
+        AllowRow::new("fade-snap", "phone/phone-dock", "phone/", DOCK).max(24),
         AllowRow::new("pop-in", "-modal", "phone/", HOLDER).max(11),
         AllowRow::new("pop-in", "-scrim", "phone/", HOLDER).max(4),
         AllowRow::new(
@@ -107,16 +111,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
              finger's speed on instead",
         )
         .max(16),
-        AllowRow::new(
-            "ink-overlap",
-            "",
-            "phone/sessions-",
-            "Sessions comes up on frost: the terminal and its bar blur in \
-             place under the list (`navigation/layer.rs`, `frost`), which \
-             the gate reads as ink; the list trails the frost in and leaves \
-             ahead of it",
-        )
-        .max(84),
+        AllowRow::new("ink-overlap", "", "phone/sessions-", FROST_INK).max(84),
         AllowRow::new(
             "",
             "phone-s",
@@ -127,6 +122,22 @@ pub(super) fn allow() -> Vec<AllowRow> {
              the page is seen to move",
         )
         .max(10),
+    ]);
+    rows
+}
+
+/// The crowded Sessions moves as `phone/sessions-tap` does, so it gets
+/// that cell's rows scoped to itself and capped at exactly what it shows,
+/// ahead of the shared `phone/` rows so it spends none of their caps. Its
+/// arrival (the forty sessions landing) shows nothing: any other finding
+/// there, or one more of these, fails.
+fn crowded() -> Vec<AllowRow> {
+    const CELL: &str = "phone/crowded-sessions-";
+    vec![
+        AllowRow::new("fade-snap", "phone/phone-dock", CELL, DOCK).max(2),
+        AllowRow::new("pop-in", "phone-navigation-layer-modal", CELL, HOLDER).max(1),
+        AllowRow::new("ink-overlap", "grid-@1/", CELL, FROST_INK).max(25),
+        AllowRow::new("ink-overlap", "phone-place-title", CELL, FROST_INK).max(1),
     ]
 }
 
@@ -147,16 +158,16 @@ impl Stage {
     /// A finger taps the element keyed `key`, held 50 ms, then `secs` play.
     fn touch_tap(&mut self, key: &str, secs: f64) -> &mut Self {
         let (x, y) = self.run.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-        self.run.act(&format!("tap {key}"), |rt| {
+        self.act(&format!("tap {key}"), |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 1, Started, x, y, at);
         });
-        self.run.play(0.05);
-        self.run.act(&format!("lift {key}"), |rt| {
+        self.play(0.05);
+        self.act(&format!("lift {key}"), |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 1, Ended, x, y, at);
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
@@ -180,7 +191,7 @@ impl Stage {
         secs: f64,
         eased: bool,
     ) -> &mut Self {
-        self.run.act("finger down", |rt| {
+        self.act("finger down", |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Started, from[0], from[1], at);
         });
@@ -193,16 +204,16 @@ impl Stage {
                 from[0] + (to[0] - from[0]) * s,
                 from[1] + (to[1] - from[1]) * s,
             );
-            self.run.act("finger moves", |rt| {
+            self.act("finger moves", |rt| {
                 let at = rt.clock;
                 crate::mobile::touch(rt, 2, Moved, x, y, at);
             });
         }
-        self.run.act("finger lifts", |rt| {
+        self.act("finger lifts", |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Ended, to[0], to[1], at);
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
@@ -217,7 +228,7 @@ impl Stage {
         for k in 0..=n {
             let t = f32::from(k) / f32::from(n);
             let drawn = from + (to - from) * t * t * (3.0 - 2.0 * t);
-            self.run.act("keyboard moves", |rt| {
+            self.act("keyboard moves", |rt| {
                 if k == 0 {
                     // As the keyboard control's press changes it.
                     rt.update(|d, tx| {
@@ -228,20 +239,20 @@ impl Stage {
                 crate::mobile::keyboard(rt, to, drawn);
             });
         }
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
     /// The desk changes as a control's press changes it, moving as a
     /// press's change does, then `secs` play.
     fn phone_do(&mut self, what: &str, change: fn(&mut Desk), secs: f64) -> &mut Self {
-        self.run.act(what, |rt| {
+        self.act(what, |rt| {
             rt.update(|d, tx| {
                 change(d);
                 tx.animated();
             });
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 }
@@ -261,6 +272,42 @@ fn sessions_tap() -> Recording {
     s.touch_tap("phone-back", 0.8);
     s.touch_tap("phone-navigation-close", 0.8);
     s.done()
+}
+
+/// Sessions over forty sessions with an agent at work in each: the first
+/// mount of a long inventory, which the frame budget (`times.rs`) holds to
+/// the same two frames as a short one.
+fn crowded_sessions_tap() -> Recording {
+    let mut s = Stage::phone(false);
+    s.arrive(crowd, 0.5);
+    s.touch_tap("phone-back", 0.8);
+    s.touch_tap("phone-navigation-close", 0.8);
+    s.done()
+}
+
+/// Forty more sessions of four panes, each with a working agent, so none
+/// folds under Quiet.
+fn crowd(d: &mut Desk) {
+    use crate::test_support::server::{agent, pane, session, terminal_resources};
+    let Some(topology) = d.connection.topology.as_mut() else {
+        return;
+    };
+    for n in 4..44u32 {
+        let key = crate::num::sat_u8(f64::from(n));
+        let descriptor = session(n, format!("project-{n}"), key);
+        for p in 0..4 {
+            let id = 100 + n * 4 + p;
+            let title = format!("task {p}");
+            topology
+                .panes
+                .push(pane(id, &descriptor, title, Some("~/work")));
+            if p == 0 {
+                d.activities.apply(&agent(id, "claude", "working"), &[]);
+            }
+        }
+        topology.sessions.push(descriptor);
+    }
+    terminal_resources(topology);
 }
 
 fn sessions_edge_swipe() -> Recording {

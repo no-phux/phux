@@ -27,8 +27,7 @@ final class RuneView: UIView {
     private let keyboardEdge = KeyboardEdge()
     /// The keyboard is still on its way: draw every frame until it lands.
     private var keyboardMoving = false
-    private var identities: [ObjectIdentifier: UInt64] = [:]
-    private var nextIdentity: UInt64 = 0
+    private var fingers = TouchIdentities()
     private var cadence = FrameCadence()
     private var controls: NativeControls?
     private let attachments = Attachments()
@@ -199,21 +198,11 @@ final class RuneView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
-    /// Text size by pinch: the text follows the fingers live, about where
-    /// they landed, and its size steps once as they lift, so the terminal
-    /// refits once a gesture.
-    private var pinchOrigin = CGPoint.zero
-    @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
-        guard active else { return }
-        let phase: UInt32
-        switch pinch.state {
-        case .began: phase = 0; pinchOrigin = pinch.location(in: self)
-        case .changed: phase = 1
-        case .ended: phase = 2
-        case .cancelled, .failed: phase = 3
-        default: return
-        }
-        bridge?.pinch(phase: phase, scale: pinch.scale, at: pinchOrigin)
+    /// Text size by pinch (`PinchTrack`).
+    private var pinch = PinchTrack()
+    @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+        guard active, let step = pinch.phase(of: recognizer, in: self) else { return }
+        bridge?.pinch(phase: step.phase, scale: recognizer.scale, at: step.at)
         wake()
     }
 
@@ -236,6 +225,7 @@ final class RuneView: UIView {
             synchronizeInput(frame)
             // Not on an undrawn frame: the controls stay where it last drew.
             if let specs = frame["controls"] as? [[String: Any]] { nativeControls().update(specs) }
+            if frame["drew"] as? Bool == true { reader.frameDrew() }
             scheduleFrame(frame)
             if let requests = frame["requests"] as? [String: Any] { serve(requests) }
             updateGround(frame)
@@ -348,6 +338,23 @@ final class RuneView: UIView {
     /// Simulator qualification: tap `id`'s real UIKit button.
     func tapNativeControl(_ id: String) -> NativeControls.TapResult { controls?.tap(id) ?? .unavailable }
 
+    /// VoiceOver, Switch Control and Voice Control: Rune's tree as elements.
+    private(set) lazy var reader: RuneAccessibility = {
+        let reader = RuneAccessibility(host: self)
+        reader.tree = { [weak self] in try? self?.bridge?.tree() }
+        reader.natives = { [weak self] in self?.controls?.buttons ?? [:] }
+        reader.act = { [weak self] key, verb in
+            guard let self, active, let bridge, bridge.accessibilityAction(key, verb) else { return false }
+            wake(); return true
+        }
+        return reader
+    }()
+    override var accessibilityElements: [Any]? { get { reader.current() } set {} }
+    override func accessibilityPerformEscape() -> Bool { reader.escape() }
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        reader.page(direction)
+    }
+
     /// A tap on a Liquid Glass control runs its Rune press in the next frame.
     private func press(_ id: String) -> Bool {
         guard active, let bridge, bridge.press(id) else { return false }
@@ -369,8 +376,7 @@ final class RuneView: UIView {
         }
         if keepingKeyboard { editor.suspend() } else { editor.retire() }
         if !active {
-            for identity in identities.values { bridge?.touch(identity, phase:3, point:.zero, seconds:ProcessInfo.processInfo.systemUptime) }
-            identities.removeAll()
+            for identity in fingers.removeAll() { bridge?.touch(identity, phase:3, point:.zero, seconds:ProcessInfo.processInfo.systemUptime) }
         }
         bridge?.active(active)
         if !active {
@@ -396,23 +402,14 @@ final class RuneView: UIView {
         failed?(error.localizedDescription)
     }
 
-    /// Each touch with its own timestamp, which Rune times a lift's speed by.
-    /// A move also sends the samples UIKit coalesced into it, in order: on a
-    /// 120 Hz screen the digitizer reports more often than the event is
-    /// delivered, and a least-squares speed wants every one.
+    /// Each touch, and every sample UIKit coalesced into a move, with its
+    /// own timestamp (`TouchIdentities`).
     private func touches(_ touches: Set<UITouch>, phase: UInt32, event: UIEvent? = nil) {
         guard active else { return }
         // Whatever the finger does next plays with its frame.
         if phase == 0 { haptics.prepare() }
-        for touch in touches {
-            let key = ObjectIdentifier(touch)
-            if phase == 0 { nextIdentity += 1; identities[key] = nextIdentity }
-            guard let identity = identities[key] else { continue }
-            let samples = phase == 1 ? (event?.coalescedTouches(for: touch) ?? [touch]) : [touch]
-            for sample in samples.isEmpty ? [touch] : samples {
-                bridge?.touch(identity, phase:phase, point:sample.location(in:self), seconds:sample.timestamp)
-            }
-            if phase >= 2 { identities.removeValue(forKey:key) }
+        for (identity, sample) in fingers.samples(touches, phase: phase, event: event) {
+            bridge?.touch(identity, phase:phase, point:sample.location(in:self), seconds:sample.timestamp)
         }
         wake()
     }

@@ -355,6 +355,25 @@ pub unsafe extern "C" fn phux_rune_ios_press(pointer: *mut c_void, id: *const c_
     })
 }
 
+/// What a reader asked of the element keyed `key` (or of the view, for
+/// `escape`, `page-forward` and `page-back`): true when Rune queued or did it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_accessibility_action(
+    pointer: *mut c_void,
+    key: *const c_char,
+    verb: *const c_char,
+) -> bool {
+    attempt(|| {
+        let host = unsafe { host(pointer)? };
+        let (key, verb) = unsafe { (text(key)?, text(verb)?) };
+        Ok(mobile::accessibility_action(
+            host.layer.runtime_mut(),
+            key,
+            verb,
+        ))
+    })
+}
+
 /// The native long-press menu picked verb `id`: true when it named one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_menu_pick(

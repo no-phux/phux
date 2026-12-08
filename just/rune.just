@@ -58,7 +58,8 @@ rune-motion CELL="": worktree-claim
     for v in $(env | grep -oE '^(SIMCTL_CHILD_)?PHUX_[A-Za-z0-9_]*' || true); do unset "$v"; done
     out="$(mktemp -d)/motion-gate"
     status=0
-    MOTION_GATE="{{CELL}}" MOTION_GATE_OUT="$out" \
+    # The phone cells' frames are held to a 120 Hz budget (`src/motion_gate/times.rs`).
+    MOTION_GATE="{{CELL}}" MOTION_GATE_OUT="$out" MOTION_GATE_BUDGET=1 \
         cargo test --locked --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
     if [[ -s "$out.times" ]]; then sort -k 12 "$out.times"; fi
     if [[ -s "$out" ]]; then cat "$out"; else

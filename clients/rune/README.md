@@ -300,7 +300,7 @@ each line; the window asks first (Return pastes, Esc cancels).
   extensions, not optional form elicitation. The generic structured-form
   renderer and its controlled captures do not advertise that provider capability.
 - Screen readers get a terminal's visible screen, no caret,
-  selection or scrollback; a phone, only native controls
+  selection or scrollback; phone VoiceOver: simulator only
   ([more](MOBILE_GAPS.md)).
 - A GIF with no loop extension loops in a typed document instead of
   playing once: `image` reads it as an infinite loop, and Rune trusts it.

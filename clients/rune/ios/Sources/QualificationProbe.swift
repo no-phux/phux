@@ -43,6 +43,7 @@ final class QualificationProbe {
     /// The last input gate written to `rune-input-gate.json`.
     private var inputGate: Bool?
     private var probeSnapshot: NSDictionary?
+    private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
 
     func testInputContracts() async throws {
         #if targetEnvironment(simulator)
@@ -56,6 +57,7 @@ final class QualificationProbe {
         inputContracts = try InputContractTests.run()
         inputContracts += try NativeControlsContractTests.run()
         inputContracts += try HapticsContractTests.run()
+        inputContracts += try RuneAccessibilityContractTests.run()
         inputContracts += try await PairingContractTests.run()
         inputContracts += try EarlierAppContractTests.run()
         #endif
@@ -176,6 +178,7 @@ final class QualificationProbe {
         guard didPresent else { return }
         try recordResumedFrame(bridge, input: input)
         try recordGlass()
+        try walk.observe(surface)
         guard !progress.finished else { return }
         var report = try bridge.report(marker: marker)
         if let message = report["error"] as? String, !message.isEmpty {

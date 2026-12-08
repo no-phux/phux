@@ -33,6 +33,20 @@ virtual clock is not the same as on time, and a gesture that rebuilds
 the view per move shows here. A finger carrying the page, the drawer or
 the canvas moves live values and asks for no view (`Tx::live_only`);
 `a_dragged_page_and_a_pulled_drawer_follow_without_rebuilding` counts it.
+A frame's time is its thread's own CPU time, so a machine busy with other
+builds doesn't stretch it (a filmed cell falls back to the wall clock).
+
+`just rune-motion` also sets `MOTION_GATE_BUDGET`: a phone cell fails
+when its slowest frame (a page's first mount, usually) takes longer
+than two 120 Hz frames, 16.7 ms, and the report names the cell, the
+frame and its time. A cell that may take longer gets an `Allowance` in
+`src/motion_gate/times.rs` with its ceiling and why; lower the ceiling
+as the cost comes down. `phone/crowded-sessions-tap` opens Sessions over
+forty working sessions, so a long inventory is held to the same budget.
+Its motion is gated too: it gets `phone/sessions-tap`'s allow rows,
+scoped to it and capped at exactly the findings it shows, so a new
+kind of finding there, or one more of the same, fails.
+A plain `cargo test` runs the gate without the budget.
 
 ## The loop
 

@@ -422,6 +422,8 @@ fn tab_pill(
         .description(face.and_then(|f| f.word).unwrap_or_default())
         .on_press(move |d: &mut Desk| d.select_tab(index))
         .child(chip);
+    // Rename and Close in VoiceOver's rotor, as the desktop strip offers them.
+    let pill = crate::ui::tabs::actions(pill, index, tab.locked);
     touchable(pill, p)
 }
 

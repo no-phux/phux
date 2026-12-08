@@ -138,17 +138,17 @@ fn focus_moves() -> Recording {
 fn divider_drag() -> Recording {
     let mut s = side_by_side();
     let (x, y) = s.run.rt.find("divider-[]").expect("the divider");
-    s.run.act("press the divider", |rt| rt.pointer_down(x, y));
+    s.act("press the divider", |rt| rt.pointer_down(x, y));
     // A hand eases out and back: 160 pt left, then on to 80 pt right of
     // where it took hold, over a second and a quarter.
     let mut at = x;
     for frame in 1..=150_u16 {
         let t = f32::from(frame) / 150.0;
         at = x - 160.0 * (std::f32::consts::PI * t).sin() + 80.0 * t * t;
-        s.run.act("drag", |rt| rt.pointer_move(at, y));
+        s.act("drag", |rt| rt.pointer_move(at, y));
     }
-    s.run.act("release", |rt| rt.pointer_up(at, y));
-    s.run.play(1.0);
+    s.act("release", |rt| rt.pointer_up(at, y));
+    s.play(1.0);
     s.done()
 }
 
@@ -156,19 +156,19 @@ fn divider_drag() -> Recording {
 fn divider_keys() -> Recording {
     let mut s = side_by_side();
     let (x, y) = s.run.rt.find("divider-[]").expect("the divider");
-    s.run.act("click the divider", |rt| {
+    s.act("click the divider", |rt| {
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
     });
-    s.run.play(0.5);
+    s.play(0.5);
     for key in [Key::Right, Key::Right, Key::Left] {
-        s.run.act(&format!("{key:?}"), |rt| {
+        s.act(&format!("{key:?}"), |rt| {
             rt.key(KeyEvent {
                 key,
                 mods: Mods::default(),
             });
         });
-        s.run.play(0.8);
+        s.play(0.8);
     }
     s.done()
 }
@@ -188,18 +188,18 @@ fn trackpad_history() -> Recording {
     let key = crate::ui::element_keys::pane_card(&ResourceId::local(1));
     let (x, y) = s.run.rt.find(&key).expect("the pane");
     for way in [1.0_f32, -1.0] {
-        s.run.act("fingers down", |rt| {
+        s.act("fingers down", |rt| {
             rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Began));
         });
         for _ in 0..60 {
-            s.run.act("scroll", |rt| {
+            s.act("scroll", |rt| {
                 rt.wheel_event(trackpad(x, y, way * 3.5, GesturePhase::Moved));
             });
         }
-        s.run.act("fingers up", |rt| {
+        s.act("fingers up", |rt| {
             rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Ended));
         });
-        s.run.play(0.6);
+        s.play(0.6);
     }
     s.done()
 }
@@ -231,6 +231,6 @@ fn blinking(s: &mut Stage, frames: u32) {
                 d.blink(&client, tx);
             }
         });
-        s.run.step();
+        s.step();
     }
 }

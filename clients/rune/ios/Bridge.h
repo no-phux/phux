@@ -50,6 +50,12 @@ void phux_rune_ios_touch(void *host, uint64_t identity, uint32_t phase,
 // True when Rune queued the native control's press for its next frame.
 // Queue acceptance is not handler execution or delivery.
 bool phux_rune_ios_press(void *host, const char *id);
+// A reader's verb for the tree node keyed `key` (phux_rune_ios_tree): click,
+// focus, increment, decrement, expand, collapse, context-menu, scroll-up/down/
+// left/right, scroll-into-view or custom:<customActions id>; or, with any key,
+// escape, page-forward or page-back. True when Rune queued or did it; false
+// lets the host fall back to a touch at the element.
+bool phux_rune_ios_accessibility_action(void *host, const char *key, const char *verb);
 // Answer only this exact frame menu request, original source and offered verb.
 bool phux_rune_ios_menu_pick(void *host, uint64_t request, const char *id);
 // Visual dismissal is not selection cancellation: a correlated action may follow.

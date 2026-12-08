@@ -8,6 +8,7 @@
 mod capture;
 mod diagnostics;
 pub(crate) mod lane;
+mod reader;
 mod reports;
 mod scene;
 mod server;
@@ -139,6 +140,7 @@ impl Lane {
         let pid = self.launch(&configuration)?;
         let report = self.collect_report(pid, false)?;
         self.qualify_glass(pid)?;
+        self.qualify_reader(pid)?;
         let resumed = self.resume_identity(&report)?;
         self.write_evidence(&report, &resumed, pid)
     }

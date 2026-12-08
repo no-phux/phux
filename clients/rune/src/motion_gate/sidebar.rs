@@ -170,9 +170,9 @@ fn tap_fold(s: &mut Stage) {
     let ([x, y, w, h], _) = s.run.rt.presented(&header).expect("session 1's header");
     s.run
         .act("hover", |rt| rt.pointer_move(x + w / 2.0, y + h / 2.0));
-    s.run.play(0.3);
-    s.run.act("tap fold", |rt| Run::tap(rt, &key));
-    s.run.play(0.8);
+    s.play(0.3);
+    s.act("tap fold", |rt| Run::tap(rt, &key));
+    s.play(0.8);
 }
 
 fn group_folds() -> Recording {
@@ -189,15 +189,15 @@ fn session_dragged() -> Recording {
     let heading = element_keys::select_session(1);
     let ([x, y, w, h], _) = s.run.rt.presented(&heading).expect("session 1's heading");
     let (x, y) = (x + w / 2.0, y + h / 2.0);
-    s.run.act("down", |rt| rt.pointer_down(x, y));
+    s.act("down", |rt| rt.pointer_down(x, y));
     let (frames, far) = (90_u8, 180.0);
     for i in 1..=frames {
         let dy = far * f32::from(i) / f32::from(frames);
-        s.run.act("move", |rt| rt.pointer_move(x, y + dy));
+        s.act("move", |rt| rt.pointer_move(x, y + dy));
     }
-    s.run.play(0.3);
-    s.run.act("up", |rt| rt.pointer_up(x, y + far));
-    s.run.play(1.2);
+    s.play(0.3);
+    s.act("up", |rt| rt.pointer_up(x, y + far));
+    s.play(1.2);
     s.done()
 }
 
