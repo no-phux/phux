@@ -103,6 +103,10 @@ full grammar (tabs, tags, agents, keys, linked machines); for example:
 - A **pane id** (`@7`, `$PHUX_TERMINAL_ID` inside the pane) names a pane
   that exists now. It survives a server restart, but can be reused after the
   pane is gone. Use ids in scripts.
+- A pane's environment says it runs in phux: `TERM_PROGRAM=phux`,
+  `TERM_PROGRAM_VERSION`, `PHUX_TERMINAL_ID` and `PHUX_SOCKET`. Variables
+  naming the terminal the server was started from (`ITERM_SESSION_ID`,
+  `LC_TERMINAL`, `KITTY_WINDOW_ID` and the like) are left out.
 - A **key** (`^3f9a2c`, shown by `phux ls -l`) is the lasting identity of a
   session or pane.
 

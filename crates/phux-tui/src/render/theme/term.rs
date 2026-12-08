@@ -159,7 +159,11 @@ fn depth_from(no_color: bool, term: Option<String>, colorterm: Option<String>) -
         return Depth::Mono;
     }
     let colorterm = colorterm.unwrap_or_default().to_ascii_lowercase();
-    if matches!(colorterm.as_str(), "truecolor" | "24bit") || term.ends_with("-direct") {
+    let truecolor_entry = matches!(term.as_str(), "xterm-phux" | "xterm-ghostty");
+    if matches!(colorterm.as_str(), "truecolor" | "24bit")
+        || truecolor_entry
+        || term.ends_with("-direct")
+    {
         return Depth::TrueColor;
     }
     if term.contains("256") {
@@ -224,6 +228,7 @@ mod tests {
         );
         assert_eq!(depth(&[("COLORTERM", "24bit")]), Depth::TrueColor);
         assert_eq!(depth(&[("TERM", "xterm-direct")]), Depth::TrueColor);
+        assert_eq!(depth(&[("TERM", "xterm-phux")]), Depth::TrueColor);
         assert_eq!(depth(&[("TERM", "xterm-256color")]), Depth::Ansi256);
         assert_eq!(depth(&[("TERM", "screen-256color")]), Depth::Ansi256);
         assert_eq!(depth(&[("TERM", "xterm")]), Depth::Ansi16);

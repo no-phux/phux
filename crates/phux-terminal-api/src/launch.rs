@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 
+pub mod identity;
+
 #[derive(Clone, PartialEq, Eq)]
 pub struct LaunchCommand {
     argv: Vec<OsString>,
@@ -21,6 +23,9 @@ impl LaunchCommand {
                 // A nested coordinator must not advertise the outer terminal's
                 // pane-control socket. Only its own startup can install one.
                 .filter(|(key, _)| key != TERMINAL_BROWSER_SOCKET_ENV)
+                // The server's own terminal is not the pane's: panes run in phux.
+                .filter(|(key, _)| !identity::is_outer_terminal_key(key))
+                .chain(identity::pane_identity())
                 .chain(pane_env())
                 .collect(),
             removed: BTreeSet::new(),
@@ -254,8 +259,10 @@ fn integrate(command: &mut LaunchCommand, shell: &str, dir: &std::path::Path) {
         _ => {}
     }
 }
+/// Set the pane's `TERM` from a `defaults.term` value; `auto` resolves
+/// through [`crate::terminfo::resolve`].
 pub fn apply_term(command: &mut LaunchCommand, term: &str) {
-    command.env("TERM", term);
+    command.env("TERM", crate::terminfo::resolve(term).0);
 }
 /// Environment variable a pane's first process uses to authenticate OSC 7577.
 pub const OSC7577_TOKEN: &str = "OSC7577_TOKEN";
@@ -425,6 +432,11 @@ mod tests {
     #[test]
     fn default_shells_start_on_the_baseline_term() {
         assert_eq!(DEFAULT_TERM, "xterm-256color");
+        assert_ne!(
+            DEFAULT_TERM,
+            crate::terminfo::AUTO,
+            "a literal TERM, not a policy"
+        );
         for command in [
             default_shell_command("/bin/sh", false),
             shell_command("/bin/sh", "true", true),

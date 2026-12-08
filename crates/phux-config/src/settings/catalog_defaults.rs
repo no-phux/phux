@@ -27,11 +27,13 @@ pub(super) const ROWS: &[SettingSpec] = &[
         section: SettingSection::Defaults,
         kind: SettingKind::Text,
         summary: "TERM advertised to the inner program of every spawned pane",
-        detail: "xterm-256color is the safe universal baseline: 256 colors and the standard \
-                 xterm keys with no kitty-keyboard advertisement, so ncurses TUIs like htop \
-                 keep working. Set \"ghostty\" to opt into ghostty's extended terminfo once \
-                 your apps are known to round-trip the kitty keyboard protocol. A per-spawn \
-                 TERM in the wire frame's env always wins.",
+        detail: "auto is xterm-phux once `phux terminfo setup` has installed it where ncurses \
+                 looks, and otherwise xterm-256color, the safe universal baseline: 256 colors \
+                 and the standard xterm keys with no kitty-keyboard advertisement, so ncurses \
+                 TUIs like htop keep working. Name a terminal to pin it. Set \"ghostty\" to \
+                 opt into ghostty's extended terminfo once your apps are known to round-trip \
+                 the kitty keyboard protocol. A per-spawn TERM in the wire frame's env always \
+                 wins.",
         applies: Applies::NextSpawn,
     },
     SettingSpec {

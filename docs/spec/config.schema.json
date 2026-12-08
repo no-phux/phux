@@ -343,8 +343,8 @@
           ]
         },
         "term": {
-          "default": "xterm-256color",
-          "description": "`TERM` for server-spawned panes when the spawn's own env has none.\nDefault `xterm-256color`: `ghostty` is opt-in because not every app\n(htop) is proven to round-trip the kitty keyboard protocol.",
+          "default": "auto",
+          "description": "`TERM` for server-spawned panes when the spawn's own env has none.\nDefault `auto`: `xterm-phux` once `phux terminfo setup` installed it,\nelse `xterm-256color`. `ghostty` is opt-in because not every app\n(htop) is proven to round-trip the kitty keyboard protocol.",
           "type": "string"
         },
         "window-size": {
@@ -2546,7 +2546,7 @@
         "shell": null,
         "shell-integration": false,
         "spawn-on-attach": null,
-        "term": "xterm-256color",
+        "term": "auto",
         "window-size": "smallest"
       },
       "description": "Server-wide defaults: shell, `TERM`, scrollback, spawn policy."

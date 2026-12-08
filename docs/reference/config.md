@@ -80,7 +80,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.retain-on-exit-secs` | `600` |
 | `defaults.session-name-template` | `"${cwd-basename}"` |
 | `defaults.shell-integration` | `false` |
-| `defaults.term` | `"xterm-256color"` |
+| `defaults.term` | `"auto"` |
 | `defaults.window-size` | `"smallest"` |
 | `developer.mode` | `false` |
 | `experimental.predictive-echo` | unset — deprecated: read only when `labs.predictive-echo` is unset |
@@ -160,11 +160,13 @@ The base layer embedded in the binary (the files under `crates/phux-config/src/d
 [defaults]
 # shell: the program a new pane runs. Unset uses $SHELL, then /bin/sh.
 
-# TERM for programs in new panes. xterm-256color works everywhere: 256
-# colours and the standard xterm keys. Set "ghostty" for its extended
-# terminfo and the kitty keyboard protocol once the programs you use
+# TERM for programs in new panes. "auto" is xterm-phux, phux's own entry
+# (styled underlines, synchronized output, true colour), once `phux
+# terminfo setup` has installed it, and xterm-256color until then:
+# 256 colours and the standard xterm keys, everywhere. Set "ghostty" for
+# its terminfo and the kitty keyboard protocol once the programs you use
 # handle it (htop is the usual holdout).
-term = "xterm-256color"
+term = "auto"
 
 # Scrollback per pane. Whichever limit is reached first trims the oldest
 # lines, and on anything wider than a narrow pane the byte limit is the
