@@ -128,9 +128,10 @@ impl Desk {
     }
 
     /// Closing the main window keeps the app while the chord can still bring
-    /// the panel: on macOS, where the Dock brings the window back.
+    /// the panel, or while the menu bar icon is up to count what waits and
+    /// bring the window back: on macOS, where the Dock brings it back too.
     pub const fn keeps_running(&self) -> bool {
-        cfg!(target_os = "macos") && self.quick_chord.id.is_some()
+        cfg!(target_os = "macos") && (self.quick_chord.id.is_some() || self.wants_status_item())
     }
 
     /// Settings' switch: register the recorded chord, or let it go.

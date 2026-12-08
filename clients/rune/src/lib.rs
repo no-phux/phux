@@ -169,8 +169,9 @@ pub fn run_desktop() {
         })
         .chrome(DESKTOP_CHROME)
         .standard_menus()
-        // With the quick terminal's chord set, closing the window keeps the
-        // app for the chord; the Dock brings the window back.
+        // With the quick terminal's chord set or the menu bar icon up,
+        // closing the window keeps the app for them; the Dock (or the
+        // icon's Show phux) brings the window back.
         .keep_running()
         .on_quit(|desk: &mut Desk, _| {
             desk.flush_closed_tabs();

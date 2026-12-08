@@ -63,6 +63,22 @@ fn the_menu_bar_icon_is_off_until_chosen_and_the_file_wins() {
     );
 }
 
+/// The row promises the icon works with the window closed: closing it
+/// keeps the app while the icon is up, and quits once it is off.
+#[test]
+#[cfg(target_os = "macos")]
+fn closing_the_window_keeps_the_app_for_the_menu_bar_icon() {
+    let mut rt = notifications();
+    assert!(
+        !rt.state.keeps_running(),
+        "no chord and no icon to stay for"
+    );
+    rt.update(|d, _| d.toggle_menu_bar_icon());
+    assert!(rt.state.keeps_running(), "the icon stays up");
+    rt.update(|d, _| d.toggle_menu_bar_icon());
+    assert!(!rt.state.keeps_running());
+}
+
 #[test]
 #[cfg(target_os = "macos")]
 fn the_quick_terminal_is_private_by_default() {

@@ -1,4 +1,4 @@
-//! The menu bar icon (macOS, Settings → Notifications → **Menu bar icon**,
+//! The menu bar icon (macOS, Settings → Notifications → **Show in menu bar**,
 //! `[rune] menu-bar-icon`): how many things wait on you beside it, and a
 //! menu of them, your sessions, **New Session** and **Show phux**. Off by
 //! default; only the main window speaks for the app.
@@ -96,7 +96,7 @@ fn clipped(title: &str) -> String {
 impl Desk {
     /// Whether this window puts the icon up: the main window, with the
     /// setting on.
-    const fn wants_status_item(&self) -> bool {
+    pub(crate) const fn wants_status_item(&self) -> bool {
         self.settings.mac.menu_bar_icon
             && self.quick.is_none()
             && self.phone.is_none()
