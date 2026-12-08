@@ -46,8 +46,8 @@ pub use agent::{
     resolve_agent, resolve_agent_for_input,
 };
 pub use resolve::{
-    Arrangements, ResolveContext, Resolved, TagIndex, format_terminal_id, pick_target_pane,
-    resolve, resolve_in, resolve_with_tags, whole_session_name,
+    Arrangements, ResolveContext, Resolved, TagIndex, ambiguous_tag, format_terminal_id,
+    pick_target_pane, resolve, resolve_in, resolve_with_tags, whole_session_name,
 };
 
 /// A parsed selector. Resolution happens later against a snapshot.

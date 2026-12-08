@@ -115,12 +115,46 @@ async fn resolve_terminal_with(
     Ok(resolved.id)
 }
 
+/// Every pane `selector` names, for the verbs that write the same input to
+/// each (`send-keys`, `paste`): all of a `#tag`'s matches, else the one pane
+/// [`resolve_target_for_input`] picks. A non-Terminal match refuses the
+/// whole set before anything is sent.
+pub(crate) async fn resolve_targets_for_input(
+    socket_path: &Path,
+    selector: &Selector,
+    verb: Verb,
+) -> Result<Vec<ResourceId>, Refusal> {
+    resolve_all(socket_path, selector, verb.name(), true, true)
+        .await?
+        .into_iter()
+        .map(|resolved| {
+            phux_client::read::require_terminal(verb, &resolved)
+                .map_err(|err| read_kind::wrong_kind_refusal(&err))?;
+            Ok(resolved.id)
+        })
+        .collect()
+}
+
 async fn resolve_target_with(
     socket_path: &Path,
     selector: &Selector,
     verb: &str,
     for_input: bool,
 ) -> Result<Resolved, Refusal> {
+    let mut one = resolve_all(socket_path, selector, verb, for_input, false).await?;
+    Ok(one.remove(0))
+}
+
+/// The panes `selector` names: one, or with `every_tag_match` all of a
+/// `#tag`'s. Without it a tag matching several panes is refused, never
+/// narrowed to one of them. Never empty.
+async fn resolve_all(
+    socket_path: &Path,
+    selector: &Selector,
+    verb: &str,
+    for_input: bool,
+    every_tag_match: bool,
+) -> Result<Vec<Resolved>, Refusal> {
     let (snapshot, degradation) = phux_client::state::get_state(socket_path)
         .await
         .map_err(|err| Refusal::no_server(&err, socket_path, verb))?
@@ -135,11 +169,21 @@ async fn resolve_target_with(
                 .await
                 .map_err(|err| agent_refusal(&err, true))?;
         partial::warn_partial_view(verb, &degradation);
-        return Ok(Resolved::in_snapshot(&snapshot, target.terminal));
+        return Ok(vec![Resolved::in_snapshot(&snapshot, target.terminal)]);
     }
     let candidates = resolve_targets(socket_path, selector, &snapshot)
         .await
         .map_err(|err| agent_refusal(&err, true))?;
+    if let Some(message) = phux_client::selector::ambiguous_tag(selector, &candidates, &snapshot) {
+        if !every_tag_match {
+            return Err(ambiguous_target(message));
+        }
+        partial::warn_partial_view(verb, &degradation);
+        return Ok(candidates
+            .into_iter()
+            .map(|id| Resolved::in_snapshot(&snapshot, id))
+            .collect());
+    }
     let Some(picked) =
         phux_client::selector::pick_target_pane(&candidates, &snapshot.focused_resource)
     else {
@@ -148,7 +192,19 @@ async fn resolve_target_with(
     // A hit is still worth a word: the pane we picked is the best of what a
     // partial fleet offered, and the user is about to act on it.
     partial::warn_partial_view(verb, &degradation);
-    Ok(Resolved::in_snapshot(&snapshot, picked))
+    Ok(vec![Resolved::in_snapshot(&snapshot, picked)])
+}
+
+/// A `#tag` that matched several panes for a verb that acts on one
+/// ([`phux_client::selector::ambiguous_tag`]): `ambiguous_target`, exit 2.
+pub(crate) fn ambiguous_target(message: String) -> Refusal {
+    Refusal::new(
+        codes::AMBIGUOUS_TARGET,
+        message,
+        "name one pane by its @id, or use a verb that writes to every match \
+         (`send-keys`, `paste`)",
+        crate::exit_codes::EXIT_USAGE,
+    )
 }
 
 /// The refusal for a miss: a session whose panes wait for `phux restore`

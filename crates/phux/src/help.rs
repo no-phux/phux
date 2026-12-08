@@ -43,6 +43,9 @@ TARGETS
   ^key              A session or pane by key      phux kill ^3f9a2c
   .                 The focused pane              phux signal . kill
 
+  A #tag reaches every pane carrying it in kill, tag, send-keys and
+  paste. A verb that reads or drives one pane (snapshot, run, wait, ...)
+  refuses a tag that matches several, naming them, so pick one by @N.
   `=` is reserved: it means the attached view's focus history, which a
   headless caller does not have, so the verbs refuse it and say so.
   Tab and pane numbers count from zero; a tab name works in place of T.

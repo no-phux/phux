@@ -246,6 +246,23 @@ fn resolve_tag_returns_every_tagged_terminal_in_snapshot_order() {
     assert!(resolve(&parse("#build").unwrap(), &snap).is_empty());
 }
 
+/// A single-pane verb refuses a tag on two panes, naming each with its
+/// session; one match, or a session spanning several panes, still picks.
+#[test]
+fn a_tag_on_several_panes_is_ambiguous_for_one_pane_verbs() {
+    let snap = fixture();
+    let tag = parse("#tests").unwrap();
+    assert_eq!(
+        ambiguous_tag(&tag, &ids(&[101, 200]), &snap).as_deref(),
+        Some("#tests matches 2 panes (@101 in work, @200 in play); name one"),
+    );
+    assert_eq!(ambiguous_tag(&tag, &ids(&[101]), &snap), None);
+    assert_eq!(
+        ambiguous_tag(&parse("work").unwrap(), &ids(&[100, 101]), &snap),
+        None
+    );
+}
+
 #[test]
 fn terminal_id_formatter_emits_parseable_canonical_selectors() {
     for id in [

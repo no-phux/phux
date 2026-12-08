@@ -69,6 +69,9 @@ async fn resolve_one_with(
     let candidates = state::resolve_targets(socket, selector, snapshot)
         .await
         .map_err(|err| agent_resolve_error(&err))?;
+    if let Some(message) = selector::ambiguous_tag(selector, &candidates, snapshot) {
+        return Err(ToolError::new(message));
+    }
     selector::pick_target_pane(&candidates, &snapshot.focused_resource).ok_or_else(|| {
         if view.is_complete() {
             ToolError::new("no such target")

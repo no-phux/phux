@@ -27,6 +27,8 @@ pub const NO_SUCH_TARGET: &str = "no_such_target";
 /// A selector miss against an incomplete fleet view — the target may
 /// exist on an unreachable satellite (see `partial::EXIT_PARTIAL_VIEW`).
 pub const PARTIAL_VIEW: &str = "partial_view";
+/// A `#tag` matched several panes and the verb acts on one. Exit 2.
+pub const AMBIGUOUS_TARGET: &str = "ambiguous_target";
 /// A selector that does not parse under the target grammar.
 pub const INVALID_SELECTOR: &str = "invalid_selector";
 /// A session name the selector grammar could not address (empty, a
