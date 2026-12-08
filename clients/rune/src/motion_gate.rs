@@ -42,6 +42,8 @@ const SIZE: (f32, f32) = crate::test_support::GALLERY;
 pub(super) struct Stage {
     pub run: Run<Desk>,
     film: Option<film::Film>,
+    /// Each frame's own CPU time, unless a film is drawing (`times`).
+    meter: Option<times::Meter>,
 }
 
 impl Stage {
@@ -116,15 +118,39 @@ impl Stage {
         // A new connection's picture settles for a second (`arrivals`).
         run.idle(1.5);
         let film = film::Film::start(&mut run);
-        run.step();
-        Self { run, film }
+        let meter = film.is_none().then(|| times::Meter::start(&mut run));
+        let mut stage = Self { run, film, meter };
+        stage.step();
+        stage
+    }
+
+    /// Records one frame, timing its own work.
+    pub(super) fn step(&mut self) {
+        if let Some(meter) = &self.meter {
+            meter.mark();
+        }
+        self.run.step();
+    }
+
+    /// Records `secs` of frames.
+    pub(super) fn play(&mut self, secs: f64) {
+        for _ in 0..crate::num::sat_usize((secs / self.run.dt).round()) {
+            self.step();
+        }
+    }
+
+    /// An input on the next frame: `f` runs, then the frame it lands on
+    /// is recorded, as `Run::act` records it.
+    pub(super) fn act(&mut self, what: &str, f: impl FnOnce(&mut rune::Runtime<Desk>)) {
+        self.run.rec.input(what);
+        f(&mut self.run.rt);
+        self.step();
     }
 
     /// A person presses `action`'s chord, then `secs` play.
     pub(super) fn press(&mut self, action: Shortcut, secs: f64) -> &mut Self {
-        self.run
-            .act(&format!("{action:?}"), |rt| live::press(rt, action));
-        self.run.play(secs);
+        self.act(&format!("{action:?}"), |rt| live::press(rt, action));
+        self.play(secs);
         self
     }
 
@@ -135,7 +161,7 @@ impl Stage {
             change(d);
             d.animate_arrivals(true, false, tx);
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
@@ -165,9 +191,12 @@ impl Stage {
         )
     }
 
-    pub(super) fn done(self) -> Recording {
+    pub(super) fn done(mut self) -> Recording {
         if let Some(film) = self.film {
             film.wrap();
+        }
+        if let Some(meter) = &self.meter {
+            meter.apply(&mut self.run.rec);
         }
         self.run.rec
     }
@@ -228,4 +257,5 @@ fn motion_gate() {
     .flatten()
     .collect();
     motion_gate::gate_rows(cells, &allow);
+    times::verdict();
 }

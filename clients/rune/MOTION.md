@@ -21,7 +21,18 @@ pane tree and draws only the focused pane.
 `MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame
 times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
 virtual clock is not the same as on time, and a gesture that rebuilds
-the view per move shows here.
+the view per move shows here. A frame's time is its thread's own CPU
+time, so a machine busy with other builds doesn't stretch it (a filmed
+cell falls back to the wall clock).
+
+`just rune-motion` also sets `MOTION_GATE_BUDGET`: a phone cell fails
+when its slowest frame (a page's first mount, usually) takes longer
+than two 120 Hz frames, 16.7 ms, and the report names the cell, the
+frame and its time. A cell that may take longer gets an `Allowance` in
+`src/motion_gate/times.rs` with its ceiling and why; lower the ceiling
+as the cost comes down. `phone/crowded-sessions-tap` opens Sessions over
+forty working sessions, so a long inventory is held to the same budget.
+A plain `cargo test` runs the gate without the budget.
 
 ## The loop
 

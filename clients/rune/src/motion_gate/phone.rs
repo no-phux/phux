@@ -22,6 +22,7 @@ pub(super) const PHONE: (f32, f32) = (393.0, 852.0);
 pub(super) fn cells() -> Vec<(String, Job)> {
     vec![
         cell("phone/sessions-tap", sessions_tap),
+        cell("phone/crowded-sessions-tap", crowded_sessions_tap),
         cell("phone/sessions-edge-swipe", sessions_edge_swipe),
         cell("phone/sessions-let-go-short", sessions_let_go_short),
         cell("phone/actions-tap", actions_tap),
@@ -40,6 +41,16 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 
 pub(super) fn allow() -> Vec<AllowRow> {
     vec![
+        AllowRow::new(
+            "",
+            "",
+            "phone/crowded-",
+            "the crowded Sessions is held to its frame budget, not its \
+             motion: it moves as `phone/sessions-tap` does, frost and the \
+             first frames of a closing spring, which the rows below allow \
+             there. Counted apart so it spends none of their caps",
+        )
+        .max(29),
         AllowRow::new(
             "fade-snap",
             "phone/phone-dock",
@@ -109,23 +120,23 @@ impl Stage {
     /// A finger taps the element keyed `key`, held 50 ms, then `secs` play.
     fn touch_tap(&mut self, key: &str, secs: f64) -> &mut Self {
         let (x, y) = self.run.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-        self.run.act(&format!("tap {key}"), |rt| {
+        self.act(&format!("tap {key}"), |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 1, Started, x, y, at);
         });
-        self.run.play(0.05);
-        self.run.act(&format!("lift {key}"), |rt| {
+        self.play(0.05);
+        self.act(&format!("lift {key}"), |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 1, Ended, x, y, at);
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
     /// A finger lands at `from`, travels to `to` over `travel` seconds with
     /// a move every frame, eased as a thumb is, lifts, then `secs` play.
     fn swipe(&mut self, from: [f32; 2], to: [f32; 2], travel: f64, secs: f64) -> &mut Self {
-        self.run.act("finger down", |rt| {
+        self.act("finger down", |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Started, from[0], from[1], at);
         });
@@ -138,29 +149,29 @@ impl Stage {
                 from[0] + (to[0] - from[0]) * s,
                 from[1] + (to[1] - from[1]) * s,
             );
-            self.run.act("finger moves", |rt| {
+            self.act("finger moves", |rt| {
                 let at = rt.clock;
                 crate::mobile::touch(rt, 2, Moved, x, y, at);
             });
         }
-        self.run.act("finger lifts", |rt| {
+        self.act("finger lifts", |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Ended, to[0], to[1], at);
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
     /// The desk changes as a control's press changes it, moving as a
     /// press's change does, then `secs` play.
     fn phone_do(&mut self, what: &str, change: fn(&mut Desk), secs: f64) -> &mut Self {
-        self.run.act(what, |rt| {
+        self.act(what, |rt| {
             rt.update(|d, tx| {
                 change(d);
                 tx.animated();
             });
         });
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 }
@@ -180,6 +191,42 @@ fn sessions_tap() -> Recording {
     s.touch_tap("phone-back", 0.8);
     s.touch_tap("phone-navigation-close", 0.8);
     s.done()
+}
+
+/// Sessions over forty sessions with an agent at work in each: the first
+/// mount of a long inventory, which the frame budget (`times.rs`) holds to
+/// the same two frames as a short one.
+fn crowded_sessions_tap() -> Recording {
+    let mut s = Stage::phone(false);
+    s.arrive(crowd, 0.5);
+    s.touch_tap("phone-back", 0.8);
+    s.touch_tap("phone-navigation-close", 0.8);
+    s.done()
+}
+
+/// Forty more sessions of four panes, each with a working agent, so none
+/// folds under Quiet.
+fn crowd(d: &mut Desk) {
+    use crate::test_support::server::{agent, pane, session, terminal_resources};
+    let Some(topology) = d.connection.topology.as_mut() else {
+        return;
+    };
+    for n in 4..44u32 {
+        let key = crate::num::sat_u8(f64::from(n));
+        let descriptor = session(n, format!("project-{n}"), key);
+        for p in 0..4 {
+            let id = 100 + n * 4 + p;
+            let title = format!("task {p}");
+            topology
+                .panes
+                .push(pane(id, &descriptor, title, Some("~/work")));
+            if p == 0 {
+                d.activities.apply(&agent(id, "claude", "working"), &[]);
+            }
+        }
+        topology.sessions.push(descriptor);
+    }
+    terminal_resources(topology);
 }
 
 fn sessions_edge_swipe() -> Recording {

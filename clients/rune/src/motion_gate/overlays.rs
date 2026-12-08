@@ -43,8 +43,8 @@ impl Stage {
     /// A person presses `k` alone, then `secs` play.
     fn tap_key(&mut self, k: Key, secs: f64) -> &mut Self {
         let what = format!("{k:?}");
-        self.run.act(&what, move |rt| key(rt, k));
-        self.run.play(secs);
+        self.act(&what, move |rt| key(rt, k));
+        self.play(secs);
         self
     }
 
@@ -54,7 +54,7 @@ impl Stage {
         for c in words.chars() {
             self.tap_key(Key::Text(c.to_string()), gap);
         }
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 
@@ -62,7 +62,7 @@ impl Stage {
     fn click(&mut self, target: &str, secs: f64) -> &mut Self {
         self.run
             .act(&format!("click {target}"), |rt| Run::tap(rt, target));
-        self.run.play(secs);
+        self.play(secs);
         self
     }
 }
@@ -110,13 +110,13 @@ fn confirm() -> Recording {
 /// A secondary click in the terminal opens its menu; Escape shuts it.
 fn menu() -> Recording {
     let mut s = Stage::new(false);
-    s.run.act("secondary click", |rt| {
+    s.act("secondary click", |rt| {
         let (x, y) = (640.0, 420.0);
         rt.pointer_move(x, y);
         rt.secondary_down(x, y);
         rt.secondary_up(x, y);
     });
-    s.run.play(1.0);
+    s.play(1.0);
     s.tap_key(Key::Escape, 1.0);
     s.done()
 }
@@ -127,10 +127,10 @@ fn titlebar_hover() -> Recording {
     let mut s = Stage::with(false, |d| d.settings.title_bar = TitleBar::Hover);
     s.run
         .act("pointer to the top", |rt| rt.pointer_move(640.0, 2.0));
-    s.run.play(1.0);
+    s.play(1.0);
     s.run
         .act("pointer away", |rt| rt.pointer_move(640.0, 420.0));
-    s.run.play(1.0);
+    s.play(1.0);
     s.done()
 }
 
