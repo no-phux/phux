@@ -19,10 +19,21 @@ impl Saved {
         key: &str,
         value: &T,
     ) -> Result<(), PrefsError> {
+        self.reread();
+        self.0.set(key, value)
+    }
+
+    /// Forget `key` over what the file holds now, and save.
+    pub(super) fn remove(&mut self, key: &str) -> Result<(), PrefsError> {
+        self.reread();
+        self.0.remove(key)
+    }
+
+    /// What another window saved since this one last read the file.
+    fn reread(&mut self) {
         if let Some(path) = self.0.path().map(std::path::Path::to_path_buf) {
             self.0 = Prefs::at(path);
         }
-        self.0.set(key, value)
     }
 }
 
@@ -56,6 +67,20 @@ mod tests {
         assert_eq!(read.get::<f32>("font_size"), Some(15.0), "not undone");
         assert_eq!(read.get::<bool>("sidebar_open"), Some(false));
         assert_eq!(second.get::<f32>("font_size"), Some(15.0), "read again");
+    }
+
+    #[test]
+    fn a_removal_keeps_what_another_window_saved_since() {
+        let dir = tempfile::TempDir::new().expect("a scratch directory");
+        let file = dir.path().join("prefs.json");
+        let mut first = Saved::from(Prefs::at(&file));
+        let mut second = Saved::from(Prefs::at(&file));
+        second.set("sidebar_width", &300.0).expect("saved");
+        first.set("font_size", &15.0).expect("saved");
+        second.remove("sidebar_width").expect("saved");
+        let read = Prefs::at(&file);
+        assert_eq!(read.get::<f32>("font_size"), Some(15.0), "not undone");
+        assert_eq!(read.get::<f32>("sidebar_width"), None);
     }
 
     #[test]
