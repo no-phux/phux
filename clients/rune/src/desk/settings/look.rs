@@ -1,6 +1,7 @@
-//! How the chrome and the terminal's text are drawn: Settings' Density
-//! and Font features rows.
+//! How the chrome and the terminal's text are drawn: Settings' Density,
+//! Animation and Font features rows.
 
+use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
 
 use crate::desk::{Desk, NoticeKind};
@@ -49,6 +50,30 @@ impl Desk {
             Density::Compact if self.view_sets_compact() => "Compact (sidebar view)".to_owned(),
             Density::Compact => "Compact".to_owned(),
         }
+    }
+
+    /// Natural, Snappy or Off, as Settings' Animation row steps. The
+    /// window's tokens follow at once, so the next spring moves the new way.
+    pub fn next_motion(&mut self) {
+        if self.file_managed(self.file.motion.is_some()) {
+            return;
+        }
+        self.settings.motion = match self.settings.motion {
+            MotionStyle::Natural => MotionStyle::Snappy,
+            MotionStyle::Snappy => MotionStyle::Off,
+            MotionStyle::Off => MotionStyle::Natural,
+        };
+        let _ = self.prefs.set("motion", &self.settings.motion);
+    }
+
+    /// The Animation row's value.
+    pub fn motion_label(&self) -> String {
+        match self.settings.motion {
+            MotionStyle::Natural => "Natural",
+            MotionStyle::Snappy => "Snappy",
+            MotionStyle::Off => "Off",
+        }
+        .to_owned()
     }
 
     /// The next of `grid::FONT_FEATURES`, as Settings' Font features row

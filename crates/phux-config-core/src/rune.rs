@@ -55,6 +55,10 @@ pub struct RuneCfg {
     /// The title bar: `"shown"`, `"hover"` (hidden until the pointer reaches
     /// the window's top edge) or `"hidden"`.
     pub title_bar: Option<TitleBar>,
+    /// How the window's springs move: `"natural"` (the default), `"snappy"`
+    /// (a fifth quicker, the same bounce) or `"off"` (every change
+    /// lands at once, as the system's Reduce Motion does).
+    pub motion: Option<MotionStyle>,
     /// The display a new window opens on: `"current"` (where the window was
     /// when it closed), `"mouse"` (the one under the pointer) or `"main"`.
     pub new_window_screen: Option<NewWindowScreen>,
@@ -129,6 +133,21 @@ pub enum TitleBar {
     Hover,
     /// Never; a thin strip along the top still moves the window.
     Hidden,
+}
+
+/// `[rune] motion`: how the window's springs move.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum MotionStyle {
+    /// The house springs.
+    #[default]
+    Natural,
+    /// The same springs, a fifth quicker.
+    Snappy,
+    /// No motion: every change lands at once.
+    Off,
 }
 
 /// `[rune] new-window-screen`: the display a new window opens on.
@@ -212,6 +231,12 @@ mod tests {
         let rune = crate::loader::parse_client(look, std::path::Path::new("config.toml"));
         let rune = rune.expect("parses").rune;
         assert_eq!((rune.glass, rune.sidebar_width), (Some(40), Some(300.0)));
+        let motion = "[rune]\nmotion = \"snappy\"\n";
+        let motion = crate::loader::parse_client(motion, std::path::Path::new("config.toml"));
+        assert_eq!(
+            motion.expect("parses").rune.motion,
+            Some(MotionStyle::Snappy)
+        );
         let auto = "[rune]\ntab-bar = \"auto\"\n";
         let auto = crate::loader::parse_client(auto, std::path::Path::new("config.toml"));
         assert_eq!(auto.expect("parses").rune.tab_bar, Some(TabBar::Auto));

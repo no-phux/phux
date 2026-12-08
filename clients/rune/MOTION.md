@@ -23,6 +23,16 @@ times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
 virtual clock is not the same as on time, and a gesture that rebuilds
 the view per move shows here.
 
+## Animation styles
+
+Settings' Animation row (`[rune] motion`) picks Natural (the house
+springs), Snappy (every spring and curve at 0.8 of its length, the same
+bounce) or Off (Reduce Motion's pairs). `MotionPairs::for_style` is the one
+switch. `MOTION_GATE_STYLE=snappy just rune-motion` runs every cell on
+Snappy's springs: nothing may overshoot, cut a fade short or never settle.
+Its quicker steps past the house's jerk and fade-snap pace are allowed in
+`src/motion_gate/snappy.rs`, read only on that run.
+
 ## The loop
 
 1. Write or find the cell: `src/motion_gate/<surface>.rs`. A cell is one

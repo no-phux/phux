@@ -11,6 +11,7 @@ use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
 use phux_design::tokens as tok;
 use phux_design::{Mode, Rgb8, Rgba8, Roles};
@@ -129,6 +130,8 @@ pub(crate) struct Inputs {
     /// The system's Reduce Motion: every spring lands at once
     /// ([`MotionPairs::for_motion`]).
     pub(crate) reduce_motion: bool,
+    /// `[rune] motion`: Natural, Snappy or Off ([`MotionPairs::for_style`]).
+    pub(crate) motion: MotionStyle,
     /// The window has focus. Behind another window, loops that only say
     /// work is under way hold still ([`MotionPairs::breathe`]).
     pub(crate) active: bool,
@@ -174,11 +177,13 @@ impl Hash for Inputs {
             increased_contrast,
             reduce_transparency,
             reduce_motion,
+            motion,
             active,
             density,
             accent,
         } = *self;
         (form, square_corners, theme, dark, forced, density, accent).hash(h);
+        motion.hash(h);
         (
             increased_contrast,
             reduce_transparency,
@@ -204,6 +209,7 @@ impl Inputs {
             increased_contrast: false,
             reduce_transparency: false,
             reduce_motion: false,
+            motion: MotionStyle::Natural,
             active: true,
             density: Density::Comfortable,
             accent: None,
@@ -359,10 +365,7 @@ impl Tokens {
             Form::Desktop => (ty, ty),
             Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
         };
-        let motion = MotionPairs {
-            breathe: inputs.active && !inputs.reduce_motion,
-            ..MotionPairs::for_motion(inputs.reduce_motion)
-        };
+        let motion = MotionPairs::for_window(inputs.motion, inputs.reduce_motion, inputs.active);
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
         let tiers = if forced {
@@ -434,6 +437,7 @@ impl Tokens {
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
             reduce_motion: cx.is_reduced_motion(),
+            motion: desk.settings.motion,
             active: desk.focused,
             type_scale: desk.type_scale(),
             density: desk.density(),
