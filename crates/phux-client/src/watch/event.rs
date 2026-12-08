@@ -34,8 +34,9 @@ impl WatchEvent {
     }
 }
 
-/// The stable `event` name `phux watch --json`, `--until`, and MCP use; a
-/// tag this build predates is `unknown`.
+/// The stable `event` name `phux watch --json`, `--until`, and MCP use. The
+/// names are the protocol catalog's (`docs/reference/kinds.md`); a tag this
+/// build predates is `unknown`.
 #[must_use]
 pub const fn event_name(event: &AgentEvent) -> &'static str {
     match event {
@@ -54,9 +55,79 @@ pub const fn event_name(event: &AgentEvent) -> &'static str {
         AgentEvent::SourceGap { .. } => "source_gap",
         AgentEvent::ApprovalRequested { .. } => "approval_requested",
         AgentEvent::ApprovalDecided { .. } => "approval_decided",
+        _ => org_event_name(event),
+    }
+}
+
+/// [`event_name`] for the organization, delivery and forward events.
+const fn org_event_name(event: &AgentEvent) -> &'static str {
+    match event {
+        AgentEvent::InputActivity { .. } => "input_activity",
+        AgentEvent::SessionCreated { .. } => "session_created",
+        AgentEvent::SessionRenamed { .. } => "session_renamed",
+        AgentEvent::SessionProjectSet { .. } => "session_project_set",
+        AgentEvent::SessionDeleted { .. } => "session_deleted",
+        AgentEvent::SessionLifetimeChanged { .. } => "session_lifetime_changed",
+        AgentEvent::MembershipChanged { .. } => "membership_changed",
+        AgentEvent::ResourceCreated { .. } => "resource_created",
+        AgentEvent::ResourceRemoved { .. } => "resource_removed",
+        AgentEvent::ActivationChanged { .. } => "activation_changed",
+        AgentEvent::ArrangementChanged { .. } => "arrangement_changed",
+        AgentEvent::ResourceRenamed { .. } => "resource_renamed",
+        AgentEvent::LeaseChanged { .. } => "lease_changed",
+        AgentEvent::IntakeChanged { .. } => "intake_changed",
+        AgentEvent::NativeAgentResult { .. } => "native_agent_result",
+        AgentEvent::DocumentInput { .. } => "document_input",
+        AgentEvent::SshAgentRequest { .. } => "agent_request",
+        AgentEvent::OpenUrl { .. } => "open_url",
+        AgentEvent::ForwardAccepted { .. } => "forward_accepted",
+        AgentEvent::ForwardStopped { .. } => "forward_stopped",
+        // `AgentEvent` is non-exhaustive across crates, so a variant added
+        // later lands here until it gets a name; the watch tests catch it.
         _ => "unknown",
     }
 }
+
+/// Every name [`event_name`] returns, sorted. `phux watch --until` and
+/// `phux on` accept these.
+pub const EVENT_NAMES: &[&str] = &[
+    "activation_changed",
+    "agent_request",
+    "approval_decided",
+    "approval_requested",
+    "arrangement_changed",
+    "asked",
+    "bell",
+    "command_finished",
+    "command_started",
+    "cwd_changed",
+    "dirty",
+    "document_input",
+    "forward_accepted",
+    "forward_stopped",
+    "idle",
+    "input_activity",
+    "intake_changed",
+    "journal_gap",
+    "lease_changed",
+    "membership_changed",
+    "native_agent_result",
+    "open_url",
+    "pane_closed",
+    "pane_spawned",
+    "resource_created",
+    "resource_removed",
+    "resource_renamed",
+    "session_created",
+    "session_deleted",
+    "session_lifetime_changed",
+    "session_project_set",
+    "session_renamed",
+    "source_gap",
+    "terminal_control",
+    "title_changed",
+    "unknown",
+];
 
 /// One watch event as the JSON object `phux watch --json` and MCP print:
 /// `event`, `terminal`, the payload fields, then the journal stamp.
@@ -116,7 +187,10 @@ fn payload_json(event: &AgentEvent) -> Value {
             json!({ "id": id.to_string(), "outcome": outcome.as_str() })
         }
         AgentEvent::Unknown { tag, .. } => json!({ "tag": tag }),
-        _ => json!({}),
+        _ => super::event_org::session_payload(event)
+            .or_else(|| super::event_org::resource_payload(event))
+            .or_else(|| super::event_org::delivery_payload(event))
+            .unwrap_or_else(|| json!({})),
     }
 }
 
@@ -146,13 +220,6 @@ fn insert_stamp(obj: &mut Map<String, Value>, stamp: &EventStamp) {
     obj.insert("seq".to_owned(), Value::from(stamp.seq));
     obj.insert("ts_ms".to_owned(), Value::from(stamp.ts_ms));
     if let Some(actor) = &stamp.actor {
-        obj.insert(
-            "actor".to_owned(),
-            json!({
-                "client": actor.client.get(),
-                "credential_id": actor.credential_id,
-                "client_name": actor.client_name,
-            }),
-        );
+        obj.insert("actor".to_owned(), super::event_org::actor_json(actor));
     }
 }

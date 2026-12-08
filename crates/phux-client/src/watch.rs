@@ -18,16 +18,17 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 
 mod event;
+mod event_org;
 mod fleet;
 mod metadata;
 mod resume;
 #[cfg(test)]
 mod tests;
 
-pub use event::{WatchEvent, event_json, event_name};
+pub use event::{EVENT_NAMES, WatchEvent, event_json, event_name};
 pub use fleet::{FleetSubscription, subscribe_fleet, subscribe_fleet_after};
 pub use metadata::{CONTROLLER_EVENT, ControllerUpdate, PORTS_EVENT, PortsUpdate};
-pub use resume::{WatchOutcome, watch_live_async, watch_resumable};
+pub use resume::{WatchOutcome, watch_fleet_resumable, watch_live_async, watch_resumable};
 
 use fleet::stream_fleet_items;
 use metadata::{agent_update, server_record_item, subscribe_records};
