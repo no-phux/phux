@@ -260,6 +260,10 @@ where
         };
         let panes = if all {
             candidates
+        } else if let Some(message) =
+            phux_client::selector::ambiguous_tag(&selector, &candidates, &snapshot)
+        {
+            return crate::commands::ambiguous_target(message).emit(json);
         } else {
             phux_client::selector::pick_target_pane(&candidates, &snapshot.focused_resource)
                 .into_iter()

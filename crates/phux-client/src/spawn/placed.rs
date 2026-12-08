@@ -47,6 +47,9 @@ pub enum PlacedSpawnError {
     /// The selector matched nothing in this view.
     #[error("no such target")]
     Miss(Degradation),
+    /// A `#tag` matched several panes; the message names them.
+    #[error("{0}")]
+    Ambiguous(String),
     /// The selector names a session whose panes wait for `phux restore`.
     #[error("session {0} is waiting for restore")]
     AwaitingRestore(String),
@@ -260,6 +263,9 @@ async fn resolve_local(
 ) -> Result<(ResourceId, Degradation), PlacedSpawnError> {
     let (snapshot, degradation) = state::get_state_on(conn).await?.into_parts();
     let candidates = state::resolve_targets_on(conn, selector, &snapshot).await?;
+    if let Some(message) = selector::ambiguous_tag(selector, &candidates, &snapshot) {
+        return Err(PlacedSpawnError::Ambiguous(message));
+    }
     match selector::pick_target_pane(&candidates, &snapshot.focused_resource) {
         Some(id @ ResourceId::Local { .. }) => Ok((id, degradation)),
         Some(_) => Err(PlacedSpawnError::Satellite),
@@ -388,6 +394,11 @@ impl PlacedSpawnError {
                 2,
             ),
             Self::Attach(_) => (codes::TRANSPORT, "check the selected server", 1),
+            Self::Ambiguous(_) => (
+                codes::AMBIGUOUS_TARGET,
+                "name one pane by its @id to place the new pane beside it",
+                2,
+            ),
             Self::Agent(err) => (err.code(), err.remedy(), err.exit_code()),
             Self::Miss(view) if !view.is_complete() => (
                 codes::PARTIAL_VIEW,

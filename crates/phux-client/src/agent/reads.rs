@@ -28,6 +28,8 @@ pub enum ReadError {
     Resolve(AgentResolveError),
     /// The selector matched no Terminal, against this view of the fleet.
     Miss(Degradation),
+    /// A `#tag` matched several panes; the message names them.
+    Ambiguous(String),
 }
 
 /// `agent list`'s filters: any listed state passes, and every query word
@@ -90,6 +92,9 @@ pub async fn show(
     let candidates = crate::state::resolve_targets(socket, selector, &snapshot)
         .await
         .map_err(ReadError::Resolve)?;
+    if let Some(message) = crate::selector::ambiguous_tag(selector, &candidates, &snapshot) {
+        return Err(ReadError::Ambiguous(message));
+    }
     let Some(target) = pick_target_pane(&candidates, &snapshot.focused_resource) else {
         return Err(ReadError::Miss(degradation));
     };
