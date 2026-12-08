@@ -34,6 +34,12 @@ icon!(
     "M4.5 7.5h7v6h-7zM5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2"
 );
 icon!(CHEVRON, "phux-chevron", "M4.5 6.5L8 10l3.5-3.5");
+// A pop-up button's mark: the value opens a menu over it.
+icon!(
+    CHEVRON_UP_DOWN,
+    "phux-chevron-up-down",
+    "M5 6l3-3 3 3M5 10l3 3 3-3"
+);
 icon!(
     CHEVRON_RIGHT,
     "phux-chevron-right",

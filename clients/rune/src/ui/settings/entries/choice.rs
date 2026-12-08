@@ -1,0 +1,233 @@
+//! Rows that pick one of a few values: Density, Font, Font features and
+//! Liquid Glass. A press opens the platform's pop-up menu with the current
+//! value checked over the row, as a native settings pane's pop-up button
+//! does; where there is none (Linux, the phone) the kit's menu opens at the
+//! row instead. Before this each press stepped to the next value.
+
+use phux_config_core::views::Density;
+use rune::{El, HasPopup, PopupMenu, Tx};
+use rune_kit::{Menu, MenuItem};
+
+use super::{Category, Desk, Spec, Tokens, always, desktop_only, never};
+use crate::grid;
+use crate::ui::kit_overlay;
+use crate::ui::tokens::Paint;
+
+/// A row's choices as `(id, title)`, in the order the menu lists them.
+type Options = Vec<(String, String)>;
+
+/// One choice row.
+#[derive(Clone, Copy)]
+pub(in crate::ui::settings) struct Choice {
+    pub key: &'static str,
+    /// The value the row shows.
+    pub value: fn(&Desk) -> String,
+    pub options: fn(&Desk) -> Options,
+    /// The id of the option that is current.
+    pub current: fn(&Desk) -> String,
+    pub pick: fn(&mut Desk, &str),
+}
+
+impl Choice {
+    pub(super) fn view(self, spec: &Spec, desk: &Desk, t: &Tokens) -> El {
+        let value = (self.value)(desk);
+        let row = spec
+            .link_row(self.key, &value, desk, t)
+            .trailing(up_down(t))
+            .on_press_tx(move |d, tx| self.open(d, tx))
+            .build(t)
+            .a11y_value(value)
+            .has_popup(HasPopup::Menu);
+        if desk.settings_ui.choice_menu == Some(self.key) {
+            self.kit_menu(row, desk, t)
+        } else {
+            row
+        }
+    }
+
+    /// The native pop-up over the row, or the kit's menu where the platform
+    /// has none.
+    fn open(self, desk: &mut Desk, tx: &mut Tx) {
+        if !rune::popup_menu_supported() {
+            desk.settings_ui.choice_menu = Some(self.key);
+            return;
+        }
+        let menu = PopupMenu::picker((self.options)(desk), &(self.current)(desk));
+        tx.popup_menu(menu, self.key, move |d: &mut Desk, picked, _| {
+            if let Some(id) = picked {
+                (self.pick)(d, id);
+            }
+        });
+    }
+
+    /// The kit's menu anchored at `row`, the current value checked.
+    fn kit_menu(self, row: El, desk: &Desk, t: &Tokens) -> El {
+        let current = (self.current)(desk);
+        let mut menu = Menu::new(format!("{}-menu", self.key))
+            .trigger(row)
+            .open(true)
+            .on_close(|d: &mut Desk| d.settings_ui.choice_menu = None);
+        for (id, title) in (self.options)(desk) {
+            let checked = id == current;
+            let item = MenuItem::new(title)
+                .checked(checked)
+                .on_select(move |d: &mut Desk| {
+                    d.settings_ui.choice_menu = None;
+                    (self.pick)(d, &id);
+                });
+            menu = menu.item(item);
+        }
+        let mut layer = Vec::new();
+        let anchor = menu.build(&t.kit, &mut layer);
+        for overlay in layer {
+            kit_overlay(overlay);
+        }
+        anchor
+    }
+}
+
+/// The pop-up button's mark: a chevron up over one down.
+fn up_down(t: &Tokens) -> El {
+    rune::icon(&crate::ui::icons::CHEVRON_UP_DOWN, t.icon.size.md)
+        .key("choice-mark")
+        .color(t.roles.text.faint.paint())
+        .a11y_hidden()
+}
+
+fn titled(options: &[(&str, &str)]) -> Options {
+    (options.iter())
+        .map(|(id, title)| ((*id).to_owned(), (*title).to_owned()))
+        .collect()
+}
+
+const COMFORTABLE: &str = "comfortable";
+const COMPACT: &str = "compact";
+
+pub(super) const DENSITY: Spec = Spec {
+    category: Category::Appearance,
+    title: "Density",
+    detail: |_| {
+        "Comfortable rows show where each terminal is; compact rows and pane headers are \
+         tighter."
+    },
+    aliases: "compact comfortable spacing rows tight dense",
+    shown: desktop_only,
+    managed: never,
+    row: super::Row::Choice(Choice {
+        key: "settings-density",
+        value: Desk::density_label,
+        options: |_| titled(&[(COMFORTABLE, "Comfortable"), (COMPACT, "Compact")]),
+        current: |d| match d.density() {
+            Density::Comfortable => COMFORTABLE.to_owned(),
+            Density::Compact => COMPACT.to_owned(),
+        },
+        pick: |d, id| match id {
+            COMPACT => d.set_density(Density::Compact),
+            _ => d.set_density(Density::Comfortable),
+        },
+    }),
+};
+
+/// The id the system's monospace goes by in the menu: its family is empty.
+const SYSTEM_FONT: &str = "system";
+
+/// What the Font row calls a family.
+fn font_title(family: &str) -> String {
+    match family {
+        "" => "System".to_owned(),
+        "JetBrainsMonoNL Nerd Font Mono" => "JetBrains Mono (built in)".to_owned(),
+        family => family.to_owned(),
+    }
+}
+
+fn font_id(family: &str) -> String {
+    if family.is_empty() {
+        SYSTEM_FONT.to_owned()
+    } else {
+        family.to_owned()
+    }
+}
+
+/// The listed families, and the one prefs name when it isn't listed.
+fn font_options(desk: &Desk) -> Options {
+    let current = desk.settings.font_family.as_str();
+    let listed = grid::FONT_CHOICES.contains(&current);
+    let own = (!listed).then_some(current);
+    (grid::FONT_CHOICES.iter().copied().chain(own))
+        .map(|family| (font_id(family), font_title(family)))
+        .collect()
+}
+
+pub(super) const FONT: Spec = Spec {
+    category: Category::Terminal,
+    title: "Font",
+    detail: |_| "Terminal font. One that isn't installed shows the system's.",
+    aliases: "typeface family monospace",
+    shown: always,
+    managed: never,
+    row: super::Row::Choice(Choice {
+        key: "settings-font",
+        value: |d| font_title(&d.settings.font_family),
+        options: font_options,
+        current: |d| font_id(&d.settings.font_family),
+        pick: |d, id| d.set_font(if id == SYSTEM_FONT { "" } else { id }),
+    }),
+};
+
+/// The name of the font features in use.
+fn feature_name(desk: &Desk) -> String {
+    (grid::FONT_FEATURES.iter())
+        .find(|(_, f)| *f == desk.settings.font_features)
+        .map_or("Default", |(name, _)| name)
+        .to_owned()
+}
+
+pub(super) const FONT_FEATURES: Spec = Spec {
+    category: Category::Terminal,
+    title: "Font features",
+    detail: |_| "OpenType features the terminal's font draws with, where it has them.",
+    aliases: "opentype stylistic set slashed zero ss01 typography",
+    shown: always,
+    managed: never,
+    row: super::Row::Choice(Choice {
+        key: "settings-font-features",
+        value: feature_name,
+        options: |_| {
+            (grid::FONT_FEATURES.iter())
+                .map(|(name, _)| ((*name).to_owned(), (*name).to_owned()))
+                .collect()
+        },
+        current: feature_name,
+        pick: |d, id| {
+            let features = grid::FONT_FEATURES.iter().find(|(name, _)| *name == id);
+            d.set_font_features(features.map_or("", |(_, f)| f));
+        },
+    }),
+};
+
+/// The glass the row offers, in percent; 0 is solid.
+const GLASS_STEPS: [u8; 4] = [0, 40, 70, 100];
+
+fn glass_title(percent: u8) -> String {
+    if percent == 0 {
+        "Solid".to_owned()
+    } else {
+        format!("{percent}%")
+    }
+}
+
+pub(super) const GLASS_CHOICE: Choice = Choice {
+    key: "settings-glass",
+    value: |d| glass_title(d.settings.glass),
+    options: |_| {
+        (GLASS_STEPS.iter())
+            .map(|p| (p.to_string(), glass_title(*p)))
+            .collect()
+    },
+    current: |d| d.settings.glass.to_string(),
+    pick: |d, id| {
+        if let Ok(percent) = id.parse() {
+            d.set_glass(percent);
+        }
+    },
+};

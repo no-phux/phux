@@ -77,6 +77,9 @@ pub struct SettingsUi {
     restore_list: Option<f32>,
     /// When the page last closed, on the app clock.
     closed_at: Option<f64>,
+    /// The choice row whose in-app picker is open, where the platform has
+    /// no native pop-up menu (`rune::popup_menu_supported`).
+    pub choice_menu: Option<&'static str>,
 }
 
 /// What the person chose, as stored: each saved choice with
@@ -296,21 +299,6 @@ impl Desk {
         let _ = self.prefs.set("font_size", &self.settings.font_size);
         self.connection.fitted.clear();
         self.fit();
-    }
-
-    /// Step to the next family in `grid::FONT_CHOICES`; one from prefs
-    /// that isn't listed steps to the default.
-    pub fn next_font(&mut self) {
-        if self.file_managed(self.file.font_family.is_some()) {
-            return;
-        }
-        let at = grid::FONT_CHOICES
-            .iter()
-            .position(|f| *f == self.settings.font_family);
-        let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
-        grid::FONT_CHOICES[next].clone_into(&mut self.settings.font_family);
-        let _ = self.prefs.set("font_family", &self.settings.font_family);
-        self.font.due = true;
     }
 
     /// Put a chosen family behind the mono slot, then refit the panes once

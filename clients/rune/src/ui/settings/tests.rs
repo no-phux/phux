@@ -8,6 +8,7 @@ use crate::desk::updates::Work;
 use crate::test_support::drive::rect;
 
 mod a11y;
+mod choices;
 mod descriptions;
 mod editing;
 mod modes;

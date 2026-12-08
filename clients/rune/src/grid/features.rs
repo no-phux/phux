@@ -1,6 +1,6 @@
 //! The faces and OpenType features Settings offers the terminal's text.
 
-/// The families Settings steps through: the default, the bundled face, and
+/// The families Settings offers: the default, the bundled face, and
 /// two the platform ships. Prefs can name any other installed family.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) const FONT_CHOICES: &[&str] =
@@ -13,7 +13,7 @@ pub(crate) const FONT_CHOICES: &[&str] = &[
     "Liberation Mono",
 ];
 
-/// The font features Settings steps through: a name and the CSS-style
+/// The font features Settings offers: a name and the CSS-style
 /// feature list the grid's text is shaped with. Ligatures are not among
 /// them: Rune turns `liga`, `clig`, `calt` and `dlig` off for every
 /// monospace face after the caller's features (rune-text `shape.rs`), so

@@ -12,9 +12,15 @@ and current values across all sections, including useful aliases such as
 
 - **Theme** opens the existing live-preview palette; Return keeps a choice and
   Escape restores the old theme, both returning to Settings.
-- **Font** steps through the system monospace, the bundled JetBrains Mono and
-  two the platform ships; `font_family` in Rune's prefs can name any installed
-  family, and one that isn't installed shows the system's.
+- **Density**, **Font**, **Font features** and **Liquid Glass** are pop-up
+  buttons: a press opens the platform's menu over the row with the current
+  value checked, and any value is one pick away. Where there is no native
+  pop-up menu (Linux, the phone) the same choices open in the app's own menu
+  at the row.
+- **Font** offers the system monospace, the bundled JetBrains Mono and two the
+  platform ships; `font_family` in Rune's prefs can name any installed family,
+  which the menu then lists too, and one that isn't installed shows the
+  system's.
 - **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
   palette and Settings and leaves the terminal's text alone.
 
