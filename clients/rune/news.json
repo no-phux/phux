@@ -1,5 +1,30 @@
 [
   {
+    "date": "2026-12-08",
+    "title": "Make phone checklist actions touch-safe",
+    "body": "In Rune 0.1.87."
+  },
+  {
+    "date": "2026-12-08",
+    "title": "Take quictun v0.2.0's post-quantum relay hop",
+    "body": "In Rune 0.1.87."
+  },
+  {
+    "date": "2026-12-08",
+    "title": "Keep the root clippy bans in rune's config",
+    "body": "In Rune 0.1.87."
+  },
+  {
+    "date": "2026-12-08",
+    "title": "Offer post-quantum X25519MLKEM768 key exchange",
+    "body": "In Rune 0.1.87."
+  },
+  {
+    "date": "2026-12-08",
+    "title": "Phone pages follow the thumb through every lift",
+    "body": "In Rune 0.1.87."
+  },
+  {
     "date": "2026-12-07",
     "title": "Make empty session searches directly recoverable",
     "body": "In Rune 0.1.86."
@@ -373,30 +398,5 @@
     "date": "2026-11-28",
     "title": "Discard partial history staging after failed setup",
     "body": "In Rune 0.1.66: failed bootstrap and history setup retire partial staging instead of leaving it behind."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Reduce overhead in busy shared sessions",
-    "body": "In Rune 0.1.66: less state-sync and history bookkeeping when sessions have many viewers or a busy terminal."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Reclaim single-resource sidebar title width",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Let the iOS keyboard's return stand in for the pinned one",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Tuck the phone's Move and Panes toolbar away while typing",
-    "body": "In Rune 0.1.65."
-  },
-  {
-    "date": "2026-11-28",
-    "title": "Make the phone's New tab a chip like its tabs",
-    "body": "In Rune 0.1.65."
   }
 ]
