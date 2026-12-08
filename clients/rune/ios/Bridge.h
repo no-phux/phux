@@ -69,6 +69,10 @@ void phux_rune_ios_paste(void *host, const char *text);
 // Null data: it could not be read, which is said rather than dropped.
 void phux_rune_ios_attach(void *host, uint64_t id, const char *extension,
                           const uint8_t *data, size_t length);
+// The system keyboard's overlap of the surface, in points: where it settles
+// and where it is drawn this frame. The layout takes the settled edge at
+// once; the key bar, composer and notices ride the drawn one.
+void phux_rune_ios_keyboard(void *host, double target, double presented);
 // The network path changed: rebind the connection and probe it now.
 void phux_rune_ios_path_changed(void *host);
 // A pinch over the terminal: phase 0 began, 1 changed, 2 ended, 3 cancelled;

@@ -199,6 +199,29 @@ pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32,
     rt.update_if(|state, tx| state.phone_pinch(phase, scale, [x, y], centre, tx));
 }
 
+/// The system keyboard's overlap of the surface, settled and drawn.
+///
+/// `target` is where it settles, `presented` where it is drawn this frame.
+/// The layout takes the settled edge at once; the key bar, composer and
+/// notices are drawn on the keyboard's real edge each frame.
+pub fn keyboard(rt: &mut rune::Runtime<State>, target: f32, presented: f32) {
+    rt.update_if(|state, tx| {
+        let inset = |state: &State| state.phone.as_ref().map(|phone| phone.ride.inset());
+        let before = inset(state);
+        if !state.phone_keyboard(target, presented) {
+            return false;
+        }
+        if inset(state) == before {
+            // Landed under the screen: the bar it rode down on fades out.
+            tx.animated();
+        } else {
+            // The terminal takes its final size at once, to refit once.
+            tx.instant();
+        }
+        true
+    });
+}
+
 /// The surface's edge colour as sRGB, so `UIKit` can paint the status-bar and
 /// home-indicator strips it keeps outside the surface as one ground.
 pub fn edge_srgb(rt: &rune::Runtime<State>) -> [f32; 3] {

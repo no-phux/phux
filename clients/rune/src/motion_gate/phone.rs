@@ -35,11 +35,40 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("phone/canvas-next-session", canvas_next_session),
         cell("phone/canvas-let-go-short", canvas_let_go_short),
         cell("phone/canvas-split", canvas_split),
+        cell("phone/keyboard-rise-and-fall", keyboard_rise_and_fall),
     ]
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
     vec![
+        AllowRow::new(
+            "jump",
+            "",
+            "phone/keyboard-",
+            "the terminal takes the system keyboard's settled room in one \
+             frame as the keyboard sets off, so the PTY refits once a show \
+             or hide (`desk/phone/ride.rs`); where it gains room the \
+             keyboard still covers it, and where it gives room up the \
+             keyboard is on its way over it, the key bar riding its edge",
+        )
+        .max(20),
+        AllowRow::new(
+            "",
+            "phone-tab-strip",
+            "phone/keyboard-",
+            "typing hands the tab strip's place on the keyboard's edge to \
+             the key bar in one frame and takes it back under the bar riding \
+             the keyboard down, which then fades: the edge is what moves",
+        )
+        .max(2),
+        AllowRow::new(
+            "pop-in",
+            "phone-accessory",
+            "phone/keyboard-",
+            "the key bar takes the tab strip's place in the frame the \
+             keyboard sets off, whole at the screen's foot, and rides it up",
+        )
+        .max(1),
         AllowRow::new(
             "fade-snap",
             "phone/phone-dock",
@@ -147,6 +176,32 @@ impl Stage {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Ended, to[0], to[1], at);
         });
+        self.run.play(secs);
+        self
+    }
+
+    /// Typing starts or ends, and with it the native host's system
+    /// keyboard moves its edge from `from` to `to` points over the
+    /// surface's bottom on an ease as `UIKit`'s keyboard curve, reported a
+    /// frame at a time, then `secs` play. The first report comes with the
+    /// typing change, before a frame draws, as the host sends it.
+    fn keyboard(&mut self, typing: bool, from: f32, to: f32, secs: f64) -> &mut Self {
+        const TRAVEL: f64 = 0.25;
+        let n = crate::num::sat_u16((TRAVEL / self.run.dt).round().max(1.0));
+        for k in 0..=n {
+            let t = f32::from(k) / f32::from(n);
+            let drawn = from + (to - from) * t * t * (3.0 - 2.0 * t);
+            self.run.act("keyboard moves", |rt| {
+                if k == 0 {
+                    // As the keyboard control's press changes it.
+                    rt.update(|d, tx| {
+                        d.phone.as_mut().expect("a phone").keyboard = typing;
+                        tx.animated();
+                    });
+                }
+                crate::mobile::keyboard(rt, to, drawn);
+            });
+        }
         self.run.play(secs);
         self
     }
@@ -271,6 +326,19 @@ fn palette_swipe_down() -> Recording {
         0.8,
     );
     s.swipe([196.0, 380.0], [200.0, 720.0], 0.2, 0.8);
+    s.done()
+}
+
+/// The key bar rides the system keyboard up as typing starts, and down
+/// as it ends, on the keyboard's edge every frame.
+fn keyboard_rise_and_fall() -> Recording {
+    const KEYBOARD: f32 = 336.0;
+    let mut s = Stage::sized(false, PHONE, |d| {
+        as_phone(d);
+        d.native = Some(crate::mobile::Platform::test());
+    });
+    s.keyboard(true, 0.0, KEYBOARD, 0.5);
+    s.keyboard(false, KEYBOARD, 0.0, 0.5);
     s.done()
 }
 

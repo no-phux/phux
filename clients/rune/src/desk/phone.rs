@@ -17,6 +17,7 @@ pub(crate) mod navigation;
 mod pad;
 pub(crate) mod pinch;
 mod refit;
+pub(crate) mod ride;
 pub(crate) mod spatial;
 pub(crate) mod swipe;
 mod switcher;
@@ -92,6 +93,8 @@ pub struct Phone {
     pad: Option<pad::Pad>,
     /// Text size by pinch, and the canvas's live scale under it.
     pub pinch: pinch::Pinch,
+    /// The system keyboard's edge, as the native host reports it.
+    pub ride: ride::Ride,
 }
 
 impl Default for Phone {
@@ -127,6 +130,7 @@ impl Default for Phone {
             symbols: false,
             pad: None,
             pinch: pinch::Pinch::default(),
+            ride: ride::Ride::default(),
         }
     }
 }

@@ -24,6 +24,9 @@ final class RuneView: UIView {
     private var timer: DispatchWorkItem?
     private var active = false
     private var drawing = false
+    private let keyboardEdge = KeyboardEdge()
+    /// The keyboard is still on its way: draw every frame until it lands.
+    private var keyboardMoving = false
     private var identities: [ObjectIdentifier: UInt64] = [:]
     private var nextIdentity: UInt64 = 0
     private var cadence = FrameCadence()
@@ -45,8 +48,8 @@ final class RuneView: UIView {
         super.init(frame: .zero)
         active = UIApplication.shared.applicationState == .active
         isMultipleTouchEnabled = true
-        // While the keyboard animates the bounds, keep the last frame at its
-        // own size against the top edge rather than stretching it. Core
+        // While UIKit animates the bounds (a rotation), keep the last frame
+        // at its own size against the top edge rather than stretching it. Core
         // Animation names this edge for an unflipped layer: UIKit's top.
         // Unscaled contents need the layer's scale (set with each layout),
         // or a 3x drawable would show three times too large.
@@ -57,6 +60,7 @@ final class RuneView: UIView {
         editor.send = { [weak self] operation, context in self?.send(operation, context: context) }
         editor.didDismiss = { [weak self] context in _ = self?.send(["op":"dismiss"], context: context) }
         addSubview(editor)
+        keyboardEdge.install(in: self)
         attachments.covering = { [weak self] covered in
             self?.editor.covered = covered
             if !covered { self?.wake() }
@@ -225,6 +229,9 @@ final class RuneView: UIView {
         do {
             // A cold tap from the card waits for the computer.
             if attached, let link { self.link = nil; _ = bridge.openLink(link) }
+            let keyboard = keyboardEdge.overlap(of: bounds.height)
+            bridge.keyboard(target: keyboard.target, presented: keyboard.presented)
+            keyboardMoving = abs(keyboard.target - keyboard.presented) >= 0.5
             let frame = try bridge.frame()
             synchronizeInput(frame)
             // Not on an undrawn frame: the controls stay where it last drew.
@@ -250,7 +257,8 @@ final class RuneView: UIView {
 
     private func synchronizeInput(_ frame: [String: Any]) {
         guard let input = InputContext(frame["input"]) else { return }
-        let caret = input.caret ?? CGRect(x: 4, y: max(0,bounds.height - 24), width: 1, height: 20)
+        let floor = min(bounds.height, keyboardEdge.frame.minY)
+        let caret = input.caret ?? CGRect(x: 4, y: max(0,floor - 24), width: 1, height: 20)
         editor.frame = CGRect(x: max(0,min(caret.minX,bounds.width-1)),
             y: max(0,min(caret.minY,bounds.height-1)), width: 1, height: max(1,caret.height))
         editor.synchronize(input)
@@ -259,7 +267,7 @@ final class RuneView: UIView {
     private func scheduleFrame(_ frame: [String: Any]) {
         timer?.cancel(); timer = nil
         let drew = frame["drew"] as? Bool == true
-        displayLink?.isPaused = !drew || !(frame["animating"] as? Bool ?? false)
+        displayLink?.isPaused = !keyboardMoving && (!drew || !(frame["animating"] as? Bool ?? false))
         guard let after = cadence.nextWake(drew: drew, after: frame["wake_after_secs"] as? Double) else { return }
         let work = DispatchWorkItem { [weak self] in self?.resumeDrawing() }
         timer = work

@@ -299,7 +299,10 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             surface.topAnchor.constraint(equalTo:view.safeAreaLayoutGuide.topAnchor),
             surface.leadingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.leadingAnchor),
             surface.trailingAnchor.constraint(equalTo:view.safeAreaLayoutGuide.trailingAnchor),
-            surface.bottomAnchor.constraint(equalTo:view.keyboardLayoutGuide.topAnchor)])
+            // Not the keyboard's top: the surface keeps its size as the
+            // keyboard moves, and what docks on it rides its edge
+            // (`KeyboardEdge.swift`).
+            surface.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor)])
         self.surface = surface
         if let link = pendingCard { pendingCard = nil; surface.openLink(link) }
         // Only once there is a computer to send to; a run before waits here.

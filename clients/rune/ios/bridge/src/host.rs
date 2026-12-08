@@ -453,6 +453,20 @@ pub unsafe extern "C" fn phux_rune_ios_attach(
     });
 }
 
+/// The system keyboard's overlap of the surface, in points: `target`
+/// where it settles, `presented` where it is drawn this frame.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_keyboard(pointer: *mut c_void, target: f64, presented: f64) {
+    attempt(|| {
+        if !(target.is_finite() && presented.is_finite()) {
+            return Err("Non-finite keyboard edge.".into());
+        }
+        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
+        mobile::keyboard(rt, target as f32, presented as f32);
+        Ok(())
+    });
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
     attempt(|| {

@@ -10,6 +10,7 @@ mod pad;
 mod picker;
 mod pinch;
 mod refit;
+mod ride;
 mod swipe;
 mod touch;
 mod touch_ownership;

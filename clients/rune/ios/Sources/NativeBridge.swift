@@ -156,6 +156,9 @@ final class NativeBridge {
             }
         }
     }
+    func keyboard(target: CGFloat, presented: CGFloat) {
+        phux_rune_ios_keyboard(pointer, target, presented)
+    }
     func pathChanged() { phux_rune_ios_path_changed(pointer) }
     func pinch(phase: UInt32, scale: CGFloat, at point: CGPoint) {
         phux_rune_ios_pinch(pointer, phase, scale, point.x, point.y)

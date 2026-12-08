@@ -499,8 +499,8 @@ mod composer_report;
 mod host;
 mod invite;
 pub use host::{
-    attach, before_frame, controls, dictate, edge_srgb, open_link, paste, path_changed, pinch,
-    press, set_accessibility, set_active, set_live, take_requests, touch, viewport_changed,
+    attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
+    pinch, press, set_accessibility, set_active, set_live, take_requests, touch, viewport_changed,
 };
 pub use invite::parse_pairing_invite;
 
