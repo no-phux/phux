@@ -2,6 +2,7 @@ use super::*;
 use crate::state::SharedState;
 use phux_protocol::policy::{PeerIdentity, TransportType};
 
+mod plan;
 mod program_env;
 mod shells;
 

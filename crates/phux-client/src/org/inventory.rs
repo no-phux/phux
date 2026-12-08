@@ -144,10 +144,11 @@ impl OrgInventory {
             .collect()
     }
 
-    /// What `phux restore` relaunches, in record order: every resource a
+    /// What `phux restore` relaunches, in record order: every Terminal a
     /// server restart ended ([`Self::ended_by_restart`]) and every Terminal
     /// never started (a dormant record, such as an imported archive's pane),
-    /// optionally only in `session`.
+    /// optionally only in `session`. Other kinds have no relaunch; an agent
+    /// session comes back with the pane it belongs to.
     #[must_use]
     pub fn restorable(&self, session: Option<&SessionKey>) -> Vec<&ResourceRecord> {
         let ended: Vec<ResourceKey> = self
@@ -157,10 +158,10 @@ impl OrgInventory {
             .collect();
         self.resources
             .iter()
+            .filter(|resource| resource.kind == ResourceKind::Terminal)
             .filter(|resource| {
                 ended.contains(&resource.key)
                     || (resource.activation.is_none()
-                        && resource.kind == ResourceKind::Terminal
                         && session.is_none_or(|key| resource.session == *key))
             })
             .collect()

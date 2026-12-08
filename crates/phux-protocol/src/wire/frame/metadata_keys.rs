@@ -314,6 +314,16 @@ pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
 /// The per-pane token is never included. Clients may read it and must not write it.
 pub const PROGRAM_RESUME_INDEX_KEY: &str = "phux.program-resume/v1";
 
+/// Server-computed global plan of what `phux restore` would do, answered
+/// on read and never stored.
+///
+/// JSON object keyed by the resource key's text form, one entry per
+/// Terminal a relaunch could start now: `{ "action": TEXT }` (`"shell"`,
+/// `"resume INTEGRATION session ID"`, `"run: COMMAND"`, ...) or
+/// `{ "refused": REASON }`, the reason the relaunch would be refused.
+/// Clients may read it and must not write it.
+pub const RESTORE_PLAN_KEY: &str = "phux.restore-plan/v1";
+
 /// Server-owned OSC 7501 record index and active status.
 pub const RESOURCE_PROGRAM_STATUS_KEY: &str = "phux.program-status/v1";
 

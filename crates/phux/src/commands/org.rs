@@ -272,10 +272,12 @@ pub(crate) fn run_restore(
             };
         let targets = restore_targets(&inventory, key.as_ref());
         if dry_run {
+            let plan = restore_report::fetch_plan(conn).await;
             let resumes = super::program_resume::fetch(conn).await;
             return Ok(restore_report::render_dry_run(
                 &KeyNames::of_inventory(&inventory),
                 &targets,
+                &plan,
                 &resumes,
                 json,
             ));
