@@ -240,6 +240,7 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         Command::MirrorProvide { targets } => super::mirror::encode_provide(targets, enc),
         Command::Forward { op } => super::forward::encode_op(op, enc),
         Command::OpenUrl { terminal_id, op } => super::open_url::encode(terminal_id, op, enc),
+        Command::Clipboard { terminal_id, op } => super::clipboard::encode(terminal_id, op, enc),
         Command::ReportAsked {
             terminal_id,
             id,

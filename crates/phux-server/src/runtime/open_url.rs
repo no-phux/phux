@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use phux_config::open_url::WebLink;
+use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::open_url::{OPEN_URL_SECS, OpenUrlOp};
 use phux_protocol::wire::frame::{AgentEvent, CommandResult, ErrorCode, FrameKind};
@@ -108,12 +109,17 @@ async fn request(
 }
 
 /// The client a request from `terminal` goes to: the one that last typed
-/// into it, while it is attached to it, may write to it and prompts for links.
-fn asks(s: &ServerState, terminal: &WireResourceId) -> Option<(ClientId, mpsc::Sender<Outbound>)> {
+/// into it, while it is attached to it, may write to it and `offered` the
+/// request at `HELLO`.
+pub(super) fn asks(
+    s: &ServerState,
+    terminal: &WireResourceId,
+    offered: impl FnOnce(&ClientCapabilities) -> bool,
+) -> Option<(ClientId, mpsc::Sender<Outbound>)> {
     let client = s.clients().controller(terminal)?;
     let core = s.idspace.resource_from_wire(terminal)?;
     let attached = s.attached().get(&client)?;
-    let asks = attached.client_caps.open_url
+    let asks = offered(&attached.client_caps)
         && s.resources().subscribers_for(core).contains(&client)
         && !s.clients().is_viewer(client, terminal);
     asks.then(|| (client, attached.tx.clone()))
@@ -130,7 +136,7 @@ fn deliver(
         ErrorCode::ClientNotFound,
         "no attached client that opens links is typing in this pane",
     );
-    let (client, tx) = asks(s, terminal).ok_or(NOBODY)?;
+    let (client, tx) = asks(s, terminal, |caps| caps.open_url).ok_or(NOBODY)?;
     let urls = s.open_urls_mut();
     if urls
         .pending

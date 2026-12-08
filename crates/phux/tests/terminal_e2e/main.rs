@@ -18,6 +18,7 @@ mod paired;
 mod runner;
 
 mod attach_roles_e2e;
+mod clipboard_e2e;
 mod fleet_sidebar_e2e;
 mod native_e2e;
 mod notice_expiry_e2e;

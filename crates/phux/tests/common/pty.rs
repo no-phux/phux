@@ -200,6 +200,11 @@ impl PtyAttach {
         }
     }
 
+    /// Every byte the client wrote to its terminal so far, controls included.
+    pub fn transcript(&self) -> Vec<u8> {
+        self.transcript.lock().expect("transcript lock").clone()
+    }
+
     pub fn painted(&self) -> String {
         strip_terminal_controls(&self.transcript.lock().expect("transcript lock"))
     }

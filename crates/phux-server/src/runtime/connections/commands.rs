@@ -167,6 +167,7 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
         Command::Checkout { .. }
             | Command::AgentSessionEndpoint { .. }
             | Command::OpenUrl { .. }
+            | Command::Clipboard { .. }
             | Command::Credentials {
                 op: phux_protocol::credentials::CredentialOp::Request(_)
             }

@@ -1,5 +1,6 @@
 /// Rows gated exactly as another one.
 fn same_gate_rows(rows: &[Row]) -> Vec<Row> {
+    use phux_protocol::clipboard::{ClipboardOp, ClipboardRefusal};
     use phux_protocol::open_url::OpenUrlOp;
     let like = |row: &Row, frame| Row {
         frame,
@@ -11,7 +12,8 @@ fn same_gate_rows(rows: &[Row]) -> Vec<Row> {
         .iter()
         .find(|row| matches!(row.frame, FrameKind::ViewportResize { .. }))
         .map(|row| like(row, viewport_colors()));
-    // `OPEN_URL` and its reply: `INPUT` on the Terminal, as `TRANSCRIBE`.
+    // `OPEN_URL`, `CLIPBOARD_*` and their replies: `INPUT` on the Terminal,
+    // as `TRANSCRIBE`.
     let (row, terminal_id) = rows
         .iter()
         .find_map(|row| match &row.frame {
@@ -30,11 +32,24 @@ fn same_gate_rows(rows: &[Row]) -> Vec<Row> {
             opened: true,
         },
     ];
-    let open_url = ops.map(|op| {
-        let command = Command::OpenUrl {
-            terminal_id: terminal_id.clone(),
-            op,
-        };
+    let open_url = ops.map(|op| Command::OpenUrl {
+        terminal_id: terminal_id.clone(),
+        op,
+    });
+    let clipboard = [
+        ClipboardOp::Copy {
+            text: "hi".to_owned(),
+        },
+        ClipboardOp::Paste,
+        ClipboardOp::Refuse {
+            reason: ClipboardRefusal::Declined,
+        },
+    ]
+    .map(|op| Command::Clipboard {
+        terminal_id: terminal_id.clone(),
+        op,
+    });
+    let commands = open_url.into_iter().chain(clipboard).map(|command| {
         like(
             row,
             FrameKind::Command {
@@ -43,5 +58,5 @@ fn same_gate_rows(rows: &[Row]) -> Vec<Row> {
             },
         )
     });
-    colors.into_iter().chain(open_url).collect()
+    colors.into_iter().chain(commands).collect()
 }

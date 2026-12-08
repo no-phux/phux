@@ -2433,6 +2433,65 @@ Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
 ```
 
+## `phux clipboard`
+
+```text
+Copy to or paste from your own clipboard
+
+Reaches the clipboard of the person typing in this pane, on their machine,
+through the attached client that last typed here. Run inside a phux pane. That
+client treats a copy as the pane's OSC 52 write and a paste as its OSC 52 read:
+`defaults.clipboard-write` and `defaults.clipboard-read` apply, with the same
+prompt. A paste exits 1 when no attached client can answer, the read is denied
+or declined, or nobody answers for 60 seconds.
+
+Usage: phux clipboard <SUBCOMMAND>
+
+Commands:
+  copy   Put standard input (UTF-8, at most 1 MiB) on the clipboard
+  paste  Print the clipboard
+  help   Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+
+Examples:
+    $ echo hi | phux clipboard copy
+
+    $ phux clipboard paste > notes.txt
+```
+
+## `phux clipboard copy`
+
+```text
+Put standard input (UTF-8, at most 1 MiB) on the clipboard
+
+Usage: phux clipboard copy
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+```
+
+## `phux clipboard paste`
+
+```text
+Print the clipboard
+
+Usage: phux clipboard paste
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+```
+
 ## `phux completion`
 
 ```text

@@ -28,6 +28,10 @@ pub enum ServerFeatureExt2 {
     /// one of its agent sessions (`docs/protocol-files.md#agent-provider-endpoints`).
     /// A client MUST see the bit first.
     AgentSessionEndpoint = 0x0000_0020,
+    /// The server answers `CLIPBOARD_COPY`, `CLIPBOARD_PASTE` and
+    /// `CLIPBOARD_REFUSE`: a pane reaches the clipboard of the person typing
+    /// into it (`crate::clipboard`). A client MUST see the bit first.
+    Clipboard = 0x0000_0040,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -39,6 +43,7 @@ impl ServerFeatureExt2 {
             Self::ForwardUnix,
             Self::Share,
             Self::AgentSessionEndpoint,
+            Self::Clipboard,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -50,6 +55,7 @@ impl ServerFeatureExt2 {
             Self::ForwardUnix => "FORWARD_UNIX",
             Self::Share => "SHARE",
             Self::AgentSessionEndpoint => "AGENT_SESSION_ENDPOINT",
+            Self::Clipboard => "CLIPBOARD",
         }
     }
     /// The wire mask, not a bit index.

@@ -208,6 +208,22 @@ is stored as `phux.note/v1` pane metadata. Panes' OSC 9 and 777 are ignored
 unless `[notifications] from-programs = "notes"`
 ([program protocol](./program-protocol.md#relationship-to-other-sequences)).
 
+## The clipboard
+
+Inside a pane, `phux clipboard copy` puts standard input on the clipboard of
+the person typing there, on their machine, and `phux clipboard paste` prints
+it, even when the pane runs on another host. The attached client treats them
+as the pane's own OSC 52 write and read, so `defaults.clipboard-write` and
+`defaults.clipboard-read` apply, with the same prompt
+([clipboard](./program-sequences.md#clipboard-osc-52)). A paste exits 1 when
+the read is denied or declined. Shims make `pbcopy` and `pbpaste` use them:
+
+```sh
+printf '#!/bin/sh\nexec phux clipboard copy\n' > ~/bin/pbcopy
+printf '#!/bin/sh\nexec phux clipboard paste\n' > ~/bin/pbpaste
+chmod +x ~/bin/pbcopy ~/bin/pbpaste
+```
+
 ## JSON output and errors
 
 Every `--json` document has a `schema_version` that changes only when a key

@@ -258,8 +258,8 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
     let result = dispatch_frame(&mut ctx, frame, kernel_route);
     ctx.geometry.reconcile(ctx.workspace);
     let mut outcome = result?;
-    outcome.clipboard_writes = clipboard_writes;
-    outcome.clipboard_reads = clipboard_reads;
+    outcome.clipboard_writes.extend(clipboard_writes);
+    outcome.clipboard_reads.extend(clipboard_reads);
     outcome.chrome_dirty |= history_chrome_dirty;
     Ok(outcome)
 }

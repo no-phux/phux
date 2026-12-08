@@ -2,7 +2,8 @@
 //! ([`ClipboardReadOverlay`]). Only the focused pane of a focused window may
 //! read, one at a time, prompting at most once per [`PROMPT_COOLDOWN`]; the
 //! host's answer goes back as `CLIPBOARD_REPLY` only if that pane still has
-//! focus.
+//! focus. A pane's `phux clipboard paste` is the same read, told why when
+//! it is refused.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -13,6 +14,7 @@ use base64::Engine as _;
 use phux_client_core::engine::ClipboardSelection;
 use phux_config::ClipboardRead;
 use phux_protocol::ResourceId;
+use phux_protocol::clipboard::ClipboardRefusal;
 use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::input::mouse::MouseEvent;
 use phux_protocol::wire::frame::MAX_CLIPBOARD_TEXT;
@@ -124,6 +126,10 @@ pub(in crate::attach) struct ClipboardReads {
     prompted: HashMap<ResourceId, Instant>,
     /// The read in flight, if any.
     phase: ReadPhase,
+    /// Panes whose `phux clipboard paste` waits on this client.
+    pastes: HashSet<ResourceId>,
+    /// Pastes refused, for the driver to send.
+    refusals: Vec<(ResourceId, ClipboardRefusal)>,
 }
 
 impl ClipboardReads {
@@ -140,6 +146,42 @@ impl ClipboardReads {
         self.window_focused = focused;
     }
 
+    /// `pane`'s `phux clipboard paste` waits on the read that follows.
+    pub(in crate::attach) fn note_paste(&mut self, pane: ResourceId) {
+        self.pastes.insert(pane);
+    }
+
+    /// Refuse `pane`'s waiting paste, if it has one.
+    fn refuse(&mut self, pane: &ResourceId, reason: ClipboardRefusal) {
+        if self.pastes.remove(pane) {
+            self.refusals.push((pane.clone(), reason));
+        }
+    }
+
+    /// The pastes to refuse, a paste whose host query went unanswered among
+    /// them.
+    pub(in crate::attach) fn take_refusals(
+        &mut self,
+        now: Instant,
+    ) -> Vec<(ResourceId, ClipboardRefusal)> {
+        if self.deadline().is_some_and(|at| now >= at)
+            && let Some((pane, ..)) = self.phase.take_awaiting()
+        {
+            self.refuse(&pane, ClipboardRefusal::Unavailable);
+        }
+        std::mem::take(&mut self.refusals)
+    }
+
+    /// When a paste's unanswered host query must be refused.
+    pub(in crate::attach) fn deadline(&self) -> Option<Instant> {
+        match &self.phase {
+            ReadPhase::Awaiting(pane, _, at) if self.pastes.contains(pane) => {
+                Some(*at + REPLY_TIMEOUT)
+            }
+            _ => None,
+        }
+    }
+
     /// Decide `pane`'s read. `focused` is true when it is this client's
     /// focused pane; the window must have focus too.
     pub(in crate::attach) fn on_read(
@@ -153,6 +195,12 @@ impl ClipboardReads {
         let in_flight = self.phase.in_flight(now);
         let focused = focused && self.window_focused;
         if !self.supported || !focused || policy == ClipboardRead::Deny || in_flight {
+            let reason = if policy == ClipboardRead::Deny {
+                ClipboardRefusal::Disabled
+            } else {
+                ClipboardRefusal::Unavailable
+            };
+            self.refuse(pane, reason);
             return ReadAction::Drop;
         }
         if policy == ClipboardRead::Allow || self.granted.contains(pane) {
@@ -164,6 +212,7 @@ impl ClipboardReads {
             .get(pane)
             .is_some_and(|at| now.duration_since(*at) < PROMPT_COOLDOWN)
         {
+            self.refuse(pane, ClipboardRefusal::Unavailable);
             return ReadAction::Drop;
         }
         self.prompted.insert(pane.clone(), now);
@@ -182,6 +231,9 @@ impl ClipboardReads {
     ) {
         if choice == Choice::AllowPane {
             self.granted.insert(pane.clone());
+        }
+        if choice == Choice::Deny {
+            self.refuse(pane, ClipboardRefusal::Declined);
         }
         if !matches!(self.phase, ReadPhase::Asking(_)) {
             return;
@@ -212,14 +264,22 @@ impl ClipboardReads {
         now: Instant,
     ) -> Option<(ResourceId, ClipboardSelection, String)> {
         let (pane, selection, at) = self.phase.take_awaiting()?;
-        if focused != Some(&pane) || now.duration_since(at) >= REPLY_TIMEOUT {
+        let text = (focused == Some(&pane) && now.duration_since(at) < REPLY_TIMEOUT)
+            .then(|| {
+                base64::engine::general_purpose::STANDARD
+                    .decode(base64)
+                    .ok()
+            })
+            .flatten()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .filter(|text| text.len() <= MAX_CLIPBOARD_TEXT);
+        let Some(text) = text else {
+            self.refuse(&pane, ClipboardRefusal::Unavailable);
             return None;
-        }
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(base64)
-            .ok()?;
-        let text = String::from_utf8(bytes).ok()?;
-        (text.len() <= MAX_CLIPBOARD_TEXT).then_some((pane, selection, text))
+        };
+        // The server hands it to a waiting paste before the pane.
+        self.pastes.remove(&pane);
+        Some((pane, selection, text))
     }
 }
 

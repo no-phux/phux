@@ -183,6 +183,8 @@ pub struct ServerState {
     forward_registry: crate::runtime::forward::registry::Registry,
     /// Links panes asked to open, waiting on a client's answer.
     open_urls: crate::runtime::open_url::OpenUrls,
+    /// Pastes panes asked for, waiting on a client's answer.
+    clipboard_pastes: crate::runtime::clipboard::Pastes,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
     /// is then a no-op).
     hook_dispatcher: Option<crate::hooks::HookDispatcher>,
@@ -301,6 +303,11 @@ impl ServerState {
     /// The links waiting on a client's answer.
     pub(crate) const fn open_urls_mut(&mut self) -> &mut crate::runtime::open_url::OpenUrls {
         &mut self.open_urls
+    }
+
+    /// The pastes waiting on a client's answer.
+    pub(crate) const fn clipboard_pastes_mut(&mut self) -> &mut crate::runtime::clipboard::Pastes {
+        &mut self.clipboard_pastes
     }
 
     /// The shared operation dedupe record. Cloning the handle shares it.

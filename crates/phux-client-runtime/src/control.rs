@@ -270,6 +270,8 @@ pub struct ControlPlane {
     events: Vec<Event>,
     clipboard_event_bytes: usize,
     clipboard_focus: Option<ResourceId>,
+    /// Terminals whose `CLIPBOARD_PASTE` waits on this connection's answer.
+    clipboard_pastes: HashSet<ResourceId>,
     /// How many events the queue cap dropped since the last drain.
     events_dropped: usize,
     damaged: Vec<ResourceId>,

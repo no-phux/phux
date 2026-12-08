@@ -299,3 +299,54 @@ fn clicking_a_button_answers_and_allowing_waits_to_arm() {
     assert_eq!(click(&mut prompt, "Deny"), OverlayCommand::Dismiss);
     assert!(shared.borrow_mut().take_query(Instant::now()).is_none());
 }
+
+#[test]
+fn a_paste_is_refused_with_its_reason_and_a_read_is_never() {
+    use ClipboardRefusal::{Declined, Disabled, Unavailable};
+    let now = Instant::now();
+    let shared = reads();
+    let mut r = shared.borrow_mut();
+    // A pane's own read goes unanswered, unrefused.
+    r.on_read(&pane(1), C, true, ClipboardRead::Deny, now);
+    assert!(r.take_refusals(now).is_empty());
+    r.note_paste(pane(1));
+    r.on_read(&pane(1), C, true, ClipboardRead::Deny, now);
+    r.note_paste(pane(2));
+    r.on_read(&pane(2), C, false, ClipboardRead::Allow, now);
+    assert_eq!(
+        r.take_refusals(now),
+        [(pane(1), Disabled), (pane(2), Unavailable)]
+    );
+
+    r.note_paste(pane(1));
+    assert_eq!(
+        r.on_read(&pane(1), C, true, ClipboardRead::Ask, now),
+        ReadAction::Ask
+    );
+    r.decide(&pane(1), C, Choice::Deny);
+    assert_eq!(r.take_refusals(now), [(pane(1), Declined)]);
+}
+
+#[test]
+fn an_allowed_paste_is_answered_or_refused_when_the_host_stays_silent() {
+    let now = Instant::now();
+    let shared = reads();
+    let mut r = shared.borrow_mut();
+    r.note_paste(pane(1));
+    r.on_read(&pane(1), C, true, ClipboardRead::Allow, now);
+    r.take_query(now);
+    assert_eq!(r.deadline(), Some(now + REPLY_TIMEOUT));
+    assert!(r.take_reply(b"aGk=", Some(&pane(1)), now).is_some());
+    assert_eq!(r.deadline(), None);
+    assert!(r.take_refusals(now + REPLY_TIMEOUT).is_empty(), "answered");
+
+    r.note_paste(pane(1));
+    r.on_read(&pane(1), C, true, ClipboardRead::Allow, now);
+    r.take_query(now);
+    assert!(r.take_refusals(now).is_empty(), "still waiting");
+    assert_eq!(
+        r.take_refusals(now + REPLY_TIMEOUT),
+        [(pane(1), ClipboardRefusal::Unavailable)]
+    );
+    assert_eq!(r.deadline(), None);
+}

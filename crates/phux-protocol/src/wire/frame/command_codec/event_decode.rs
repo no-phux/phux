@@ -119,15 +119,14 @@ pub(in crate::wire) fn decode_agent_event(
                 },
             }
         }
-
-        // An organization event whose body is malformed or names an unknown
-        // enum value is kept opaque rather than failing the frame.
-        other => crate::wire::frame::org::decode_org_event(other, body).unwrap_or_else(|| {
-            AgentEvent::Unknown {
+        // A clipboard or organization event whose body is malformed or names
+        // an unknown enum value is kept opaque rather than failing the frame.
+        other => super::clipboard::decode_event(other, body)
+            .or_else(|| crate::wire::frame::org::decode_org_event(other, body))
+            .unwrap_or_else(|| AgentEvent::Unknown {
                 tag: other,
                 body: body.to_vec(),
-            }
-        }),
+            }),
     };
     Ok(event)
 }

@@ -61,6 +61,13 @@ pub struct ControlOptions {
     /// and answers with [`super::ControlPlane::open_url_reply`]. The server
     /// sends it none otherwise.
     pub open_urls: bool,
+    /// Whether this consumer answers a pane's `CLIPBOARD_PASTE`, surfaced as
+    /// [`super::Event::ClipboardRead`], with
+    /// [`super::ControlPlane::send_clipboard_reply`] or
+    /// [`super::ControlPlane::refuse_clipboard_read`]. A `CLIPBOARD_COPY`
+    /// arrives as [`super::Event::ClipboardWrite`]. The server sends neither
+    /// otherwise.
+    pub clipboard_requests: bool,
     /// How predictive echo is drawn. Applied to every engine this plane starts.
     pub prediction_style: PredictionStyle,
 }
@@ -102,6 +109,7 @@ impl Default for ControlOptions {
             bootstrap_limits: BootstrapLimits::default(),
             image_protocols: ImageProtocolSet::new(),
             open_urls: false,
+            clipboard_requests: false,
             prediction_style: PredictionStyle::Underline,
         }
     }
@@ -129,6 +137,7 @@ impl ControlOptions {
             .with_layers(LayerSet::with(&[Layer::L3]))
             .with_credential_approvals(true)
             .with_open_url(self.open_urls)
+            .with_clipboard(self.clipboard_requests)
             .with_bootstrap(self.bootstrap_caps())
             .with_resource_kinds(phux_client_core::session::KERNEL_RESOURCE_KINDS)
     }

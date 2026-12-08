@@ -423,6 +423,8 @@ pub(super) fn connect(target: Target) -> Result<Client, String> {
                 prediction_style: PredictionStyle::Plain,
                 // A phone has no prompt for a pane's links.
                 open_urls: cfg!(any(target_os = "linux", target_os = "macos")),
+                // A phone answers no pane's clipboard request yet.
+                clipboard_requests: cfg!(any(target_os = "linux", target_os = "macos")),
                 // ACP questions arrive as AgentSession views.
                 subscribe_agent_sessions: true,
                 // A native checkpoint encodes Kitty pixels as one history

@@ -37,6 +37,7 @@ pub(crate) const fn command_kind(command: &Command) -> &'static str {
         Command::GetPerf { .. } => "get_perf",
         Command::PerfControl { .. } => "perf_control",
         Command::OpenUrl { .. } => "open_url",
+        Command::Clipboard { .. } => "clipboard",
         Command::Transcribe { .. } => "transcribe",
         Command::AppendResourceOutput { .. } => "append_resource_output",
         Command::Mirror { .. } => "mirror",
