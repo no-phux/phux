@@ -1,5 +1,6 @@
 //! Scrollback's top gives like a rubber band under a phone's finger, and
 //! a coast arriving there bounces, through the native host's own touches.
+//! A stretch whose finger is never heard lifting lets go all the same.
 
 use super::*;
 use rune::Runtime;
@@ -92,18 +93,62 @@ fn a_coast_into_history_top_bounces_there() {
     let (client, mut rt) = fixture(true);
     to_top(&mut rt);
     let rest = grid_y(&rt);
+    // A few rows below the top, so the throw scrolls before it coasts.
     let (x, y) = in_grid(&rt);
-    // A quick throw toward older rows lifts before any stretch: it coasts
-    // straight into the top.
+    rt.update(|d, _| d.wheel(&id(1), x, y, -160.0, rune::Mods::default()));
+    rt.frame(1.0 / 120.0);
+    assert!(!rt.state.at_history_top(&id(1)), "below the top");
+    // A real scroll toward older rows, well past the slop, thrown at
+    // 1250 pt/s: it lifts short of the top and coasts into it.
     host(&mut rt, Started, (x, y), 5.0);
-    host(&mut rt, Moved, (x, y + 4.0), 5.004);
-    host(&mut rt, Ended, (x, y + 12.0), 5.012);
+    for k in 1..=4_u8 {
+        let at = (x, y + 10.0 * f32::from(k));
+        host(&mut rt, Moved, at, 5.0 + 0.008 * f64::from(k));
+    }
+    host(&mut rt, Ended, (x, y + 40.0), 5.032);
+    assert!(!rt.state.at_history_top(&id(1)), "the drag stopped short");
+    assert!(
+        rt.state.phone.as_ref().unwrap().fling.is_some(),
+        "the throw coasts"
+    );
+    assert!((grid_y(&rt) - rest).abs() < 0.5, "nothing stretched yet");
     let mut clock = 5.1;
     let furthest = settle(&mut rt, &mut clock) - rest;
+    assert!(rt.state.at_history_top(&id(1)), "the coast reached the top");
+    assert!(
+        rt.state.phone.as_ref().unwrap().fling.is_none(),
+        "and ended there"
+    );
     assert!(
         furthest > 1.0,
         "{furthest}: the grid carries on past the top"
     );
     assert!((grid_y(&rt) - rest).abs() < 0.5, "and springs back");
+    no_input(&client);
+}
+
+#[test]
+fn a_stretch_dropped_with_the_finger_down_springs_back() {
+    let (client, mut rt) = fixture(true);
+    to_top(&mut rt);
+    let rest = grid_y(&rt);
+    let (x, y) = in_grid(&rt);
+    host(&mut rt, Started, (x, y), 1.0);
+    for k in 1..=10_u8 {
+        let at = (x, y + 10.0 * f32::from(k));
+        host(&mut rt, Moved, at, 1.0 + 0.016 * f64::from(k));
+    }
+    rt.frame(1.0 / 120.0);
+    assert!(grid_y(&rt) - rest > 10.0, "stretched past the top");
+    // The app leaves the foreground with the finger still down: its lift
+    // will never be heard.
+    crate::mobile::set_active(&mut rt, false);
+    let mut clock = 2.0;
+    settle(&mut rt, &mut clock);
+    assert!(
+        (grid_y(&rt) - rest).abs() < 0.5,
+        "{} springs back to {rest}",
+        grid_y(&rt)
+    );
     no_input(&client);
 }

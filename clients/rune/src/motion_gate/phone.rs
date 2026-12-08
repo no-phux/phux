@@ -38,9 +38,10 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("phone/canvas-let-go-short", canvas_let_go_short),
         cell("phone/canvas-split", canvas_split),
         cell("phone/canvas-flick-next", canvas_flick_next),
+        cell("phone/canvas-flick-split", canvas_flick_split),
         cell("phone/canvas-flick-short", canvas_flick_short),
         cell("phone/sessions-flick-close", sessions_flick_close),
-        cell("phone/scrollback-top-bounce", scrollback_top_bounce),
+        cell("phone/scrollback-top-stretch", scrollback_top_stretch),
     ]
 }
 
@@ -49,10 +50,11 @@ pub(super) fn allow() -> Vec<AllowRow> {
         AllowRow::new(
             "excursion",
             "pane-host-",
-            "phone/scrollback-top-bounce",
-            "a coast that meets history's top carries the grid on past it at \
-             its speed and springs it back, as a phone's scroll view bounces \
-             (`desk/phone/overscroll.rs`, `bounce`)",
+            "phone/scrollback-top-stretch",
+            "a grid stretched past history's top and thrown back springs \
+             from the finger's speed past its rest and back, as a phone's \
+             scroll view does (`desk/phone/overscroll.rs`, \
+             `release_stretch`)",
         )
         .max(1),
         AllowRow::new(
@@ -323,6 +325,14 @@ fn canvas_flick_next() -> Recording {
     s.done()
 }
 
+/// Thrown toward the split beside it: the canvas carries on into the next
+/// pane at the finger's speed, through the focus change it commits.
+fn canvas_flick_split() -> Recording {
+    let mut s = Stage::phone_split();
+    s.flick([320.0, MID_Y], [160.0, MID_Y + 4.0], 0.08, 1.0);
+    s.done()
+}
+
 fn canvas_flick_short() -> Recording {
     let mut s = Stage::phone(false);
     s.flick([320.0, MID_Y], [296.0, MID_Y + 2.0], 0.05, 1.0);
@@ -344,11 +354,14 @@ fn to_history_top(d: &mut Desk) {
     }
 }
 
-fn scrollback_top_bounce() -> Recording {
+/// The grid stretched past history's top and let go, dragged slowly and
+/// thrown: each springs back from the finger's speed. A coast's bounce
+/// is not filmed here: a coast needs history to run through, and a phone
+/// scrolls it a whole row at a time, which this gate reads as jumps. The
+/// bounce is pinned by `a_coast_into_history_top_bounces_there`.
+fn scrollback_top_stretch() -> Recording {
     let mut s = Stage::phone(false);
     s.phone_do("scroll to history's top", to_history_top, 0.5);
-    // Dragged past the top, the grid stretches after the finger and
-    // springs back; a throw into the top bounces there.
     s.swipe([200.0, MID_Y - 120.0], [204.0, MID_Y + 180.0], 0.3, 1.0);
     s.flick([200.0, MID_Y], [201.0, MID_Y + 30.0], 0.025, 1.0);
     s.done()

@@ -18,9 +18,14 @@ terminal paging tabs, sessions and splits. The `-flick-` cells throw
 instead (`Stage::flick`: an even speed, lifting at it in under a tenth
 of a second), which a swipe's eased thumb never does: what the finger
 lets go of must carry on at its speed (`desk/phone/follow.rs`), not
-start again from rest, which the jerk rule sees. A split cell needs the
-session laid out (`Stage::arranged_in`); unarranged, the phone has no
-pane tree and draws only the focused pane.
+start again from rest, which the jerk rule sees (`phone/canvas-flick-split`
+throws the canvas through the focus change it commits). A split cell
+needs the session laid out (`Stage::arranged_in`); unarranged, the phone
+has no pane tree and draws only the focused pane.
+`phone/scrollback-top-stretch` stretches the grid past history's top and
+lets it go; a coast's bounce there has no cell, since a phone scrolls
+history a whole row at a time, which the gate reads as jumps, and
+`a_coast_into_history_top_bounces_there` pins it instead.
 
 `MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame
 times (p50, p95, max and the frames over a 120 Hz budget): smooth on the

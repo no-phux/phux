@@ -423,7 +423,11 @@ impl Desk {
             Mode::Report => self.release_capture(),
             Mode::Page | Mode::Pull => self.settle_swipe(),
             Mode::Pane => self.end_pane_swipe([0.0; 2], true, [0.0; 2]),
-            Mode::Pending | Mode::Scroll => {}
+            // A grid stretched past history's top springs back from rest.
+            Mode::Scroll => {
+                self.release_stretch(touch.over, 0.0);
+            }
+            Mode::Pending => {}
         }
         self.forget_link_tap();
     }
