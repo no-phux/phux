@@ -15,6 +15,7 @@
 //! `crowd` streams through that window's poll too, beside a thousand idle
 //! terminals in other sessions.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -174,7 +175,6 @@ fn draw(runtime: &mut Runtime<Panes>) {
 
 /// Every row changes, as in cmatrix: printable ASCII stamped by the frame.
 fn redraw(rows: u16, cols: u16, index: u64) -> String {
-    use std::fmt::Write as _;
     (0..u64::from(rows)).fold(String::new(), |mut out, row| {
         let line: String = (0..u64::from(cols) - 1)
             .map(|col| char::from(b' ' + ((index + row * 7 + col * 11) % 95) as u8))
@@ -358,6 +358,34 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// A screen of Cyrillic shapes a run per word, as ASCII does, not one
+/// clipped element per letter.
+fn scripts_phase() {
+    const ROWS: u16 = 40;
+    const LINE: &str = "привет мир это строка текста";
+    let words = u64::try_from(LINE.split(' ').count()).expect("a few words");
+    let (mut replica, mut runtime) = fixture(80, ROWS, 1);
+    let style = runtime.state.metrics.style(false, false);
+    let fits = rune::text::lend(&mut runtime.text, || super::glyphs::fits_cell('п', style));
+    let streamed = phase("cyrillic_redraw", 1, |index| {
+        let screen = (1..=ROWS).fold(String::new(), |mut out, row| {
+            let _ = write!(out, "\x1b[{row};1H{index:02}{row:02} {LINE}");
+            out
+        });
+        replica.feed(&screen);
+        draw(&mut runtime);
+    });
+    assert_eq!(streamed.rows, u64::from(ROWS), "cyrillic_redraw rows");
+    // The row number is one more run before the words.
+    let runs = u64::from(ROWS) * (words + 1);
+    if fits {
+        assert!(streamed.shaped <= runs, "{} > {runs}", streamed.shaped);
+    } else {
+        // A face without Cyrillic sets each letter alone, fitted.
+        assert!(streamed.shaped > runs, "{}", streamed.shaped);
+    }
+}
+
 /// A still image is uploaded once however often the pane redraws; a looping
 /// animation once per new frame. `tick_us` is the pacing record.
 fn image_phases() {
@@ -448,6 +476,7 @@ fn perf_budget() {
         split_phase();
         window_phase();
         image_phases();
+        scripts_phase();
         crowd::phases();
         return;
     }

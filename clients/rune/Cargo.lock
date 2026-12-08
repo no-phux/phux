@@ -3670,6 +3670,7 @@ version = "0.1.88"
 dependencies = [
  "async-io",
  "futures-lite",
+ "icu_properties",
  "image",
  "libc",
  "objc2 0.6.5",

@@ -109,10 +109,10 @@ pub(crate) fn offscreen_as_app(
 
 /// Paint the current frame without advancing time. Retain this app-format
 /// renderer across staged frames: its uploaded glyph atlas belongs to `rt`.
-pub(crate) fn offscreen_as_app_with_renderer(
+pub(crate) fn offscreen_as_app_with_renderer<S>(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
-    rt: &mut rune::Runtime<Desk>,
+    rt: &mut rune::Runtime<S>,
     size: (u32, u32),
 ) -> Vec<u8> {
     let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();

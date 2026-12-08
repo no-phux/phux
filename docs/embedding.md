@@ -48,7 +48,14 @@ fn draw(client: &Client, view: ViewId, theme: &Theme<Rgb>) -> Option<DrawList<Rg
 // On close: client.destroy_view(view)?.
 ```
 
-`Theme<C>` maps `Rgb` to your colour type. Send input through
+`Theme<C>` maps `Rgb` to your colour type. Characters that describe cell
+coverage rather than font ink are geometry in whole device pixels, for any
+toolkit: `draw::boxes::pieces` draws box drawing, shades, Powerline (and
+Powerline Extra) separators, sextants, octants and the rest of Symbols for
+Legacy Computing from a cell's edges, `draw::boxes::block` snaps a block
+cell's regions, and `draw::underline::marks` lays out single, double,
+curly, dotted and dashed underlines, strikethroughs and overlines from a
+face's `underline::Lines`. Send input through
 `Client::with_control` as Rune's `desk/input.rs` does; resize from the view
 that owns the terminal's size.
 

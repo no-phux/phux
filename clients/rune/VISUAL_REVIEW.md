@@ -12,7 +12,7 @@ just rune-review /absolute/fresh/after
 The recipe claims the fresh directory, paints every review frame with the
 same run as `just rune-snap` (each `*_visual_review_frames` test, through
 the real Rune `Runtime<Desk>`/GPU exporters), then packages the reviewed
-families (inbox, settings, navigation, palette, resources): PNGs,
+families (inbox, settings, navigation, palette, resources, terminal): PNGs,
 element/accessibility trees, `manifest.json`, `index.html` and a
 `judgments.md` to fill in. It refuses an existing output or one inside the
 Git worktree, and fails on any missing, malformed or mis-sized case. The
@@ -21,6 +21,12 @@ matrix: add a case there and to the nearest exporter when a flow lacks one.
 `cargo test` checks that every case names a real exporter. Behavior (focus,
 hit bounds, input ownership, drafts) is asserted by the Rust tests beside
 each exporter.
+
+The `terminal` family is the grid itself (`src/grid/review.rs`): VT torture
+screens (box drawing, Powerline seams, blocks and mosaics, underline styles,
+scripts and fallback, the 256 colours, each cursor shape) in the house dark
+and light themes and Nord, at 1x and 2x. `just rune-snap DIR terminal_rendering` paints
+only it; judge a rendering change by its before/after frames there.
 
 Families outside the package (gallery, onboarding, toast, composer, …) are
 in the same output directory, unpackaged: shared phone notice layout, for
