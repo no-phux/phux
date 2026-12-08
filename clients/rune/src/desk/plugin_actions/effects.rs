@@ -108,7 +108,7 @@ impl Desk {
         let Some(client) = self.connection.client.as_ref() else {
             return Vec::new();
         };
-        let mut rows = self.addressable();
+        let mut rows = self.addressable().to_vec();
         rows.sort_by_key(|row| row.id != d.scope.resource);
         let mut budget = phux_plugin::wire::MAX_FRAME_BYTES / 2 - 1024;
         rows.into_iter()

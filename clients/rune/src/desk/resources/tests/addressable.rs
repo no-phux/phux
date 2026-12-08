@@ -87,7 +87,7 @@ fn a_document_in_no_known_session_is_named_by_its_record_or_left_out() {
         listed.unwrap().session_id = 0;
     };
     rt.update(|d, _| unsessioned(d));
-    let document = |d: &Desk| d.addressable().into_iter().find(|r| r.id == id(2));
+    let document = |d: &Desk| d.addressable().iter().find(|r| r.id == id(2)).cloned();
     let named = document(&rt.state).expect("its record names the session");
     assert_eq!(named.session, "work");
 

@@ -42,6 +42,12 @@ pub(crate) static SHAPED: Counter = Counter::new();
 /// Kitty image contents handed to the GPU: one per image change, not per frame.
 pub(crate) static IMAGE_UPLOADS: Counter = Counter::new();
 
+/// `Desk::addressable` lists built: once per change to what it is built
+/// from, however many views ask in a frame.
+pub(crate) static ADDRESSABLE_BUILDS: Counter = Counter::new();
+/// Palette rankings run: once per change to the items or the query.
+pub(crate) static PALETTE_RANKS: Counter = Counter::new();
+
 /// The table, in render order.
 pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.render", Unit::Count, &RENDERS),
@@ -53,6 +59,8 @@ pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.rows_built", Unit::Count, &ROWS_BUILT),
     Metric::counter("rune.shaped", Unit::Count, &SHAPED),
     Metric::counter("rune.image_uploads", Unit::Count, &IMAGE_UPLOADS),
+    Metric::counter("rune.addressable_builds", Unit::Count, &ADDRESSABLE_BUILDS),
+    Metric::counter("rune.palette_ranks", Unit::Count, &PALETTE_RANKS),
 ];
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);

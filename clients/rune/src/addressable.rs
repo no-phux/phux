@@ -11,7 +11,9 @@ use phux_protocol::ids::{ResourceId, ResourceKind};
 use crate::desk::Desk;
 use crate::palette::pane_label;
 
+mod memo;
 mod presentation;
+pub(crate) use memo::Memo;
 pub(crate) use presentation::{Identity, Program};
 
 /// One resource that can occupy the screen.
@@ -114,65 +116,12 @@ const fn kind_name(kind: ResourceKind) -> &'static str {
 }
 
 impl Desk {
-    /// What this window can show: every terminal, and each document it
-    /// holds a mirror for, named and placed as its organization record
-    /// says. A local resource in no session it can name is left out, since
-    /// showing it would attach a session called "".
-    pub fn addressable(&self) -> Vec<Addressable> {
-        self.addressable_where(|_| true)
-    }
-
     /// [`Self::addressable`]'s entry for `id`, without naming every other
     /// resource: the window title asks on every poll.
     pub fn addressable_of(&self, id: &ResourceId) -> Option<Addressable> {
-        self.addressable_where(|r| r == id).into_iter().next()
-    }
-
-    fn addressable_where(&self, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addressable> {
-        let Some(topology) = &self.connection.topology else {
-            return Vec::new();
-        };
-        let org = self
-            .connection
-            .client
-            .as_ref()
-            .map(|client| client.organization());
-        let mut all = list(topology, wanted);
-        all.retain_mut(|r| {
-            // A popup's terminal is its box's, never a place to go; the quick
-            // terminal's is the panel's.
-            if self.connection.popup.terminal() == Some(&r.id)
-                || self.recently_closed(&r.id)
-                || (self.quick.is_none() && crate::desk::quick::hidden(&r.session))
-            {
-                return false;
-            }
-            if r.agent.is_some() {
-                // Listed only while a feature draws it in this window.
-                let Some(mirror) = crate::features::draws(self, &r.id) else {
-                    return false;
-                };
-                r.mirror = mirror;
-                return !r.session.is_empty();
-            }
-            if !r.kind.is_terminal() {
-                let Some(document) = self.connection.resources.entries.get(&r.id) else {
-                    return false;
-                };
-                let record = &document.record;
-                if let Some(name) = record.name.as_ref().filter(|n| !n.trim().is_empty()) {
-                    r.label.clone_from(name);
-                }
-                if r.session.is_empty()
-                    && let Some(session) = org.as_ref().and_then(|o| o.session(&record.session))
-                {
-                    r.session.clone_from(&session.name);
-                }
-                r.mirror = self.mirror_label(&r.id);
-            }
-            !r.session.is_empty()
-        });
-        all
+        let topology = self.connection.topology.as_ref()?;
+        let r = list(topology, |r| r == id).into_iter().next()?;
+        memo::apply(&r, &self.kept(&r, &std::cell::OnceCell::new()))
     }
 }
 

@@ -82,8 +82,9 @@ mod drawn {
         then: impl FnOnce(&str, &[Pane<'_>]) -> R,
     ) -> R {
         let session = desk.selected_session_name().unwrap_or_default();
-        let rest: Vec<Addressable> = (desk.addressable().into_iter())
+        let rest: Vec<Addressable> = (desk.addressable().iter())
             .filter(|r| r.id.host().is_none() && r.session == session)
+            .cloned()
             .collect();
         then(&session, &panes(desk, &rest))
     }
