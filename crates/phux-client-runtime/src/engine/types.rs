@@ -339,8 +339,8 @@ pub enum EngineError {
 #[cfg(feature = "engine")]
 pub use phux_client_core::engine::BoundedSelectionText;
 
-/// Client-side terminal colours: palette entries 0..=15 plus
-/// the default foreground, background, and cursor, each `[r, g, b]`.
+/// Client-side terminal colours: palette entries 0..=15, optionally
+/// 16..=255, plus the default foreground, background, and cursor, each `[r, g, b]`.
 ///
 /// Installed as engine *defaults* on every replica, so an application's OSC
 /// 4 / 10 / 11 / 12 still override them and OSC 104 / 110 / 111 / 112 revert
@@ -350,6 +350,9 @@ pub use phux_client_core::engine::BoundedSelectionText;
 pub struct TerminalTheme {
     /// Palette entries 0..=15.
     pub ansi16: [[u8; 3]; 16],
+    /// Generate palette entries 16..=255 from this theme
+    /// (`phux_design::extended`); the xterm cube and ramp when false.
+    pub extended: bool,
     /// Default foreground.
     pub foreground: [u8; 3],
     /// Default background.

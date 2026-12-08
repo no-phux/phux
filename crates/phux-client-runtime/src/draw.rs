@@ -23,8 +23,10 @@ use phux_client_core::grid::{
 use crate::publication::{Cell, CellMetadata, CursorStyle, CursorWidth, GridFrame, Rgb};
 
 pub mod boxes;
+pub mod legible;
 mod list;
 
+pub use legible::Legible;
 pub use list::{BackgroundRun, BlockCell, Decoration, DrawList, TextRun};
 
 /// A renderer's colours. `None` defaults take the frame's own.
@@ -50,6 +52,9 @@ pub struct Theme<C> {
     pub bold_is_bright: bool,
     /// Bold text in the default foreground paints in this colour.
     pub bold: Option<C>,
+    /// A minimum contrast for glyphs on their background; `None` paints
+    /// exactly what the program asked for.
+    pub legible: Option<Legible<C>>,
 }
 
 impl Theme<Rgb> {
@@ -67,6 +72,7 @@ impl Theme<Rgb> {
             rgb: |color| color,
             bold_is_bright: false,
             bold: None,
+            legible: None,
         }
     }
 }
@@ -80,6 +86,9 @@ pub struct Visibility {
     pub cursor_visible: bool,
     /// The blink phase is on: blinking cells and cursors show.
     pub blink_visible: bool,
+    /// A shape the person chose for a focused cursor, over the one the
+    /// program asked for; `None` keeps the program's.
+    pub cursor_style: Option<CursorStyle>,
 }
 
 impl Default for Visibility {
@@ -88,6 +97,7 @@ impl Default for Visibility {
             focused: true,
             cursor_visible: true,
             blink_visible: true,
+            cursor_style: None,
         }
     }
 }
@@ -320,7 +330,7 @@ pub fn cursor<C: Copy>(
     }
     let (row, col, width) = cursor_span(frame);
     let style = if visibility.focused {
-        frame.cursor.style
+        visibility.cursor_style.unwrap_or(frame.cursor.style)
     } else {
         CursorStyle::BlockHollow
     };

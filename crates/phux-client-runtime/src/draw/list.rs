@@ -6,7 +6,7 @@ use phux_client_core::grid::{CELL_OVERLINE, CELL_STRIKETHROUGH};
 
 use super::{
     BlockRegion, CellColors, CursorPaint, DecorationKind, Face, Theme, Underline, Visibility,
-    block_regions, cell_colors, cursor, default_colors, hidden,
+    block_regions, cell_colors, cursor, default_colors, hidden, legible,
 };
 use crate::publication::{Cell, GridFrame};
 
@@ -173,6 +173,8 @@ impl<C: Copy + PartialEq> Builder<C> {
         if hidden(cell, visibility) {
             return;
         }
+        let text = std::str::from_utf8(frame.cell_text(row, col)).unwrap_or_default();
+        let colors = legible::apply(theme.legible.as_ref(), colors, text);
         self.ink(frame, cell, (row, col), colors);
         self.decorations(cell, (row, col), colors);
     }

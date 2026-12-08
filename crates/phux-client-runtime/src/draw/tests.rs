@@ -435,3 +435,89 @@ fn indexed_default_and_true_color_cells_round_trip_by_provenance() {
     assert_eq!(colors(5).2, exact, "extended underline index");
     assert_eq!(colors(8).1, ansi[2], "erased palette background");
 }
+
+/// A stand-in for a renderer's contrast fix: any colour it moves comes
+/// back as the marker, so the tests see which glyphs it reached.
+const FIXED: Rgb = rgb(1, 1, 1);
+
+fn legible_theme() -> Theme<Rgb> {
+    Theme {
+        legible: Some(Legible {
+            min: 3.0,
+            fix: |fg, _, _| {
+                if fg == rgb(0x58, 0x6e, 0x75) {
+                    FIXED
+                } else {
+                    fg
+                }
+            },
+        }),
+        ..theme()
+    }
+}
+
+#[test]
+fn a_minimum_contrast_reaches_letters_but_not_shapes_or_concealed_text() {
+    let mut frame = frame(&[&["a", "─", "", "b"]], 4);
+    for col in 0..4 {
+        let (cell, metadata) = cell_mut(&mut frame, 0, col);
+        (cell.foreground_r, cell.foreground_g, cell.foreground_b) = (0x58, 0x6e, 0x75);
+        (cell.background_r, cell.background_g, cell.background_b) = (0xfd, 0xf6, 0xe3);
+        metadata.foreground_kind = COLOR_KIND_RGB;
+        metadata.background_kind = COLOR_KIND_RGB;
+    }
+    // The last cell conceals its text in its background's colour.
+    let (cell, _) = cell_mut(&mut frame, 0, 3);
+    (cell.foreground_r, cell.foreground_g, cell.foreground_b) = (0xfd, 0xf6, 0xe3);
+    let list = DrawList::build(&frame, &legible_theme(), Visibility::default());
+    let colors: Vec<_> = list.texts.iter().map(|run| run.color).collect();
+    assert_eq!(
+        colors,
+        [FIXED, rgb(0x58, 0x6e, 0x75), rgb(0xfd, 0xf6, 0xe3)],
+        "the letter moves; the rule and the concealed text keep theirs"
+    );
+    let off = DrawList::build(&frame, &theme(), Visibility::default());
+    assert_eq!(off.texts[0].color, rgb(0x58, 0x6e, 0x75), "off is exact");
+    cell_mut(&mut frame, 0, 0).0.underline = 1;
+    let list = DrawList::build(&frame, &legible_theme(), Visibility::default());
+    assert_eq!(list.decorations[0].color, FIXED, "its underline follows");
+}
+
+#[test]
+fn shapes_that_join_their_neighbours_are_decorative() {
+    for shape in ["─", "│", "█", "▒", "\u{e0b0}", "\u{e0b6}", "\u{1fb00}"] {
+        assert!(legible::decorative(shape), "{shape}");
+    }
+    for letter in ["a", "─\u{301}", "", "\u{e0d8}", "→"] {
+        assert!(!legible::decorative(letter), "{letter}");
+    }
+}
+
+#[test]
+fn a_chosen_cursor_shape_beats_the_programs_while_focused() {
+    let mut frame = frame(&[], 1);
+    frame.cursor = Cursor {
+        visible: true,
+        col: 0,
+        row: 0,
+        width: CursorWidth::Narrow,
+        style: CursorStyle::Block,
+        blinking: false,
+    };
+    let theme = theme();
+    let bar = Visibility {
+        cursor_style: Some(CursorStyle::Bar),
+        ..Visibility::default()
+    };
+    let shown = cursor(&frame, &theme, bar).expect("cursor");
+    assert_eq!(shown.style, CursorStyle::Bar);
+    assert!(!shown.solid, "a bar paints over the glyph");
+    let program = cursor(&frame, &theme, Visibility::default()).expect("cursor");
+    assert_eq!(program.style, CursorStyle::Block);
+    let unfocused = Visibility {
+        focused: false,
+        ..bar
+    };
+    let hollow = cursor(&frame, &theme, unfocused).expect("cursor");
+    assert_eq!(hollow.style, CursorStyle::BlockHollow);
+}

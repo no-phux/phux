@@ -9,6 +9,7 @@ const fn grey(v: u8) -> RgbColor {
 fn theme() -> TerminalTheme {
     TerminalTheme {
         ansi16: std::array::from_fn(|i| grey(100 + u8::try_from(i).expect("16 entries"))),
+        extended: None,
         foreground: grey(250),
         background: grey(10),
         cursor: grey(200),
@@ -54,7 +55,7 @@ fn the_theme_is_a_default_apps_still_override() {
 #[test]
 fn finishing_a_bootstrap_applies_the_adapter_theme() {
     let mut adapter = GhosttyAdapter::new(BootstrapLimits::default());
-    adapter.set_theme(Some(theme()));
+    adapter.set_theme(Some(&theme()));
     let mut replica = adapter
         .start_replica(
             BootstrapStreamProfile::SynthesizedVtStateSync,
@@ -72,4 +73,26 @@ fn finishing_a_bootstrap_applies_the_adapter_theme() {
     assert_eq!(entry(terminal, 3), grey(3));
     assert_eq!(entry(terminal, 4), grey(104));
     assert_eq!(terminal.bg_color().expect("bg"), Some(grey(10)));
+}
+
+/// Generated entries 16..=255 replace libghostty's cube and ramp as
+/// defaults; an app's OSC 4 still wins over one.
+#[test]
+fn an_extended_palette_is_a_default_too() {
+    let mut terminal = GhosttyTerminal::new(10, 3).expect("terminal");
+    let stock = entry(&terminal, 197);
+    let extended = TerminalTheme {
+        extended: Some(std::array::from_fn(|i| {
+            grey(u8::try_from(i).expect("240 entries"))
+        })),
+        ..theme()
+    };
+    apply_terminal_theme(&mut terminal, Some(&extended)).expect("theme");
+    assert_eq!(entry(&terminal, 16), grey(0));
+    assert_eq!(entry(&terminal, 196), grey(180));
+    assert_eq!(entry(&terminal, 255), grey(239));
+    terminal.vt_write(b"\x1b]4;196;rgb:07/07/07\x1b\\");
+    assert_eq!(entry(&terminal, 196), grey(7), "OSC 4 wins");
+    apply_terminal_theme(&mut terminal, Some(&theme())).expect("theme");
+    assert_eq!(entry(&terminal, 197), stock, "none keeps xterm's");
 }
