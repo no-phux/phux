@@ -19,7 +19,10 @@ pub struct Ride {
     /// How far what docks on the keyboard is drawn from where the layout
     /// put it: down while the keyboard rises, up while it falls.
     lag: Live<[f32; 2]>,
-    /// The keyboard is still on its way down: the key bar rides it out.
+    /// The keyboard is still on its way all the way down: the key bar
+    /// rides it out. A keyboard that only gets shorter while it stays up
+    /// (letters after emoji, the predictive bar going) is not lowering:
+    /// the dock stays in flow and the lag carries it.
     lowering: bool,
 }
 
@@ -60,7 +63,9 @@ impl Desk {
             return false;
         };
         let (target, presented) = (target.max(0.0), presented.max(0.0));
-        let lowering = presented - target >= SAME;
+        // Only a keyboard going away rides the bar out over the terminal; a
+        // shorter keyboard settles in flow, so the terminal refits once.
+        let lowering = target < SAME && presented - target >= SAME;
         let changed = (target - ride.inset).abs() >= SAME || lowering != ride.lowering;
         if changed {
             ride.inset = target;
@@ -94,5 +99,17 @@ mod tests {
         assert!(desk.phone_keyboard(0.0, 0.0), "down");
         let ride = &desk.phone.as_ref().unwrap().ride;
         assert!(!ride.lowering() && ride.lag().get()[1].abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_keyboard_getting_shorter_while_up_is_not_lowering() {
+        let mut desk = phone();
+        assert!(desk.phone_keyboard(380.0, 380.0));
+        assert!(desk.phone_keyboard(336.0, 380.0), "a new edge");
+        let ride = &desk.phone.as_ref().unwrap().ride;
+        assert!(!ride.lowering(), "it stays up");
+        assert!((ride.lag().get()[1] + 44.0).abs() < 0.01, "rides down");
+        assert!(!desk.phone_keyboard(336.0, 350.0), "on its way");
+        assert!(!desk.phone_keyboard(336.0, 336.0), "landed: no new layout");
     }
 }

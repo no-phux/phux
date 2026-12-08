@@ -24,7 +24,12 @@ fn edge(rt: &mut Runtime<Desk>, target: f32, presented: f32) {
 
 /// The native host's phone, typing in the terminal, the keyboard down.
 fn typing() -> Runtime<Desk> {
-    let (_client, mut rt) = fixture(true);
+    typing_on().1
+}
+
+/// [`typing`], with the client whose outbound queue it fills.
+fn typing_on() -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk>) {
+    let (client, mut rt) = fixture(true);
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         d.phone.as_mut().unwrap().keyboard = true;
@@ -33,7 +38,7 @@ fn typing() -> Runtime<Desk> {
     settle_springs(&mut rt);
     // These count commits: no debug re-check of a live-only frame.
     rt.check_live_only(false);
-    rt
+    (client, rt)
 }
 
 #[test]
@@ -110,4 +115,47 @@ fn the_room_under_the_phone_is_the_settled_keyboard_and_nothing_more() {
     // A host with no keyboard reports none; a nonsense overlap is none.
     edge(&mut rt, -20.0, -20.0);
     assert!((rt.presented("phone").unwrap().0[3] - phone).abs() < 0.5);
+}
+
+#[test]
+fn a_keyboard_getting_shorter_while_typing_refits_the_terminal_once() {
+    use phux_protocol::wire::frame::FrameKind;
+    let resizes = |client: &phux_client_runtime::Client| {
+        let resize = |frame: &FrameKind| matches!(frame, FrameKind::ResizeTerminal { .. });
+        outbound(client)
+            .iter()
+            .filter(|frame| resize(frame))
+            .count()
+    };
+    let (client, mut rt) = typing_on();
+    // The app's poll: the refit's settle runs on it.
+    rt.poll = Some(Desk::poll);
+    let (tall, short) = (380.0, KEYBOARD);
+    edge(&mut rt, tall, tall);
+    settle_springs(&mut rt);
+    let rest = bottom(&rt, "phone-accessory") + tall;
+    let _ = resizes(&client);
+
+    // Emoji to letters: the settled edge drops 44 points while the
+    // keyboard stays up. The layout takes it once and the bar rides down
+    // in flow; nothing pins it out over the terminal and back.
+    let mut commits = rt.stats.commits;
+    edge(&mut rt, short, tall);
+    assert!(!rt.state.phone.as_ref().unwrap().ride.lowering());
+    assert_eq!(rt.stats.commits, commits + 1, "the new edge lays out once");
+    let stage = rt.presented("phone-stage").unwrap().0[3];
+    for step in (0..STEPS).rev() {
+        let drawn = (tall - short).mul_add(f32::from(step) / f32::from(STEPS), short);
+        edge(&mut rt, short, drawn);
+        let at = bottom(&rt, "phone-accessory");
+        assert!((at - (rest - drawn)).abs() < 0.5, "{at} with {drawn} drawn");
+        if step == STEPS - SETTLED {
+            commits = rt.stats.commits;
+        }
+    }
+    assert_eq!(rt.stats.commits, commits, "landing ran the view");
+    settle_springs(&mut rt);
+    let after = rt.presented("phone-stage").unwrap().0[3];
+    assert!((after - stage).abs() < 0.5, "{stage} to {after}");
+    assert!(resizes(&client) <= 1, "the terminal refit more than once");
 }
