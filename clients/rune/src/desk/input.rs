@@ -13,10 +13,12 @@ use crate::keys::{self, Shortcut, Typed};
 
 mod echo;
 pub(super) mod focus;
+mod list_nav;
 mod modal;
 pub(super) mod selection;
 mod shortcuts;
 mod window_keys;
+pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
 
 /// What the window says while keys can't reach the terminal; the next key
@@ -37,20 +39,6 @@ fn has_selection(frame: &GridFrame) -> bool {
 /// as Ghostty's `clipboard-paste-protection` does.
 pub(super) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
     text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
-}
-
-/// Where an arrow key moves the pick in a list of `count` from `at`: Down
-/// and Tab to the next row, Up to the one before, round from either end.
-/// Any other key, or an empty list, moves nothing.
-pub(super) const fn list_nav(count: usize, at: usize, key: &rune::Key) -> Option<usize> {
-    if count == 0 {
-        return None;
-    }
-    match key {
-        rune::Key::Down | rune::Key::Tab => Some((at + 1) % count),
-        rune::Key::Up => Some((at + count - 1) % count),
-        _ => None,
-    }
 }
 
 impl Desk {

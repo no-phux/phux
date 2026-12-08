@@ -1,0 +1,30 @@
+# Settings
+
+The sliders button at the right of the desktop title bar opens Settings, even
+with the sidebar folded. ⌘, (Ctrl-Shift-, on Linux) and **Settings** in the
+command palette open it too.
+
+It has grouped Appearance, Terminal, Notifications, Remote Hosts, Developer,
+and About & Updates sections, with local navigation on desktop and category
+drilldown on phone. Search Settings matches names, descriptions, categories
+and current values across all sections, including useful aliases such as
+**font**, **zoom**, and **colours**.
+
+- **Theme** opens the existing live-preview palette; Return keeps a choice and
+  Escape restores the old theme, both returning to Settings.
+- **Font** steps through the system monospace, the bundled JetBrains Mono and
+  two the platform ships; `font_family` in Rune's prefs can name any installed
+  family, and one that isn't installed shows the system's.
+- **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
+  palette and Settings and leaves the terminal's text alone.
+
+Font, text size, interface size, glass, notifications, Option as Meta (macOS),
+copy on select, wheel arrows, and close confirmation are remembered
+immediately. A `[rune]` table in `config.toml` overrides any of them, and sets
+the sidebar's width ([config](../../docs/config.md#rune)).
+
+Diagnostics stays available in development builds; update errors and protocol
+warnings remain visible during search. A program's own OSC colours beat the
+theme. A soft upper edge and wider lower fade show where more settings are
+hidden. Keyboard-revealed controls stay clear of the fades; an edge with no
+hidden content stays opaque.

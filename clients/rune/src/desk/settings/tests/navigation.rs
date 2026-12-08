@@ -326,16 +326,24 @@ fn the_general_palette_previews_a_highlighted_theme_and_puts_it_back() {
         d.palette_query = rune::TextEdit::new(query);
         d.palette_edited();
     };
+    // Typing never previews; moving onto the theme row does.
+    let settle_on_top = |d: &mut Desk, tx: &mut rune::Tx| {
+        d.palette_key(&event(Key::Down), tx);
+        d.palette_key(&event(Key::Up), tx);
+    };
     runtime.update(|d, _| {
         d.open_palette(crate::palette::Mode::All);
         search(d, "Theme: Nord");
     });
+    assert_eq!(runtime.state.settings.theme, before, "typing kept it");
+    runtime.update(settle_on_top);
     assert_eq!(runtime.state.settings.theme, crate::theme::find("nord"));
-    // A row that is no theme shows the theme the palette opened with.
+    // Typing again shows the theme the palette opened with.
     runtime.update(|d, _| search(d, "New Terminal"));
     assert_eq!(runtime.state.settings.theme, before);
     runtime.update(|d, tx| {
         search(d, "Theme: Nord");
+        settle_on_top(d, tx);
         d.palette_key(&event(Key::Escape), tx);
     });
     assert_eq!(runtime.state.settings.theme, before);

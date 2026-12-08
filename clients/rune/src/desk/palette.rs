@@ -1,68 +1,21 @@
 //! Opening, moving through, and running the command palette.
 
-use rune::{Key, KeyEvent, Tx};
-
 use super::{Desk, NoticeKind};
-use crate::keys::Shortcut;
+
 use crate::palette::{self, Hit, Mode, Target};
 
+mod context;
 mod effective_keys;
 mod extensions;
 mod menus;
 mod paths;
+mod run;
 mod split_hosts;
+pub(crate) use context::{CONTEXT_MENU, TAB_MENU};
 pub(crate) use menus::with_menus;
 pub(super) use paths::PathSearch;
 
-/// What right-clicking a tab offers, in order.
-pub(crate) const TAB_MENU: [Shortcut; 3] =
-    [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
-
-/// What right-clicking a pane offers, in order.
-pub(crate) const CONTEXT_MENU: [Shortcut; 9] = [
-    Shortcut::Copy,
-    Shortcut::Paste,
-    Shortcut::Screenshot,
-    Shortcut::SelectAll,
-    Shortcut::Find,
-    Shortcut::SplitRight,
-    Shortcut::SplitDown,
-    Shortcut::SplitOnHost,
-    Shortcut::CloseTerminal,
-];
-
 impl Desk {
-    pub const fn close_menu(&mut self) {
-        self.pointer.menu = None;
-        self.pointer.tab_menu = false;
-    }
-
-    /// The right-click menu of the tab at `index`, which it selects first so
-    /// the rows act on the active tab.
-    pub fn open_tab_menu(&mut self, index: usize, at: rune::PointerPress) {
-        self.select_tab(index);
-        self.pointer.menu = Some(at);
-        self.pointer.tab_menu = true;
-    }
-
-    /// A row of the context menu.
-    pub fn context_pick(&mut self, action: Shortcut, tx: &mut Tx) {
-        self.close_menu();
-        // Over a popup, only what its keys may do.
-        match self.modal() {
-            Some(modal @ super::input::Modal::Popup) => self.modal_command(modal, action, tx),
-            _ => self.shortcut(action, tx),
-        }
-    }
-
-    /// A menu pick: the same rule as the chord.
-    pub(crate) fn menu_command(&mut self, action: Shortcut, tx: &mut Tx) {
-        match self.modal() {
-            Some(modal) => self.modal_command(modal, action, tx),
-            None => self.shortcut(action, tx),
-        }
-    }
-
     pub fn toggle_palette(&mut self) {
         if self.palette_open {
             self.close_palette();
@@ -110,19 +63,35 @@ impl Desk {
     }
 
     /// The query changed: back to the first row, and a new search or preview.
+    /// Typing in the general list never re-themes the window mid-word: it
+    /// puts back the theme a preview replaced, and only a move onto a theme
+    /// row (an arrow, ⌃N) previews one there.
     pub fn palette_edited(&mut self) {
         self.palette_picked = 0;
         match self.palette_mode {
             Mode::Paths => self.search_paths(),
-            Mode::Themes | Mode::All => self.preview_picked(),
+            Mode::Themes => self.preview_picked(),
+            Mode::All => self.restore_previewed_theme(),
             _ => {}
+        }
+    }
+
+    /// Put back the theme the general palette opened with, if a preview
+    /// showed another.
+    fn restore_previewed_theme(&mut self) {
+        let Some(before) = self.theme_before.take() else {
+            return;
+        };
+        if before != self.settings.theme {
+            self.settings.theme = before;
+            self.apply_theme();
         }
     }
 
     /// Show the highlighted theme without keeping it. The general palette
     /// shows the theme it opened with again once the highlight leaves the
     /// themes.
-    fn preview_picked(&mut self) {
+    pub(super) fn preview_picked(&mut self) {
         let general = self.palette_mode == Mode::All;
         if !general && self.palette_mode != Mode::Themes {
             return;
@@ -328,125 +297,6 @@ impl Desk {
         let m = self.metrics();
         let (col, row) = (f32::from(frame.cursor.col), f32::from(frame.cursor.row));
         Some([x + col * m.cell_w, y + (row + 1.0) * m.cell_h])
-    }
-
-    /// Put a picked path at its pane's prompt as one shell word.
-    fn insert_path(&mut self, path: &str, search: &PathSearch) {
-        let still_there = self
-            .connection
-            .topology
-            .as_ref()
-            .is_some_and(|t| t.pane(&search.terminal).is_some());
-        let word = crate::paths::shell_word(path, &search.origin);
-        match word.filter(|_| still_there) {
-            Some(word) => self.paste(&search.terminal, &word),
-            None => self.say(
-                NoticeKind::Error,
-                "That pane is gone; nothing was inserted.",
-            ),
-        }
-    }
-
-    /// Arrow keys and Escape inside the palette's field.
-    pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        // Only the rendered rows can be highlighted.
-        let count = self.palette_hits().len().min(palette::ROWS);
-        let moved = super::input::list_nav(count, self.palette_picked, &event.key);
-        match (&event.key, moved) {
-            // The first press on a phone's touch list shows the row Return
-            // runs before it moves anything.
-            (_, Some(_)) if !self.palette_pick_shown() => self.palette_keyed = true,
-            (_, Some(next)) => self.palette_picked = next,
-            (Key::Escape, None) => {
-                self.close_palette();
-                tx.blur();
-            }
-            _ => return false,
-        }
-        tx.scroll_into_view(format!("palette-row-{}", self.palette_picked));
-        self.preview_picked();
-        true
-    }
-
-    /// Whether the picked row is drawn as picked. A phone's touch list
-    /// shows none until a query, an arrow or the Themes preview makes one
-    /// the row Return runs.
-    pub fn palette_pick_shown(&self) -> bool {
-        self.phone.is_none()
-            || self.palette_keyed
-            || self.palette_mode == Mode::Themes
-            || !self.palette_query.text.trim().is_empty()
-    }
-
-    /// Run the highlighted row, or the row at `index`. Return never runs a
-    /// row nobody can see picked: on a phone's untouched list it shows the
-    /// first one instead, and a second Return runs it.
-    pub fn palette_run(&mut self, index: Option<usize>, tx: &mut Tx) {
-        if index.is_none() && !self.palette_pick_shown() {
-            self.palette_keyed = true;
-            return;
-        }
-        let hits = self.palette_hits();
-        let picked = self.palette_picked.min(hits.len().saturating_sub(1));
-        let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {
-            return;
-        };
-        self.commit_palette(hit.item.target, tx);
-    }
-
-    /// Pointer events name the row drawn, never the row at a now-stale index.
-    pub fn palette_run_target(&mut self, target: Target, tx: &mut Tx) {
-        if self.palette_open
-            && self
-                .palette_hits()
-                .iter()
-                .any(|hit| hit.item.target == target)
-        {
-            self.commit_palette(target, tx);
-        }
-    }
-
-    fn commit_palette(&mut self, target: Target, tx: &mut Tx) {
-        if matches!(target, Target::Theme(_)) {
-            // Chosen, so closing doesn't put the old one back.
-            self.theme_before = None;
-        }
-        let search = self.connection.paths.take();
-        self.close_palette();
-        tx.blur();
-        self.run_palette_target(target, search, tx);
-    }
-
-    fn run_palette_target(&mut self, target: Target, search: Option<PathSearch>, tx: &mut Tx) {
-        match target {
-            Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
-            Target::StartMirror(source, target) => self.ask_mirror(source, target),
-            Target::Screens => self.open_screens(),
-            Target::Screen(host, target) => self.start_screen(host, &target),
-            Target::SplitHost(host, dir) => self.split_on(dir, host),
-            Target::Terminal { id, session } => self.show(&id, &session),
-            Target::Session(name) => self.show_session(&name),
-            Target::Action(action) => self.shortcut(action, tx),
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
-            Target::Extension(action, generation) => self.run_plugin_action(action, generation),
-            Target::Feature(id) => crate::features::palette_run(self, &id, tx),
-            Target::MoveToTab => self.move_to_tab(),
-            Target::Theme(id) => self.choose_theme(id.and_then(crate::theme::find)),
-            Target::NewSession(name) => self.create_session(name),
-            Target::NewWorktree(branch) => self.new_worktree(&branch),
-            Target::Popup(line) => self.open_popup(&line),
-            Target::KeepAwake(mode) => self.set_keep_awake(mode),
-            Target::SidebarView(name) => self.pick_sidebar_view(&name),
-            Target::SizeLock(locked) => self.set_size_lock(locked),
-            Target::StopForward(local) => self.stop_forward(Some(local)),
-            Target::StopForwards => self.stop_forward(None),
-            Target::ForwardPort(terminal, port) => self.forward_port(&terminal, port),
-            Target::Path(path) => {
-                if let Some(search) = search {
-                    self.insert_path(&path, &search);
-                }
-            }
-        }
     }
 
     /// Select a session and show its focused terminal.

@@ -167,3 +167,31 @@ fn every_listed_command_has_its_own_glyph() {
         );
     }
 }
+
+/// Typing in the general list never re-themes the window mid-word (the
+/// "host" → Tokyo Night Storm report); a move onto a theme row previews it.
+#[test]
+fn typing_in_general_palette_never_changes_theme() {
+    let mut rt = palette(true, false);
+    let before = rt.state.settings.theme;
+    rt.update(|d, _| {
+        d.palette_query.replace_text("nord");
+        d.palette_edited();
+    });
+    rt.frame(0.0);
+    let top = rt.state.palette_hits()[0].item.target.clone();
+    assert_eq!(top, crate::palette::Target::Theme(Some("nord")));
+    assert_eq!(rt.state.settings.theme, before, "typing kept the theme");
+
+    rt.key(crate::keys::plain(rune::Key::Down));
+    rt.key(crate::keys::plain(rune::Key::Up));
+    rt.frame(0.0);
+    let nord = crate::theme::find("nord");
+    assert_eq!(rt.state.settings.theme, nord, "an arrow onto it previews");
+
+    rt.update(|d, _| {
+        d.palette_query.replace_text("nordx");
+        d.palette_edited();
+    });
+    assert_eq!(rt.state.settings.theme, before, "typing again puts it back");
+}
