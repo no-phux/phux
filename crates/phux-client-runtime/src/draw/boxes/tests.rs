@@ -105,3 +105,40 @@ fn pieces_carry_bends_shades_and_drop_nothing_drawn() {
         }
     }
 }
+
+/// FNV-1a over `words`: a digest that never changes with the toolchain.
+fn fnv(state: &mut u64, words: impl IntoIterator<Item = i64>) {
+    for word in words {
+        for byte in word.to_le_bytes() {
+            *state ^= u64::from(byte);
+            *state = state.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+/// The line characters draw exactly as they did before the legacy-computing
+/// and Powerline-extra shapes joined them, at a few cell sizes.
+#[test]
+fn line_characters_are_unchanged() {
+    let mut state = 0xcbf2_9ce4_8422_2325;
+    for (width, height) in [(8, 17), (16, 34), (20, 44), (24, 51)] {
+        let cell = Cell {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+        };
+        for code in 0x2500..=0x257f {
+            let ch = char::from_u32(code).unwrap();
+            for piece in pieces(ch, cell).unwrap() {
+                let rect: [i32; 4] = piece.rect.into();
+                let bend = piece
+                    .bend
+                    .map_or([-1; 3], |b| [i32::from(b.corner), b.thickness, b.radius]);
+                fnv(&mut state, rect.into_iter().chain(bend).map(i64::from));
+                fnv(&mut state, [i64::from(piece.coverage.to_bits())]);
+            }
+        }
+    }
+    assert_eq!(state, 13_093_652_692_026_909_387, "line characters changed");
+}

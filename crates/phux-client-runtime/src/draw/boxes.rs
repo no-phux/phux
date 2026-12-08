@@ -1,4 +1,5 @@
-//! Box drawing, shades, sextants, braille and Powerline separators.
+//! Box drawing, shades, block mosaics (sextants, octants and the rest of
+//! Symbols for Legacy Computing), braille and Powerline separators.
 //!
 //! All of them are drawn from the cell's edges, not a face's ink. A face's
 //! lines stop at its own line height, so a tall cell breaks a TUI's borders
@@ -19,6 +20,7 @@
     reason = "a cell is a few hundred device pixels, and this keeps the shapes readable"
 )]
 
+mod legacy;
 mod outline;
 
 use outline::{Outline, raster};
@@ -119,6 +121,7 @@ pub fn pieces(ch: char, cell: Cell) -> Option<Vec<Piece>> {
             let pieces = raster(grid, light, outline);
             return Some(pieces.into_iter().map(Piece::partial).collect());
         }
+        Shape::Legacy(code) => return Some(legacy::pieces(code, grid, light)),
     };
     let drawn = rects.into_iter().filter(|r| r.2 > r.0 && r.3 > r.1);
     Some(drawn.map(Piece::solid).collect())
@@ -126,6 +129,33 @@ pub fn pieces(ch: char, cell: Cell) -> Option<Vec<Piece>> {
 
 /// (left, top, right, bottom) in device pixels.
 pub type Rect = (i32, i32, i32, i32);
+
+/// A block element's `regions` (`super::block_regions`) in `cell`, each edge
+/// on a whole device pixel.
+///
+/// Complementary blocks (`▀` and `▄`) share their edge exactly, so
+/// half-block art has no seam row, and every region is at least a pixel.
+#[must_use]
+pub fn block(regions: &[super::BlockRegion], cell: Cell) -> Vec<Rect> {
+    regions
+        .iter()
+        .map(|region| {
+            let (left, right) = legacy::snapped(
+                cell.left,
+                cell.right,
+                region.x,
+                region.x.saturating_add(region.width),
+            );
+            let (top, bottom) = legacy::snapped(
+                cell.top,
+                cell.bottom,
+                region.y,
+                region.y.saturating_add(region.height),
+            );
+            (left, top, right, bottom)
+        })
+        .collect()
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Shape {
@@ -147,6 +177,9 @@ enum Shape {
     /// Diagonals, Powerline separators and corner triangles, filled edge to
     /// edge so a prompt's segments meet at any line height.
     Outline(Outline),
+    /// Symbols for Legacy Computing beyond the sextants, and octants, by
+    /// code point (`legacy`).
+    Legacy(u32),
 }
 
 /// U+2500–U+257F, four digits per character (up, right, down, left);
@@ -173,7 +206,12 @@ const ARMS: [&str; 128] = [
 
 fn shape(ch: char) -> Option<Shape> {
     let code = u32::from(ch);
-    let outline = |outline| Some(Shape::Outline(outline));
+    if let Some(outline) = outline_of(code) {
+        return Some(Shape::Outline(outline));
+    }
+    if legacy::draws(code) {
+        return Some(Shape::Legacy(code));
+    }
     match code {
         0x2591 => return Some(Shape::Shade(0.25)),
         0x2592 => return Some(Shape::Shade(0.5)),
@@ -190,35 +228,51 @@ fn shape(ch: char) -> Option<Shape> {
             return Some(Shape::Sextant(bits));
         }
         0x2800..=0x28ff => return Some(Shape::Braille((code - 0x2800) as u8)),
-        0xe0b0 => return outline(Outline::Arrow { right: true }),
-        0xe0b2 => return outline(Outline::Arrow { right: false }),
-        0xe0b1 => return outline(Outline::Chevron { right: true }),
-        0xe0b3 => return outline(Outline::Chevron { right: false }),
-        0xe0b4 => return outline(Outline::Half { right: true }),
-        0xe0b6 => return outline(Outline::Half { right: false }),
-        0xe0b5 => return outline(Outline::Ring { right: true }),
-        0xe0b7 => return outline(Outline::Ring { right: false }),
-        0x25e2..=0x25e5 => return outline(Outline::Corner((code - 0x25e2) as u8)),
-        0x2571 => {
-            return outline(Outline::Diagonal {
-                rising: true,
-                falling: false,
-            });
-        }
-        0x2572 => {
-            return outline(Outline::Diagonal {
-                rising: false,
-                falling: true,
-            });
-        }
-        0x2573 => {
-            return outline(Outline::Diagonal {
-                rising: true,
-                falling: true,
-            });
-        }
         _ => {}
     }
+    line(code)
+}
+
+/// The diagonals, corner triangles and Powerline separators.
+const fn outline_of(code: u32) -> Option<Outline> {
+    const RISING: Outline = Outline::Diagonal {
+        rising: true,
+        falling: false,
+    };
+    const FALLING: Outline = Outline::Diagonal {
+        rising: false,
+        falling: true,
+    };
+    Some(match code {
+        0xe0b0 => Outline::Arrow { right: true },
+        0xe0b2 => Outline::Arrow { right: false },
+        0xe0b1 => Outline::Chevron { right: true },
+        0xe0b3 => Outline::Chevron { right: false },
+        0xe0b4 => Outline::Half { right: true },
+        0xe0b6 => Outline::Half { right: false },
+        0xe0b5 => Outline::Ring { right: true },
+        0xe0b7 => Outline::Ring { right: false },
+        // Powerline Extra's slants: corner to corner, so a slanted
+        // prompt's segments meet at any line height.
+        0xe0b8 => Outline::Corner(1),
+        0xe0ba => Outline::Corner(0),
+        0xe0bc => Outline::Corner(2),
+        0xe0be => Outline::Corner(3),
+        0xe0b9 | 0xe0bf | 0x2572 => FALLING,
+        0xe0bb | 0xe0bd | 0x2571 => RISING,
+        0xe0d2 => Outline::Trapezoid { right: true },
+        0xe0d4 => Outline::Trapezoid { right: false },
+        0x25e2..=0x25e5 => Outline::Corner((code - 0x25e2) as u8),
+        0x2573 => Outline::Diagonal {
+            rising: true,
+            falling: true,
+        },
+        _ => return None,
+    })
+}
+
+/// U+2500–U+257F.
+fn line(code: u32) -> Option<Shape> {
     let index = code.checked_sub(0x2500).filter(|index| *index < 128)? as usize;
     let dashes = |vertical, weight, count| {
         Some(Shape::Dashes {
@@ -451,3 +505,6 @@ fn braille_rects(grid: &Cell, bits: u8) -> Vec<Rect> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod legacy_tests;
