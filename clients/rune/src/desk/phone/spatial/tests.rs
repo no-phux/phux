@@ -8,6 +8,7 @@ mod input;
 mod motion;
 mod pad;
 mod picker;
+mod pinch;
 mod refit;
 mod swipe;
 mod touch;

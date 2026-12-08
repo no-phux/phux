@@ -195,12 +195,21 @@ final class RuneView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
-    /// Text size by pinch, a step at a time so the terminal refits a few
-    /// times over a gesture instead of on every frame of it.
+    /// Text size by pinch: the text follows the fingers live, about where
+    /// they landed, and its size steps once as they lift, so the terminal
+    /// refits once a gesture.
+    private var pinchOrigin = CGPoint.zero
     @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
-        guard active, pinch.state == .changed, abs(pinch.scale - 1) > 0.12 else { return }
-        bridge?.zoom(larger: pinch.scale > 1)
-        pinch.scale = 1
+        guard active else { return }
+        let phase: UInt32
+        switch pinch.state {
+        case .began: phase = 0; pinchOrigin = pinch.location(in: self)
+        case .changed: phase = 1
+        case .ended: phase = 2
+        case .cancelled, .failed: phase = 3
+        default: return
+        }
+        bridge?.pinch(phase: phase, scale: pinch.scale, at: pinchOrigin)
         wake()
     }
 

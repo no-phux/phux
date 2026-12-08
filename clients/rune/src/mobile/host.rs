@@ -189,15 +189,14 @@ pub fn set_accessibility(
     });
 }
 
-/// One step of text size from the host's pinch, kept like any other.
-pub fn zoom(rt: &mut rune::Runtime<State>, larger: bool) {
-    use crate::keys::Shortcut;
-    let step = if larger {
-        Shortcut::ZoomIn
-    } else {
-        Shortcut::ZoomOut
-    };
-    rt.update(|state, tx| state.shortcut(step, tx));
+/// The host's pinch, `scale` since it began at (`x`, `y`): the terminal
+/// follows it live, and the text size steps once as it ends.
+pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32, x: f32, y: f32) {
+    // Scaled about the canvas's centre as it was when the fingers landed.
+    let centre = rt
+        .presented("phone-canvas")
+        .map_or([x, y], |([cx, cy, w, h], _)| [cx + w / 2.0, cy + h / 2.0]);
+    rt.update_if(|state, tx| state.phone_pinch(phase, scale, [x, y], centre, tx));
 }
 
 /// The surface's edge colour as sRGB, so `UIKit` can paint the status-bar and
@@ -327,23 +326,6 @@ mod tests {
         ] {
             assert!(!open_link(&mut rt, other), "{other}");
         }
-    }
-
-    #[test]
-    fn a_pinch_steps_the_text_size_both_ways() {
-        // Its own preferences: a text size is saved as it changes.
-        let mut rt = crate::test_support::runtime(
-            crate::test_support::settings_window(),
-            crate::ui::view,
-            (393.0, 852.0),
-            rune::Env::new(true, 2.0),
-        );
-        let size = rt.state.metrics().cell_h;
-        zoom(&mut rt, true);
-        assert!(rt.state.metrics().cell_h > size);
-        zoom(&mut rt, false);
-        zoom(&mut rt, false);
-        assert!(rt.state.metrics().cell_h < size);
     }
 
     #[test]

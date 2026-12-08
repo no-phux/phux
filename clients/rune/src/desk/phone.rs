@@ -15,6 +15,7 @@ pub(crate) mod dismiss;
 pub(crate) mod haptics;
 pub(crate) mod navigation;
 mod pad;
+pub(crate) mod pinch;
 mod refit;
 pub(crate) mod spatial;
 pub(crate) mod swipe;
@@ -89,6 +90,8 @@ pub struct Phone {
     pub symbols: bool,
     /// The arrow pad's drag, while a finger is on it.
     pad: Option<pad::Pad>,
+    /// Text size by pinch, and the canvas's live scale under it.
+    pub pinch: pinch::Pinch,
 }
 
 impl Default for Phone {
@@ -123,6 +126,7 @@ impl Default for Phone {
             keyboard: true,
             symbols: false,
             pad: None,
+            pinch: pinch::Pinch::default(),
         }
     }
 }

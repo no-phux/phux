@@ -461,10 +461,28 @@ pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
     });
 }
 
+/// The host's pinch, `scale` since it began at (`x`, `y`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_zoom(pointer: *mut c_void, larger: bool) {
+pub unsafe extern "C" fn phux_rune_ios_pinch(
+    pointer: *mut c_void,
+    phase: u32,
+    scale: f64,
+    x: f64,
+    y: f64,
+) {
     attempt(|| {
-        mobile::zoom(unsafe { host(pointer)? }.layer.runtime_mut(), larger);
+        let phase = match phase {
+            0 => rune::TouchPhase::Started,
+            1 => rune::TouchPhase::Moved,
+            2 => rune::TouchPhase::Ended,
+            3 => rune::TouchPhase::Cancelled,
+            _ => return Err("Invalid pinch phase.".into()),
+        };
+        if ![scale, x, y].iter().all(|v| v.is_finite()) || scale <= 0.0 {
+            return Err("Non-finite pinch.".into());
+        }
+        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
+        mobile::pinch(rt, phase, scale as f32, x as f32, y as f32);
         Ok(())
     });
 }

@@ -157,7 +157,9 @@ final class NativeBridge {
         }
     }
     func pathChanged() { phux_rune_ios_path_changed(pointer) }
-    func zoom(larger: Bool) { phux_rune_ios_zoom(pointer, larger) }
+    func pinch(phase: UInt32, scale: CGFloat, at point: CGPoint) {
+        phux_rune_ios_pinch(pointer, phase, scale, point.x, point.y)
+    }
     func active(_ active: Bool) { phux_rune_ios_active(pointer, active) }
     /// The system's appearance and the accessibility settings Rune has no
     /// API for: increased contrast, Reduce Transparency, Bold Text and the

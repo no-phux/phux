@@ -97,7 +97,10 @@ fn canvas(
         } else {
             page_spring(p)
         })
-        .motion(page_spring(p));
+        .motion(page_spring(p))
+        // A pinch scales the text live about the fingers; the viewport clips.
+        .live_scale(phone.pinch.scale.smooth(p.motion.settle.enter))
+        .live_offset(phone.pinch.shift.smooth(p.motion.settle.enter));
     for (id, rect) in all {
         let focused = desk
             .connection

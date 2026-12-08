@@ -71,8 +71,10 @@ void phux_rune_ios_attach(void *host, uint64_t id, const char *extension,
                           const uint8_t *data, size_t length);
 // The network path changed: rebind the connection and probe it now.
 void phux_rune_ios_path_changed(void *host);
-// One step of terminal text size, from a pinch.
-void phux_rune_ios_zoom(void *host, bool larger);
+// A pinch over the terminal: phase 0 began, 1 changed, 2 ended, 3 cancelled;
+// scale since it began, at view point (x, y) where it began. The text
+// follows it live and its size steps once as it ends.
+void phux_rune_ios_pinch(void *host, uint32_t phase, double scale, double x, double y);
 void phux_rune_ios_active(void *host, bool active);
 // The system's appearance and accessibility settings. bold_text is iOS
 // Bold Text. content_size is a UIContentSizeCategory raw value; an unknown
