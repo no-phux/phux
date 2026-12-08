@@ -13,6 +13,8 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 use crate::desk::{Desk, input};
 use crate::launch::Resolved;
 
+mod motion;
+
 fn terminal() -> ResourceId {
     ResourceId::local(1)
 }

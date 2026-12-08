@@ -20,8 +20,8 @@ impl Desk {
     /// Animate this poll's commit when something arrived from outside the
     /// window. Not while a new connection's first picture settles
     /// (`connected` says one began this poll): that lands as it is. Not
-    /// while a divider is dragged: the drag's own moves follow the pointer
-    /// exactly, and a spring there would lag it.
+    /// while reconnecting or a divider is dragged: the held picture and
+    /// the drag's own moves must not spring toward new metadata.
     pub(crate) fn animate_arrivals(&mut self, arrived: bool, connected: bool, tx: &mut Tx) {
         if connected {
             self.link.settling_until = self.clock + SETTLING;
@@ -30,7 +30,11 @@ impl Desk {
         if arrived {
             self.note_row_order();
         }
-        if arrived && !settling && !self.connection.divider.dragging() {
+        if arrived
+            && !settling
+            && self.connection.status == phux_client_runtime::control::Status::Attached
+            && !self.connection.divider.dragging()
+        {
             tx.animated();
         }
     }
@@ -133,6 +137,7 @@ mod tests {
         let mut rt = rune::App::new(spec)
             .init(|| {
                 let mut desk = crate::test_support::window();
+                desk.connection.status = phux_client_runtime::control::Status::Attached;
                 desk.sidebar_open = false;
                 desk
             })
@@ -168,6 +173,15 @@ mod tests {
     fn a_poll_with_nothing_arrived_lands_at_once() {
         let mut rt = window();
         assert!((grow(&mut rt, false) - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_reconnecting_windows_held_picture_lands_at_once() {
+        let mut rt = window();
+        rt.update(|d, _| {
+            d.connection.status = phux_client_runtime::control::Status::Connecting;
+        });
+        assert!((grow(&mut rt, true) - 10.0).abs() < 1e-3);
     }
 
     #[test]

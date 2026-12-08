@@ -27,8 +27,8 @@ pub(crate) fn fade(t: &Tokens) -> Transition {
     gate(t, Transition::opacity())
 }
 
-/// A connection notice fades where it stands. When motion is reduced it
-/// goes away on the same frame that the terminal becomes interactive again.
+/// Connection feedback follows an input's motion, never forcing a background
+/// reconnect to animate the workspace. Automatic recovery clears it at once.
 pub(crate) fn connection_notice(e: El, t: &Tokens) -> El {
     // The card and its text are one surface; their children have no
     // independent entrance when the card itself is already doing the work.

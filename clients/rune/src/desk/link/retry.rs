@@ -19,9 +19,6 @@ impl Desk {
         }
         if self.link_is_up() {
             let was_down = self.link.down_since.is_some();
-            if self.link.warned && self.connection.shown.is_some() {
-                tx.animated();
-            }
             self.link.up();
             return was_down;
         }
@@ -33,9 +30,6 @@ impl Desk {
         // The banner has nothing else to redraw it.
         let due = self.link.is_down_for(BANNER_AFTER);
         let warn = due && !std::mem::replace(&mut self.link.warned, due);
-        if warn && self.connection.shown.is_some() {
-            tx.animated();
-        }
         let dead = self
             .connection
             .client
@@ -96,7 +90,7 @@ mod tests {
     }
 
     #[test]
-    fn reconnect_feedback_fades_without_moving_the_terminal() {
+    fn reconnect_feedback_lands_and_clears_without_moving_the_terminal() {
         use crate::test_support::{drive, live, terminal::Replica};
         use phux_client_runtime::control::Status;
 
@@ -121,9 +115,15 @@ mod tests {
                     d.link.down_for(BANNER_AFTER);
                     assert!(d.tend_link(tx));
                 });
+                rt.frame(drive::TICK);
+                assert_eq!(
+                    rt.presented("reconnect-banner").expect("first warning").1,
+                    1.0
+                );
+                assert_eq!(drive::rect(&rt, &key), pane);
                 drive::run_frames(&mut rt, 3);
                 let opacity = rt.presented("reconnect-banner").expect("shown banner").1;
-                assert_eq!(opacity < 0.99, !reduced, "phone={phone}, opacity={opacity}");
+                assert_eq!(opacity, 1.0, "phone={phone}, reduced={reduced}");
                 assert_eq!(drive::rect(&rt, &key), pane);
                 drive::settle_animations(&mut rt);
 
@@ -131,8 +131,14 @@ mod tests {
                     d.connection.status = Status::Attached;
                     assert!(d.tend_link(tx));
                 });
+                rt.frame(drive::TICK);
+                assert!(
+                    rt.presented("reconnect-banner").is_none(),
+                    "clear when ready"
+                );
+                assert_eq!(drive::rect(&rt, &key), pane);
                 drive::run_frames(&mut rt, 3);
-                assert_eq!(rt.presented("reconnect-banner").is_none(), reduced);
+                assert!(rt.presented("reconnect-banner").is_none());
                 drive::settle_animations(&mut rt);
                 assert!(rt.presented("reconnect-banner").is_none());
                 assert_eq!(drive::rect(&rt, &key), pane);
