@@ -474,3 +474,15 @@ fn opens_on_the_named_row_when_listed() {
     let mut sl = SelectList::new("t", items, &theme).with_selected(Some(&action("gone")));
     assert_eq!(commit(&mut sl).as_deref(), Some("first"));
 }
+
+/// The real palette still answers to tmux's names: `new-window` ranks the
+/// row it became, `new-tab`, first.
+#[test]
+fn the_palette_finds_a_row_by_its_older_name() {
+    let items = crate::attach::action_registry::palette_items(None, &[], &[]);
+    for (old, new) in [("new-window", "new-tab"), ("kill-window", "close-tab")] {
+        let mut sl = list(items.clone());
+        type_str(&mut sl, old);
+        assert_eq!(commit(&mut sl).as_deref(), Some(new), "{old}");
+    }
+}

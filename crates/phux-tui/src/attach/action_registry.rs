@@ -307,9 +307,12 @@ pub fn palette_items(
 /// What a palette row for the action `name` answers to besides its title:
 /// the canonical name (`kill-pane`) and the words people reach for.
 fn row_keywords(name: &str) -> String {
-    format!("{name} {}", aliases::aliases(name))
-        .trim_end()
-        .to_owned()
+    // Older names find their row too: tmux's `new-window` finds New tab.
+    let older: Vec<&str> = phux_config::vocab::action_synonyms(name).collect();
+    format!("{name} {} {}", aliases::aliases(name), older.join(" "))
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `item` with its bound chord, in key-cap form, as the secondary, when one
