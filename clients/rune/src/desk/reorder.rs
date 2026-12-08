@@ -21,6 +21,7 @@ use crate::creature::{self, Stats};
 mod carried;
 mod lift;
 mod moves;
+mod tab_order;
 pub(crate) use lift::{Lift, Stance};
 
 /// How long an order this window wrote shows without the server echoing
@@ -42,9 +43,9 @@ pub enum Grab {
 pub struct Reorder {
     /// The item held and the one under the pointer, while dragging.
     pub held: Option<(Grab, Grab)>,
-    /// The item held and how far it has followed the pointer down, while
-    /// dragging, over a target or not.
-    lift: Option<(Grab, f32)>,
+    /// The item held and how far it has followed the pointer across and
+    /// down, while dragging, over a target or not.
+    lift: Option<(Grab, [f32; 2])>,
     /// The item last dropped and when, on the desk's clock: it stays over
     /// its neighbours while it settles into its place.
     landed: Option<(Grab, f64)>,
@@ -66,6 +67,9 @@ pub struct Reorder {
     /// An order this window wrote, shown over the server's until it echoes
     /// it or [`ECHO_PATIENCE`] passes.
     written: Option<(Vec<SessionKey>, Instant)>,
+    /// A tab order this window wrote, shown over the arrangement's until
+    /// it echoes it (`tab_order`).
+    written_tabs: Option<(Vec<[u8; 16]>, Instant)>,
     /// The client the order key is watched on.
     watching: Weak<Client>,
     moves: HashMap<OperationId, moves::Move>,
@@ -194,8 +198,8 @@ impl Desk {
         let reorder = &mut self.connection.reorder;
         if phase == Phase::Move {
             reorder.held = over.map(|over| (grab, over));
-            let dy = reorder.origin.map_or(0.0, |[_, y]| point[1] - y);
-            reorder.lift = Some((grab, dy));
+            let moved = (reorder.origin).map_or([0.0; 2], |[x, y]| [point[0] - x, point[1] - y]);
+            reorder.lift = Some((grab, moved));
             return;
         }
         reorder.origin = None;
@@ -352,7 +356,8 @@ impl Desk {
                 .is_some_and(|pane| pane.session_id == session)
     }
 
-    /// Move a tab's group to where `to`'s is, in the session's arrangement.
+    /// Move a tab's group to where `to`'s is, in the session's arrangement,
+    /// and in the strip at once.
     fn move_tab(&mut self, from: [u8; 16], to: [u8; 16]) {
         let Some(client) = self.connection.client.clone() else {
             return;
@@ -361,10 +366,11 @@ impl Desk {
             return;
         };
         let at = |id| doc.groups.iter().position(|g| g.id == id);
-        if let (Some(from), Some(to)) = (at(from), at(to))
-            && doc.move_group(from, to)
+        if let (Some(a), Some(b)) = (at(from), at(to))
+            && doc.move_group(a, b)
+            && self.write_arrangement(&client, session, &doc, "Tab not moved")
         {
-            self.write_arrangement(&client, session, &doc, "Tab not moved");
+            self.tab_moved_here(from, to);
         }
     }
 
@@ -424,6 +430,7 @@ impl Desk {
             }
         }
         changed |= self.connection.reorder.give_up();
+        changed |= self.give_up_tab_order(client);
         changed |= self.place_sidebar_moves(client);
         changed
     }

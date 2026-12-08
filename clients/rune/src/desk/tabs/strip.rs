@@ -82,6 +82,12 @@ impl Desk {
         }
     }
 
+    /// How wide the strip's tab at `index` last laid out, uncut by the
+    /// strip's scroll.
+    pub(crate) fn tab_width(&self, index: usize) -> Option<f32> {
+        (self.connection.tabs.strip.rects.get(index)).map(|rect| rect[2])
+    }
+
     pub(crate) fn tab_laid_out(&mut self, index: usize, rect: [f32; 4]) {
         let tabs = &mut self.connection.tabs;
         let Some(tab) = tabs.list.get(index) else {
@@ -97,7 +103,7 @@ impl Desk {
     }
 
     /// Reapply the clip after a viewport resize or a change in the tab order.
-    pub(super) fn refresh_tab_drop_rects(&mut self) {
+    pub(in crate::desk) fn refresh_tab_drop_rects(&mut self) {
         let tabs = &mut self.connection.tabs;
         tabs.strip.rects.truncate(tabs.list.len());
         for (index, tab) in tabs.list.iter().enumerate() {

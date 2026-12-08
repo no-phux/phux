@@ -1,6 +1,7 @@
-//! A drag in the sidebar as it is drawn: the held row or session lifts and
-//! follows the pointer, and the sessions a held session passes step aside
-//! to show where it would land.
+//! A drag as the sidebar and the tab strip draw it: the held row, session
+//! or tab lifts and follows the pointer, and the sessions a held session
+//! passes, or the tabs a held tab passes, step aside to show where it
+//! would land.
 
 use phux_protocol::ids::{ResourceId, SessionKey};
 
@@ -11,9 +12,10 @@ use crate::desk::Desk;
 /// list spring that carries it into its place.
 pub(super) const LANDING: f64 = 0.5;
 
-/// How one sidebar item stands while a drag is under way: at rest, lifted
-/// under the pointer by so many points, stepped aside by so many, or just
-/// dropped and settling into its place over the rows it passes.
+/// How one item stands while a drag is under way: at rest, lifted under
+/// the pointer by so many points along its list (down the sidebar, across
+/// the strip), stepped aside by so many, or just dropped and settling into
+/// its place over the ones it passes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stance {
     Rest,
@@ -22,13 +24,16 @@ pub enum Stance {
     Landing,
 }
 
-/// The drag the sidebar draws, worked out once a view.
+/// The drag the sidebar and the strip draw, worked out once a view.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lift {
     held: Grab,
-    dy: f32,
+    /// How far the pointer has carried the held item across and down.
+    moved: [f32; 2],
     /// The sessions a held session passes, each with how far it steps.
     passing: Vec<(SessionKey, f32)>,
+    /// The tabs a held tab passes, each with how far it steps across.
+    tabs: Vec<([u8; 16], f32)>,
     /// Dropped a moment ago, not held.
     landing: bool,
 }
@@ -42,37 +47,84 @@ impl Lift {
             return if self.landing {
                 Stance::Landing
             } else {
-                Stance::Lifted(self.dy)
+                Stance::Lifted(self.moved[1])
             };
         }
         let passed = (self.passing.iter()).find(|(key, _)| Some(*key) == owner);
         passed.map_or(Stance::Rest, |(_, dy)| Stance::Aside(*dy))
     }
+
+    /// How the strip's tab `id` stands: the held tab rides the pointer
+    /// across, and the ones it passes step aside along the strip.
+    pub fn tab_stance(&self, id: [u8; 16]) -> Stance {
+        if self.held == Grab::Tab(id) {
+            return if self.landing {
+                Stance::Landing
+            } else {
+                Stance::Lifted(self.moved[0])
+            };
+        }
+        let passed = (self.tabs.iter()).find(|(tab, _)| *tab == id);
+        passed.map_or(Stance::Rest, |(_, dx)| Stance::Aside(*dx))
+    }
+
+    /// Whether a tab is held, not just dropped: the strip's hairlines
+    /// step out of the way of the gap.
+    pub const fn carries_tab(&self) -> bool {
+        matches!(self.held, Grab::Tab(_)) && !self.landing
+    }
 }
 
 impl Desk {
-    /// The drag the sidebar shows, if one is under way or just landed;
-    /// `gap` is the room between the list's rows.
+    /// The drag the sidebar or the strip shows, if one is under way or
+    /// just landed; `gap` is the room between the list's rows, or the
+    /// strip's between its tabs.
     pub fn lift(&self, gap: f32) -> Option<Lift> {
-        let Some((held, dy)) = self.connection.reorder.lift else {
+        let Some((held, moved)) = self.connection.reorder.lift else {
             let (held, at) = self.connection.reorder.landed?;
             return (self.clock - at < LANDING).then_some(Lift {
                 held,
-                dy: 0.0,
+                moved: [0.0; 2],
                 passing: Vec::new(),
+                tabs: Vec::new(),
                 landing: true,
             });
         };
-        let passing = match (held, self.connection.reorder.target()) {
-            (Grab::Session(from), Some(Grab::Session(to))) => self.passing(from, to, gap),
-            _ => Vec::new(),
-        };
+        let (mut passing, mut tabs) = (Vec::new(), Vec::new());
+        match (held, self.connection.reorder.target()) {
+            (Grab::Session(from), Some(Grab::Session(to))) => {
+                passing = self.passing(from, to, gap);
+            }
+            (Grab::Tab(from), Some(Grab::Tab(to))) => tabs = self.passing_tabs(from, to, gap),
+            _ => {}
+        }
         Some(Lift {
             held,
-            dy,
+            moved,
             passing,
+            tabs,
             landing: false,
         })
+    }
+
+    /// The tabs between `from` and where it would land at `to`, each
+    /// stepping toward where `from` stood by its width and the gap.
+    fn passing_tabs(&self, from: [u8; 16], to: [u8; 16], gap: f32) -> Vec<([u8; 16], f32)> {
+        let tabs = &self.connection.tabs;
+        let at = |id| tabs.list.iter().position(|tab| tab.id == id);
+        let (Some(a), Some(b)) = (at(from), at(to)) else {
+            return Vec::new();
+        };
+        let Some(width) = self.tab_width(a) else {
+            return Vec::new();
+        };
+        let step = width + gap;
+        let (range, way) = if a < b {
+            (a + 1..b + 1, -step)
+        } else {
+            (b..a, step)
+        };
+        tabs.list[range].iter().map(|tab| (tab.id, way)).collect()
     }
 
     /// The sessions between `from` and where it would land at `to`, each

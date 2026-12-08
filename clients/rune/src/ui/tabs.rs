@@ -14,14 +14,14 @@ use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::item::Item;
-use super::rows::{drop_outline, selection_slot};
+use super::rows::selection_slot;
 use super::state_marks::face;
 use super::{
     CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, motion, tip,
     under_pointer, until_pointer,
 };
 use crate::activity::Mark;
-use crate::desk::{Desk, Grab, Renaming, Tab};
+use crate::desk::{Desk, Grab, Renaming, Stance, Tab};
 #[cfg(test)]
 use crate::keys;
 use crate::keys::{Keymap, Shortcut};
@@ -198,7 +198,14 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
         .on_secondary_press_local(move |d: &mut Desk, event, _| {
             d.open_tab_menu(index, event.window());
         })
-        .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(grab, drag))
+        // Its moves and its drop animate: the tabs it passes step aside
+        // on their spring while it follows the pointer exactly.
+        .on_drag(move |d: &mut Desk, drag, tx| {
+            d.drag_reorder(grab, drag);
+            if drag.phase != rune::Phase::Down {
+                tx.animated();
+            }
+        })
         .on_layout_tx(move |d: &mut Desk, rect, tx| {
             d.tab_laid_out(index, rect);
             tx.live_only();
@@ -267,13 +274,15 @@ fn tab(
     let width = width.clamp(min_width, capacity);
     let roomy = width >= FIT.roomy;
     let grab = Grab::Tab(tab.id);
-    let target = desk.connection.reorder.target() == Some(grab);
     // Addressed by its place (`tab-N`), as tests and automation reach it;
     // its slot below carries its identity. A tab that changes place mounts
     // here afresh, whole, inside the slot that slides it.
     let base = rune::el()
         .key(element_keys::tab(index))
         .transition(rune::Transition::none())
+        // Its name, tile and close arrive with it, whole: a drop that
+        // moves it remounts it in a commit that animates.
+        .instant_entrances()
         .cursor(rune::Cursor::Pointer)
         .pressable(t)
         .h(s.pointer_min)
@@ -297,8 +306,6 @@ fn tab(
     // its pointer reaches inside it are its actions.
     let base = actions(base, index, tab.locked);
     let base = super::rows::inset_ring(handled(base, index, grab), t);
-    // Where a dragged tab would land.
-    let base = drop_outline(base, target, t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
         Some(n) => tip(&desk.features.keys, base, label, Shortcut::Tab(n)),
@@ -325,9 +332,11 @@ fn tab(
     // The tab's identity: keyed by its id, so closing or moving another
     // slides it to its new place rather than relabelling it in its old
     // one, and it grows in and shrinks out of the strip. The selection
-    // slides here from the tab that had it.
+    // slides here from the tab that had it, and lifts with it in a drag.
     row()
         .key(element_keys::tab_slot(&tab.id))
+        .radius(t.radius.xs)
+        .continuous_corners()
         .items_center()
         .transition(motion::tuck(t))
         .child(selection_slot(tab.active, "tab-selection", t.radius.xs, t))
@@ -366,6 +375,11 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let resources = desk.addressable();
     let all = resources.iter().map(|r| (&r.id, r)).collect();
     let width = FIT.share(room, tabs.len());
+    // A tab held follows the pointer along the strip and the ones it
+    // passes step aside, as the sidebar's rows do (`desk::Lift`).
+    let lift = desk.lift(FIT.between);
+    let carrying = lift.as_ref().is_some_and(crate::desk::Lift::carries_tab);
+    let ground = t.roles.layer.sidebar.paint();
     // One Tab stop; the arrows move among the tabs and select as they go.
     let mut line = row()
         .key(Desk::TAB_STRIP)
@@ -384,10 +398,13 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         });
     for (index, item) in tabs.iter().enumerate() {
         if index > 0 {
+            // The hairlines step out of a carried tab's way.
             let beside_active = item.active || tabs[index - 1].active;
-            line = line.child(divider(&item.id, !beside_active, t));
+            line = line.child(divider(&item.id, !beside_active && !carrying, t));
         }
-        line = line.child(tab(desk, item, index, width, t, &all));
+        let stance = (lift.as_ref()).map_or(Stance::Rest, |lift| lift.tab_stance(item.id));
+        let slot = tab(desk, item, index, width, t, &all);
+        line = line.child(motion::stance(slot, stance, true, ground, t));
     }
     let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
     Some(
