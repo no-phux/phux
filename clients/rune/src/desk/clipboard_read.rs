@@ -316,10 +316,10 @@ mod tests {
 
     /// [`window`] on a connection where terminal 1 asked to paste.
     fn pasting(policy: ClipboardRead) -> Runtime<Desk> {
+        use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
         use phux_protocol::input::focus::FocusEvent;
         use phux_protocol::wire::frame::{AgentEvent, FrameKind};
         let mut rt = window(policy);
-        use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
         let replies = ServerFeatureExtSet::with(&[ServerFeatureExt::ClipboardRead]);
         let caps = ServerCapabilities::new().with_features_ext(replies);
         let replica = crate::test_support::terminal::Replica::with_capabilities(20, 4, 1, caps);
