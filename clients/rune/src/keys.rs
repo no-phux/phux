@@ -62,6 +62,14 @@ pub enum Shortcut {
     ZoomPane,
     CloseTerminal,
     CloseTab,
+    /// Every tab of the session but the active one.
+    CloseOtherTabs,
+    /// The tabs after the active one.
+    CloseTabsToRight,
+    /// The focused pane out of its split, into a tab of its own.
+    BreakPaneToTab,
+    /// Every pane of the tab but the focused one.
+    CloseOtherPanes,
     /// The newest closed tab, while its terminals still wait to close.
     ReopenClosedTab,
     NextTab,
@@ -147,7 +155,12 @@ impl Shortcut {
     pub const fn destructive(self) -> bool {
         matches!(
             self,
-            Self::CloseTerminal | Self::CloseTab | Self::CloseSession
+            Self::CloseTerminal
+                | Self::CloseTab
+                | Self::CloseOtherTabs
+                | Self::CloseTabsToRight
+                | Self::CloseOtherPanes
+                | Self::CloseSession
         )
     }
 

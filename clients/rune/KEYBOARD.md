@@ -25,3 +25,29 @@ Typing in the general palette never re-themes the window. A theme row shows
 its theme only once the pick moves onto it; typing again puts the old theme
 back, and Escape always does. **Change Theme** previews as the highlight
 moves, as before.
+
+## Right-click menus
+
+Each menu opens at the pointer, takes the arrows, Home, End, Return and
+Escape, and acts on what was right-clicked, never on whatever is selected.
+
+- **A pane**: Copy, Paste, Screenshot to Terminal and Select All; Find; Split
+  Right, Split Down, Split on Another Host, **Zoom Pane** and **Move Pane to
+  New Tab** (out of its split, into a tab just after its own); **Close Other
+  Panes** and Close Terminal.
+- **A tab**: **Rename Tab…**, **Lock Tab** or **Unlock Tab**, **Move to
+  Session ▸** (the other local sessions, in the sidebar's order), then
+  **Close Other Tabs**, **Close Tabs to the Right** and **Close Tab**.
+  Right-clicking a tab in the background leaves the tab on screen where it
+  is, as Safari and Finder do. A row shows its chord only on the active
+  tab's menu, since the chord acts there.
+- **A sidebar session**: see [Sidebar navigation](./SIDEBAR.md).
+
+Closing several tabs asks once when any of them is busy. Locked tabs stay
+open. Each closed tab keeps the usual 30-second reopen grace, so ⇧⌘T brings
+them back one at a time, leftmost first, each where it stood.
+
+Close Other Tabs, Close Tabs to the Right, Move Pane to New Tab and Close
+Other Panes are also in the palette with no chord of their own; bind one in
+`[rune.keys]` as `close-other-tabs`, `close-tabs-to-right`,
+`break-pane-to-tab` or `close-other-panes`.

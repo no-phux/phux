@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use phux_client_core::layout::{Group, kill_pane, leaves};
+use phux_client_core::layout::{ArrangementDoc, Group, kill_pane, leaves};
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
@@ -36,10 +36,24 @@ impl Desk {
     /// Close terminals a person asked to close. When they are a whole tab
     /// and another tab remains, the tab is only hidden until its grace ends.
     pub(in crate::desk) fn retire_terminals(&mut self, ids: Vec<ResourceId>) -> bool {
-        if self.hide_closed_tab(&ids) {
+        if self.hide_closed_tabs(std::slice::from_ref(&ids)) {
             return true;
         }
         self.request_terminal_close(ids)
+    }
+
+    /// Close several whole tabs at once, each hidden for its own grace (so
+    /// Cmd+Shift+T brings them back one by one, leftmost first) while
+    /// another tab remains; otherwise their terminals close outright.
+    pub(in crate::desk) fn retire_tabs(&mut self, tabs: Vec<Vec<ResourceId>>) {
+        let tabs: Vec<Vec<_>> = (tabs.into_iter())
+            .map(|tab| tab.into_iter().filter(|id| !self.is_document(id)).collect())
+            .filter(|tab: &Vec<_>| !tab.is_empty())
+            .collect();
+        if tabs.is_empty() || self.hide_closed_tabs(&tabs) {
+            return;
+        }
+        self.request_terminal_close(tabs.concat());
     }
 
     /// Whether `id` belongs to a closed tab still in its grace.
@@ -47,8 +61,24 @@ impl Desk {
         self.connection.tabs.closed.iter().any(|c| c.holds(id))
     }
 
-    fn hide_closed_tab(&mut self, ids: &[ResourceId]) -> bool {
-        if ids.is_empty() || !ids.iter().all(ResourceId::is_local) {
+    /// Where the group that holds exactly `ids` (documents aside) stands.
+    fn whole_tab_index(&self, doc: &ArrangementDoc, ids: &[ResourceId]) -> Option<usize> {
+        let mut closing = ids.to_vec();
+        closing.sort();
+        doc.groups.iter().position(|group: &Group| {
+            let mut held: Vec<_> = (group.state.tree.iter().flat_map(leaves))
+                .filter(|id| !self.is_document(id))
+                .collect();
+            held.sort();
+            held == closing
+        })
+    }
+
+    /// Hide whole tabs for their grace with one arrangement write. False,
+    /// with nothing written, when any of them can't be hidden.
+    fn hide_closed_tabs(&mut self, tabs: &[Vec<ResourceId>]) -> bool {
+        let ids = tabs.concat();
+        if tabs.iter().any(Vec::is_empty) || !ids.iter().all(ResourceId::is_local) {
             return false;
         }
         let Some(client) = self.connection.client.clone() else {
@@ -57,45 +87,47 @@ impl Desk {
         let Some((session, mut doc)) = self.arrangement(&client) else {
             return false;
         };
-        let whole_tab = |group: &Group| {
-            let mut held: Vec<_> = (group.state.tree.iter().flat_map(leaves))
-                .filter(|id| !self.is_document(id))
-                .collect();
-            held.sort();
-            let mut closing = ids.to_vec();
-            closing.sort();
-            held == closing
-        };
-        let Some(index) = doc.groups.iter().position(whole_tab) else {
+        let found: Option<Vec<_>> = (tabs.iter())
+            .map(|tab| Some((self.whole_tab_index(&doc, tab)?, tab.clone())))
+            .collect();
+        let Some(mut found) = found else {
             return false;
         };
+        // Highest first, so each removal leaves the lower places standing,
+        // and the stack pops the leftmost back first.
+        found.sort_by_key(|(index, _)| std::cmp::Reverse(*index));
+        found.dedup_by_key(|(index, _)| *index);
         // These close outright: the last tab (an empty session has nothing
         // to show), and a pane with slot tabs stacked behind it (the slot is
         // not part of the group to put back).
         let stacked = (doc.slots.iter()).any(|slot| slot.strip.iter().any(|id| ids.contains(id)));
-        if doc.groups.len() < 2 || stacked {
+        if found.len() != tabs.len() || doc.groups.len() <= found.len() || stacked {
             return false;
         }
-        let group = doc.groups.remove(index);
-        if doc.active > index || doc.active == doc.groups.len() {
-            doc.active = doc.active.saturating_sub(1);
+        let mut closed = Vec::with_capacity(found.len());
+        for (index, terminals) in found {
+            let group = doc.groups.remove(index);
+            if doc.active > index || doc.active == doc.groups.len() {
+                doc.active = doc.active.saturating_sub(1);
+            }
+            closed.push(Closed {
+                session,
+                group,
+                index,
+                terminals,
+                until: self.clock + GRACE,
+            });
         }
         if self.submit_arrangement(&client, session, &doc).is_err() {
             return false;
         }
         let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
-        let next = shown.then(|| self.after_closing(ids)).flatten();
+        let next = shown.then(|| self.after_closing(&ids)).flatten();
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !ids.contains(id));
-        tabs.closed.push(Closed {
-            session,
-            group,
-            index,
-            terminals: ids.to_vec(),
-            until: self.clock + GRACE,
-        });
+        tabs.closed.extend(closed);
         if shown {
-            self.close_shown(&client, ids);
+            self.close_shown(&client, &ids);
             if let Some(next) = next {
                 self.want_automatic(next);
             }

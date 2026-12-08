@@ -5,6 +5,7 @@ use phux_client_runtime::project_identity::SessionProject;
 mod current_member;
 mod owner_setup;
 mod row_alignment;
+mod session_menu;
 mod tests;
 
 fn inventory() -> phux_client_runtime::control::Topology {

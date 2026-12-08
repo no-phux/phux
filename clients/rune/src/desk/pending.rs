@@ -18,6 +18,11 @@ pub enum Pending {
     Close(ResourceId),
     /// Closing every terminal of a tab.
     CloseTab(Vec<ResourceId>),
+    /// Closing several whole tabs at once (Close Other Tabs, Close Tabs to
+    /// the Right): each tab's terminals, each tab kept for its reopen grace.
+    CloseTabs(Vec<Vec<ResourceId>>),
+    /// Closing the other panes of a tab (Close Other Panes).
+    ClosePanes(Vec<ResourceId>),
     /// Ending a session and everything in it.
     CloseSession(SessionKey, String),
     /// A program's clipboard read (OSC 52).
@@ -92,6 +97,11 @@ impl Desk {
                     .filter(|id| !self.is_document(id))
                     .collect();
                 self.retire_terminals(terminals);
+            }
+            Some(Pending::CloseTabs(tabs)) => self.retire_tabs(tabs),
+            Some(Pending::ClosePanes(panes)) => {
+                let panes = panes.into_iter().filter(|id| !self.is_document(id));
+                self.request_terminal_close(panes.collect());
             }
             Some(Pending::CloseSession(key, _)) => {
                 if let Some(client) = &self.connection.client

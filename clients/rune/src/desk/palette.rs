@@ -11,7 +11,9 @@ mod menus;
 mod paths;
 mod run;
 mod split_hosts;
-pub(crate) use context::{CONTEXT_MENU, TAB_MENU};
+#[cfg(test)]
+pub(crate) use context::CONTEXT_MENU;
+pub(crate) use context::{MenuEntry, MenuFor, MenuRow};
 pub(crate) use menus::with_menus;
 pub(super) use paths::PathSearch;
 

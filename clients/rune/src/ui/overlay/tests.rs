@@ -379,7 +379,7 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
             active: true,
             locked: true,
         }];
-        d.pointer.tab_menu = true;
+        d.pointer.menu_for = crate::desk::MenuFor::Tab([7; 16]);
         d.pointer.menu = Some(PointerPress { x: 420.0, y: 260.0 });
     });
     settle(&mut rt);

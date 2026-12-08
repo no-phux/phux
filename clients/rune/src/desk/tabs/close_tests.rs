@@ -219,3 +219,27 @@ fn closing_selected_empty_sessions_never_recreates_their_home() {
         "the last session is not created again"
     );
 }
+
+/// A tab's menu offers the other local sessions to move it to, in the
+/// sidebar's order, and never the one it is in.
+#[test]
+fn a_tab_menu_moves_to_the_other_sessions() {
+    let (_client, mut desk) = fixture();
+    let id = [9; 16];
+    desk.connection.tabs.list = vec![Tab {
+        id,
+        name: "1".into(),
+        resources: vec![ResourceId::local(1)],
+        active: true,
+        locked: false,
+    }];
+    desk.pointer.menu_for = crate::desk::MenuFor::Tab(id);
+    let moves = (desk.context_entries().into_iter()).find_map(|entry| match entry {
+        crate::desk::MenuEntry::Submenu(title, rows) => Some((title, rows)),
+        _ => None,
+    });
+    let (title, rows) = moves.expect("a Move to Session submenu");
+    assert_eq!(title, "Move to Session");
+    let names: Vec<_> = rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(names, ["empty"]);
+}

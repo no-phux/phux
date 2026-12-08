@@ -1,59 +1,43 @@
-//! The right-click menu over a pane or a tab: the kit's `context_menu`,
-//! sized to its longest row.
+//! The right-click menu over a pane, a tab or a sidebar session: the kit's
+//! `context_menu`, sized to its longest row. What it offers is the desk's
+//! (`Desk::context_entries`).
 
 use rune::{El, PointerPress, el};
-use rune_kit::{MenuItem, context_menu as kit_menu};
+use rune_kit::{MenuEntry as KitEntry, MenuItem, context_menu as kit_menu};
 
 use super::super::kit_overlay;
 use super::super::tokens::Tokens;
 use super::super::tokens::layout::OVERLAY;
-use crate::desk::{CONTEXT_MENU, Desk, TAB_MENU};
-use crate::keys::{self, Shortcut};
+use crate::desk::{Desk, MenuEntry, MenuRow};
 
-/// Which actions belong together in the menu: a separator falls between
-/// groups.
-const fn group(action: Shortcut) -> u8 {
-    match action {
-        // A screenshot goes in as Paste does, so it sits with the edits
-        // rather than splitting them with rules of its own.
-        Shortcut::Copy | Shortcut::Paste | Shortcut::Screenshot | Shortcut::SelectAll => 0,
-        Shortcut::Find => 1,
-        Shortcut::SplitRight | Shortcut::SplitDown | Shortcut::SplitOnHost => 2,
-        Shortcut::LockTab | Shortcut::RenameTab => 3,
-        _ => 4,
-    }
-}
-
-/// The right-click menu over a pane or a tab (kit `context_menu`): it opens
-/// at the press, flips to stay inside the window, takes the keyboard
-/// (arrows, Home and End, Return, Escape) and gives focus back on close.
-/// The menu mounts in the kit layer; what this returns marks its place.
+/// The right-click menu (kit `context_menu`): it opens at the press, flips
+/// to stay inside the window, takes the keyboard (arrows, Home and End,
+/// Return, Escape) and gives focus back on close. A submenu opens on hover
+/// or Right. The menu mounts in the kit layer; what this returns marks its
+/// place.
 pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
     let t = p;
-    let actions: &[Shortcut] = if desk.pointer.tab_menu {
-        &TAB_MENU
-    } else {
-        &CONTEXT_MENU
-    };
-    let locked = desk
-        .connection
-        .tabs
-        .list
-        .iter()
-        .any(|tab| tab.active && tab.locked);
     let mut menu = kit_menu("context", el(), Some(at)).on_close(|d: &mut Desk| d.close_menu());
-    let mut last = None;
     let mut widest: f32 = 0.0;
-    for &action in actions {
-        let Some((title, hint)) = context_words(desk, action, locked) else {
-            continue;
-        };
-        if last.is_some_and(|g| g != group(action)) {
-            menu = menu.separator();
+    for entry in desk.context_entries() {
+        match entry {
+            MenuEntry::Separator => menu = menu.separator(),
+            MenuEntry::Row(row) => {
+                widest = widest.max(context_row_width(&row.title, &row.hint, t));
+                menu = menu.item(context_item(row));
+            }
+            MenuEntry::Submenu(title, rows) => {
+                // The row's chevron takes a chord's room.
+                widest = widest.max(context_row_width(&title, "▸", t));
+                let entries = (rows.into_iter())
+                    .map(|row| KitEntry::item(context_item(row)))
+                    .collect();
+                let item = MenuItem::new(title)
+                    .submenu(entries, desk.pointer.submenu)
+                    .on_submenu(|d: &mut Desk, open| d.pointer.submenu = open);
+                menu = menu.item(item);
+            }
         }
-        last = Some(group(action));
-        widest = widest.max(context_row_width(title, &hint, t));
-        menu = menu.item(context_item(action, title, hint, locked));
     }
     // The kit holds a menu at a fixed minimum and truncates labels to fit,
     // so "Screenshot to Terminal" read "Screenshot to…". Size it to its
@@ -65,18 +49,6 @@ pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
         kit_overlay(overlay);
     }
     anchor
-}
-
-/// What a context row says: its title and its chord.
-fn context_words(desk: &Desk, action: Shortcut, locked: bool) -> Option<(&'static str, String)> {
-    let command = keys::command(action)?;
-    // The lock row says which way it goes for the tab under it.
-    let title = match action {
-        Shortcut::LockTab if locked => "Unlock Tab",
-        Shortcut::LockTab => "Lock Tab",
-        _ => command.title,
-    };
-    Some((title, desk.features.keys.hint(action)))
 }
 
 /// The width a kit menu row needs to show `title` and `hint` whole: the
@@ -93,15 +65,15 @@ fn context_row_width(title: &str, hint: &str, t: &Tokens) -> f32 {
     (label + chord + OVERLAY.menu_row_chrome).ceil()
 }
 
-fn context_item(action: Shortcut, title: &'static str, hint: String, locked: bool) -> MenuItem {
-    let item = MenuItem::new(title)
-        .danger(action.destructive())
-        // A locked tab refuses to close: say so before the press.
-        .disabled(action == Shortcut::CloseTab && locked)
-        .on_select_tx(move |d: &mut Desk, tx| d.context_pick(action, tx));
-    if hint.is_empty() {
+fn context_item(row: MenuRow) -> MenuItem {
+    let pick = row.pick;
+    let item = MenuItem::new(row.title)
+        .danger(row.danger)
+        .disabled(row.disabled)
+        .on_select_tx(move |d: &mut Desk, tx| d.context_pick(pick, tx));
+    if row.hint.is_empty() {
         item
     } else {
-        item.shortcut(hint)
+        item.shortcut(row.hint)
     }
 }

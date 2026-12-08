@@ -61,6 +61,21 @@ pub(super) fn question(
             ),
             "Close",
         ),
+        Pending::CloseTabs(tabs) => (
+            format!("Close {} tabs? Anything running in them ends.", tabs.len()),
+            "Close",
+        ),
+        Pending::ClosePanes(panes) if panes.len() == 1 => (
+            "Close the other pane? Anything running in it ends.".to_owned(),
+            "Close",
+        ),
+        Pending::ClosePanes(panes) => (
+            format!(
+                "Close the other {} panes? Anything running in them ends.",
+                panes.len()
+            ),
+            "Close",
+        ),
         Pending::ClipboardRead(terminal, _) => (
             format!(
                 "{} wants to read your clipboard.{}",
@@ -195,7 +210,11 @@ fn pane_ids(message: &str) -> Vec<rune::Span> {
 pub(super) const fn destructive(pending: &Pending) -> bool {
     matches!(
         pending,
-        Pending::Close(_) | Pending::CloseTab(_) | Pending::CloseSession(..)
+        Pending::Close(_)
+            | Pending::CloseTab(_)
+            | Pending::CloseTabs(_)
+            | Pending::ClosePanes(_)
+            | Pending::CloseSession(..)
     )
 }
 

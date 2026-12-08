@@ -71,7 +71,11 @@ folded session keeps a dot for what waits inside. `merge-single = true` draws a 
 its name beside it; the name is still its select, rename and reorder handle.
 Every local session keeps a **×** close action on hover. Closing asks before
 ending the named session and its running work. Click a header to open it,
-double-click its name to rename it, or drag it to reorder.
+double-click its name to rename it, or drag it to reorder. Right-click a
+local session for its menu, as the phone's held menu offers: **New Tab in
+Session**, **Rename Session…**, **Move Up** and **Move Down** (the same order
+a drag writes), and **Close Session**. It acts on that session without
+selecting it.
 
 Drag a terminal or document row onto another session's header or rows to
 move it there; an empty session accepts drops too. Dragging a tab onto a

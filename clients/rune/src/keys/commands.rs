@@ -193,6 +193,16 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('w').shift()],
         [l('w').alt()]
     ),
+    // Bound in `[rune.keys]`, or reached from the palette and the menus.
+    row!(Shortcut::CloseOtherTabs, "Close Other Tabs", [], []),
+    row!(
+        Shortcut::CloseTabsToRight,
+        "Close Tabs to the Right",
+        [],
+        []
+    ),
+    row!(Shortcut::BreakPaneToTab, "Move Pane to New Tab", [], []),
+    row!(Shortcut::CloseOtherPanes, "Close Other Panes", [], []),
     row!(
         Shortcut::ReopenClosedTab,
         "Reopen Closed Tab",

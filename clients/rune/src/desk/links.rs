@@ -37,8 +37,10 @@ pub struct Pointer {
     pub(super) held: Option<Held>,
     /// The context menu, while open, at its window point.
     pub menu: Option<PointerPress>,
-    /// The open menu is a tab's, not a pane's.
-    pub tab_menu: bool,
+    /// Whose the open menu is: the pane's, a tab's or a session's.
+    pub menu_for: super::MenuFor,
+    /// The open menu's submenu (a tab's Move to Session) is open.
+    pub submenu: bool,
     /// The window's size in points, as the open menu last measured it.
     pub window: [f32; 2],
     /// The Quick Look preview ⌘Y opened, while it may still be up.
