@@ -94,10 +94,19 @@ fn required_args(usage: &str) -> Vec<String> {
 
 /// An isolated home, state, config and working directory, and a socket
 /// nothing listens on.
+///
+/// Some verbs start a server there (`project open` does), and a work
+/// keeper with it. Each leaves a second after it idles, so none outlives
+/// the sweep by more, and none holds for ten minutes a pipe another lane's
+/// verb is read through.
 struct SweepEnv {
     dir: TempDir,
     socket: String,
 }
+
+/// How long, in seconds, a server or work keeper a swept verb starts may
+/// sit idle.
+const SWEEP_IDLE_EXIT: &str = "1";
 
 impl SweepEnv {
     fn new() -> Self {
@@ -112,6 +121,8 @@ impl SweepEnv {
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = phux();
         cmd.env("HOME", self.dir.path().join("home"))
+            .env(phux::AUTO_SPAWN_IDLE_ENV, SWEEP_IDLE_EXIT)
+            .env("PHUX_WORK_IDLE_EXIT_SECS", SWEEP_IDLE_EXIT)
             .current_dir(self.dir.path().join("cwd"))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
