@@ -166,7 +166,9 @@ understand.
 ### How phux shows program status
 
 Records rank by state (`blocked`, `error`, `done`, `working`, `idle`), then
-most recent update. The first is the **active record**, projected onto the
+most recent update, except that a `working` child ranks below an `idle`
+root: background work does not make a program waiting for its user read as
+running. The first is the **active record**, projected onto the
 pane's [agent record](./program-sequences.md#the-agent-record):
 
 | Agent record field | From |
