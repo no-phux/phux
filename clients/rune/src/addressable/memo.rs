@@ -10,6 +10,14 @@
 //! topology it was built from and reused while the window's topology is
 //! equal to it; the window's own filter over that list is reused while
 //! every entry's [`Kept`] verdict is the one it was built with.
+//!
+//! What that saves is the build and the clone of every entry, not the
+//! walk: each call still compares the topology and works out every
+//! verdict, so a call stays linear in the fleet (about 0.1 ms at 1024
+//! terminals in the crowd budget, `grid/budget/crowd.rs`). Keying the
+//! layers on change counters instead would make a call constant, at the
+//! cost of every writer of the topology, the popup, the quick terminal,
+//! the closed tabs and the documents having to bump one.
 
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
