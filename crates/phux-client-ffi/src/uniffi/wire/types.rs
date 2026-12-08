@@ -73,6 +73,7 @@ impl TryFrom<WireTerminalTheme> for phux_client_runtime::engine::TerminalTheme {
                 })?;
         Ok(Self {
             ansi16: ansi16.map(rgb),
+            extended: false,
             foreground: rgb(theme.foreground),
             background: rgb(theme.background),
             cursor: rgb(theme.cursor),

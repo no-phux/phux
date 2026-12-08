@@ -14,7 +14,7 @@ use std::sync::Arc;
 use phux_client_runtime::{Client, ViewId};
 use rune::{Cx, El, Env, Live, el};
 
-use super::{Bold, DEFAULT_FONT_SIZE, Metrics, background, caret, paint};
+use super::{DEFAULT_FONT_SIZE, Ink, Metrics, background, caret, paint};
 use crate::test_support::terminal::Replica;
 use crate::theme::{Selection, Theme};
 
@@ -49,7 +49,7 @@ struct Shot {
 fn shot(state: &Shot, _: &mut Cx<Shot>) -> El {
     let frame = state.client.acquire_view(state.view).expect("a frame");
     let m = &state.metrics;
-    let ink = (Selection::system(), Bold::default());
+    let ink = Ink::plain(Selection::system());
     let grid = paint(&frame, state.focused, true, m, ink, false);
     let cursor = caret(&frame, state.focused, m, ink, (&state.glow).into());
     let pane = el()

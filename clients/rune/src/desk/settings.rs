@@ -3,11 +3,11 @@
 
 use phux_config_core::rune::{MotionStyle, TabBar, TitleBar};
 use phux_config_core::views::Density;
-use phux_config_core::{ClientConfig, RuneCfg};
+use phux_config_core::RuneCfg;
 use rune::Tx;
 use rune::prefs::Prefs;
 
-use super::{Desk, NoticeKind};
+use super::Desk;
 use crate::grid;
 use crate::theme::{self, Theme};
 
@@ -49,6 +49,7 @@ pub(super) fn font_size(size: Option<f32>) -> f32 {
 mod bars;
 mod category;
 mod ergonomics;
+mod file;
 mod labs;
 mod levels;
 mod look;
@@ -56,8 +57,11 @@ pub(super) mod pair;
 mod pointer;
 mod sidebar;
 mod sidebar_edge;
+mod terminal;
 
 pub(crate) use category::Category;
+pub(super) use file::load_file;
+pub(crate) use terminal::{FONT_WEIGHTS, Terminal, display_p3_at_launch};
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -125,8 +129,11 @@ pub struct Settings {
     pub density: Density,
     /// How the springs move, beside the system's Reduce Motion.
     pub motion: MotionStyle,
-    /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
+    /// The terminal text's OpenType features: one of `grid::FONT_FEATURES`,
+    /// or `[rune] font-features`.
     pub font_features: &'static str,
+    /// Contrast, padding, palette, cursor and typography of the cells.
+    pub terminal: Terminal,
     /// Phone keyboard tools and session chrome, remembered per installation.
     pub pin_arrows: bool,
     pub accessory_symbols: bool,
@@ -171,6 +178,7 @@ impl Settings {
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
             ),
+            terminal: Terminal::load(prefs),
         }
     }
 
@@ -208,82 +216,14 @@ impl Settings {
             session_actions: self.session_actions,
             session_indicators: self.session_indicators,
             square_phone_corners: self.square_phone_corners,
-            font_features: self.font_features,
+            font_features: (file.font_features.as_deref())
+                .map_or(self.font_features, grid::font_features),
+            terminal: self.terminal.over(file),
         }
-    }
-}
-
-/// `config.toml` as a client reads it, and what was wrong with the file if
-/// it did not load; its `[[sessions]]` colours and `[[icons]]` are learned on
-/// the way. Tests
-/// never read the real file.
-pub(super) fn load_file() -> (ClientConfig, Option<String>) {
-    if cfg!(test) {
-        return (ClientConfig::default(), None);
-    }
-    match phux_config_core::loader::load_client() {
-        Ok(mut config) => {
-            crate::session_color::learn(std::mem::take(&mut config.sessions));
-            phux_config_core::pane_icon::learn(std::mem::take(&mut config.icons));
-            if let Some(socket) = config.rune.ssh_agent.as_deref().map(str::trim) {
-                let home = std::env::var_os("HOME").unwrap_or_default();
-                let socket = socket.strip_prefix("~/").map_or_else(
-                    || socket.into(),
-                    |rest| std::path::Path::new(&home).join(rest),
-                );
-                phux_client_runtime::connection::set_ssh_agent(socket);
-            }
-            (config, None)
-        }
-        Err(err) => (ClientConfig::default(), Some(err.to_string())),
     }
 }
 
 impl Desk {
-    /// True, with a word on why, when `config.toml` owns a setting.
-    pub(super) fn file_managed(&mut self, set: bool) -> bool {
-        if set {
-            self.say(
-                NoticeKind::Info,
-                "Set in config.toml. Edit the file to change it.",
-            );
-        }
-        set
-    }
-
-    /// What is chosen now, as a `[rune]` block for `config.toml`.
-    pub fn copy_config(&mut self, tx: &mut Tx) {
-        tx.copy(self.config_table().to_toml());
-        self.say(NoticeKind::Info, "Copied settings as a [rune] table.");
-    }
-
-    /// The `[rune]` table `copy_config` writes. A key newer builds added
-    /// is written only when it isn't its default, so the table still
-    /// loads in an older phux, whose `[rune]` refuses keys it doesn't know.
-    pub(super) fn config_table(&self) -> RuneCfg {
-        let settings = &self.settings;
-        RuneCfg {
-            theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
-            font_size: Some(settings.font_size),
-            interface_size: Some(settings.interface_size),
-            font_family: Some(settings.font_family.clone()),
-            glass: Some(settings.glass),
-            sidebar_width: settings.sidebar_width,
-            notifications: Some(settings.notifications),
-            option_as_meta: Some(settings.option_as_meta),
-            copy_on_select: Some(settings.copy_on_select),
-            wheel_arrows: Some(settings.wheel_arrows),
-            smooth_scroll: (!settings.smooth_scroll).then_some(false),
-            trackpad_gestures: (!settings.trackpad_gestures).then_some(false),
-            confirm_close: Some(settings.confirm_close),
-            tab_bar: Some(settings.tab_bar),
-            title_bar: Some(settings.title_bar),
-            system_accent: settings.system_accent.then_some(true),
-            motion: (settings.motion != MotionStyle::Natural).then_some(settings.motion),
-            ..RuneCfg::default()
-        }
-    }
-
     /// Set the interface size; `None` is 100%. Like `zoom`, a file's
     /// `interface-size` is only where a window starts.
     pub fn set_interface_size(&mut self, size: Option<u16>) {
@@ -367,8 +307,13 @@ impl Desk {
 
     pub(crate) fn terminal_theme(&self) -> phux_client_runtime::engine::TerminalTheme {
         let dark = self.system_dark.get().unwrap_or(true);
-        self.theme()
-            .map_or_else(|| Theme::system_terminal(dark), Theme::terminal)
+        let theme = self
+            .theme()
+            .map_or_else(|| Theme::system_terminal(dark), Theme::terminal);
+        phux_client_runtime::engine::TerminalTheme {
+            extended: self.settings.terminal.extended_palette,
+            ..theme
+        }
     }
 
     /// The theme this window wears: the viewed machine's own, a satellite's

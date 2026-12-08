@@ -134,11 +134,12 @@ impl Owner {
             let rgb = |[r, g, b]: [u8; 3]| libghostty_vt::color::Rgb { r, g, b };
             let theme = theme.map(|theme| phux_client_core::engine::ghostty::TerminalTheme {
                 ansi16: theme.ansi16.map(rgb),
+                extended: theme.extended.then(|| extended(&theme).map(rgb)),
                 foreground: rgb(theme.foreground),
                 background: rgb(theme.background),
                 cursor: rgb(theme.cursor),
             });
-            self.kernel.adapter_mut().set_theme(theme);
+            self.kernel.adapter_mut().set_theme(theme.as_ref());
             let visible: Vec<_> = self.visible.iter().cloned().collect();
             for id in &visible {
                 if let Some(replica) = self.kernel.published_engine_mut(id)
@@ -239,4 +240,18 @@ impl Owner {
             let _ = self.kernel.release_terminal(terminal_id);
         }
     }
+}
+
+/// Palette entries 16..=255 generated from `theme`'s ground, text and ANSI
+/// colours, oriented so 16 stays on the dark end even on a light theme.
+#[cfg(feature = "engine")]
+fn extended(theme: &super::TerminalTheme) -> [[u8; 3]; 240] {
+    let rgb8 = |[r, g, b]: [u8; 3]| phux_design::Rgb8 { r, g, b };
+    phux_design::extended(
+        rgb8(theme.background),
+        rgb8(theme.foreground),
+        theme.ansi16.map(rgb8),
+        true,
+    )
+    .map(|c| [c.r, c.g, c.b])
 }

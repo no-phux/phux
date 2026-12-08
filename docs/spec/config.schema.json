@@ -19,6 +19,36 @@
       ],
       "description": "An action attached to a binding, hook, or status slot: a bare name or an\ninline table (`docs/config.md`)."
     },
+    "BlinkSpeed": {
+      "description": "A named cursor blink speed.",
+      "oneOf": [
+        {
+          "const": "program",
+          "description": "When the program asks, at Ghostty's 600 ms.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Never, even when the program asks.",
+          "type": "string"
+        },
+        {
+          "const": "slow",
+          "description": "When the program asks, at 900 ms.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "When the program asks, at 600 ms.",
+          "type": "string"
+        },
+        {
+          "const": "fast",
+          "description": "When the program asks, at 350 ms.",
+          "type": "string"
+        }
+      ]
+    },
     "ChromeCfg": {
       "additionalProperties": false,
       "description": "`[chrome]`: responsive-chrome breakpoints (`docs/status-bar.md#breakpoints`).\n`0` disables a threshold; a very large value pins the opposite.",
@@ -132,6 +162,51 @@
         "relay"
       ],
       "type": "object"
+    },
+    "CursorBlink": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/BlinkSpeed"
+            }
+          ],
+          "description": "`\"program\"`, `\"off\"`, `\"slow\"`, `\"normal\"` or `\"fast\"`."
+        },
+        {
+          "description": "Each phase, on or off, in milliseconds.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      ],
+      "description": "`[rune] cursor-blink`: a named speed, or a phase in milliseconds."
+    },
+    "CursorShape": {
+      "description": "`[rune] cursor-style`: the cursor's shape.",
+      "oneOf": [
+        {
+          "const": "program",
+          "description": "Whatever the program asks for.",
+          "type": "string"
+        },
+        {
+          "const": "block",
+          "description": "A block, whatever the program asks for.",
+          "type": "string"
+        },
+        {
+          "const": "bar",
+          "description": "A bar, whatever the program asks for.",
+          "type": "string"
+        },
+        {
+          "const": "underline",
+          "description": "An underline, whatever the program asks for.",
+          "type": "string"
+        }
+      ]
     },
     "CwdInheritance": {
       "description": "How a newly-spawned pane chooses its working directory\n(`defaults.cwd-inheritance`).",
@@ -1079,6 +1154,26 @@
       },
       "type": "object"
     },
+    "PaddingColor": {
+      "description": "`[rune] padding-color`: whether a program's background fills the\npadding around the grid.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "When the grid's edge is one background a program painted.",
+          "type": "string"
+        },
+        {
+          "const": "always",
+          "description": "Every edge cell's background, whatever it is.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "The theme's background.",
+          "type": "string"
+        }
+      ]
+    },
     "ParamAction": {
       "additionalProperties": true,
       "description": "Parameterized action. Per-action argument validation lives in the\ndispatcher, not here.",
@@ -1473,6 +1568,15 @@
             "null"
           ]
         },
+        "cell-width": {
+          "default": null,
+          "description": "Extra width per cell as a fraction of the text size, -0.2 to 0.5;\n0 when unset.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "chief": {
           "default": null,
           "description": "The phux session whose ACP agent a tap of the right Command key\nprompts; `\"chief\"` when unset, `\"none\"` turns the tap off.",
@@ -1497,6 +1601,46 @@
             "null"
           ]
         },
+        "cursor-blink": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CursorBlink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How a cursor the program asked to blink blinks: `\"program\"` (Ghostty's\n600 ms), `\"off\"` (never), `\"slow\"`, `\"normal\"`, `\"fast\"`, or a phase\nin milliseconds, 100 to 2000."
+        },
+        "cursor-style": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CursorShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The cursor's shape: `\"program\"` (whatever the program asks for),\nor `\"block\"`, `\"bar\"` or `\"underline\"`, which win over the program."
+        },
+        "display-p3": {
+          "default": null,
+          "description": "macOS: read theme and program colours as Display P3, like Ghostty's\n`window-colorspace = display-p3`, on a wide-colour window. Applies\nat the next launch. Off when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "extended-palette": {
+          "default": null,
+          "description": "Generate palette colours 16 to 255 from the theme, so 256-colour\nprograms match it. On when unset; `false` keeps xterm's palette.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "font-family": {
           "anyOf": [
             {
@@ -1509,12 +1653,35 @@
           "default": null,
           "description": "Terminal font family, or families tried in order before the built-in\nfaces: a list, or one string with commas between names. `\"\"` is the\nbuilt-in face."
         },
+        "font-features": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Families"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "OpenType features for the terminal's text, such as `[\"zero\",\n\"cv02\", \"ss01 0\"]`: a four-letter tag, optionally with a value.\nLigature tags are ignored: monospace text never takes ligatures."
+        },
         "font-size": {
           "default": null,
           "description": "Terminal text size in points each window starts at.",
           "format": "float",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "font-weight": {
+          "default": null,
+          "description": "The terminal font's weight, 100 to 900; bold text is 300 heavier.\n400 when unset.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -1555,6 +1722,15 @@
           "description": "`[rune.keys]`: a chord such as `\"cmd+shift+d\"` and the command it\nruns, or `\"none\"` to take a built-in chord away.",
           "type": "object"
         },
+        "line-height": {
+          "default": null,
+          "description": "The terminal's line height as a multiple of the text size, 1.0 to\n2.0; 1.3 when unset.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "markdown-viewer": {
           "default": null,
           "description": "Markdown renderer argv: UTF-8 Markdown on stdin, plain UTF-8 on stdout.\n`{width}` expands to columns. Unset uses bundled tmd; `[]` shows source.",
@@ -1574,6 +1750,15 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "minimum-contrast": {
+          "default": null,
+          "description": "The least contrast terminal text may have on its background, as\nWCAG's ratio from 1 to 21, like Ghostty's `minimum-contrast`: dimmer\ntext is lightened or darkened until it reads. 1 (off) when unset;\nmacOS Increase Contrast raises it to 4.5.",
+          "format": "float",
+          "type": [
+            "number",
             "null"
           ]
         },
@@ -1616,6 +1801,18 @@
             "boolean",
             "null"
           ]
+        },
+        "padding-color": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PaddingColor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Whether a full-screen program's background fills the pane's padding:\n`\"auto\"` (when its edge rows and columns are one colour), `\"always\"`\nor `\"off\"`. `\"auto\"` when unset."
         },
         "quick-terminal": {
           "default": null,
@@ -2880,19 +3077,29 @@
       ],
       "default": {
         "bold-is-bright": null,
+        "cell-width": null,
         "chief": null,
         "confirm-close": null,
         "copy-on-select": null,
+        "cursor-blink": null,
+        "cursor-style": null,
+        "display-p3": null,
+        "extended-palette": null,
         "font-family": null,
+        "font-features": null,
         "font-size": null,
+        "font-weight": null,
         "glass": null,
         "interface-size": null,
         "key-defaults": null,
+        "line-height": null,
         "markdown-viewer": null,
+        "minimum-contrast": null,
         "motion": null,
         "new-window-screen": null,
         "notifications": null,
         "option-as-meta": null,
+        "padding-color": null,
         "quick-terminal": null,
         "quick-terminal-edge": null,
         "quick-terminal-size": null,

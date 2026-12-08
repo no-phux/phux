@@ -144,15 +144,19 @@ pub fn run_desktop() {
     let size = frame.map_or(size, |f| {
         (f.size.0.max(min_size.0), f.size.1.max(min_size.1))
     });
-    let screen = (phux_config_core::loader::load_client().ok())
+    let config = phux_config_core::loader::load_client().ok();
+    let screen = (config.as_ref())
         .and_then(|config| config.rune.new_window_screen)
         .unwrap_or_default();
+    // Display P3 is the window's colour space, fixed as it opens.
+    let p3 = desk::display_p3_at_launch(config.as_ref().map(|config| &config.rune));
+    grid::read_as_p3(p3);
     let position = frame
         .filter(|_| screen == NewWindowScreen::Current)
         .map(|f| f.position);
     let spec = app_spec(size, min_size);
     perf::report_to_file();
-    let mut app = desk::with_menus(rune::App::new(spec));
+    let mut app = desk::with_menus(rune::App::new(spec).wide_color(p3));
     let window = prepare_window(&mut app, &resolved, phone);
     let app = app.init(move || {
         let mut desk = Desk::new(&resolved).with_phone(phone);

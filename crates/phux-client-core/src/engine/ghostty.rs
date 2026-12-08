@@ -132,6 +132,9 @@ pub struct GhosttyAdapter {
 pub struct TerminalTheme {
     /// Palette entries 0..=15.
     pub ansi16: [RgbColor; 16],
+    /// Palette entries 16..=255, generated from the theme; libghostty's
+    /// xterm cube and grey ramp when `None`.
+    pub extended: Option<[RgbColor; 240]>,
     pub foreground: RgbColor,
     pub background: RgbColor,
     pub cursor: RgbColor,
@@ -147,6 +150,9 @@ fn apply_terminal_theme(
         let mut palette = Palette::default();
         for (index, color) in (0u8..).zip(theme.ansi16) {
             palette.set(PaletteIndex(index), color);
+        }
+        for (index, color) in (16..=u8::MAX).zip(theme.extended.iter().flatten()) {
+            palette.set(PaletteIndex(index), *color);
         }
         palette
     });
@@ -186,8 +192,8 @@ impl GhosttyAdapter {
     /// Set the terminal theme every replica receives when its bootstrap
     /// finishes. Live replicas are re-themed by the caller with
     /// [`GhosttyReplica::apply_theme`].
-    pub const fn set_theme(&mut self, theme: Option<TerminalTheme>) {
-        self.theme = theme;
+    pub const fn set_theme(&mut self, theme: Option<&TerminalTheme>) {
+        self.theme = theme.copied();
     }
 
     /// The terminal theme replicas receive.

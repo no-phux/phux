@@ -12,6 +12,25 @@ impl Desk {
             .set("square_phone_corners", &self.settings.square_phone_corners);
     }
 
+    /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
+    pub fn set_glass(&mut self, percent: u8) {
+        if self.file_managed(self.file.glass.is_some()) {
+            return;
+        }
+        self.settings.glass = percent.min(100);
+        let _ = self.prefs.set("glass", &self.settings.glass);
+    }
+
+    /// The glass fraction to draw: macOS only, where the window is
+    /// transparent and the system draws Liquid Glass behind it.
+    pub fn glass(&self) -> f32 {
+        if cfg!(target_os = "macos") {
+            f32::from(self.settings.glass) / 100.0
+        } else {
+            0.0
+        }
+    }
+
     /// The desktop's existing native material, without a hidden onboarding step.
     pub fn next_glass(&mut self) {
         let next = match self.settings.glass {

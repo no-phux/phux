@@ -8,7 +8,8 @@
 //!   bit for bit with the generator's `tools/src/design/derive.ts`;
 //! - [`tone_of`], [`plural`] and [`word`]: the status vocabulary;
 //! - [`verify()`]: the floor checks, as the generator runs them;
-//! - [`catalog()`]: the unified theme catalog (`tokens/src/themes.json`).
+//! - [`catalog()`]: the unified theme catalog (`tokens/src/themes.json`);
+//! - [`extended()`]: palette entries 16 to 255 generated from a theme.
 //!
 //! `tests/vectors.rs` spot-checks it against the generated subset of the
 //! golden vectors (the generator's tests run the full set). The
@@ -19,6 +20,7 @@ mod generated;
 
 pub mod catalog;
 mod color;
+mod extended;
 pub mod palette;
 mod roles;
 pub mod solve;
@@ -31,6 +33,7 @@ pub use generated::tokens;
 
 pub use catalog::{Catalog, CatalogTheme, catalog};
 pub use color::{Mode, Rgb8, Rgba8};
+pub use extended::extended;
 pub use roles::{Layer, Roles, ToneInk};
 pub use solve::{Theme, contrast_more, derive};
 pub use status::{Agent, Link, State, Tone, ToneInput, plural, plural_message, tone_of, word};

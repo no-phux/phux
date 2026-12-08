@@ -1,5 +1,5 @@
-//! How the chrome and the terminal's text are drawn: Settings' Glass,
-//! Density, Animation and Font features rows.
+//! How the chrome and the terminal's text are drawn: Settings' Density,
+//! Animation and Font features rows.
 
 use phux_config_core::rune::MotionStyle;
 use phux_config_core::views::Density;
@@ -8,25 +8,6 @@ use crate::desk::{Desk, NoticeKind};
 use crate::grid;
 
 impl Desk {
-    /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
-    pub fn set_glass(&mut self, percent: u8) {
-        if self.file_managed(self.file.glass.is_some()) {
-            return;
-        }
-        self.settings.glass = percent.min(100);
-        let _ = self.prefs.set("glass", &self.settings.glass);
-    }
-
-    /// The glass fraction to draw: macOS only, where the window is
-    /// transparent and the system draws Liquid Glass behind it.
-    pub fn glass(&self) -> f32 {
-        if cfg!(target_os = "macos") {
-            f32::from(self.settings.glass) / 100.0
-        } else {
-            0.0
-        }
-    }
-
     /// Comfortable or compact, as Settings' Density row steps. While the
     /// sidebar's view is compact the window stays so, and the row says
     /// why instead of changing what doesn't show.
@@ -106,6 +87,9 @@ impl Desk {
     /// The next of `grid::FONT_FEATURES`, as Settings' Font features row
     /// steps. The grid's rows reshape with it; the cells keep their size.
     pub fn next_font_features(&mut self) {
+        if self.file_managed(self.file.font_features.is_some()) {
+            return;
+        }
         let all = grid::FONT_FEATURES;
         let at = all
             .iter()

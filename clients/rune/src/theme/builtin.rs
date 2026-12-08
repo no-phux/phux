@@ -21,6 +21,8 @@ fn of(t: &'static CatalogTheme) -> Theme {
         accent: t.accent.unwrap_or(t.ansi[6]).to_u32(),
         selection: t.selection_bg.map(Rgb8::to_u32),
         bold: None,
+        selection_fg: None,
+        cursor_text: None,
     }
 }
 

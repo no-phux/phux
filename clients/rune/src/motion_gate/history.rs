@@ -32,7 +32,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
     let mut rows = vec![
         AllowRow::new(
             "jerk",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             EASED,
             "the grid's frame re-anchors a whole row each time the view \
              crosses one; the rows in it move evenly along the wheel's \
@@ -41,7 +41,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
         .max(72),
         AllowRow::new(
             "excursion",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             EASED,
             "the same frame, a part of a row up while the travel runs and \
              back to rest when it lands whole",
@@ -101,7 +101,7 @@ fn rail() -> Vec<AllowRow> {
         .max(1),
         AllowRow::new(
             "jerk",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             RAIL,
             "the four notches into history first, as panes/wheel-history \
              allows them",
@@ -109,7 +109,7 @@ fn rail() -> Vec<AllowRow> {
         .max(14),
         AllowRow::new(
             "excursion",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             RAIL,
             "the notches' grid frame, a part of a row up while they travel",
         )

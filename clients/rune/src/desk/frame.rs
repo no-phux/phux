@@ -43,33 +43,36 @@ impl Blink {
 }
 
 impl Desk {
-    /// Ghostty's cursor blink: 600 ms phases while the window has focus and
-    /// the program asked for a blinking cursor, restarting on typing. Wakes
+    /// Ghostty's cursor blink: 600 ms phases (`[rune] cursor-blink` sets
+    /// another, or none) while the window has focus and the program asked
+    /// for a blinking cursor, restarting on typing. Wakes
     /// only for the next flip. The caret fades through its live opacity
     /// with no rebuild; true only when the flip changes a grid on screen
     /// (text that blinks, `grid::blink_phase`).
     /// A connection that is down holds the cursor steady: a blink would make
     /// a screen that has stopped look alive, and redraw it for nothing.
     pub(crate) fn blink(&mut self, client: &Client, tx: &mut Tx) -> bool {
-        const PHASE: f64 = 0.6;
+        let phase = self.settings.terminal.blink_phase();
         let blinking = self.focused
+            && phase.is_some()
             && self.link_is_up()
             && self
                 .keyboard()
                 .and_then(|(_, view)| client.acquire_view(view?))
                 .is_some_and(|f| f.cursor.blinking && f.cursor.visible);
-        let on = if blinking {
-            let elapsed = (self.clock - self.blink.since).max(0.0);
-            let into = elapsed % (2.0 * PHASE);
-            let next = if into < PHASE {
-                PHASE - into
-            } else {
-                2.0 * PHASE - into
-            };
-            tx.wake_after(Duration::from_secs_f64(next.max(0.01)));
-            into < PHASE
-        } else {
-            true
+        let on = match phase.filter(|_| blinking) {
+            Some(phase) => {
+                let elapsed = (self.clock - self.blink.since).max(0.0);
+                let into = elapsed % (2.0 * phase);
+                let next = if into < phase {
+                    phase - into
+                } else {
+                    2.0 * phase - into
+                };
+                tx.wake_after(Duration::from_secs_f64(next.max(0.01)));
+                into < phase
+            }
+            None => true,
         };
         let flipped = on != self.blink_on;
         let was = self.blink_on;

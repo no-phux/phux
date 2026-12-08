@@ -43,7 +43,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
         .max(109),
         AllowRow::new(
             "jerk",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             FLING,
             "the grid's frame re-anchors a whole row each time the viewport \
              crosses one while the fingers flick it (as in trackpad-history)",
@@ -68,7 +68,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
         .max(2),
         AllowRow::new(
             "jerk",
-            "pane-host-@1/#0/#0",
+            "pane-host-@1/#1/#0",
             GLIDE,
             "the grid's frame re-anchors a whole row each time the viewport \
              crosses one; every row in it moves 3.5 pt a frame with the \

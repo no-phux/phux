@@ -53,7 +53,8 @@ pub(crate) trait Paint {
 impl Paint for Rgba8 {
     fn paint(self) -> Color {
         let rgb = self.rgb();
-        let Color { r, g, b, .. } = crate::grid::color(phux_client_runtime::publication::Rgb {
+        // Always sRGB, as authored: Display P3 reads only terminal colours.
+        let Color { r, g, b, .. } = crate::grid::srgb(phux_client_runtime::publication::Rgb {
             r: rgb.r,
             g: rgb.g,
             b: rgb.b,

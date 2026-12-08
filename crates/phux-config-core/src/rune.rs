@@ -53,6 +53,44 @@ pub struct RuneCfg {
     /// 15, like xterm's `boldColors`. Off when unset; true colour never
     /// brightens.
     pub bold_is_bright: Option<bool>,
+    /// The least contrast terminal text may have on its background, as
+    /// WCAG's ratio from 1 to 21, like Ghostty's `minimum-contrast`: dimmer
+    /// text is lightened or darkened until it reads. 1 (off) when unset;
+    /// macOS Increase Contrast raises it to 4.5.
+    pub minimum_contrast: Option<f32>,
+    /// Whether a full-screen program's background fills the pane's padding:
+    /// `"auto"` (when its edge rows and columns are one colour), `"always"`
+    /// or `"off"`. `"auto"` when unset.
+    pub padding_color: Option<PaddingColor>,
+    /// Generate palette colours 16 to 255 from the theme, so 256-colour
+    /// programs match it. On when unset; `false` keeps xterm's palette.
+    pub extended_palette: Option<bool>,
+    /// The cursor's shape: `"program"` (whatever the program asks for),
+    /// or `"block"`, `"bar"` or `"underline"`, which win over the program.
+    pub cursor_style: Option<CursorShape>,
+    /// How a cursor the program asked to blink blinks: `"program"` (Ghostty's
+    /// 600 ms), `"off"` (never), `"slow"`, `"normal"`, `"fast"`, or a phase
+    /// in milliseconds, 100 to 2000.
+    pub cursor_blink: Option<CursorBlink>,
+    /// The terminal's line height as a multiple of the text size, 1.0 to
+    /// 2.0; 1.3 when unset.
+    pub line_height: Option<f32>,
+    /// Extra width per cell as a fraction of the text size, -0.2 to 0.5;
+    /// 0 when unset.
+    pub cell_width: Option<f32>,
+    /// The terminal font's weight, 100 to 900; bold text is 300 heavier.
+    /// 400 when unset.
+    pub font_weight: Option<u16>,
+    /// OpenType features for the terminal's text, such as `["zero",
+    /// "cv02", "ss01 0"]`: a four-letter tag, optionally with a value.
+    /// Ligature tags are ignored: monospace text never takes ligatures.
+    #[serde(deserialize_with = "families")]
+    #[schemars(with = "Option<Families>")]
+    pub font_features: Option<String>,
+    /// macOS: read theme and program colours as Display P3, like Ghostty's
+    /// `window-colorspace = display-p3`, on a wide-colour window. Applies
+    /// at the next launch. Off when unset.
+    pub display_p3: Option<bool>,
     /// List the session used last first, instead of in the arranged order.
     pub recent_first: Option<bool>,
     /// macOS: buttons, switches and focus rings take the accent colour
@@ -98,6 +136,68 @@ pub struct RuneCfg {
     /// runs, or `"none"` to take a built-in chord away.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub keys: std::collections::BTreeMap<String, String>,
+}
+
+/// `[rune] padding-color`: whether a program's background fills the
+/// padding around the grid.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum PaddingColor {
+    /// When the grid's edge is one background a program painted.
+    #[default]
+    Auto,
+    /// Every edge cell's background, whatever it is.
+    Always,
+    /// The theme's background.
+    Off,
+}
+
+/// `[rune] cursor-style`: the cursor's shape.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum CursorShape {
+    /// Whatever the program asks for.
+    #[default]
+    Program,
+    /// A block, whatever the program asks for.
+    Block,
+    /// A bar, whatever the program asks for.
+    Bar,
+    /// An underline, whatever the program asks for.
+    Underline,
+}
+
+/// `[rune] cursor-blink`: a named speed, or a phase in milliseconds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum CursorBlink {
+    /// `"program"`, `"off"`, `"slow"`, `"normal"` or `"fast"`.
+    Speed(BlinkSpeed),
+    /// Each phase, on or off, in milliseconds.
+    Millis(u16),
+}
+
+/// A named cursor blink speed.
+#[derive(
+    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum BlinkSpeed {
+    /// When the program asks, at Ghostty's 600 ms.
+    #[default]
+    Program,
+    /// Never, even when the program asks.
+    Off,
+    /// When the program asks, at 900 ms.
+    Slow,
+    /// When the program asks, at 600 ms.
+    Normal,
+    /// When the program asks, at 350 ms.
+    Fast,
 }
 
 /// `[rune] quick-terminal-edge`: where the quick terminal opens.
@@ -259,6 +359,39 @@ mod tests {
         let auto = "[rune]\ntab-bar = \"auto\"\n";
         let auto = crate::loader::parse_client(auto, std::path::Path::new("config.toml"));
         assert_eq!(auto.expect("parses").rune.tab_bar, Some(TabBar::Auto));
+        let terminal = "[rune]\nminimum-contrast = 3.0\npadding-color = \"always\"\n\
+                        cursor-style = \"bar\"\ncursor-blink = \"fast\"\nline-height = 1.5\n\
+                        font-weight = 300\nfont-features = [\"zero\", \"cv02 1\"]\n\
+                        extended-palette = false\ndisplay-p3 = true\ncell-width = 0.05\n";
+        let rune = crate::loader::parse_client(terminal, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(rune.minimum_contrast, Some(3.0));
+        assert_eq!(rune.padding_color, Some(PaddingColor::Always));
+        assert_eq!(rune.cursor_style, Some(CursorShape::Bar));
+        assert_eq!(
+            rune.cursor_blink,
+            Some(CursorBlink::Speed(BlinkSpeed::Fast))
+        );
+        assert_eq!((rune.line_height, rune.cell_width), (Some(1.5), Some(0.05)));
+        assert_eq!(rune.font_weight, Some(300));
+        assert_eq!(rune.font_features.as_deref(), Some("zero, cv02 1"));
+        assert_eq!(
+            (rune.extended_palette, rune.display_p3),
+            (Some(false), Some(true))
+        );
+        let millis = "[rune]\ncursor-blink = 450\n";
+        let rune = crate::loader::parse_client(millis, std::path::Path::new("config.toml"));
+        assert_eq!(
+            rune.expect("parses").rune.cursor_blink,
+            Some(CursorBlink::Millis(450))
+        );
+        let round = RuneCfg {
+            cursor_blink: Some(CursorBlink::Millis(450)),
+            padding_color: Some(PaddingColor::Off),
+            ..RuneCfg::default()
+        };
+        let parsed = crate::loader::parse_client(&round.to_toml(), std::path::Path::new("c.toml"));
+        assert_eq!(parsed.expect("parses").rune, round);
         let sideways = "[rune]\nquick-terminal-edge = \"left\"\n";
         assert!(crate::loader::parse_client(sideways, std::path::Path::new("c.toml")).is_err());
     }

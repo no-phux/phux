@@ -180,8 +180,9 @@ pub(crate) fn theme_items() -> Vec<Item> {
         out.push(Item {
             title: format!("Theme: {}", theme.name),
             detail: match (theme.id, theme.dark) {
-                ("ghostty", _) => "from your Ghostty config",
+                ("ghostty" | "ghostty-light", _) => "from your Ghostty config",
                 ("omarchy", _) => "follows your Omarchy theme",
+                (id, _) if id.starts_with("file:") => "from your themes folder",
                 (_, true) => "dark",
                 (_, false) => "light",
             }

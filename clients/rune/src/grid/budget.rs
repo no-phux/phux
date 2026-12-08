@@ -25,7 +25,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::FrameKind;
 use rune::{Cx, El, Env, Runtime, row};
 
-use super::{Bold, DEFAULT_FONT_SIZE, Metrics, paint};
+use super::{DEFAULT_FONT_SIZE, Ink, Metrics, paint};
 use crate::perf;
 
 mod crowd;
@@ -52,7 +52,7 @@ fn panes(state: &Panes, _: &mut Cx<Panes>) -> El {
             true,
             true,
             &state.metrics,
-            (selection, Bold::default()),
+            Ink::plain(selection),
             false,
         ));
     }

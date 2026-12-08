@@ -6,7 +6,9 @@
 //! publishes: the blink needs no rebuild, and the fade runs on the tokens'
 //! fade curve (a hard blink under Reduce Motion, `ui::motion::caret`).
 //! Only text that blinks (SGR 5) is the grid's to blink, so only it
-//! rebuilds the grid.
+//! rebuilds the grid. A shape chosen in Settings (`[rune] cursor-style`)
+//! and the theme's cursor text colour apply here alone, so changing them
+//! rebuilds no row either.
 
 use phux_client_core::grid::{CELL_BLINK, CELL_OVERLINE, CELL_STRIKETHROUGH};
 use phux_client_runtime::draw::{
@@ -17,8 +19,7 @@ use phux_client_runtime::publication::{Cell, CursorStyle, GridFrame};
 use rune::live::Binding;
 use rune::{Color, El, el};
 
-use super::{Bold, Metrics, glyphs, theme};
-use crate::theme::Selection;
+use super::{Ink, Metrics, glyphs};
 
 /// The cursor's shape on its row.
 fn cursor_shape(m: &Metrics, cursor: &CursorPaint<Color>) -> El {
@@ -84,14 +85,15 @@ pub(crate) fn caret(
     frame: &GridFrame,
     focused: bool,
     m: &Metrics,
-    (selection, bold): (Selection, Bold),
+    ink: Ink,
     glow: Binding<f32>,
 ) -> Option<El> {
-    let theme = theme(selection, bold);
+    let theme = ink.theme();
     let shown = Visibility {
         focused,
         cursor_visible: true,
         blink_visible: true,
+        cursor_style: ink.cursor_style,
     };
     let cursor = cursor(frame, &theme, shown)?;
     let row = el()
@@ -131,9 +133,14 @@ pub(crate) fn caret(
         .copied()
         .unwrap_or_default();
     let colors = cell_colors(cell, metadata, frame, &theme, default_colors(frame, &theme));
+    // The glyph in the theme's cursor text colour (Ghostty's `cursor-text`),
+    // else in the cell's background, as the grid draws it with the cursor in.
+    let ink_color = ink
+        .cursor_text
+        .map_or(colors.background, crate::theme::color);
     // Its lines and block elements as the grid draws them, in the glyph's
     // colour: the block covers the grid's own.
-    let lines = lines(cell, (r, c), colors.background, colors.faint);
+    let lines = lines(cell, (r, c), ink_color, colors.faint);
     let row = row.children(lines.iter().map(|line| super::decoration(m, line)));
     let regions = block_regions(content.as_bytes()).filter(|_| cell.wide == 0);
     if let Some(regions) = regions {
@@ -141,7 +148,7 @@ pub(crate) fn caret(
             row: r,
             col: c,
             regions,
-            color: colors.background,
+            color: ink_color,
             faint: colors.faint,
         };
         return Some(row.child(super::block(m, &block)));
@@ -153,7 +160,7 @@ pub(crate) fn caret(
         cells: if cell.wide == 1 { 2 } else { 1 },
         text: 0..content.len(),
         face: Face::of(cell),
-        color: colors.background,
+        color: ink_color,
         faint: colors.faint,
         lone: !single,
     };

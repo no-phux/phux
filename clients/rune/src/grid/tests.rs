@@ -1,4 +1,5 @@
 use super::*;
+use phux_client_runtime::publication::Rgb;
 
 #[test]
 fn a_missing_font_family_falls_back_to_the_default() {

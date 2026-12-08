@@ -208,3 +208,23 @@ fn a_steady_block_keeps_its_cells_lines() {
         "and strikethrough"
     );
 }
+
+/// `[rune] cursor-blink = "off"` holds a cursor the program asked to blink
+/// steady and wakes for nothing; a faster speed flips sooner.
+#[test]
+fn the_blink_setting_holds_or_speeds_the_cursor() {
+    use phux_config_core::rune::{BlinkSpeed, CursorBlink};
+    let (client, mut rt) = blinking(false);
+    rt.update(|desk, _| {
+        desk.settings.terminal.cursor_blink = CursorBlink::Speed(BlinkSpeed::Off);
+    });
+    blink_at(&client, &mut rt, 0.7);
+    assert!(rt.state.blink_on, "never dark while off");
+    rt.update(|desk, _| {
+        desk.settings.terminal.cursor_blink = CursorBlink::Speed(BlinkSpeed::Fast);
+    });
+    blink_at(&client, &mut rt, 0.4);
+    assert!(!rt.state.blink_on, "dark by 0.4 s at the fast speed");
+    blink_at(&client, &mut rt, 0.71);
+    assert!(rt.state.blink_on, "and lit again by 0.7 s");
+}

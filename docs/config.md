@@ -162,6 +162,34 @@ runs the same springs a fifth quicker, `off` lands every change at once. The
 system's Reduce Motion turns motion off whatever it says. Settings →
 Appearance → Animation changes it while the key is unset.
 
+The terminal's look:
+
+```toml
+[rune]
+minimum-contrast = 3.0            # WCAG ratio text keeps on its background; 1 is off
+padding-color = "auto"            # a program's background in the padding: "auto", "always", "off"
+extended-palette = true           # colours 16-255 from the theme; false keeps xterm's
+cursor-style = "bar"              # "program" (default), "block", "bar", "underline"
+cursor-blink = "fast"             # "program", "off", "slow", "normal", "fast", or ms
+line-height = 1.3                 # 1.0 to 2.0 times the text size
+cell-width = 0.0                  # extra width per cell, -0.2 to 0.5 of the text size
+font-weight = 400                 # 100 to 900; bold is 300 heavier
+font-features = ["zero", "cv02"]  # OpenType tags, optionally with a value ("ss01 0")
+display-p3 = false                # macOS: read colours as Display P3 (next launch)
+```
+
+`minimum-contrast` works like Ghostty's: text whose colour barely reads on
+its background is lightened or darkened, keeping its hue, until it reaches
+the ratio; box drawing, blocks and Powerline glyphs keep their colours. With
+macOS Increase Contrast on, the floor is at least 4.5. `cursor-style` other
+than `"program"` wins over every program's request. Ligature features are
+dropped: monospace text is shaped without them.
+
+Rune also offers a theme for every Ghostty theme file (no extension, or
+`.ghostty`) and iTerm preset (`.itermcolors`) in a `themes` folder beside
+`config.toml` (`~/.config/phux/themes/`), named after the file; pick it
+by name or set `theme = "file:<name>"`.
+
 `quick-terminal` shows a session named `quick` over the front app; `phux
 attach quick` reaches it too. `ssh-agent` matters because an app opened from
 the Dock doesn't see your shell's `SSH_AUTH_SOCK` ([SSH](./ssh.md)). The
