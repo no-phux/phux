@@ -61,7 +61,7 @@ pub(crate) struct Opened {
     /// The Dock menu as last handed to the system.
     dock: Option<DockMenu>,
     /// Where a folder dragged over the window would open, while it is
-    /// over the tab strip or the sidebar's sessions.
+    /// over the title bar, the tab row or the sidebar's sessions.
     pub(crate) hover: Option<At>,
 }
 
@@ -158,7 +158,7 @@ impl Desk {
         self.machines.current.is_none() && paths.iter().any(|path| folder_of(path).is_some())
     }
 
-    /// Files and folders dropped on the tab strip (`At::Tab`) or the
+    /// Files and folders dropped where the tabs are (`At::Tab`) or the
     /// sidebar's sessions (`At::Session`): one tab or session at each
     /// folder, or at the folder a file is in, each folder once.
     pub(crate) fn open_dropped(&mut self, at: At, paths: &[PathBuf]) {

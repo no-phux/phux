@@ -231,8 +231,8 @@ pub(crate) fn sidebar(desk: &Desk, t: &Tokens) -> Vec<El> {
         .collect()
 }
 
-/// The tab strip, taking folders dropped from Finder as new tabs there
-/// (`opened::drop`).
+/// Where the tabs are (the title bar's lane, or the tab row), taking
+/// folders dropped from Finder as new tabs there (`opened::drop`).
 pub(crate) fn tab_strip_drop(e: El, desk: &Desk, t: &Tokens) -> El {
     opened::drop::target(e, desk, opened::At::Tab, t)
 }

@@ -1,8 +1,10 @@
-//! Folders dragged in from Finder over the window: the tab strip opens a
-//! tab at each, the sidebar's sessions a session; anything else passes.
+//! Folders dragged in from Finder over the window: where the tabs are
+//! (the title bar's lane, or the tab row) opens a tab at each, the
+//! sidebar's sessions a session; anything else passes.
 
 use std::path::PathBuf;
 
+use phux_config_core::rune::{TabBar, TitleBar};
 use rune::Runtime;
 
 use super::super::At;
@@ -29,10 +31,16 @@ fn tab(i: u8, active: bool) -> Tab {
 /// A wide window, its sidebar docked when `sidebar`, else two tabs in the
 /// title bar.
 fn window(sidebar: bool) -> Runtime<Desk> {
+    shown(sidebar, 2, TabBar::Auto)
+}
+
+/// A wide window with `tabs` tabs, its tab bar at `bar`.
+fn shown(sidebar: bool, tabs: u8, bar: TabBar) -> Runtime<Desk> {
     let mut desk = crate::test_support::settings_window();
     desk.settings_open = false;
     desk.sidebar_open = sidebar;
-    desk.connection.tabs.list = vec![tab(0, true), tab(1, false)];
+    desk.settings.tab_bar = bar;
+    desk.connection.tabs.list = (0..tabs).map(|i| tab(i, i == 0)).collect();
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,
@@ -58,16 +66,63 @@ fn waiting(rt: &Runtime<Desk>) -> &[(At, PathBuf)] {
 fn a_folder_dropped_on_the_tab_strip_opens_a_tab_there() {
     let dir = scratch("tabs");
     let mut rt = window(false);
-    let at = centre(&rt, "tab-strip-drop");
+    let at = centre(&rt, Desk::TAB_STRIP);
     rt.drag_files(vec![dir.clone()], Some(at));
     rt.frame(0.1);
-    assert_eq!(rt.drop_hovered().as_deref(), Some("tab-strip-drop"));
+    assert_eq!(rt.drop_hovered().as_deref(), Some("titlebar-lane"));
     assert_eq!(rt.state.features.opened.hover, Some(At::Tab), "outlined");
     // A file and its folder are one folder: one tab.
     rt.drop_files(vec![dir.join("notes.txt"), dir.clone()], Some(at));
     rt.frame(0.2);
     assert_eq!(waiting(&rt), [(At::Tab, dir.clone())]);
     assert_eq!(rt.state.features.opened.hover, None, "the outline goes");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A new window has one tab and so no strip: the title bar's lane, which
+/// names the session there, still takes the folder as a tab.
+#[test]
+fn a_folder_dropped_on_a_one_tab_title_bar_opens_a_tab_there() {
+    let dir = scratch("one-tab");
+    let mut rt = shown(false, 1, TabBar::Auto);
+    assert!(rt.presented(Desk::TAB_STRIP).is_none(), "no strip yet");
+    let at = centre(&rt, "titlebar-lane");
+    rt.drag_files(vec![dir.clone()], Some(at));
+    rt.frame(0.1);
+    assert_eq!(rt.drop_hovered().as_deref(), Some("titlebar-lane"));
+    rt.drop_files(vec![dir.clone()], Some(at));
+    rt.frame(0.2);
+    assert_eq!(waiting(&rt), [(At::Tab, dir.clone())]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Wherever the tabs sit and whatever stands for the title bar, one tab or
+/// two, there is somewhere along the window's edge that takes a folder as
+/// a tab.
+#[test]
+fn every_tab_bar_and_title_bar_takes_a_folder_as_a_tab() {
+    let dir = scratch("bars");
+    let cases = [
+        // The bottom row is closed with one tab; the title bar takes it.
+        (TitleBar::Shown, TabBar::Bottom, 1, "titlebar-lane"),
+        (TitleBar::Shown, TabBar::Bottom, 2, "tab-bar-bottom"),
+        (TitleBar::Shown, TabBar::Hidden, 1, "titlebar-lane"),
+        (TitleBar::Hidden, TabBar::Top, 1, "tab-bar-top"),
+        (TitleBar::Hidden, TabBar::Top, 2, "tab-bar-top"),
+        (TitleBar::Hidden, TabBar::Bottom, 1, "window-drag"),
+    ];
+    for (title_bar, tab_bar, tabs, key) in cases {
+        let mut rt = shown(false, tabs, tab_bar);
+        rt.update(|d, _| d.settings.title_bar = title_bar);
+        for frame in 4..8 {
+            rt.frame(f64::from(frame));
+        }
+        let at = centre(&rt, key);
+        rt.drop_files(vec![dir.clone()], Some(at));
+        rt.frame(8.0);
+        let case = format!("{title_bar:?} title bar, {tab_bar:?} tabs, {tabs} tab(s)");
+        assert_eq!(waiting(&rt), [(At::Tab, dir.clone())], "{case}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -89,7 +144,7 @@ fn a_folder_dropped_on_the_sidebar_opens_a_session_there() {
 fn a_drag_with_no_folder_or_over_another_machine_passes_by() {
     let dir = scratch("elsewhere");
     let mut rt = window(false);
-    let at = centre(&rt, "tab-strip-drop");
+    let at = centre(&rt, "titlebar-lane");
     let missing = dir.join("gone").join("away");
     rt.drag_files(vec![missing.clone()], Some(at));
     rt.frame(0.1);

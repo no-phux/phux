@@ -1,7 +1,8 @@
 //! Folders dropped on the window from Finder (or any file manager): on
-//! the tab strip, a new tab at the folder; on the sidebar's sessions, a
-//! new session there, as Terminal and iTerm2 open a dropped folder. A
-//! drop on a pane still pastes the path (`Desk::drop_files`).
+//! the title bar or the tab row, a new tab at the folder, with one tab as
+//! with many; on the sidebar's sessions, a new session there, as Terminal
+//! and iTerm2 open a dropped folder. A drop on a pane still pastes the
+//! path (`Desk::drop_files`).
 
 use rune::El;
 
