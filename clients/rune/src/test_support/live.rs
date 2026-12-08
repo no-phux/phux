@@ -24,7 +24,8 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
         setup: None,
         poll: Some(|desk: &mut Desk, clock, tx| {
             desk.set_clock(clock);
-            let gone = desk.expire_notice(tx);
+            // The which-key panel's delay is the window's own timer too.
+            let gone = desk.expire_notice(tx) | desk.which_key_due(clock);
             desk.animate_arrivals(gone, false, tx);
             gone
         }),

@@ -259,7 +259,7 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
 impl Features {
     pub(crate) fn with_keys(file: &phux_config_core::RuneCfg) -> Self {
         Self {
-            keys: crate::keys::Keymap::new(&file.keys, file.key_defaults != Some(false)),
+            keys: crate::keys::Keymap::from_file(file),
             ..Default::default()
         }
     }
@@ -268,6 +268,8 @@ impl Features {
 #[derive(Debug, Default)]
 pub(crate) struct Features {
     pub(crate) keys: crate::keys::Keymap,
+    /// Where a `[rune.keys]` sequence has got to, and the key mode on.
+    pub(crate) typing: crate::keys::sequence::Typing,
     #[cfg_attr(
         not(feature = "opencode-view"),
         expect(dead_code, reason = "empty without opencode-view")

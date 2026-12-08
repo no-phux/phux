@@ -16,6 +16,7 @@ pub(super) mod focus;
 mod list_nav;
 mod modal;
 pub(super) mod selection;
+mod sequence;
 mod shortcuts;
 mod window_keys;
 pub(super) use list_nav::list_nav;
@@ -68,8 +69,12 @@ impl Desk {
         let chord = keys::event_chord(&event.key, event.mods, tx.physical_key());
         let action = chord.and_then(|chord| self.features.keys.action(chord));
         if let Some(modal) = self.modal() {
+            self.features.typing.cancel();
             self.modal_key(modal, event, action, tx);
             return true;
+        }
+        if let Some(taken) = self.sequence_key(event, tx) {
+            return taken;
         }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some((plugin, id)) = chord

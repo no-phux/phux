@@ -10,7 +10,8 @@ use rune::{Key, Mods, PhysicalKeyCode};
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
-pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, Keymap, bind, command};
+pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, Keymap, bind, command, display};
+pub(crate) mod sequence;
 pub(crate) use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
@@ -80,6 +81,13 @@ pub enum Shortcut {
     FocusRight,
     FocusUp,
     FocusDown,
+    /// The focused pane's nearest side-by-side divider, a step left: a
+    /// resize mode's key, bound in `[rune.keys]`.
+    ResizeLeft,
+    ResizeRight,
+    /// Its nearest stacked divider, a step up.
+    ResizeUp,
+    ResizeDown,
     Find,
     FindNext,
     FindPrevious,

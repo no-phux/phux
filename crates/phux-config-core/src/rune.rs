@@ -79,10 +79,52 @@ pub struct RuneCfg {
     /// `false` drops the built-in chords: only `[rune.keys]` acts, plus the
     /// palette and Settings chords until you bind those commands.
     pub key_defaults: Option<bool>,
-    /// `[rune.keys]`: a chord such as `"cmd+shift+d"` and the command it
-    /// runs, or `"none"` to take a built-in chord away.
-    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub keys: std::collections::BTreeMap<String, String>,
+    /// Milliseconds after the first key of a `[rune.keys]` sequence before
+    /// a panel lists the keys that can follow; 400 when unset.
+    pub which_key_delay_ms: Option<u64>,
+    /// `[rune.keys]`: a chord such as `"cmd+shift+d"`, or a sequence such
+    /// as `"ctrl+b>v"`, and the command it runs, or `"none"` to take a
+    /// built-in chord away. `[rune.keys.modes.NAME]` holds a key mode.
+    #[serde(skip_serializing_if = "RuneKeys::is_empty")]
+    pub keys: RuneKeys,
+}
+
+/// `[rune.keys]`: chords and sequences, and the key modes beside them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+pub struct RuneKeys {
+    /// `[rune.keys.modes.NAME]`: keys that act without their sequence
+    /// while the mode is on. `"enter-mode:NAME"` turns a mode on;
+    /// `"exit-mode"`, or Esc unless the mode binds it, turns it off.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub modes: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+    /// A chord or `>`-joined sequence and the command it runs.
+    #[serde(flatten)]
+    pub chords: std::collections::BTreeMap<String, String>,
+}
+
+impl RuneKeys {
+    /// Neither a binding nor a mode.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.chords.is_empty() && self.modes.is_empty()
+    }
+}
+
+impl std::ops::Deref for RuneKeys {
+    type Target = std::collections::BTreeMap<String, String>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.chords
+    }
+}
+
+impl<const N: usize> From<[(String, String); N]> for RuneKeys {
+    fn from(chords: [(String, String); N]) -> Self {
+        Self {
+            chords: chords.into(),
+            modes: std::collections::BTreeMap::new(),
+        }
+    }
 }
 
 /// `[rune] quick-terminal-edge`: where the quick terminal opens.
@@ -166,7 +208,15 @@ impl RuneCfg {
     /// This table as a `[rune]` block to paste into `config.toml`.
     #[must_use]
     pub fn to_toml(&self) -> String {
-        format!("[rune]\n{}", toml::to_string(self).unwrap_or_default())
+        // Nested under `rune`, so its keys and modes come out as
+        // `[rune.keys]` tables, never a bare `[keys]`.
+        let text = toml::to_string(&std::collections::BTreeMap::from([("rune", self)]));
+        let text = text.unwrap_or_default();
+        if text.starts_with("[rune]") {
+            text
+        } else {
+            format!("[rune]\n{text}")
+        }
     }
 }
 
@@ -192,6 +242,17 @@ mod tests {
         let keyed = "[rune.keys]\n\"cmd+d\" = \"none\"\n";
         let parsed = crate::loader::parse_client(keyed, std::path::Path::new("config.toml"));
         assert_eq!(parsed.expect("parses").rune.keys["cmd+d"], "none");
+        let moded = "[rune]\nwhich-key-delay-ms = 250\n[rune.keys]\n\"ctrl+b>r\" = \"enter-mode:resize\"\n\
+                     [rune.keys.modes.resize]\nleft = \"resize-left\"\n";
+        let rune = crate::loader::parse_client(moded, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(rune.which_key_delay_ms, Some(250));
+        assert_eq!(rune.keys["ctrl+b>r"], "enter-mode:resize");
+        assert_eq!(rune.keys.modes["resize"]["left"], "resize-left");
+        assert!(!rune.keys.contains_key("modes"), "a mode is not a chord");
+        let text = rune.to_toml();
+        let again = crate::loader::parse_client(&text, std::path::Path::new("config.toml"));
+        assert_eq!(again.expect("round trips").rune, rune, "{text}");
         let quick = "[rune]\nquick-terminal-size = 0.5\nquick-terminal-edge = \"bottom\"\n";
         let parsed = crate::loader::parse_client(quick, std::path::Path::new("config.toml"));
         let rune = parsed.expect("parses").rune;

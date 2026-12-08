@@ -124,12 +124,14 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::ScrollHalfPageUp
         | S::PromptUp
         | S::FocusUp
+        | S::ResizeUp
         | S::PreviousSession => &icons::ARROW_UP,
         S::ScrollToBottom
         | S::ScrollPageDown
         | S::ScrollHalfPageDown
         | S::PromptDown
         | S::FocusDown
+        | S::ResizeDown
         | S::NextSession
         | S::InstallUpdate => &icons::ARROW_DOWN,
         S::PreviousTerminal
@@ -138,12 +140,14 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         | S::PreviousSlotTab
         | S::LastPane
         | S::LastTab
-        | S::FocusLeft => &icons::ARROW_LEFT,
+        | S::FocusLeft
+        | S::ResizeLeft => &icons::ARROW_LEFT,
         S::NextTerminal
         | S::NextTerminalInSession
         | S::NextTab
         | S::NextSlotTab
         | S::FocusRight
+        | S::ResizeRight
         | S::Tab(_) => &icons::ARROW_RIGHT,
         _ => &icons::COMMAND,
     }

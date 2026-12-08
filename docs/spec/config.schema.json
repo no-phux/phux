@@ -1529,11 +1529,12 @@
           ]
         },
         "keys": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "`[rune.keys]`: a chord such as `\"cmd+shift+d\"` and the command it\nruns, or `\"none\"` to take a built-in chord away.",
-          "type": "object"
+          "allOf": [
+            {
+              "$ref": "#/definitions/RuneKeys"
+            }
+          ],
+          "description": "`[rune.keys]`: a chord such as `\"cmd+shift+d\"`, or a sequence such\nas `\"ctrl+b>v\"`, and the command it runs, or `\"none\"` to take a\nbuilt-in chord away. `[rune.keys.modes.NAME]` holds a key mode."
         },
         "markdown-viewer": {
           "default": null,
@@ -1686,6 +1687,35 @@
             "boolean",
             "null"
           ]
+        },
+        "which-key-delay-ms": {
+          "default": null,
+          "description": "Milliseconds after the first key of a `[rune.keys]` sequence before\na panel lists the keys that can follow; 400 when unset.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RuneKeys": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "`[rune.keys]`: chords and sequences, and the key modes beside them.",
+      "properties": {
+        "modes": {
+          "additionalProperties": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "description": "`[rune.keys.modes.NAME]`: keys that act without their sequence\nwhile the mode is on. `\"enter-mode:NAME\"` turns a mode on;\n`\"exit-mode\"`, or Esc unless the mode binds it, turns it off.",
+          "type": "object"
         }
       },
       "type": "object"
@@ -2854,7 +2884,8 @@
         "tab-bar": null,
         "theme": null,
         "title-bar": null,
-        "wheel-arrows": null
+        "wheel-arrows": null,
+        "which-key-delay-ms": null
       },
       "description": "`[rune]`: settings the Rune desktop app reads; ignored elsewhere."
     },

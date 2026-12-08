@@ -164,6 +164,44 @@ names are the kebab-case ids of the
 `next-tab`, `tab-1`, `palette`, `settings`, ...); an unknown name is reported
 as `no command named NAME`. Menus still show the built-in chords.
 
+### Rune sequences and modes
+
+A key holding `>` is a sequence, tmux's prefix in the desktop app: press
+the keys one after another. Each key is a chord, or a plain key as the TUI
+writes one (`v`, `%`, `V` for Shift-V). Hesitate after the first key for
+`[rune] which-key-delay-ms` (400 when unset) and a panel lists the keys
+that can follow.
+
+```toml
+[rune]
+which-key-delay-ms = 400
+
+[rune.keys]
+"ctrl+b>v" = "split-right"
+"ctrl+b>%" = "split-down"
+"ctrl+b>r" = "enter-mode:resize"
+
+# Plain keys that act while the mode is on, no ctrl+b first.
+[rune.keys.modes.resize]
+left = "resize-left"
+right = "resize-right"
+up = "resize-up"
+down = "resize-down"
+enter = "exit-mode"
+```
+
+- A sequence never eats a key it does not bind: a key that does not
+  continue it ends the sequence and goes on as typed, to the terminal or
+  a chord. <kbd>Esc</kbd> only ends it.
+- `enter-mode:NAME` turns on `[rune.keys.modes.NAME]`, and the panel names
+  it while it is on. `exit-mode`, or <kbd>Esc</kbd> unless the mode binds
+  it, turns it off. A key the mode does not bind acts as outside the mode.
+- `resize-left`, `resize-right`, `resize-up` and `resize-down` move the
+  focused pane's nearest divider a step, as an arrow on a focused divider
+  does.
+- The palette and Keyboard Shortcuts list a sequence with its keys apart:
+  `ctrl+b>v` shows as ⌃B V on macOS and Ctrl+B V elsewhere.
+
 ## Inspecting and debugging
 
 `phux config keys [ACTION]` prints every binding in effect, merged exactly as

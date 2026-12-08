@@ -9,6 +9,7 @@ use phux_protocol::wire::frame::{Command, FrameKind};
 
 mod continuity;
 mod geometry;
+mod keys;
 mod ownership;
 mod pointer;
 

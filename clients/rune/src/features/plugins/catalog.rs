@@ -17,8 +17,7 @@ impl Loaded {
             return Err(format!("[rune.keys] {}", problems.join("; ")));
         }
         let snapshot = CatalogSnapshot::from_entries(path, &config.plugins, generation);
-        let mut keys =
-            crate::keys::Keymap::new(&config.rune.keys, config.rune.key_defaults != Some(false));
+        let mut keys = crate::keys::Keymap::from_file(&config.rune);
         for portable in snapshot.effective_shortcuts(&keys.occupied()) {
             keys.plugin_default(
                 &portable.shortcut,

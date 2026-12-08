@@ -430,7 +430,8 @@ impl Desk {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);
         let updated = updated | crate::features::before_poll(self);
-        let mut arrived = self.expire_notice(tx);
+        // The which-key panel's coming up moves as a notice's going does.
+        let mut arrived = self.expire_notice(tx) | self.which_key_due(clock);
         let updated = updated | arrived;
         let Some(client) = self.connection.client.clone() else {
             self.animate_arrivals(arrived, false, tx);

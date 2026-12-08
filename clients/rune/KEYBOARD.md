@@ -51,3 +51,9 @@ Close Other Tabs, Close Tabs to the Right, Move Pane to New Tab and Close
 Other Panes are also in the palette with no chord of their own; bind one in
 `[rune.keys]` as `close-other-tabs`, `close-tabs-to-right`,
 `break-pane-to-tab` or `close-other-panes`.
+
+## Key sequences and modes
+
+`[rune.keys]` binds sequences such as `"ctrl+b>v"` and key modes such as a
+resize mode, with a which-key panel after the first key; see
+[Rune sequences and modes](../../docs/keys.md#rune-sequences-and-modes).

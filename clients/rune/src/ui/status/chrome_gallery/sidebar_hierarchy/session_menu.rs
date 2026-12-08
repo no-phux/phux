@@ -108,7 +108,7 @@ fn context_menu_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     let size = (1100, 720);
     for (dark, theme) in [(true, "dark"), (false, "light")] {
-        for scene in ["sidebar-session-menu", "tab-menu", "pane-menu"] {
+        for scene in ["sidebar-session-menu", "tab-menu", "pane-menu", "which-key"] {
             let mut rt = window(size, dark, "normal");
             match scene {
                 "sidebar-session-menu" => open_menu(&mut rt, 1),
@@ -124,11 +124,11 @@ fn context_menu_visual_review_frames() {
                     d.pointer.submenu = true;
                     d.pointer.menu = Some(rune::PointerPress { x: 420.0, y: 60.0 });
                 }),
+                "which-key" => which_key(&mut rt),
                 _ => rt.update(|d, _| {
                     d.pointer.menu = Some(rune::PointerPress { x: 520.0, y: 200.0 });
                 }),
             }
-            assert!(rt.state.pointer.menu.is_some(), "{scene}");
             let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
             let mut renderer = rune::render::Renderer::new(&gpu.device, format);
             renderer.set_srgb_blend(true);
@@ -136,4 +136,29 @@ fn context_menu_visual_review_frames() {
             super::super::sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
         }
     }
+}
+
+/// Control-B pressed and left: the which-key panel lists what can follow.
+fn which_key(rt: &mut Runtime<Desk>) {
+    let mut file = phux_config_core::RuneCfg::default();
+    for (key, name) in [
+        ("ctrl+b>v", "split-right"),
+        ("ctrl+b>%", "split-down"),
+        ("ctrl+b>z", "zoom-pane"),
+        ("ctrl+b>x", "close-terminal"),
+        ("ctrl+b>w>n", "next-tab"),
+    ] {
+        file.keys.chords.insert(key.to_owned(), name.to_owned());
+    }
+    rt.update(|d, tx| {
+        d.features.keys = crate::keys::Keymap::from_file(&file);
+        let mods = rune::Mods {
+            ctrl: true,
+            ..rune::Mods::default()
+        };
+        let key = rune::Key::Text("b".into());
+        d.key(&rune::KeyEvent { key, mods }, tx);
+        d.which_key_due(f64::MAX);
+    });
+    assert!(rt.state.features.typing.shown);
 }

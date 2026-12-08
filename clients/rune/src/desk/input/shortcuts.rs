@@ -8,6 +8,10 @@ use rune::Tx;
 use crate::desk::{Desk, NoticeKind};
 use crate::keys::Shortcut;
 
+/// How far a resize key moves a divider, as a share of its split: the
+/// step an arrow on a focused divider takes.
+const RESIZE_STEP: f32 = 0.05;
+
 impl Desk {
     pub fn shortcut(&mut self, action: Shortcut, tx: &mut Tx) {
         // A chord or menu pick with right Command held is not the chief's tap.
@@ -46,9 +50,7 @@ impl Desk {
             Shortcut::ScrollPageDown => self.scroll_page(2),
             Shortcut::ScrollHalfPageUp => self.scroll_page(-1),
             Shortcut::ScrollHalfPageDown => self.scroll_page(1),
-            Shortcut::ClearSelection => {
-                self.clear_copy_selection();
-            }
+            Shortcut::ClearSelection => _ = self.clear_copy_selection(),
             Shortcut::PromptUp => self.scroll(Scroll::Prompt(-1)),
             Shortcut::PromptDown => self.scroll(Scroll::Prompt(1)),
             Shortcut::Palette => self.toggle_palette(),
@@ -69,10 +71,7 @@ impl Desk {
             Shortcut::WhatWorksHere => self.what_works_here(),
             Shortcut::PairPhone => self.open_pairing(),
             Shortcut::RetryConnection => self.reconnect(),
-            Shortcut::CopyDiagnostics => {
-                self.copy_diagnostics(tx);
-                self.say(NoticeKind::Info, "Diagnostics copied.");
-            }
+            Shortcut::CopyDiagnostics => self.copy_diagnostics_saying(tx),
             Shortcut::ToggleFullScreen => tx.toggle_full_screen(),
             Shortcut::KeyboardShortcuts => self.show_shortcuts(),
             Shortcut::EssentialShortcuts => self.show_essentials(),
@@ -95,6 +94,10 @@ impl Desk {
             Shortcut::FocusRight => self.focus_toward(Direction::Right),
             Shortcut::FocusUp => self.focus_toward(Direction::Up),
             Shortcut::FocusDown => self.focus_toward(Direction::Down),
+            Shortcut::ResizeLeft
+            | Shortcut::ResizeRight
+            | Shortcut::ResizeUp
+            | Shortcut::ResizeDown => self.resize_pane(action),
             Shortcut::Find => self.open_find(),
             Shortcut::FindNext => self.step_find(-1),
             Shortcut::FindPrevious => self.step_find(1),
@@ -110,6 +113,22 @@ impl Desk {
             Shortcut::LastPane => self.last_pane(),
             Shortcut::LastTab => self.last_tab(),
         }
+    }
+
+    fn copy_diagnostics_saying(&mut self, tx: &mut Tx) {
+        self.copy_diagnostics(tx);
+        self.say(NoticeKind::Info, "Diagnostics copied.");
+    }
+
+    /// A resize key: the focused pane's nearest divider a step that way.
+    fn resize_pane(&mut self, action: Shortcut) {
+        let (across, step) = match action {
+            Shortcut::ResizeLeft => (true, -RESIZE_STEP),
+            Shortcut::ResizeRight => (true, RESIZE_STEP),
+            Shortcut::ResizeUp => (false, -RESIZE_STEP),
+            _ => (false, RESIZE_STEP),
+        };
+        self.nudge_divider(across, step);
     }
 
     fn active_tab(&self) -> Option<usize> {

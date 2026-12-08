@@ -241,6 +241,11 @@ pub(crate) const COMMANDS: &[Command] = &[
         [Chord::cmd(Cap::Down).alt()],
         [Chord::ctrl(Cap::Down).alt()]
     ),
+    // A resize mode's keys: bound in `[rune.keys]`, or from the palette.
+    row!(Shortcut::ResizeLeft, "Resize Pane Left", [], []),
+    row!(Shortcut::ResizeRight, "Resize Pane Right", [], []),
+    row!(Shortcut::ResizeUp, "Resize Pane Up", [], []),
+    row!(Shortcut::ResizeDown, "Resize Pane Down", [], []),
     row!(Shortcut::NextTerminal, "Next Terminal", [m(']')], [l(']')]),
     row!(
         Shortcut::PreviousTerminal,
@@ -462,7 +467,7 @@ fn id(action: Shortcut) -> String {
 mod user;
 #[cfg(test)]
 pub(crate) use user::action_of;
-pub(crate) use user::{Keymap, bind};
+pub(crate) use user::{Keymap, bind, display, named};
 #[cfg(test)]
 use user::{lookup, user_keys};
 
