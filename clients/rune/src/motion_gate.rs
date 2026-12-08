@@ -214,9 +214,7 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
     let named = name.to_owned();
     let job = move || {
         film::recording(&named);
-        let rec = scenario();
-        times::report(&named, &rec);
-        rec
+        times::timed(&named, scenario)
     };
     (name.to_owned(), Box::new(job))
 }
@@ -254,4 +252,5 @@ fn motion_gate() {
     .flatten()
     .collect();
     motion_gate::gate_rows(cells, &allow);
+    times::verdict();
 }

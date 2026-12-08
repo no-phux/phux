@@ -23,6 +23,24 @@ times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
 virtual clock is not the same as on time, and a gesture that rebuilds
 the view per move shows here.
 
+## The frame budget
+
+```sh
+just rune-motion-budget            # every desktop cell, one at a time
+just rune-motion-budget sidebar/   # the cells whose name contains "sidebar/"
+```
+
+`MOTION_GATE_TIMES=strict` turns those times into a gate
+(`src/motion_gate/times.rs`): cells run one at a time, and a desktop cell
+fails when its p95 frame runs past 8.33 ms (120 Hz) or more than one frame
+in fifty runs past twice that. A cell that rebuilds the world each frame
+(the palette, a sidebar fold, a divider drag) fails here though it moves
+smoothly on the virtual clock. A cell slower by design gets a row in
+`OVERRIDES` with its reason, as an allow row does. The phone's cells are
+printed, not held. The times are wall time, so the recipe refuses to judge
+(exit 3) on a machine whose load is past its core count; CI runs it on the
+macOS host without blocking until its baseline has held for a week.
+
 ## Animation styles
 
 Settings' Animation row (`[rune] motion`) picks Natural (the house
