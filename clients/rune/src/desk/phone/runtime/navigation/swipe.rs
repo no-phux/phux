@@ -3,8 +3,8 @@
 //! in. Driven through real touches.
 
 use super::*;
+use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::swipe::Swipe;
-use crate::desk::phone::touch::Feedback;
 use rune::TouchPhase::{Ended, Moved, Started};
 
 fn scene() -> (std::sync::Arc<Client>, Runtime<Desk>) {
@@ -144,14 +144,14 @@ fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
     rt.touch(9, Moved, x - 150.0, y, 1.032);
     tick(&mut rt, 1.032);
     assert_eq!(
-        rt.state.phone.as_ref().unwrap().feedback,
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         None,
         "a tab's distance is not enough to leave the session"
     );
     rt.touch(9, Moved, x - 240.0, y, 1.048);
     tick(&mut rt, 1.048);
     assert_eq!(
-        rt.state.phone.as_mut().unwrap().feedback.take(),
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Threshold),
         "a firmer detent where lifting crosses over"
     );
@@ -199,7 +199,7 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
     let page = swipe(&rt).page;
     assert!(page > 0.0 && page < 120.0, "{page}: resists past the end");
     assert!(rt.find("phone-session-peek").is_none());
-    assert_eq!(rt.state.phone.as_ref().unwrap().feedback, None);
+    assert_eq!(crate::desk::phone::haptics::Feedback::taken(&mut rt), None);
     rt.touch(9, Ended, x + 200.0, y, 1.032);
     tick(&mut rt, 1.032);
     assert_eq!(rt.state.selected_session_name(), Some(first));
@@ -237,7 +237,7 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let thick = crate::ui::element(&rt, "phone-drawer-frost").fill.a;
     assert!(thin > 0.0 && thin < thick, "{thin} thickens to {thick}");
     assert_eq!(
-        rt.state.phone.as_mut().unwrap().feedback.take(),
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Detent)
     );
     rt.touch(9, Ended, 204.0, y, 1.3);

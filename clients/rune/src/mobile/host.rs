@@ -56,24 +56,19 @@ pub fn viewport_changed(rt: &mut rune::Runtime<State>) {
 /// What the last frame asked of the system.
 ///
 /// An embedded runtime reaches no pasteboard, link opener or haptics; the
-/// host that owns them answers.
+/// host that owns them answers. `haptics` lists every haptic asked for
+/// since the last frame, oldest first, by its generator's name.
 /// Every copy here is plain: this app writes no secret to the clipboard.
 pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
-    use crate::desk::phone::touch::Feedback;
     let menu = crate::desk::phone::navigation::native::export(rt);
     let menu_request = crate::desk::phone::navigation::native::current(&mut rt.state);
     let copied = rt.copy_request.take();
     let copied = copied.as_ref().map(|write| write.content().text());
     let urls = rt.take_url_requests();
+    let haptics = rt.take_haptics().into_iter();
+    let haptics: Vec<_> = haptics.map(crate::desk::phone::haptics::name).collect();
     let state = &mut rt.state;
     let presence = state.take_presence();
-    let feedback = state.phone.as_mut().and_then(|phone| phone.feedback.take());
-    let feedback = feedback.map(|feedback| match feedback {
-        Feedback::Hold => "hold",
-        Feedback::Copied => "copied",
-        Feedback::Detent => "detent",
-        Feedback::Threshold => "threshold",
-    });
     let attached = state.connection.status == phux_client_runtime::control::Status::Attached;
     let native = state.native.as_mut();
     let (connection, paste, attach, attaching, in_app) =
@@ -96,7 +91,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let attaching = attaching.filter(|_| paste || attach.is_some());
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
-        "open_urls": urls, "open_in_app": in_app, "feedback": feedback, "presence": presence,
+        "open_urls": urls, "open_in_app": in_app, "haptics": haptics, "presence": presence,
         "attached": attached})
 }
 
@@ -281,7 +276,6 @@ fn srgb(color: rune::Color) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desk::phone::touch::Feedback;
 
     fn runtime() -> rune::Runtime<State> {
         let target = phux_client_runtime::Target::uds("/tmp/not-used");
@@ -357,12 +351,13 @@ mod tests {
                 let mut rt = runtime();
                 let quiet = json!({"connection": false, "paste": false, "attach": null,
             "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
-            "open_urls": [], "open_in_app": [], "feedback": null, "presence": null,
+            "open_urls": [], "open_in_app": [], "haptics": [], "presence": null,
             "attached": false});
                 assert_eq!(take_requests(&mut rt), quiet);
                 rt.update(|state, tx| {
                     state.toggle_machines();
-                    state.phone.as_mut().unwrap().feedback = Some(Feedback::Hold);
+                    tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Medium));
+                    tx.haptic(rune::Haptic::Selection);
                     tx.copy("selected words".to_owned());
                     let native = state.native.as_mut().unwrap();
                     native.paste_requested = true;
@@ -372,7 +367,8 @@ mod tests {
                     take_requests(&mut rt),
                     json!({"connection": true, "paste": true, "attach": null,
                 "attaching": null, "copied_text": "selected words", "menu": null, "menu_request": null,
-                "open_urls": [], "open_in_app": ["http://localhost:5173/"], "feedback": "hold",
+                "open_urls": [], "open_in_app": ["http://localhost:5173/"],
+                "haptics": ["medium", "selection"],
                 "presence": null,
                 "attached": false})
                 );

@@ -76,7 +76,7 @@ fn strip(
             phone.latched(latch),
             p,
         )
-        .on_press(move |d: &mut Desk| d.toggle_latch(latch))
+        .on_press_tx(move |d: &mut Desk, tx| d.toggle_latch(latch, tx))
     };
     let strip = row()
         .key("phone-strip")

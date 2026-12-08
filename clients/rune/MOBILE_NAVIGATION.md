@@ -19,6 +19,10 @@ their add and overflow actions inline as simple glyphs.
 The iPhone opens on the canvas. Tap the terminal to type, or use **Show keyboard**
 or **Show composer** in Terminal actions. Dismissing the keyboard hides the
 entire key bar. While typing, the arrow drag pad stays pinned by default.
+It sends an arrow per 16 points dragged, up to three times as many when the
+finger moves fast, and keeps sending while the finger rests at least two steps
+out from where it landed (after a third of a second, faster the further out),
+until it comes back within a step or lifts. Each batch of arrows ticks once.
 Escape, Tab, modifiers, Control C, individual
 arrows, Home/End, Page Up/Down, shell symbols and Paste live in the scrolling
 middle. Field editing and accessibility-sized text move the pad into the strip

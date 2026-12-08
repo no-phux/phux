@@ -30,6 +30,7 @@ final class RuneView: UIView {
     private var controls: NativeControls?
     private let attachments = Attachments()
     private let heldMenu = HeldMenu()
+    private lazy var haptics = Haptics(view: self)
     private let path = NWPathMonitor()
     /// A tapped card's link, until Rune can take it.
     private var link: String?
@@ -283,13 +284,7 @@ final class RuneView: UIView {
             else { continue }
             browse(url)
         }
-        switch requests["feedback"] as? String {
-        case "hold": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case "copied": UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case "detent": UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case "threshold": UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-        default: break
-        }
+        haptics.play(requests["haptics"] as? [String] ?? [])
         attached = requests["attached"] as? Bool ?? false
         if qualification == nil { AgentCard.shared.update(requests["presence"]) }
         if requests["connection"] as? Bool == true { connectionRequested?() }
@@ -380,6 +375,8 @@ final class RuneView: UIView {
 
     private func touches(_ touches: Set<UITouch>, phase: UInt32) {
         guard active else { return }
+        // Whatever the finger does next plays with its frame.
+        if phase == 0 { haptics.prepare() }
         for touch in touches {
             let key = ObjectIdentifier(touch)
             if phase == 0 { nextIdentity += 1; identities[key] = nextIdentity }

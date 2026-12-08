@@ -2,8 +2,8 @@
 //! grouped cards that fold, quiet sessions folded under their names, and a
 //! hold on a row for its menu.
 use super::*;
+use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::navigation::Held;
-use crate::desk::phone::touch::Feedback;
 use crate::num;
 
 mod ergonomics;
@@ -168,7 +168,7 @@ fn a_hold_on_a_pane_opens_its_menu_with_a_tick_and_never_types() {
         Some(Held::Pane(ResourceId::local(3), "phux".into()))
     );
     assert_eq!(
-        rt.state.phone.as_ref().unwrap().feedback,
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Hold)
     );
     assert_eq!(

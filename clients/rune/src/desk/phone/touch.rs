@@ -20,6 +20,7 @@ use rune::{Drag, Mods, Phase, PointerButton, Tx};
 use super::super::input::selection::Selected;
 use super::super::mouse::Press;
 use super::super::{Desk, NoticeKind};
+use super::haptics::Feedback;
 use super::{spatial::Axis, swipe::EDGE};
 
 /// How far a finger travels, in points, before its touch is a drag.
@@ -40,20 +41,6 @@ const FRICTION_PROGRAM: f32 = 5.0;
 /// The longest step one tick coasts, in seconds, after a stalled frame.
 const MAX_STEP: f64 = 0.05;
 const FRAME: Duration = Duration::from_millis(8);
-
-/// Feedback a native host plays: a phone has haptics, Rune has none yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Feedback {
-    /// A hold was recognised: a selection or a program's drag began.
-    Hold,
-    /// Something was copied.
-    Copied,
-    /// A sideways drag crossed the point where lifting commits it.
-    Detent,
-    /// A sideways drag crossed the point where lifting steps over into
-    /// another session: firmer than a tab's detent.
-    Threshold,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -194,12 +181,12 @@ impl Desk {
                 self.select(terminal, Phase::Move, at[0], at[1], WORDS);
             }
             Mode::Report => self.pointer(terminal, &press(Phase::Move, at, 1), tx),
-            Mode::Page => self.page_move(travel[0]),
+            Mode::Page => self.page_move(travel[0], tx),
             Mode::Pane => {
                 tx.animated();
                 self.move_pane_swipe(travel);
             }
-            Mode::Pull => self.pull_move(travel[0]),
+            Mode::Pull => self.pull_move(travel[0], tx),
             Mode::Pending => {}
         }
     }
@@ -332,13 +319,7 @@ impl Desk {
             None => self.copy(tx),
         }
         self.say(NoticeKind::Info, "Copied");
-        self.phone_feedback(Feedback::Copied);
-    }
-
-    pub(in crate::desk) const fn phone_feedback(&mut self, feedback: Feedback) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.feedback = Some(feedback);
-        }
+        self.phone_feedback(Feedback::Copied, tx);
     }
 
     /// The gesture's clockwork, once a poll: a hold coming due, a scroll's
@@ -346,6 +327,7 @@ impl Desk {
     pub(in crate::desk) fn phone_touch_tick(&mut self, tx: &mut Tx) -> bool {
         let landed = self.land_swipe(tx);
         self.time_touch(tx);
+        self.pad_tick(tx);
         landed | self.coast(tx)
     }
 
@@ -444,7 +426,7 @@ impl Desk {
         } else {
             self.pointer(&terminal, &press(Phase::Down, at, 1), tx);
         }
-        self.phone_feedback(Feedback::Hold);
+        self.phone_feedback(Feedback::Hold, tx);
     }
 
     fn release_scroll(&mut self) {

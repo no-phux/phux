@@ -7,7 +7,7 @@
 //! flick does for a long drag, as a phone's pager and its edge drawers do.
 
 use super::super::Desk;
-use super::touch::Feedback;
+use super::haptics::Feedback;
 use crate::num;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
@@ -221,7 +221,7 @@ impl Desk {
     }
 
     /// The finger's sideways travel since it landed, paging.
-    pub(super) fn page_move(&mut self, dx: f32) {
+    pub(super) fn page_move(&mut self, dx: f32, tx: &mut rune::Tx) {
         let w = self.stage_w();
         let next = self.page_target(dx);
         let shown = match &next {
@@ -241,13 +241,15 @@ impl Desk {
         phone.swipe.paging = true;
         phone.swipe.arrival = None;
         phone.swipe.leaving = None;
-        if let Some(touch) = phone.touch.as_mut() {
-            tick(&mut touch.across.past, past, detent, &mut phone.feedback);
+        if let Some(touch) = phone.touch.as_mut()
+            && tick(&mut touch.across.past, past)
+        {
+            self.phone_feedback(detent, tx);
         }
     }
 
     /// The finger's sideways travel from the edge, pulling the drawer.
-    pub(super) fn pull_move(&mut self, dx: f32) {
+    pub(super) fn pull_move(&mut self, dx: f32, tx: &mut rune::Tx) {
         let w = self.stage_w();
         let pulled = dx.clamp(0.0, w);
         let past = pulled >= w * PULL_COMMIT;
@@ -255,9 +257,10 @@ impl Desk {
             return;
         };
         phone.swipe.pull = Some(pulled);
-        if let Some(touch) = phone.touch.as_mut() {
-            let detent = Feedback::Detent;
-            tick(&mut touch.across.past, past, detent, &mut phone.feedback);
+        if let Some(touch) = phone.touch.as_mut()
+            && tick(&mut touch.across.past, past)
+        {
+            self.phone_feedback(Feedback::Detent, tx);
         }
     }
 
@@ -333,17 +336,12 @@ impl Desk {
     }
 }
 
-/// Play `detent` as the drag crosses into committing, not back out.
-pub(super) const fn tick(
-    past: &mut bool,
-    now: bool,
-    detent: Feedback,
-    feedback: &mut Option<Feedback>,
-) {
-    if now && !*past {
-        *feedback = Some(detent);
-    }
+/// Whether the drag just crossed into committing, not back out: when its
+/// detent plays.
+pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
+    let crossed = now && !*past;
     *past = now;
+    crossed
 }
 
 #[cfg(test)]
@@ -434,11 +432,10 @@ mod tests {
 
     #[test]
     fn the_detent_ticks_once_on_the_way_in() {
-        let (mut past, mut feedback) = (false, None);
-        tick(&mut past, true, Feedback::Detent, &mut feedback);
-        assert_eq!(feedback.take(), Some(Feedback::Detent));
-        tick(&mut past, true, Feedback::Detent, &mut feedback);
-        tick(&mut past, false, Feedback::Detent, &mut feedback);
-        assert_eq!(feedback, None);
+        let mut past = false;
+        assert!(tick(&mut past, true));
+        assert!(!tick(&mut past, true));
+        assert!(!tick(&mut past, false));
+        assert!(tick(&mut past, true), "again after backing out");
     }
 }

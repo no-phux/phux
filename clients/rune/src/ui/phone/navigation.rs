@@ -102,7 +102,7 @@ fn modal(layer: El, page: Page, title: &'static str, open: bool, p: &Look) -> El
     }
     frame
         .modal(true, Desk::close_phone_navigation)
-        .on_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
+        .on_key(|d: &mut Desk, event, tx| d.phone_navigation_key(event, tx))
         .on_paste(|_: &mut Desk, _, _| {})
 }
 
@@ -377,7 +377,7 @@ fn search(phone: &Phone, p: &Look) -> El {
         )
         .on_edit(phone_query)
         .on_input_change(Desk::phone_search_edited)
-        .on_input_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
+        .on_input_key(|d: &mut Desk, event, tx| d.phone_navigation_key(event, tx))
         .on_submit(|d: &mut Desk, tx| d.blur_phone_search(tx));
     let search = row()
         .key("phone-session-search")

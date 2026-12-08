@@ -6,6 +6,7 @@ mod fixture;
 mod ime;
 mod input;
 mod motion;
+mod pad;
 mod picker;
 mod refit;
 mod swipe;

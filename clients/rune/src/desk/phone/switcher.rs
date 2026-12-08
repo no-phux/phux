@@ -5,9 +5,9 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 use rune::{Drag, Key, Live, Phase, Tx};
 
 use super::super::Desk;
+use super::haptics::Feedback;
 use super::navigation::Page;
 use super::swipe::{Across, FLICK_MIN, PAGE_COMMIT, rubber, tick};
-use super::touch::Feedback;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Switcher {
@@ -73,14 +73,14 @@ impl Card {
     /// A move: the card where the finger has it, or a rubber band's give
     /// where nothing lies beyond, ticking once as it crosses its point. A
     /// finger that went upright first is not the card's.
-    fn follow(self, slide: &mut Slide, drag: &Drag, feedback: &mut Option<Feedback>) {
+    fn follow(self, slide: &mut Slide, drag: &Drag) -> bool {
         let finger = slide.finger.get_or_insert_with(|| Finger {
             across: Across::new(self.clock),
             sideways: drag.dx.abs() > drag.dy.abs(),
             past: false,
         });
         if !finger.sideways {
-            return;
+            return false;
         }
         finger.across.sample(drag.dx, self.clock);
         let (dx, w) = (drag.dx, self.w);
@@ -91,7 +91,7 @@ impl Card {
         };
         slide.shift.snap([shown, 0.0]);
         let past = self.beyond(dx) && dx.abs() >= w * PAGE_COMMIT;
-        tick(&mut finger.past, past, Feedback::Detent, feedback);
+        tick(&mut finger.past, past)
     }
 
     /// The lift: past its point or flicked, the step to page and whether
@@ -257,13 +257,13 @@ impl Desk {
     }
 
     /// The arrows and keys: a step with its detent.
-    pub(crate) fn step_phone_switcher(&mut self, step: isize) {
-        self.step_switcher(step, true);
+    pub(crate) fn step_phone_switcher(&mut self, step: isize, tx: &mut Tx) {
+        self.step_switcher(step, true, tx);
     }
 
     /// Preview the session `step` places over, ticking a detent unless a
     /// swipe already ticked its own crossing.
-    fn step_switcher(&mut self, step: isize, detent: bool) {
+    fn step_switcher(&mut self, step: isize, detent: bool, tx: &mut Tx) {
         let Some((_, index, len)) = self.switcher_selection() else {
             return;
         };
@@ -275,7 +275,7 @@ impl Desk {
         {
             page.index = next;
             if detent {
-                phone.feedback = Some(Feedback::Detent);
+                tx.haptic(Feedback::Detent.haptic());
             }
             self.request_session_preview();
         }
@@ -311,15 +311,17 @@ impl Desk {
         };
         let paged = match drag.phase {
             Phase::Down => {
-                self.switcher_slide(|slide, _| slide.finger = None);
+                self.switcher_slide(|slide| slide.finger = None);
                 None
             }
             Phase::Move => {
-                self.switcher_slide(|slide, feedback| card.follow(slide, drag, feedback));
+                if self.switcher_slide(|slide| card.follow(slide, drag)) == Some(true) {
+                    self.phone_feedback(Feedback::Detent, tx);
+                }
                 None
             }
             Phase::Up => self
-                .switcher_slide(|slide, _| card.release(slide, drag))
+                .switcher_slide(|slide| card.release(slide, drag))
                 .flatten(),
         };
         let Some((step, detent)) = paged else {
@@ -328,17 +330,13 @@ impl Desk {
             return;
         };
         tx.wake_after(std::time::Duration::ZERO);
-        self.step_switcher(step, detent);
+        self.step_switcher(step, detent, tx);
     }
 
-    /// `f` on the switcher's slide and the phone's haptic, if it is open.
-    fn switcher_slide<T>(
-        &mut self,
-        f: impl FnOnce(&mut Slide, &mut Option<Feedback>) -> T,
-    ) -> Option<T> {
-        let phone = self.phone.as_mut()?;
-        let page = phone.switcher.as_mut()?;
-        Some(f(&mut page.slide, &mut phone.feedback))
+    /// `f` on the switcher's slide, if it is open.
+    fn switcher_slide<T>(&mut self, f: impl FnOnce(&mut Slide) -> T) -> Option<T> {
+        let page = self.phone.as_mut()?.switcher.as_mut()?;
+        Some(f(&mut page.slide))
     }
 
     /// A paged card drawn beside the stage settles into place, a frame
@@ -353,10 +351,10 @@ impl Desk {
         false
     }
 
-    pub(super) fn switcher_key(&mut self, key: &Key) -> bool {
+    pub(super) fn switcher_key(&mut self, key: &Key, tx: &mut Tx) -> bool {
         match key {
-            Key::Left => self.step_phone_switcher(-1),
-            Key::Right => self.step_phone_switcher(1),
+            Key::Left => self.step_phone_switcher(-1, tx),
+            Key::Right => self.step_phone_switcher(1, tx),
             Key::Enter => self.confirm_phone_switcher(),
             _ => return false,
         }

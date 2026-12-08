@@ -330,5 +330,5 @@ See [Native input](./NATIVE_INPUT.md) for editor ownership and accessory keys.
 Remaining qualification/integration is tracked in Beads: provisioned device
 and TestFlight, OS-driven keyboard/IME tests, physical-camera recognition and
 real-device Tailscale sign-in/SSH qualification,
-VoiceOver mapping, file/image clipboard, haptics beyond a hold and a copy,
+VoiceOver mapping, file/image clipboard, physical-device haptics,
 hardware-keyboard repeat, landscape and Android. See [MOBILE.md](../MOBILE.md) for the desktop/native distinction.
