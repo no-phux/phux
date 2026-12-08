@@ -15,9 +15,8 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
-use phux_client_runtime::draw::{
-    BackgroundRun, BlockCell, Decoration, DecorationKind, DrawList, TextRun, Theme, Underline,
-};
+use phux_client_runtime::draw::underline::Lines;
+use phux_client_runtime::draw::{BackgroundRun, BlockCell, Decoration, DrawList, TextRun, Theme};
 use phux_client_runtime::publication::{GridFrame, Rgb};
 use rune::text::advance;
 use rune::{Color, El, Family, TextStyle, el, memo, text};
@@ -33,7 +32,10 @@ mod features;
 mod fringe;
 mod glyphs;
 mod images;
+mod lines;
 mod missing;
+
+use lines::{block, decoration};
 
 /// Inter, which replacing Rune's built-in fonts has to name again; a Nerd
 /// Font, for the private-use icons no system face has; and Paper Mono, the
@@ -87,8 +89,9 @@ pub struct Metrics {
     pub cell_h: f32,
     /// Added to the face's advance so it equals `cell_w`.
     tracking: f32,
-    /// An underline's thickness: a device pixel per 13 points of text.
-    line: f32,
+    /// Where underlines, strikethroughs and overlines go, in device pixels
+    /// (`lines::face_lines`): the same in a zoomed view.
+    lines: Lines,
     /// OpenType features the text is shaped with (`FONT_FEATURES`), as a
     /// CSS `font-feature-settings` list; empty is the face's defaults.
     features: &'static str,
@@ -107,14 +110,18 @@ impl Metrics {
         };
         let snap = |points: f32| ((points * scale).round().max(1.0)) / scale;
         let cell_w = snap(natural);
-        Self {
+        let cells = Self {
             font_size,
             scale,
             cell_w,
             cell_h: snap(font_size * 1.3),
             tracking: cell_w - natural,
-            line: (font_size / 13.0).round().max(1.0) / scale,
+            lines: Lines::new(0, 0.0, 0.0, 0.0),
             features: "",
+        };
+        Self {
+            lines: lines::face_lines(&cells),
+            ..cells
         }
     }
 
@@ -134,7 +141,7 @@ impl Metrics {
             cell_w: self.cell_w / k,
             cell_h: self.cell_h / k,
             tracking: self.tracking / k,
-            line: self.line / k,
+            lines: self.lines,
             features: self.features,
         }
     }
@@ -249,6 +256,7 @@ impl Row<'_> {
         metrics.cell_h.to_bits().hash(&mut state);
         metrics.font_size.to_bits().hash(&mut state);
         metrics.features.hash(&mut state);
+        metrics.lines.hash(&mut state);
         for run in &self.backgrounds {
             (run.start, run.end).hash(&mut state);
             hash_color(run.color, &mut state);
@@ -307,52 +315,6 @@ fn rect(m: &Metrics, col: u16, cells: u16) -> El {
         .size(f32::from(cells) * m.cell_w, m.cell_h)
 }
 
-fn decoration(m: &Metrics, line: &Decoration<Color>) -> El {
-    let thick = m.line;
-    let y = match line.kind {
-        DecorationKind::Underline(_) => m.cell_h - thick * 2.0,
-        DecorationKind::Strikethrough => m.cell_h * 0.55,
-        DecorationKind::Overline => 0.0,
-    };
-    let height = match line.kind {
-        DecorationKind::Underline(Underline::Double) => thick * 3.0,
-        _ => thick,
-    };
-    let base = rect(m, line.start, line.end.saturating_sub(line.start))
-        .absolute(f32::from(line.start) * m.cell_w, y);
-    let base = base.h(height);
-    match line.kind {
-        DecorationKind::Underline(Underline::Double) => base
-            .child(el().w_full().h(thick).fill(faint(line.color, line.faint)))
-            .child(
-                el().absolute(0.0, thick * 2.0)
-                    .w_full()
-                    .h(thick)
-                    .fill(faint(line.color, line.faint)),
-            ),
-        DecorationKind::Underline(Underline::Dotted | Underline::Dashed) => {
-            base.fill(faint(line.color, line.faint).alpha(0.7))
-        }
-        _ => base.fill(faint(line.color, line.faint)),
-    }
-}
-
-fn block(m: &Metrics, cell: &BlockCell<Color>) -> El {
-    let mut host = rect(m, cell.col, 1);
-    for region in cell.regions {
-        let eighth = |v: u8, cell: f32| f32::from(v) * cell / 8.0;
-        host = host.child(
-            el().absolute(eighth(region.x, m.cell_w), eighth(region.y, m.cell_h))
-                .size(
-                    eighth(region.width, m.cell_w),
-                    eighth(region.height, m.cell_h),
-                )
-                .fill(faint(cell.color, cell.faint)),
-        );
-    }
-    host
-}
-
 fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
     perf::ROWS_BUILT.incr();
     let mut out = el().w_full().h(m.cell_h).a11y_hidden();
@@ -397,6 +359,7 @@ pub(crate) fn paint(
         frame.last_seq,
         (blink_on, fringe),
         (metrics.font_size.to_bits(), metrics.cell_w.to_bits()),
+        metrics.lines,
         selection.key(),
         bold,
     );
