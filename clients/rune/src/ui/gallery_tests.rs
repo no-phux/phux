@@ -11,6 +11,7 @@ use crate::test_support::drive::settle;
 use crate::test_support::server;
 use crate::theme::Theme;
 
+mod a11y;
 pub(super) mod fixture;
 mod palette;
 mod sheets;
