@@ -53,7 +53,11 @@ fn a_session_at_a_folder_is_named_after_it_when_free() {
 }
 
 #[test]
-fn dock_picks_run_only_their_three_commands() {
+fn dock_picks_run_only_their_four_commands() {
+    assert_eq!(
+        dock_command("phux://dock/new-window"),
+        Some(Shortcut::NewWindow)
+    );
     assert_eq!(
         dock_command("phux://dock/new-terminal"),
         Some(Shortcut::NewTerminal)
@@ -79,7 +83,10 @@ fn the_dock_menu_lists_the_sessions_or_else_the_inbox() {
         menu.tasks.iter().map(|(title, _)| title.clone()).collect()
     };
     let empty = desk.dock_menu();
-    assert_eq!(titles(&empty), ["New Tab", "New Session", "Open Inbox"]);
+    assert_eq!(
+        titles(&empty),
+        ["New Window", "New Tab", "New Session", "Open Inbox"]
+    );
     assert!(empty.sessions.is_empty());
 
     let sessions = vec![
@@ -88,7 +95,7 @@ fn the_dock_menu_lists_the_sessions_or_else_the_inbox() {
     ];
     desk.connection.topology = Some(crate::desk::topology(sessions, Vec::new()));
     let menu = desk.dock_menu();
-    assert_eq!(titles(&menu), ["New Tab", "New Session"]);
+    assert_eq!(titles(&menu), ["New Window", "New Tab", "New Session"]);
     let link = "phux://session/my%20work".to_owned();
     assert_eq!(
         menu.sessions,

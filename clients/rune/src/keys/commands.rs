@@ -108,7 +108,15 @@ macro_rules! tab {
 
 pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::NewTerminal, "New Tab", [m('t')], [l('t')]),
-    row!(Shortcut::NewSession, "New Session", [m('n')], [l('n')]),
+    // ⌘N is every Mac app's new window; elsewhere Ctrl+Shift+N stays a
+    // session, as it always was.
+    row!(Shortcut::NewWindow, "New Window", [m('n')], [l('n').alt()]),
+    row!(
+        Shortcut::NewSession,
+        "New Session",
+        [m('n').shift()],
+        [l('n')]
+    ),
     row!(
         Shortcut::JumpToAttention,
         "Jump to What Needs You",

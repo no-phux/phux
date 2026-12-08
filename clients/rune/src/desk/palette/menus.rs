@@ -49,6 +49,7 @@ pub(crate) fn with_menus(app: App<Desk>) -> App<Desk> {
         item!(None, Settings),
         item!(None, CheckForUpdates),
         item!(FILE, NewTerminal),
+        item!(FILE, NewWindow),
         item!(FILE, NewSession),
         item!(FILE, SwitchSession),
         item!(FILE, NextSession),

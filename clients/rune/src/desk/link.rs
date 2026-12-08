@@ -246,7 +246,7 @@ impl Desk {
     /// Route this connection's wakes and alerts into Rune's loop.
     pub(super) fn watch(&mut self, waker: rune::Waker) {
         self.waker = Some(waker.clone());
-        self.inbox.alerts.listen(waker.clone());
+        self.listen_alerts(&waker);
         if let Some(client) = &self.connection.client {
             client.set_listener(std::sync::Arc::new(Wake(waker)));
             client.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
@@ -368,7 +368,7 @@ impl Desk {
 
     /// Start the updater once it knows which CLI and server it manages.
     pub(super) fn start_updater(&mut self) {
-        if self.native.is_some() || self.quick.is_some() {
+        if self.native.is_some() || !self.is_main() {
             return;
         }
         if std::mem::replace(&mut self.link.updater_started, true) {

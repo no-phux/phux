@@ -72,6 +72,7 @@ mod quick_look;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;
+mod saved;
 mod screenshot;
 mod seen;
 mod sessions;
@@ -85,6 +86,7 @@ pub(crate) mod updates;
 mod view_intent;
 pub(crate) mod views;
 pub(crate) mod window_frame;
+pub(crate) mod windows;
 mod worker;
 mod worktree;
 
@@ -213,7 +215,7 @@ pub struct Desk {
     launch: Resolved,
     waker: Option<Waker>,
     /// Settings that outlive the window: text size, the sidebar.
-    prefs: rune::prefs::Prefs,
+    prefs: saved::Saved,
     /// Directory of the shared first-run step. Tests leave this empty until
     /// they pass a temp directory; production is the server state directory.
     onboarding_dir: Option<PathBuf>,
@@ -349,7 +351,7 @@ impl Desk {
             link: link::Link::default(),
             launch,
             waker: None,
-            prefs,
+            prefs: prefs.into(),
             onboarding_dir: onboarding::default_state_dir(),
             activities: crate::activity::Activities::default(),
             blink_on: true,

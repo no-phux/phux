@@ -26,6 +26,7 @@ impl Desk {
             Shortcut::LockTab => self.toggle_tab_lock(),
             Shortcut::CloseSession => self.close_session(),
             Shortcut::NewSession => self.new_session(),
+            Shortcut::NewWindow => self.new_window(),
             Shortcut::NextTerminal => self.cycle(1),
             Shortcut::PreviousTerminal => self.cycle(-1),
             Shortcut::NextSlotTab => self.cycle_slot_tab(1),

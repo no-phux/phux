@@ -261,8 +261,7 @@ impl Desk {
             NoteLevel::Warn | NoteLevel::Info => NoticeKind::Info,
         };
         self.say(kind, text);
-        let seen = self.focused && self.on_screen().contains(terminal);
-        if note.level != NoteLevel::Info && !seen && self.settings.notifications {
+        if self.posts_note(terminal, note.level) {
             self.inbox.alerts.post_now(Alert {
                 // One per pane, so a newer note replaces the last.
                 id: format!("{terminal}:note"),
@@ -275,6 +274,18 @@ impl Desk {
             });
         }
         true
+    }
+
+    /// Whether a note at `level` for `terminal` is also a system
+    /// notification: a `warn` or `error` one whose pane is out of sight,
+    /// posted by the main window alone. Another window on the same server
+    /// toasts it but would post it twice, and its click would reach only
+    /// the main window, which doesn't know the id.
+    fn posts_note(&self, terminal: &ResourceId, level: NoteLevel) -> bool {
+        if !self.posts_alerts() || level == NoteLevel::Info || !self.settings.notifications {
+            return false;
+        }
+        !(self.focused && self.on_screen().contains(terminal))
     }
 
     /// The front toast goes; the one behind it comes forward.
@@ -425,6 +436,29 @@ mod tests {
             "{}",
             notice.text
         );
+    }
+
+    #[test]
+    fn only_the_main_window_posts_a_notes_system_notification() {
+        let pane = ResourceId::local(3);
+        let mut main = desk();
+        main.settings.notifications = true;
+        main.focused = false;
+        assert!(main.posts_note(&pane, NoteLevel::Error), "out of sight");
+        assert!(!main.posts_note(&pane, NoteLevel::Info), "info only toasts");
+        let mut extra = desk();
+        extra.settings.notifications = true;
+        extra.focused = false;
+        extra.machines.extra = Some("window-2".to_owned());
+        assert!(!extra.posts_note(&pane, NoteLevel::Error), "no second post");
+        let note = Note {
+            level: NoteLevel::Error,
+            title: "build failed".to_owned(),
+            body: None,
+            at: 1,
+        };
+        assert!(extra.note_posted(&pane, &note), "it still toasts");
+        assert!(extra.notice.is_some());
     }
 
     #[test]

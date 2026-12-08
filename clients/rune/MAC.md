@@ -1,17 +1,28 @@
 # phux on the Mac
 
-What the desktop app does with macOS beyond its window. Everything here
+What the desktop app does with macOS beyond its windows. Everything here
 needs the packaged app (`cargo xtask package`): it is declared in the
 bundle's `Info.plist`.
 
+- **More windows.** ⌘N (**File › New Window**, or the Dock menu) opens
+  another window on the same machine as the one in front, a step down and
+  right of it, with a new session; ⌘⇧N starts a new session in the window
+  you're in. Each window has its own connection, session, tabs and focus,
+  and **Window** lists them all. What the system hands the app (Open With,
+  services, the Dock menu, AppleScript) goes to the window in front. The
+  first window keeps its frame for the next launch, checks for updates and
+  posts the notifications (other windows still toast a note); closing it
+  while another is open only hides it, and the app quits with its last
+  window unless the quick terminal's chord is on.
+  Settings changed in one window reach the others at the next launch.
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
   on the Dock icon and `open -a "Phux Rune" DIR` open a new tab at that
   folder; a file opens one at its folder.
 - **Services.** Finder's services menu has **New phux Terminal at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).
-- **Dock menu.** **New Tab**, **New Session** and your sessions, or
-  **Open Inbox** when there are none.
+- **Dock menu.** **New Window**, **New Tab**, **New Session** and the front
+  window's sessions, or **Open Inbox** when there are none.
 - **AppleScript.** Script Editor's **Open Dictionary** lists three commands:
 
   ```applescript
@@ -23,8 +34,9 @@ bundle's `Info.plist`.
   ```
 
   `run command` opens a tab that runs the line in your login shell and then
-  stays on the shell. A folder must exist on this Mac; while the window shows
-  another machine, a folder is refused.
+  stays on the shell. Each acts in the window in front. A folder must exist
+  on this Mac; while that window shows another machine, a folder is
+  refused.
 - **Privacy prompts.** Programs in a terminal inherit the app's privacy
   identity, so macOS asks on phux's behalf when one wants the camera, the
   microphone, contacts, location or another protected resource. The prompt
@@ -36,9 +48,8 @@ bundle's `Info.plist`.
 
 ## Not yet
 
-- **More windows.** Rune can open more (`rune::open_window`), but the app
-  keeps one connection, frame, services provider, AppleScript target and
-  Dock menu per process.
+- **Moving a tab to another window.** Each window shows its own sessions;
+  a tab can't be dragged out to a window of its own or into another one.
 - **Shortcuts actions.** App Intents are Swift types whose metadata Xcode
   generates at build time, and this app is built by Cargo alone. AppleScript
   covers scripting until then.

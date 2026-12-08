@@ -29,6 +29,8 @@ pub enum Shortcut {
     Paste,
     NewTerminal,
     NewSession,
+    /// Another window, with its own connection, showing a new session.
+    NewWindow,
     NextTerminal,
     PreviousTerminal,
     /// The shown session's terminals only, tab by tab in pane order.

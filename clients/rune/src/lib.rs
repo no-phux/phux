@@ -1,6 +1,6 @@
 //! phux on Rune: the desktop client.
 //!
-//! One window over the shared client runtime: a sidebar of every session
+//! Windows over the shared client runtime, each a sidebar of every session
 //! and terminal the server lists, the selected terminal, and a status line.
 
 mod activity;
@@ -64,6 +64,10 @@ use rune::{AppSpec, Chrome};
 /// The desktop entry's name, and what `phux omarchy setup` tags as a terminal.
 const APP_ID: &str = "sh.phux.rune";
 const TRAFFIC_LIGHT_TOP: f32 = 14.0;
+/// A desktop window's size when nothing says otherwise, and its smallest,
+/// in points.
+const DESKTOP_SIZE: (f32, f32) = (1100.0, 720.0);
+const DESKTOP_MIN_SIZE: (f32, f32) = (640.0, 360.0);
 const DESKTOP_CHROME: Chrome = Chrome {
     full_size_content: true,
     traffic_lights: Some((14.0, TRAFFIC_LIGHT_TOP)),
@@ -130,7 +134,7 @@ pub fn run_desktop() {
     let (size, min_size) = if phone {
         ((393.0, 852.0), (320.0, 568.0))
     } else {
-        ((1100.0, 720.0), (640.0, 360.0))
+        (DESKTOP_SIZE, DESKTOP_MIN_SIZE)
     };
     // The desktop window reopens at the size it closed at, and where it was
     // unless `new-window-screen` names a display.
@@ -148,39 +152,52 @@ pub fn run_desktop() {
     perf::report_to_file();
     let mut app = desk::with_menus(rune::App::new(spec));
     let window = prepare_window(&mut app, &resolved, phone);
+    let app = app.init(move || {
+        let mut desk = Desk::new(&resolved).with_phone(phone);
+        // Use the requested geometry before the root reports its first
+        // layout, so the sidebar doesn't resize under the launch message.
+        let zoom = desk.ui_zoom();
+        desk.window_laid_out([size.0 / zoom, size.1 / zoom]);
+        desk.machines.window = Some(window.clone());
+        desk.onboarding.dock.window = Some(window);
+        desk.machines.pending = argv_links;
+        desk
+    });
+    let app = ordinary(app, position)
+        // With the quick terminal's chord set, closing the window keeps the
+        // app for the chord; the Dock brings the window back. While another
+        // window is open, closing this one only hides it.
+        .keep_running()
+        // What the system opens with the app reaches this, the first window,
+        // and goes on to the window in front.
+        .on_open_url(|desk: &mut Desk, url, tx| {
+            let url = url.to_owned();
+            desk.for_front(tx, move |desk, tx| desk.open_from_system(&url, tx));
+        })
+        // Finder's Open With, a drop on the Dock icon, `open -a`: a tab at
+        // each folder (`CFBundleDocumentTypes` in the bundle's Info.plist).
+        .on_open_files(|desk: &mut Desk, paths, tx| {
+            let paths = paths.to_vec();
+            desk.for_front(tx, move |desk, _| desk.open_files(&paths));
+        });
+    run_app(app, &options, screen);
+}
+
+/// What every ordinary window has, the main one and each New Window opens:
+/// its frame and chrome, and its focus, close and quit hooks.
+fn ordinary(app: rune::App<Desk>, position: Option<(i32, i32)>) -> rune::App<Desk> {
     // Linux: the titlebar is the app's own. Where the compositor draws no
     // frame (GNOME), Rune takes its bar away and adds the caption buttons;
     // KDE, Hyprland and X11 keep theirs.
     #[cfg(target_os = "linux")]
     let app = app.titlebar(rune::Titlebar::new(phux_design::tokens::SPACE.titlebar_h));
-    let app = app
-        .init(move || {
-            let mut desk = Desk::new(&resolved).with_phone(phone);
-            // Use the requested geometry before the root reports its first
-            // layout, so the sidebar doesn't resize under the launch message.
-            let zoom = desk.ui_zoom();
-            desk.window_laid_out([size.0 / zoom, size.1 / zoom]);
-            desk.machines.window = Some(window.clone());
-            desk.onboarding.dock.window = Some(window);
-            desk.machines.pending = argv_links;
-            desk
-        })
-        .chrome(DESKTOP_CHROME)
+    app.chrome(DESKTOP_CHROME)
         .standard_menus()
-        // With the quick terminal's chord set, closing the window keeps the
-        // app for the chord; the Dock brings the window back.
-        .keep_running()
         .on_quit(|desk: &mut Desk, _| {
             desk.flush_closed_tabs();
             desk.save_frame();
         })
-        .on_close(|desk: &mut Desk, tx| {
-            desk.save_frame();
-            desk.cancel_screenshot();
-            if !desk.keeps_running() {
-                tx.quit();
-            }
-        })
+        .on_close(|desk: &mut Desk, tx| desk.window_closed(tx))
         // Transparent so the glass slider can show Liquid Glass behind the
         // chrome; the root paints it solid until glass is turned up.
         .window_options(rune::WindowOptions {
@@ -191,13 +208,21 @@ pub fn run_desktop() {
         // Rune's native host drops on_modifiers; keep logical events.
         .modifier_keys()
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
-        .on_focus(|desk: &mut Desk, focused, _| desk.focus_changed(focused))
-        .on_open_url(|desk: &mut Desk, url, tx| desk.open_from_system(url, tx))
-        // Finder's Open With, a drop on the Dock icon, `open -a`: a tab at
-        // each folder (`CFBundleDocumentTypes` in the bundle's Info.plist).
-        .on_open_files(|desk: &mut Desk, paths, _| desk.open_files(paths))
-        .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn());
-    run_app(app, &options, screen);
+        .on_focus(|desk: &mut Desk, focused, _| desk.window_focus(focused))
+        .on_frame_drawn(|rt: &rune::Runtime<Desk>| rt.state.drawn())
+}
+
+/// A window New Window opens, at `size` points and `position` pixels, whose
+/// `Desk` `init` makes from the window's own handle as it starts. Closing it
+/// ends it, unlike the main window.
+pub(crate) fn extra_window(
+    size: (f32, f32),
+    position: Option<(i32, i32)>,
+    init: impl FnOnce(rune::AppHandle<Desk>) -> Desk + 'static,
+) -> rune::App<Desk> {
+    let app = desk::with_menus(rune::App::new(app_spec(size, DESKTOP_MIN_SIZE)));
+    let me = app.handle();
+    ordinary(app.init(move || init(me)), position)
 }
 
 /// Register the ordinary main window's features and optional quick-terminal panel.
@@ -209,6 +234,7 @@ fn prepare_window(
     // Its chord is registered only after the windows have started.
     let panel = (!phone).then(|| desk::quick::add(app, resolved.clone()));
     let window = app.handle();
+    desk::windows::register(desk::windows::MAIN, window.clone());
     features::launch(&window);
     if let Some(panel) = panel {
         window.update(move |desk, _| desk.arm_quick(panel));

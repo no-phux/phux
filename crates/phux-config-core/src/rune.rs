@@ -56,7 +56,8 @@ pub struct RuneCfg {
     /// the window's top edge) or `"hidden"`.
     pub title_bar: Option<TitleBar>,
     /// The display a new window opens on: `"current"` (where the window was
-    /// when it closed), `"mouse"` (the one under the pointer) or `"main"`.
+    /// when it closed; New Window, beside the window in front), `"mouse"`
+    /// (the one under the pointer) or `"main"`.
     pub new_window_screen: Option<NewWindowScreen>,
     /// Global chord that shows and hides the quick terminal, such as
     /// `"ctrl+backquote"`; unset or `"none"` leaves it off.
@@ -137,7 +138,8 @@ pub enum TitleBar {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum NewWindowScreen {
-    /// Where the window was when it closed, on a display still connected.
+    /// Where the window was when it closed, on a display still connected;
+    /// New Window opens beside the window in front.
     #[default]
     Current,
     /// The display under the pointer.

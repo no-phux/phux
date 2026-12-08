@@ -485,6 +485,10 @@ impl Desk {
         }
         let items = self.inbox_items();
         self.keep_pick(&items);
+        if !self.posts_alerts() {
+            self.inbox.synced = Some(inputs);
+            return relisted;
+        }
         let (focused, open) = (inputs.focused, inputs.open);
         let (on_screen, enabled) = (&inputs.on_screen, inputs.enabled);
         let muted = &self.inbox.muted;
