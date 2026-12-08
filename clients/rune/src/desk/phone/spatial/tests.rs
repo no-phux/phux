@@ -4,6 +4,7 @@ mod axis;
 mod coast;
 mod divider;
 mod fixture;
+mod flick;
 mod ime;
 mod input;
 mod motion;

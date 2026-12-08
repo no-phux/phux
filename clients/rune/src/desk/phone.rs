@@ -184,10 +184,15 @@ impl Phone {
         self.travel != [0.0; 2]
     }
 
+    /// Drop a swipe toward a split. A canvas a finger has let go of keeps
+    /// springing home at the speed it was handed: a committed swipe's own
+    /// focus change lands here, and re-setting its travel would start it
+    /// again from rest.
     pub(super) fn reset_navigation(&mut self) {
-        self.navigation = None;
+        if self.navigation.take().is_some() || self.travelling() {
+            self.follow.travel_home([0.0; 2]);
+        }
         self.travel = [0.0; 2];
-        self.follow.travel_home([0.0; 2]);
         self.fling = None;
         self.refit = None;
     }

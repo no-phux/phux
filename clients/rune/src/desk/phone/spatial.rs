@@ -338,11 +338,13 @@ impl Desk {
             .flatten();
         // Committed, the canvas is already where the finger left it beside
         // the next pane's camera: it carries on from there at its speed.
-        if let Some(phone) = self.phone.as_mut() {
-            phone.follow.travel_home([vx * resistance, vy * resistance]);
-        }
+        // The focus change comes first, so nothing it resets can start the
+        // canvas again from rest after the speed is handed on.
         if let Some(next) = next {
             self.focus_pane(&next);
+        }
+        if let Some(phone) = self.phone.as_mut() {
+            phone.follow.travel_home([vx * resistance, vy * resistance]);
         }
     }
 }
