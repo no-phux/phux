@@ -19,14 +19,27 @@ type Answer = Result<LoginItemStatus, String>;
 pub struct LoginItem {
     /// `None` until the first read lands.
     pub status: Option<LoginItemStatus>,
+    /// Whether `status` still stands. It lapses whenever Settings closes or
+    /// the window comes back, since System Settings (where an approval is
+    /// given) may have changed it meanwhile, so the row asks again.
+    fresh: bool,
     asking: bool,
     done: (Sender<Answer>, Receiver<Answer>),
+}
+
+impl LoginItem {
+    /// Let the last answer go, so Settings asks the system again when it
+    /// next shows.
+    pub const fn lapse(&mut self) {
+        self.fresh = false;
+    }
 }
 
 impl Default for LoginItem {
     fn default() -> Self {
         Self {
             status: None,
+            fresh: false,
             asking: false,
             done: channel(),
         }
@@ -60,11 +73,11 @@ pub(crate) const fn can_change(status: Option<LoginItemStatus>) -> bool {
 
 impl Desk {
     /// Ask the system in the background; `change` registers or unregisters
-    /// first. One question at a time.
-    fn ask_login_item(&mut self, change: Option<bool>) {
+    /// first. One question at a time; false when one is already out.
+    fn ask_login_item(&mut self, change: Option<bool>) -> bool {
         let login = &mut self.settings_ui.login;
         if login.asking {
-            return;
+            return false;
         }
         login.asking = true;
         let send = login.done.0.clone();
@@ -76,15 +89,13 @@ impl Desk {
                 waker();
             }
         });
+        true
     }
 
-    /// Read where it stands the first time Settings shows, and take the
-    /// answers that landed. True when the row changed.
+    /// Take the answers that landed, then read where it stands each time
+    /// Settings shows and whenever the window comes back to it. True when
+    /// the row changed.
     pub(super) fn pump_login_item(&mut self) -> bool {
-        let wanted = self.settings_open && cfg!(target_os = "macos") && self.phone.is_none();
-        if wanted && self.settings_ui.login.status.is_none() {
-            self.ask_login_item(None);
-        }
         let mut changed = false;
         while let Ok(answer) = self.settings_ui.login.done.1.try_recv() {
             self.settings_ui.login.asking = false;
@@ -93,6 +104,12 @@ impl Desk {
                 Ok(status) => self.settings_ui.login.status = Some(status),
                 Err(error) => self.say(NoticeKind::Error, format!("Open at login: {error}")),
             }
+        }
+        let wanted = self.settings_open && cfg!(target_os = "macos") && self.phone.is_none();
+        if !wanted {
+            self.settings_ui.login.lapse();
+        } else if !self.settings_ui.login.fresh && self.ask_login_item(None) {
+            self.settings_ui.login.fresh = true;
         }
         changed
     }
@@ -103,7 +120,7 @@ impl Desk {
         match self.settings_ui.login.status {
             Some(LoginItemStatus::RequiresApproval) => open_login_items(),
             Some(status @ (LoginItemStatus::Enabled | LoginItemStatus::Disabled)) => {
-                self.ask_login_item(Some(!status.is_enabled()));
+                let _ = self.ask_login_item(Some(!status.is_enabled()));
             }
             _ => {}
         }
@@ -132,6 +149,15 @@ mod system {
     use rune::LoginItemStatus;
 
     static STATUS: Mutex<LoginItemStatus> = Mutex::new(LoginItemStatus::Disabled);
+    /// Held by each test that reads or changes `STATUS`, one at a time.
+    pub(super) static SERIAL: Mutex<()> = Mutex::new(());
+
+    /// A change made outside the app, as in System Settings.
+    pub(super) fn change_outside(status: LoginItemStatus) {
+        *STATUS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = status;
+    }
 
     pub(super) fn status() -> LoginItemStatus {
         *STATUS
@@ -180,20 +206,35 @@ mod tests {
         assert!(can_change(Some(LoginItemStatus::Disabled)));
     }
 
+    /// Pump until an answer lands.
+    fn wait(rt: &mut rune::Runtime<Desk>) {
+        for _ in 0..200 {
+            if rt.state.pump_login_item() && !rt.state.settings_ui.login.asking {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("the login item never answered");
+    }
+
+    /// A Settings window over the test's own login items, starting at
+    /// `start`.
+    fn settings(
+        start: LoginItemStatus,
+    ) -> (std::sync::MutexGuard<'static, ()>, rune::Runtime<Desk>) {
+        let serial = system::SERIAL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        system::change_outside(start);
+        let rt =
+            crate::test_support::app(crate::test_support::settings_window(), (800.0, 500.0), 2.0);
+        (serial, rt)
+    }
+
     #[test]
     fn toggling_registers_and_reads_back_in_memory() {
         // Tests keep their own login items, off this Mac's.
-        let mut rt =
-            crate::test_support::app(crate::test_support::settings_window(), (800.0, 500.0), 2.0);
-        let wait = |rt: &mut rune::Runtime<Desk>| {
-            for _ in 0..200 {
-                if rt.state.pump_login_item() && !rt.state.settings_ui.login.asking {
-                    return;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            panic!("the login item never answered");
-        };
+        let (_serial, mut rt) = settings(LoginItemStatus::Disabled);
         if !cfg!(target_os = "macos") {
             return;
         }
@@ -214,5 +255,35 @@ mod tests {
             rt.state.settings_ui.login.status,
             Some(LoginItemStatus::Disabled)
         );
+    }
+
+    #[test]
+    fn the_row_follows_a_change_made_in_system_settings() {
+        let (_serial, mut rt) = settings(LoginItemStatus::RequiresApproval);
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        wait(&mut rt);
+        let status = |rt: &rune::Runtime<Desk>| rt.state.settings_ui.login.status;
+        assert_eq!(status(&rt), Some(LoginItemStatus::RequiresApproval));
+
+        // The press opens System Settings; the person approves there and
+        // comes back to the window.
+        rt.state.toggle_login_item();
+        system::change_outside(LoginItemStatus::Enabled);
+        rt.state.focus_changed(false);
+        rt.state.focus_changed(true);
+        wait(&mut rt);
+        assert_eq!(status(&rt), Some(LoginItemStatus::Enabled));
+
+        // Turned off there while Settings was closed: reopening reads it.
+        rt.state.settings_open = false;
+        assert!(!rt.state.pump_login_item());
+        system::change_outside(LoginItemStatus::Disabled);
+        rt.state.settings_open = true;
+        wait(&mut rt);
+        assert_eq!(status(&rt), Some(LoginItemStatus::Disabled));
+        assert!(!rt.state.pump_login_item(), "one read per showing");
+        assert!(!rt.state.settings_ui.login.asking);
     }
 }

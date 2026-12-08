@@ -23,17 +23,21 @@ bundle's `Info.plist`.
   the app with System Settings → General → Login Items, so the quick
   terminal's chord, notifications and the Dock's count work from boot. The
   system owns the choice: when it waits for your approval the row says so
-  and opens Login Items; a build outside the app bundle can't register.
+  and opens Login Items, and it reads the system again each time Settings
+  shows or the window comes back, so an approval given there shows at once.
+  A build outside the app bundle can't register.
 - **Quick terminal privacy.** Screen sharing, recordings and screenshots
   leave the quick terminal out (`[rune] quick-terminal-private`, on by
   default; Settings → Terminal). This is the system's best effort, not a
   guarantee against every capture tool.
 - **Dock menu.** **New Tab**, **New Session** and your sessions, or
   **Open Inbox** when there are none.
-- **Menu bar icon.** Settings → Notifications → **Menu bar icon** (`[rune]
-  menu-bar-icon`, off by default) puts a prompt glyph in the menu bar with
-  how many things wait on you beside it. Its menu lists them (a pick goes
-  there), then your sessions, **New Session** and **Show phux**.
+- **Menu bar icon.** Settings → Notifications → **Show in menu bar**
+  (`[rune] menu-bar-icon`, off by default) puts a prompt glyph in the menu
+  bar with how many things wait on you beside it. Its menu lists them (a
+  pick goes there), then your sessions, **New Session** and **Show phux**.
+  While it is up, closing the window keeps the app running, so the icon
+  stays; **Show phux** or the Dock brings the window back.
 - **Actionable notifications.** A held action's notification has
   **Approve** and **Deny**; an agent's typed question has **Reply**, whose
   text goes to that question through the stale-question gate. Neither
