@@ -5,8 +5,11 @@
 name: nix-package
 
 on:
+  schedule:
+    # Nightly at 08:00 UTC (03:00 America/Bogota); main lands direct via ~/fleet/land.sh.
+    - cron: "0 8 * * *"
   pull_request:
-    paths: &paths
+    paths:
       - flake.nix
       - flake.lock
       - nix/**
@@ -14,9 +17,6 @@ on:
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .github/workflows/nix-package.yml
-  push:
-    branches: [main]
-    paths: *paths
   workflow_dispatch:
 
 permissions:
