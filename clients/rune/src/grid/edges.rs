@@ -165,8 +165,13 @@ fn strip(x: f32, y: f32, (w, h): (Option<f32>, Option<f32>), color: Color) -> El
     if let Some(h) = h {
         strip = strip.h(h);
     }
-    // A program's new background lands with its rows, never fading in.
-    strip.fill(color).motion(rune::Spring::NONE)
+    // A program's background lands with its rows: a strip comes, goes and
+    // changes color in the frame its output does, never fading or sliding.
+    strip
+        .fill(color)
+        .motion(rune::Spring::NONE)
+        .transition(rune::Transition::none())
+        .motion_intent(rune::MotionIntent::CUT)
 }
 
 /// `edges` as strips over a pane's padding box, which is `pad` points
@@ -197,13 +202,11 @@ fn strips(edges: &Edges, m: &Metrics, (cols, rows): (u16, u16), pad: f32) -> El 
         let (y, h) = across(span, rows, m.cell_h, pad, corners);
         out.push(strip(beside, y, (None, h), span.color));
     }
-    // As the grid's rows do, the padding lands at once: it comes, goes and
-    // follows the program's output in the frame the output does.
+    // The box is the pane's own padding: it moves and resizes with the
+    // pane, and only the strips in it follow the program's output.
     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .inert()
         .a11y_hidden()
-        .transition(rune::Transition::none())
-        .instant_changes()
         .children(out)
 }
 
