@@ -50,7 +50,7 @@ phux spawn --retain=600 -- make test
   `spawn_failed` and leaves the session holding the failed launch.
 - `--split horizontal` stacks (new pane below), `vertical` places side by
   side; both need `--target`.
-- `--retain=SECS` keeps an exited pane readable by `phux resource show` and
+- `--retain=DURATION` keeps an exited pane readable by `phux resource show` and
   `phux resource wait`. Write it with `=` so a following command is not read
   as the number.
 - If a placed spawn's reply is lost, read its receipt with
@@ -223,6 +223,19 @@ stdout is empty and stderr carries one object:
 
 Branch on `error.code`, never `message`; `phux --capabilities --json` lists
 every code under `error_codes`. A timed-out wait reports `timed_out`.
+`cli_error` is a failure with no more specific code yet; its `exit_code`
+is still the process's status. Warnings printed on the way to a failure
+are in the document's `warnings` array, not on a line of their own.
+
+Setup verbs whose answer is a few sentences (`service install`,
+`config init`, `theme set`, `project trust`) print one document on
+success:
+
+```json
+{"schema_version":1,"command":"config init","ok":true,"lines":["wrote /home/me/.config/phux/config.toml"]}
+```
+
+`lines` is for people; branch on the exit status.
 
 A mutation failure may carry `error.recovery`:
 

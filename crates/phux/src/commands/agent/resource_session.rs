@@ -71,6 +71,9 @@ pub(crate) enum SessionAction {
         /// The session: its resource id, the pane hosting it, or `%name`.
         #[usage(complete = crate::commands::completers::targets)]
         target: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 }
 

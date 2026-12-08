@@ -196,15 +196,16 @@ fn a_detached_spawner_types_into_and_outlives_its_own_spawn() {
 }
 
 /// `TERM` precedence: wire `env` > the `term` field > `defaults.term`
-/// (`xterm-256color`).
+/// (`auto`: xterm-phux where it is installed, else `xterm-256color`).
 #[test]
 fn spawned_term_follows_env_then_field_then_default() {
     phux_server_testkit::run_local(async {
         let (server, mut stream) = attached().await;
         let env = |value: &str| Some(vec![("TERM".to_owned(), value.to_owned())]);
+        let default_term = phux_terminal_api::terminfo::resolve("auto").0;
         let cases = [
             (env("phux-spawn-override"), None, "phux-spawn-override"),
-            (None, None, "xterm-256color"),
+            (None, None, default_term.as_str()),
             (None, Some("phux-term-field"), "phux-term-field"),
             (
                 env("phux-env-wins"),

@@ -51,9 +51,14 @@ pub(crate) enum ChatAction {
             default = "Hello! Welcome to our phux conversation."
         )]
         message: String,
-        /// Minutes the invitation remains redeemable.
-        #[usage(long = "expires-in", default = "10", value_name = "MINUTES")]
-        expires_in: i64,
+        /// How long the invitation remains redeemable, from 1m to 1h. A bare
+        /// number is minutes.
+        #[usage(long = "expires-in", default = "10m", value_name = "DURATION")]
+        expires_in: crate::commands::duration::DurationArg<
+            crate::commands::duration::Minutes,
+            60_000,
+            { crate::commands::duration::HOUR_MS },
+        >,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -169,7 +174,7 @@ pub(crate) fn run(args: ChatArgs, socket: Option<PathBuf>) -> ExitCode {
             &name,
             hub.as_deref(),
             &message,
-            expires_in,
+            expires_in.secs_i64() / 60,
             json.json,
             socket,
         ),

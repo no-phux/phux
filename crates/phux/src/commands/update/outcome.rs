@@ -92,6 +92,8 @@ pub(crate) struct UpdateEnv<'a> {
     /// The live-server handoff — `phux upgrade`'s primitive, injected so the
     /// install path can be exercised without a server.
     pub(crate) handoff: &'a dyn Fn() -> Handoff,
+    /// Told each [`Phase`](super::progress::Phase) as it starts.
+    pub(crate) progress: &'a dyn Fn(super::progress::Phase),
     /// The install this run operates on.
     pub(crate) install: Install,
     /// The minisign public keys a release checksum must be signed by:

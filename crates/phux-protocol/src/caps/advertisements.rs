@@ -247,7 +247,9 @@ where
 
     let term = env("TERM").unwrap_or_default();
     let term_lc = term.to_ascii_lowercase();
-    if term_lc.ends_with("-direct") || term_lc.ends_with("-truecolor") {
+    // Ghostty's and phux's own entries carry `Tc` and `setrgbf`.
+    let truecolor_entry = matches!(term_lc.as_str(), "xterm-phux" | "xterm-ghostty");
+    if truecolor_entry || term_lc.ends_with("-direct") || term_lc.ends_with("-truecolor") {
         return ColorSupport::TrueColor;
     }
     if term_lc.ends_with("-256color") {

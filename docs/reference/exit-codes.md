@@ -17,7 +17,7 @@ Every exit code the `phux` binary uses, from the canonical in-code table that al
 | `2` | Usage error, or the server refused the request. |
 | `3` | Unanswerable: the selector was resolved against a partial view of the fleet (a federation satellite was unreachable). Retry once the link is back — unlike 1, the target may exist. |
 | `4` | Unreachable: the server did not answer within PHUX_TIMEOUT (default 10s), or a remote host never answered the dial. Unlike 1, this is no answer: retry once the server responds. |
-| `124` | `phux wait` gave up because `--timeout` expired. |
+| `124` | A waiting verb (`wait`, `watch`, `resource wait`, `agent wait`, `agent start`, `agent prompt --wait`) gave up because `--timeout` expired. |
 | `125` | `phux run` gave up because `--timeout` expired; otherwise `run` mirrors the exit code of the command it ran, so `phux run … && next` composes like a shell. |
 
 `phux run` exits with the child command's own code on success, so `phux run … && next` composes like a shell. A `--help` or `--version` request exits `0`, including when the reader hangs up early (`phux --help | head`).

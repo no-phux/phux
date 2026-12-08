@@ -97,6 +97,9 @@ pub(crate) enum AgentAction {
         /// Lifecycle evidence from the integration hook.
         #[usage(choices("working", "blocked", "done"))]
         state: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
     /// Block until a pane's agent TRANSITIONS into a lifecycle state
     ///
@@ -292,7 +295,11 @@ pub(crate) enum AgentAction {
         flags: super::action_flags::InstallClaudeFlags,
     },
     /// Remove the claude-in-phux shim and shell activation
-    UninstallClaude,
+    UninstallClaude {
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
     /// Make plain agent commands (`claude`, `codex`, `opencode`, `pi`)
     /// launch inside phux
     ///

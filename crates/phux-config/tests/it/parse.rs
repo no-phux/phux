@@ -99,7 +99,7 @@ fn empty_input_is_full_defaults() {
     assert_eq!(cfg.defaults.cwd_inheritance, CwdInheritance::InheritFocused);
     assert_eq!(cfg.defaults.spawn_on_attach, None);
     assert_eq!(cfg.defaults.session_name_template, "${cwd-basename}");
-    assert_eq!(cfg.defaults.term, "xterm-256color");
+    assert_eq!(cfg.defaults.term, "auto");
     assert_eq!(cfg.defaults.window_size, WindowSize::Smallest);
     assert_eq!(cfg.defaults.history_limit, 50_000);
 }

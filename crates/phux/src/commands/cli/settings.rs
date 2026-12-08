@@ -93,6 +93,10 @@ pub(crate) enum ThemeAction {
         /// A `colors.toml` to follow instead of a catalog name.
         #[usage(long, value_name = "PATH")]
         file: Option<std::path::PathBuf>,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Install a theme from a git URL or a local directory
@@ -121,6 +125,10 @@ pub(crate) enum ThemeAction {
         /// Catalog name.
         #[usage(complete = crate::commands::completers::themes)]
         name: String,
+
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 }
 
@@ -155,6 +163,9 @@ pub(crate) enum OmarchyAction {
         /// Print what would change without writing anything.
         #[usage(long)]
         dry_run: bool,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Show which parts of the Omarchy integration are in place
@@ -171,6 +182,9 @@ pub(crate) enum OmarchyAction {
         /// Print what would change without writing anything.
         #[usage(long)]
         dry_run: bool,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Print every key binding as `KEYS → what it does`, one per line
@@ -334,9 +348,9 @@ pub(crate) enum LuaAction {
         #[usage(long)]
         all: bool,
 
-        /// Stop hearing events after this many seconds.
-        #[usage(long = "for", value_name = "SECONDS")]
-        run_for: Option<f64>,
+        /// Stop hearing events after this long. A bare number is seconds.
+        #[usage(long = "for", value_name = "DURATION")]
+        run_for: Option<crate::commands::duration::DurationArg>,
 
         /// Exit at the first `rex.on` handler that fails.
         #[usage(long)]

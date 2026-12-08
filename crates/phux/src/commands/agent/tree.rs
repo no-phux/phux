@@ -88,9 +88,10 @@ pub(crate) enum TreeAction {
         /// The pane the tree binds to; this process's own pane when absent.
         #[usage(long, value_name = "PANE")]
         pane: Option<String>,
-        /// Milliseconds between reads (default 500).
-        #[usage(long, value_name = "MS")]
-        interval: Option<u64>,
+        /// How long between reads (default 500ms). A bare number is
+        /// milliseconds.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
         /// Deepest nesting to read (default 24).
         #[usage(long, value_name = "N")]
         depth: Option<usize>,
@@ -114,9 +115,9 @@ pub(crate) enum TreeAction {
         /// Stop as soon as a document contains this text.
         #[usage(long, value_name = "TEXT")]
         until: Option<String>,
-        /// Give up after this many seconds.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// Give up after this long. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<crate::commands::duration::DurationArg>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
@@ -148,7 +149,7 @@ pub(super) fn run_tree(action: &TreeAction, socket: Option<PathBuf>) -> ExitCode
                 app,
                 pid: *pid,
                 pane: pane.as_deref(),
-                interval_ms: interval.unwrap_or(500),
+                interval_ms: interval.map_or(500, crate::commands::duration::DurationArg::millis),
                 depth: depth.unwrap_or(24),
                 json: *json,
                 socket,
@@ -167,7 +168,7 @@ pub(super) fn run_tree(action: &TreeAction, socket: Option<PathBuf>) -> ExitCode
                 until: until.as_deref(),
                 out: None,
             },
-            *timeout,
+            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
             *json,
             socket,
         ),

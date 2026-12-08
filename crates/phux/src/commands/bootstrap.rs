@@ -200,7 +200,7 @@ pub(crate) fn run(args: crate::commands::BootstrapArgs, socket: Option<PathBuf>)
         socket,
         client_version,
         port_range,
-        linger,
+        linger: u32::try_from(linger.secs_ceil()).unwrap_or(u32::MAX),
     })
 }
 

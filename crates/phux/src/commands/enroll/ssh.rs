@@ -77,7 +77,8 @@ fn retry_pre_auth_drops(
 }
 
 /// [`ssh_run`] with `stdin` piped to the remote command: how public
-/// enrollment material (a CSR) reaches the far host without entering argv.
+/// material (an enrollment CSR, the xterm-phux terminfo source) reaches the
+/// far host without entering argv.
 pub(crate) fn ssh_run_with_stdin(
     ssh_host: &str,
     argv: &[&str],
@@ -101,9 +102,10 @@ fn ssh_once_with_stdin(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("could not run {}: {err}", program.to_string_lossy()))?;
-    // The input is a few hundred bytes, well under a pipe buffer, so the
-    // write cannot block on output the child has not drained. A remote that
-    // exits without reading is reported by its status, not the broken pipe.
+    // The input is a few KB at most (a CSR, a terminfo source), well under
+    // a pipe buffer, so the write cannot block on output the child has not
+    // drained. A remote that exits without reading is reported by its
+    // status, not the broken pipe.
     if let Some(mut pipe) = child.stdin.take() {
         let _ = pipe.write_all(stdin);
     }

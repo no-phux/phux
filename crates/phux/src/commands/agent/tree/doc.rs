@@ -84,9 +84,9 @@ pub(crate) enum DocAction {
         /// The parent pane; this process's own pane when absent.
         #[usage(long, value_name = "PANE")]
         pane: Option<String>,
-        /// Seconds between rereads (default 2).
-        #[usage(long, value_name = "SECS")]
-        interval: Option<u64>,
+        /// How long between rereads (default 2s). A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg>,
     },
     /// Keep this host's desktop notifications as a Markdown document
     ///
@@ -110,9 +110,9 @@ pub(crate) enum DocAction {
         /// Where each document goes, replacing the file; stdout when absent.
         #[usage(long, value_name = "PATH")]
         out: Option<PathBuf>,
-        /// Give up after this many seconds.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// Give up after this long. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<crate::commands::duration::DurationArg>,
         /// Print JSON instead of text (`phux help json`).
         #[usage(long)]
         json: bool,
@@ -143,7 +143,13 @@ pub(crate) fn run_doc(action: &DocAction, socket: Option<PathBuf>) -> ExitCode {
             name,
             pane,
             interval,
-        } => phux_producer::doc::folder(path, name.as_deref(), pane.as_deref(), *interval, socket),
+        } => phux_producer::doc::folder(
+            path,
+            name.as_deref(),
+            pane.as_deref(),
+            interval.map(crate::commands::duration::DurationArg::secs_ceil),
+            socket,
+        ),
         DocAction::Notifications { name, pane, keep } => {
             phux_producer::doc::notifications(name.as_deref(), pane.as_deref(), *keep, socket)
         }
@@ -159,7 +165,7 @@ pub(crate) fn run_doc(action: &DocAction, socket: Option<PathBuf>) -> ExitCode {
                 until: None,
                 out: out.as_deref(),
             },
-            *timeout,
+            timeout.map(crate::commands::duration::DurationArg::secs_ceil),
             *json,
             socket,
         ),

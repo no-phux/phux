@@ -46,8 +46,14 @@ anything that writes to it. A **report** is one OSC 7501 sequence. A
 
 phux sets `PHUX_TERMINAL_ID` (`7` for pane `@7`) and `PHUX_SOCKET` in every
 local pane. A program that finds both MAY run `phux` with target
-`@$PHUX_TERMINAL_ID`. phux does not set `TERM_PROGRAM`; `TERM` is
-`defaults.term`, and `COLORTERM=truecolor` is always set. A program that
+`@$PHUX_TERMINAL_ID`. Every pane also gets `TERM_PROGRAM=phux` and
+`TERM_PROGRAM_VERSION` (the server's version). `TERM` is `defaults.term`:
+by default `xterm-phux` once `phux terminfo setup` has installed it, else
+`xterm-256color`. `COLORTERM=truecolor` is always set.
+A pane never inherits the identity of
+the terminal the server was started from (`ITERM_SESSION_ID`, `LC_TERMINAL`,
+`KITTY_WINDOW_ID`, `WEZTERM_PANE` and the like). A program or launch that
+sets `TERM_PROGRAM` itself keeps its value. A program that
 only writes OSC 7501 needs none of this.
 
 ## Program status (OSC 7501)

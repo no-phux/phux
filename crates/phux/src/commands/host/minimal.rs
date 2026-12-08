@@ -71,6 +71,9 @@ pub(crate) enum MinimalAction {
         /// Skip the watcher service; run `phux host minimal watch` yourself.
         #[usage(long)]
         no_service: bool,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Join each running box that has not joined, and forget destroyed ones
@@ -82,6 +85,9 @@ pub(crate) enum MinimalAction {
     Sync {
         #[usage(flatten)]
         opts: MinimalOpts,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 
     /// Run `sync` every few seconds until stopped; what the service runs
@@ -89,23 +95,24 @@ pub(crate) enum MinimalAction {
         #[usage(flatten)]
         opts: MinimalOpts,
 
-        /// Seconds between passes.
-        #[usage(
-            long,
-            value_name = "SECS",
-            default = "2",
-            default_value_t = 2,
-            validate = "int(value) >= 1 && int(value) <= 3600",
-            validate_error = "must be between 1 and 3600 seconds"
-        )]
-        interval: u64,
+        /// How long between passes, from 1s to 1h. A bare number is seconds.
+        #[usage(long, value_name = "DURATION", default = "2s")]
+        interval: crate::commands::duration::DurationArg<
+            crate::commands::duration::Secs,
+            1_000,
+            { crate::commands::duration::HOUR_MS },
+        >,
     },
 
     /// Undo `setup`: stop the watcher, remove the loadout, forget every box
     ///
     /// Running boxes keep their phux; they stop reaching this hub because
     /// their credentials are revoked.
-    Remove,
+    Remove {
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
 }
 
 /// Flags every `phux host minimal` action takes.
@@ -122,24 +129,33 @@ pub(crate) struct MinimalOpts {
 }
 
 pub(super) fn run(action: &MinimalAction) -> ExitCode {
-    let result = match action {
-        MinimalAction::Setup {
-            opts,
-            box_phux,
-            no_service,
-        } => setup(opts, box_phux.as_deref(), *no_service),
-        MinimalAction::Sync { opts } => {
-            Context::new(opts).and_then(|ctx| ctx.sync(&mut Memory::default()))
-        }
-        MinimalAction::Watch { opts, interval } => {
-            Context::new(opts).and_then(|ctx| ctx.watch(Duration::from_secs(*interval)))
-        }
-        MinimalAction::Remove => remove(),
+    let (json, command) = match action {
+        MinimalAction::Setup { json, .. } => (*json, "host minimal setup"),
+        MinimalAction::Sync { json, .. } => (*json, "host minimal sync"),
+        MinimalAction::Watch { .. } => (false, "host minimal watch"),
+        MinimalAction::Remove { json } => (*json, "host minimal remove"),
     };
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(err) => json_err::emit(false, &err, 1),
-    }
+    crate::output::prose_as_json(json, command, || {
+        let result = match action {
+            MinimalAction::Setup {
+                opts,
+                box_phux,
+                no_service,
+                ..
+            } => setup(opts, box_phux.as_deref(), *no_service),
+            MinimalAction::Sync { opts, .. } => {
+                Context::new(opts).and_then(|ctx| ctx.sync(&mut Memory::default()))
+            }
+            MinimalAction::Watch { opts, interval } => {
+                Context::new(opts).and_then(|ctx| ctx.watch(interval.get()))
+            }
+            MinimalAction::Remove { .. } => remove(),
+        };
+        match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => json_err::emit(json, &err, 1),
+        }
+    })
 }
 
 /// What `sync` needs: the `min` CLI, the address boxes dial, and the record

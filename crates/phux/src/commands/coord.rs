@@ -17,6 +17,7 @@ use std::process::ExitCode;
 
 use phux_work::{Claim, ClaimFilter, ClaimOutcome, ReleaseClaim, RenewClaim, TakeClaim};
 
+use super::duration::DurationArg;
 use super::json_err::{self, codes};
 
 mod delivery;
@@ -86,9 +87,10 @@ pub(crate) enum MailAction {
     /// it again, while `read` still shows it unread. `text` is the mail
     /// framed for the agent, or null when there is none.
     Wait {
-        /// Seconds to wait when there is no mail; 0 answers at once. Default 300, at most 3600.
-        #[usage(long, value_name = "SECS")]
-        timeout: Option<u64>,
+        /// How long to wait when there is no mail; 0 answers at once.
+        /// Default 5m, at most 1h. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        timeout: Option<DurationArg>,
         /// At most this many messages, oldest first. Default and most 16.
         #[usage(long, value_name = "N")]
         limit: Option<u32>,
@@ -141,9 +143,10 @@ pub(crate) enum ClaimAction {
         /// Share with shared acquisitions; taking never renews a live lease.
         #[usage(long)]
         shared: bool,
-        /// Seconds until the claim lapses unless renewed. Default 3600, at most 86400.
-        #[usage(long, value_name = "SECS")]
-        ttl: Option<u64>,
+        /// How long until the claim lapses unless renewed. Default 1h, at
+        /// most 24h. A bare number is seconds.
+        #[usage(long, value_name = "DURATION")]
+        ttl: Option<DurationArg>,
         /// Why, shown to anyone the claim blocks.
         #[usage(long, value_name = "TEXT")]
         note: Option<String>,
@@ -157,9 +160,10 @@ pub(crate) enum ClaimAction {
         /// The fence returned when this acquisition was granted.
         #[usage(value_name = "FENCE")]
         fence: u64,
-        /// New lifetime from now. Default 3600, at most 86400 seconds.
-        #[usage(long, value_name = "SECS")]
-        ttl: Option<u64>,
+        /// New lifetime from now. Default 1h, at most 24h. A bare number is
+        /// seconds.
+        #[usage(long, value_name = "DURATION")]
+        ttl: Option<DurationArg>,
         #[usage(flatten)]
         me: AsOpt,
         #[usage(flatten)]
@@ -238,7 +242,7 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
             ..
         } => delivery::wait(
             delivery::WaitArgs {
-                timeout: *timeout,
+                timeout: timeout.map(DurationArg::secs_ceil),
                 limit: *limit,
                 until_stdin_closes: *until_stdin_closes,
             },
@@ -280,7 +284,7 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
         } => take(
             paths,
             *shared,
-            *ttl,
+            ttl.map(DurationArg::secs_ceil),
             note.as_deref(),
             &whoami(me),
             json.json,
@@ -290,7 +294,12 @@ pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
             ttl,
             me,
             json,
-        } => renew(*fence, *ttl, &whoami(me), json.json),
+        } => renew(
+            *fence,
+            ttl.map(DurationArg::secs_ceil),
+            &whoami(me),
+            json.json,
+        ),
         ClaimAction::Release { fence, me, json } => release(*fence, &whoami(me), json.json),
         ClaimAction::List { path, holder, json } => {
             list(path.as_deref(), holder.clone(), json.json)

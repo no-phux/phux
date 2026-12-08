@@ -86,16 +86,18 @@ pub(crate) struct ServerArgs {
     #[usage(long)]
     pub(crate) hub: bool,
 
-    /// Exit once no client has been connected for SECS, even if panes are
-    /// still running, counted from startup. For ephemeral test or CI
-    /// servers. Without it the server lives until its last pane is gone.
-    #[usage(
-        long = "exit-after-idle",
-        value_name = "SECS",
-        validate = "int(value) >= 1 && int(value) <= 86400",
-        validate_error = "must be between 1 and 86400 seconds"
-    )]
-    pub(crate) exit_after_idle: Option<u64>,
+    /// Exit once no client has been connected for this long (1s to 24h; a
+    /// bare number is seconds), even if panes are still running, counted
+    /// from startup. For ephemeral test or CI servers. Without it the
+    /// server lives until its last pane is gone.
+    #[usage(long = "exit-after-idle", value_name = "DURATION")]
+    pub(crate) exit_after_idle: Option<
+        crate::commands::duration::DurationArg<
+            crate::commands::duration::Secs,
+            1_000,
+            { crate::commands::duration::DAY_MS },
+        >,
+    >,
 
     /// Deprecated: the server keeps its sessions across a restart itself.
     /// Still keeps the archive `phux archive export` writes at PATH up to
@@ -224,8 +226,11 @@ pub(crate) enum ServiceAction {
 
         /// Print the unit (and the restore wrapper) to stdout without
         /// writing or loading anything.
-        #[usage(long)]
+        #[usage(long, conflicts("--json"))]
         print: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
     },
 
     /// Bring an installed unit's restart policy up to date, in place
@@ -235,15 +240,24 @@ pub(crate) enum ServiceAction {
     /// policy takes effect at the next login or reboot.
     Reconcile {
         /// Print the reconciled unit to stdout without writing anything.
-        #[usage(long)]
+        #[usage(long, conflicts("--json"))]
         print: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
     },
 
     /// Unload the unit and remove what `install` wrote
-    Uninstall,
+    Uninstall {
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
 
     /// Report whether a unit is installed and running
-    Status,
+    Status {
+        #[usage(flatten)]
+        json: JsonOpt,
+    },
 
     /// Show the supervised server's log
     Logs {
@@ -262,5 +276,8 @@ pub(crate) enum ServiceAction {
         /// Report how many would be removed, and remove nothing.
         #[usage(long)]
         dry_run: bool,
+
+        #[usage(flatten)]
+        json: JsonOpt,
     },
 }

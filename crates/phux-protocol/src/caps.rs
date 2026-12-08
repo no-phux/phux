@@ -64,6 +64,7 @@ mod tests {
             ),
             (&[("TERM", "xterm-256color")], ColorSupport::Indexed256),
             (&[("TERM", "xterm-direct")], ColorSupport::TrueColor),
+            (&[("TERM", "xterm-phux")], ColorSupport::TrueColor),
             (&[("TERM", "xterm")], ColorSupport::Indexed16),
             (&[("TERM", "dumb")], ColorSupport::Mono),
             (

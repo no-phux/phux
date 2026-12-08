@@ -19,7 +19,7 @@ struct GrantRequest<'a> {
     paths: &'a WorkloadPaths,
     target: &'a str,
     access: ShareAccess,
-    ttl: &'a str,
+    ttl: super::ShareTtl,
     no_expiry: bool,
     ticket: bool,
     file: Option<&'a std::path::Path>,
@@ -44,7 +44,7 @@ fn grant(request: &GrantRequest<'_>) -> Result<Report, CliError> {
             "pass --ttl, up to 12h; a grant with no expiry is not a share grant",
         ));
     }
-    let ttl_seconds = parse_ttl(ttl)?;
+    let ttl_seconds = ttl.secs_i64();
     let scope = ShareScope::from_target(*access, target).map_err(grammar_error)?;
     let grants = vec![scope.to_string()];
     let expires_at = Timestamp::now().as_second().saturating_add(ttl_seconds);
@@ -242,40 +242,6 @@ fn revoke_ticket(paths: &WorkloadPaths, id: &str) -> Result<Report, CliError> {
     })
 }
 
-/// `1h`, `30m`, `90s`, or a bare number of seconds, in `1..=12h`.
-pub(crate) fn parse_ttl(text: &str) -> Result<i64, CliError> {
-    let (number, unit) = match text.as_bytes().last().copied() {
-        Some(b'h') => (&text[..text.len() - 1], 3600),
-        Some(b'm') => (&text[..text.len() - 1], 60),
-        Some(b's') => (&text[..text.len() - 1], 1),
-        _ => (text, 1),
-    };
-    let malformed = || {
-        CliError::new(
-            codes::USAGE_ERROR,
-            "a share grant TTL is Nh, Nm, Ns, or a number of seconds",
-            "for example --ttl 1h, at most 12h",
-        )
-    };
-    if number.is_empty()
-        || !number.bytes().all(|byte| byte.is_ascii_digit())
-        || (number.len() > 1 && number.starts_with('0'))
-    {
-        return Err(malformed());
-    }
-    let count: i64 = number.parse().map_err(|_| malformed())?;
-    let seconds = count.checked_mul(unit).ok_or_else(malformed)?;
-    if (1..=workload::MAX_SHARE_TTL_SECONDS).contains(&seconds) {
-        Ok(seconds)
-    } else {
-        Err(CliError::new(
-            codes::USAGE_ERROR,
-            "a share grant TTL must be between 1 second and 12 hours",
-            "pass --ttl 1h, or up to 12h; --no-expiry is refused",
-        ))
-    }
-}
-
 pub(super) fn try_run(
     action: super::ShareAction,
     json: bool,
@@ -302,7 +268,7 @@ pub(super) fn try_run(
                     paths: &paths,
                     target: &target,
                     access: access.into(),
-                    ttl: ttl.as_str(),
+                    ttl,
                     no_expiry,
                     ticket,
                     file: file.as_deref(),
@@ -348,15 +314,23 @@ mod tests {
 
     #[test]
     fn ttl_accepts_the_default_and_refuses_the_edges() {
-        assert_eq!(parse_ttl("1h").unwrap(), 3600);
-        assert_eq!(parse_ttl("12h").unwrap(), 12 * 3600);
-        assert_eq!(parse_ttl("30m").unwrap(), 1800);
-        assert_eq!(parse_ttl("90s").unwrap(), 90);
-        assert_eq!(parse_ttl("1").unwrap(), 1);
-        assert!(parse_ttl("13h").is_err());
-        assert!(parse_ttl("0s").is_err());
-        assert!(parse_ttl("01h").is_err());
-        assert!(parse_ttl("1h30m").is_err());
-        assert!(parse_ttl("").is_err());
+        let ttl = |text: &str| {
+            text.parse::<super::super::ShareTtl>()
+                .map(crate::commands::duration::DurationArg::secs_i64)
+        };
+        assert_eq!(ttl("1h"), Ok(3600));
+        assert_eq!(ttl("12h"), Ok(12 * 3600));
+        assert_eq!(ttl("30m"), Ok(1800));
+        assert_eq!(ttl("90s"), Ok(90));
+        assert_eq!(ttl("1"), Ok(1));
+        assert_eq!(ttl("1h30m"), Ok(5400));
+        assert_eq!(
+            12 * 3600,
+            workload::MAX_SHARE_TTL_SECONDS,
+            "the type's bound is the store's"
+        );
+        assert!(ttl("13h").is_err());
+        assert!(ttl("0s").is_err());
+        assert!(ttl("").is_err());
     }
 }

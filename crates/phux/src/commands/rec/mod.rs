@@ -28,8 +28,8 @@ mod attach_target;
 mod capture;
 mod output;
 use capture::{capture, capture_composited};
-pub(crate) use output::finalize;
 use output::{export, read_cast_file, report, report_export_failure, write_cast_file};
+pub(crate) use output::{finalize, human_bytes};
 mod mark;
 use mark::run_mark;
 
@@ -264,9 +264,9 @@ pub(crate) fn run(args: crate::commands::RecArgs, socket: Option<std::path::Path
         out: &out,
         format,
         from: from.as_deref(),
-        duration,
+        duration: duration.map(crate::commands::duration::DurationArg::secs_ceil),
         fps,
-        idle_limit,
+        idle_limit: idle_limit.get().as_secs_f64(),
         max_bytes,
         cast_version,
         json: json.json,

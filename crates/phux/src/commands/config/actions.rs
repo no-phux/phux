@@ -9,7 +9,7 @@ use phux_plugin::{ActionContext, ActionSource, PluginActionOutcome, PluginAction
 pub(super) fn run(
     plugin: &str,
     action: &str,
-    timeout: Option<u64>,
+    timeout: Option<Duration>,
     cwd: Option<PathBuf>,
     target: Option<&str>,
     input: Option<&str>,
@@ -31,7 +31,7 @@ pub(super) fn run(
     let request = phux_plugin::PluginActionRequest {
         plugin_id: plugin.to_owned(),
         action_id: action.to_owned(),
-        timeout: timeout.map(Duration::from_secs),
+        timeout,
         cwd,
         context,
     };

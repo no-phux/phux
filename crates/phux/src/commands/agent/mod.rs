@@ -71,7 +71,13 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
             flags: action_flags::ExplainFlags { target, json, .. },
         } => run_agent_one(target.as_deref(), *json, AgentView::Explain, socket),
         AgentAction::Set { target, flags } => run_agent_set(target.as_deref(), flags, socket),
-        AgentAction::ReportState { target, state } => report_state::run(target, state, socket),
+        AgentAction::ReportState {
+            target,
+            state,
+            json,
+        } => crate::output::prose_as_json(*json, "agent report-state", || {
+            report_state::run(target, state, socket)
+        }),
         AgentAction::Answer { target, flags } => answer::run_agent_answer(target, flags, socket),
         AgentAction::Start {
             name,
@@ -92,7 +98,7 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
                 kind,
                 target,
                 integration: integration.as_deref(),
-                timeout: *timeout,
+                timeout: timeout.map(crate::commands::duration::DurationArg::secs_ceil),
                 no_wait: *no_wait,
                 force: *force,
                 json: *json,
@@ -114,8 +120,10 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
                 *json,
                 socket,
             ),
-            resource_session::SessionAction::Close { target } => {
-                resource_session::run_session_close(target, socket)
+            resource_session::SessionAction::Close { target, json } => {
+                crate::output::prose_as_json(*json, "agent session close", || {
+                    resource_session::run_session_close(target, socket)
+                })
             }
         },
         AgentAction::Emit { target, flags } => resource_session::run_emit(target, flags, socket),
@@ -139,9 +147,15 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
             flags,
         } => send_keys::run_agent_send_keys(target, keys, flags, socket),
         AgentAction::InstallClaude {
-            flags: action_flags::InstallClaudeFlags { shell, real },
-        } => shim::run_install_claude(shell.as_deref(), real.as_deref()),
-        AgentAction::UninstallClaude => shim::run_uninstall_claude(),
+            flags: action_flags::InstallClaudeFlags { shell, real, json },
+        } => crate::output::prose_as_json(*json, "agent install-claude", || {
+            shim::run_install_claude(shell.as_deref(), real.as_deref())
+        }),
+        AgentAction::UninstallClaude { json } => crate::output::prose_as_json(
+            *json,
+            "agent uninstall-claude",
+            shim::run_uninstall_claude,
+        ),
         AgentAction::InstallShim { flags } => shim::run_install_shim(flags),
         AgentAction::UninstallShim {
             flags: action_flags::UninstallShimFlags { agent, json },

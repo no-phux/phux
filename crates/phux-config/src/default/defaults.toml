@@ -24,11 +24,13 @@
 [defaults]
 # shell: the program a new pane runs. Unset uses $SHELL, then /bin/sh.
 
-# TERM for programs in new panes. xterm-256color works everywhere: 256
-# colours and the standard xterm keys. Set "ghostty" for its extended
-# terminfo and the kitty keyboard protocol once the programs you use
+# TERM for programs in new panes. "auto" is xterm-phux, phux's own entry
+# (styled underlines, synchronized output, true colour), once `phux
+# terminfo setup` has installed it, and xterm-256color until then:
+# 256 colours and the standard xterm keys, everywhere. Set "ghostty" for
+# its terminfo and the kitty keyboard protocol once the programs you use
 # handle it (htop is the usual holdout).
-term = "xterm-256color"
+term = "auto"
 
 # Scrollback per pane. Whichever limit is reached first trims the oldest
 # lines, and on anything wider than a narrow pane the byte limit is the

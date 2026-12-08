@@ -125,7 +125,10 @@ fn writer_argv_round_trips_through_the_cli_parser() {
     assert!(pty_writer, "the pane's process must be in writer mode");
     assert_eq!(parsed_file, file);
     assert_eq!(speed.0, Speed::NORMAL);
-    assert_eq!(idle_limit, Some(1.5));
+    assert_eq!(
+        idle_limit.map(crate::commands::duration::DurationArg::millis),
+        Some(1500)
+    );
     assert_eq!(loops, Some(3));
     assert!(no_fit);
     assert!(close);

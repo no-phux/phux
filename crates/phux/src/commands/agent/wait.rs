@@ -73,7 +73,7 @@ fn satellite_refusal(terminal: &ResourceId) -> Option<json_err::CliError> {
     ))
 }
 
-/// `phux agent wait [TARGET] [--until STATE]... [--timeout SECS] [--json]`.
+/// `phux agent wait [TARGET] [--until STATE]... [--timeout DURATION] [--json]`.
 pub(super) fn run_agent_wait(
     target: Option<&str>,
     flags: &super::action_flags::WaitFlags,
@@ -89,7 +89,9 @@ pub(super) fn run_agent_wait(
         Ok(selector) => selector,
         Err(code) => return code,
     };
-    let timeout = flags.timeout.map(Duration::from_secs);
+    let timeout = flags
+        .timeout
+        .map(crate::commands::duration::DurationArg::get);
     let socket_path = socket.unwrap_or_else(default_socket_path);
 
     super::block_on(async move {

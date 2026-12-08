@@ -8,6 +8,7 @@ use super::super::JsonOpt;
 use super::super::enroll::{self};
 
 use super::HostRole;
+use crate::commands::duration::{DAY_MS, DurationArg, Minutes};
 
 /// The flags `phux host add` takes, shared with its hidden `enroll`
 /// spelling.
@@ -320,16 +321,10 @@ pub(crate) enum HostAction {
         #[usage(long, value_name = "HOST:PORT")]
         hub: Option<String>,
 
-        /// Minutes the code stays redeemable.
-        #[usage(
-            long,
-            default = "10",
-            default_value_t = 10,
-            validate = "int(value) >= 1 && int(value) <= 1440",
-            validate_error = "must be between 1 and 1440 minutes",
-            value_name = "MINUTES"
-        )]
-        expires_in: i64,
+        /// How long the code stays redeemable, from 1m to 24h. A bare
+        /// number is minutes.
+        #[usage(long, default = "10m", value_name = "DURATION")]
+        expires_in: DurationArg<Minutes, 60_000, { DAY_MS }>,
 
         /// For mail and claims only: register no `inbound://` entry, so this
         /// hub never reaches the machine's panes.
@@ -345,10 +340,10 @@ pub(crate) enum HostAction {
         #[usage(long, value_name = "ro|rw")]
         access: Option<String>,
 
-        /// Lifetime of a `--share-only` grant: `Nh`, `Nm`, `Ns`, or seconds.
-        /// Default 1h, at most 12h. Named machines pass `--no-expiry` instead.
-        #[usage(long, value_name = "TTL")]
-        ttl: Option<String>,
+        /// Lifetime of a `--share-only` grant, at most 12h. A bare number is
+        /// seconds. Default 1h. Named machines pass `--no-expiry` instead.
+        #[usage(long, value_name = "DURATION")]
+        ttl: Option<crate::commands::share::ShareTtl>,
 
         /// A named `--share-only` machine lasts until revoked. Refused for
         /// any other ticket.

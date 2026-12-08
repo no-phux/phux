@@ -20,6 +20,7 @@ pub(crate) mod apply;
 pub(crate) mod channel;
 mod model;
 mod outcome;
+pub(crate) mod progress;
 pub(crate) mod release;
 mod server_bundle;
 pub(crate) mod signature;
@@ -34,6 +35,7 @@ use phux_client_runtime::release::{
 use usage::Args;
 
 use self::channel::ChannelArg;
+use self::progress::Phase;
 use self::release::ReleaseSource;
 use self::source::{Install, InstallSource, UnknownReason};
 use super::json_err::{self, CliError, codes};
@@ -60,6 +62,7 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
         ));
     }
     let installed = channel::installed(&install, current);
+    (env.progress)(Phase::Checking(channel));
     let published = env
         .releases
         .manifest(channel)
@@ -136,7 +139,12 @@ fn install_release(
 
     // Downloads land in staging, removed on every exit path.
     let archive_path = staging.path().join(&artifact.name);
+    (env.progress)(Phase::Downloading {
+        version: plan.target.tag(),
+        dest: archive_path.clone(),
+    });
     env.releases.download(&artifact.url, &archive_path)?;
+    (env.progress)(Phase::Verifying);
 
     // The gate: nothing below runs unless a release key signed the digest
     // and the bytes match it.
@@ -171,6 +179,7 @@ fn install_release(
         });
     }
 
+    (env.progress)(Phase::Installing);
     let replaced = apply::replace_binaries(&bin_dir, &staged, &plan.current.to_string())?;
     channel::persist(&bin_dir, plan.channel)?;
     // Before the handoff, so the server re-execs through the new bundle. A
@@ -187,11 +196,7 @@ fn install_release(
     {
         warn!("phux Server.app was not updated ({err}); the server runs from the CLI binary");
     }
-    let handoff = if opts.no_restart {
-        Handoff::Skipped
-    } else {
-        (env.handoff)()
-    };
+    let handoff = hand_off(opts, env);
 
     Ok(Outcome {
         action: Action::Installed,
@@ -202,6 +207,16 @@ fn install_release(
         backup: Some(replaced.backup),
         handoff: Some(handoff),
     })
+}
+
+/// Hand the running server off to the binary now on disk, unless
+/// `--no-restart` asked to leave it running.
+fn hand_off(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Handoff {
+    if opts.no_restart {
+        return Handoff::Skipped;
+    }
+    (env.progress)(Phase::HandingOff);
+    (env.handoff)()
 }
 
 /// Download `artifact`'s `.sha256` sidecar and its `.minisig` into `staging`
@@ -343,11 +358,7 @@ fn rollback(
         change: VersionChange::between(target != current, false),
         host_target: release::host_target().unwrap_or("unknown"),
     };
-    let handoff = if opts.no_restart {
-        Handoff::Skipped
-    } else {
-        (env.handoff)()
-    };
+    let handoff = hand_off(opts, env);
     Ok(Outcome {
         action: Action::RolledBack,
         plan,
@@ -398,16 +409,28 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
         super::upgrade::Consent::detect(opts.close_agent_sessions)
     };
     let handoff = || live_handoff(&socket_path, explicit_socket.as_deref(), consent, opts.json);
+    let terminal = progress::TerminalProgress::default();
+    let shown = progress::TerminalProgress::wanted(opts.json);
+    let report = |phase: Phase| {
+        if shown {
+            terminal.report(phase);
+        }
+    };
     let env = UpdateEnv {
         releases: &release::NetworkReleaseSource,
         handoff: &handoff,
+        progress: &report,
         install,
         release_keys: signature::RELEASE_KEYS,
         server_bundle: phux_config::server_bundle::root()
             .filter(|_| !phux_config::instance::is_dev_build()),
     };
 
-    match execute(opts, &env) {
+    let result = execute(opts, &env);
+    if shown {
+        terminal.finish();
+    }
+    match result {
         Ok(outcome) => {
             let shadow = std::env::var_os("PATH")
                 .and_then(|path| shadowing_phux(&outcome.plan.install, &path));

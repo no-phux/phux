@@ -75,9 +75,10 @@ pub(crate) struct PerfArgs {
     pub(crate) action: Option<PerfAction>,
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
-    /// Poll every SECS seconds and print each interval as a delta.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) watch: Option<f64>,
+    /// Poll this often and print each interval as a delta. A bare number
+    /// is seconds.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) watch: Option<crate::commands::duration::DurationArg>,
     /// Zero the server's metrics after each snapshot.
     #[usage(long)]
     pub(crate) reset: bool,
@@ -117,10 +118,14 @@ pub(crate) struct BootstrapArgs {
     #[usage(long, value_name = "MIN-MAX")]
     pub(crate) port_range: Option<String>,
 
-    /// Seconds the listener stays open with nobody connected; `0` asks
-    /// for the server default.
-    #[usage(long, value_name = "SECS", default = "0", default_value_t = 0)]
-    pub(crate) linger: u32,
+    /// How long the listener stays open with nobody connected; `0` asks
+    /// for the server default. A bare number is seconds.
+    #[usage(long, value_name = "DURATION", default = "0")]
+    pub(crate) linger: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        0,
+        4_294_967_295_000,
+    >,
 }
 
 /// Print a shell completion script on stdout, or install it.
@@ -296,6 +301,9 @@ pub(crate) enum ArchiveAction {
         /// and do not dial a server.
         #[usage(long)]
         plan: bool,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
     },
 }
 

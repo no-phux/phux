@@ -25,9 +25,13 @@ pub(crate) struct CpArgs {
     /// Pane on the destination host. Without it, any live pane there.
     #[usage(long, value_name = "TARGET", complete = crate::commands::completers::targets)]
     pub(crate) pane: Option<String>,
-    /// Overall deadline in seconds, bounded to 1..=3600.
-    #[usage(long, default = "60", value_name = "SECS")]
-    pub(crate) timeout: u64,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    #[usage(long, default = "60s", value_name = "DURATION")]
+    pub(crate) timeout: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        1_000,
+        { crate::commands::duration::HOUR_MS },
+    >,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -53,9 +57,13 @@ pub(crate) struct DownloadArgs {
     /// Replace an existing LOCAL.
     #[usage(long)]
     pub(crate) force: bool,
-    /// Overall deadline in seconds, bounded to 1..=3600.
-    #[usage(long, default = "60", value_name = "SECS")]
-    pub(crate) timeout: u64,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    #[usage(long, default = "60s", value_name = "DURATION")]
+    pub(crate) timeout: crate::commands::duration::DurationArg<
+        crate::commands::duration::Secs,
+        1_000,
+        { crate::commands::duration::HOUR_MS },
+    >,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -149,6 +157,9 @@ pub(crate) enum ForwardAction {
         /// The listener's ID, as `phux forward ls` prints it.
         #[usage(value_name = "ID")]
         id: u64,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
         #[usage(flatten)]
         remote: RemoteOpt,
     },
@@ -203,7 +214,7 @@ pub(crate) struct PairArgs {
     /// second through 30 days. Omitted: a printed link is single use and
     /// lapses unused after ten minutes; a plain `--json` mint never expires.
     #[usage(long, value_name = "DURATION")]
-    pub(crate) expires: Option<String>,
+    pub(crate) expires: Option<crate::commands::pair::Expiry>,
 
     /// Mint a credential any device may use until it is revoked, instead
     /// of a single-use link.

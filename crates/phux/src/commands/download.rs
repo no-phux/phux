@@ -1,7 +1,7 @@
 //! Thin headless download consumer: `GET_FILE` chunks into a local file.
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use phux_client::download::{DownloadOutcome, DownloadReceipt, DownloadRequest};
 
@@ -21,9 +21,6 @@ pub(crate) fn run(
         json,
         remote,
     } = args;
-    if !(1..=3600).contains(&timeout) {
-        return fail(json, "timeout must be 1..=3600 seconds", 2);
-    }
     let (host, remote_path) = split_source(&source);
     let path = Path::new(remote_path);
     let Some(file_name) = path.file_name().filter(|_| path.is_absolute()) else {
@@ -55,7 +52,7 @@ pub(crate) fn run(
         local_path,
         force,
     };
-    let deadline = start + Duration::from_secs(timeout);
+    let deadline = start + timeout.get();
     let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
         "download",
         json,

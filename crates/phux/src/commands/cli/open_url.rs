@@ -19,4 +19,8 @@ use usage::Args;
 pub(crate) struct OpenUrlArgs {
     /// The link.
     pub(crate) url: String,
+
+    /// Print JSON instead of text (`phux help json`).
+    #[usage(long)]
+    pub(crate) json: bool,
 }

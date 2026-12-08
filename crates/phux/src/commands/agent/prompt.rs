@@ -45,7 +45,7 @@ fn mint_operation_id() -> Option<InputOperationId> {
 }
 
 /// `phux agent prompt TARGET TEXT [--expect-agent NAME] [--expect-kind KIND]
-/// [--wait] [--until STATE]... [--timeout SECS] [--json]`.
+/// [--wait] [--until STATE]... [--timeout DURATION] [--json]`.
 pub(super) fn run_agent_prompt(
     target: &str,
     text: &str,
@@ -86,7 +86,7 @@ pub(super) fn run_agent_prompt(
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let wait_spec = wait.then(|| PromptWait {
         targets,
-        timeout: timeout.map(Duration::from_secs),
+        timeout: timeout.map(crate::commands::duration::DurationArg::get),
         poll_interval: POLL_INTERVAL,
     });
     let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());

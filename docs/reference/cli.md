@@ -248,31 +248,32 @@ Arguments:
   [ARGS]…  Arguments for the application; they follow `--`.
 
 Flags:
-      --browser [URL]     Launch the browser NAME with a fresh profile and a
-                          debugging port, open URL (default `about:blank`), and
-                          mirror the page.
-      --headless          Run the browser with no window on screen.
-      --interval <MS>     Milliseconds between captures and tree reads (each
-                          mirror's default when absent).
-      --format <FORMAT>   Frame encoding: jpeg by default for a page mirror, png
-                          for a window or display mirror. JPEG frames are
-                          several times smaller; viewers older than JPEG support
-                          (desktop before 0.57.0, Rune before 0.1.0-alpha.17)
-                          show them as invalid.
-                          [possible values: png, jpeg]
-      --quality <Q>       JPEG quality, 1 to 100 (default 70).
-      --max-width <PX>    Scale frames down to at most this many pixels wide.
-      --dry-run           Print what would be launched and exit, launching
-                          nothing.
-      --pane <PANE>       The pane the documents bind to; this process's own
-                          pane when absent.
-      --parent-pid <PID>  Quit the app and exit once this process is gone, as
-                          the app that launched the helper passes its own.
-  -h, --help              Print help
+      --browser [URL]        Launch the browser NAME with a fresh profile and a
+                             debugging port, open URL (default `about:blank`),
+                             and mirror the page.
+      --headless             Run the browser with no window on screen.
+      --interval <DURATION>  How long between captures and tree reads (each
+                             mirror's default when absent). A bare number is
+                             milliseconds.
+      --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
+                             png for a window or display mirror. JPEG frames are
+                             several times smaller; viewers older than JPEG
+                             support (desktop before 0.57.0, Rune before
+                             0.1.0-alpha.17) show them as invalid.
+                             [possible values: png, jpeg]
+      --quality <Q>          JPEG quality, 1 to 100 (default 70).
+      --max-width <PX>       Scale frames down to at most this many pixels wide.
+      --dry-run              Print what would be launched and exit, launching
+                             nothing.
+      --pane <PANE>          The pane the documents bind to; this process's own
+                             pane when absent.
+      --parent-pid <PID>     Quit the app and exit once this process is gone, as
+                             the app that launched the helper passes its own.
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>      Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent clear`
@@ -341,15 +342,17 @@ Arguments:
   <PATH>  The directory.
 
 Flags:
-      --name <NAME>      A name for the document; the directory's name when
-                         absent.
-      --pane <PANE>      The parent pane; this process's own pane when absent.
-      --interval <SECS>  Seconds between rereads (default 2).
-  -h, --help             Print help
+      --name <NAME>          A name for the document; the directory's name when
+                             absent.
+      --pane <PANE>          The parent pane; this process's own pane when
+                             absent.
+      --interval <DURATION>  How long between rereads (default 2s). A bare
+                             number is seconds.
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>     Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent doc follow`
@@ -363,15 +366,15 @@ Arguments:
   <TARGET>  The document resource.
 
 Flags:
-      --out <PATH>      Where each document goes, replacing the file; stdout
-                        when absent.
-      --timeout <SECS>  Give up after this many seconds.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --out <PATH>          Where each document goes, replacing the file; stdout
+                            when absent.
+      --timeout <DURATION>  Give up after this long. A bare number is seconds.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux agent doc notifications`
@@ -553,13 +556,14 @@ Global flags:
 ```text
 Make plain `claude` launch inside phux and declare its identity
 
-Usage: phux agent install-claude [--shell <SHELL>] [--real <PATH>]
+Usage: phux agent install-claude [FLAGS]
 
 Flags:
       --shell <SHELL>  Shell rc file to activate (auto-detected from SHELL).
                        [possible values: zsh, bash, fish]
       --real <PATH>    Absolute path to the real Claude executable
                        (auto-detected from PATH).
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -805,27 +809,27 @@ Arguments:
   <PAGE>  A fragment of the page's title or URL, or `first`.
 
 Flags:
-      --port <PORT>       The browser's debugging port (default 9222).
-      --pane <PANE>       The pane the documents bind to; this process's own
-                          pane when absent.
-      --interval <MS>     Milliseconds between accessibility-tree reads (default
-                          1000).
-      --parent-pid <PID>  Exit once this process is gone, as the app that
-                          launched the mirror passes its own.
-      --format <FORMAT>   Frame encoding: jpeg by default for a page mirror, png
-                          for a window or display mirror. JPEG frames are
-                          several times smaller; viewers older than JPEG support
-                          (desktop before 0.57.0, Rune before 0.1.0-alpha.17)
-                          show them as invalid.
-                          [possible values: png, jpeg]
-      --quality <Q>       JPEG quality, 1 to 100 (default 70).
-      --max-width <PX>    Scale frames down to at most this many pixels wide.
-      --json              Print JSON instead of text (`phux help json`).
-  -h, --help              Print help
+      --port <PORT>          The browser's debugging port (default 9222).
+      --pane <PANE>          The pane the documents bind to; this process's own
+                             pane when absent.
+      --interval <DURATION>  How long between accessibility-tree reads (default
+                             1s). A bare number is milliseconds.
+      --parent-pid <PID>     Exit once this process is gone, as the app that
+                             launched the mirror passes its own.
+      --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
+                             png for a window or display mirror. JPEG frames are
+                             several times smaller; viewers older than JPEG
+                             support (desktop before 0.57.0, Rune before
+                             0.1.0-alpha.17) show them as invalid.
+                             [possible values: png, jpeg]
+      --quality <Q>          JPEG quality, 1 to 100 (default 70).
+      --max-width <PX>       Scale frames down to at most this many pixels wide.
+      --json                 Print JSON instead of text (`phux help json`).
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>      Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent page navigate`
@@ -944,9 +948,9 @@ Flags:
                              Defaults to `idle`, `blocked`, `done`. Requires
                              `--wait`.
                              [possible values: idle, working, blocked, done]
-      --timeout <SECS>       Give up waiting after this many seconds and exit
-                             124. The prompt was still delivered. Requires
-                             `--wait`.
+      --timeout <DURATION>   Give up waiting after this long and exit 124. A
+                             bare number is seconds. The prompt was still
+                             delivered. Requires `--wait`.
       --json                 Print JSON instead of text (`phux help json`).
   -h, --help                 Print help
 
@@ -995,7 +999,7 @@ Global flags:
 ```text
 Report hook-sourced lifecycle evidence to the pane's detector
 
-Usage: phux agent report-state <TARGET> <STATE>
+Usage: phux agent report-state [--json] <TARGET> <STATE>
 
 Arguments:
   <TARGET>  Target selector (resolves to one pane).
@@ -1003,6 +1007,7 @@ Arguments:
             [possible values: working, blocked, done]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -1091,12 +1096,13 @@ Close a pane's agent session; the pane is untouched
 TARGET is the session (`@N`), the pane hosting it, or `%name`. Prints
 `@N<TAB>closed`.
 
-Usage: phux agent session close <TARGET>
+Usage: phux agent session close [--json] <TARGET>
 
 Arguments:
   <TARGET>  The session: its resource id, the pane hosting it, or `%name`.
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -1206,29 +1212,30 @@ Arguments:
   [ARGS]…  Extra arguments appended to the integration's launch command.
 
 Flags:
-      --kind <KIND>       Detection-manifest kind the started agent must
-                          identify as (`claude`, `codex`, ...). `phux agent
-                          explain --file` lists the loaded roster.
-      --target <TARGET>   Existing pane to start into. Never created, split, or
-                          moved.
-      --integration <ID>  Launch integration id. Defaults to the unique enabled
-                          integration whose `[agent_identity] kind` matches
-                          `--kind` (so `--kind claude` resolves `claude-code`),
-                          else the kind slug itself; two claimants are refused
-                          by name.
-      --timeout <SECS>    Give up waiting for readiness after this many seconds
-                          and exit 124. The command was still typed.
-      --no-wait           Submit and return without claiming readiness (exit 0,
-                          `ready: false`).
-      --force             Skip the available-shell precondition. Types the
-                          launch command into the pane whatever is running
-                          there.
-      --json              Print JSON instead of text (`phux help json`).
-  -h, --help              Print help
+      --kind <KIND>         Detection-manifest kind the started agent must
+                            identify as (`claude`, `codex`, ...). `phux agent
+                            explain --file` lists the loaded roster.
+      --target <TARGET>     Existing pane to start into. Never created, split,
+                            or moved.
+      --integration <ID>    Launch integration id. Defaults to the unique
+                            enabled integration whose `[agent_identity] kind`
+                            matches `--kind` (so `--kind claude` resolves
+                            `claude-code`), else the kind slug itself; two
+                            claimants are refused by name.
+      --timeout <DURATION>  Give up waiting for readiness after this long and
+                            exit 124. A bare number is seconds. The command was
+                            still typed.
+      --no-wait             Submit and return without claiming readiness (exit
+                            0, `ready: false`).
+      --force               Skip the available-shell precondition. Types the
+                            launch command into the pane whatever is running
+                            there.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>      Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux agent stats`
@@ -1291,14 +1298,14 @@ Arguments:
   <TARGET>  The surface.
 
 Flags:
-      --out <PATH>      Where each image goes; stdout when absent.
-      --timeout <SECS>  Give up after this many seconds.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --out <PATH>          Where each image goes; stdout when absent.
+      --timeout <DURATION>  Give up after this long. A bare number is seconds.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux agent surface mirror`
@@ -1317,32 +1324,34 @@ Arguments:
             `display:OUTPUT` names one.
 
 Flags:
-      --window-id <ID>    The CoreGraphics window id, instead of a name (macOS).
-      --pane <PANE>       The pane the surface binds to; this process's own pane
-                          when absent.
-      --interval <MS>     Milliseconds between captures while no input arrives
-                          (default 1000). After input it captures 50ms later,
-                          then every 150ms for 2s.
-      --parent-pid <PID>  Exit once this process is gone, as the app that
-                          launched the mirror passes its own.
-      --format <FORMAT>   Frame encoding: jpeg by default for a page mirror, png
-                          for a window or display mirror. JPEG frames are
-                          several times smaller; viewers older than JPEG support
-                          (desktop before 0.57.0, Rune before 0.1.0-alpha.17)
-                          show them as invalid.
-                          [possible values: png, jpeg]
-      --quality <Q>       JPEG quality, 1 to 100 (default 70).
-      --max-width <PX>    Scale frames down to at most this many pixels wide.
-      --dry-run-input     Log the input events viewers' intents would post
-                          (macOS), or the Wayland requests and commands they
-                          would send (Linux), instead; a refused capture
-                          publishes a blank frame.
-      --json              Print JSON instead of text (`phux help json`).
-  -h, --help              Print help
+      --window-id <ID>       The CoreGraphics window id, instead of a name
+                             (macOS).
+      --pane <PANE>          The pane the surface binds to; this process's own
+                             pane when absent.
+      --interval <DURATION>  How long between captures while no input arrives
+                             (default 1s). A bare number is milliseconds. After
+                             input it captures 50ms later, then every 150ms for
+                             2s.
+      --parent-pid <PID>     Exit once this process is gone, as the app that
+                             launched the mirror passes its own.
+      --format <FORMAT>      Frame encoding: jpeg by default for a page mirror,
+                             png for a window or display mirror. JPEG frames are
+                             several times smaller; viewers older than JPEG
+                             support (desktop before 0.57.0, Rune before
+                             0.1.0-alpha.17) show them as invalid.
+                             [possible values: png, jpeg]
+      --quality <Q>          JPEG quality, 1 to 100 (default 70).
+      --max-width <PX>       Scale frames down to at most this many pixels wide.
+      --dry-run-input        Log the input events viewers' intents would post
+                             (macOS), or the Wayland requests and commands they
+                             would send (Linux), instead; a refused capture
+                             publishes a blank frame.
+      --json                 Print JSON instead of text (`phux help json`).
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>      Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent surface open`
@@ -1490,23 +1499,24 @@ Arguments:
   <TARGET>  The tree.
 
 Flags:
-      --node <ID>          The node's `id`, as the tree document gives it.
-      --name <TEXT>        The node whose name (title or description) is TEXT,
-                           ignoring case; an exact name beats a substring.
-      --role <ROLE>        With `--name`, only nodes of this role (`AXButton`,
-                           `push button`).
-      --pixel              Click the node's centre on the app's window surface
-                           beside the tree, skipping the producer's semantic
-                           action.
-      --wait-until <TEXT>  After the click, wait until a tree document contains
-                           this text.
-      --timeout <SECS>     Give up waiting after this many seconds.
-      --json               Print JSON instead of text (`phux help json`).
-  -h, --help               Print help
+      --node <ID>           The node's `id`, as the tree document gives it.
+      --name <TEXT>         The node whose name (title or description) is TEXT,
+                            ignoring case; an exact name beats a substring.
+      --role <ROLE>         With `--name`, only nodes of this role (`AXButton`,
+                            `push button`).
+      --pixel               Click the node's centre on the app's window surface
+                            beside the tree, skipping the producer's semantic
+                            action.
+      --wait-until <TEXT>   After the click, wait until a tree document contains
+                            this text.
+      --timeout <DURATION>  Give up waiting after this long. A bare number is
+                            seconds.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux agent tree follow`
@@ -1520,14 +1530,14 @@ Arguments:
   <TARGET>  The tree.
 
 Flags:
-      --until <TEXT>    Stop as soon as a document contains this text.
-      --timeout <SECS>  Give up after this many seconds.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --until <TEXT>        Stop as soon as a document contains this text.
+      --timeout <DURATION>  Give up after this long. A bare number is seconds.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux agent tree mirror`
@@ -1543,19 +1553,20 @@ Arguments:
          on Linux.
 
 Flags:
-      --pid <PID>         The application's process id, instead of its name.
-      --pane <PANE>       The pane the tree binds to; this process's own pane
-                          when absent.
-      --interval <MS>     Milliseconds between reads (default 500).
-      --depth <N>         Deepest nesting to read (default 24).
-      --parent-pid <PID>  Exit once this process is gone, as the app that
-                          launched the mirror passes its own.
-      --json              Print JSON instead of text (`phux help json`).
-  -h, --help              Print help
+      --pid <PID>            The application's process id, instead of its name.
+      --pane <PANE>          The pane the tree binds to; this process's own pane
+                             when absent.
+      --interval <DURATION>  How long between reads (default 500ms). A bare
+                             number is milliseconds.
+      --depth <N>            Deepest nesting to read (default 24).
+      --parent-pid <PID>     Exit once this process is gone, as the app that
+                             launched the mirror passes its own.
+      --json                 Print JSON instead of text (`phux help json`).
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>      Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux agent tree open`
@@ -1622,9 +1633,10 @@ Global flags:
 ```text
 Remove the claude-in-phux shim and shell activation
 
-Usage: phux agent uninstall-claude
+Usage: phux agent uninstall-claude [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -1696,22 +1708,23 @@ Arguments:
   [TARGET]  Target selector (resolves to one pane). Omit for the focused pane.
 
 Flags:
-      --any             Wait for the first matching transition from any local
-                        agent in the fleet instead of resolving one pane.
-      --until <STATE>   Lifecycle state to wait for; repeat to OR several.
-                        Defaults to `idle`, `blocked`, `done` — the three ways a
-                        turn ends. `unknown` is not spellable: it is departure,
-                        not a state.
-                        [possible values: idle, working, blocked, done]
-      --timeout <SECS>  Give up after this many seconds and exit 124. Unbounded
-                        when omitted, matching `phux wait` — always pass one in
-                        a script.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --any                 Wait for the first matching transition from any
+                            local agent in the fleet instead of resolving one
+                            pane.
+      --until <STATE>       Lifecycle state to wait for; repeat to OR several.
+                            Defaults to `idle`, `blocked`, `done` — the three
+                            ways a turn ends. `unknown` is not spellable: it is
+                            departure, not a state.
+                            [possible values: idle, working, blocked, done]
+      --timeout <DURATION>  Give up after this long and exit 124. A bare number
+                            is seconds. Unbounded when omitted, matching `phux
+                            wait` — always pass one in a script.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux api`
@@ -1918,7 +1931,7 @@ Each missing session becomes a persistent session and each archived local pane a
 dormant record; nothing is launched until `phux restore`. A session of the same
 name on the server is skipped.
 
-Usage: phux archive import [--plan] <ARCHIVE>
+Usage: phux archive import [--plan] [--json] <ARCHIVE>
 
 Arguments:
   <ARCHIVE>  JSON archive path, or '-' to read from stdin.
@@ -1926,6 +1939,7 @@ Arguments:
 Flags:
       --plan           Print the archive's session, host, and directory
                        organization and do not dial a server.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -1950,17 +1964,18 @@ Arguments:
   <QUESTION>  Human-facing question text.
 
 Flags:
-      --id <ID>                 Stable question id for answer correlation.
-                                (default: )
-      --suggest <TEXT>          Suggested answer. Repeat to preserve display
-                                order.
-      --elapsed-seconds <SECS>  Seconds the agent has already been waiting.
-      --json                    Print JSON instead of text (`phux help json`).
-  -h, --help                    Print help
+      --id <ID>                   Stable question id for answer correlation.
+                                  (default: )
+      --suggest <TEXT>            Suggested answer. Repeat to preserve display
+                                  order.
+      --elapsed-seconds <DURATION>  How long the agent has already been waiting.
+                                  A bare number is seconds.
+      --json                      Print JSON instead of text (`phux help json`).
+  -h, --help                      Print help
 
 Global flags:
-      --socket <PATH>           Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>            Colour: auto (default), always, never
+      --socket <PATH>             Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>              Colour: auto (default), always, never
 
 Examples:
     $ phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
@@ -2248,19 +2263,20 @@ Arguments:
   <NAME>  A new local name for this conversation.
 
 Flags:
-      --hub <HOST:PORT>       Address the friend can reach. Defaults to the live
-                              QUIC listener.
-  -m, --message <MESSAGE>     The first real message the joining peer receives.
-                              (default: Hello! Welcome to our phux
-                              conversation.)
-      --expires-in <MINUTES>  Minutes the invitation remains redeemable.
-                              (default: 10)
-      --json                  Print JSON instead of text (`phux help json`).
-  -h, --help                  Print help
+      --hub <HOST:PORT>        Address the friend can reach. Defaults to the
+                               live QUIC listener.
+  -m, --message <MESSAGE>      The first real message the joining peer receives.
+                               (default: Hello! Welcome to our phux
+                               conversation.)
+      --expires-in <DURATION>  How long the invitation remains redeemable, from
+                               1m to 1h. A bare number is minutes.
+                               (default: 10m)
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>          Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux chat join`
@@ -2489,15 +2505,15 @@ Arguments:
   <FENCE>  The fence returned when this acquisition was granted.
 
 Flags:
-      --ttl <SECS>     New lifetime from now. Default 3600, at most 86400
-                       seconds.
-      --as <ADDRESS>   Speak as this address instead of this pane.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --ttl <DURATION>  New lifetime from now. Default 1h, at most 24h. A bare
+                        number is seconds.
+      --as <ADDRESS>    Speak as this address instead of this pane.
+      --json            Print JSON instead of text (`phux help json`).
+  -h, --help            Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux claim take`
@@ -2511,18 +2527,18 @@ Arguments:
   <PATH>…  Paths to claim. Each covers everything under it.
 
 Flags:
-      --shared         Share with shared acquisitions; taking never renews a
-                       live lease.
-      --ttl <SECS>     Seconds until the claim lapses unless renewed. Default
-                       3600, at most 86400.
-      --note <TEXT>    Why, shown to anyone the claim blocks.
-      --as <ADDRESS>   Speak as this address instead of this pane.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --shared          Share with shared acquisitions; taking never renews a
+                        live lease.
+      --ttl <DURATION>  How long until the claim lapses unless renewed. Default
+                        1h, at most 24h. A bare number is seconds.
+      --note <TEXT>     Why, shown to anyone the claim blocks.
+      --as <ADDRESS>    Speak as this address instead of this pane.
+      --json            Print JSON instead of text (`phux help json`).
+  -h, --help            Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 ```
 
 ## `phux completion`
@@ -2798,7 +2814,7 @@ With `--distro`, the scaffold additionally carries one active `extends` line
 layering the named starter distribution (a bundled name like `starter`, or a
 path to a distro layer `.toml`) between the shipped defaults and your file.
 
-Usage: phux config init [--force] [--distro <NAME_OR_PATH>]
+Usage: phux config init [FLAGS]
 
 Flags:
       --force                  Overwrite an existing config file instead of
@@ -2807,6 +2823,7 @@ Flags:
                                (resolved under `$PHUX_DISTROS_DIR`, the XDG data
                                dir, or the repo checkout) or a path to a distro
                                layer `.toml` / directory.
+      --json                   Print JSON instead of text (`phux help json`).
   -h, --help                   Print help
 
 Global flags:
@@ -2940,11 +2957,13 @@ Global flags:
 ```text
 Print the resolved config path
 
-Pure path math: prints the path whether or not the file exists.
+Pure path math: prints the path whether or not the file exists. `--json` prints
+`{"schema_version":1,"path":"...","exists":bool}`.
 
-Usage: phux config path
+Usage: phux config path [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -2980,9 +2999,10 @@ rebuilds keybindings, theme, and status bar without restarting. Clients whose
 re-read fails keep their previous config. Deliberately explicit — the config
 file is never watched.
 
-Usage: phux config reload
+Usage: phux config reload [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -3002,8 +3022,8 @@ Arguments:
   <ACTION>  Plugin-local action id.
 
 Flags:
-      --timeout <SECS>      Give up after this many seconds. Omit to wait
-                            indefinitely.
+      --timeout <DURATION>  Give up after this long. A bare number is seconds.
+                            Omit to wait indefinitely.
       --cwd <PATH>          Override the action cwd. Relative paths resolve
                             under plugin root.
       --target-json <JSON>  Explicit target facts as a JSON object; never
@@ -3096,17 +3116,19 @@ Arguments:
   <DST>  Destination host, written `HOST:` with no path.
 
 Flags:
-      --pane <TARGET>   Pane on the destination host. Without it, any live pane
-                        there.
-      --timeout <SECS>  Overall deadline in seconds, bounded to 1..=3600.
-                        (default: 60)
-      --json            Print JSON instead of text (`phux help json`).
-      --remote <HOST>   Use the server on another machine (`phux help remote`).
-  -h, --help            Print help
+      --pane <TARGET>       Pane on the destination host. Without it, any live
+                            pane there.
+      --timeout <DURATION>  Overall deadline, from 1s to 1h. A bare number is
+                            seconds.
+                            (default: 60s)
+      --json                Print JSON instead of text (`phux help json`).
+      --remote <HOST>       Use the server on another machine (`phux help
+                            remote`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux cp /srv/logs/app.log mini:
@@ -3298,16 +3320,18 @@ Arguments:
   [LOCAL]   Destination file or directory on this client's filesystem.
 
 Flags:
-      --force           Replace an existing LOCAL.
-      --timeout <SECS>  Overall deadline in seconds, bounded to 1..=3600.
-                        (default: 60)
-      --json            Print JSON instead of text (`phux help json`).
-      --remote <HOST>   Use the server on another machine (`phux help remote`).
-  -h, --help            Print help
+      --force               Replace an existing LOCAL.
+      --timeout <DURATION>  Overall deadline, from 1s to 1h. A bare number is
+                            seconds.
+                            (default: 60s)
+      --json                Print JSON instead of text (`phux help json`).
+      --remote <HOST>       Use the server on another machine (`phux help
+                            remote`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux download /srv/logs/app.log
@@ -3390,12 +3414,13 @@ Examples:
 ```text
 Stop a forward listener, whichever client holds it
 
-Usage: phux forward close [--remote <HOST>] <ID>
+Usage: phux forward close [--json] [--remote <HOST>] <ID>
 
 Arguments:
   <ID>  The listener's ID, as `phux forward ls` prints it.
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
       --remote <HOST>  Use the server on another machine (`phux help remote`).
   -h, --help           Print help
 
@@ -3955,9 +3980,10 @@ Undo `setup`: stop the watcher, remove the loadout, forget every box
 Running boxes keep their phux; they stop reaching this hub because their
 credentials are revoked.
 
-Usage: phux host minimal remove
+Usage: phux host minimal remove [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -3990,6 +4016,7 @@ Flags:
                          version's Linux build (macOS) or this binary (Linux).
       --no-service       Skip the watcher service; run `phux host minimal watch`
                          yourself.
+      --json             Print JSON instead of text (`phux help json`).
   -h, --help             Print help
 
 Global flags:
@@ -4007,13 +4034,14 @@ and gets session `min-NAME` here: one pane running `min session attach` into the
 box, ending when the box is destroyed. A box without phux on its `PATH`
 (activated without the `phux` loadout) is skipped.
 
-Usage: phux host minimal sync [--hub <HOST:PORT>] [--min <PATH>]
+Usage: phux host minimal sync [FLAGS]
 
 Flags:
       --hub <HOST:PORT>  `HOST:PORT` boxes dial. Omitted: `host.min.internal`
                          and the port of this server's live QUIC listener.
       --min <PATH>       The `min` CLI. Omitted: `min` on `PATH`, else
                          `~/.local/bin/min`.
+      --json             Print JSON instead of text (`phux help json`).
   -h, --help             Print help
 
 Global flags:
@@ -4029,17 +4057,19 @@ Run `sync` every few seconds until stopped; what the service runs
 Usage: phux host minimal watch [FLAGS]
 
 Flags:
-      --hub <HOST:PORT>  `HOST:PORT` boxes dial. Omitted: `host.min.internal`
-                         and the port of this server's live QUIC listener.
-      --min <PATH>       The `min` CLI. Omitted: `min` on `PATH`, else
-                         `~/.local/bin/min`.
-      --interval <SECS>  Seconds between passes.
-                         (default: 2)
-  -h, --help             Print help
+      --hub <HOST:PORT>      `HOST:PORT` boxes dial. Omitted:
+                             `host.min.internal` and the port of this server's
+                             live QUIC listener.
+      --min <PATH>           The `min` CLI. Omitted: `min` on `PATH`, else
+                             `~/.local/bin/min`.
+      --interval <DURATION>  How long between passes, from 1s to 1h. A bare
+                             number is seconds.
+                             (default: 2s)
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>     Colour: auto (default), always, never
+      --socket <PATH>        Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>         Colour: auto (default), always, never
 ```
 
 ## `phux host rename`
@@ -4159,29 +4189,30 @@ Arguments:
   <NAME>  The machine's name: how this hub addresses its panes.
 
 Flags:
-      --hub <HOST:PORT>       `HOST:PORT` the machine dials. Omitted: this
-                              server's live QUIC listener, as `phux pair`
-                              advertises it.
-      --expires-in <MINUTES>  Minutes the code stays redeemable.
-                              (default: 10)
-      --mail-only             For mail and claims only: register no `inbound://`
-                              entry, so this hub never reaches the machine's
-                              panes.
-      --share-only            For the share channel only: `NAME` is `SHARE` or
-                              `SHARE/prefix`, and the hub enrolls a share
-                              credential, never a linked machine's.
-      --access <ro|rw>        `ro` or `rw` for `--share-only`. Default `rw`.
-      --ttl <TTL>             Lifetime of a `--share-only` grant: `Nh`, `Nm`,
-                              `Ns`, or seconds. Default 1h, at most 12h. Named
-                              machines pass `--no-expiry` instead.
-      --no-expiry             A named `--share-only` machine lasts until
-                              revoked. Refused for any other ticket.
-      --json                  Print JSON instead of text (`phux help json`).
-  -h, --help                  Print help
+      --hub <HOST:PORT>        `HOST:PORT` the machine dials. Omitted: this
+                               server's live QUIC listener, as `phux pair`
+                               advertises it.
+      --expires-in <DURATION>  How long the code stays redeemable, from 1m to
+                               24h. A bare number is minutes.
+                               (default: 10m)
+      --mail-only              For mail and claims only: register no
+                               `inbound://` entry, so this hub never reaches the
+                               machine's panes.
+      --share-only             For the share channel only: `NAME` is `SHARE` or
+                               `SHARE/prefix`, and the hub enrolls a share
+                               credential, never a linked machine's.
+      --access <ro|rw>         `ro` or `rw` for `--share-only`. Default `rw`.
+      --ttl <DURATION>         Lifetime of a `--share-only` grant, at most 12h.
+                               A bare number is seconds. Default 1h. Named
+                               machines pass `--no-expiry` instead.
+      --no-expiry              A named `--share-only` machine lasts until
+                               revoked. Refused for any other ticket.
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>         Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>          Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 ```
 
 ## `phux host upgrade`
@@ -4556,7 +4587,8 @@ Flags:
   -s, --session <SESSION>  The session the action or script applies to.
   -b, --block <PANE>       The pane the action or script applies to.
       --all                Hear events from every session, including later ones.
-      --for <SECONDS>      Stop hearing events after this many seconds.
+      --for <DURATION>     Stop hearing events after this long. A bare number is
+                           seconds.
       --fail-fast          Exit at the first `rex.on` handler that fails.
       --config <FILE>      The configuration file whose actions to use.
       --json               Print JSON instead of text (`phux help json`).
@@ -4764,8 +4796,9 @@ none.
 Usage: phux mail wait [FLAGS]
 
 Flags:
-      --timeout <SECS>      Seconds to wait when there is no mail; 0 answers at
-                            once. Default 300, at most 3600.
+      --timeout <DURATION>  How long to wait when there is no mail; 0 answers at
+                            once. Default 5m, at most 1h. A bare number is
+                            seconds.
       --limit <N>           At most this many messages, oldest first. Default
                             and most 16.
       --until-stdin-closes  Give up, taking nothing, once stdin closes. A
@@ -5000,11 +5033,12 @@ or queued, it stays up and writes that task's agent state into the task. It
 exits after `--idle-exit` seconds without a request only when nothing is working
 or queued.
 
-Usage: phux mission keeper [--idle-exit <SECS>] [--server-socket <PATH>]
+Usage: phux mission keeper [--idle-exit <DURATION>] [--server-socket <PATH>]
 
 Flags:
-      --idle-exit <SECS>      Seconds without a request before exiting, when no
-                              task is working or queued. Default 600.
+      --idle-exit <DURATION>  How long without a request before exiting, when no
+                              task is working or queued. Default 10m. A bare
+                              number is seconds.
       --server-socket <PATH>  phux server socket to project from. Defaults to
                               `PHUX_SOCKET`, then this profile's socket.
   -h, --help                  Print help
@@ -5385,10 +5419,11 @@ Undo `setup`: restore the previous distro and theme selection
 
 Also deletes the hook, the layer, and the marked Hyprland blocks.
 
-Usage: phux omarchy remove [--dry-run]
+Usage: phux omarchy remove [--dry-run] [--json]
 
 Flags:
       --dry-run        Print what would change without writing anything.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -5406,10 +5441,11 @@ follows Omarchy's current theme unless your config picks one, adds a theme hook,
 and adds marked blocks to `~/.config/hypr/bindings.lua` and `autostart.lua`.
 Text outside the marked blocks is never touched.
 
-Usage: phux omarchy setup [--dry-run]
+Usage: phux omarchy setup [--dry-run] [--json]
 
 Flags:
       --dry-run        Print what would change without writing anything.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -5479,12 +5515,13 @@ client can ask.
 
 `[defaults] browser-shim` makes panes' programs use it.
 
-Usage: phux open-url <URL>
+Usage: phux open-url [--json] <URL>
 
 Arguments:
   <URL>  The link.
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -5694,19 +5731,20 @@ Global flags:
 ```text
 Replace a credential's bearer secret with a bounded overlap
 
-Usage: phux pair rotate [--overlap-seconds <SECONDS>] <CREDENTIAL_ID>
+Usage: phux pair rotate [--overlap-seconds <DURATION>] <CREDENTIAL_ID>
 
 Arguments:
   <CREDENTIAL_ID>  Stable credential ID printed when the credential was minted.
 
 Flags:
-      --overlap-seconds <SECONDS>  Seconds the previous generation remains
-                                  valid. Its existing absolute expiry still
+      --overlap-seconds <DURATION>  How long the previous generation remains
+                                  valid, at most 24h. A bare number is
+                                  seconds. Its existing absolute expiry still
                                   wins when it is sooner; an already-expired
                                   credential cannot be rotated. Live sessions
                                   still on the previous generation are
                                   disconnected when the overlap ends.
-                                  (default: 300)
+                                  (default: 5m)
   -h, --help                      Print help
 
 Global flags:
@@ -5774,15 +5812,15 @@ Commands:
   help   Print this message or the help of the given subcommand(s)
 
 Flags:
-      --json           Print JSON instead of text (`phux help json`).
-      --watch <SECS>   Poll every SECS seconds and print each interval as a
-                       delta.
-      --reset          Zero the server's metrics after each snapshot.
-  -h, --help           Print help
+      --json              Print JSON instead of text (`phux help json`).
+      --watch <DURATION>  Poll this often and print each interval as a delta. A
+                          bare number is seconds.
+      --reset             Zero the server's metrics after each snapshot.
+  -h, --help              Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>     Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>      Colour: auto (default), always, never
 
 Examples:
     $ phux perf
@@ -5829,15 +5867,15 @@ saves the trace.
 Usage: phux perf trace [FLAGS]
 
 Flags:
-      --seconds <SECS>  Seconds to record.
-                        (default: 5)
-  -o, --out <PATH>      Copy the trace here as well.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --seconds <DURATION>  How long to record. A bare number is seconds.
+                            (default: 5s)
+  -o, --out <PATH>          Copy the trace here as well.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux pick`
@@ -5899,32 +5937,33 @@ Arguments:
             to `.` (the focused pane). Never written to.
 
 Flags:
-      --speed <N>          Playback rate. 1 is real time, 2 is twice as fast,
-                           0.5 half speed. Between 0.01 and 100; no events are
-                           ever dropped.
-                           (default: 1)
-      --idle-limit <SECS>  Collapse any pause longer than SECS down to SECS.
-                           Defaults to the idle limit the recording itself
-                           declares; 0 plays the raw timeline.
-      --loop [N]           Repeat the recording. Bare `--loop` repeats until the
-                           pane is killed; `--loop N` plays it N times.
-      --split <SPLIT>      Placement axis: `horizontal` stacks the panes,
-                           `vertical` places them side-by-side.
-                           [possible values: horizontal, h, vertical, v]
-                           (default: horizontal)
-      --ratio <RATIO>      Fraction of the split retained by TARGET.
-                           (default: 0.5)
-      --no-fit             Leave the pane's grid alone instead of fitting it to
-                           the recording's. Output wider than the pane will
-                           wrap.
-      --close              Close the pane when playback ends, instead of holding
-                           the final frame until it is killed.
-      --json               Print JSON instead of text (`phux help json`).
-  -h, --help               Print help
+      --speed <N>              Playback rate. 1 is real time, 2 is twice as
+                               fast, 0.5 half speed. Between 0.01 and 100; no
+                               events are ever dropped.
+                               (default: 1)
+      --idle-limit <DURATION>  Collapse any pause longer than this down to it. A
+                               bare number is seconds. Defaults to the idle
+                               limit the recording itself declares; 0 plays the
+                               raw timeline.
+      --loop [N]               Repeat the recording. Bare `--loop` repeats until
+                               the pane is killed; `--loop N` plays it N times.
+      --split <SPLIT>          Placement axis: `horizontal` stacks the panes,
+                               `vertical` places them side-by-side.
+                               [possible values: horizontal, h, vertical, v]
+                               (default: horizontal)
+      --ratio <RATIO>          Fraction of the split retained by TARGET.
+                               (default: 0.5)
+      --no-fit                 Leave the pane's grid alone instead of fitting it
+                               to the recording's. Output wider than the pane
+                               will wrap.
+      --close                  Close the pane when playback ends, instead of
+                               holding the final frame until it is killed.
+      --json                   Print JSON instead of text (`phux help json`).
+  -h, --help                   Print help
 
 Global flags:
-      --socket <PATH>      Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>       Colour: auto (default), always, never
+      --socket <PATH>          Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>           Colour: auto (default), always, never
 
 Examples:
     $ phux play demo.cast
@@ -6329,12 +6368,13 @@ Write a starter `.phux/project.toml` into a checkout
 Refuses to overwrite an existing recipe. The starter is approved as written;
 editing it makes it untrusted until `phux project trust`.
 
-Usage: phux project init [TARGET]
+Usage: phux project init [--json] [TARGET]
 
 Arguments:
   [TARGET]  Project name or directory (default: the current one).
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -6463,12 +6503,13 @@ Validate a recipe and approve its exact bytes on this machine
 The approval covers every worktree of the same repository and ends the moment
 one byte of the recipe changes.
 
-Usage: phux project trust [TARGET]
+Usage: phux project trust [--json] [TARGET]
 
 Arguments:
   [TARGET]  Project name or directory (default: the current one).
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -6504,12 +6545,13 @@ Global flags:
 ```text
 Withdraw this machine's approval of a recipe
 
-Usage: phux project untrust [TARGET]
+Usage: phux project untrust [--json] [TARGET]
 
 Arguments:
   [TARGET]  Project name or directory (default: the current one).
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -6553,13 +6595,13 @@ Flags:
                                [possible values: cast, gif, apng]
       --from <FILE>            Re-render an existing .cast instead of capturing
                                a live pane.
-      --duration <SECS>        Stop after SECS of recording (default: until
-                               Ctrl-C or the pane exits).
+      --duration <DURATION>    Stop after this long (default: until Ctrl-C or
+                               the pane exits). A bare number is seconds.
       --fps <FPS>              Animation sample rate for GIF/APNG output.
                                (default: 10)
-      --idle-limit <SECS>      Collapse any pause longer than SECS down to SECS.
-                               0 disables.
-                               (default: 2.0)
+      --idle-limit <DURATION>  Collapse any pause longer than this down to it. A
+                               bare number is seconds. 0 disables.
+                               (default: 2s)
       --max-bytes <BYTES>      Stop encoding and warn once the output reaches
                                BYTES.
                                (default: 8388608)
@@ -7028,18 +7070,19 @@ Arguments:
             that already exited can still be waited on.
 
 Flags:
-      --timeout <SECS>  Give up after this many seconds (exit 124), counted from
-                        the start of the command. Default: wait forever.
-      --after <CURSOR>  Resume from the cursor a previous `resource wait` or
-                        `watch` printed: a close the server still holds is
-                        replayed instead of read as gone. A cursor from another
-                        server run is ignored.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --timeout <DURATION>  Give up after this long (exit 124), counted from the
+                            start of the command. A bare number is seconds.
+                            Default: wait forever.
+      --after <CURSOR>      Resume from the cursor a previous `resource wait` or
+                            `watch` printed: a close the server still holds is
+                            replayed instead of read as gone. A cursor from
+                            another server run is ignored.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 ```
 
 ## `phux restore`
@@ -7132,17 +7175,18 @@ Arguments:
   <COMMAND>…  The command line: all trailing args, joined with spaces.
 
 Flags:
-      --timeout <SECS>  Give up after this many seconds (exit 125), counted from
-                        the start of the command. Default: 600s. Pass 0 to wait
-                        indefinitely.
-      --force           Skip the available-shell precondition. Types the command
-                        line into the pane whatever is running there.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --timeout <DURATION>  Give up after this long (exit 125), counted from the
+                            start of the command. A bare number is seconds.
+                            Default: 10m. Pass 0 to wait indefinitely.
+      --force               Skip the available-shell precondition. Types the
+                            command line into the pane whatever is running
+                            there.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux run build "cargo test"
@@ -7282,11 +7326,12 @@ Flags:
                                   to each enabled `[[satellites]]` machine in
                                   `config.toml`. A malformed endpoint or a
                                   duplicate machine name fails startup.
-      --exit-after-idle <SECS>    Exit once no client has been connected for
-                                  SECS, even if panes are still running, counted
-                                  from startup. For ephemeral test or CI
-                                  servers. Without it the server lives until its
-                                  last pane is gone.
+      --exit-after-idle <DURATION>  Exit once no client has been connected for
+                                  this long (1s to 24h; a bare number is
+                                  seconds), even if panes are still running,
+                                  counted from startup. For ephemeral test or
+                                  CI servers. Without it the server lives
+                                  until its last pane is gone.
       --autosave <PATH>           Deprecated: the server keeps its sessions
                                   across a restart itself. Still keeps the
                                   archive `phux archive export` writes at PATH
@@ -7403,6 +7448,7 @@ Flags:
                             server is refused.
       --print               Print the unit (and the restore wrapper) to stdout
                             without writing or loading anything.
+      --json                Print JSON instead of text (`phux help json`).
   -h, --help                Print help
 
 Global flags:
@@ -7433,10 +7479,11 @@ Global flags:
 ```text
 Delete the accumulated per-pid `client-*.log` files
 
-Usage: phux service prune-logs [--dry-run]
+Usage: phux service prune-logs [--dry-run] [--json]
 
 Flags:
       --dry-run        Report how many would be removed, and remove nothing.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -7453,11 +7500,12 @@ Rewrites only the keys that carry the restart policy and leaves the rest of the
 unit alone. Nothing is stopped. On macOS the corrected policy takes effect at
 the next login or reboot.
 
-Usage: phux service reconcile [--print]
+Usage: phux service reconcile [--print] [--json]
 
 Flags:
       --print          Print the reconciled unit to stdout without writing
                        anything.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -7470,9 +7518,10 @@ Global flags:
 ```text
 Report whether a unit is installed and running
 
-Usage: phux service status
+Usage: phux service status [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -7485,9 +7534,10 @@ Global flags:
 ```text
 Unload the unit and remove what `install` wrote
 
-Usage: phux service uninstall
+Usage: phux service uninstall [--json]
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -7556,19 +7606,19 @@ Arguments:
   <NAME>  Share name.
 
 Flags:
-      --after <AFTER>  Return rows with a sequence greater than this.
-                       (default: 0)
-      --wait <WAIT>    Seconds to wait for a row. At most 60. Zero returns what
-                       is already there.
-                       (default: 0)
-      --limit <LIMIT>  Most rows to return. At most 1000.
-                       (default: 100)
-  -h, --help           Print help
+      --after <AFTER>    Return rows with a sequence greater than this.
+                         (default: 0)
+      --wait <DURATION>  How long to wait for a row, at most 1m. A bare number
+                         is seconds. Zero returns what is already there.
+                         (default: 0)
+      --limit <LIMIT>    Most rows to return. At most 1000.
+                         (default: 100)
+  -h, --help             Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
-      --json           Print JSON instead of text (`phux help json`).
+      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>     Colour: auto (default), always, never
+      --json             Print JSON instead of text (`phux help json`).
 ```
 
 ## `phux share confirm`
@@ -7654,8 +7704,7 @@ Arguments:
 Flags:
       --access <ACCESS>  `ro` or `rw`.
                          [possible values: ro, rw]
-      --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
-                         Default 1h, maximum 12h.
+      --ttl <DURATION>   Lifetime, at most 12h. A bare number is seconds.
                          (default: 1h)
       --no-expiry        Refused. A share grant always expires.
       --ticket           Print a single-use enrollment ticket instead of reading
@@ -8298,10 +8347,11 @@ Flags:
                                  (requires `--target`).
                                  (default: 0.5)
   -c, --cwd <CWD>                Working directory for the new pane.
-      --retain [SECS]            Keep the pane inspectable after its process
-                                 exits, for SECS seconds (bare `--retain`: the
-                                 server's default), through `phux resource show`
-                                 and `wait`. Unplaced spawn only.
+      --retain [DURATION]        Keep the pane inspectable after its process
+                                 exits, for this long (a bare number is seconds;
+                                 bare `--retain`: the server's default), through
+                                 `phux resource show` and `wait`. Unplaced spawn
+                                 only.
       --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
                                  same key (32 hex digits) and the same request
                                  answers the first pane instead of spawning
@@ -8490,21 +8540,21 @@ While held, only this connection's input reaches the pane; every other client's
 keystrokes and `send-keys` are locked out. The lease ends when this command
 exits: to keep it, use `phux attach --take` or the `take-input` key.
 
-Usage: phux take [--ttl <SECS>] [--json] <TARGET>
+Usage: phux take [--ttl <DURATION>] [--json] <TARGET>
 
 Arguments:
   <TARGET>  Target selector (resolves to one pane).
 
 Flags:
-      --ttl <SECS>     Have the server release the lease after this many
-                       seconds, if this command has not exited first. At most
-                       4294967.
-      --json           Print JSON instead of text (`phux help json`).
-  -h, --help           Print help
+      --ttl <DURATION>  Have the server release the lease after this long, if
+                        this command has not exited first. A bare number is
+                        seconds; at most 4294967s.
+      --json            Print JSON instead of text (`phux help json`).
+  -h, --help            Print help
 
 Global flags:
-      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>   Colour: auto (default), always, never
+      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>    Colour: auto (default), always, never
 
 Examples:
     $ phux take work:1.0
@@ -8608,9 +8658,9 @@ Flags:
                                  local socket.
   -c, --cwd <DIR>                Absolute directory on the owner. Defaults to
                                  the session's recorded directory.
-      --timeout <SECS>           Bound the wait after the creation receipt
-                                 (1..=3600 seconds).
-                                 (default: 600)
+      --timeout <DURATION>       Bound the wait after the creation receipt, from
+                                 1s to 1h. A bare number is seconds.
+                                 (default: 10m)
       --idempotency-key <HEX32>  Caller-generated operation key, or one
                                  generated and returned by phux.
   -h, --help                     Print help
@@ -8618,6 +8668,115 @@ Flags:
 Global flags:
       --socket <PATH>            Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>             Colour: auto (default), always, never
+```
+
+## `phux terminfo`
+
+```text
+Install xterm-phux, the terminfo entry for panes
+
+xterm-phux tells programs what a pane can draw beyond xterm-256color: styled and
+coloured underlines, synchronized output, cursor shapes and true colour. With
+`defaults.term = "auto"` (the default) new panes use it once `setup` has
+installed it, and xterm-256color until then.
+
+Usage: phux terminfo <SUBCOMMAND>
+
+Commands:
+  host    Install xterm-phux on another machine over ssh
+  setup   Install xterm-phux in ~/.terminfo and write the ssh guard
+  show    Print the xterm-phux terminfo source
+  status  Report which TERM a new pane gets, and why
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux terminfo setup
+
+    $ phux terminfo status --json
+
+    $ phux terminfo host mini
+```
+
+## `phux terminfo host`
+
+```text
+Install xterm-phux on another machine over ssh
+
+DESTINATION is a registered machine's name (`phux host ls`) or anything ssh
+accepts. The source is piped to `tic` there, into that user's ~/.terminfo.
+
+Usage: phux terminfo host [--json] <DESTINATION>
+
+Arguments:
+  <DESTINATION>  The machine's name or ssh destination.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux terminfo setup`
+
+```text
+Install xterm-phux in ~/.terminfo and write the ssh guard
+
+Compiles the entry with `tic`, so new panes get TERM=xterm-phux. A host you ssh
+to without the entry cannot describe that TERM; source the guard it writes
+(`ssh-term.sh` beside your config) from your shell's startup file, and ssh from
+a pane sends xterm-256color instead. `phux terminfo host` installs the entry on
+a host.
+
+Usage: phux terminfo setup [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux terminfo show`
+
+```text
+Print the xterm-phux terminfo source
+
+Usage: phux terminfo show
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux terminfo status`
+
+```text
+Report which TERM a new pane gets, and why
+
+Usage: phux terminfo status [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
 ```
 
 ## `phux theme`
@@ -8705,12 +8864,13 @@ Remove an installed theme by name
 
 A plugin-provided theme is refused here: disable the plugin instead.
 
-Usage: phux theme remove <NAME>
+Usage: phux theme remove [--json] <NAME>
 
 Arguments:
   <NAME>  Catalog name.
 
 Flags:
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -8727,13 +8887,14 @@ With NAME, the catalog entry must exist and load. With `--file`, any
 `colors.toml` path is accepted (`~/` expands). The other key is removed so
 exactly one selects.
 
-Usage: phux theme set [--file <PATH>] [NAME]
+Usage: phux theme set [--file <PATH>] [--json] [NAME]
 
 Arguments:
   [NAME]  Catalog name (see `phux theme list`).
 
 Flags:
       --file <PATH>    A `colors.toml` to follow instead of a catalog name.
+      --json           Print JSON instead of text (`phux help json`).
   -h, --help           Print help
 
 Global flags:
@@ -8866,12 +9027,13 @@ disconnect and reconnect. Downloads nothing: `phux update` puts a new binary
 there first. A refusal the server marks as a passing race is retried for about
 five seconds.
 
-Usage: phux upgrade [--close-agent-sessions]
+Usage: phux upgrade [--close-agent-sessions] [--json]
 
 Flags:
       --close-agent-sessions  When an older server refuses because agent
                               sessions exist, close them and retry without
                               asking. Panes and agent processes keep running.
+      --json                  Print JSON instead of text (`phux help json`).
   -h, --help                  Print help
 
 Global flags:
@@ -8906,8 +9068,9 @@ Arguments:
 Flags:
       --extension <EXTENSION>  Override the inferred extension (1–16 ASCII
                                alphanumeric characters).
-      --timeout <SECS>         Overall deadline in seconds, bounded to 1..=3600.
-                               (default: 60)
+      --timeout <DURATION>     Overall deadline, from 1s to 1h. A bare number is
+                               seconds.
+                               (default: 60s)
       --json                   Print JSON instead of text (`phux help json`).
       --remote <HOST>          Use the server on another machine (`phux help
                                remote`).
@@ -8977,33 +9140,33 @@ Arguments:
   [TARGET]  Target selector. Omit for the most-recently-focused session.
 
 Flags:
-      --until <TEXT>     Succeed once any line contains this substring,
-                         including the echo of a command you just typed unless
-                         `--output-only` is given.
-      --regex <PATTERN>  Succeed once any single line matches this Rust regular
-                         expression. An invalid pattern is a usage error (exit
-                         2).
-      --tail [N]         Match only within the last N lines with content,
-                         reading that much history. Bare `--tail` uses 80;
-                         `--tail 0` uses all retained history, capped at 10000.
-                         Without it, only the viewport is read.
-      --output-only      Ignore lines the shell marked as your own typed input.
-                         Needs a shell that marks its prompts (`phux config
-                         shell-integration`); with none, nothing is filtered and
-                         phux says so on stderr.
-      --idle <MS>        Succeed once the matched lines hold still for this many
-                         milliseconds. Default when neither `--until` nor
-                         `--regex` is given.
-      --timeout <SECS>   Give up after this many seconds (exit 124), counted
-                         from the start of the command. The first read always
-                         gets at least 2s, so 0 checks the condition once.
-                         Default: wait forever.
-      --json             Print JSON instead of text (`phux help json`).
-  -h, --help             Print help
+      --until <TEXT>        Succeed once any line contains this substring,
+                            including the echo of a command you just typed
+                            unless `--output-only` is given.
+      --regex <PATTERN>     Succeed once any single line matches this Rust
+                            regular expression. An invalid pattern is a usage
+                            error (exit 2).
+      --tail [N]            Match only within the last N lines with content,
+                            reading that much history. Bare `--tail` uses 80;
+                            `--tail 0` uses all retained history, capped at
+                            10000. Without it, only the viewport is read.
+      --output-only         Ignore lines the shell marked as your own typed
+                            input. Needs a shell that marks its prompts (`phux
+                            config shell-integration`); with none, nothing is
+                            filtered and phux says so on stderr.
+      --idle <DURATION>     Succeed once the matched lines hold still for this
+                            long. A bare number is milliseconds. Default when
+                            neither `--until` nor `--regex` is given.
+      --timeout <DURATION>  Give up after this long (exit 124), counted from the
+                            start of the command. A bare number is seconds. The
+                            first read always gets at least 2s, so 0 checks the
+                            condition once. Default: wait forever.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>    Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>     Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux wait --until "BUILD SUCCESSFUL" build
@@ -9027,7 +9190,7 @@ panes being created, renamed, moved and removed. Each line names its pane, or
 `server` for a server-wide event.
 
 With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the
-first matching event and exits 0; `--timeout SECS` exits 124; a stream the
+first matching event and exits 0; `--timeout DURATION` exits 124; a stream the
 server closes before an `--until` event exits 1.
 
 See also: `phux wait` blocks on a pane's screen, and `phux on` runs a command
@@ -9039,28 +9202,28 @@ Arguments:
   [TARGET]  Target selector. Omit for the most-recently-focused session.
 
 Flags:
-      --all             Follow every pane and session on the server instead of
-                        one pane.
-      --until <EVENT>   Exit 0 as soon as an event with this name arrives.
-                        Repeatable. The names are the ones this stream prints,
-                        such as `agent_state`, `asked`, `bell`,
-                        `command_finished`, `idle`, and `pane_closed`.
-                        Server-wide events such as `session_created` and
-                        `session_renamed` need `--all`. An unrecognized name, or
-                        a server-wide one without `--all`, is a usage error
-                        (exit 2).
-      --timeout <SECS>  Give up after this many seconds (exit 124). Subscribing
-                        always gets at least 2 seconds. Default: stream until
-                        EOF or Ctrl-C.
-      --after <CURSOR>  Resume from the cursor a previous run printed as its
-                        last stderr line: events the server still holds since
-                        then are replayed first.
-      --json            Print JSON instead of text (`phux help json`).
-  -h, --help            Print help
+      --all                 Follow every pane and session on the server instead
+                            of one pane.
+      --until <EVENT>       Exit 0 as soon as an event with this name arrives.
+                            Repeatable. The names are the ones this stream
+                            prints, such as `agent_state`, `asked`, `bell`,
+                            `command_finished`, `idle`, and `pane_closed`.
+                            Server-wide events such as `session_created` and
+                            `session_renamed` need `--all`. An unrecognized
+                            name, or a server-wide one without `--all`, is a
+                            usage error (exit 2).
+      --timeout <DURATION>  Give up after this long (exit 124). A bare number is
+                            seconds. Subscribing always gets at least 2s.
+                            Default: stream until EOF or Ctrl-C.
+      --after <CURSOR>      Resume from the cursor a previous run printed as its
+                            last stderr line: events the server still holds
+                            since then are replayed first.
+      --json                Print JSON instead of text (`phux help json`).
+  -h, --help                Print help
 
 Global flags:
-      --socket <PATH>   Server socket (default: `$PHUX_SOCKET`)
-      --color <WHEN>    Colour: auto (default), always, never
+      --socket <PATH>       Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>        Colour: auto (default), always, never
 
 Examples:
     $ phux watch build
@@ -9174,9 +9337,9 @@ Flags:
                                  pairing ceiling also gets `observe@display` and
                                  `observe@window`. Repeatable; at least one is
                                  required.
-      --expires-in <SECONDS>     Seconds until the credential expires (at most
-                                 20 years).
-                                 (default: 7776000)
+      --expires-in <DURATION>    How long until the credential expires, from 1m
+                                 to 20 years (7300d). A bare number is seconds.
+                                 (default: 90d)
       --cert-out <PATH>          New file to write the certificate issued for a
                                  CSR to. A CSR needs this or `--cert-stdout`;
                                  never overwrites an existing file.

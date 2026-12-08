@@ -298,6 +298,7 @@ pub(crate) fn run(args: crate::commands::RunArgs, socket: Option<PathBuf>) -> Ex
         force,
         json,
     } = args;
+    let timeout = timeout.map(crate::commands::duration::DurationArg::secs_ceil);
     run_run(&target, &command, timeout, force, json.json, socket)
 }
 

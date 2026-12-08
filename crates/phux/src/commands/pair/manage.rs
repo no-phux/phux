@@ -11,11 +11,11 @@ pub(super) fn run_credential_action(
 ) -> ExitCode {
     match action {
         PairAction::Ls => run_pair_ls(tokens, json),
-        PairAction::Prune { unused_for } => run_pair_prune(tokens, &unused_for, json),
+        PairAction::Prune { unused_for } => run_pair_prune(tokens, unused_for.get(), json),
         PairAction::Rotate {
             credential_id,
             overlap_seconds,
-        } => run_pair_rotate(tokens, &credential_id, overlap_seconds, json),
+        } => run_pair_rotate(tokens, &credential_id, overlap_seconds.secs_i64(), json),
         PairAction::Revoke { credential_id } => run_pair_revoke(tokens, &credential_id, json),
     }
 }
@@ -132,13 +132,14 @@ fn status(
     (status, until.filter(|_| !row.revoked))
 }
 
-fn run_pair_prune(tokens: &std::path::Path, unused_for: &str, json: bool) -> ExitCode {
-    let duration = match parse_unused_for(unused_for) {
-        Ok(duration) => duration,
-        Err(error) => {
-            error!("pair prune: {error}");
-            return ExitCode::FAILURE;
-        }
+fn run_pair_prune(
+    tokens: &std::path::Path,
+    unused_for: std::time::Duration,
+    json: bool,
+) -> ExitCode {
+    let Ok(duration) = jiff::SignedDuration::try_from(unused_for) else {
+        error!("pair prune: --unused-for is too long");
+        return ExitCode::from(crate::exit_codes::EXIT_USAGE);
     };
     let outcome = match phux_server::auth::prune_unused(tokens, duration) {
         Ok(outcome) => outcome,
@@ -156,7 +157,9 @@ fn run_pair_prune(tokens: &std::path::Path, unused_for: &str, json: bool) -> Exi
         return crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "operation": "prune",
-            "unused_for": unused_for,
+            "unused_for": super::super::duration::human(
+                u64::try_from(unused_for.as_millis()).unwrap_or(u64::MAX)
+            ),
             "revoked": outcome.revoked_ids,
             "tokens_path": tokens.display().to_string(),
         }));
@@ -258,58 +261,6 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
     outln!("Revoked credential {credential_id} for new connections.");
     outln!("Established sessions remain active until disconnected.");
     ExitCode::SUCCESS
-}
-
-/// Parse `--expires`: same spellings as `--unused-for`, capped at 30 days.
-pub(super) fn parse_expires(raw: &str) -> Result<jiff::SignedDuration, String> {
-    let duration = parse_duration(raw, "--expires")?;
-    let max = jiff::SignedDuration::from_hours(720);
-    if duration > max {
-        return Err("--expires must be at most 30 days".to_owned());
-    }
-    Ok(duration)
-}
-
-/// Parse `--unused-for`: `30d`, `24h`, `90m`, `45s`, or a bare number of seconds.
-fn parse_unused_for(raw: &str) -> Result<jiff::SignedDuration, String> {
-    parse_duration(raw, "--unused-for")
-}
-
-fn parse_duration(raw: &str, flag: &str) -> Result<jiff::SignedDuration, String> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return Err(format!("{flag} needs a duration (e.g. 30d, 24h, 90m, 45s)"));
-    }
-    let split = raw.find(|c: char| !c.is_ascii_digit()).unwrap_or(raw.len());
-    let (digits, unit) = raw.split_at(split);
-    if digits.is_empty() {
-        return Err(format!(
-            "invalid {flag} duration: {raw}",
-            raw = crate::output::quoted(raw)
-        ));
-    }
-    let value: i64 = digits.parse().map_err(|_| {
-        format!(
-            "invalid {flag} duration: {raw}",
-            raw = crate::output::quoted(raw)
-        )
-    })?;
-    if value <= 0 {
-        return Err(format!("{flag} must be greater than zero"));
-    }
-    let seconds = match unit {
-        "" | "s" => value,
-        "m" => value.saturating_mul(60),
-        "h" => value.saturating_mul(3600),
-        "d" => value.saturating_mul(86400),
-        _ => {
-            return Err(format!(
-                "invalid {flag} unit in {raw}; use s, m, h, or d",
-                raw = crate::output::quoted(raw)
-            ));
-        }
-    };
-    Ok(jiff::SignedDuration::from_secs(seconds))
 }
 
 #[cfg(test)]

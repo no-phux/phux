@@ -36,6 +36,17 @@ beside each rule. Pull requests are reviewed against the rest.
 - Every `--json` flag uses the same doc string, which points at
   `phux help json`. `--remote` takes `<HOST>` and points at
   `phux help remote`.
+- Every leaf command takes `--json`, unless it is interactive, a byte
+  stream or a long-running process, or only ever prints JSON; those are
+  listed, each with why, in `crates/phux/src/help_inventory/json_inventory.rs`.
+  Test: `every_leaf_offers_json_or_is_exempt`.
+- Every flag that takes an amount of time takes `<DURATION>`, parsed by
+  `commands::duration::DurationArg`: `750ms`, `30s`, `10m`, `2h`, `30d`,
+  a run of them (`1h30m`), or a bare number in the unit the flag always
+  took (its help says which). Bounds belong to the type, so an
+  out-of-range value is a usage error. On a waiting verb, `--timeout 0`
+  checks once; `phux run --timeout 0` keeps its old meaning, no limit.
+  Test: `time_flags_take_one_duration_grammar`.
 - Global flags appear in one block, one line per flag: `--socket` and
   `--color`.
 - Every page and topic fits 80 columns.
@@ -48,6 +59,15 @@ beside each rule. Pull requests are reviewed against the rest.
 - A target that does not exist exits 1. Usage mistakes exit 2. The full
   table is `phux help exit-codes`.
 - Advice follows the error on its own line, as `hint:`.
+- Under `--json` nothing is prose. A failure leaves stdout empty and
+  writes one error document to stderr. `error!`, `warn!` and `hint!` are
+  held until the verb ends: an unreported failure becomes a `cli_error`
+  document, and held warnings ride along as `warnings`.
+  A verb whose answer is a few lines of prose runs through
+  `output::prose_as_json`, which turns its stdout into
+  `{"command":…,"ok":true,"lines":[…]}`.
+  Test: `json_error_contract_holds_for_every_json_verb`, which runs every
+  `--json` verb against a dead socket.
 - Values are quoted one way, `'value'`, through `output::quoted`, which
   escapes control and bidi characters. The server, the MCP tools and
   config findings use the same helper, `phux_protocol::text::quoted`.

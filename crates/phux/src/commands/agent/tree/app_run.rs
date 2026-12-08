@@ -31,9 +31,10 @@ pub(crate) enum AppAction {
         /// Run the browser with no window on screen.
         #[usage(long, requires("--browser"))]
         headless: bool,
-        /// Milliseconds between captures and tree reads (each mirror's default when absent).
-        #[usage(long, value_name = "MS")]
-        interval: Option<u64>,
+        /// How long between captures and tree reads (each mirror's default
+        /// when absent). A bare number is milliseconds.
+        #[usage(long, value_name = "DURATION")]
+        interval: Option<crate::commands::duration::DurationArg<crate::commands::duration::Millis>>,
         #[usage(flatten)]
         frames: FrameOpts,
         /// Print what would be launched and exit, launching nothing.
@@ -79,7 +80,7 @@ pub(crate) fn run_app(action: &AppAction, socket: Option<PathBuf>) -> ExitCode {
         name,
         browser: browser.as_deref(),
         headless: *headless,
-        interval: *interval,
+        interval: interval.map(crate::commands::duration::DurationArg::millis),
         frames,
         dry_run: *dry_run,
         pane: pane.as_deref(),

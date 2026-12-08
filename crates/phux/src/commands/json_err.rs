@@ -130,8 +130,9 @@ fn auto_start_failure(socket_path: &Path) -> Option<String> {
 /// remedy otherwise) and return the exit code. stdout is never touched.
 pub(crate) fn emit(json: bool, err: &CliError, exit_code: u8) -> ExitCode {
     if json {
-        // One unstyled JSON document is the stderr protocol.
-        eprintln!("{}", error_line(err, exit_code));
+        // One unstyled JSON document is the stderr protocol, carrying any
+        // warnings the verb raised before it failed.
+        eprintln!("{}", crate::output::error_document(err, exit_code));
     } else {
         error!("{}", err.message);
         if !err.remedy.is_empty() {

@@ -19,6 +19,7 @@ mod server;
 mod sessions;
 mod settings;
 mod slot;
+mod terminfo;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
@@ -38,6 +39,7 @@ pub(crate) use self::server::*;
 pub(crate) use self::sessions::*;
 pub(crate) use self::settings::*;
 pub(crate) use self::slot::*;
+pub(crate) use self::terminfo::*;
 
 use usage::Subcommands;
 
@@ -321,6 +323,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Maintain", display_order = 125, surface = "extended")]
     Omarchy(OmarchyArgs),
+
+    #[usage(help_heading = "Maintain", display_order = 128, surface = "extended")]
+    Terminfo(TerminfoArgs),
 
     #[usage(help_heading = "Sessions", display_order = 23, surface = "extended")]
     Archive(ArchiveArgs),

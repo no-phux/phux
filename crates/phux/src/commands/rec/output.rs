@@ -213,7 +213,7 @@ pub(super) fn rec_json(outcome: &RecOutcome) -> serde_json::Value {
 }
 
 /// Binary-prefix byte count, one decimal place above a kibibyte.
-pub(super) fn human_bytes(bytes: u64) -> String {
+pub(crate) fn human_bytes(bytes: u64) -> String {
     #[allow(
         clippy::cast_precision_loss,
         reason = "display only; a byte count large enough to lose f64 precision is not a recording"

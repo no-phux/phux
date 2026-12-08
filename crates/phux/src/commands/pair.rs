@@ -38,14 +38,17 @@ use link_name::{link_name, percent_encode};
 mod manage;
 mod paired_mode;
 mod rebind;
-use manage::{parse_expires, run_credential_action};
+use manage::run_credential_action;
 use paired_mode::{bound_or_refusal, bound_remote_listener};
 use phux_config::overlay::MagicDns;
 use rebind::wait_for_rebind;
 
 use usage::Subcommands;
 
-const DEFAULT_ROTATION_OVERLAP_SECONDS: i64 = 300;
+use super::duration::{DAY_MS, DurationArg, Secs};
+
+/// `pair --expires`: from 1 second through 30 days.
+pub(crate) type Expiry = DurationArg<Secs, 1_000, { 30 * DAY_MS }>;
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum PairAction {
@@ -57,7 +60,7 @@ pub(crate) enum PairAction {
         /// (`30d`, `24h`, `90m`, or a bare number of seconds). Idle time is
         /// `last_seen` when recorded, otherwise the mint time.
         #[usage(long = "unused-for", value_name = "DURATION")]
-        unused_for: String,
+        unused_for: DurationArg<Secs, 1_000>,
     },
     /// Replace a credential's bearer secret with a bounded overlap
     Rotate {
@@ -65,17 +68,13 @@ pub(crate) enum PairAction {
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
 
-        /// Seconds the previous generation remains valid. Its existing
-        /// absolute expiry still wins when it is sooner; an already-expired
-        /// credential cannot be rotated. Live sessions still on the previous
-        /// generation are disconnected when the overlap ends.
-        #[usage(
-            long,
-            default = "300", default_value_t = DEFAULT_ROTATION_OVERLAP_SECONDS,
-            validate = "int(value) >= 0 && int(value) <= 86400", validate_error = "must be between 0 and 86400 seconds",
-            value_name = "SECONDS"
-        )]
-        overlap_seconds: i64,
+        /// How long the previous generation remains valid, at most 24h. A
+        /// bare number is seconds. Its existing absolute expiry still wins
+        /// when it is sooner; an already-expired credential cannot be
+        /// rotated. Live sessions still on the previous generation are
+        /// disconnected when the overlap ends.
+        #[usage(long, default = "5m", value_name = "DURATION")]
+        overlap_seconds: DurationArg<Secs, 0, { DAY_MS }>,
     },
     /// Revoke every generation of a credential for new connections
     ///
@@ -1569,9 +1568,9 @@ mod tests {
             super::prepare_secret_file(&path).is_err(),
             "refuse to overwrite"
         );
-        assert!(super::manage::parse_expires("15m").is_ok());
-        assert!(super::manage::parse_expires("31d").is_err());
-        assert!(super::manage::parse_expires("0s").is_err());
+        assert!("15m".parse::<super::Expiry>().is_ok());
+        assert!("31d".parse::<super::Expiry>().is_err());
+        assert!("0s".parse::<super::Expiry>().is_err());
     }
 
     /// The parser is the builder's exact inverse; the shape is a cross-repo

@@ -19,7 +19,8 @@ pub struct DefaultsCfg {
     pub shell: Option<String>,
 
     /// `TERM` for server-spawned panes when the spawn's own env has none.
-    /// Default `xterm-256color`: `ghostty` is opt-in because not every app
+    /// Default `auto`: `xterm-phux` once `phux terminfo setup` installed it,
+    /// else `xterm-256color`. `ghostty` is opt-in because not every app
     /// (htop) is proven to round-trip the kitty keyboard protocol.
     pub term: String,
 
@@ -158,7 +159,7 @@ impl Default for DefaultsCfg {
     fn default() -> Self {
         Self {
             shell: None,
-            term: "xterm-256color".to_owned(),
+            term: "auto".to_owned(),
             history_limit: DEFAULT_HISTORY_LINES,
             history_bytes: DEFAULT_HISTORY_BYTES,
             agent_log_bytes: DEFAULT_AGENT_LOG_BYTES,

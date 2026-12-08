@@ -10,7 +10,6 @@
 use std::io::{self, IsTerminal as _, Read as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
 
 use phux_config::socket::default_socket_path;
 
@@ -21,7 +20,9 @@ use crate::commands::{ProjectAction, cli_runtime};
 
 pub(crate) mod inspect;
 mod manage;
+mod open_lock;
 use manage::{run_init, run_list, run_status, run_trust, run_untrust};
+use open_lock::open_lock;
 mod recipe;
 mod trust;
 
@@ -40,9 +41,17 @@ pub(crate) fn run_project(action: &ProjectAction, socket: Option<PathBuf>) -> Ex
             prefer_native,
         } => run_open(target.as_deref(), *json, *prefer_native, socket),
         ProjectAction::List { json } => run_list(*json, socket.as_deref()),
-        ProjectAction::Init { target } => run_init(target.as_deref()),
-        ProjectAction::Trust { target } => run_trust(target.as_deref()),
-        ProjectAction::Untrust { target } => run_untrust(target.as_deref()),
+        ProjectAction::Init { target, json } => {
+            crate::output::prose_as_json(*json, "project init", || run_init(target.as_deref()))
+        }
+        ProjectAction::Trust { target, json } => {
+            crate::output::prose_as_json(*json, "project trust", || run_trust(target.as_deref()))
+        }
+        ProjectAction::Untrust { target, json } => {
+            crate::output::prose_as_json(*json, "project untrust", || {
+                run_untrust(target.as_deref())
+            })
+        }
         ProjectAction::Status { target, json } => run_status(target.as_deref(), *json),
         ProjectAction::Inspect { path, json } => inspect::run_inspect(path, *json),
         ProjectAction::Link {
@@ -274,53 +283,6 @@ enum OpenDisposition {
     /// A concurrent creator owns the record and must finish launching its
     /// panes; never seed a replacement shell while it is still building.
     Joining,
-}
-
-/// Serialize opens by server socket and derived session name, including
-/// empty-session shell seeding. The lock lives beside the socket, so even
-/// clients with different config/state directories share it. Never unlink
-/// the inode while another process may still hold it.
-fn open_lock(socket: &Path, session: &str) -> Result<std::fs::File, String> {
-    let parent = socket
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent)
-        .map_err(|err| format!("could not create {}: {err}", parent.display()))?;
-    let dir = parent
-        .canonicalize()
-        .map_err(|err| format!("could not resolve {}: {err}", parent.display()))?;
-    let socket_name = socket
-        .file_name()
-        .ok_or_else(|| format!("{} has no socket filename", socket.display()))?;
-    let identity = format!("{}\0{session}", socket_name.to_string_lossy());
-    let path = dir.join(format!(
-        ".phux-project-open-{}.lock",
-        trust::digest(identity.as_bytes())
-    ));
-    let file = rustix::fs::open(
-        &path,
-        rustix::fs::OFlags::CREATE
-            | rustix::fs::OFlags::RDWR
-            | rustix::fs::OFlags::CLOEXEC
-            | rustix::fs::OFlags::NOFOLLOW,
-        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
-    )
-    .map(std::fs::File::from)
-    .map_err(|err| format!("could not open {}: {err}", path.display()))?;
-    if !file.metadata().is_ok_and(|metadata| metadata.is_file()) {
-        return Err(format!("{} is not a regular file", path.display()));
-    }
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
-            Ok(()) => return Ok(file),
-            Err(rustix::io::Errno::WOULDBLOCK) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(err) => return Err(format!("could not lock {}: {err}", path.display())),
-        }
-    }
 }
 
 fn run_open(

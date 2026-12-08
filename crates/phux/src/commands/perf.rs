@@ -37,9 +37,9 @@ pub(crate) enum PerfAction {
     /// and this prints the path; open it in <https://ui.perfetto.dev>.
     /// Ctrl-C ends the wait early and still saves the trace.
     Trace {
-        /// Seconds to record.
-        #[usage(long, value_name = "SECS", default = "5", default_value_t = 5.0)]
-        seconds: f64,
+        /// How long to record. A bare number is seconds.
+        #[usage(long, value_name = "DURATION", default = "5s")]
+        seconds: crate::commands::duration::DurationArg,
         /// Copy the trace here as well.
         #[usage(short = 'o', long = "out", value_name = "PATH")]
         out: Option<PathBuf>,
@@ -103,7 +103,7 @@ pub(crate) fn run_perf(
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let (json, plan) = match action {
         None => (opts.json, Plan::Report(opts)),
-        Some(PerfAction::Trace { seconds, out, json }) => match trace_span(seconds) {
+        Some(PerfAction::Trace { seconds, out, json }) => match trace_span(seconds.get()) {
             Ok(span) => (json.json, Plan::Trace { span, out }),
             Err(refusal) => return refusal.emit(json.json),
         },
@@ -149,14 +149,18 @@ async fn require_perf_control(conn: &mut Connection) -> Result<(), AttachError> 
 
 /// `--seconds` as a trace length, checked before anything connects so a bad
 /// value reads as a bad argument, not as a server problem.
-fn trace_span(seconds: f64) -> Result<Duration, Refusal> {
-    Duration::try_from_secs_f64(seconds)
-        .ok()
+fn trace_span(seconds: Duration) -> Result<Duration, Refusal> {
+    Some(seconds)
         .filter(|span| !span.is_zero() && *span <= MAX_TRACE)
         .ok_or_else(|| {
             Refusal::new(
                 "invalid_argument",
-                format!("--seconds {seconds} is not a usable duration"),
+                format!(
+                    "--seconds {} is not a usable duration",
+                    crate::commands::duration::human(
+                        u64::try_from(seconds.as_millis()).unwrap_or(u64::MAX)
+                    )
+                ),
                 format!(
                     "give more than 0 and at most {} seconds; the server stops any trace there",
                     MAX_TRACE.as_secs()
@@ -322,7 +326,7 @@ pub(crate) fn run(args: crate::commands::PerfArgs, socket: Option<std::path::Pat
     run_perf(
         PerfOptions {
             json: json.json,
-            watch,
+            watch: watch.map(|every| every.get().as_secs_f64()),
             reset,
         },
         action,

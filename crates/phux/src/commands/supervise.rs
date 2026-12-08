@@ -23,13 +23,14 @@ use crate::exit_codes::EXIT_USAGE;
 /// Version of the `take`, `give`, and `signal` `--json` documents.
 pub(crate) const SUPERVISE_SCHEMA_VERSION: u8 = 1;
 
-/// `phux take TARGET [--ttl SECS]` — seize the input lease over the
+/// `phux take TARGET [--ttl DURATION]` — seize the input lease over the
 /// resolved pane so only this client's input reaches the PTY.
 /// Uses `Seize` mode, so it preempts any current holder. The lease belongs
 /// to this one-shot connection: the server releases it when the connection
 /// closes, or after `ttl` seconds if that is sooner.
 pub(crate) fn take(args: crate::commands::TakeArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::TakeArgs { target, ttl, json } = args;
+    let ttl = ttl.map(|ttl| u32::try_from(ttl.secs_ceil()).unwrap_or(u32::MAX));
     run_lease(&target, json.json, socket, Some(ttl_ms(ttl)))
 }
 

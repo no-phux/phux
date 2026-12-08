@@ -68,6 +68,7 @@ pub(crate) mod ctx;
 pub(crate) mod detach;
 pub(crate) mod doctor;
 pub(crate) mod download;
+pub(crate) mod duration;
 pub(crate) mod enroll;
 pub(crate) mod forward;
 mod forward_agent;
@@ -136,6 +137,7 @@ pub(crate) mod stdio_bridge;
 pub(crate) mod supervise;
 pub(crate) mod tag;
 pub(crate) mod terminal;
+pub(crate) mod terminfo;
 pub(crate) mod theme;
 pub(crate) mod toml_registry;
 pub(crate) mod update;
@@ -175,7 +177,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
     match command {
         Command::Agent(AgentArgs { action }) => match action {
             agent::AgentAction::InstallClaude { .. } => Some("agent install-claude"),
-            agent::AgentAction::UninstallClaude => Some("agent uninstall-claude"),
+            agent::AgentAction::UninstallClaude { .. } => Some("agent uninstall-claude"),
             agent::AgentAction::InstallShim { .. } => Some("agent install-shim"),
             agent::AgentAction::UninstallShim { .. } => Some("agent uninstall-shim"),
             agent::AgentAction::HookPayload => Some("agent hook-payload"),
@@ -186,7 +188,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             config_action::ConfigAction::Distro { .. } => Some("config distro"),
             config_action::ConfigAction::ImportTmux { .. } => Some("config import-tmux"),
             config_action::ConfigAction::Init { .. } => Some("config init"),
-            config_action::ConfigAction::Path => Some("config path"),
+            config_action::ConfigAction::Path { .. } => Some("config path"),
             config_action::ConfigAction::ShellIntegration { .. } => {
                 Some("config shell-integration")
             }
@@ -198,9 +200,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             config_action::ConfigAction::Run { .. } => Some("config run"),
             // `agents` best-effort reads live state; `reload` rings the
             // server doorbell.
-            config_action::ConfigAction::Agents { .. } | config_action::ConfigAction::Reload => {
-                None
-            }
+            config_action::ConfigAction::Agents { .. }
+            | config_action::ConfigAction::Reload { .. } => None,
         },
         Command::Archive(ArchiveArgs { action }) => match action {
             ArchiveAction::Import { plan: true, .. } => Some("archive import --plan"),
@@ -213,8 +214,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             // the only socket whose liveness is relevant — so a `--socket` on
             // the command line would be silently ignored.
             ServiceAction::Reconcile { .. } => Some("service reconcile"),
-            ServiceAction::Uninstall => Some("service uninstall"),
-            ServiceAction::Status => Some("service status"),
+            ServiceAction::Uninstall { .. } => Some("service uninstall"),
+            ServiceAction::Status { .. } => Some("service status"),
             ServiceAction::Logs { .. } => Some("service logs"),
             ServiceAction::PruneLogs { .. } => Some("service prune-logs"),
         },
@@ -234,6 +235,8 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             OmarchyAction::Status { .. } => Some("omarchy status"),
             OmarchyAction::Keys => Some("omarchy keys"),
         },
+        // `setup` and `host` install the entry; nothing dials a server.
+        Command::Terminfo(..) => Some("terminfo"),
         Command::Host(..) => Some("host"),
         Command::Relay(..) => Some("relay"),
         // Minting asks the server what it has bound; the

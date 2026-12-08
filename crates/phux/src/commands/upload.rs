@@ -1,7 +1,7 @@
 //! Thin headless upload consumer. File retention and replay belong to the managed helper.
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use phux_client::attach::{CertTrust, Dial};
 use phux_client::selector;
@@ -23,7 +23,6 @@ pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) ->
         remote,
     } = args;
     if file.as_os_str().is_empty()
-        || !(1..=3600).contains(&timeout)
         || extension.as_deref().is_some_and(|ext| {
             ext.is_empty()
                 || ext.len() > 16
@@ -32,7 +31,7 @@ pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) ->
     {
         return fail(
             json,
-            "timeout must be 1..=3600 seconds and extension must be 1–16 ASCII alphanumeric characters",
+            "the file path must not be empty and extension must be 1–16 ASCII alphanumeric characters",
             2,
         );
     }
@@ -48,7 +47,7 @@ pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) ->
             .emit(json);
         }
     };
-    let deadline = start + Duration::from_secs(timeout);
+    let deadline = start + timeout.get();
     let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
         "upload",
         json,

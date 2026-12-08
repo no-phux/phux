@@ -58,7 +58,7 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
                 session,
                 block,
                 all,
-                run_for,
+                run_for: run_for.map(|run_for| run_for.get().as_secs_f64()),
                 fail_fast,
                 config,
                 json,

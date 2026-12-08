@@ -1,7 +1,7 @@
 //! `phux cp`: copy one file between hosts by composing `GET_FILE` and `PUT_FILE`.
 use std::path::Path;
 use std::process::ExitCode;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use phux_client::copy::{CopyError, CopyReceipt, CopyRequest};
 use phux_client::selector;
@@ -28,14 +28,6 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         json,
         remote,
     } = args;
-    if !(1..=3600).contains(&timeout) {
-        return fail(
-            json,
-            codes::USAGE_ERROR,
-            "timeout must be 1..=3600 seconds",
-            2,
-        );
-    }
     let (source_host, source_path) = match parse_source(&src) {
         Ok(parsed) => parsed,
         Err(message) => return fail(json, codes::USAGE_ERROR, message, 2),
@@ -44,7 +36,7 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         Ok(host) => host,
         Err(message) => return fail(json, codes::USAGE_ERROR, message, 2),
     };
-    let deadline = start + Duration::from_secs(timeout);
+    let deadline = start + timeout.get();
     let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
         "cp",
         json,

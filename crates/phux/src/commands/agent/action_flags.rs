@@ -113,10 +113,10 @@ pub(crate) struct PromptFlags {
         choices("idle", "working", "blocked", "done")
     )]
     pub(crate) until: Vec<String>,
-    /// Give up waiting after this many seconds and exit 124. The prompt
-    /// was still delivered. Requires `--wait`.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up waiting after this long and exit 124. A bare number is
+    /// seconds. The prompt was still delivered. Requires `--wait`.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -177,10 +177,10 @@ pub(crate) struct StartFlags {
     /// slug itself; two claimants are refused by name.
     #[usage(long, value_name = "ID")]
     pub(crate) integration: Option<String>,
-    /// Give up waiting for readiness after this many seconds and exit
-    /// 124. The command was still typed.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up waiting for readiness after this long and exit 124. A bare
+    /// number is seconds. The command was still typed.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
     /// Submit and return without claiming readiness (exit 0,
     /// `ready: false`).
     #[usage(long)]
@@ -257,10 +257,11 @@ pub(crate) struct WaitFlags {
         choices("idle", "working", "blocked", "done")
     )]
     pub(crate) until: Vec<String>,
-    /// Give up after this many seconds and exit 124. Unbounded when
-    /// omitted, matching `phux wait` — always pass one in a script.
-    #[usage(long, value_name = "SECS")]
-    pub(crate) timeout: Option<u64>,
+    /// Give up after this long and exit 124. A bare number is seconds.
+    /// Unbounded when omitted, matching `phux wait` — always pass one in a
+    /// script.
+    #[usage(long, value_name = "DURATION")]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
     pub(crate) json: bool,
@@ -275,6 +276,9 @@ pub(crate) struct InstallClaudeFlags {
     /// Absolute path to the real Claude executable (auto-detected from PATH).
     #[usage(long, value_name = "PATH")]
     pub(crate) real: Option<std::path::PathBuf>,
+    /// Print JSON instead of text (`phux help json`).
+    #[usage(long)]
+    pub(crate) json: bool,
 }
 
 /// `phux agent install-shim` flags.

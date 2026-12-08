@@ -190,6 +190,40 @@ fn pane_children_always_advertise_truecolor() {
     }
 }
 
+/// A pane says it runs in phux, whatever terminal started the server, and
+/// an explicit launch env still names something else.
+#[test]
+fn pane_children_say_phux_not_the_servers_terminal() {
+    const PROBE: &str = "printf 'PROG:%s VER:%s ITERM:%s LCT:%s\\n' \
+         \"$TERM_PROGRAM\" \"$TERM_PROGRAM_VERSION\" \"${ITERM_SESSION_ID-unset}\" \"${LC_TERMINAL-unset}\"";
+    for explicit in [None, Some("custom")] {
+        phux_terminal_api::launch::inherit_on_this_thread(vec![
+            ("PATH".into(), "/usr/bin:/bin".into()),
+            ("TERM_PROGRAM".into(), "iTerm.app".into()),
+            ("ITERM_SESSION_ID".into(), "w0t0p0:x".into()),
+            ("LC_TERMINAL".into(), "iTerm2".into()),
+        ]);
+        let mut intent = phux_terminal_api::launch::shell_command("/bin/sh", PROBE, false);
+        if let Some(program) = explicit {
+            intent.env("TERM_PROGRAM", program);
+        }
+        let cmd = crate::engine::command(&intent);
+        let (mut rx, _, mut pty) =
+            spawn_pty(cmd, 80, 24, super::ORPHAN_DRAIN_BUDGET).expect("spawn identity probe");
+        let got = collect_until(&mut rx, |got| has_line_with(got, b"LCT:"));
+        let _ = pty.child.wait();
+        let text = String::from_utf8_lossy(&got);
+        let program = explicit.unwrap_or("phux");
+        let version = phux_terminal_api::launch::identity::TERM_PROGRAM_VERSION;
+        assert!(
+            text.contains(&format!(
+                "PROG:{program} VER:{version} ITERM:unset LCT:unset"
+            )),
+            "{explicit:?}: {text}"
+        );
+    }
+}
+
 /// The first burst promotes the pane onto a dedicated reader.
 #[test]
 fn output_promotes_a_pane_off_the_poller() {
