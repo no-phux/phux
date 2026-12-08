@@ -262,6 +262,7 @@ impl Desk {
         })
     }
 
+    /// Send `doc`, or say `failure`. True when it was sent.
     #[expect(
         clippy::print_stderr,
         reason = "stderr is the app's log for a failure the window also reports"
@@ -272,11 +273,13 @@ impl Desk {
         session: SessionKey,
         doc: &ArrangementDoc,
         failure: &str,
-    ) {
-        if let Err(error) = self.submit_arrangement(client, session, doc) {
-            eprintln!("{failure}: {error}");
-            self.say(NoticeKind::Error, format!("{failure}. Try again."));
-        }
+    ) -> bool {
+        let Err(error) = self.submit_arrangement(client, session, doc) else {
+            return true;
+        };
+        eprintln!("{failure}: {error}");
+        self.say(NoticeKind::Error, format!("{failure}. Try again."));
+        false
     }
 
     /// Send `doc`, remembering the operation to hear how it went.

@@ -18,7 +18,8 @@ takes the keyboard, and the pointer still selects in the terminal.
   typed, a full-screen program or scrollback.
 - The sidebar ("Sessions") and the terminals ("Terminals") are landmarks.
 - A tab offers Move tab left/right and a session's heading Move session
-  up/down in the actions menu; each move says where it landed.
+  up/down in the actions menu; each move says where it landed, or that
+  it did not move when nothing was written (offline, say).
 
 None of the screen's words are built while no reader runs:
 `rune.reader_text` counts each screen flattened for one.

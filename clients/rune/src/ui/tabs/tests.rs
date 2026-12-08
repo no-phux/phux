@@ -246,9 +246,11 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
     assert!(rt.find("rename-field").is_some());
 }
 
-/// A reader's "Move tab right" says where the tab went.
+/// A reader's "Move tab right" reaches the move; offline, with no server
+/// to write to, it says the tab stayed put rather than where it went
+/// (`desk::reorder::tests::keyed` hears a connected move land).
 #[test]
-fn a_tab_moved_by_a_reader_says_where_it_went() {
+fn a_tab_moved_by_a_reader_offline_says_it_did_not_move() {
     let mut rt = laid_out(3, 0, (1100.0, 720.0));
     let tree = rt.accessibility_json();
     let tab = crate::ui::keyed(&tree, &element_keys::tab(0))
@@ -265,7 +267,8 @@ fn a_tab_moved_by_a_reader_says_where_it_went() {
     ));
     rt.frame(5.0);
     let said = rt.accessibility_json().to_string();
-    assert!(said.contains("Moved to position 2 of 3"), "{said}");
+    assert!(said.contains("Tab not moved"), "{said}");
+    assert!(!said.contains("Moved to position"), "{said}");
 }
 
 /// ⌃F6 walks the drawn landmarks: the sidebar is folded here, so the tabs,

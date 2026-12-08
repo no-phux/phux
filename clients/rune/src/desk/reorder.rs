@@ -201,7 +201,9 @@ impl Desk {
         }
         reorder.origin = None;
         match (grab, over) {
-            (Grab::Tab(from), Some(Grab::Tab(to))) if from != to => self.move_tab(from, to),
+            (Grab::Tab(from), Some(Grab::Tab(to))) if from != to => {
+                self.move_tab(from, to);
+            }
             (Grab::Session(from), Some(Grab::Session(to))) if from != to => {
                 self.move_session(from, to);
             }
@@ -354,28 +356,29 @@ impl Desk {
     }
 
     /// Move a tab's group to where `to`'s is, in the session's arrangement.
-    fn move_tab(&mut self, from: [u8; 16], to: [u8; 16]) {
+    /// True when the move was sent to the server.
+    fn move_tab(&mut self, from: [u8; 16], to: [u8; 16]) -> bool {
         let Some(client) = self.connection.client.clone() else {
-            return;
+            return false;
         };
         let Some((session, mut doc)) = self.arrangement(&client) else {
-            return;
+            return false;
         };
         let at = |id| doc.groups.iter().position(|g| g.id == id);
-        if let (Some(from), Some(to)) = (at(from), at(to))
-            && doc.move_group(from, to)
-        {
-            self.write_arrangement(&client, session, &doc, "Tab not moved");
-        }
+        let (Some(from), Some(to)) = (at(from), at(to)) else {
+            return false;
+        };
+        doc.move_group(from, to) && self.write_arrangement(&client, session, &doc, "Tab not moved")
     }
 
     /// Move a session to where `to` is, writing the whole order back. The
     /// sidebar takes the new order at once, so the dropped session lands
     /// where it was let go rather than going back until the server echoes;
-    /// a write that never echoes gives way to the server's order.
-    fn move_session(&mut self, from: SessionKey, to: SessionKey) {
+    /// a write that never echoes gives way to the server's order. True when
+    /// the order was sent to the server.
+    fn move_session(&mut self, from: SessionKey, to: SessionKey) -> bool {
         let Some(client) = self.connection.client.clone() else {
-            return;
+            return false;
         };
         let keys = self
             .ordered_sessions()
@@ -383,11 +386,13 @@ impl Desk {
             .filter_map(|s| s.key)
             .collect();
         let Some(keys) = moved(keys, from, to) else {
-            return;
+            return false;
         };
         let (key, value) = (SESSION_ORDER_KEY.to_owned(), session_order::encode(&keys));
+        // Queued on the connection: the write has no local failure to hear.
         client.with_control(|control| control.set_metadata(Scope::Global, key, value));
         self.connection.reorder.written = Some((keys, Instant::now()));
+        true
     }
 
     /// The one drain of this window's watched Global keys: the session
