@@ -7,7 +7,9 @@
 //! glides with the text rather than stepping a row at a time. It widens
 //! under the pointer, and a drag on it scrubs history; a press beside the
 //! thumb pages toward the pointer. Keyboard users have the page keys and
-//! the pill, so the rail stays out of the accessibility tree.
+//! the pill, so the rail stays out of the accessibility tree. On the phone
+//! the rail lies over the grid's last points and only shows: a finger
+//! there scrolls history and selects as anywhere else on the grid.
 
 use phux_client_runtime::publication::GridFrame;
 use phux_protocol::ids::ResourceId;
@@ -65,17 +67,24 @@ fn rail(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> El {
         .offset(0.0, top)
         .radius(t.radius.full)
         .fill(t.roles.border.strong.paint());
-    let (hovered, dragged) = (id.clone(), id.clone());
-    el().key(format!("rail-hit-{id}"))
+    let track = el()
+        .key(format!("rail-hit-{id}"))
         .absolute(pad + area[0] + center - hit_w / 2.0, pad)
         .w(hit_w)
         .h(area[1])
-        .cursor(rune::Cursor::Default)
         .a11y_hidden()
+        .child(motion::rail_thumb(thumb, t))
+        .transition(motion::fade(t));
+    // On the phone the rail lies over the grid's last points, where a
+    // finger scrolls and selects: it only shows.
+    if desk.phone.is_some() {
+        return track.inert();
+    }
+    let (hovered, dragged) = (id.clone(), id.clone());
+    track
+        .cursor(rune::Cursor::Default)
         .on_hover_change(move |d: &mut Desk, inside, _| d.hover_rail(&hovered, inside))
         .on_drag(move |d: &mut Desk, drag, _| d.rail_drag(&dragged, drag, least))
-        .child(motion::rail_thumb(thumb, t))
-        .transition(motion::fade(t))
 }
 
 /// The way back to the live tail, counting what arrived meanwhile.

@@ -36,7 +36,9 @@ rows included, and fades out when the view returns to the live tail.
 - **Press beside** the thumb to move a page toward the pointer.
 
 The rail is a pointer control only: screen readers move through history
-with the paging shortcuts.
+with the paging shortcuts. On a phone the rail only shows where the view
+is; it lies over the grid's last points, so a finger there scrolls
+history and selects text as it does anywhere on the grid.
 
 ## Resizing
 
