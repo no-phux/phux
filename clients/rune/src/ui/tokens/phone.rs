@@ -26,6 +26,34 @@ pub(crate) fn ty(scale: f32) -> Type {
     Type::from_roles(roles.map(|r| style(&r, scale)))
 }
 
+/// Continuous phone curves, from small details to controls, grouped cards
+/// and sheets. A 12-point inset inside a 28-point sheet leaves a 16-point
+/// card. Pills use the renderer's half-height clamp.
+const RADIUS: tok::Radius = tok::Radius {
+    xs: 4.0,
+    sm: 8.0,
+    md: 12.0,
+    lg: 16.0,
+    xl: 28.0,
+    full: tok::RADIUS.full,
+};
+
+const SQUARE_RADIUS: tok::Radius = tok::Radius {
+    xs: 0.0,
+    sm: 0.0,
+    md: 0.0,
+    lg: 0.0,
+    xl: 0.0,
+    full: 0.0,
+};
+
+/// The phone's own roles at `scale`, a bar's at `bar`, and its curves:
+/// continuous, or square when Settings asks.
+pub(super) fn form(scale: f32, bar: f32, square: bool) -> (Type, Type, tok::Radius) {
+    let radius = if square { SQUARE_RADIUS } else { RADIUS };
+    (ty(scale), ty(bar), radius)
+}
+
 /// A phone page's inset from the screen's edge.
 pub(crate) const fn page_margin() -> f32 {
     tok::IOS_SPACE.page_margin
@@ -85,6 +113,8 @@ impl Tokens {
         scale: Scale,
     ) -> Rc<Self> {
         let system = SYSTEM.get();
+        // The view's own weight calls agree with its roles.
+        super::ty::set_bold(desk.bold_text());
         Self::resolve(&Inputs {
             form: Form::Phone,
             square_corners: desk.settings.square_phone_corners,
@@ -93,6 +123,7 @@ impl Tokens {
             forced: system.forced,
             reduce_transparency: desk.reduce_transparency(),
             reduce_motion: system.reduce_motion,
+            bold_text: desk.bold_text(),
             type_scale: scale.of(desk.content_size()),
             ..Inputs::system(dark)
         })
@@ -106,6 +137,7 @@ impl Tokens {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Voice;
     use super::*;
 
     #[test]
@@ -116,5 +148,39 @@ mod tests {
         assert!(ty.label.size > tok::TYPE.role.label.size);
         assert!(ty.micro.size >= 11.0);
         assert!(page_margin() >= 16.0, "a phone page margin is at least 16");
+    }
+
+    #[test]
+    fn bold_text_steps_every_weight_up_a_stop_and_changes_the_version() {
+        let inputs = Inputs {
+            form: Form::Phone,
+            ..Inputs::system(true)
+        };
+        let bold = Inputs {
+            bold_text: true,
+            ..inputs
+        };
+        let (plain, heavier) = (Tokens::resolve(&inputs), Tokens::resolve(&bold));
+        assert_ne!(plain.version, heavier.version, "memos keyed on it rebuild");
+        assert!((plain.phone.body.weight - 400.0).abs() < f32::EPSILON);
+        assert!((heavier.phone.body.weight - 600.0).abs() < f32::EPSILON);
+        assert!(heavier.phone.label.weight > plain.phone.label.weight);
+        assert!(
+            heavier.ty.title.weight > plain.ty.title.weight,
+            "shared views too"
+        );
+        assert!(
+            heavier.kit.ty.ui.weight > plain.kit.ty.ui.weight,
+            "and kit controls"
+        );
+        // A view's own emphasis keeps its step above the text around it.
+        let was = super::super::ty::set_bold(true);
+        let semibold = plain.phone.body.semibold().weight;
+        super::super::ty::set_bold(was);
+        assert!((semibold - 700.0).abs() < f32::EPSILON, "{semibold}");
+        assert_eq!(
+            [400.0, 500.0, 600.0, 700.0, 800.0, 900.0].map(super::super::ty::bolder),
+            [600.0, 700.0, 700.0, 800.0, 800.0, 900.0]
+        );
     }
 }

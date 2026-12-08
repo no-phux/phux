@@ -67,24 +67,19 @@ pub fn viewport_changed(rt: &mut rune::Runtime<State>) {
 /// What the last frame asked of the system.
 ///
 /// An embedded runtime reaches no pasteboard, link opener or haptics; the
-/// host that owns them answers.
+/// host that owns them answers. `haptics` lists every haptic asked for
+/// since the last frame, oldest first, by its generator's name.
 /// Every copy here is plain: this app writes no secret to the clipboard.
 pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
-    use crate::desk::phone::touch::Feedback;
     let menu = crate::desk::phone::navigation::native::export(rt);
     let menu_request = crate::desk::phone::navigation::native::current(&mut rt.state);
     let copied = rt.copy_request.take();
     let copied = copied.as_ref().map(|write| write.content().text());
     let urls = rt.take_url_requests();
+    let haptics = rt.take_haptics().into_iter();
+    let haptics: Vec<_> = haptics.map(crate::desk::phone::haptics::name).collect();
     let state = &mut rt.state;
     let presence = state.take_presence();
-    let feedback = state.phone.as_mut().and_then(|phone| phone.feedback.take());
-    let feedback = feedback.map(|feedback| match feedback {
-        Feedback::Hold => "hold",
-        Feedback::Copied => "copied",
-        Feedback::Detent => "detent",
-        Feedback::Threshold => "threshold",
-    });
     let attached = state.connection.status == phux_client_runtime::control::Status::Attached;
     let native = state.native.as_mut();
     let (connection, paste, attach, attaching, in_app) =
@@ -107,7 +102,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let attaching = attaching.filter(|_| paste || attach.is_some());
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
-        "open_urls": urls, "open_in_app": in_app, "feedback": feedback, "presence": presence,
+        "open_urls": urls, "open_in_app": in_app, "haptics": haptics, "presence": presence,
         "attached": attached})
 }
 
@@ -186,15 +181,18 @@ pub fn path_changed(rt: &mut rune::Runtime<State>) {
 }
 
 /// The system's accessibility settings Rune has no API for:
-/// Reduce Transparency and the text size, as a `UIContentSizeCategory`
-/// raw value. The phone's tokens read them; a change draws a frame.
+/// Reduce Transparency, Bold Text and the text size, as a
+/// `UIContentSizeCategory` raw value. The phone's tokens read them; a
+/// change draws a frame.
 pub fn set_accessibility(
     rt: &mut rune::Runtime<State>,
     reduce_transparency: bool,
+    bold_text: bool,
     content_size: &str,
 ) {
     rt.update_if(|state, tx| {
-        let changed = state.set_accessibility(reduce_transparency, content_size);
+        let changed = state.set_accessibility(reduce_transparency, content_size)
+            | state.set_bold_text(bold_text);
         if changed {
             tx.instant();
         }
@@ -202,15 +200,37 @@ pub fn set_accessibility(
     });
 }
 
-/// One step of text size from the host's pinch, kept like any other.
-pub fn zoom(rt: &mut rune::Runtime<State>, larger: bool) {
-    use crate::keys::Shortcut;
-    let step = if larger {
-        Shortcut::ZoomIn
-    } else {
-        Shortcut::ZoomOut
-    };
-    rt.update(|state, tx| state.shortcut(step, tx));
+/// The host's pinch, `scale` since it began at (`x`, `y`): the terminal
+/// follows it live, and the text size steps once as it ends.
+pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32, x: f32, y: f32) {
+    // Scaled about the canvas's centre as it was when the fingers landed.
+    let centre = rt
+        .presented("phone-canvas")
+        .map_or([x, y], |([cx, cy, w, h], _)| [cx + w / 2.0, cy + h / 2.0]);
+    rt.update_if(|state, tx| state.phone_pinch(phase, scale, [x, y], centre, tx));
+}
+
+/// The system keyboard's overlap of the surface, settled and drawn.
+///
+/// `target` is where it settles, `presented` where it is drawn this frame.
+/// The layout takes the settled edge at once; the key bar, composer and
+/// notices are drawn on the keyboard's real edge each frame.
+pub fn keyboard(rt: &mut rune::Runtime<State>, target: f32, presented: f32) {
+    rt.update_if(|state, tx| {
+        let inset = |state: &State| state.phone.as_ref().map(|phone| phone.ride.inset());
+        let before = inset(state);
+        if !state.phone_keyboard(target, presented) {
+            return false;
+        }
+        if inset(state) == before {
+            // Landed under the screen: the bar it rode down on fades out.
+            tx.animated();
+        } else {
+            // The terminal takes its final size at once, to refit once.
+            tx.instant();
+        }
+        true
+    });
 }
 
 /// The surface's edge colour as sRGB, so `UIKit` can paint the status-bar and
@@ -292,7 +312,6 @@ fn srgb(color: rune::Color) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desk::phone::touch::Feedback;
 
     fn runtime() -> rune::Runtime<State> {
         let target = phux_client_runtime::Target::uds("/tmp/not-used");
@@ -344,23 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn a_pinch_steps_the_text_size_both_ways() {
-        // Its own preferences: a text size is saved as it changes.
-        let mut rt = crate::test_support::runtime(
-            crate::test_support::settings_window(),
-            crate::ui::view,
-            (393.0, 852.0),
-            rune::Env::new(true, 2.0),
-        );
-        let size = rt.state.metrics().cell_h;
-        zoom(&mut rt, true);
-        assert!(rt.state.metrics().cell_h > size);
-        zoom(&mut rt, false);
-        zoom(&mut rt, false);
-        assert!(rt.state.metrics().cell_h < size);
-    }
-
-    #[test]
     fn a_frames_requests_are_taken_once_and_copies_leave_as_plain_text() {
         crate::test_support::isolated_preferences(
             "mobile::host::tests::a_frames_requests_are_taken_once_and_copies_leave_as_plain_text",
@@ -368,12 +370,13 @@ mod tests {
                 let mut rt = runtime();
                 let quiet = json!({"connection": false, "paste": false, "attach": null,
             "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
-            "open_urls": [], "open_in_app": [], "feedback": null, "presence": null,
+            "open_urls": [], "open_in_app": [], "haptics": [], "presence": null,
             "attached": false});
                 assert_eq!(take_requests(&mut rt), quiet);
                 rt.update(|state, tx| {
                     state.toggle_machines();
-                    state.phone.as_mut().unwrap().feedback = Some(Feedback::Hold);
+                    tx.haptic(rune::Haptic::Impact(rune::ImpactStrength::Medium));
+                    tx.haptic(rune::Haptic::Selection);
                     tx.copy("selected words".to_owned());
                     let native = state.native.as_mut().unwrap();
                     native.paste_requested = true;
@@ -383,7 +386,8 @@ mod tests {
                     take_requests(&mut rt),
                     json!({"connection": true, "paste": true, "attach": null,
                 "attaching": null, "copied_text": "selected words", "menu": null, "menu_request": null,
-                "open_urls": [], "open_in_app": ["http://localhost:5173/"], "feedback": "hold",
+                "open_urls": [], "open_in_app": ["http://localhost:5173/"],
+                "haptics": ["medium", "selection"],
                 "presence": null,
                 "attached": false})
                 );

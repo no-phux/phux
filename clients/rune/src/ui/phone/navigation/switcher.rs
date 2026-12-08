@@ -226,7 +226,7 @@ fn step(
     let button = round_target(key, label, p)
         .child(glyph(icon, p.icon.grid, ink.paint()))
         .disabled(!enabled)
-        .on_press(move |d: &mut Desk| d.step_phone_switcher(direction));
+        .on_press_tx(move |d: &mut Desk, tx| d.step_phone_switcher(direction, tx));
     hosted(
         desk,
         button,

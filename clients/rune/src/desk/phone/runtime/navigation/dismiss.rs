@@ -125,14 +125,14 @@ fn a_swipe_past_its_point_ticks_once_on_the_way_in() {
     page(&mut rt, Page::Sessions);
     finger(&mut rt, Started, [350.0, 500.0], 1.0);
     finger(&mut rt, Moved, [300.0, 500.0], 1.05);
-    assert_eq!(rt.state.phone.as_mut().unwrap().feedback.take(), None);
+    assert_eq!(crate::desk::phone::haptics::Feedback::taken(&mut rt), None);
     finger(&mut rt, Moved, [200.0, 500.0], 1.1);
     assert_eq!(
-        rt.state.phone.as_mut().unwrap().feedback.take(),
-        Some(crate::desk::phone::touch::Feedback::Detent)
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
+        Some(crate::desk::phone::haptics::Feedback::Detent)
     );
     finger(&mut rt, Moved, [180.0, 500.0], 1.15);
-    assert_eq!(rt.state.phone.as_mut().unwrap().feedback.take(), None);
+    assert_eq!(crate::desk::phone::haptics::Feedback::taken(&mut rt), None);
     finger(&mut rt, Cancelled, [180.0, 500.0], 1.2);
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions), "cancelled");
@@ -463,7 +463,8 @@ fn a_session_headers_more_opens_its_menu_in_one_tap() {
         phone.menu.as_ref().map(|m| m.held.clone()),
         Some(Held::Session(1))
     );
-    assert_eq!(phone.feedback, None, "a tap is not a hold");
+    let held = crate::desk::phone::haptics::Feedback::taken(&mut rt);
+    assert_eq!(held, None, "a tap is not a hold");
     assert!(rt.find("phone-menu").is_some());
     // The ⋯ sits on the column the rows' checks share.
     let check = crate::ui::element(&rt, "phone-session-current-@1").rect;

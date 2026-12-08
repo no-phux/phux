@@ -113,10 +113,9 @@ fn a_slow_drag_commits_past_its_fraction_and_a_flick_short_of_it() {
 
 #[test]
 fn the_detent_ticks_once_on_the_way_in() {
-    let (mut past, mut feedback) = (false, None);
-    tick(&mut past, true, Feedback::Detent, &mut feedback);
-    assert_eq!(feedback.take(), Some(Feedback::Detent));
-    tick(&mut past, true, Feedback::Detent, &mut feedback);
-    tick(&mut past, false, Feedback::Detent, &mut feedback);
-    assert_eq!(feedback, None);
+    let mut past = false;
+    assert!(tick(&mut past, true));
+    assert!(!tick(&mut past, true));
+    assert!(!tick(&mut past, false));
+    assert!(tick(&mut past, true), "again after backing out");
 }

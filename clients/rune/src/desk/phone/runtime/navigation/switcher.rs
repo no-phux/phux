@@ -113,8 +113,8 @@ fn previewed(rt: &Runtime<Desk>) -> usize {
     rt.state.switcher_selection().unwrap().1
 }
 
-fn feedback(rt: &mut Runtime<Desk>) -> Option<crate::desk::phone::touch::Feedback> {
-    rt.state.phone.as_mut().unwrap().feedback.take()
+fn feedback(rt: &mut Runtime<Desk>) -> Option<crate::desk::phone::haptics::Feedback> {
+    crate::desk::phone::haptics::Feedback::taken(rt)
 }
 
 /// The switcher's card is swiped as the terminal is: one to one with the
@@ -123,7 +123,7 @@ fn feedback(rt: &mut Runtime<Desk>) -> Option<crate::desk::phone::touch::Feedbac
 /// third of the stage, and a page there or on a flick.
 #[test]
 fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
-    use crate::desk::phone::touch::Feedback;
+    use crate::desk::phone::haptics::Feedback;
     use TouchPhase::{Ended, Moved, Started};
     let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);

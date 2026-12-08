@@ -24,9 +24,9 @@
 use rune::{Live, Runtime, TouchPhase};
 
 use super::super::Desk;
+use super::haptics::Feedback;
 use super::navigation::Page;
 use super::swipe::{Across, EDGE, FLICK_MIN, PULL_COMMIT, rubber, tick};
-use super::touch::Feedback;
 use crate::desk::input::Modal;
 
 mod away;
@@ -380,7 +380,7 @@ fn follow(rt: &mut Runtime<Desk>, mut f: Finger, along: f32, time: f64) {
     } else {
         rubber(along, f.extent)
     };
-    let past = along >= f.extent * COMMIT;
+    let crossed = tick(&mut f.past, along >= f.extent * COMMIT);
     let Some(phone) = rt.state.phone.as_mut() else {
         return;
     };
@@ -389,8 +389,10 @@ fn follow(rt: &mut Runtime<Desk>, mut f: Finger, along: f32, time: f64) {
         .dismiss
         .shown
         .snap(1.0 - (travel / f.extent).clamp(0.0, 1.0));
-    tick(&mut f.past, past, Feedback::Detent, &mut phone.feedback);
     phone.dismiss.finger = Some(f);
+    if crossed {
+        Feedback::Detent.play_now(rt);
+    }
 }
 
 /// A finger lifts: a swipe past its point (or flicked) takes the page;

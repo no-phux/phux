@@ -98,6 +98,8 @@ impl ContentSize {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Accessibility {
     reduce_transparency: bool,
+    /// iOS Bold Text, as the phone's host reports it.
+    bold_text: bool,
     content_size: ContentSize,
     /// The desktop chrome's text size, one of `TEXT_SCALES`.
     text_scale: f32,
@@ -110,6 +112,7 @@ impl Accessibility {
     pub(super) fn load(prefs: &Prefs) -> Self {
         Self {
             reduce_transparency: false,
+            bold_text: false,
             content_size: ContentSize::default(),
             text_scale: snap(prefs.get::<f32>(TEXT_SCALE_PREF).unwrap_or(1.0)),
             read: None,
@@ -180,6 +183,22 @@ impl Desk {
             self.generation += 1;
         }
         changed
+    }
+
+    /// iOS Bold Text: the chrome's type a stop heavier. The terminal's
+    /// own font stays the font setting's.
+    pub const fn bold_text(&self) -> bool {
+        self.accessibility.bold_text
+    }
+
+    /// The phone host's Bold Text; true when it changed.
+    pub const fn set_bold_text(&mut self, on: bool) -> bool {
+        if on == self.accessibility.bold_text {
+            return false;
+        }
+        self.accessibility.bold_text = on;
+        self.generation += 1;
+        true
     }
 
     /// The system's reduce-transparency setting; true when it changed.
@@ -353,6 +372,18 @@ mod tests {
         assert!(!desk.set_accessibility(true, "UICTContentSizeCategoryAccessibilityXXXL"));
         assert!(desk.set_accessibility(true, "UICTContentSizeCategoryM"));
         assert!(desk.type_scale() < 1.0, "smaller than the default");
+    }
+
+    #[test]
+    fn the_phone_host_reports_bold_text_and_its_tokens_follow() {
+        use crate::ui::tokens::phone::Scale;
+        let mut desk = desk().with_phone(true);
+        let plain = Tokens::for_phone(&desk, true, None, Scale::Free);
+        assert!(desk.set_bold_text(true));
+        assert!(!desk.set_bold_text(true), "no change twice");
+        let bold = Tokens::for_phone(&desk, true, None, Scale::Free);
+        assert_ne!(plain.version, bold.version, "memos keyed on it rebuild");
+        assert!(bold.phone.body.weight > plain.phone.body.weight);
     }
 
     #[test]

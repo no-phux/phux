@@ -24,12 +24,16 @@ final class RuneView: UIView {
     private var timer: DispatchWorkItem?
     private var active = false
     private var drawing = false
+    private let keyboardEdge = KeyboardEdge()
+    /// The keyboard is still on its way: draw every frame until it lands.
+    private var keyboardMoving = false
     private var identities: [ObjectIdentifier: UInt64] = [:]
     private var nextIdentity: UInt64 = 0
     private var cadence = FrameCadence()
     private var controls: NativeControls?
     private let attachments = Attachments()
     private let heldMenu = HeldMenu()
+    private lazy var haptics = Haptics(view: self)
     private let path = NWPathMonitor()
     /// A tapped card's link, until Rune can take it.
     private var link: String?
@@ -44,8 +48,8 @@ final class RuneView: UIView {
         super.init(frame: .zero)
         active = UIApplication.shared.applicationState == .active
         isMultipleTouchEnabled = true
-        // While the keyboard animates the bounds, keep the last frame at its
-        // own size against the top edge rather than stretching it. Core
+        // While UIKit animates the bounds (a rotation), keep the last frame
+        // at its own size against the top edge rather than stretching it. Core
         // Animation names this edge for an unflipped layer: UIKit's top.
         // Unscaled contents need the layer's scale (set with each layout),
         // or a 3x drawable would show three times too large.
@@ -56,6 +60,7 @@ final class RuneView: UIView {
         editor.send = { [weak self] operation, context in self?.send(operation, context: context) }
         editor.didDismiss = { [weak self] context in _ = self?.send(["op":"dismiss"], context: context) }
         addSubview(editor)
+        keyboardEdge.install(in: self)
         attachments.covering = { [weak self] covered in
             self?.editor.covered = covered
             if !covered { self?.wake() }
@@ -72,13 +77,15 @@ final class RuneView: UIView {
             self?.bridge?.attach(file, request: request)
             self?.wake()
         }
-        // The text size and contrast are the view's own traits; the
-        // appearance is the scene's (see `systemDark`).
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) {
+        // The text size, contrast and Bold Text are the view's own traits;
+        // the appearance is the scene's (see `systemDark`).
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self,
+                                 UITraitLegibilityWeight.self]) {
             (view: RuneView, _:UITraitCollection) in view.refresh()
         }
         for name in [UIAccessibility.reduceMotionStatusDidChangeNotification,
-                     UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+                     UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                     UIAccessibility.boldTextStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self,selector:#selector(preferencesChanged),name:name,object:nil)
         }
         tick.owner = self
@@ -118,6 +125,7 @@ final class RuneView: UIView {
             bridge?.traits(dark: systemDark, reducedMotion: UIAccessibility.isReduceMotionEnabled,
                            increasedContrast: traitCollection.accessibilityContrast == .high,
                            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled,
+                           boldText: traitCollection.legibilityWeight == .bold || UIAccessibility.isBoldTextEnabled,
                            contentSize: traitCollection.preferredContentSizeCategory)
             drawFrame()
         } catch { fail(error) }
@@ -191,12 +199,21 @@ final class RuneView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
     }
 
-    /// Text size by pinch, a step at a time so the terminal refits a few
-    /// times over a gesture instead of on every frame of it.
+    /// Text size by pinch: the text follows the fingers live, about where
+    /// they landed, and its size steps once as they lift, so the terminal
+    /// refits once a gesture.
+    private var pinchOrigin = CGPoint.zero
     @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {
-        guard active, pinch.state == .changed, abs(pinch.scale - 1) > 0.12 else { return }
-        bridge?.zoom(larger: pinch.scale > 1)
-        pinch.scale = 1
+        guard active else { return }
+        let phase: UInt32
+        switch pinch.state {
+        case .began: phase = 0; pinchOrigin = pinch.location(in: self)
+        case .changed: phase = 1
+        case .ended: phase = 2
+        case .cancelled, .failed: phase = 3
+        default: return
+        }
+        bridge?.pinch(phase: phase, scale: pinch.scale, at: pinchOrigin)
         wake()
     }
 
@@ -212,6 +229,9 @@ final class RuneView: UIView {
         do {
             // A cold tap from the card waits for the computer.
             if attached, let link { self.link = nil; _ = bridge.openLink(link) }
+            let keyboard = keyboardEdge.overlap(of: bounds.height)
+            bridge.keyboard(target: keyboard.target, presented: keyboard.presented)
+            keyboardMoving = abs(keyboard.target - keyboard.presented) >= 0.5
             let frame = try bridge.frame()
             synchronizeInput(frame)
             // Not on an undrawn frame: the controls stay where it last drew.
@@ -237,7 +257,8 @@ final class RuneView: UIView {
 
     private func synchronizeInput(_ frame: [String: Any]) {
         guard let input = InputContext(frame["input"]) else { return }
-        let caret = input.caret ?? CGRect(x: 4, y: max(0,bounds.height - 24), width: 1, height: 20)
+        let floor = min(bounds.height, keyboardEdge.frame.minY)
+        let caret = input.caret ?? CGRect(x: 4, y: max(0,floor - 24), width: 1, height: 20)
         editor.frame = CGRect(x: max(0,min(caret.minX,bounds.width-1)),
             y: max(0,min(caret.minY,bounds.height-1)), width: 1, height: max(1,caret.height))
         editor.synchronize(input)
@@ -247,8 +268,9 @@ final class RuneView: UIView {
         timer?.cancel(); timer = nil
         let drew = frame["drew"] as? Bool == true
         // `animating` also holds while a finger moves the terminal or a
-        // coast it threw is live, so each step lands on a vsync.
-        displayLink?.isPaused = !drew || !(frame["animating"] as? Bool ?? false)
+        // coast it threw is live, so each step lands on a vsync; a moving
+        // keyboard holds it too, so the key bar rides its edge.
+        displayLink?.isPaused = !keyboardMoving && (!drew || !(frame["animating"] as? Bool ?? false))
         guard let after = cadence.nextWake(drew: drew, after: frame["wake_after_secs"] as? Double) else { return }
         let work = DispatchWorkItem { [weak self] in self?.resumeDrawing() }
         timer = work
@@ -285,13 +307,7 @@ final class RuneView: UIView {
             else { continue }
             browse(url)
         }
-        switch requests["feedback"] as? String {
-        case "hold": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case "copied": UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case "detent": UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case "threshold": UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-        default: break
-        }
+        haptics.play(requests["haptics"] as? [String] ?? [])
         attached = requests["attached"] as? Bool ?? false
         if qualification == nil { AgentCard.shared.update(requests["presence"]) }
         if requests["connection"] as? Bool == true { connectionRequested?() }
@@ -386,6 +402,8 @@ final class RuneView: UIView {
     /// delivered, and a least-squares speed wants every one.
     private func touches(_ touches: Set<UITouch>, phase: UInt32, event: UIEvent? = nil) {
         guard active else { return }
+        // Whatever the finger does next plays with its frame.
+        if phase == 0 { haptics.prepare() }
         for touch in touches {
             let key = ObjectIdentifier(touch)
             if phase == 0 { nextIdentity += 1; identities[key] = nextIdentity }

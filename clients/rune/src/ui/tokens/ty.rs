@@ -1,6 +1,8 @@
 //! The type roles at a text scale and their weight and voice variants.
 
 use phux_design::tokens as tok;
+use std::cell::Cell;
+
 use rune::{Family, TextStyle};
 
 use super::MONO;
@@ -44,8 +46,33 @@ pub(crate) trait Voice {
     fn figures(self) -> Self;
 }
 
-const fn weight(w: u32) -> f32 {
-    w as f32
+thread_local! {
+    /// iOS Bold Text, for the tokens and view being built.
+    static BOLD: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Turn Bold Text on or off for what builds next on this thread: every
+/// weight a role or a [`Voice`] asks for steps up a stop ([`bolder`]).
+/// The tokens set it as they resolve, so a view's own weight calls agree
+/// with its roles; the previous setting comes back.
+pub(super) fn set_bold(on: bool) -> bool {
+    BOLD.replace(on)
+}
+
+/// `w` a stop heavier, as iOS Bold Text sets system text: regular to
+/// semibold, medium and semibold to bold, bold to extra bold.
+pub(crate) fn bolder(w: f32) -> f32 {
+    if w < 500.0 {
+        w + 200.0
+    } else {
+        (w + 100.0).clamp(700.0, 800.0).max(w)
+    }
+}
+
+/// The weight `w` sets at, under Bold Text when it is on.
+fn weight(w: u32) -> f32 {
+    let w = w as f32;
+    if BOLD.get() { bolder(w) } else { w }
 }
 
 impl Voice for TextStyle {
@@ -127,7 +154,7 @@ pub(super) fn style(role: &tok::TypeRole, scale: f32) -> TextStyle {
     } else {
         ""
     };
-    TextStyle::new(size, role.weight as f32)
+    TextStyle::new(size, weight(role.weight))
         .lh(role.line_height * scale)
         .tracking(role.tracking_em * size)
         .features(features)

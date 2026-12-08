@@ -20,11 +20,11 @@ fn unchanged_native_accessibility_traits_do_not_rebuild_the_view() {
         rune::Env::new(true, 2.0),
     );
     let standard = "UICTContentSizeCategoryL";
-    host::set_accessibility(&mut rt, false, standard);
+    host::set_accessibility(&mut rt, false, false, standard);
     rt.frame(0.0);
     let initial = BUILDS.with(std::cell::Cell::get);
     for _ in 0..20 {
-        host::set_accessibility(&mut rt, false, standard);
+        host::set_accessibility(&mut rt, false, false, standard);
         rt.frame(0.0);
     }
     assert_eq!(
@@ -32,14 +32,23 @@ fn unchanged_native_accessibility_traits_do_not_rebuild_the_view() {
         initial,
         "unchanged UIKit layout traits must not invalidate the Rune view"
     );
-    host::set_accessibility(&mut rt, true, "UICTContentSizeCategoryAccessibilityXXXL");
+    host::set_accessibility(
+        &mut rt,
+        true,
+        false,
+        "UICTContentSizeCategoryAccessibilityXXXL",
+    );
     rt.frame(0.0);
     assert_eq!(BUILDS.with(std::cell::Cell::get), initial + 1);
     assert!(rt.state.reduce_transparency());
-    host::set_accessibility(&mut rt, false, standard);
+    host::set_accessibility(&mut rt, false, false, standard);
     rt.frame(0.0);
     assert_eq!(BUILDS.with(std::cell::Cell::get), initial + 2);
     assert!(!rt.state.reduce_transparency());
+    host::set_accessibility(&mut rt, false, true, standard);
+    rt.frame(0.0);
+    assert_eq!(BUILDS.with(std::cell::Cell::get), initial + 3, "Bold Text");
+    assert!(rt.state.bold_text());
 }
 
 #[test]

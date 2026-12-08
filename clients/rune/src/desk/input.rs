@@ -143,7 +143,7 @@ impl Desk {
     ) -> bool {
         match modal {
             Modal::PhoneNavigation => {
-                self.phone_navigation_key(event);
+                self.phone_navigation_key(event, tx);
             }
             Modal::FeatureSheet => crate::features::sheet_key(self, event, action, tx),
             Modal::Popup if action.is_none() => {

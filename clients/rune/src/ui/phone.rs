@@ -28,6 +28,7 @@ mod frames;
 mod keyboard;
 pub(super) mod motion;
 pub(super) mod navigation;
+mod riding;
 pub(super) mod sheet;
 mod swipeable;
 use accessory::accessory;
@@ -85,6 +86,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let p = page_look(desk);
     let fallback = Phone::default();
     let phone = desk.phone.as_ref().unwrap_or(&fallback);
+    let ride = |e: El| riding::ride(e, phone);
     let keyboard_visible = desk.phone_keyboard_visible();
     // The controls beside the terminal, which may not have taken a newly
     // chosen theme yet: their ink contrasts with the ground actually drawn.
@@ -116,15 +118,18 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .pt(top)
         .child(top_bar)
         .child(stage)
-        .children(composer::view(desk, controls))
+        // What docks on the keyboard rides its edge as it moves.
+        .children(composer::view(desk, controls).map(ride))
         // Find docks over the key bar, out of the terminal it searches.
-        .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten());
+        .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten().map(ride));
     // Sessions and Actions are lists, not a terminal: no key bar, and their
     // search keyboard's Return is its Done. Settings keeps the bar only for
     // its search's Done.
     let native_editor = desk.native.is_some() && crate::desk::native_input::editing(desk);
     let bar = desk.phone_page().is_none()
         && match desk.native {
+            // It rides a lowering keyboard out rather than leaving it bare.
+            Some(_) if phone.ride.lowering() => true,
             Some(_) if native_editor => crate::desk::native_input::field_focused(desk),
             Some(_) => desk.phone_typing(),
             None => keyboard_visible,
@@ -147,9 +152,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // behind the modal moves, inert with the terminal it serves. Each copy
     // is built afresh: what one strip's scroll drives is its own.
     let dock = || {
-        col()
-            .key("phone-dock")
-            .w_full()
+        riding::dock(phone)
             .children(bar.then(|| accessory(desk, phone, controls)))
             .children(
                 desk.native
@@ -184,13 +187,14 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let behind = dock().live_opacity(&shown);
     let idle = owned.is_none().then(idle_focus).flatten();
     let root = col().key("phone").w_full().h_full();
-    super::glassed(root, fill, desk.glass(), &p)
+    let root = super::glassed(root, fill, desk.glass(), &p)
         .child(content)
-        .children(tab_dock(desk, controls))
+        .children(tab_dock(desk, controls).map(ride))
         .children(frames)
         .children(owned)
         .child(behind)
-        .children(idle)
+        .children(idle);
+    riding::room(root, phone, fill)
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before
@@ -339,7 +343,11 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
 
 /// The confirm bar and the front notice, over whatever the stage shows.
 fn notices(desk: &Desk, p: &Look) -> impl Iterator<Item = El> {
-    let over = |e: El| e.paint_order(2);
+    // Over the key bar, they ride the keyboard with it.
+    let over = |e: El| match &desk.phone {
+        Some(phone) => riding::ride(e.paint_order(2), phone),
+        None => e.paint_order(2),
+    };
     (status::confirm_bar(desk, p).map(over).into_iter()).chain(overlay::toast(desk, p).map(over))
 }
 

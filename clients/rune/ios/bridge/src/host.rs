@@ -455,6 +455,20 @@ pub unsafe extern "C" fn phux_rune_ios_attach(
     });
 }
 
+/// The system keyboard's overlap of the surface, in points: `target`
+/// where it settles, `presented` where it is drawn this frame.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_keyboard(pointer: *mut c_void, target: f64, presented: f64) {
+    attempt(|| {
+        if !(target.is_finite() && presented.is_finite()) {
+            return Err("Non-finite keyboard edge.".into());
+        }
+        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
+        mobile::keyboard(rt, target as f32, presented as f32);
+        Ok(())
+    });
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
     attempt(|| {
@@ -463,10 +477,28 @@ pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
     });
 }
 
+/// The host's pinch, `scale` since it began at (`x`, `y`).
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_zoom(pointer: *mut c_void, larger: bool) {
+pub unsafe extern "C" fn phux_rune_ios_pinch(
+    pointer: *mut c_void,
+    phase: u32,
+    scale: f64,
+    x: f64,
+    y: f64,
+) {
     attempt(|| {
-        mobile::zoom(unsafe { host(pointer)? }.layer.runtime_mut(), larger);
+        let phase = match phase {
+            0 => rune::TouchPhase::Started,
+            1 => rune::TouchPhase::Moved,
+            2 => rune::TouchPhase::Ended,
+            3 => rune::TouchPhase::Cancelled,
+            _ => return Err("Invalid pinch phase.".into()),
+        };
+        if ![scale, x, y].iter().all(|v| v.is_finite()) || scale <= 0.0 {
+            return Err("Non-finite pinch.".into());
+        }
+        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
+        mobile::pinch(rt, phase, scale as f32, x as f32, y as f32);
         Ok(())
     });
 }
@@ -489,6 +521,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
     reduced_motion: bool,
     increased_contrast: bool,
     reduce_transparency: bool,
+    bold_text: bool,
     content_size: *const c_char,
 ) {
     attempt(|| {
@@ -498,7 +531,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
         rt.set_system_dark(dark);
         rt.set_system_reduced_motion(reduced_motion);
         rt.set_system_increased_contrast(increased_contrast);
-        mobile::set_accessibility(rt, reduce_transparency, content_size);
+        mobile::set_accessibility(rt, reduce_transparency, bold_text, content_size);
         Ok(())
     });
 }

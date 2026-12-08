@@ -76,7 +76,7 @@ fn strip(
             phone.latched(latch),
             p,
         )
-        .on_press(move |d: &mut Desk| d.toggle_latch(latch))
+        .on_press_tx(move |d: &mut Desk, tx| d.toggle_latch(latch, tx))
     };
     let strip = row()
         .key("phone-strip")
@@ -248,7 +248,9 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     // leaves no room beside it: then it leads the strip, first in view.
     // The native host's system keyboard has its own return right below,
     // so while it shows the strip keeps that width for its keys.
-    let system_return = desk.native.is_some() && desk.phone_keyboard_visible();
+    // Riding the keyboard out, the bar keeps the keys it rode up with.
+    let system_return =
+        desk.native.is_some() && (desk.phone_keyboard_visible() || phone.ride.lowering());
     let enter = (!native_field && !system_return).then(|| return_key(p));
     let (strip_enter, pair_enter) = if scrolling_pad {
         (enter, None)

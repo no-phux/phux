@@ -340,6 +340,23 @@ fn gallery_phone_visual_review_frames() {
     for look in [Look::HouseDark, Look::HouseLight] {
         let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
         paint(gpu, &mut rt, PHONE, &format!("phone-{}", look.tag()));
+        // iOS Bold Text: the chrome a stop heavier, the terminal's font as set.
+        let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
+        rt.update(|d, _| {
+            d.set_bold_text(true);
+        });
+        paint(
+            gpu,
+            &mut rt,
+            PHONE,
+            &format!("phone-bold-text-{}", look.tag()),
+        );
+        rt.update(|d, tx| {
+            d.open_phone_sessions();
+            tx.instant();
+        });
+        let name = format!("phone-bold-text-sessions-{}", look.tag());
+        paint(gpu, &mut rt, PHONE, &name);
     }
 }
 

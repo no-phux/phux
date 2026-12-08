@@ -156,15 +156,22 @@ final class NativeBridge {
             }
         }
     }
+    func keyboard(target: CGFloat, presented: CGFloat) {
+        phux_rune_ios_keyboard(pointer, target, presented)
+    }
     func pathChanged() { phux_rune_ios_path_changed(pointer) }
-    func zoom(larger: Bool) { phux_rune_ios_zoom(pointer, larger) }
+    func pinch(phase: UInt32, scale: CGFloat, at point: CGPoint) {
+        phux_rune_ios_pinch(pointer, phase, scale, point.x, point.y)
+    }
     func active(_ active: Bool) { phux_rune_ios_active(pointer, active) }
     /// The system's appearance and the accessibility settings Rune has no
-    /// API for: increased contrast, Reduce Transparency and the text size.
+    /// API for: increased contrast, Reduce Transparency, Bold Text and the
+    /// text size.
     func traits(dark: Bool, reducedMotion: Bool, increasedContrast: Bool,
-                reduceTransparency: Bool, contentSize: UIContentSizeCategory) {
+                reduceTransparency: Bool, boldText: Bool, contentSize: UIContentSizeCategory) {
         contentSize.rawValue.withCString {
-            phux_rune_ios_traits(pointer, dark, reducedMotion, increasedContrast, reduceTransparency, $0)
+            phux_rune_ios_traits(pointer, dark, reducedMotion, increasedContrast, reduceTransparency,
+                                 boldText, $0)
         }
     }
 

@@ -178,7 +178,7 @@ fn a_drag_sends_no_arrows_once_1007_is_reset_or_the_setting_is_off() {
 
 #[test]
 fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
-    use crate::desk::phone::touch::Feedback;
+    use crate::desk::phone::haptics::Feedback;
     let (client, mut rt) = fixture(true);
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
@@ -192,7 +192,7 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     );
     tick(&mut rt, 1.4);
     assert_eq!(
-        rt.state.phone.as_mut().unwrap().feedback.take(),
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Hold)
     );
     let word = engine.view_selection_text(view).unwrap();
@@ -214,7 +214,7 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     let copied = rt.copy_request.take().expect("lifting copies");
     assert_eq!(copied.content().text().as_bytes(), selected.as_slice());
     assert_eq!(
-        rt.state.phone.as_ref().unwrap().feedback,
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Copied)
     );
     no_input(&client);
@@ -346,7 +346,7 @@ fn a_tap_brings_the_keyboard_back_or_clicks_a_tracking_program() {
 fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
     let (client, mut rt) = fixture(true);
     let (x, y) = in_grid(&rt);
-    let held = |rt: &mut Runtime<Desk>| rt.state.phone.as_mut().unwrap().feedback.take();
+    let held = |rt: &mut Runtime<Desk>| crate::desk::phone::haptics::Feedback::taken(rt);
     // The first poll after the touch is already past the hold.
     touch(&mut rt, Started, x, y);
     tick(&mut rt, 1.36);

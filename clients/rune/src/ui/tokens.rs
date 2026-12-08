@@ -129,6 +129,8 @@ pub(crate) struct Inputs {
     /// The system's Reduce Motion: every spring lands at once
     /// ([`MotionPairs::for_motion`]).
     pub(crate) reduce_motion: bool,
+    /// iOS Bold Text: every weight a stop heavier ([`ty::bolder`]).
+    pub(crate) bold_text: bool,
     /// The window has focus. Behind another window, loops that only say
     /// work is under way hold still ([`MotionPairs::breathe`]).
     pub(crate) active: bool,
@@ -137,27 +139,6 @@ pub(crate) struct Inputs {
     /// The system's accent colour, when Settings follows it.
     pub(crate) accent: Option<Rgb8>,
 }
-
-/// Continuous phone curves, from small details to controls, grouped cards
-/// and sheets. A 12-point inset inside a 28-point sheet leaves a 16-point
-/// card. Pills use the renderer's half-height clamp.
-const PHONE_RADIUS: tok::Radius = tok::Radius {
-    xs: 4.0,
-    sm: 8.0,
-    md: 12.0,
-    lg: 16.0,
-    xl: 28.0,
-    full: tok::RADIUS.full,
-};
-
-const SQUARE_RADIUS: tok::Radius = tok::Radius {
-    xs: 0.0,
-    sm: 0.0,
-    md: 0.0,
-    lg: 0.0,
-    xl: 0.0,
-    full: 0.0,
-};
 
 impl Hash for Inputs {
     fn hash<H: Hasher>(&self, h: &mut H) {
@@ -174,6 +155,7 @@ impl Hash for Inputs {
             increased_contrast,
             reduce_transparency,
             reduce_motion,
+            bold_text,
             active,
             density,
             accent,
@@ -183,6 +165,7 @@ impl Hash for Inputs {
             increased_contrast,
             reduce_transparency,
             reduce_motion,
+            bold_text,
             active,
         )
             .hash(h);
@@ -204,6 +187,7 @@ impl Inputs {
             increased_contrast: false,
             reduce_transparency: false,
             reduce_motion: false,
+            bold_text: false,
             active: true,
             density: Density::Comfortable,
             accent: None,
@@ -351,13 +335,20 @@ fn solved(inputs: &Inputs) -> Roles {
 
 impl Tokens {
     fn build(inputs: &Inputs) -> Self {
+        let was = ty::set_bold(inputs.bold_text);
+        let built = Self::build_bold(inputs);
+        ty::set_bold(was);
+        built
+    }
+
+    fn build_bold(inputs: &Inputs) -> Self {
         let roles = roles_for(inputs);
         let scale = inputs.type_scale;
         let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
-        let (phone, bar) = match inputs.form {
-            Form::Desktop => (ty, ty),
-            Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
+        let (phone, bar, radius) = match inputs.form {
+            Form::Desktop => (ty, ty, tok::RADIUS),
+            Form::Phone => phone::form(scale, bar_scale, inputs.square_corners),
         };
         let motion = MotionPairs {
             breathe: inputs.active && !inputs.reduce_motion,
@@ -369,11 +360,6 @@ impl Tokens {
             Tiers::default()
         } else {
             Tiers::new(&roles)
-        };
-        let radius = match (inputs.form, inputs.square_corners) {
-            (Form::Desktop, _) => tok::RADIUS,
-            (Form::Phone, false) => PHONE_RADIUS,
-            (Form::Phone, true) => SQUARE_RADIUS,
         };
         let kit = kit::build(&roles, &tiers, &motion, scale, radius);
         let controls = [false, true].map(|disabled| kit::controls(&kit, &roles, disabled));
@@ -426,6 +412,7 @@ impl Tokens {
     /// appearance and contrast, the glass setting, the density, and the
     /// system accent when Settings follows it.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
+        ty::set_bold(false);
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
             theme: desk.theme().copied(),

@@ -5,7 +5,7 @@ use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, Tx};
 
 use super::Desk;
-use super::touch::Feedback;
+use super::haptics::Feedback;
 use crate::desk::Pending;
 use crate::desk::native_input::Field;
 
@@ -228,7 +228,7 @@ impl Desk {
         }
     }
 
-    pub fn phone_navigation_key(&mut self, event: &KeyEvent) -> bool {
+    pub fn phone_navigation_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Escape closes a menu first, unless what it was about has gone and
         // nothing is drawn: then it closes the page, as it would have.
         let menu = self.phone.as_ref().and_then(|p| p.menu.as_ref());
@@ -242,13 +242,14 @@ impl Desk {
             return true;
         }
         if self.phone_page() == Some(Page::Switcher) {
-            return self.switcher_key(&event.key);
+            return self.switcher_key(&event.key, tx);
         }
         false
     }
 
     pub(in crate::desk) fn phone_navigation_soft(&mut self, event: &KeyEvent, tx: &mut Tx) {
-        if self.phone_navigation_key(event) || !self.phone.as_ref().is_some_and(|p| p.query.focused)
+        if self.phone_navigation_key(event, tx)
+            || !self.phone.as_ref().is_some_and(|p| p.query.focused)
         {
             return;
         }
@@ -290,7 +291,7 @@ impl Desk {
     /// Search's keyboard goes, so the menu has the screen.
     pub fn open_phone_menu(&mut self, held: Held, row: String, at: [f32; 2], tx: &mut Tx) {
         if self.show_phone_menu(held, row, at, tx) {
-            self.phone_feedback(Feedback::Hold);
+            self.phone_feedback(Feedback::Hold, tx);
         }
     }
 

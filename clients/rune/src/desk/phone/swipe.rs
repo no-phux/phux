@@ -9,7 +9,7 @@
 use rune_motion::VelocityTracker;
 
 use super::super::Desk;
-use super::touch::Feedback;
+use super::haptics::Feedback;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
 /// in Settings, goes back): a thumb's reach past a case's lip and a little
@@ -232,7 +232,7 @@ impl Desk {
     /// view must run: the page started following a finger, or where a
     /// lift goes (or whether it would) changed. Otherwise only live values
     /// moved.
-    pub(super) fn page_move(&mut self, dx: f32) -> bool {
+    pub(super) fn page_move(&mut self, dx: f32, tx: &mut rune::Tx) -> bool {
         let w = self.stage_w();
         let next = self.page_target(dx);
         let shown = match &next {
@@ -260,15 +260,17 @@ impl Desk {
         swipe.arrival = None;
         swipe.leaving = None;
         phone.follow.page_at(shown, w, share);
-        if let Some(touch) = phone.touch.as_mut() {
-            tick(&mut touch.across.past, past, detent, &mut phone.feedback);
+        if let Some(touch) = phone.touch.as_mut()
+            && tick(&mut touch.across.past, past)
+        {
+            self.phone_feedback(detent, tx);
         }
         reshaped
     }
 
     /// The finger's sideways travel from the edge, pulling the drawer.
     /// True when the view must run: the drawer just mounted.
-    pub(super) fn pull_move(&mut self, dx: f32) -> bool {
+    pub(super) fn pull_move(&mut self, dx: f32, tx: &mut rune::Tx) -> bool {
         let w = self.stage_w();
         let pulled = dx.clamp(0.0, w);
         let past = pulled >= w * PULL_COMMIT;
@@ -278,9 +280,10 @@ impl Desk {
         let mounting = phone.swipe.pull.is_none();
         phone.swipe.pull = Some(pulled);
         phone.follow.pull_at(pulled / w);
-        if let Some(touch) = phone.touch.as_mut() {
-            let detent = Feedback::Detent;
-            tick(&mut touch.across.past, past, detent, &mut phone.feedback);
+        if let Some(touch) = phone.touch.as_mut()
+            && tick(&mut touch.across.past, past)
+        {
+            self.phone_feedback(Feedback::Detent, tx);
         }
         mounting
     }
@@ -398,17 +401,12 @@ impl Desk {
     }
 }
 
-/// Play `detent` as the drag crosses into committing, not back out.
-pub(super) const fn tick(
-    past: &mut bool,
-    now: bool,
-    detent: Feedback,
-    feedback: &mut Option<Feedback>,
-) {
-    if now && !*past {
-        *feedback = Some(detent);
-    }
+/// Whether the drag just crossed into committing, not back out: when its
+/// detent plays.
+pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
+    let crossed = now && !*past;
     *past = now;
+    crossed
 }
 
 #[cfg(test)]

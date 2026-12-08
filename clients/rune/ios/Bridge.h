@@ -69,15 +69,22 @@ void phux_rune_ios_paste(void *host, const char *text);
 // Null data: it could not be read, which is said rather than dropped.
 void phux_rune_ios_attach(void *host, uint64_t id, const char *extension,
                           const uint8_t *data, size_t length);
+// The system keyboard's overlap of the surface, in points: where it settles
+// and where it is drawn this frame. The layout takes the settled edge at
+// once; the key bar, composer and notices ride the drawn one.
+void phux_rune_ios_keyboard(void *host, double target, double presented);
 // The network path changed: rebind the connection and probe it now.
 void phux_rune_ios_path_changed(void *host);
-// One step of terminal text size, from a pinch.
-void phux_rune_ios_zoom(void *host, bool larger);
+// A pinch over the terminal: phase 0 began, 1 changed, 2 ended, 3 cancelled;
+// scale since it began, at view point (x, y) where it began. The text
+// follows it live and its size steps once as it ends.
+void phux_rune_ios_pinch(void *host, uint32_t phase, double scale, double x, double y);
 void phux_rune_ios_active(void *host, bool active);
-// The system's appearance and accessibility settings. content_size is a
-// UIContentSizeCategory raw value; an unknown one reads as the default.
+// The system's appearance and accessibility settings. bold_text is iOS
+// Bold Text. content_size is a UIContentSizeCategory raw value; an unknown
+// one reads as the default.
 void phux_rune_ios_traits(void *host, bool dark, bool reduced_motion, bool increased_contrast,
-                          bool reduce_transparency, const char *content_size);
+                          bool reduce_transparency, bool bold_text, const char *content_size);
 // Qualification log: the probe observed input_ready and is about to type.
 void phux_rune_ios_trace_input_ready(void *host);
 char *phux_rune_ios_report(void *host, const char *marker);

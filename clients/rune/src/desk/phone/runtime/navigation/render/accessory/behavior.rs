@@ -287,12 +287,14 @@ fn revealed_native_pad_owns_the_drag_without_scrolling_and_releases_on_cancel() 
     let (x, y) = rt.find("phone-pad").unwrap();
     rt.touch(71, TouchPhase::Started, x, y, 10.0);
     rt.frame(0.65);
+    // Inside the repeat's reach: a step's arrow and no more, however long
+    // the settling between moves rests the finger.
     for (phase, at) in [
         (TouchPhase::Moved, 10.7),
         (TouchPhase::Moved, 10.8),
         (TouchPhase::Cancelled, 10.9),
     ] {
-        rt.touch(71, phase, x - 32.0, y, at);
+        rt.touch(71, phase, x - 24.0, y, at);
         settle_for_snapshot(&mut rt);
         assert_eq!(
             positions(&rt),
@@ -301,14 +303,14 @@ fn revealed_native_pad_owns_the_drag_without_scrolling_and_releases_on_cancel() 
         );
         let edit = &rt.state.settings_ui.query;
         assert!(edit.focused);
-        assert_eq!((&*edit.text, edit.anchor, edit.focus), ("review", 4, 4));
+        assert_eq!((&*edit.text, edit.anchor, edit.focus), ("review", 5, 5));
     }
     assert!(!rt.touching());
     rt.touch(71, TouchPhase::Moved, x - 64.0, y, 11.0);
     rt.touch(71, TouchPhase::Ended, x - 64.0, y, 11.1);
     settle_for_snapshot(&mut rt);
     let edit = &rt.state.settings_ui.query;
-    assert_eq!((&*edit.text, edit.anchor, edit.focus), ("review", 4, 4));
+    assert_eq!((&*edit.text, edit.anchor, edit.focus), ("review", 5, 5));
     assert_eq!(positions(&rt), before);
     assert!(rt.state.pointer.menu.is_none());
     no_terminal_input(&client);

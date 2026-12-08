@@ -148,9 +148,9 @@ qualification. This guards redundant native layout work; it does not establish
 an exclusive cause of hosted simulator stalls or replace the live glass,
 rendering, paired-input and OS-lifecycle checks.
 
-The native surface presents layout-driven frames in UIKit's Core Animation
-transaction so keyboard geometry and Metal contents move together. Ordinary
-display-link frames remain nontransactional. An unavailable drawable keeps
+The surface keeps its size as the keyboard moves; each frame reports its
+settled and drawn edges (`KeyboardEdge.swift`). Layout-driven frames present
+in UIKit's Core Animation transaction; display-link frames do not. An unavailable drawable keeps
 an owed frame, retried with backoff up to 250 ms while active and visible,
 instead of abandoning it after three attempts. Exposed space during resize
 uses the last drawn frame's ground, not the launch colour.
@@ -330,5 +330,5 @@ See [Native input](./NATIVE_INPUT.md) for editor ownership and accessory keys.
 Remaining qualification/integration is tracked in Beads: provisioned device
 and TestFlight, OS-driven keyboard/IME tests, physical-camera recognition and
 real-device Tailscale sign-in/SSH qualification,
-VoiceOver mapping, file/image clipboard, haptics beyond a hold and a copy,
+VoiceOver mapping, file/image clipboard, physical-device haptics,
 hardware-keyboard repeat, landscape and Android. See [MOBILE.md](../MOBILE.md) for the desktop/native distinction.

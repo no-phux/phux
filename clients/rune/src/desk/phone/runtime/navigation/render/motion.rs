@@ -482,7 +482,7 @@ fn switcher_frames(
         size.0, size.1
     );
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
-        let feedback = rt.state.phone.as_mut().unwrap().feedback.take();
+        let feedback = crate::desk::phone::haptics::Feedback::taken(rt);
         let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         let Some(directory) = crate::test_support::snap::dir("navigation") else {

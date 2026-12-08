@@ -2,7 +2,7 @@
 
 use phux_client_runtime::Client;
 use phux_protocol::wire::frame::FrameKind;
-use rune::{Runtime, TouchPhase};
+use rune::{Phase, Runtime, TouchPhase};
 
 use super::*;
 // Two ticks flush the next frame too: no deferred input may outlive its field.

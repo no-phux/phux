@@ -2,8 +2,7 @@
 //! with an accessory bar and a drawn keyboard standing in for the system's
 //! until Rune has one on a phone (clients/rune/MOBILE.md).
 
-use crate::num;
-use rune::{Key, Mods, Phase, Tx};
+use rune::{Key, Mods, Tx};
 
 use super::Desk;
 use super::input::Modal;
@@ -15,17 +14,18 @@ pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
 pub(crate) mod follow;
+pub(crate) mod haptics;
 pub(crate) mod navigation;
 mod overscroll;
+mod pad;
+pub(crate) mod pinch;
 mod refit;
+pub(crate) mod ride;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
 pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod touch;
-
-/// Points the arrow pad travels per arrow key it sends.
-const PAD_STEP: f32 = 16.0;
 
 /// A modifier the accessory bar holds for the next key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,8 +75,6 @@ pub struct Phone {
     pub(crate) stamps: stamps::Stamps,
     /// The changed grid waiting for the keyboard or sheet layout to settle.
     refit: Option<refit::Refit>,
-    /// What a native host should play next (a haptic).
-    pub feedback: Option<touch::Feedback>,
     /// A sideways drag between sessions, or the edge-pulled drawer.
     pub swipe: swipe::Swipe,
     /// Where a finger has the page, the drawer and the canvas, as live values.
@@ -99,8 +97,12 @@ pub struct Phone {
     pub keyboard: bool,
     /// The keyboard shows digits and symbols instead of letters.
     pub symbols: bool,
-    /// Arrows the pad has sent this drag, across and down.
-    pad: (i32, i32),
+    /// The arrow pad's drag, while a finger is on it.
+    pad: Option<pad::Pad>,
+    /// Text size by pinch, and the canvas's live scale under it.
+    pub pinch: pinch::Pinch,
+    /// The system keyboard's edge, as the native host reports it.
+    pub ride: ride::Ride,
 }
 
 impl Default for Phone {
@@ -124,7 +126,6 @@ impl Default for Phone {
             fling: None,
             stamps: stamps::Stamps::default(),
             refit: None,
-            feedback: None,
             swipe: swipe::Swipe::default(),
             follow: follow::Follow::default(),
             dismiss: dismiss::Dismiss::default(),
@@ -137,7 +138,9 @@ impl Default for Phone {
             capital: false,
             keyboard: true,
             symbols: false,
-            pad: (0, 0),
+            pad: None,
+            pinch: pinch::Pinch::default(),
+            ride: ride::Ride::default(),
         }
     }
 }
@@ -251,11 +254,6 @@ impl Phone {
     }
 }
 
-/// How many whole steps `travel` has crossed, toward its sign.
-fn steps(travel: f32) -> i32 {
-    num::sat_i32((travel / PAD_STEP).trunc())
-}
-
 impl Desk {
     #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
@@ -305,7 +303,8 @@ impl Desk {
         self.soft(&Soft::Char(key), tx);
     }
 
-    pub const fn toggle_latch(&mut self, latch: Latch) {
+    /// Hold or let go of `latch`, with a tick as a segment changes.
+    pub fn toggle_latch(&mut self, latch: Latch, tx: &mut Tx) {
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
@@ -315,6 +314,7 @@ impl Desk {
             Latch::Shift => &mut phone.shift,
         };
         *held = !*held;
+        self.phone_feedback(haptics::Feedback::Step, tx);
     }
 
     pub const fn toggle_capital(&mut self) {
@@ -381,29 +381,6 @@ impl Desk {
             self.shortcut(crate::keys::Shortcut::Palette, tx);
         }
     }
-
-    /// The arrow pad: one arrow per step dragged, along each axis.
-    pub fn pad_drag(&mut self, phase: Phase, dx: f32, dy: f32, tx: &mut Tx) {
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
-        if phase == Phase::Down {
-            phone.pad = (0, 0);
-        }
-        let (across, down) = (steps(dx), steps(dy));
-        let (sent_across, sent_down) = phone.pad;
-        phone.pad = (across, down);
-        let arrows = [
-            (across - sent_across, Key::Right, Key::Left),
-            (down - sent_down, Key::Down, Key::Up),
-        ];
-        for (count, forward, back) in arrows {
-            let key = if count > 0 { forward } else { back };
-            for _ in 0..count.unsigned_abs() {
-                self.soft(&Soft::Key(key.clone()), tx);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -454,12 +431,5 @@ mod tests {
         phone.shift = true;
         let (key, mods) = atom(phone.take(&Soft::Key(Key::Tab)));
         assert_eq!((key, mods), (PhysicalKey::Tab, ModSet::SHIFT));
-    }
-
-    #[test]
-    fn the_pad_counts_whole_steps_either_way() {
-        assert_eq!(steps(PAD_STEP * 2.5), 2);
-        assert_eq!(steps(-PAD_STEP * 1.2), -1);
-        assert_eq!(steps(PAD_STEP * 0.9), 0);
     }
 }

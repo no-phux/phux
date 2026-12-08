@@ -3,8 +3,8 @@
 
 use super::fixture::*;
 use super::*;
+use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::swipe::Beside;
-use crate::desk::phone::touch::Feedback;
 use rune::Runtime;
 use rune::TouchPhase::{Ended, Moved, Started};
 
@@ -56,7 +56,7 @@ fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
     assert!(rt.find("phone-page-peek").is_some(), "names the tab");
     at(&mut rt, Moved, x - 150.0, y, 1.032);
     assert_eq!(
-        rt.state.phone.as_mut().unwrap().feedback.take(),
+        crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Detent)
     );
     at(&mut rt, Ended, x - 150.0, y, 1.3);
