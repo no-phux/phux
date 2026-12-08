@@ -546,11 +546,11 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
     let leaves =
         !cancelled && along > 0.0 && across.commits(along, f.extent, COMMIT, FLICK_MIN, time);
     if leaves {
-        let still = rt.system_reduced_motion();
+        let still = rt.state.lands_still(rt.system_reduced_motion());
         rt.update(|d, tx| {
             // A finger caused it: the page's exit plays from where it is.
-            // Under Reduce Motion it is gone at once, frost and all, as a
-            // short swipe lands home at once, rather than fade a list
+            // Under Reduce Motion or Animation Off it is gone at once, as a
+            // short swipe lands home, frost and all, rather than fade a list
             // over a frost fading at the same pace.
             if still {
                 tx.instant();
@@ -567,9 +567,9 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
 
 /// Let go short: the page springs back from the `speed` (points a second
 /// along `way`) the finger had it at, as a system sheet does, or lands at
-/// once under Reduce Motion.
+/// once under Reduce Motion or Animation Off.
 fn spring_home(rt: &Runtime<Desk>, way: Way, speed: f32, extent: f32) {
-    let still = rt.system_reduced_motion();
+    let still = rt.state.lands_still(rt.system_reduced_motion());
     let Some(phone) = rt.state.phone.as_ref() else {
         return;
     };

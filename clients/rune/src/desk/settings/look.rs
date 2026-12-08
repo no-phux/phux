@@ -66,6 +66,14 @@ impl Desk {
         let _ = self.prefs.set("motion", &self.settings.motion);
     }
 
+    /// Whether a change lands at once: the system's Reduce Motion
+    /// (`system`), or the Animation row set to Off. For a gesture that
+    /// chooses between landing and animating itself; a view's springs
+    /// already take this from `MotionPairs::for_style`.
+    pub(crate) fn lands_still(&self, system: bool) -> bool {
+        system || self.settings.motion == MotionStyle::Off
+    }
+
     /// The Animation row's value.
     pub fn motion_label(&self) -> String {
         match self.settings.motion {
