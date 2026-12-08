@@ -79,6 +79,7 @@ impl Default for RestoreCfg {
             program: Vec::new(),
             program_resume: false,
             trust: Vec::new(),
+            program_env: Vec::new(),
             scrollback: 0,
             scrollback_exclude: Vec::new(),
         }
@@ -259,7 +260,11 @@ command = ["nvim", "-S", "${PHUX_RESUME_TOKEN}", "$HOME", "${PHUX_RESUME_TOKEN}"
     fn a_starting_server_restores_unless_turned_off() {
         assert!(load("").expect("defaults").on_start);
         assert!(load("[restore]\nscrollback = 5\n").expect("valid").on_start);
-        assert!(!load("[restore]\non-start = false\n").expect("valid").on_start);
+        assert!(
+            !load("[restore]\non-start = false\n")
+                .expect("valid")
+                .on_start
+        );
     }
 
     #[test]
