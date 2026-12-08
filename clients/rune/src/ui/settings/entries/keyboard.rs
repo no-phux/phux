@@ -1,7 +1,7 @@
 //! Settings → Keyboard: one row per command, its shortcut a recorder.
 //! Click it, press the keys; Escape cancels and Backspace takes the
-//! shortcut away. A chord another command holds asks before moving, and a
-//! changed row offers its default back.
+//! shortcut away. A chord another command or a plugin action holds asks
+//! before moving, and a changed row offers its default back.
 
 use rune::{El, ShortcutError, col, row, text};
 use rune_kit::{
@@ -55,13 +55,14 @@ pub(super) fn key_row(action: Shortcut, desk: &Desk, t: &Tokens) -> El {
     let state = (ui.recorders.get(&id).cloned())
         .unwrap_or_else(|| ShortcutRecorderState::new(desk.recorded_chord(action)));
     let conflict = ui.conflict.as_ref().filter(|c| c.action == action);
-    let owner = conflict.and_then(|c| command(c.owner)).map(|c| c.title);
+    let owner = conflict.map(|c| c.owner.clone());
+    let named = owner.clone();
     let recorder = ShortcutRecorder::new(format!("key-{id}"), &state, move |d: &mut Desk| {
         d.shortcut_recorder(action)
     })
     .label(title)
     .on_change(move |d: &mut Desk, next, _| d.record_key(action, next))
-    .error_message(move |error, chord| refusal(error, chord, owner))
+    .error_message(move |error, chord| refusal(error, chord, named.as_deref()))
     .width(GEOMETRY.recorder_w)
     .build(&t.kit);
     let restore = desk.customized(action).then(|| {
@@ -83,7 +84,7 @@ pub(super) fn key_row(action: Shortcut, desk: &Desk, t: &Tokens) -> El {
         .description(DETAIL)
         .build(t);
     match owner {
-        Some(owner) => col().w_full().child(line).child(question(owner, t)),
+        Some(owner) => col().w_full().child(line).child(question(&owner, t)),
         None => line,
     }
 }

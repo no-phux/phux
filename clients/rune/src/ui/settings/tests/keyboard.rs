@@ -1,6 +1,6 @@
 //! Settings → Keyboard: each command's shortcut is a recorder that saves
-//! to `[rune.keys]`, asks before taking a chord from another command, and
-//! gives its default back.
+//! to `[rune.keys]`, asks before taking a chord from another command or a
+//! plugin action, and gives its default back, leaving sequences alone.
 
 use rune::{PhysicalInput, PhysicalKeyCode};
 
@@ -181,6 +181,132 @@ fn conflict_asks_before_stealing() {
     );
 }
 
+/// Write `lines` under `[rune.keys]` in `path` and take them in the window.
+fn bind_lines(rt: &mut Runtime<Desk>, path: &std::path::Path, lines: &[(&str, &str)]) {
+    use std::fmt::Write as _;
+    let mut written = String::from("# mine\n[rune.keys]\n");
+    for (chord, name) in lines {
+        let _ = writeln!(written, "\"{chord}\" = \"{name}\"");
+    }
+    std::fs::write(path, written).expect("a config file");
+    let chords = &mut rt.state.file.keys.chords;
+    chords.extend(
+        lines
+            .iter()
+            .map(|(c, n)| ((*c).to_owned(), (*n).to_owned())),
+    );
+    rt.update(|d, _| d.reload_keys());
+    rt.frame(1.0);
+}
+
+#[test]
+fn a_sequence_stays_through_record_backspace_and_restore() {
+    let (mut rt, path) = keyboard("sequence");
+    let sequence = "\"ctrl+b>v\" = \"split-right\"";
+    bind_lines(&mut rt, &path, &[("ctrl+b>v", "split-right")]);
+    assert!(
+        !rt.state.customized(Shortcut::SplitRight),
+        "a sequence alone is not a changed shortcut"
+    );
+    record(
+        &mut rt,
+        Shortcut::SplitRight,
+        PhysicalKeyCode::KeyU,
+        primary(),
+    );
+    let written = file(&path);
+    assert!(written.contains(sequence), "recording keeps it: {written}");
+    assert!(
+        written.contains(&format!("\"{}\" = \"split-right\"", spelled("u"))),
+        "{written}"
+    );
+    assert!(rt.state.file.keys.contains_key("ctrl+b>v"));
+
+    rt.update(|d, _| d.restore_default_key(Shortcut::SplitRight));
+    let written = file(&path);
+    assert!(written.contains(sequence), "restoring keeps it: {written}");
+    assert!(!written.contains(&spelled("u")), "{written}");
+    assert!(!rt.state.customized(Shortcut::SplitRight));
+
+    record(
+        &mut rt,
+        Shortcut::SplitRight,
+        PhysicalKeyCode::Backspace,
+        Mods::default(),
+    );
+    let written = file(&path);
+    assert!(written.contains(sequence), "Backspace keeps it: {written}");
+    assert!(written.contains("= \"none\""), "{written}");
+}
+
+#[test]
+fn a_plugin_chord_asks_before_it_moves() {
+    let (mut rt, path) = keyboard("plugin");
+    let mine = spelled("j");
+    bind_lines(&mut rt, &path, &[(mine.as_str(), "plugin:example/pick")]);
+    record(
+        &mut rt,
+        Shortcut::CloseTab,
+        PhysicalKeyCode::KeyJ,
+        primary(),
+    );
+    assert!(
+        shows(&rt, "Already used by pick (example). Use it here instead?"),
+        "a configured plugin action asks first"
+    );
+    let line = format!("\"{mine}\" = \"plugin:example/pick\"");
+    assert!(file(&path).contains(&line), "nothing is saved yet");
+    press(&mut rt, "key-keep");
+    assert!(file(&path).contains(&line), "Keep Previous changes nothing");
+
+    record(
+        &mut rt,
+        Shortcut::CloseTab,
+        PhysicalKeyCode::KeyJ,
+        primary(),
+    );
+    press(&mut rt, "key-use-new");
+    let written = file(&path);
+    assert!(!written.contains(&line), "{written}");
+    assert!(
+        written.contains(&format!("\"{mine}\" = \"close-tab\"")),
+        "{written}"
+    );
+    let keys = &rt.state.features.keys;
+    assert_eq!(keys.owner_of(&mine), Some(Shortcut::CloseTab));
+    assert_eq!(keys.plugin_owner(&mine), None);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_plugin_default_chord_asks_by_the_action_title() {
+    let (mut rt, path) = keyboard("plugin-default");
+    let chord = spelled("o");
+    rt.update(|d, _| {
+        d.features.keys.plugin_default(&chord, "example", "pick");
+        d.plugins
+            .actions
+            .catalog
+            .push(phux_plugin::ConfiguredAction {
+                plugin: "example".to_owned(),
+                id: "pick".to_owned(),
+                title: "Pick a File".to_owned(),
+            });
+    });
+    rt.frame(1.0);
+    record(
+        &mut rt,
+        Shortcut::CloseTab,
+        PhysicalKeyCode::KeyO,
+        primary(),
+    );
+    assert!(shows(
+        &rt,
+        "Already used by Pick a File. Use it here instead?"
+    ));
+    assert_eq!(file(&path), "# mine\n", "nothing is saved yet");
+}
+
 #[test]
 fn restore_default_unsets_the_entry() {
     let (mut rt, path) = keyboard("restore");
@@ -288,7 +414,7 @@ const LETTERS: [PhysicalKeyCode; 26] = [
     PhysicalKeyCode::KeyH,
     PhysicalKeyCode::KeyI,
     PhysicalKeyCode::KeyJ,
-    PhysicalKeyCode::KeyU,
+    PhysicalKeyCode::KeyK,
     PhysicalKeyCode::KeyL,
     PhysicalKeyCode::KeyM,
     PhysicalKeyCode::KeyN,

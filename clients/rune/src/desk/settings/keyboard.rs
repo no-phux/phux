@@ -24,13 +24,15 @@ pub struct KeyboardUi {
     pub path: Option<std::path::PathBuf>,
 }
 
-/// A recorded chord that another command already answers to.
+/// A recorded chord that another command or a plugin action already
+/// answers to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
     pub action: Shortcut,
     /// The chord, as `[rune.keys]` spells it.
     pub chord: String,
-    pub owner: Shortcut,
+    /// The holder's title, as the question names it.
+    pub owner: String,
 }
 
 /// Chords the system keeps for itself, which no window ever sees.
@@ -83,15 +85,22 @@ impl Desk {
         listed.filter(|c| self.customized(c.action)).count()
     }
 
-    /// The `[rune.keys]` lines, as written, that bind `action`, or put
-    /// one of its built-in chords to another use or none.
+    /// The `[rune.keys]` chord lines, as written, that bind `action`, or
+    /// put one of its built-in chords to another use or none. Sequences
+    /// are the file's own: no recorder writes or removes them.
     fn user_entries(&self, action: Shortcut) -> Vec<String> {
         let id = command_id(action);
         let defaults = command(action).map_or_default(crate::keys::Command::defaults);
-        (self.file.keys.iter())
+        (self.chord_lines())
             .filter(|(chord, name)| **name == id || defaults.contains(&canonical(chord)))
             .map(|(chord, _)| chord.clone())
             .collect()
+    }
+
+    /// The `[rune.keys]` lines whose key is a single chord, not a sequence
+    /// such as `ctrl+b>v`.
+    fn chord_lines(&self) -> impl Iterator<Item = (&String, &String)> {
+        (self.file.keys.iter()).filter(|(chord, _)| !chord.contains('>'))
     }
 
     /// A recorder's proposal for `action`: a chord, or `None` (Backspace)
@@ -111,19 +120,42 @@ impl Desk {
         if RESERVED.contains(&spelled.as_str()) {
             return Err(ShortcutError::Unsupported);
         }
-        match self.features.keys.owner_of(&spelled) {
-            Some(owner) if owner == action => Ok(()),
-            Some(owner) => {
-                let chord = spelled;
-                self.settings_ui.keyboard.conflict = Some(Conflict {
-                    action,
-                    chord,
-                    owner,
-                });
-                Err(ShortcutError::Conflict)
-            }
-            None => self.rebind(action, &spelled),
+        if self.features.keys.owner_of(&spelled) == Some(action) {
+            return Ok(());
         }
+        let Some(owner) = self.holder(&spelled) else {
+            return self.rebind(action, &spelled);
+        };
+        let chord = spelled;
+        self.settings_ui.keyboard.conflict = Some(Conflict {
+            action,
+            chord,
+            owner,
+        });
+        Err(ShortcutError::Conflict)
+    }
+
+    /// The title of what answers to `chord` here: a command, or a plugin
+    /// action, which keeps its chord even while its plugin is away.
+    fn holder(&self, chord: &str) -> Option<String> {
+        let keys = &self.features.keys;
+        if let Some(owner) = keys.owner_of(chord) {
+            return Some(command(owner).map_or_else(|| command_id(owner), |c| c.title.to_owned()));
+        }
+        let (plugin, action) = keys.plugin_owner(chord)?;
+        Some(self.plugin_action_title(plugin, action))
+    }
+
+    /// A plugin action's palette title, or its id and plugin while the
+    /// plugin is not loaded.
+    fn plugin_action_title(&self, plugin: &str, action: &str) -> String {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(found) = (self.plugins.actions.catalog.iter())
+            .find(|found| found.plugin == plugin && found.id == action)
+        {
+            return found.title.clone();
+        }
+        format!("{action} ({plugin})")
     }
 
     /// Use New Shortcut: the chord moves from the command that had it.
@@ -164,11 +196,11 @@ impl Desk {
         self.save_keys(edits)
     }
 
-    /// The edits that leave `action` with no chord: lines binding it go,
-    /// and its built-in chords are bound to nothing.
+    /// The edits that leave `action` with no chord: chord lines binding it
+    /// go, and its built-in chords are bound to nothing. Its sequences stay.
     fn release(&self, action: Shortcut) -> Vec<KeyEdit> {
         let id = command_id(action);
-        let mine = (self.file.keys.iter()).filter(|(_, name)| **name == id);
+        let mine = (self.chord_lines()).filter(|(_, name)| **name == id);
         let mut edits: Vec<KeyEdit> = mine.map(|(chord, _)| (chord.clone(), None)).collect();
         let defaults = command(action).map_or_default(crate::keys::Command::defaults);
         for chord in defaults {

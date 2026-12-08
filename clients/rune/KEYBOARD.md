@@ -66,14 +66,16 @@ shortcut, and a chord needs ⌘, ⌃ or ⌥ (Ctrl, Alt or Super off macOS).
 Chords the system keeps for itself, such as ⌘Q, ⌘H and ⌘Tab, are refused
 with the reason.
 
-A recorded shortcut replaces the command's old one. When another command
-already answers to the chord, the row asks first: **Use New Shortcut** moves
-the chord to this command, **Keep Previous** leaves both as they were. A
+A recorded shortcut replaces the command's old one. When another command or
+a plugin action already answers to the chord, the row asks first: **Use New
+Shortcut** moves the chord to this command, **Keep Previous** leaves both as
+they were. A plugin's chord counts even while the plugin is not loaded. A
 changed row has a **Restore Default Shortcut** button.
 
 Each change is saved under `[rune.keys]` in `config.toml` at once, the rest
 of the file untouched, so every window, the next launch and `phux config`
 see it: a new chord is a line such as `"super+u" = "close-tab"`, and an
 old built-in chord let go is `"shift+super+w" = "none"`. Restoring removes
-those lines. Sequences such as `ctrl+b>v` stay in the file; the recorders
-take single chords.
+those lines. Sequences such as `"ctrl+b>v" = "split-right"` stay in the
+file through every record, Backspace and restore; the recorders take single
+chords.

@@ -138,6 +138,13 @@ impl Keymap {
             .and_then(|c| self.action(*c))
     }
 
+    /// The plugin and action `chord` (any spelling) runs, or is kept for
+    /// while the plugin is away: a `[rune.keys]` line or a plugin's own
+    /// default.
+    pub(crate) fn plugin_owner(&self, chord: &str) -> Option<&(String, String)> {
+        self.plugins.get(&canonical(chord))
+    }
+
     pub(crate) fn hint(&self, action: Shortcut) -> String {
         self.chords(action)
             .first()
