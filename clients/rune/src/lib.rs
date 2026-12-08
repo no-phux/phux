@@ -133,6 +133,9 @@ pub fn run_desktop() {
     } else {
         Vec::new()
     };
+    // Only macOS scripts itself; elsewhere `launch` refuses the flag.
+    #[cfg(target_os = "macos")]
+    let check_applescript = options.check_applescript.clone();
     let (size, min_size) = if phone {
         ((393.0, 852.0), (320.0, 568.0))
     } else {
@@ -168,6 +171,10 @@ pub fn run_desktop() {
         desk.machines.window = Some(window.clone());
         desk.onboarding.dock.window = Some(window);
         desk.machines.pending = argv_links;
+        #[cfg(target_os = "macos")]
+        if let Some(report) = check_applescript {
+            desk.check_applescript(report);
+        }
         desk
     });
     let app = ordinary(app, position)

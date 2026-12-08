@@ -17,18 +17,24 @@ impl Desk {
     /// A new session whose first terminal starts in the local `folder`,
     /// named after the folder when that name is free: Finder's "New phux
     /// Session at Folder" and `AppleScript`'s `new session`. `name` wins
-    /// over the folder's.
-    pub fn session_at_folder(&mut self, folder: Option<&Path>, name: Option<&str>) {
+    /// over the folder's. The name it asked the server for, if it asked.
+    pub fn session_at_folder(
+        &mut self,
+        folder: Option<&Path>,
+        name: Option<&str>,
+    ) -> Option<String> {
         if folder.is_some() && self.machines.current.is_some() {
-            return self.say(
+            self.say(
                 NoticeKind::Error,
                 "That folder is on this Mac, and this window shows another machine.",
             );
+            return None;
         }
         let base = name.or_else(|| folder?.file_name()?.to_str());
         let name = self.fresh_session_name(base);
         let cwd = folder.map_or_else(|| self.focused_cwd(), |f| Some(f.display().to_string()));
-        self.create_session_with_lifetime(name, None, SessionLifetime::Persistent, cwd);
+        self.create_session_with_lifetime(name.clone(), None, SessionLifetime::Persistent, cwd);
+        Some(name)
     }
 
     /// A name no listed session has: `base`, `base-2`, ... while `base`

@@ -9,7 +9,8 @@
 //!
 //! PHUX is a dev build (`target/debug/phux`). Checks the notices, what the
 //! binary links, its version, and that a headless frame shows the session
-//! in the desktop and phone forms; on Linux it also opens a real window
+//! in the desktop and phone forms; on macOS the app also answers its
+//! `AppleScript` dictionary (`applescript.json`); on Linux it also opens a real window
 //! under Xvfb, under a headless weston (Wayland) where weston is installed,
 //! and is typed into, pasted into, copied from and rescaled under a
 //! headless sway where sway and its tools are (`qualify-wayland`).
@@ -19,6 +20,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
+
+mod applescript;
+pub(crate) use applescript::sdef;
 
 use crate::cli::Exit;
 use crate::isolated::{Clean, Owned, absolute, cat, is_socket, logged, poll, shell_code, which};
@@ -440,6 +444,14 @@ impl Run<'_> {
         self.frame(&binary, &socket, true)?;
         if crate::tmd::host().0 == "Linux" {
             self.linux(&binary, &socket)?;
+        }
+        // The app bundle: Contents/MacOS/phux-rune's third ancestor.
+        if let Some(app) = binary
+            .ancestors()
+            .nth(3)
+            .filter(|a| a.ends_with("Phux Rune.app"))
+        {
+            applescript::check(app, &socket, self.scratch, &self.clean)?;
         }
         Ok(())
     }

@@ -2,6 +2,7 @@
 //! the native iOS app's build and over-the-air delivery drivers.
 
 mod app;
+pub(crate) use app::PROTOCOLS;
 mod license_sources;
 mod ota;
 mod run;

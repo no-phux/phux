@@ -2,20 +2,85 @@
 <!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
 <!--
 	phux's AppleScript dictionary. Info.plist names this file in
-	OSAScriptingDefinition; each command's cocoa class is made at launch by
-	src/scripting.rs, which hands it to the window the way the palette and
-	Finder's services do.
+	OSAScriptingDefinition. Each command's and object's cocoa class is made at
+	launch by src/features/opened/scripting, and the application's cocoa keys
+	are getters it gives NSApplication; commands hand the window the same call
+	its palette command or Finder's services make.
 
-	There is no Standard Suite here on purpose: its open command would take
-	the open-documents event from Rune's own handler, and folders dropped on
-	the Dock icon or opened with Finder's Open With would open nothing. The
-	system answers activate and quit without it.
+	The Standard Suite here has count and exists, and no open on purpose: an
+	open command would take the open-documents event from Rune's own handler,
+	and folders dropped on the Dock icon or opened with Finder's Open With
+	would open nothing. The system answers activate and quit without them,
+	and get is Cocoa scripting's own.
 
 	Every four-character code mixes in capitals: Apple reserves codes that are
 	all lowercase.
 -->
 <dictionary title="phux Terminology">
-	<suite name="phux Suite" code="PhxS" description="Open terminals and sessions in phux.">
+	<suite name="Standard Suite" code="????" description="Common terms that most applications understand.">
+		<command name="count" code="corecnte" description="Return the number of elements of a particular class within an object.">
+			<cocoa class="NSCountCommand"/>
+			<direct-parameter type="specifier" description="The objects to be counted."/>
+			<parameter name="each" code="kocl" type="type" optional="yes" description="The class of objects to be counted." hidden="yes">
+				<cocoa key="ObjectClass"/>
+			</parameter>
+			<result type="integer" description="The count."/>
+		</command>
+
+		<command name="exists" code="coredoex" description="Verify that an object exists.">
+			<cocoa class="NSExistsCommand"/>
+			<direct-parameter type="any" description="The object to check."/>
+			<result type="boolean" description="Did the object exist?"/>
+		</command>
+
+		<class name="application" code="capp" description="The application's top-level scripting object.">
+			<cocoa class="NSApplication"/>
+			<property name="name" code="pnam" type="text" access="r" description="The name of the application."/>
+			<property name="frontmost" code="pisf" type="boolean" access="r" description="Is this the active application?">
+				<cocoa key="isActive"/>
+			</property>
+			<property name="version" code="vers" type="text" access="r" description="The version number of the application."/>
+		</class>
+	</suite>
+
+	<suite name="phux Suite" code="PhxS" description="phux's sessions and actions: open terminals and sessions, and run what the command palette runs.">
+		<class-extension extends="application" description="phux.">
+			<element type="session" access="r" description="Every session the window lists, in its order.">
+				<cocoa key="phuxScriptSessions"/>
+			</element>
+			<element type="action" access="r" description="The actions perform runs: every command the command palette offers.">
+				<cocoa key="phuxScriptActions"/>
+			</element>
+			<property name="current session" code="PhxC" type="session" access="r" description="The session the window shows, or missing value when it shows none.">
+				<cocoa key="phuxScriptCurrentSession"/>
+			</property>
+		</class-extension>
+
+		<class name="session" code="PhSn" plural="sessions" description="A phux session the window lists.">
+			<cocoa class="PhuxRuneScriptSession"/>
+			<property name="id" code="ID  " type="text" access="r" description="The session's identifier, which stays the same while the session is open.">
+				<cocoa key="uniqueID"/>
+			</property>
+			<property name="name" code="pnam" type="text" access="r" description="The session's name."/>
+			<property name="current" code="PhxU" type="boolean" access="r" description="Whether the window shows this session.">
+				<cocoa key="isCurrent"/>
+			</property>
+			<responds-to command="show">
+				<cocoa method="handleShowScriptCommand:"/>
+			</responds-to>
+		</class>
+
+		<class name="action" code="PhAn" plural="actions" description="One of phux's actions, such as Split Right or Open Inbox.">
+			<cocoa class="PhuxRuneScriptAction"/>
+			<property name="id" code="ID  " type="text" access="r" description="The action's name, as [rune.keys] writes it, such as split-right.">
+				<cocoa key="uniqueID"/>
+			</property>
+			<property name="name" code="pnam" type="text" access="r" description="The action's title, such as Split Right."/>
+			<responds-to command="perform">
+				<cocoa method="handlePerformScriptCommand:"/>
+			</responds-to>
+		</class>
+
 		<command name="run command" code="PhxSRunC" description="Open a new tab in the session on screen and run a command line in your login shell. The tab stays open on the shell afterwards, so the output stays on screen.">
 			<cocoa class="PhuxRuneRunCommand"/>
 			<direct-parameter type="text" description="The command line to run, such as &quot;make test&quot;."/>
@@ -24,9 +89,10 @@
 				<type type="file"/>
 				<type type="text"/>
 			</parameter>
+			<result type="session" description="The session that holds the new tab, or missing value when the window shows none."/>
 		</command>
 
-		<command name="new session" code="PhxSNewS" description="Create a phux session and show it.">
+		<command name="new session" code="PhxSNewS" description="Create a phux session and show it. It returns once the server lists the session.">
 			<cocoa class="PhuxRuneNewSessionCommand"/>
 			<parameter name="named" code="PhxN" type="text" optional="yes" description="The session's name, with -2, -3 and so on added while another session has it. Without it, the folder's name, or one phux chooses.">
 				<cocoa key="name"/>
@@ -36,11 +102,23 @@
 				<type type="file"/>
 				<type type="text"/>
 			</parameter>
+			<result type="session" description="The new session."/>
 		</command>
 
 		<command name="show" code="PhxSShow" description="Bring the phux window to the front, showing a session when you name one.">
 			<cocoa class="PhuxRuneShowCommand"/>
-			<direct-parameter type="text" optional="yes" description="The name of the session to show."/>
+			<direct-parameter optional="yes" description="The session to show, or its name.">
+				<type type="session"/>
+				<type type="text"/>
+			</direct-parameter>
+		</command>
+
+		<command name="perform" code="PhxSPerf" description="Run one of phux's actions in the window, as its command palette does.">
+			<cocoa class="PhuxRunePerformCommand"/>
+			<direct-parameter description="The action, or its name (split-right) or title (Split Right).">
+				<type type="action"/>
+				<type type="text"/>
+			</direct-parameter>
 		</command>
 	</suite>
 </dictionary>

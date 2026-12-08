@@ -35,9 +35,13 @@ impl super::Feature for Hooks {
         let _ = window;
     }
 
-    fn poll(&self, desk: &mut Desk, clock: f64, _tx: &mut Tx) -> bool {
+    fn poll(&self, desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
+        let changed = desk.follow_opened() | desk.follow_scripts(clock, tx);
+        #[cfg(target_os = "macos")]
+        let changed = changed | desk.follow_check(clock);
         desk.sync_dock_menu();
-        desk.follow_opened() | desk.follow_scripts(clock)
+        desk.sync_script_view();
+        changed
     }
 }
 
@@ -62,6 +66,11 @@ pub(crate) struct Opened {
     /// Where a folder dragged over the window would open, while it is
     /// over the title bar, the tab row or the sidebar's sessions.
     pub(crate) hover: Option<At>,
+    /// What `AppleScript` reads, as last handed to it.
+    script_view: Option<scripting::View>,
+    /// `--check-applescript`, until it starts.
+    #[cfg(target_os = "macos")]
+    check: Option<scripting::Check>,
 }
 
 /// The folder `path` stands for: itself, or the folder a file is in. Paths
@@ -195,7 +204,9 @@ impl Desk {
         for (at, folder) in std::mem::take(&mut self.features.opened.folders) {
             match at {
                 At::Tab => self.terminal_at_folder(&folder),
-                At::Session => self.session_at_folder(Some(&folder), None),
+                At::Session => {
+                    self.session_at_folder(Some(&folder), None);
+                }
             }
         }
         true
@@ -230,12 +241,36 @@ impl Desk {
         DockMenu::new(sessions)
     }
 
-    /// Keep the Dock icon's menu current. Only the window in front speaks
-    /// for the app: not the quick terminal, nor a phone. A window behind
-    /// forgets what it handed over, so it hands its own over again once it
-    /// comes to the front.
+    /// Whether this window may speak for the app: not the quick terminal,
+    /// nor a phone. Of those that may, the one in front does.
+    const fn speaks_for_app(&self) -> bool {
+        self.quick.is_none() && self.phone.is_none() && self.native.is_none()
+    }
+
+    /// Keep what `AppleScript` reads current: the window in front's
+    /// sessions. A window behind forgets what it handed over, so it hands
+    /// its own over again once it comes to the front.
+    fn sync_script_view(&mut self) {
+        if !self.speaks_for_app() {
+            return;
+        }
+        if !self.in_front() {
+            self.features.opened.script_view = None;
+            return;
+        }
+        let view = self.script_view();
+        if self.features.opened.script_view.as_ref() == Some(&view) {
+            return;
+        }
+        scripting::publish(view.clone());
+        self.features.opened.script_view = Some(view);
+    }
+
+    /// Keep the Dock icon's menu current, as the window in front has it.
+    /// A window behind forgets what it handed over, so it hands its own
+    /// over again once it comes to the front.
     fn sync_dock_menu(&mut self) {
-        if self.quick.is_some() || self.phone.is_some() || self.native.is_some() {
+        if !self.speaks_for_app() {
             return;
         }
         if !self.in_front() {
