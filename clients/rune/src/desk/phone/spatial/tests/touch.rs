@@ -38,6 +38,20 @@ fn swipe(rt: &mut Runtime<Desk>, (x, y): (f32, f32), dy: f32, lift: f64) {
     tick(rt, lift);
 }
 
+/// As `swipe`, but the finger rests a second before it lifts at `lift`:
+/// a lift's speed is the touches' own, so only a rest throws nothing.
+fn swipe_and_rest(rt: &mut Runtime<Desk>, (x, y): (f32, f32), dy: f32, lift: f64) {
+    touch(rt, Started, x, y);
+    tick(rt, 1.0);
+    touch(rt, Moved, x, y + dy / 2.0);
+    tick(rt, 1.016);
+    touch(rt, Moved, x, y + dy);
+    tick(rt, 1.032);
+    tick(rt, 2.032);
+    touch(rt, Ended, x, y + dy);
+    tick(rt, lift);
+}
+
 fn coasting(rt: &Runtime<Desk>) -> bool {
     rt.state.phone.as_ref().unwrap().fling.is_some()
 }
@@ -375,8 +389,8 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
 fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
     let (client, mut rt) = fixture(true);
     let (x, y) = in_grid(&rt);
-    // Back into history with a slow lift, so nothing coasts.
-    swipe(&mut rt, (x, y), 80.0, 3.0);
+    // Back into history, at rest before the lift, so nothing coasts.
+    swipe_and_rest(&mut rt, (x, y), 80.0, 3.0);
     assert!(!coasting(&rt));
     let back = offset(&client, &rt);
     assert!(
