@@ -14,6 +14,10 @@ use crate::desk::{Desk, NoticeKind};
 /// How long a closed tab's terminals wait to be reopened, in seconds.
 pub(crate) const GRACE: f64 = 30.0;
 
+/// What the phone says once a tab closes, and how long it offers Undo.
+pub(crate) const TAB_CLOSED: &str = "Tab closed";
+const UNDO_SECS: f64 = 4.0;
+
 /// A closed tab waiting out its grace.
 #[derive(Debug, Clone)]
 pub(super) struct Closed {
@@ -101,6 +105,10 @@ impl Desk {
             }
         }
         self.refresh_layout(&client);
+        // A phone has no Cmd+Shift+T: the undo is a pill for a moment.
+        if self.phone.is_some() {
+            self.offer_for(UNDO_SECS, TAB_CLOSED, "Undo", Self::reopen_closed_tab);
+        }
         true
     }
 
@@ -172,7 +180,9 @@ impl Desk {
         }
     }
 
-    /// Close every closed tab's terminals now: the window is going away.
+    /// Close every closed tab's terminals now: the window is going away,
+    /// or a phone app is leaving the screen, where iOS may end it before
+    /// any grace runs out and leave the terminals running unseen.
     pub fn flush_closed_tabs(&mut self) {
         let all = std::mem::take(&mut self.connection.tabs.closed);
         self.close_hidden(all);

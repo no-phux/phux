@@ -7,7 +7,10 @@ page returns. The rest of the phone is in [Phux Rune on a phone](./MOBILE.md).
 ## Everyday controls
 
 The terminal's top bar has Back to Sessions, the title, and **Terminal actions**
-(⋯). The compact bottom dock has tab chips and an add button. Terminal actions
+(⋯). The compact bottom dock has tab chips and an add button; a split tab adds
+a row with one chip per pane and + to split, and the phone shows one pane at a
+time. Rename Tab on a tab of one terminal names that terminal too, so the
+header, Sessions and the palette show it; an empty name restores the default. Terminal actions
 also offers **Choose pane** for split tabs, plus Close Terminal, Close Tab and
 Close Session with their existing confirmations.
 Each Sessions heading has its own + for a pane in that session's folder; its

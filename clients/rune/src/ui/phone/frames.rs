@@ -5,7 +5,11 @@
 
 use rune::{Cx, El, col, el};
 
-use super::{Look, bars::tab_pills, motion, notices, page_look, top_bar_slot};
+use super::{
+    Look,
+    bars::{pane_pills, tab_pills},
+    motion, notices, page_look, top_bar_slot,
+};
 use crate::desk::Desk;
 use crate::desk::surfaces::Surface;
 use crate::ui::tokens::Tokens;
@@ -21,12 +25,24 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
     if desk.settings_open {
         return None;
     }
-    tab_pills(desk, p).or_else(|| {
+    let tabs = tab_pills(desk, p).or_else(|| {
         desk.connection
             .shown
             .is_none()
             .then(|| el().h(p.space.touch_min).inert())
-    })
+    });
+    // With one tab its row holds only New tab, which Terminal actions
+    // keeps: a second + under the pane strip's would read as the same.
+    let one_tab = desk.connection.tabs.list.len() < 2;
+    match pane_pills(desk, p) {
+        Some(panes) => Some(
+            col()
+                .w_full()
+                .child(panes)
+                .children(tabs.filter(|_| !one_tab)),
+        ),
+        None => tabs,
+    }
 }
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own

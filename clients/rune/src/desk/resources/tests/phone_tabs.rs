@@ -1,0 +1,201 @@
+//! The phone's Terminal actions on tabs and panes: Close Tab offers an
+//! undo, Rename Tab names the pane everyone lists, a split shows its
+//! panes, and a running program asks before it closes.
+
+use super::*;
+use crate::desk::Pending;
+use crate::keys::Shortcut;
+
+fn sent_commands(client: &Client) -> Vec<Command> {
+    outbound(client)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command { command, .. } => Some(command),
+            _ => None,
+        })
+        .collect()
+}
+
+fn focus(rt: &Runtime<Desk>) -> Option<ResourceId> {
+    rt.state
+        .connection
+        .shown
+        .as_ref()
+        .map(|s| s.resource.clone())
+}
+
+/// `1` alone in the first tab, `2` alone in the second, on the phone; the
+/// keyboard was on `1`, then on `2`.
+fn two_tabs() -> (Arc<Client>, Runtime<Desk>) {
+    let records = mirrors([ResourceKind::Terminal; 2]);
+    let mut arrangement = doc(LayoutNode::Leaf(id(1)));
+    arrangement.add_group("2".to_owned(), id(2));
+    arrangement.active = 0;
+    let (client, mut rt) = fixture_on(&records, &arrangement, true);
+    rt.update(|d, _| d.focus_pane(&id(1)));
+    step(&mut rt);
+    rt.update(|d, _| d.select_tab(1));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(2)));
+    outbound(&client);
+    (client, rt)
+}
+
+fn arranged(commands: &[Command]) -> bool {
+    commands
+        .iter()
+        .any(|command| matches!(command, Command::ArrangementReplace { .. }))
+}
+
+fn terminated(commands: &[Command]) -> usize {
+    commands
+        .iter()
+        .filter(|command| matches!(command, Command::ResourceTerminate { .. }))
+        .count()
+}
+
+#[test]
+fn close_tab_on_the_phone_offers_undo_which_brings_the_same_tab_back() {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
+    step(&mut rt);
+    assert!(
+        arranged(&sent_commands(&client)),
+        "the tab leaves the layout"
+    );
+    assert_eq!(focus(&rt), Some(id(1)), "back on the tab used before");
+    let offer = rt.state.toasts().front().map(|t| t.options.clone());
+    let offer = offer.expect("a pill says the tab closed");
+    assert_eq!(offer.text, crate::desk::tabs::TAB_CLOSED);
+    assert_eq!(offer.action.map(|(label, _)| label), Some("Undo"));
+
+    let pill = rt.state.toasts().front().map(|t| t.id).unwrap();
+    rt.update(|d, _| d.take_offer_of(pill));
+    step(&mut rt);
+    let commands = sent_commands(&client);
+    assert!(arranged(&commands), "the tab is put back");
+    assert_eq!(terminated(&commands), 0, "its terminal never ended");
+    assert_eq!(focus(&rt), Some(id(2)), "and shown, the same live terminal");
+}
+
+#[test]
+fn a_phone_app_leaving_the_screen_ends_the_tabs_it_closed() {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTab, tx));
+    step(&mut rt);
+    outbound(&client);
+    // iOS may end a suspended app before any grace runs out: the closed
+    // tab's terminal must not stay running where nobody can see it.
+    crate::mobile::set_active(&mut rt, false);
+    assert_eq!(
+        client.with_control(|c| c.pending_organization_operations().count()),
+        1,
+        "the hidden tab's terminal is closed",
+    );
+    assert!(!rt.state.recently_closed(&id(2)));
+}
+
+fn renamed(commands: &[Command]) -> Vec<Option<String>> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::ResourceRename { resource, name, .. } if *resource == key(2) => {
+                Some(name.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn group_names(commands: &[Command]) -> Vec<Option<String>> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            Command::ArrangementReplace { document, .. } => Some(document),
+            _ => None,
+        })
+        .flat_map(|document| document.groups.iter().map(|g| g.name.clone()))
+        .collect()
+}
+
+fn rename_to(rt: &mut Runtime<Desk>, name: &str) {
+    rt.update(|d, tx| d.phone_action(Shortcut::RenameTab, tx));
+    assert!(rt.state.connection.tabs.renaming.is_some());
+    rt.update(|d, tx| {
+        d.connection.tabs.rename_field = rune::TextEdit::new(name.to_owned());
+        d.submit_rename(tx);
+    });
+    step(rt);
+}
+
+#[test]
+fn renaming_a_tab_of_one_terminal_names_that_terminal_and_empty_restores_it() {
+    let (client, mut rt) = two_tabs();
+    rename_to(&mut rt, "logs");
+    let commands = sent_commands(&client);
+    // The header, Sessions and the palette list panes by their name.
+    assert_eq!(renamed(&commands), [Some("logs".to_owned())]);
+    assert!(group_names(&commands).contains(&Some("logs".to_owned())));
+
+    rename_to(&mut rt, "  ");
+    let commands = sent_commands(&client);
+    assert_eq!(renamed(&commands), [None], "its own name again");
+    assert_eq!(
+        group_names(&commands),
+        [Some("mirrors".to_owned()), None],
+        "the tab's default name again",
+    );
+}
+
+#[test]
+fn the_rename_sheet_says_what_an_empty_tab_name_does() {
+    let (_client, mut rt) = two_tabs();
+    rt.update(|d, tx| d.phone_action(Shortcut::RenameTab, tx));
+    rt.frame(1.0);
+    assert!(rt.find("rename-hint").is_some());
+}
+
+/// `1 | 2` in one tab on the phone, `2` shown.
+fn split_tab() -> (Arc<Client>, Runtime<Desk>) {
+    let records = mirrors([ResourceKind::Terminal; 2]);
+    let (client, mut rt) = fixture_on(&records, &doc(split(1, 2)), true);
+    rt.update(|d, _| d.focus_pane(&id(2)));
+    step(&mut rt);
+    (client, rt)
+}
+
+#[test]
+fn a_split_tab_shows_one_pane_with_a_chip_for_each_and_says_which() {
+    let (_client, mut rt) = split_tab();
+    assert_eq!(rt.state.phone_pane_place(), Some((2, 2)));
+    assert!(rt.find("phone-pane-new").is_some(), "+ splits again");
+    let (x, y) = rt.find("phone-pane-chip-0").expect("pane 1's chip");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(1)));
+    assert_eq!(rt.state.phone_pane_place(), Some((1, 2)));
+}
+
+#[test]
+fn closing_a_pane_running_a_program_asks_first() {
+    let (client, mut rt) = two_tabs();
+    let occupy = |rt: &mut Runtime<Desk>, program: &str| {
+        let program = program.to_owned();
+        rt.update(move |d, _| {
+            let topology = d.connection.topology.as_mut().unwrap();
+            for pane in &mut topology.panes {
+                pane.foreground = Some(program.clone());
+            }
+        });
+    };
+    occupy(&mut rt, "python3");
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTerminal, tx));
+    assert_eq!(rt.state.pending, Some(Pending::Close(id(2))));
+    assert_eq!(terminated(&sent_commands(&client)), 0);
+
+    rt.update(|d, _| d.pending = None);
+    occupy(&mut rt, "-bash");
+    rt.update(|d, tx| d.phone_action(Shortcut::CloseTerminal, tx));
+    assert_eq!(rt.state.pending, None, "a shell at its prompt just closes");
+}

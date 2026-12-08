@@ -259,6 +259,25 @@ impl Desk {
         matches!(self.navigation_tree(), Some(LayoutNode::Split { .. }))
     }
 
+    /// The panes of the tab on screen, in its order, while it is split; the
+    /// one shown is the phone's one pane at a time.
+    pub fn phone_split_panes(&self) -> Vec<ResourceId> {
+        match self.navigation_tree() {
+            Some(tree @ LayoutNode::Split { .. }) => phux_client_core::layout::leaves(tree),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Which of [`Self::phone_split_panes`] is shown, counted from one, and
+    /// how many there are.
+    pub fn phone_pane_place(&self) -> Option<(usize, usize)> {
+        let panes = self.phone_split_panes();
+        let at = panes
+            .iter()
+            .position(|id| Some(id) == self.shown_resource())?;
+        Some((at + 1, panes.len()))
+    }
+
     fn swipe_neighbor(&self, axis: Axis, travel: [f32; 2]) -> Option<ResourceId> {
         toward(
             self.navigation_tree()?,

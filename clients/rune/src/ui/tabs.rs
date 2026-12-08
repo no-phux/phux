@@ -465,6 +465,7 @@ pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
         .pb(s.s4)
         .gap(s.s3)
         .child(rename_field(desk, t))
+        .children(rename_hint(desk, t))
         .child(foot);
     let mut layer = Vec::new();
     Dialog::new("rename", title)
@@ -475,6 +476,17 @@ pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
         .child(body)
         .build(&t.kit, &mut layer);
     Some(rune::el().cover().children(layer))
+}
+
+/// Under a tab's name: what an empty one does. A session keeps a name.
+fn rename_hint(desk: &Desk, t: &Tokens) -> Option<El> {
+    matches!(desk.connection.tabs.renaming, Some(Renaming::Tab(_))).then(|| {
+        rune::text(crate::desk::RENAME_TAB_HINT)
+            .key("rename-hint")
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint())
+            .wrap()
+    })
 }
 
 /// Save: the dialog's default button, Return's.
@@ -501,6 +513,7 @@ fn phone_rename(desk: &Desk, title: &'static str, t: &Tokens) -> El {
         .pt(s.s1)
         .gap(s.s3)
         .child(rename_field(desk, t).min_h(s.touch_min))
+        .children(rename_hint(desk, t))
         .child(save);
     let sheet = super::phone::sheet::BottomSheet {
         which: crate::desk::phone::dismiss::Bottom::Rename,

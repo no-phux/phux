@@ -48,6 +48,8 @@ desktop one, so every CI build and release proves it draws a session.
 | One finger on the terminal: scroll with momentum, hold to select and copy, tap to open a link or click | `src/desk/phone/touch.rs`, `src/desk/mouse.rs`, `src/desk/links.rs` |
 | Touch capture (`El::touch_drags_at_once`) for terminal gestures and the arrow pad | `src/ui/panes.rs`, `src/ui/phone/accessory.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
 | Compact tab chips and an add button in the canvas dock | `src/ui/phone/bars.rs` |
+| A split tab shows one pane at a time: a chip per pane and + to split again sit above the tab chips, and the header says which pane (`pane 2 of 3`) | `src/ui/phone/bars.rs` (`pane_pills`), `src/desk/phone/spatial.rs` |
+| Close Tab hides the tab and offers Undo in a pill for a few seconds, bringing back the same live terminals; leaving the app ends what was closed | `src/desk/tabs/reopen.rs`, `src/mobile/host.rs` |
 | Accessory key bar while typing: commands, modifiers and latches, arrows, Paste, a drag pad, Hide keyboard and Return where the system keyboard doesn't provide it | `src/ui/phone/accessory.rs`, `src/desk/phone.rs` |
 | Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `src/test_support/review/navigation.rs` |
 | Drawn keyboard for the desktop-hosted phone | `src/ui/phone.rs`, `src/desk/phone.rs` |

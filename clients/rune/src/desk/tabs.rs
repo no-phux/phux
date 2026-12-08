@@ -18,7 +18,7 @@ use crate::palette::pane_label;
 mod close;
 mod reopen;
 #[cfg(test)]
-pub(crate) use reopen::GRACE;
+pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
 mod strip;
 
@@ -43,6 +43,9 @@ impl Tab {
 
 /// Why a close of a locked tab did nothing.
 const LOCKED: &str = "This tab is locked. Unlock it to close it.";
+
+/// What the rename sheet says under a tab's name.
+pub(crate) const RENAME_TAB_HINT: &str = "Leave the name empty to restore the default.";
 
 /// What the rename sheet is renaming.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -322,8 +325,9 @@ impl Desk {
 
     /// Whether closing `terminal` asks first. An idle prompt never asks.
     /// With "Confirm before closing" on, anything else does. With it never
-    /// chosen, a terminal an agent runs in still does, so a stray Cmd+W
-    /// cannot end one; turning the setting off by hand stops that too.
+    /// chosen, a terminal an agent or another program runs in still does,
+    /// so a stray Cmd+W or tap cannot end a server; turning the setting off
+    /// by hand stops that too.
     pub(super) fn asks_to_close(&self, terminal: &ResourceId) -> bool {
         if self.vouched_idle(terminal) {
             return false;
@@ -339,9 +343,24 @@ impl Desk {
             .iter()
             .flat_map(|t| &t.agent_sessions);
         !chosen
-            && agents
-                .into_iter()
-                .any(|a| a.parent.as_ref() == Some(terminal))
+            && (self.runs_program(terminal)
+                || agents
+                    .into_iter()
+                    .any(|a| a.parent.as_ref() == Some(terminal)))
+    }
+
+    /// Whether a program other than the shell has the terminal: shell
+    /// integration says a command runs, or the server's occupant record
+    /// names something that is not a shell.
+    fn runs_program(&self, terminal: &ResourceId) -> bool {
+        let command = (self.connection.client.as_ref())
+            .and_then(|c| c.with_control(|control| control.command_state(terminal)));
+        if let Some(running) = command {
+            return running;
+        }
+        (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(terminal)?.foreground.as_deref())
+            .is_some_and(|program| !phux_client_core::pane_label::is_shell(program))
     }
 
     /// Close the focused terminal: at once at a prompt shell integration
@@ -519,10 +538,9 @@ impl Desk {
         let (Some(target), Some(client)) = (target, self.connection.client.clone()) else {
             return;
         };
-        if name.is_empty() {
-            return;
-        }
         match target {
+            // A session needs a name; an empty one changes nothing.
+            Renaming::Session(_) if name.is_empty() => {}
             Renaming::Session(key) => {
                 if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
                     eprintln!("Rename failed: {error}");
@@ -530,13 +548,46 @@ impl Desk {
                 }
             }
             Renaming::Tab(id) => {
+                self.name_lone_terminal(&client, id, &name);
                 if let Some((session, mut doc)) = self.arrangement(&client) {
+                    // An empty name goes out as none: the default again.
                     if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
                         group.name = name;
                     }
                     self.write_arrangement(&client, session, &doc, "Rename failed");
                 }
             }
+        }
+    }
+}
+
+impl Desk {
+    /// A tab of one terminal is that terminal wherever panes are listed
+    /// (the phone's header, Sessions, the palette, other clients), so it
+    /// takes the tab's name too; an empty one gives it back its own.
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log; the tab's own name still lands"
+    )]
+    fn name_lone_terminal(&self, client: &Client, tab: [u8; 16], name: &str) {
+        let Some(tab) = self.connection.tabs.list.iter().find(|t| t.id == tab) else {
+            return;
+        };
+        let terminals: Vec<_> = (tab.resources.iter())
+            .filter(|id| !self.is_document(id))
+            .collect();
+        let [terminal] = terminals[..] else { return };
+        let key = (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(terminal))
+            .and_then(|pane| pane.key);
+        let Some(resource) = key else { return };
+        let rename = phux_protocol::wire::frame::Command::ResourceRename {
+            operation: phux_client_runtime::control::mint_operation(),
+            resource,
+            name: (!name.is_empty()).then(|| name.to_owned()),
+        };
+        if let Err(error) = client.with_control(|c| c.submit_organization(rename)) {
+            eprintln!("Pane rename failed: {error}");
         }
     }
 }

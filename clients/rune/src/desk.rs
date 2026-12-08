@@ -94,7 +94,7 @@ pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
 pub(crate) use settings::INTERFACE_SIZES;
-pub(crate) use tabs::{Renaming, Tab};
+pub(crate) use tabs::{RENAME_TAB_HINT, Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
 /// before the window gives up on it (a spawn's id lands before its listing).
