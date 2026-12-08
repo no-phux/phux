@@ -103,7 +103,8 @@ pub const ACTION_NAMES: &[&str] = &[
 /// Older action names still accepted, each with the name it means.
 ///
 /// tmux's word "window" for a tab, and "slot tab" for a split's tab.
-/// Configs, Lua, and the palette's history may still say them.
+/// Config key bindings, `phux config keys` filters, and the palette's
+/// history may still say them; palette search finds them too.
 pub const ACTION_SYNONYMS: &[(&str, &str)] = &[
     ("new-window", "new-tab"),
     ("kill-window", "close-tab"),

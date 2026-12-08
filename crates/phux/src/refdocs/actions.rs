@@ -30,7 +30,7 @@ pub(crate) fn page() -> Page {
          row for it (reasons follow the table). An empty **Parameters** \
          cell means the action takes none. An older name after a \
          description (tmux's `new-window` for `new-tab`) still works in \
-         config, Lua, and `phux config keys`.\n\n\
+         config key bindings, `phux config keys`, and palette search.\n\n\
          | Action | Palette | Parameters | Description |\n\
          |---|---|---|---|\n",
     );

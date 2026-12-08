@@ -92,7 +92,7 @@ pub(super) fn run_action(
         return effects;
     };
     // Handlers read the canonical name, even for one built from an older
-    // name outside config parsing (Lua, a plugin, an old palette history).
+    // name outside config parsing (an old palette history).
     let canonical;
     let resolved = if resolved.action == spec.name {
         resolved

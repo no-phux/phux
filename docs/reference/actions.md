@@ -10,7 +10,7 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 
 An action is what a keybinding, palette row, context-menu entry, or hook binds to: a bare name, or a name plus parameters (`{ action = "split-pane", direction = "vertical" }` in config TOML). The table lists every action the TUI dispatcher handles, in the canonical `ACTION_NAMES` order; unit tests pin this inventory to the dispatcher and the command palette, so an action appears here exactly when the binary handles it.
 
-The **Palette** column is the command-palette section the action is offered under; a dash means the palette deliberately has no row for it (reasons follow the table). An empty **Parameters** cell means the action takes none. An older name after a description (tmux's `new-window` for `new-tab`) still works in config, Lua, and `phux config keys`.
+The **Palette** column is the command-palette section the action is offered under; a dash means the palette deliberately has no row for it (reasons follow the table). An empty **Parameters** cell means the action takes none. An older name after a description (tmux's `new-window` for `new-tab`) still works in config key bindings, `phux config keys`, and palette search.
 
 | Action | Palette | Parameters | Description |
 |---|---|---|---|
