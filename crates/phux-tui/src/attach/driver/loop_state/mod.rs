@@ -200,6 +200,8 @@ pub(super) struct SessionLoop {
     focus_history: crate::attach::focus::FocusHistory,
     /// The DEC 1004 reports the panes have had (`report_focus`).
     focus_reports: crate::attach::focus::FocusReports,
+    /// Unseen marks, the `next-unseen` walk, and the in-view reports.
+    unseen: crate::attach::unseen::UnseenMarks,
     /// This client's `ClientId` from ATTACHED, for the supervisory badge.
     own_client_id: Option<ClientId>,
     /// Shared writes remain fenced until the initial arrangement read settles.
@@ -377,3 +379,4 @@ pub(super) use panes::spawned_satellite_panes;
 mod peers;
 mod project_tag;
 mod step;
+mod unseen;

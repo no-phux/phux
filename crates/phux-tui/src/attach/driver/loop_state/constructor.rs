@@ -71,6 +71,7 @@ impl SessionLoop {
             ),
             focus_history: crate::attach::focus::FocusHistory::default(),
             focus_reports: crate::attach::focus::FocusReports::default(),
+            unseen: crate::attach::unseen::UnseenMarks::default(),
             own_client_id: None,
             layout_read_complete: false,
             deferred_arrangement_edits: Vec::new(),

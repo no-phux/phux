@@ -131,6 +131,8 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-local attention excursion: the first `next-attention` saves an
     /// origin that `return-from-attention` consumes.
     pub attention_navigation: &'a mut AttentionNavigation,
+    /// Unseen marks and the `next-unseen` walk.
+    pub unseen: &'a mut crate::attach::unseen::UnseenMarks,
     /// Compatibility worker pinned to this exact attach/catalog incarnation.
     pub lua_owner: &'a crate::lua::Owner,
     /// Attach-owned portable dialogue, never a process-wide job.

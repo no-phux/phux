@@ -227,3 +227,49 @@ async fn panes_hear_focus_move_with_the_keyboard() {
     drop(client);
     drop(server);
 }
+
+/// The `phux.in-view/v1` reports a batch of frames carried, in order.
+fn in_view_reports(frames: &[FrameKind]) -> Vec<(ResourceId, bool)> {
+    use phux_protocol::wire::frame::{RESOURCE_IN_VIEW_KEY, Scope};
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::SetMetadata {
+                scope: Scope::Resource(pane),
+                key,
+                value,
+                ..
+            } if key == RESOURCE_IN_VIEW_KEY => Some((pane.clone(), value == b"true")),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The server hears which panes are on screen, so a look here clears their
+/// unseen marks: the shown tab's panes come into view, a zoom hides the
+/// others, the outer window losing focus hides them all, and a switch or
+/// detach takes them out of view.
+#[tokio::test(flavor = "current_thread")]
+async fn the_server_hears_which_panes_are_in_view() {
+    let (a, b) = (ResourceId::local(1), ResourceId::local(2));
+    let (mut state, mut client, mut server, mut out) = side_by_side_loop(&[]).await;
+    let sidebar = state.sidebar();
+    let mut step = async |state: &mut OwnedLoop, events: Vec<InputEvent>, leaving| {
+        if !events.is_empty() {
+            (state.dispatch_batch(&mut client, &mut out, sidebar, events).await).expect("batch");
+        }
+        state.report_focus(&mut client, leaving).await;
+        in_view_reports(&frames_sent(&mut client, &mut server).await)
+    };
+
+    let mut first = step(&mut state, vec![], false).await;
+    first.sort();
+    assert_eq!(first, vec![(a.clone(), true), (b.clone(), true)]);
+    let zoom = vec![chord_press("C-a"), chord_press("z")];
+    assert_eq!(step(&mut state, zoom, false).await, vec![(b, false)]);
+    let lost = vec![InputEvent::Focus(FocusEvent::Lost)];
+    assert_eq!(step(&mut state, lost, false).await, vec![(a.clone(), false)]);
+    let gained = vec![InputEvent::Focus(FocusEvent::Gained)];
+    assert_eq!(step(&mut state, gained, false).await, vec![(a.clone(), true)]);
+    assert_eq!(step(&mut state, vec![], true).await, vec![(a, false)]);
+}

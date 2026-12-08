@@ -20,7 +20,8 @@ impl super::SessionLoop {
                 &self.peer_presentation,
             )
             .await?;
-        self.watch_notify_modes(conn).await
+        self.watch_notify_modes(conn).await?;
+        self.watch_unseen(conn).await
     }
 
     /// Take over the review index an earlier entry on this
@@ -91,6 +92,8 @@ impl super::SessionLoop {
             .apply_snapshot(std::mem::take(&mut outcome.pane_cwds));
         // Refresh the cached session graph and re-sweep the peers against it.
         if let Some((list, focused)) = outcome.sessions.take() {
+            // A new attachment holds no view until this client reports one.
+            self.unseen.in_view.clear();
             self.peers.sessions = list;
             self.peers.focused_session = Some(focused);
             self.fold_inventory(std::mem::take(&mut outcome.inventory));

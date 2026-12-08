@@ -180,9 +180,10 @@ phux ls --json | jq -r '.resources[] | select(.unseen == "finished") | .id'
 phux seen @7             # or a session, group or #tag
 ```
 
-A look clears the mark on every client. Rune reports the panes in front of
-you, and a pane in some client's view collects no mark. The terminal UI does
-not report yet, so what only it shows stays marked. Marks survive `phux
+A look clears the mark on every client. Rune and the terminal UI report the
+panes in front of you, and a pane in some client's view collects no mark.
+In the terminal UI, <kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits the
+panes waiting on you, then the marked ones, oldest first. Marks survive `phux
 upgrade`, not a server restart. They are the `phux.unseen/v1` pane metadata;
 a program that shows panes reports with `phux.in-view/v1` (`true` or `false`)
 after attaching.

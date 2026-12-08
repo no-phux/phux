@@ -35,6 +35,7 @@ A capital letter means Shift: <kbd>X</kbd> is <kbd>Shift</kbd>+<kbd>x</kbd>. Whe
 | <kbd>f</kbd> | Freeze pane | `signal-terminal` |
 | <kbd>u</kbd> | Resume pane | `signal-terminal` |
 | <kbd>q</kbd> | Next waiting pane | `next-attention` |
+| <kbd>v</kbd> | Next unseen pane | `next-unseen` |
 | <kbd>Q</kbd> | Back where you were | `return-from-attention` |
 | <kbd>U</kbd> | Copy a link… | `url-picker` |
 | <kbd>y</kbd> | Type in every pane | `sync-panes` |

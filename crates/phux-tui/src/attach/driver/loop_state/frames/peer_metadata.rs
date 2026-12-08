@@ -23,6 +23,7 @@ impl super::super::SessionLoop {
         repaint: &mut RepaintAccumulator,
     ) -> Option<FrameKind> {
         let frame = self.take_notify_mode(frame)?;
+        let frame = self.take_unseen(frame)?;
         let (read, value) = match self.peers.take_metadata_reply(frame) {
             Ok(PeerReply::Value(read, value)) => (read, value),
             Ok(PeerReply::Refused) => return None,
