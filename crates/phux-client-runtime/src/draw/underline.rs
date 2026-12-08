@@ -124,6 +124,9 @@ fn curl(span: Cell, cell_w: i32, lines: Lines) -> Vec<Mark> {
     let total = (2. * t.max(lines.cell as f32 / 10.) + t)
         .min(bottom - top)
         .max(t);
+    // A baseline within a line of the cell's bottom leaves less room than
+    // the line itself: the curl rises to keep a line's room in the cell.
+    let top = top.min(bottom - total);
     let amplitude = (total - t) / 2.;
     let centre = (lines.underline as f32 + t / 2.).clamp(top + total / 2., bottom - total / 2.);
     let wave = |x: f32| {

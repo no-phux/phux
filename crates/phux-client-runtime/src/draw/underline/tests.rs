@@ -149,6 +149,35 @@ fn a_curl_waves_inside_its_cells_below_the_baseline() {
     assert!(high - low >= 2., "it waves: {low}..{high}");
 }
 
+/// A baseline at the cell's bottom, which `Lines::new` allows, still draws
+/// a curl a line thick inside the cell rather than panicking.
+#[test]
+fn a_curl_under_a_baseline_at_the_bottom_stays_in_the_cell() {
+    for (cell, em) in [(10, 13.), (8, 40.), (1, 13.)] {
+        let cramped = Lines::new(cell, em, cell as f32, 7.);
+        assert_eq!(cramped.baseline, cramped.cell);
+        let span = Cell {
+            bottom: cell,
+            ..span(2)
+        };
+        let curl = marks(
+            DecorationKind::Underline(Underline::Curly),
+            span,
+            16,
+            cramped,
+        );
+        assert_eq!(curl.len(), 2, "a band per cell");
+        for mark in &curl {
+            let Mark::Band(points) = mark else {
+                panic!("a rectangle")
+            };
+            let bottom = cell as f32;
+            let top = bottom - cramped.thickness as f32;
+            assert!(points.iter().all(|&[_, y]| (top..=bottom).contains(&y)));
+        }
+    }
+}
+
 #[test]
 fn strike_and_overline_are_bars() {
     let lines = lines();
