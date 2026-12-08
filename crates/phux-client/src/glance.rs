@@ -256,10 +256,7 @@ fn from_record(
     record: &ResourceRecord,
     live: Option<&ResourceInfo>,
 ) -> MemberGlance {
-    let (condition, status) = record.activation.as_ref().map_or_else(
-        || (Condition::NotStarted, "not started".to_owned()),
-        |activation| activation_condition(activation.state, activation.outcome),
-    );
+    let (condition, status) = record_condition(record);
     let revision = record.revision.get();
     let run = record.activation.as_ref().map_or_else(
         || "never run".to_owned(),
@@ -351,6 +348,18 @@ fn enrich(sources: Sources<'_>, member: &mut MemberGlance, info: &ResourceInfo) 
     }
 }
 
+/// The status of a pane a server stop ended, until it is restored.
+const RESTART_ENDED: &str = "stopped by restart";
+
+fn record_condition(record: &ResourceRecord) -> (Condition, String) {
+    match record.activation.as_ref() {
+        None => (Condition::NotStarted, "not started".to_owned()),
+        // Waiting for a restore, not finished: say why it stopped.
+        Some(_) if record.ended_by_restart() => (Condition::Done, RESTART_ENDED.to_owned()),
+        Some(activation) => activation_condition(activation.state, activation.outcome),
+    }
+}
+
 /// Signals a person sends to stop work on purpose: hang-up, interrupt,
 /// kill, terminate. Any other signal is a crash.
 const DELIBERATE_SIGNALS: [i32; 4] = [1, 2, 9, 15];
@@ -436,6 +445,36 @@ mod tests {
         );
         assert!(all[..3].iter().all(|c| c.needs_you()));
         assert!(!all[3..].iter().any(|c| c.needs_you()));
+    }
+
+    /// phux-1v7vu.4: a pane a server stop ended read "done" while it waited
+    /// for `phux restore`.
+    #[test]
+    fn a_pane_a_restart_ended_says_so() {
+        use phux_protocol::ids::{ActivationId, ResourceKey, Revision, ServerInstance, SessionKey};
+        use phux_protocol::wire::frame::ActivationInfo;
+        let record = |outcome| {
+            let mut activation = ActivationInfo::new(
+                ActivationId::new(1),
+                ServerInstance::new([1; 16]),
+                ExecState::Completed,
+            );
+            activation.outcome = Some(outcome);
+            ResourceRecord::new(
+                ResourceKey::new([1; 16]).unwrap(),
+                SessionKey::new([2; 16]).unwrap(),
+                Revision::new(1),
+            )
+            .with_activation(Some(activation))
+        };
+        assert_eq!(
+            record_condition(&record(Outcome::Unobserved)),
+            (Condition::Done, "stopped by restart".to_owned())
+        );
+        assert_eq!(
+            record_condition(&record(Outcome::Exited(0))),
+            (Condition::Done, "done".to_owned())
+        );
     }
 
     #[test]
