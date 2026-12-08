@@ -43,6 +43,7 @@ const NOT_VARIABLES: Record<string, string[]> = {
   ],
   "shell variables local to an install test": [
     "PHUX_CALLS",
+    "PHUX_COMPLETION_SAYS",
     "PHUX_EXIT",
     "PHUX_STATUS",
     "PHUX_UPGRADE_EXIT",

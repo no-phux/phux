@@ -42,7 +42,15 @@ import {
   proseProblems,
 } from "./words.ts";
 
-export const GATES = ["links", "commands", "crates", "citations", "nav", "words", "jargon"] as const;
+export const GATES = [
+  "links",
+  "commands",
+  "crates",
+  "citations",
+  "nav",
+  "words",
+  "jargon",
+] as const;
 export type Gate = (typeof GATES)[number];
 
 export interface Violation {
@@ -269,7 +277,11 @@ class Gates {
   jargon(): void {
     for (const page of this.userPages(JARGON_GROUPS)) {
       for (const [line, term] of proseProblems(readText(page) ?? "", jargon))
-        this.violate("jargon", page, `line ${line}: "${term}" is an internal term; say what it does`);
+        this.violate(
+          "jargon",
+          page,
+          `line ${line}: "${term}" is an internal term; say what it does`,
+        );
     }
   }
 

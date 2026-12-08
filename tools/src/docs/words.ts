@@ -36,7 +36,10 @@ export interface Retired {
 /** The retired names, or undefined when the vocabulary is missing or has no block. */
 export function loadRetired(root: string): Retired | undefined {
   try {
-    const retired = JSON.parse(readFileSync(`${root}/${VOCABULARY}`, "utf8")).retired;
+    const vocabulary = JSON.parse(readFileSync(`${root}/${VOCABULARY}`, "utf8")) as {
+      readonly retired?: Partial<Retired>;
+    };
+    const retired = vocabulary.retired;
     return retired?.words === undefined ? undefined : (retired as Retired);
   } catch {
     return undefined;
