@@ -68,12 +68,33 @@ impl Desk {
             .collect()
     }
 
-    /// Relaunch what a server restart ended in the selected session.
+    /// Relaunch what a server restart ended, the selected session's first
+    /// and then every other session's, so no session is left empty until
+    /// someone visits it.
     pub fn restore_session(&mut self) {
+        if self.connection.client.is_none() {
+            return;
+        }
+        // Restoring is a fresh choice of what to show. The restarted server
+        // numbers its terminals afresh, so a request for an old terminal
+        // id, still waiting from before the restart, would name whichever
+        // terminal now holds that number and is refused: drop requests for
+        // terminals no longer listed, so the restored one opens on its own.
+        let stale: Vec<_> = (self.connection.view_intents.keys())
+            .filter(|id| !self.lists_resource(id))
+            .cloned()
+            .collect();
+        for id in &stale {
+            self.connection.view_intents.remove(id);
+        }
+        if (self.connection.wanted.as_ref()).is_some_and(|(id, _)| !self.lists_resource(id)) {
+            self.connection.wanted = None;
+        }
         let Some(client) = &self.connection.client else {
             return;
         };
-        for key in self.ended_by_restart() {
+        let selected = self.selected_entry(client).and_then(|s| s.key);
+        for key in restart_order(client.organization().resources(), selected) {
             if let Err(error) = client.with_control(|control| control.relaunch_resource(key)) {
                 self.connection.error = Some(format!("Couldn't restore a pane: {error}"));
             }
@@ -442,6 +463,21 @@ pub(super) fn connect(target: Target) -> Result<Client, String> {
         },
     )
     .map_err(|error| format!("could not connect: {error}"))
+}
+
+/// Every Terminal a server restart ended, in every session: `selected`'s
+/// first, so the session on screen comes back before the rest.
+fn restart_order(
+    resources: &[phux_protocol::wire::frame::ResourceRecord],
+    selected: Option<SessionKey>,
+) -> Vec<phux_protocol::ids::ResourceKey> {
+    let mut ended: Vec<_> = resources
+        .iter()
+        .filter(|r| r.kind == phux_protocol::ResourceKind::Terminal && r.live.is_none())
+        .filter(|r| r.ended_by_restart())
+        .collect();
+    ended.sort_by_key(|r| Some(r.session) != selected);
+    ended.iter().map(|r| r.key).collect()
 }
 
 #[cfg(test)]

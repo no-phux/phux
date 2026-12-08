@@ -134,6 +134,14 @@ fn read_error(
             };
             cli_refusal_error(&contract::target_miss(target, degradation), exit)
         }
+        ReadError::Ambiguous(message) => cli_refusal_error(
+            &Refusal::new(
+                contract::codes::AMBIGUOUS_TARGET,
+                message.clone(),
+                "name one pane by its @id",
+            ),
+            2,
+        ),
     }
 }
 

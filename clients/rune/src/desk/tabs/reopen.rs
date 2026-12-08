@@ -19,6 +19,11 @@ pub(crate) const GRACE: f64 = 30.0;
 /// The reopen toast's button.
 const REOPEN: &str = "Reopen";
 
+/// What the phone says once a tab closes, and how long it offers Undo.
+pub(crate) const TAB_CLOSED: &str = "Tab closed";
+const UNDO: &str = "Undo";
+const UNDO_SECS: f64 = 4.0;
+
 /// A closed tab waiting out its grace.
 #[derive(Debug, Clone)]
 pub(super) struct Closed {
@@ -144,7 +149,13 @@ impl Desk {
             }
         }
         self.refresh_layout(&client);
-        self.offer_reopen(&name);
+        // A phone has no Cmd+Shift+T: the undo is a pill for a moment.
+        if self.phone.is_some() {
+            self.retract_reopen();
+            self.offer_for(UNDO_SECS, TAB_CLOSED, UNDO, Self::reopen_closed_tab);
+        } else {
+            self.offer_reopen(&name);
+        }
         true
     }
 
@@ -168,7 +179,8 @@ impl Desk {
     /// Take the reopen toast down: nothing is left to reopen, or the tab
     /// already came back.
     fn retract_reopen(&mut self) {
-        self.dismiss_notices(|notice| notice.action.is_some_and(|(label, _)| label == REOPEN));
+        let offers_it = |label: &str| label == REOPEN || label == UNDO;
+        self.dismiss_notices(|notice| notice.action.is_some_and(|(label, _)| offers_it(label)));
     }
 
     /// Cmd+Shift+T: the newest closed tab still in its grace, back where it
@@ -243,7 +255,9 @@ impl Desk {
         }
     }
 
-    /// Close every closed tab's terminals now: the window is going away.
+    /// Close every closed tab's terminals now: the window is going away,
+    /// or a phone app is leaving the screen, where iOS may end it before
+    /// any grace runs out and leave the terminals running unseen.
     pub fn flush_closed_tabs(&mut self) {
         let all = std::mem::take(&mut self.connection.tabs.closed);
         self.retract_reopen();

@@ -217,6 +217,9 @@ fn report_read_error(
         ReadError::Transport(err) => json_err::report_no_server(json, err, socket_path, verb),
         ReadError::Resolve(err) => crate::commands::report_agent_resolve_error(json, err, false),
         ReadError::Miss(degradation) => partial::report_target_miss_for(json, target, degradation),
+        ReadError::Ambiguous(message) => {
+            crate::commands::ambiguous_target(message.clone()).emit(json)
+        }
     }
 }
 

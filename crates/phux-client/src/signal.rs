@@ -128,6 +128,9 @@ pub enum SignalError {
         /// What the snapshot could not see; empty means a genuine miss.
         degradation: Degradation,
     },
+    /// A `#tag` matched several panes; the message names them.
+    #[error("{0}")]
+    Ambiguous(String),
     /// The pane is not a Terminal, so it has no process group to signal.
     #[error(transparent)]
     WrongKind(#[from] crate::read::WrongKind),
@@ -191,6 +194,9 @@ async fn resolve_one_for_input(
             .terminal);
     }
     let candidates = crate::state::resolve_targets_on(conn, selector, snapshot).await?;
+    if let Some(message) = selector::ambiguous_tag(selector, &candidates, snapshot) {
+        return Err(SignalError::Ambiguous(message));
+    }
     selector::pick_target_pane(&candidates, &snapshot.focused_resource).ok_or_else(|| {
         SignalError::Miss {
             degradation: degradation.clone(),

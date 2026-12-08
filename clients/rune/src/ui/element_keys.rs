@@ -128,6 +128,11 @@ pub(crate) fn phone_tab(index: usize) -> String {
     format!("phone-tab-{index}")
 }
 
+/// Pane `index` of the split tab on screen, in the phone's pane strip.
+pub(crate) fn phone_pane_chip(index: usize) -> String {
+    format!("phone-pane-chip-{index}")
+}
+
 /// Local session `id`'s whole section on the phone's Sessions page: its
 /// header and the card of its panes.
 pub(crate) fn phone_session_section(id: u32) -> String {

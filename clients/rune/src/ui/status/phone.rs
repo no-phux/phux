@@ -81,6 +81,7 @@ fn glyph(standing: &Standing) -> &'static rune::Icon {
         | Standing::NoSessions
         | Standing::NoTerminals
         | Standing::Ended(_)
+        | Standing::Restoring(_)
         | Standing::Opening
         | Standing::OpeningStalled => &icons::PROMPT,
     }

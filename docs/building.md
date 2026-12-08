@@ -62,6 +62,32 @@ real private-server/client driver. It intentionally fails on missing adapters.
 Rune rendering evidence is not native-window qualification. Never run that driver
 against an installed/live server or replace the installed phux for a test.
 
+## Companion terminal panes
+
+A companion such as [bypane](https://github.com/vladzima/bypane) can run
+next to an agent without taking the attached client's focus. Inside a pane,
+`PHUX_SOCKET` selects its server and `PHUX_TERMINAL_ID` is its local numeric
+ID. Read `phux resource show --json @N` for the exact pane's session, then
+match that name in `phux ls --json` to get its persistent session key. Use
+both the socket and key when scoping companion IPC: names and numeric pane
+IDs alone are not unique across servers.
+
+Use `phux spawn --target @N --split vertical --ratio 0.56 -- COMMAND …` to
+run a companion on the right with 44% of the split. Use `horizontal` for
+below. This does not attach a client or select a pane. Focus belongs to the
+attached client; don't approximate it with a server-wide focused target.
+In Rune mobile, opt in under **Settings → Labs → bypane companion**
+(`[labs] bypane-companion = true` on the client). A phux-aware build of bypane
+labels its companion pane `bypane`; Rune offers a one-tap route between it and
+its launch parent in the same session. The shortcut only changes what's
+shown in that client; it doesn't type or submit anything. Turning the lab off
+hides the shortcut without closing either pane.
+
+Route user-requested feedback to the captured origin, never to `.`. Use
+`phux paste --untrusted @N` with text on stdin, without sending Enter.
+If the origin does not use bracketed paste, text can arrive as raw input:
+strip control characters and replace line breaks before sending.
+
 ## Connect
 
 `phux` finds the user's server; `--socket` or `PHUX_SOCKET` picks another.

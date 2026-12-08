@@ -218,15 +218,85 @@ pub(super) fn terminal(
     if record.revision != expected {
         return Ok(None);
     }
+    let Some(launch) = relaunchable(record) else {
+        return Ok(None);
+    };
+    admit(s, record, launch).map(|(spec, _)| Some(spec))
+}
+
+/// The saved Terminal recipe of a record a relaunch may start now.
+fn relaunchable(record: &phux_core::Resource) -> Option<&phux_core::TerminalLaunch> {
     if record.activation.as_ref().is_some_and(|activation| {
         activation.state.is_current() || activation.state == phux_core::ExecState::Lost
     }) {
-        return Ok(None);
+        return None;
     }
-    let Some(LaunchSpec::Terminal(launch)) = record.launch.as_ref() else {
-        return Ok(None);
+    match record.launch.as_ref() {
+        Some(LaunchSpec::Terminal(launch)) => Some(launch),
+        _ => None,
+    }
+}
+
+/// What a relaunch of `record` starts, and the words for it; else why not.
+fn admit(
+    s: &ServerState,
+    record: &phux_core::Resource,
+    launch: &phux_core::TerminalLaunch,
+) -> Result<integration::Admitted, Refusal> {
+    match terminal_recipe(s, launch) {
+        Ok(spec) => {
+            let action = action(launch, &spec);
+            Ok((spec, action))
+        }
+        Err(refusal) => integration::launched(s, record, launch).unwrap_or(Err(refusal)),
+    }
+}
+
+/// `phux restore --dry-run`'s words for an admitted recipe.
+fn action(launch: &phux_core::TerminalLaunch, spec: &LaunchSpec) -> String {
+    let LaunchSpec::Terminal(admitted) = spec else {
+        return "relaunch".to_owned();
     };
-    terminal_recipe(s, launch).map(Some)
+    if admitted.argv.is_empty() {
+        return "shell".to_owned();
+    }
+    let provenance = launch
+        .restore
+        .as_deref()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok());
+    let field = |name: &str| {
+        provenance
+            .as_ref()
+            .and_then(|value| value.get(name))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    if let (Some(integration), Some(native_id)) = (field("integration_id"), field("native_id")) {
+        return format!("resume {integration} session {native_id}");
+    }
+    let resumed = |record: Option<&phux_core::ProgramResume>| record.is_some_and(|r| r.tried);
+    if resumed(admitted.program_resume.as_deref()) && !resumed(launch.program_resume.as_deref()) {
+        return format!("resume: {}", phux_core::escape_command(&admitted.argv));
+    }
+    format!("run: {}", phux_core::escape_command(&admitted.argv))
+}
+
+/// The [`phux_protocol::wire::frame::RESTORE_PLAN_KEY`] document: what a
+/// relaunch of each Terminal would do now, computed by the same admission a
+/// relaunch runs so `phux restore --dry-run` and `phux restore` agree.
+pub(in crate::runtime) fn restore_plan(s: &ServerState) -> Vec<u8> {
+    let mut plan = serde_json::Map::new();
+    for record in s.org().resources() {
+        let Some(launch) = relaunchable(record) else {
+            continue;
+        };
+        let entry = match admit(s, record, launch) {
+            Ok((_, action)) => serde_json::json!({ "action": action }),
+            Err(refusal) => serde_json::json!({ "refused": refusal.to_string() }),
+        };
+        plan.insert(record.key.to_string(), entry);
+    }
+    serde_json::to_vec(&plan).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 fn terminal_recipe(
@@ -427,6 +497,8 @@ fn uid_changed(launch: &phux_core::TerminalLaunch, uid: u32) -> bool {
         .as_ref()
         .is_some_and(|record| record.uid != uid)
 }
+
+mod integration;
 
 #[cfg(test)]
 mod tests;

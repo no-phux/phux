@@ -8,7 +8,7 @@ use phux_protocol::ids::ResourceId;
 
 use crate::commands::ctx::{self, Ctx};
 use crate::commands::json_err::Refusal;
-use crate::commands::{parse_target, resolve_target_for_input};
+use crate::commands::{parse_target, resolve_targets_for_input};
 
 /// Version of the `send-keys --json` and `paste --json` receipts.
 pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
@@ -18,30 +18,59 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, keys, json) = (args.target, args.keys, args.json.json);
     ctx::run_local(socket, json, |ctx| {
+        phux_client::send_keys::check_keys(&keys).map_err(|err| key_spec_refusal(&err))?;
         let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             // Keys reach a Terminal only; a document's input is typed intents.
-            let pane = resolve_target_for_input(ctx.socket(), &selector, Verb::SendKeys).await?;
-            let events = phux_client::send_keys::send_counted(ctx.socket(), &pane, &keys)
-                .await
-                .map_err(|failure| {
-                    input_failure(ctx, &target, "send-keys", failure.delivered, &failure.error)
-                })?;
-            Ok(report_receipt(json, &pane, events))
+            // A `#tag` reaches every pane that has it.
+            let panes = resolve_targets_for_input(ctx.socket(), &selector, Verb::SendKeys).await?;
+            let mut events = 0;
+            let mut delivered = 0;
+            for pane in &panes {
+                events = phux_client::send_keys::send_counted(ctx.socket(), pane, &keys)
+                    .await
+                    .map_err(|failure| {
+                        let delivered = delivered + failure.delivered;
+                        input_failure(ctx, &target, "send-keys", delivered, &failure.error)
+                    })?;
+                delivered += events;
+            }
+            Ok(report_receipt(json, &panes, events))
         })
     })
 }
 
+/// A key argument that looks like a key name but is none: `invalid_key_spec`,
+/// exit 2, nothing sent. Shared with `phux agent send-keys`.
+pub(crate) fn key_spec_refusal(err: &phux_client::send_keys::KeySpecError) -> Refusal {
+    Refusal::new(
+        crate::commands::json_err::codes::INVALID_KEY_SPEC,
+        format!(
+            "key {} ('{}') is not a key: {}; nothing was sent",
+            err.index.saturating_add(1),
+            err.spec,
+            err.reason
+        ),
+        "key names: Enter, Tab, BTab, Escape, Space, BSpace, Up, Down, Left, Right, Home, \
+         End, PageUp (PPage), PageDown (NPage), Insert (IC), Delete (DC), F1-F24, each \
+         with optional C-/M-/S- prefixes. To type the word itself, use `phux paste`",
+        crate::exit_codes::EXIT_USAGE,
+    )
+}
+
 /// The receipt for input the server acknowledged: `{schema_version, sent,
-/// terminal_id, events}` under `--json`, silence otherwise.
-pub(crate) fn report_receipt(json: bool, pane: &ResourceId, events: usize) -> ExitCode {
+/// terminal_id, terminal_ids, events}` under `--json`, silence otherwise.
+/// `terminal_ids` lists every pane reached (several for a `#tag`),
+/// `terminal_id` the first, and `events` what each pane received.
+pub(crate) fn report_receipt(json: bool, panes: &[ResourceId], events: usize) -> ExitCode {
     if !json {
         return ExitCode::SUCCESS;
     }
     crate::output::json(&serde_json::json!({
         "schema_version": RECEIPT_SCHEMA_VERSION,
         "sent": true,
-        "terminal_id": pane.local_id(),
+        "terminal_id": panes.first().and_then(ResourceId::local_id),
+        "terminal_ids": panes.iter().map(ResourceId::local_id).collect::<Vec<_>>(),
         "events": events,
     }))
 }

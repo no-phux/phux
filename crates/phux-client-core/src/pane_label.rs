@@ -87,6 +87,13 @@ pub fn task_title(title: &str, foreground: Option<&str>, cwd: Option<&str>) -> O
 
 /// A foreground's program: the command's first word, without its path or a
 /// login shell's `-`.
+/// Whether `foreground` is a shell at its prompt (`-zsh`, `/bin/bash`)
+/// rather than a program the shell is running.
+#[must_use]
+pub fn is_shell(foreground: &str) -> bool {
+    SHELLS.contains(&program_name(foreground.trim()))
+}
+
 fn program_name(foreground: &str) -> &str {
     let word = foreground.split_whitespace().next().unwrap_or(foreground);
     word.rsplit('/')
@@ -149,7 +156,17 @@ pub fn home_path(cwd: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{home_path, pane_label, task_title};
+    use super::{home_path, is_shell, pane_label, task_title};
+
+    #[test]
+    fn a_shell_at_its_prompt_is_told_from_a_program() {
+        for shell in ["zsh", "-zsh", "/bin/bash", "fish"] {
+            assert!(is_shell(shell), "{shell}");
+        }
+        for program in ["python3", "node server.js", "claude"] {
+            assert!(!is_shell(program), "{program}");
+        }
+    }
 
     #[test]
     fn a_home_reads_as_a_tilde() {

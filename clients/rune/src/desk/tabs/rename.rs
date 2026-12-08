@@ -1,12 +1,17 @@
 //! The rename sheet: a session's or a tab's new name. A tab's field opens
 //! on its given name, so an automatic one shows as the field's placeholder,
-//! and an empty name gives the tab its automatic name back.
+//! and an empty name gives the tab its automatic name back. A tab of one
+//! pane names that pane too.
 
+use phux_client_runtime::Client;
 use phux_protocol::ids::SessionKey;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 
 use super::Renaming;
 use crate::desk::{Desk, NoticeKind};
+
+/// What the rename sheet says under a tab's name.
+pub(crate) const RENAME_TAB_HINT: &str = "Leave the name empty to restore the default.";
 
 impl Desk {
     pub fn rename_session(&mut self, key: SessionKey, name: &str) {
@@ -100,6 +105,7 @@ impl Desk {
                 }
             }
             Renaming::Tab(id) => {
+                self.name_lone_terminal(&client, id, &name);
                 if let Some((session, mut doc)) = self.arrangement(&client) {
                     if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
                         group.name = name;
@@ -107,6 +113,35 @@ impl Desk {
                     self.write_arrangement(&client, session, &doc, "Rename failed");
                 }
             }
+        }
+    }
+
+    /// A tab of one terminal is that terminal wherever panes are listed
+    /// (the phone's header, Sessions, the palette, other clients), so it
+    /// takes the tab's name too; an empty one gives it back its own.
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log; the tab's own name still lands"
+    )]
+    fn name_lone_terminal(&self, client: &Client, tab: [u8; 16], name: &str) {
+        let Some(tab) = self.connection.tabs.list.iter().find(|t| t.id == tab) else {
+            return;
+        };
+        let terminals: Vec<_> = (tab.resources.iter())
+            .filter(|id| !self.is_document(id))
+            .collect();
+        let [terminal] = terminals[..] else { return };
+        let key = (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(terminal))
+            .and_then(|pane| pane.key);
+        let Some(resource) = key else { return };
+        let rename = phux_protocol::wire::frame::Command::ResourceRename {
+            operation: phux_client_runtime::control::mint_operation(),
+            resource,
+            name: (!name.is_empty()).then(|| name.to_owned()),
+        };
+        if let Err(error) = client.with_control(|c| c.submit_organization(rename)) {
+            eprintln!("Pane rename failed: {error}");
         }
     }
 }

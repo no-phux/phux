@@ -168,6 +168,23 @@ impl Desk {
         self.post(NoticeKind::Tip, text.into(), offer, Some(chord));
     }
 
+    /// [`Self::offer`] for a moment only: an undo, gone in `secs`.
+    pub(crate) fn offer_for(
+        &mut self,
+        secs: f64,
+        text: impl Into<String>,
+        label: &'static str,
+        action: fn(&mut Self),
+    ) {
+        self.post_for(
+            secs,
+            NoticeKind::Tip,
+            text.into(),
+            Some((label, action)),
+            None,
+        );
+    }
+
     /// The window's toasts, for the toast region.
     pub const fn toasts(&self) -> &Toasts {
         &self.toasts
@@ -244,6 +261,17 @@ impl Desk {
         action: Option<Offer>,
         chord: Option<crate::keys::Shortcut>,
     ) {
+        self.post_for(kind.lasts(), kind, text, action, chord);
+    }
+
+    fn post_for(
+        &mut self,
+        secs: f64,
+        kind: NoticeKind,
+        text: String,
+        action: Option<Offer>,
+        chord: Option<crate::keys::Shortcut>,
+    ) {
         let options = Notice {
             kind,
             text,
@@ -253,7 +281,7 @@ impl Desk {
         let effects = self.toasts.stack.step(ToastEvent::Shown {
             key: key_of(&options),
             options,
-            secs: Some(kind.lasts()),
+            secs: Some(secs),
             now: self.clock,
         });
         self.toast_effects(effects, None);

@@ -25,6 +25,59 @@ fn phone_header_allocates_its_inner_width_to_the_current_pane_name() {
 }
 
 #[test]
+fn phone_header_companion_is_a_full_touch_target_and_navigates_without_typing() {
+    use phux_client_core::layout::{LayoutNode, SplitDir};
+
+    for (width, native) in [(320.0, false), (393.0, true)] {
+        let (client, mut rt) = detailed();
+        rt.set_viewport((width, 480.0), if native { 2.0 } else { 1.0 });
+        rt.update(|d, tx| {
+            if native {
+                d.native = Some(crate::mobile::Platform::test());
+            }
+            let phone = d.phone.as_mut().unwrap();
+            phone.keyboard = false;
+            let tree = LayoutNode::Split {
+                dir: SplitDir::Horizontal,
+                ratio: 0.56,
+                left: Box::new(LayoutNode::Leaf(ResourceId::local(1))),
+                right: Box::new(LayoutNode::Leaf(ResourceId::local(2))),
+            };
+            phone.tree = Some(tree.clone());
+            d.connection.layout = Some(tree);
+            let topology = d.connection.topology.as_mut().unwrap();
+            topology.panes[1].name = Some("bypane".into());
+            topology.panes[1].parent = Some(ResourceId::local(1));
+            d.title(tx);
+        });
+        settle_for_snapshot(&mut rt);
+        assert!(rt.find("phone-companion").is_none(), "off by default");
+        let lab = phux_config_core::labs::lab(phux_config_core::labs::BYPANE_COMPANION).unwrap();
+        rt.update(|d, _| d.toggle_lab(lab));
+        settle_for_snapshot(&mut rt);
+        let button = rt.presented("phone-companion").expect("companion button").0;
+        let title = rt.presented("phone-place").expect("pane title").0;
+        assert!(button[2] >= 44.0 && button[3] >= 44.0, "{button:?}");
+        assert!(title[0] + title[2] <= button[0] + 0.5);
+        assert!(
+            rt.accessibility_json()
+                .to_string()
+                .contains("Open bypane companion")
+        );
+        tap(&mut rt, "phone-companion", 0.1);
+        assert!(
+            rt.state
+                .connection
+                .wanted
+                .as_ref()
+                .is_some_and(|(id, _)| *id == ResourceId::local(2))
+                || rt.state.shown_resource() == Some(&ResourceId::local(2))
+        );
+        no_terminal_input(&client);
+    }
+}
+
+#[test]
 fn phone_header_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (size, scale, native) in [
@@ -42,6 +95,7 @@ fn phone_header_visual_review_frames() {
                 "quiet",
                 "waiting",
                 "split",
+                "companion",
                 "keyboard",
                 "large-text",
                 "empty",
@@ -84,7 +138,14 @@ fn phone_header_visual_review_frames() {
                             &[],
                         );
                     }
-                    if state == "split" {
+                    if state == "companion" {
+                        topology.panes[1].name = Some("bypane".into());
+                        topology.panes[1].parent = Some(ResourceId::local(1));
+                        d.labs
+                            .flags
+                            .insert(phux_config_core::labs::BYPANE_COMPANION.into(), true);
+                    }
+                    if matches!(state, "split" | "companion") {
                         use phux_client_core::layout::{LayoutNode, SplitDir};
                         d.phone.as_mut().unwrap().tree = Some(LayoutNode::Split {
                             dir: SplitDir::Horizontal,

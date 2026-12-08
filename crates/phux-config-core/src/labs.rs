@@ -68,6 +68,9 @@ pub const OPENCODE_TIMELINE: &str = "opencode-timeline";
 /// `[labs] plugin-ui`: Rune runs plugins' `[ui]` scripts in the window.
 pub const PLUGIN_UI: &str = "plugin-ui";
 
+/// `[labs] bypane-companion`: Rune phone navigation between bypane and its launch pane.
+pub const BYPANE_COMPANION: &str = "bypane-companion";
+
 /// Every lab, in display order.
 pub const LABS: &[Lab] = &[
     Lab {
@@ -96,6 +99,14 @@ pub const LABS: &[Lab] = &[
                  scripts can draw sidebar sections, title bar items and palette \
                  commands, once you allow what each one asks for. Unset is off; \
                  other builds and clients ignore it.",
+        scope: LabScope::Client,
+        default: Some(false),
+    },
+    Lab {
+        id: BYPANE_COMPANION,
+        title: "bypane companion",
+        detail: "In Rune's phone layout, adds a shortcut between bypane and the pane that \
+                 opened it. Requires a phux-aware bypane build. Off by default.",
         scope: LabScope::Client,
         default: Some(false),
     },

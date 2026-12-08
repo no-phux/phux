@@ -49,6 +49,42 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
 }
 
 #[test]
+fn bypane_companion_lab_is_opt_in_and_has_an_accessible_switch() {
+    let mut rt = runtime((393.0, 852.0), true);
+    rt.update(|d, tx| {
+        d.native = Some(crate::mobile::Platform::test());
+        d.settings_category(Category::Labs);
+        tx.instant();
+    });
+    rt.frame(1.0);
+    let key = "set-lab-bypane-companion";
+    let tree = rt.accessibility_json();
+    let switch = keyed(&tree, key).expect("bypane Labs switch");
+    assert_eq!(switch["role"], "switch");
+    assert_eq!(switch["name"], "bypane companion");
+    assert!(
+        switch["states"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("unchecked"))
+    );
+    assert!(rt.accessibility_action(key, Action::Click, None));
+    rt.frame(1.0);
+    assert!(
+        rt.state
+            .labs
+            .enabled(phux_config_core::labs::BYPANE_COMPANION)
+    );
+    assert!(rt.accessibility_action(key, Action::Click, None));
+    rt.frame(1.5);
+    assert!(
+        !rt.state
+            .labs
+            .enabled(phux_config_core::labs::BYPANE_COMPANION)
+    );
+}
+
+#[test]
 fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
     for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);

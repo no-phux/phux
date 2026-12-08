@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use phux_client::agent_meta::AgentRecord;
 use phux_client::agent_prompt::{PromptOutcome, deliver_acknowledged, validate_batch};
 use phux_client::read::Verb;
+use phux_client::send_keys::KeySpecError;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::InputOperationId;
 
@@ -22,53 +23,19 @@ use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 
 use super::prompt::{FailureVerb, refusal_code, report_failure};
 
-/// Why one key argument was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct KeySpecError {
-    /// Zero-based position of the offending argument.
-    pub(super) index: usize,
-    /// The argument as typed.
-    pub(super) spec: String,
-    /// What is wrong with it.
-    pub(super) reason: &'static str,
-}
-
-/// Validate every key argument, refusing the whole batch on the first
-/// problem: shapes that look like a named key but are not (`C-cc`) would
-/// otherwise be typed literally inside someone's turn.
+/// Refuse an empty argument (it types nothing) and anything
+/// [`phux_client::send_keys::check_keys`] refuses: shapes that look like a
+/// named key but are not (`C-cc`) would otherwise be typed literally inside
+/// someone's turn.
 pub(super) fn validate_key_specs(keys: &[String]) -> Result<(), KeySpecError> {
-    for (index, spec) in keys.iter().enumerate() {
-        let refuse = |reason: &'static str| KeySpecError {
+    if let Some(index) = keys.iter().position(String::is_empty) {
+        return Err(KeySpecError {
             index,
-            spec: spec.clone(),
-            reason,
-        };
-        if spec.is_empty() {
-            return Err(refuse("an empty argument types nothing"));
-        }
-        let lower = spec.to_ascii_lowercase();
-        if let Some(rest) = lower.strip_prefix("c-") {
-            let mut chars = rest.chars();
-            match (chars.next(), chars.next()) {
-                (Some(first), None) if first.is_ascii() => {}
-                (None, _) => return Err(refuse("`C-` names no key")),
-                (Some(_), None) => {
-                    return Err(refuse(
-                        "a control chord takes one ASCII character (`C-c`, `C-a`)",
-                    ));
-                }
-                (Some(_), Some(_)) => {
-                    return Err(refuse(
-                        "a control chord takes exactly one character; `C-cc` would be \
-                         typed literally",
-                    ));
-                }
-            }
-        } else if lower.strip_prefix("m-").is_some_and(str::is_empty) {
-            return Err(refuse("`M-` names no key"));
-        }
+            spec: String::new(),
+            reason: "an empty argument types nothing".to_owned(),
+        });
     }
-    Ok(())
+    phux_client::send_keys::check_keys(keys)
 }
 
 /// `phux agent send-keys TARGET KEYS... [--expect-agent NAME]
@@ -91,18 +58,7 @@ pub(super) fn run_agent_send_keys(
     }
     // Contract 1: validate the whole batch before opening a connection.
     if let Err(err) = validate_key_specs(keys) {
-        return json_err::Refusal::new(
-            codes::INVALID_KEY_SPEC,
-            format!(
-                "key {} ('{}') is not a key spec: {}",
-                err.index.saturating_add(1),
-                err.spec,
-                err.reason
-            ),
-            "nothing was sent — all keys are validated before any byte is written",
-            crate::exit_codes::EXIT_USAGE,
-        )
-        .emit(json);
+        return crate::commands::send_keys::key_spec_refusal(&err).emit(json);
     }
     let events = phux_client::send_keys::events_for(keys);
     // A literal run not followed by Enter is one event per character, so the

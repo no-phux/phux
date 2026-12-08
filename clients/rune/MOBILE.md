@@ -49,6 +49,8 @@ desktop one, so every CI build and release proves it draws a session.
 | One finger on the terminal: scroll with momentum, hold to select and copy, tap to open a link or click | `src/desk/phone/touch.rs`, `src/desk/mouse.rs`, `src/desk/links.rs` |
 | Touch capture (`El::touch_drags_at_once`) for terminal gestures and the arrow pad | `src/ui/panes.rs`, `src/ui/phone/accessory.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
 | Compact tab chips and an add button in the canvas dock | `src/ui/phone/bars.rs` |
+| A split tab shows one pane at a time: a chip per pane and + to split again sit above the tab chips, and the header says which pane (`pane 2 of 3`) | `src/ui/phone/bars.rs` (`pane_pills`), `src/desk/phone/spatial.rs` |
+| Close Tab hides the tab and offers Undo in a pill for a few seconds, bringing back the same live panes; leaving the app ends what was closed | `src/desk/tabs/reopen.rs`, `src/mobile/host.rs` |
 | Accessory key bar while typing: commands, modifiers and latches, arrows, Paste, a drag pad (accelerated by finger speed, repeating while held out from where it landed), Hide keyboard and Return where the system keyboard doesn't provide it | `src/ui/phone/accessory.rs`, `src/desk/phone.rs`, `src/desk/phone/pad.rs` |
 | Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `src/test_support/review/navigation.rs` |
 | Drawn keyboard for the desktop-hosted phone | `src/ui/phone.rs`, `src/desk/phone.rs` |
@@ -62,6 +64,7 @@ desktop one, so every CI build and release proves it draws a session.
 | Settings: category drill-down, bottom search, live theme preview, Labs | `src/ui/settings.rs`, `src/ui/settings/`, `src/desk/settings.rs`, `src/desk/settings/labs.rs`, `ios/Sources/App.swift` (`configHome`) |
 | Hosts, What's new and rename as bottom sheets at phone width | `src/ui/controls.rs` (`Sheet`), `src/ui/machines.rs`, `src/ui/inbox.rs`, `src/ui/status.rs` |
 | Reconnect banner with full-width Retry and Pair again | `src/ui/status/phone.rs`, `src/desk/phone/runtime/navigation/render/reconnect.rs` |
+| In front, the app redials about once a second for the first 30 s of an outage, and on a restarted server it restores the session's ended panes itself ("Restoring panes…") and opens one; Restore stays the fallback | `src/desk/link/retry.rs`, `src/desk/link/standing.rs`, `src/desk/sessions.rs` (`restore_session`) |
 | Notices above the composer and keyboard, one at a time | `src/ui/overlay/phone_toast.rs`, `src/desk/phone/runtime/composer/toasts.rs` |
 
 How you get around the phone (the top bar, Sessions, the switcher,

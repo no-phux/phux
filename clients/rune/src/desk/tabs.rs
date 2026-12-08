@@ -18,9 +18,10 @@ use crate::palette::pane_label;
 mod bulk;
 mod close;
 mod rename;
+pub(crate) use rename::RENAME_TAB_HINT;
 mod reopen;
 #[cfg(test)]
-pub(crate) use reopen::GRACE;
+pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
 mod strip;
 
@@ -332,8 +333,9 @@ impl Desk {
 
     /// Whether closing `terminal` asks first. An idle prompt never asks.
     /// With "Confirm before closing" on, anything else does. With it never
-    /// chosen, a terminal an agent runs in still does, so a stray Cmd+W
-    /// cannot end one; turning the setting off by hand stops that too.
+    /// chosen, a terminal an agent or another program runs in still does,
+    /// so a stray Cmd+W or tap cannot end a server; turning the setting off
+    /// by hand stops that too.
     pub(super) fn asks_to_close(&self, terminal: &ResourceId) -> bool {
         if self.vouched_idle(terminal) {
             return false;
@@ -349,9 +351,24 @@ impl Desk {
             .iter()
             .flat_map(|t| &t.agent_sessions);
         !chosen
-            && agents
-                .into_iter()
-                .any(|a| a.parent.as_ref() == Some(terminal))
+            && (self.runs_program(terminal)
+                || agents
+                    .into_iter()
+                    .any(|a| a.parent.as_ref() == Some(terminal)))
+    }
+
+    /// Whether a program other than the shell has the terminal: shell
+    /// integration says a command runs, or the server's occupant record
+    /// names something that is not a shell.
+    fn runs_program(&self, terminal: &ResourceId) -> bool {
+        let command = (self.connection.client.as_ref())
+            .and_then(|c| c.with_control(|control| control.command_state(terminal)));
+        if let Some(running) = command {
+            return running;
+        }
+        (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(terminal)?.foreground.as_deref())
+            .is_some_and(|program| !phux_client_core::pane_label::is_shell(program))
     }
 
     /// Close the focused terminal: at once at a prompt shell integration
