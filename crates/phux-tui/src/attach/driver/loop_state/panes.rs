@@ -327,5 +327,6 @@ impl super::SessionLoop {
                 tracing::debug!(?err, "focus report not sent");
             }
         }
+        self.report_in_view(conn, leaving).await;
     }
 }

@@ -394,6 +394,15 @@ pub enum AgentEvent {
         /// The listener that ended.
         listener: u64,
     },
+    /// The envelope's Terminal asks for the receiving client's clipboard,
+    /// sent only to the attached connection that last typed into it and
+    /// offered `CLIPBOARD` at `HELLO` (`crate::clipboard`). Unjournaled: no
+    /// stamp.
+    Clipboard {
+        /// The text to copy, or `None` for a paste, answered with
+        /// `CLIPBOARD_REPLY` or `CLIPBOARD_REFUSE`.
+        text: Option<String>,
+    },
     /// An event tag this build does not know, body kept verbatim. Produced
     /// only by the decoder.
     Unknown {

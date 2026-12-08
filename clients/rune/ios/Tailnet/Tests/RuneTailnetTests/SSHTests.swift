@@ -112,6 +112,44 @@ final class SSHTests: XCTestCase {
         }
     }
 
+    func testJumpHostCarriesTheSecondSessionAndClosesWithIt() async throws {
+        try await withServer(.jump) { jump in
+            try await withServer(.none) { target in
+                let hop = try await jump.connect()
+                let connection = try await target.connect(via: hop)
+                let result = try await connection.run("fixture", stdin: "through the jump host\n")
+                XCTAssertEqual(result.stdout, "through the jump host\n")
+                XCTAssertEqual(jump.state.methods, ["none"])
+                XCTAssertEqual(target.state.methods, ["none"])
+                await connection.close()
+                do {
+                    _ = try await hop.run("fixture")
+                    XCTFail("the jump host's connection outlived the session through it")
+                } catch {}
+            }
+        }
+    }
+
+    func testJumpHostThatCannotReachTheComputerIsUnreachable() async throws {
+        let closed = try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+            .bind(host: "127.0.0.1", port: 0).get()
+        let port = closed.localAddress!.port!
+        try await closed.close()
+        try await withServer(.jump) { jump in
+            let hop = try await jump.connect()
+            do {
+                _ = try await SSHConnection.connect(
+                    to: SSHTarget(host: "127.0.0.1", port: port, username: "fixture"),
+                    password: nil, hostKeys: .tailnetPeer, via: hop
+                )
+                XCTFail("reached a closed port through the jump host")
+            } catch {
+                guard case .unreachable? = error as? SSHFailure else { return XCTFail("\(error)") }
+            }
+            await hop.close()
+        }
+    }
+
     private func withServer(
         _ mode: FixtureMode, operation: (TestSSHServer) async throws -> Void
     ) async throws {
@@ -128,6 +166,8 @@ final class SSHTests: XCTestCase {
 
 private enum FixtureMode: Sendable {
     case none, password, noPassword, secondFactor, holdAuthentication, hangExec, largeOutput, refuseExec
+    /// Signs in with `none` and relays direct-tcpip channels, as a jump host does.
+    case jump
 }
 
 private final class FixtureState: @unchecked Sendable {
@@ -188,6 +228,9 @@ private struct TestSSHServer: Sendable {
                         role: .server(.init(hostKeys: [key], userAuthDelegate: FixtureAuth(mode: mode, state: state))),
                         allocator: channel.allocator,
                         inboundChildChannelInitializer: { child, type in
+                            if case let .directTCPIP(request) = type, mode == .jump {
+                                return FixtureRelay.open(child, to: request)
+                            }
                             guard type == .session else {
                                 return child.eventLoop.makeFailedFuture(SSHFailure.commandRefused)
                             }
@@ -203,12 +246,13 @@ private struct TestSSHServer: Sendable {
     }
 
     func connect(
-        password: String? = nil, pin: String? = nil,
+        password: String? = nil, pin: String? = nil, via hop: SSHConnection? = nil,
         authenticationTimeout: TimeAmount = .seconds(3)
     ) async throws -> SSHConnection {
         try await SSHConnection.connect(
             to: SSHTarget(host: "127.0.0.1", port: channel.localAddress!.port!, username: "fixture"),
-            password: password, hostKeys: .pinned([pin ?? self.pin]), authenticationTimeout: authenticationTimeout
+            password: password, hostKeys: .pinned([pin ?? self.pin]), via: hop,
+            authenticationTimeout: authenticationTimeout
         )
     }
 
@@ -301,5 +345,42 @@ private final class FixtureExec: ChannelInboundHandler, @unchecked Sendable {
         context.triggerUserOutboundEvent(SSHChannelRequestEvent.ExitStatus(exitStatus: 7)).whenComplete { _ in
             channel.close(promise: nil)
         }
+    }
+}
+
+/// The jump host's half of direct-tcpip: dial the requested address and
+/// copy bytes both ways until either side closes.
+private enum FixtureRelay {
+    static func open(_ child: any Channel, to request: SSHChannelType.DirectTCPIP) -> EventLoopFuture<Void> {
+        ClientBootstrap(group: child.eventLoop)
+            .connect(host: request.targetHost, port: request.targetPort)
+            .flatMapThrowing { socket in
+                try child.pipeline.syncOperations.addHandler(FromSSH(other: socket))
+                try socket.pipeline.syncOperations.addHandler(ToSSH(other: child))
+            }
+    }
+
+    final class FromSSH: ChannelInboundHandler, Sendable {
+        typealias InboundIn = SSHChannelData
+        let other: any Channel
+        init(other: any Channel) { self.other = other }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            if case let .byteBuffer(bytes) = unwrapInboundIn(data).data { other.writeAndFlush(bytes, promise: nil) }
+        }
+
+        func channelInactive(context: ChannelHandlerContext) { other.close(promise: nil) }
+    }
+
+    final class ToSSH: ChannelInboundHandler, Sendable {
+        typealias InboundIn = ByteBuffer
+        let other: any Channel
+        init(other: any Channel) { self.other = other }
+
+        func channelRead(context: ChannelHandlerContext, data: NIOAny) {
+            other.writeAndFlush(SSHChannelData(type: .channel, data: .byteBuffer(unwrapInboundIn(data))), promise: nil)
+        }
+
+        func channelInactive(context: ChannelHandlerContext) { other.close(promise: nil) }
     }
 }

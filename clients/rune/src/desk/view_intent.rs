@@ -1,5 +1,11 @@
 //! A presentation request keeps its observed server and, once available,
-//! its exact publication. A retry never upgrades that authority.
+//! its exact publication. A retry never upgrades that authority: a request
+//! still waiting on its first source stays in its epoch, and no request
+//! moves to another server. Once captured, a local terminal streaming on a
+//! new generation (a resize, a lagged reader, a fresh subscription, a
+//! reconnect to the same server) is captured again: a server incarnation
+//! never reuses a local terminal id. A satellite's id carries no such
+//! promise through its hub, so its request ends instead.
 
 use phux_client_runtime::control::Status;
 use phux_client_runtime::publication::Publication;
@@ -87,18 +93,64 @@ impl ViewIntent {
         }
     }
 
-    pub(super) fn open(&mut self, client: &Client, terminal: &ResourceId) -> Option<ViewId> {
+    /// A view on the captured source. `epoch` is the window's current
+    /// qualified epoch, where a stale source is captured again.
+    pub(super) fn open(
+        &mut self,
+        client: &Client,
+        terminal: &ResourceId,
+        epoch: u64,
+    ) -> Option<ViewId> {
         self.capture(client, terminal);
-        let SourcePhase::Captured(source) = &self.phase else {
-            return None;
-        };
-        match client.create_view(source) {
-            Ok(view) => Some(view),
-            Err(EngineError::ProjectionUnavailable) => None,
-            Err(_) => {
-                self.phase = SourcePhase::Refused;
-                None
+        match self.create(client) {
+            Err(EngineError::StaleViewSource) if self.renew(client, terminal, epoch) => {
+                self.create(client).ok()
             }
+            result => result.ok(),
+        }
+    }
+
+    fn create(&mut self, client: &Client) -> Result<ViewId, EngineError> {
+        let SourcePhase::Captured(source) = &self.phase else {
+            return Err(EngineError::ProjectionUnavailable);
+        };
+        let result = client.create_view(source);
+        if let Err(error) = &result
+            && !matches!(
+                error,
+                EngineError::ProjectionUnavailable | EngineError::StaleViewSource
+            )
+        {
+            self.phase = SourcePhase::Refused;
+        }
+        result
+    }
+
+    /// The captured terminal streams on a new generation. A local terminal
+    /// of the same server is the same terminal: capture it again in the
+    /// window's epoch. A reconnect the window has not observed yet keeps the
+    /// old source until it has; another server or a satellite ends the
+    /// request.
+    fn renew(&mut self, client: &Client, terminal: &ResourceId, epoch: u64) -> bool {
+        let server = client.with_control(|control| control.server().map(|s| s.id.clone()));
+        if !terminal.is_local() || server != self.server {
+            self.phase = SourcePhase::Refused;
+            return false;
+        }
+        match client.view_source(terminal, self.server.as_deref(), epoch) {
+            Ok(source) => {
+                self.epoch = epoch;
+                self.phase = SourcePhase::Captured(source);
+                true
+            }
+            // Between streams (a session switched away and back): the
+            // subscription brings it back.
+            Err(EngineError::ProjectionUnavailable) => {
+                self.epoch = epoch;
+                self.phase = SourcePhase::Waiting;
+                false
+            }
+            Err(_) => false,
         }
     }
     pub(super) fn subscribe(&mut self, client: &Client, terminal: &ResourceId) {

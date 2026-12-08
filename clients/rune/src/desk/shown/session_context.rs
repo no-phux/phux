@@ -299,17 +299,16 @@ fn an_unstreamed_spawn_selects_then_opens_its_own_admitted_stream() {
 }
 
 #[test]
-fn a_replaced_publication_cannot_open_or_adopt_the_reused_terminal_handle() {
+fn a_captured_terminal_opens_on_its_next_generation_in_its_own_session() {
     let replica = two_sessions();
     let mut desk = window(&replica);
     desk.want_automatic(id(2)); // Capture the original, already streamed source.
-    crate::wire_fixture::bootstrap(&replica.client, &id(2), [9; 2], [80, 24], b"replacement");
+    crate::wire_fixture::bootstrap(&replica.client, &id(2), [9; 2], [80, 24], b"next");
     outbound(&replica.client);
-    assert!(!desk.open_wanted(&replica.client));
-    assert_eq!(desk.shown_resource(), Some(&id(1)));
-    assert_eq!(replica.client.selected_session(), Some(1));
+    assert!(desk.open_wanted(&replica.client));
+    assert_eq!(desk.shown_resource(), Some(&id(2)));
+    assert_eq!(replica.client.selected_session(), Some(2));
     assert!(desk.connection.wanted.is_none());
-    assert!(outbound(&replica.client).is_empty());
 }
 
 #[test]

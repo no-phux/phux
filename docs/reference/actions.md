@@ -75,6 +75,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `focus-pane` | — | `tab` (tab index; `window` also works), `pane` (pane number in the tab, counted depth-first) | Focus a pane by tab index and pane number |
 | `display-panes` | Pane |  | Number every pane in the tab; press a number to focus that pane |
 | `next-attention` | Pane |  | Jump to the next pane waiting for an answer |
+| `next-unseen` | Pane |  | Jump to the next waiting pane, then to what nobody has seen, oldest first |
 | `return-from-attention` | Pane |  | Return to where attention navigation started |
 | `switch-session` | — | `name`; `tab?` (tab index to select after the switch; `window?` also works); `pane?` (pane number to focus in that tab, counted depth-first); `host?` (a satellite of this hub: opens that session's active pane here through the relay instead of re-attaching) | Re-attach this client to another session |
 | `switch-host` | — | `host` (a registered host name, or `local` for this machine); `name` (the session there) | Re-attach this terminal to a session on another machine |

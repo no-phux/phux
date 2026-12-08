@@ -4,7 +4,7 @@
 # it in place over the phone's existing pairing. Bash 3.2: launchd runs it.
 #
 #   phone.sh                  newest main whose ci passed
-#   phone.sh --rev REV        that revision, green or not (REV: main, a SHA)
+#   phone.sh --rev REV        that qualified main revision (REV: main, a SHA)
 #   phone.sh watch            one watcher pass: the same, only when main moved
 #   phone.sh install-watch [MINUTES] | uninstall-watch
 #                             the watcher and the page's server, as LaunchAgents
@@ -12,6 +12,25 @@
 # Never uninstalls, re-pairs, downgrades or launches the app; a phone it
 # cannot reach keeps the build on the page and gets it on a later pass.
 set -euo pipefail
+
+# launchd may inherit a PATH captured inside Nix without IN_NIX_SHELL.
+# Select native host tools before Cargo must compile the xtask itself.
+native_environment() {
+    local here name
+    here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    apple_env="$here/../../../dev/lib/apple-toolchain-env.sh"
+    [[ -f "$apple_env" ]] || apple_env="$here/apple-toolchain-env.sh"
+    phone_versions="$here/phone-version.py"
+    PATH="/usr/bin:/bin:/usr/sbin:/sbin:$HOME/.local/share/mise/shims:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"
+    export PATH
+    unset IN_NIX_SHELL RUSTFLAGS CARGO_ENCODED_RUSTFLAGS RUSTC RUSTDOC
+    unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTUP_TOOLCHAIN CARGO_TARGET_DIR
+    for name in "${!PHUX_@}" "${!CARGO_TARGET_@}"; do unset "$name"; done
+    # Shared with the native builder: clears SDK/compiler/linker overrides.
+    # shellcheck source=dev/lib/apple-toolchain-env.sh
+    source "$apple_env"
+}
+native_environment
 
 config="${RUNE_PHONE_CONFIG:-$HOME/.config/phux/phone.json}"
 home="${RUNE_PHONE_HOME:-$HOME/.local/state/phux-phone}"
@@ -67,9 +86,9 @@ installed() {
     jq -r '.result.apps[0] // empty | "\(.version) \(.bundleVersion)"' "$out"
 }
 
-# Whether build number $1 is newer than $2 (numeric, dotted).
-newer() {
-    [[ "$1" != "$2" ]] && [[ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]
+# Both installed version axes must be older/equal, with at least one older.
+update_state() {
+    python3 "$phone_versions" "$version" "$build" "${1% *}" "${1#* }"
 }
 
 # The source-derived build number (ios/DELIVERY.md): rises along main.
@@ -87,23 +106,41 @@ marketing() {
     echo "$v"
 }
 
-# Build, sign and publish $rev; leaves the signed bundle in $out.
-make_build() {
-    local src="$home/src" stage child ipa sum served
+# A green CI aggregate alone is not native input/lifecycle qualification.
+qualify_source() {
+    local src="$home/src" slug
+    # Older revisions shipped a CI-only ci-green. Never run that weaker
+    # historical policy; this main commit introduced exact native receipts.
+    git merge-base --is-ancestor d3d29f831c3d692ea7dca21f6fd0c7044ff8948f "$rev" ||
+        die "historical revisions without strict native qualification are unsupported"
     if [[ -e "$src/.git" ]]; then
-        command git -C "$src" checkout -q --detach --force "$rev"
+        [[ -z "$(command git -C "$src" status --porcelain)" ]] || die "phone source worktree is dirty"
+        command git -C "$src" checkout -q --detach "$rev"
     else
         git worktree prune
         git worktree add -q --detach "$src" "$rev"
     fi
+    slug="$(git remote get-url origin | sed -E 's#^.*github\.com[:/]##; s#\.git$##')"
+    (cd "$src" && GITHUB_REPOSITORY="$slug" bun tools/main.ts ci-green "$rev") ||
+        die "$short is not yet qualified by exact-source CI and native proof"
+}
+
+# Build, sign and publish $rev; leaves the signed bundle in $out.
+make_build() {
+    local src="$home/src" stage child ipa sum served
     command rm -rf "$out" && mkdir -p "$out"
     log "building $short $version ($build)"
-    (cd "$src/clients/rune" && cargo xtask ios build --target device --release \
+    (umask 022; cd "$src/clients/rune" && cargo xtask ios build --target device --release \
         --build-number "$build" --out "$out/build") >"$out/build.log" 2>&1 ||
         die "build failed: $out/build.log"
+    plutil -insert PhuxRuneSourceRevision -string "$rev" "$out/build/Phux Rune.app/Info.plist"
     child="$short-$version-$build-$(date -u +%Y%m%dT%H%M%SZ)"
-    (cd "$src/clients/rune" && cargo xtask ios package-ota --app "$out/build/Phux Rune.app" \
-        --profile "$profile" --identity "$identity" ${keychain:+--keychain "$keychain"} \
+    # fs::copy preserves the profile's private mode; stage a public bundle
+    # resource without changing the protected original or signed files.
+    cp "$profile" "$out/profile.mobileprovision"
+    chmod 644 "$out/profile.mobileprovision"
+    (umask 022; cd "$src/clients/rune" && cargo xtask ios package-ota --app "$out/build/Phux Rune.app" \
+        --profile "$out/profile.mobileprovision" --identity "$identity" ${keychain:+--keychain "$keychain"} \
         --device-udid "$udid" --base-url "$base$child/" --out "$out/ota") >"$out/package.log" 2>&1 ||
         die "signing failed: $out/package.log"
     # Publish whole or not at all: the page never sees a partial build.
@@ -130,10 +167,13 @@ install() {
         [[ -n "${quiet:-}" ]] || log "phone not reachable; $version ($build) waits on the page: $base"
         return 0
     fi
-    if ! newer "$build" "${now#* }"; then
-        [[ -n "${quiet:-}" ]] || log "phone already has ${now% *} (${now#* })"
+    if [[ "$(update_state "$now")" != older ]]; then
+        [[ -n "${quiet:-}" ]] || log "phone does not need a safe update: $now"
         return 0
     fi
+    qualify_source
+    /usr/bin/codesign --verify --strict --deep "$out/ota/Payload/Phux Rune.app" ||
+        die "signed app no longer verifies"
     log "installing $version ($build) over ${now% *} (${now#* })"
     xcrun devicectl device install app --device "$udid" "$out/ota/Payload/Phux Rune.app" \
         --timeout 120 >"$out/install.log" 2>&1 || {
@@ -156,10 +196,11 @@ deliver() {
     if [[ "$(cat "$out/rev" 2>/dev/null)" != "$rev" ]]; then
         local now
         now="$(installed)"
-        if [[ -n "$now" ]] && ! newer "$build" "${now#* }"; then
-            log "phone already has ${now% *} (${now#* }); nothing to build for $short"
+        if [[ -n "$now" ]] && [[ "$(update_state "$now")" != older ]]; then
+            log "phone does not need a safe update: $now; nothing to build for $short"
             return 0
         fi
+        qualify_source
         make_build
         # Keep the newest three signed builds for retries.
         # shellcheck disable=SC2012 # names are short hex
@@ -237,6 +278,8 @@ install_watch() {
         (cd "$home/src/clients/rune" && cargo build --locked -q -p xtask) || die "cannot build xtask"
     fi
     cp "$ota" "$home/bin/xtask"
+    cp "$apple_env" "$home/bin/apple-toolchain-env.sh"
+    cp "$phone_versions" "$home/bin/phone-version.py"
     cp "$0" "$home/bin/phone.sh" && chmod 755 "$home/bin/phone.sh"
     agent "$site_label" keep "$home/bin/xtask" ios serve-ota --directory "$site_root" \
         --base-url "${base%scheduled/}" --port "$port"
@@ -254,6 +297,8 @@ uninstall_watch() {
 }
 
 main() {
+    # Signing inputs, app containers and logs stay outside the served site.
+    umask 077
     mkdir -p "$home/out"
     case "${1:-}" in
         install-watch) install_watch "${2:-}"; return ;;

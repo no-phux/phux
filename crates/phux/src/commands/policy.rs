@@ -1,0 +1,211 @@
+//! `phux policy`: what the machine policy allows and locks, and why
+//! (`docs/security.md#machine-policy`), plus the refusal the commands that
+//! would turn a locked feature on share.
+
+use std::process::ExitCode;
+
+use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY, Store};
+use serde_json::{Value, json};
+
+use crate::commands::json_err::{CliError, codes};
+
+/// The refusal for a command that would turn `feature` on, when the
+/// machine policy locks it.
+pub(crate) fn locked(feature: Feature) -> Option<CliError> {
+    refusal(&MachinePolicy::read(), feature)
+}
+
+fn refusal(policy: &MachinePolicy, feature: Feature) -> Option<CliError> {
+    policy
+        .refusal(feature)
+        .map(|message| CliError::new(codes::PERMISSION_DENIED, message, REMEDY))
+}
+
+pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
+    let policy = MachinePolicy::read();
+    for warning in policy.warnings() {
+        warn!("{warning}");
+    }
+    if args.json.json {
+        outln!("{:#}", document(&policy));
+    } else {
+        for line in lines(&policy) {
+            outln!("{line}");
+        }
+    }
+    // An install script can check its work: only a file that cannot be
+    // trusted fails.
+    if matches!(policy.store, Store::Untrusted { .. }) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn lines(policy: &MachinePolicy) -> Vec<String> {
+    let path = policy.path.display();
+    let mut lines = match &policy.store {
+        Store::Absent => vec![format!("machine policy: none ({path} does not exist)")],
+        Store::Valid(_) => vec![policy.managed_by().map_or_else(
+            || format!("machine policy: {path}"),
+            |who| format!("machine policy: {path}, managed by {who}"),
+        )],
+        Store::Untrusted { reason, fix } => {
+            let mut lines = vec![
+                format!("machine policy: {path} cannot be trusted, so every feature is locked"),
+                format!("  {reason}"),
+            ];
+            lines.extend(fix.iter().map(|fix| format!("  to fix, run: {fix}")));
+            lines
+        }
+    };
+    for feature in Feature::ALL {
+        let state = policy
+            .lock(feature)
+            .map_or_else(|| "allowed".to_owned(), |cause| format!("locked: {cause}"));
+        lines.push(format!("{:<15}{state}", feature.name()));
+    }
+    lines
+}
+
+/// `phux policy --json`.
+fn document(policy: &MachinePolicy) -> Value {
+    let (store, reason, fix) = match &policy.store {
+        Store::Absent => ("absent", None, None),
+        Store::Valid(_) => ("valid", None, None),
+        Store::Untrusted { reason, fix } => ("untrusted", Some(reason), fix.as_ref()),
+    };
+    let min_version = match &policy.store {
+        Store::Valid(file) => file.min_version.as_deref(),
+        _ => None,
+    };
+    let features: serde_json::Map<String, Value> = Feature::ALL
+        .into_iter()
+        .map(|feature| {
+            let cause = policy.lock(feature);
+            let row = json!({
+                "allowed": cause.is_none(),
+                "key": feature.key(),
+                "cause": cause,
+            });
+            (feature.id().to_owned(), row)
+        })
+        .collect();
+    json!({
+        "schema_version": 1,
+        "path": policy.path,
+        "store": store,
+        "reason": reason,
+        "fix": fix,
+        "managed_by": policy.managed_by(),
+        "min_version": min_version,
+        "version": env!("CARGO_PKG_VERSION"),
+        "features": features,
+        "warnings": policy.warnings(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    use super::{Feature, MachinePolicy, document, lines, refusal};
+
+    fn read(text: &str, mode: u32) -> MachinePolicy {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))
+            .expect("chmod");
+        let path = dir.path().join("policy.toml");
+        std::fs::write(&path, text).expect("write");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).expect("chmod");
+        let owner = std::fs::metadata(&path).expect("stat").uid();
+        let mut policy = MachinePolicy::read_from(&path, owner);
+        // A stable path for the assertions below.
+        policy.path = "/etc/phux/policy.toml".into();
+        policy
+    }
+
+    #[test]
+    fn json_names_each_feature_with_its_key_and_cause() {
+        let policy = read("allow-relay = false\nmanaged-by = \"Example IT\"\n", 0o644);
+        let doc = document(&policy);
+        assert_eq!(doc["schema_version"], 1);
+        assert_eq!(doc["store"], "valid");
+        assert_eq!(doc["managed_by"], "Example IT");
+        assert_eq!(doc["path"], "/etc/phux/policy.toml");
+        assert_eq!(
+            doc["features"]["relay"],
+            serde_json::json!({"allowed": false, "key": "allow-relay", "cause": "allow-relay is false"})
+        );
+        for allowed in ["remote", "pairing", "forwarding"] {
+            assert_eq!(doc["features"][allowed]["allowed"], true, "{allowed}");
+            assert!(doc["features"][allowed]["cause"].is_null(), "{allowed}");
+        }
+        assert_eq!(doc["warnings"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn an_untrusted_file_locks_everything_and_prints_the_fix() {
+        let policy = read("", 0o666);
+        let doc = document(&policy);
+        assert_eq!(doc["store"], "untrusted");
+        assert!(
+            doc["fix"]
+                .as_str()
+                .expect("fix")
+                .starts_with("sudo chmod go-w ")
+        );
+        let features = doc["features"].as_object().expect("features");
+        assert_eq!(features.len(), 4);
+        assert!(features.values().all(|row| row["allowed"] == false));
+
+        let text = lines(&policy);
+        assert!(
+            text[0].ends_with("cannot be trusted, so every feature is locked"),
+            "{text:?}"
+        );
+        assert!(
+            text[2].starts_with("  to fix, run: sudo chmod go-w "),
+            "{text:?}"
+        );
+    }
+
+    #[test]
+    fn a_locked_feature_refuses_with_who_manages_it_and_how_to_look() {
+        let policy = read(
+            "allow-forwarding = false\nmanaged-by = \"Example IT\"\n",
+            0o644,
+        );
+        let err = refusal(&policy, Feature::Forwarding).expect("locked");
+        let doc = crate::commands::json_err::error_document(&err, 2);
+        assert_eq!(doc["error"]["code"], "permission_denied");
+        assert_eq!(
+            doc["error"]["message"],
+            "forwarding is turned off by the machine policy that Example IT manages on this \
+             machine: allow-forwarding is false in /etc/phux/policy.toml"
+        );
+        assert!(
+            doc["remedy"]
+                .as_str()
+                .expect("remedy")
+                .contains("`phux policy`")
+        );
+        assert_eq!(doc["exit_code"], 2);
+        assert!(refusal(&policy, Feature::Pairing).is_none());
+    }
+
+    #[test]
+    fn text_lists_one_line_per_feature() {
+        let policy = read("allow-remote = false\n", 0o644);
+        assert_eq!(
+            lines(&policy),
+            [
+                "machine policy: /etc/phux/policy.toml",
+                "remote access  locked: allow-remote is false",
+                "pairing        locked: allow-remote is false",
+                "relaying       locked: allow-remote is false",
+                "forwarding     allowed",
+            ]
+        );
+    }
+}

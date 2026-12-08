@@ -43,20 +43,18 @@ fn a_delayed_other_pane_does_not_retarget_identical_ids_after_server_replacement
 }
 
 #[test]
-fn an_other_pane_does_not_upgrade_a_captured_bootstrap_generation() {
+fn an_other_pane_follows_its_terminal_to_a_new_bootstrap_generation() {
     let replica = Replica::new(80, 24, 2);
     let client = &replica.client;
     let mut desk = replica.window();
     desk.show(&id(1), "budget");
     desk.connection.layout = Some(tree());
-    crate::wire_fixture::bootstrap(client, &id(2), [9; 2], [80, 24], b"replacement generation");
-    assert!(!desk.sync_views(client));
-    assert!(!desk.connection.others.contains_key(&id(2)));
-    // The new publication is usable by fresh intent, not by this delayed pane.
-    let source = client.view_source(&id(2), Some(&[1; 16]), 1).unwrap();
-    let view = client.create_view(&source).unwrap();
-    assert!(client.acquire_view(view).is_some());
-    client.destroy_view(view).unwrap();
+    // A resize, a lagged reader or a fresh subscription cuts the stream anew.
+    crate::wire_fixture::bootstrap(client, &id(2), [9; 2], [80, 24], b"next generation");
+    assert!(desk.sync_views(client));
+    let view = desk.connection.others[&id(2)].expect("the same terminal opens");
+    let frame = client.acquire_view(view).expect("a frame");
+    assert!(String::from_utf8_lossy(frame.buffer.cell_text(0)).starts_with('n'));
 }
 
 #[test]

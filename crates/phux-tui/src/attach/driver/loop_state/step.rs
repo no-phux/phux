@@ -33,6 +33,7 @@ impl super::SessionLoop {
             }
         }
         self.send_open_url_answers(conn).await?;
+        self.send_clipboard_refusals(conn).await?;
         self.raise_agent_question(out, sidebar);
         if self.raise_lua_question() {
             self.paint_overlay(out, sidebar);

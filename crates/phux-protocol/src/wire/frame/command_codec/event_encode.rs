@@ -125,6 +125,10 @@ pub(in crate::wire) fn encode_agent_event(event: &AgentEvent, enc: &mut Encoder<
                 body_enc.write_str(url);
                 crate::wire::frame::EVENT_TAG_OPEN_URL
             }
+            AgentEvent::Clipboard { text } => {
+                body_enc.write_option(text.as_deref(), Encoder::write_str);
+                crate::wire::frame::EVENT_TAG_CLIPBOARD
+            }
             org @ (AgentEvent::SessionCreated { .. }
             | AgentEvent::SessionRenamed { .. }
             | AgentEvent::SessionProjectSet { .. }

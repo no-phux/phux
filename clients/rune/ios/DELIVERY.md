@@ -5,7 +5,7 @@ iPhone without TestFlight, one command for every step below:
 
 ```sh
 just phone                      # the newest main whose ci passed
-just phone --rev main           # main as it is now, green or not
+just phone --rev main           # main as it is now, once fully qualified
 just phone install-watch        # LaunchAgents: the page, and a pass every 15 minutes
 just phone uninstall-watch      # both; the page goes offline
 ```
@@ -18,6 +18,14 @@ meanwhile. Its logs, page and signed builds live in `~/.local/state/phux-phone`
 (`RUNE_PHONE_HOME`); a warm worktree there keeps each build incremental.
 Rerun `install-watch` after `phone.sh` changes. The upstream follower no
 longer delivers the phone.
+
+Both the command and installed watcher select native Apple host tools before
+compiling Cargo's xtask. They discard inherited Nix SDK/compiler/linker
+overrides, including a stale PATH captured without `IN_NIX_SHELL`. The watcher
+installs its shared Apple environment helper alongside the script. Private
+outputs stay owner-only; app resources are built with normal deployment modes,
+and a readable profile copy is staged before signing without changing the
+protected original.
 
 Its private configuration is `~/.config/phux/phone.json`
 (`RUNE_PHONE_CONFIG`), **outside Git and outside the public website**:
@@ -56,7 +64,9 @@ receipts, app containers and logs are never web content.
 ## Reconcile before building or signing
 
 Select the newest main revision whose `ci` workflow passed on push; an
-explicit `--rev` is the caller's choice instead. A release is not required.
+explicit `--rev` is the caller's choice instead. Both paths require the
+canonical exact-source `ci-green` check, including full native qualification,
+before building or installing. A release is not required.
 Desktop publication does not install the phone; a debug simulator artifact
 is not a device build.
 
@@ -73,6 +83,8 @@ xcrun devicectl device info apps --device REGISTERED_PHONE_UDID \
 Compare the app's `version` and `bundleVersion` numerically with the candidate.
 Stop if it already matches or is newer; never downgrade. In particular, a
 locked signing keychain must not make an already-current phone falsely pending.
+Either newer marketing **or** newer build stops the update, even when the
+other number is older. Trailing zero components compare numerically equal.
 An unavailable query leaves the installed state unknown, even when an earlier
 receipt exists. Signing an OTA fallback can still be useful, but does not prove
 the phone needs or received it.

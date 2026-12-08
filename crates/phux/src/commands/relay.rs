@@ -101,6 +101,13 @@ pub(crate) enum RelayAction {
 
 /// Dispatch a `phux relay` action.
 pub(crate) fn run_relay(action: RelayAction, socket: Option<PathBuf>) -> ExitCode {
+    let json = match &action {
+        RelayAction::Run { .. } => false,
+        RelayAction::Pair { json, .. } | RelayAction::Connect { json, .. } => json.json,
+    };
+    if let Some(err) = super::policy::locked(phux_config::machine_policy::Feature::Relay) {
+        return json_err::emit(json, &err, 2);
+    }
     match action {
         RelayAction::Run { listen, max_conns } => {
             guarded(false, || run_relay_run(listen, max_conns))

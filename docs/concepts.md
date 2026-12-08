@@ -133,7 +133,8 @@ phux rm @4         # forget it instead
 ```
 
 `phux restore` never replays an agent's one-shot task, and never types into
-a program. It starts your default shell, enabled agent integrations, a
+a program. It starts your default shell, another shell listed in
+`/etc/shells` that a pane was started as, enabled agent integrations, a
 trusted OSC 7577 resume, and legacy `[[restore.program]]` resumes. Any other
 saved command is refused, and nothing runs, until you review its exact recipe
 and type yes: `phux relaunch ^KEY --approve-raw`, with the key `phux restore`

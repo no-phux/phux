@@ -23,7 +23,8 @@ impl super::SessionLoop {
             &mut self.next_request_id,
         )
         .await?;
-        self.watch_notify_modes(conn).await
+        self.watch_notify_modes(conn).await?;
+        self.watch_unseen(conn).await
     }
 
     /// Refresh peer arrangements (read off the loop by the peer reader),

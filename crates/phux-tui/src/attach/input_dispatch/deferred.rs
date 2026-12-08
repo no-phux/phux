@@ -61,7 +61,8 @@ fn apply_close_view(
         );
         return false;
     };
-    match crate::attach::actions::apply_terminal_closed(&workspace.groups[index].state, target) {
+    let state = &workspace.groups[index].state;
+    match crate::attach::actions::apply_terminal_closed(state, target, None) {
         Ok(state) => workspace.groups[index].state = state,
         Err(err) => {
             tracing::info!(

@@ -56,6 +56,7 @@ pub(crate) mod audit;
 pub(crate) mod bootstrap;
 pub(crate) mod channel;
 pub(crate) mod chat;
+pub(crate) mod clipboard;
 pub(crate) mod completers;
 pub(crate) mod completion;
 pub(crate) mod config;
@@ -106,6 +107,7 @@ pub(crate) mod pick;
 pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
+pub(crate) mod policy;
 pub(crate) mod program_resume;
 pub(crate) mod project;
 pub(crate) mod public_api;
@@ -239,6 +241,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         Command::Terminfo(..) => Some("terminfo"),
         Command::Host(..) => Some("host"),
         Command::Relay(..) => Some("relay"),
+        Command::Policy(..) => Some("policy"),
         // Minting asks the server what it has bound; the
         // lifecycle actions only edit the store.
         Command::Pair(PairArgs { action, .. }) => match action {

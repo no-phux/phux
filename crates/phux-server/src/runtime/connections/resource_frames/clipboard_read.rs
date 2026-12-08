@@ -16,7 +16,9 @@ use super::ResourceFrame;
 /// the rule, so it is dropped.
 const SELECTIONS: &[u8] = b"cp";
 
-/// The input to write for an admissible reply, after recording it.
+/// The input to write for an admissible reply, after recording it; none
+/// when a paste the client was asked for (`crate::runtime::clipboard`)
+/// takes the text instead.
 pub(super) fn admit(
     ctx: &ResourceFrame<'_>,
     terminal_id: &WireResourceId,
@@ -40,5 +42,9 @@ pub(super) fn admit(
             "bytes": text.0.len(),
         }),
     );
+    let text = ctx.state.with_mut(|s| {
+        s.clipboard_pastes_mut()
+            .take_reply(ctx.client_id, terminal_id, text)
+    })?;
     Some(TerminalInput::ClipboardReply { selection, text })
 }

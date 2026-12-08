@@ -31,6 +31,11 @@ impl Default for FocusReports {
 }
 
 impl FocusReports {
+    /// Whether the outer terminal window has focus.
+    pub(super) const fn outer(&self) -> bool {
+        self.outer
+    }
+
     /// Follow the outer terminal window's focus.
     pub(super) const fn set_outer(&mut self, focused: bool) {
         self.outer = focused;
@@ -180,7 +185,7 @@ impl FocusHistory {
         }
     }
 
-    #[cfg(test)]
+    /// The pane focused before the current one, as last recorded.
     pub(super) const fn previous(&self) -> Option<&ResourceId> {
         self.previous.as_ref()
     }

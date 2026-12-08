@@ -70,6 +70,7 @@ pub const ACTION_NAMES: &[&str] = &[
     "focus-pane",
     "display-panes",
     "next-attention",
+    "next-unseen",
     "return-from-attention",
     "switch-session",
     "switch-host",

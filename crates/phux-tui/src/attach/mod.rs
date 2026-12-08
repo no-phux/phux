@@ -71,6 +71,8 @@ mod surface_leaf;
 mod sync_input;
 mod terminal_probe;
 mod tty_input;
+// `phux.unseen/v1` marks and the `next-unseen` walk.
+mod unseen;
 pub mod update_notice;
 
 // The headless attach vocabulary, owned by `phux_client`.

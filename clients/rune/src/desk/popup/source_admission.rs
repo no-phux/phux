@@ -139,7 +139,7 @@ fn delayed_popup_layout_never_spawns_on_a_replaced_server_or_runtime_owner() {
 }
 
 #[test]
-fn a_captured_popup_source_is_reused_offline_but_never_upgraded_after_generation_replacement() {
+fn a_captured_popup_source_is_reused_offline_and_follows_a_new_generation() {
     for replace_generation in [false, true] {
         let replica = replica();
         let client = &replica.client;
@@ -160,16 +160,11 @@ fn a_captured_popup_source_is_reused_offline_but_never_upgraded_after_generation
         rt.update(|desk, tx| {
             desk.tend_popup(client, tx);
         });
-        assert_eq!(
-            rt.state.connection.popup.command().is_none(),
-            replace_generation
-        );
-        if !replace_generation {
-            let reopened = rt.state.connection.popup.view_of(&id(2)).unwrap();
-            assert_ne!(reopened, old_view);
-            rt.update(|desk, _| desk.close_popup(client, false));
-            assert!(client.view_generation(reopened).is_none());
-        }
+        assert!(rt.state.connection.popup.command().is_some());
+        let reopened = rt.state.connection.popup.view_of(&id(2)).unwrap();
+        assert_ne!(reopened, old_view);
+        rt.update(|desk, _| desk.close_popup(client, false));
+        assert!(client.view_generation(reopened).is_none());
         assert!(client.acquire_view(sibling).is_some());
         assert_no_termination_or_detach(client);
         client.destroy_view(sibling).unwrap();

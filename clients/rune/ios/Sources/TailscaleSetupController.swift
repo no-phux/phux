@@ -81,7 +81,7 @@ final class TailscaleSetupController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0: "Signing in adds a discovery-only Phux Rune device to your tailnet. Its state stays on this phone, outside backups. No logs are uploaded."
-        case 1: message ?? "Choose an online Mac or Linux computer. Rune signs in to it over SSH once to get a pairing code; there's nothing else to type."
+        case 1: message ?? "Choose an online Mac or Linux computer. Rune signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
         default: "Keep the Tailscale app connected to the same tailnet. Rune's discovery does not replace the phone's VPN. If SSH is unavailable, scan a pairing QR instead."
         }
     }
@@ -157,6 +157,7 @@ final class TailscaleSetupController: UITableViewController {
         }
         let peer = snapshot.peers[index]
         var row = Row(title: peer.name, detail: peer.dnsName, icon: "desktopcomputer")
+        if let jump = SSHAccountPrompt.jumpHost(for: peer) { row.detail = "\(peer.dnsName) · via \(jump)" }
         if selected == peer.id {
             row.title = "Getting a code from \(peer.name)…"
             row.busy = true
@@ -204,6 +205,44 @@ final class TailscaleSetupController: UITableViewController {
             : Row(title: "Turn on Tailscale", detail: "Install or open the Tailscale app and connect it", icon: "shield.slash")
     }
 
+    override func tableView(_ tableView: UITableView,
+                            trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath) -> UISwipeActionsConfiguration? {
+        guard indexPath.section == 1, indexPath.row < snapshot.peers.count, pairing == nil else { return nil }
+        let peer = snapshot.peers[indexPath.row]
+        let edit = UIContextualAction(style: .normal, title: "Jump Host") { [weak self] _, _, done in
+            done(true)
+            self?.editJumpHost(peer)
+        }
+        return UISwipeActionsConfiguration(actions: [edit])
+    }
+
+    private func editJumpHost(_ peer: TailnetPeer) {
+        let alert = SSHAccountPrompt.jumpEditor(peer: peer, current: SSHAccountPrompt.jumpHost(for: peer)) {
+            [weak self] spec in
+            guard let self else { return }
+            if let spec, TailnetJumpHost.parse(spec, fallbackUser: "account", among: self.snapshot.peers) == nil {
+                let problem = UIAlertController.dark(title: "No computer named that",
+                    message: "Name a computer on your tailnet, as account@computer or just the computer.")
+                problem.addAction(UIAlertAction(title: "OK", style: .cancel))
+                self.present(problem, animated: true)
+                return
+            }
+            SSHAccountPrompt.rememberJumpHost(spec, for: peer)
+            self.refresh()
+        }
+        present(alert, animated: true)
+    }
+
+    /// The computer `peer` is reached through, signing in as `username`
+    /// unless the spec names an account. Nil when none is set.
+    private func jumpHost(for peer: TailnetPeer, username: String) throws -> TailnetJumpHost? {
+        guard let spec = SSHAccountPrompt.jumpHost(for: peer) else { return nil }
+        guard let jump = TailnetJumpHost.parse(spec, fallbackUser: username, among: snapshot.peers) else {
+            throw TailnetPairingError.jumpHost(spec, .unreachable("not in the netmap"))
+        }
+        return jump
+    }
+
     override func tableView(_ tableView: UITableView, shouldHighlightRowAt indexPath: IndexPath) -> Bool {
         action(at: indexPath) != nil
     }
@@ -244,13 +283,16 @@ final class TailscaleSetupController: UITableViewController {
     }
 
     private func confirmSSH(_ peer: TailnetPeer, username: String? = nil) {
-        let alert = SSHAccountPrompt.make(peer: peer, username: username ?? SSHAccountPrompt.saved(for: peer)) {
-            [weak self] user, password in self?.pair(peer, username: user, password: password)
+        let jump = try? jumpHost(for: peer, username: "account")
+        let alert = SSHAccountPrompt.make(peer: peer, username: username ?? SSHAccountPrompt.saved(for: peer),
+                                          jump: jump?.peer) {
+            [weak self] user, password, jumpPassword in
+            self?.pair(peer, username: user, password: password, jumpPassword: jumpPassword)
         }
         present(alert, animated: true)
     }
 
-    private func pair(_ peer: TailnetPeer, username: String, password: String?) {
+    private func pair(_ peer: TailnetPeer, username: String, password: String?, jumpPassword: String?) {
         guard pairing == nil else { return }
         selected = peer.id; checkURL = nil; message = nil
         OnboardingStatus.record(.connecting, peer: peer)
@@ -261,8 +303,10 @@ final class TailscaleSetupController: UITableViewController {
                 self?.refresh()
             }
             do {
+                var jump = try self?.jumpHost(for: peer, username: username)
+                jump?.password = jumpPassword
                 let link = try await TailnetPairing.bootstrap(peer: peer, username: username,
-                    password: password, onBanner: { [weak self] banner in
+                    password: password, through: jump, onBanner: { [weak self] banner in
                         Task { @MainActor [weak self] in self?.checkBanner(banner) }
                     })
                 guard !Task.isCancelled, let self else { return }

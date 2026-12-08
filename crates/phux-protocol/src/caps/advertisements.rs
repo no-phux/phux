@@ -91,6 +91,9 @@ pub struct ClientCapabilities {
     /// answers `open_url` events (HELLO field 14). Only such a client is sent
     /// one.
     pub open_url: bool,
+    /// The client handles `clipboard` events as its focused pane's OSC 52
+    /// writes and reads (HELLO field 15). Only such a client is sent one.
+    pub clipboard: bool,
 }
 
 /// Effective default colors reported by the client's outer terminal.
@@ -133,6 +136,7 @@ impl ClientCapabilities {
             platform: None,
             credential_approvals: false,
             open_url: false,
+            clipboard: false,
         }
     }
 
@@ -140,6 +144,7 @@ impl ClientCapabilities {
         const fn with_platform(platform: Option<ClientPlatform>) => platform;
         const fn with_credential_approvals(enabled: bool) => credential_approvals;
         const fn with_open_url(enabled: bool) => open_url;
+        const fn with_clipboard(enabled: bool) => clipboard;
         const fn with_resource_kinds(kinds: ResourceKindSet) => resource_kinds;
         const fn with_compression(compression: CompressionSet) => compression;
     }

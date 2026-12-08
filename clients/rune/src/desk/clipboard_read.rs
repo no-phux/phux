@@ -7,12 +7,14 @@
 //! denies; allowing waits out [`PROMPT_ARMING`]). Only the terminal with the keyboard, in a focused window, may
 //! read, and one terminal asks at most once per [`PROMPT_COOLDOWN`]. This
 //! machine has no primary selection, so a read of `p` is never answered.
+//! A pane's `phux clipboard paste` is the same read, told why when refused.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use phux_client_core::engine::ClipboardSelection;
 use phux_config_core::ClipboardRead;
+use phux_protocol::clipboard::ClipboardRefusal;
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, Tx};
 
@@ -72,6 +74,7 @@ impl Desk {
         tx: &mut Tx,
     ) -> bool {
         if !self.terminal_has_keyboard(&terminal) || selection != ClipboardSelection::Clipboard {
+            self.refuse_clipboard_read(&terminal, ClipboardRefusal::Unavailable);
             return false;
         }
         let reads = &mut self.connection.resources.clipboard_reads;
@@ -88,6 +91,12 @@ impl Desk {
             .get(&terminal)
             .is_some_and(|at| now.duration_since(*at) < PROMPT_COOLDOWN);
         if policy != ClipboardRead::Ask || recently || self.pending.is_some() {
+            let reason = if policy == ClipboardRead::Deny {
+                ClipboardRefusal::Disabled
+            } else {
+                ClipboardRefusal::Unavailable
+            };
+            self.refuse_clipboard_read(&terminal, reason);
             return false;
         }
         reads.asked.insert(terminal.clone(), now);
@@ -108,7 +117,10 @@ impl Desk {
         };
         let armed = asked.is_none_or(|at| at.elapsed() >= PROMPT_ARMING);
         match &event.key {
-            Key::Escape => self.pending = None,
+            Key::Escape => {
+                self.decline_clipboard_read();
+                self.pending = None;
+            }
             Key::Enter if armed => self.accept_clipboard(false, tx),
             Key::Text(a) if read && armed && a.eq_ignore_ascii_case("a") => {
                 self.accept_clipboard(true, tx);
@@ -136,6 +148,24 @@ impl Desk {
         }
     }
 
+    /// Escape or cancel on a held read.
+    pub(super) fn decline_clipboard_read(&mut self) {
+        let held = self
+            .pending
+            .take_if(|pending| matches!(pending, Pending::ClipboardRead(..)));
+        if let Some(Pending::ClipboardRead(terminal, _)) = held {
+            self.refuse_clipboard_read(&terminal, ClipboardRefusal::Declined);
+        }
+    }
+
+    /// Tell a `phux clipboard paste` waiting on `terminal` why it gets
+    /// nothing; a program's own read just goes unanswered.
+    fn refuse_clipboard_read(&self, terminal: &ResourceId, reason: ClipboardRefusal) {
+        if let Some(client) = &self.connection.client {
+            client.with_control(|control| control.refuse_clipboard_read(terminal, reason));
+        }
+    }
+
     /// Read this machine's clipboard and send it to `terminal`, if it still
     /// has the keyboard when the clipboard answers.
     fn answer_clipboard_read(
@@ -150,8 +180,11 @@ impl Desk {
             if !fence
                 .as_ref()
                 .is_some_and(|fence| fence.is_current(&desk.connection))
-                || !desk.terminal_has_keyboard(&terminal)
             {
+                return;
+            }
+            if !desk.terminal_has_keyboard(&terminal) {
+                desk.refuse_clipboard_read(&terminal, ClipboardRefusal::Unavailable);
                 return;
             }
             if let Some(client) = &desk.connection.client {
@@ -257,6 +290,69 @@ mod tests {
                 .contains(&id(1))
         );
         assert_eq!(rt.state.pending, None);
+    }
+
+    /// The refusals of terminal 1's waiting paste sent since the last call.
+    fn refusals(desk: &Desk) -> Vec<ClipboardRefusal> {
+        use phux_protocol::clipboard::ClipboardOp;
+        use phux_protocol::wire::frame::{Command, FrameKind};
+        let client = desk.connection.client.as_ref().expect("connected");
+        client
+            .take_outbound()
+            .iter()
+            .filter_map(|bytes| match phux_wire_fixtures::decode_one(bytes) {
+                FrameKind::Command {
+                    command:
+                        Command::Clipboard {
+                            terminal_id,
+                            op: ClipboardOp::Refuse { reason },
+                        },
+                    ..
+                } if terminal_id == id(1) => Some(reason),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// [`window`] on a connection where terminal 1 asked to paste.
+    fn pasting(policy: ClipboardRead) -> Runtime<Desk> {
+        use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
+        use phux_protocol::input::focus::FocusEvent;
+        use phux_protocol::wire::frame::{AgentEvent, FrameKind};
+        let mut rt = window(policy);
+        let replies = ServerFeatureExtSet::with(&[ServerFeatureExt::ClipboardRead]);
+        let caps = ServerCapabilities::new().with_features_ext(replies);
+        let replica = crate::test_support::terminal::Replica::with_capabilities(20, 4, 1, caps);
+        replica.client.with_control(|control| {
+            control.send_focus(&id(1), FocusEvent::Gained);
+            control
+                .feed(FrameKind::Event {
+                    terminal: Some(id(1)),
+                    event: AgentEvent::Clipboard { text: None },
+                    stamp: None,
+                })
+                .unwrap();
+        });
+        let _ = replica.client.take_outbound();
+        rt.state.connection.client = Some(replica.client);
+        rt
+    }
+
+    #[test]
+    fn a_waiting_paste_hears_why_it_was_refused() {
+        let mut rt = pasting(ClipboardRead::Deny);
+        rt.update(|d, tx| assert!(!d.clipboard_read(id(1), C, tx)));
+        assert_eq!(refusals(&rt.state), [ClipboardRefusal::Disabled]);
+
+        let mut rt = pasting(ClipboardRead::Ask);
+        rt.update(|d, tx| {
+            assert!(d.clipboard_read(id(1), C, tx));
+            assert_eq!(
+                d.clipboard_key(&crate::keys::plain(Key::Escape), tx),
+                Some(true)
+            );
+        });
+        assert_eq!(refusals(&rt.state), [ClipboardRefusal::Declined]);
     }
 
     #[test]

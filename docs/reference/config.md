@@ -406,11 +406,14 @@ which-key-delay-ms = 400
 
 # Agents. A opens every agent with its state and whether it needs you;
 # a steps the sidebar's agent filter (all, this session's, needs you);
-# q jumps to the next pane waiting for an answer and Q goes back.
+# q jumps to the next pane waiting for an answer and Q goes back. v visits
+# the waiting panes, then what nobody has seen yet (a finished agent, a
+# bell, new output), oldest first, in every session.
 "A" = "agent-fleet"
 "a" = "agents-filter"
 "q" = "next-attention"
 "Q" = "return-from-attention"
+"v" = "next-unseen"
 
 # Settings page.
 "S" = "settings"

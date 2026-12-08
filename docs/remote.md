@@ -97,6 +97,9 @@ the digest the destination verified.
 | unset or `local` | The local socket only. A configured network listener or relay makes the server refuse to start. |
 | `paired` | The local socket, plus network connections with an enrolled client certificate and a token. |
 
+An administrator can lock remote access off for every user of a machine
+([machine policy](./security.md#machine-policy)).
+
 The certificate is issued by the server's own certificate authority, which
 the client pins at pairing and checks on every connection. A token alone
 never gets anyone in. Certificates from `phux host add` last 90 days;

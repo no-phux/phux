@@ -3,6 +3,7 @@
 
 mod agents;
 mod attach;
+mod clipboard;
 mod credentials;
 mod git;
 mod machines;
@@ -23,6 +24,7 @@ mod terminfo;
 
 pub(crate) use self::agents::*;
 pub(crate) use self::attach::*;
+pub(crate) use self::clipboard::*;
 pub(crate) use self::credentials::*;
 pub(crate) use self::git::*;
 pub(crate) use self::machines::*;
@@ -125,6 +127,13 @@ pub(crate) enum Command {
         surface = "extended"
     )]
     OpenUrl(OpenUrlArgs),
+
+    #[usage(
+        help_heading = "Tabs and panes",
+        display_order = 51,
+        surface = "extended"
+    )]
+    Clipboard(ClipboardArgs),
 
     #[usage(help_heading = "Sessions", display_order = 15)]
     Detach(DetachArgs),
@@ -367,6 +376,9 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Machines", display_order = 92)]
     Service(ServiceArgs),
+
+    #[usage(help_heading = "Machines", display_order = 96, surface = "extended")]
+    Policy(PolicyArgs),
     #[usage(help_heading = "Scripting", display_order = 143)]
     Completion(CompletionArgs),
 

@@ -27,6 +27,26 @@ fn a_captured_focus_source_cannot_rebind_identical_wire_ids_on_another_server() 
 }
 
 #[test]
+fn a_captured_terminal_opens_again_after_a_reconnect_to_the_same_server() {
+    let replica = Replica::durable(80, 24, 2);
+    let client = &replica.client;
+    let mut desk = replica.window();
+    desk.show(&id(2), "budget");
+    desk.show(&id(1), "budget");
+    desk.refresh_layout(client); // `2` leaves the screen, and its view goes.
+    assert!(desk.connection.others.is_empty());
+    replica.replace_server(1); // The same incarnation streams each terminal anew.
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
+    rt.update(|desk, tx| {
+        desk.observe(client, client.take_activity(), tx);
+        // Where a closed tab lands, chosen from what the server lists now.
+        desk.want_automatic(id(2));
+        assert!(desk.open_wanted(client));
+        assert_eq!(desk.shown_resource(), Some(&id(2)));
+    });
+}
+
+#[test]
 fn waiting_for_a_first_source_does_not_upgrade_to_a_new_epoch_even_on_the_same_server() {
     for server in [1, 2] {
         let replica = Replica::pending(80, 24, 2);

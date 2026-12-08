@@ -106,6 +106,7 @@ pub(super) const ACTION_ORDER: &[&str] = &[
     "show-help",
     "agent-fleet",
     "next-attention",
+    "next-unseen",
     "return-from-attention",
     "toggle-sidebar",
     "settings",

@@ -145,6 +145,13 @@ pub(crate) const COMMAND_TAG_SHARE: u8 = 0x59;
 /// Wire tag for [`Command::AgentSessionEndpoint`], gated on
 /// `features_ext2.AGENT_SESSION_ENDPOINT`.
 pub(crate) const COMMAND_TAG_AGENT_SESSION_ENDPOINT: u8 = 0x5a;
+/// Wire tag for [`Command::Clipboard`] carrying `ClipboardOp::Copy`, gated
+/// on `features_ext2.CLIPBOARD`.
+pub(crate) const COMMAND_TAG_CLIPBOARD_COPY: u8 = 0x5b;
+/// Wire tag for [`Command::Clipboard`] carrying `ClipboardOp::Paste`.
+pub(crate) const COMMAND_TAG_CLIPBOARD_PASTE: u8 = 0x5c;
+/// Wire tag for [`Command::Clipboard`] carrying `ClipboardOp::Refuse`.
+pub(crate) const COMMAND_TAG_CLIPBOARD_REFUSE: u8 = 0x5d;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.

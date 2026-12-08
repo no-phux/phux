@@ -156,6 +156,10 @@ pub static KINDS: [KindSpec; 5] = [
             "CHECKOUT" => Command(COMMAND_TAG_CHECKOUT) [C_CHECKOUT] ext(Checkout);
             "OPEN_URL" => Command(COMMAND_TAG_OPEN_URL) [C_OPEN_URL] ext(OpenUrl);
             "OPEN_URL_REPLY" => Command(COMMAND_TAG_OPEN_URL_REPLY) [C_OPEN_URL] ext(OpenUrl);
+            "CLIPBOARD_COPY" => Command(COMMAND_TAG_CLIPBOARD_COPY) [C_CLIPBOARD] ext2(Clipboard);
+            "CLIPBOARD_PASTE" => Command(COMMAND_TAG_CLIPBOARD_PASTE) [C_CLIPBOARD] ext2(Clipboard);
+            "CLIPBOARD_REFUSE" => Command(COMMAND_TAG_CLIPBOARD_REFUSE) [C_CLIPBOARD]
+                ext2(Clipboard);
             "TRANSCRIBE" => Command(COMMAND_TAG_TRANSCRIBE) [C_TRANSCRIBE] feature(Transcribe);
             "GET_TERMINAL_STATE" => Command(COMMAND_TAG_GET_TERMINAL_STATE) [C_GET_TERMINAL_STATE];
             "ACQUIRE_INPUT" => Command(COMMAND_TAG_ACQUIRE_INPUT) [C_INPUT_LEASE];
@@ -177,6 +181,7 @@ pub static KINDS: [KindSpec; 5] = [
             "cwd_changed" => EVENT_TAG_CWD_CHANGED;
             "input_activity" => EVENT_TAG_INPUT_ACTIVITY;
             "open_url" => EVENT_TAG_OPEN_URL;
+            "clipboard" => EVENT_TAG_CLIPBOARD;
         },
         metadata_keys: &[
             RESOURCE_AGENT_KEY,

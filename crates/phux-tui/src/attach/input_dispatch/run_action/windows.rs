@@ -55,7 +55,8 @@ pub(in crate::attach) fn close_view(
         effects.bell = true;
         return;
     };
-    match actions::apply_terminal_closed(&ctx.workspace.groups[index].state, &target) {
+    let previous = ctx.focus_history.previous();
+    match actions::apply_terminal_closed(&ctx.workspace.groups[index].state, &target, previous) {
         Ok(state) => ctx.workspace.groups[index].state = state,
         Err(err) => {
             tracing::warn!(error = %err, "close-view: the layout could not fold the view");

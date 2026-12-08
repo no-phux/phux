@@ -23,7 +23,8 @@ use super::{
 };
 use crate::wire::frame::{
     COMMAND_TAG_AGENT_OFFER, COMMAND_TAG_AGENT_REPLY, COMMAND_TAG_ARRANGEMENT_LOCK,
-    COMMAND_TAG_ARRANGEMENT_REPLACE, COMMAND_TAG_CHECKOUT, COMMAND_TAG_CREDENTIALS,
+    COMMAND_TAG_ARRANGEMENT_REPLACE, COMMAND_TAG_CHECKOUT, COMMAND_TAG_CLIPBOARD_COPY,
+    COMMAND_TAG_CLIPBOARD_PASTE, COMMAND_TAG_CLIPBOARD_REFUSE, COMMAND_TAG_CREDENTIALS,
     COMMAND_TAG_DELEGATE_AGENT, COMMAND_TAG_DESCRIBE_API, COMMAND_TAG_FORWARD_CLOSE,
     COMMAND_TAG_FORWARD_OPEN, COMMAND_TAG_FORWARD_READ, COMMAND_TAG_FORWARD_WRITE,
     COMMAND_TAG_GET_CREATION, COMMAND_TAG_GET_ORGANIZATION, COMMAND_TAG_HOST_CHECKLIST,
@@ -119,6 +120,9 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
             super::forward::decode_op(tag, dec).map(|op| Command::Forward { op })
         }
         COMMAND_TAG_OPEN_URL | COMMAND_TAG_OPEN_URL_REPLY => super::open_url::decode(tag, dec),
+        COMMAND_TAG_CLIPBOARD_COPY | COMMAND_TAG_CLIPBOARD_PASTE | COMMAND_TAG_CLIPBOARD_REFUSE => {
+            super::clipboard::decode(tag, dec)
+        }
         crate::wire::frame::COMMAND_TAG_SHARE => super::json_decode::decode_share_command(dec),
         crate::wire::frame::COMMAND_TAG_AGENT_SESSION_ENDPOINT => {
             Ok(Command::AgentSessionEndpoint {

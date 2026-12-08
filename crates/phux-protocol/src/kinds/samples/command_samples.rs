@@ -66,10 +66,11 @@ const fn command_variant(command: &Command) -> usize {
         Command::SessionEnsure { .. } => 51,
         Command::Share { .. } => 62,
         Command::AgentSessionEndpoint { .. } => 63,
+        Command::Clipboard { .. } => 64,
     }
 }
 
-const COMMAND_VARIANTS: usize = 64;
+const COMMAND_VARIANTS: usize = 65;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -479,6 +480,31 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 },
             },
             &C_OPEN_URL,
+        ),
+        (
+            Command::Clipboard {
+                terminal_id: terminal(),
+                op: crate::clipboard::ClipboardOp::Copy {
+                    text: "copied".to_owned(),
+                },
+            },
+            &C_CLIPBOARD,
+        ),
+        (
+            Command::Clipboard {
+                terminal_id: terminal(),
+                op: crate::clipboard::ClipboardOp::Paste,
+            },
+            &C_CLIPBOARD,
+        ),
+        (
+            Command::Clipboard {
+                terminal_id: terminal(),
+                op: crate::clipboard::ClipboardOp::Refuse {
+                    reason: crate::clipboard::ClipboardRefusal::Disabled,
+                },
+            },
+            &C_CLIPBOARD,
         ),
         (
             Command::Transcribe {

@@ -2541,6 +2541,68 @@ Global flags:
       --color <WHEN>    Colour: auto (default), always, never
 ```
 
+## `phux clipboard`
+
+```text
+Copy to or paste from your own clipboard
+
+Reaches the clipboard of the person typing in this pane, on their machine,
+through the attached client that last typed here. Run inside a phux pane. That
+client treats a copy as the pane's OSC 52 write and a paste as its OSC 52 read:
+`defaults.clipboard-write` and `defaults.clipboard-read` apply, with the same
+prompt. A paste exits 1 when no attached client can answer, the read is denied
+or declined, or nobody answers for 60 seconds.
+
+Usage: phux clipboard <SUBCOMMAND>
+
+Commands:
+  copy   Put standard input (UTF-8, at most 1 MiB) on the clipboard
+  paste  Print the clipboard
+  help   Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ echo hi | phux clipboard copy
+
+    $ phux clipboard paste > notes.txt
+```
+
+## `phux clipboard copy`
+
+```text
+Put standard input (UTF-8, at most 1 MiB) on the clipboard
+
+Usage: phux clipboard copy
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux clipboard paste`
+
+```text
+Print the clipboard
+
+Usage: phux clipboard paste
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux completion`
 
 ```text
@@ -6315,6 +6377,34 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
       --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux policy`
+
+```text
+Show what this machine's administrator turned off
+
+Reads the machine policy at `/etc/phux/policy.toml`, which only root can write
+and no user config overrides, and prints each feature it covers as allowed or
+locked, with the key that locked it and who manages the machine. Exits 1 when
+the file cannot be trusted (not owned by root, or writable by other users),
+which locks every feature, and prints the command that fixes it. Needs no
+server.
+
+Usage: phux policy [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux policy
+
+    $ phux policy --json
 ```
 
 ## `phux project`

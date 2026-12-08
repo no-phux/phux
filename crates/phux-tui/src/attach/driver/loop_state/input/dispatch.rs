@@ -8,6 +8,10 @@ use super::super::{
 impl super::super::SessionLoop {
     /// Build the dispatch context and run the batch through the resolver,
     /// the overlay stack, and the pane input pipe.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one field per line of the dispatch context it lends"
+    )]
     pub(in crate::attach::driver::loop_state) async fn dispatch_input<
         W: crate::attach::RenderSink,
     >(
@@ -72,6 +76,7 @@ impl super::super::SessionLoop {
             drag: &mut self.drag,
             mouse_optout: &mut self.mouse_optout,
             attention_navigation: &mut self.attention_navigation,
+            unseen: &mut self.unseen,
             lua_owner: &self.lua.owner,
             plugin_sessions: &mut self.plugin_sessions,
             plugin_catalog: &self.settings.catalog,

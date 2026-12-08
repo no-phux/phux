@@ -1,0 +1,196 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { repoPath } from "../lib/repo.ts";
+
+const PHONE = readFileSync(repoPath("clients/rune/ios/phone.sh"), "utf8");
+const APPLE = readFileSync(repoPath("dev/lib/apple-toolchain-env.sh"), "utf8");
+const VERSIONS = readFileSync(repoPath("clients/rune/ios/phone-version.py"), "utf8");
+
+function environment(
+  installed: boolean,
+  body = "/usr/bin/env",
+  exitCode = 0,
+): Record<string, string> {
+  const root = mkdtempSync(join(tmpdir(), "phone-env-"));
+  const script = join(root, installed ? "bin/phone.sh" : "clients/rune/ios/phone.sh");
+  const helper = join(
+    root,
+    installed ? "bin/apple-toolchain-env.sh" : "dev/lib/apple-toolchain-env.sh",
+  );
+  mkdirSync(dirname(script), { recursive: true });
+  mkdirSync(dirname(helper), { recursive: true });
+  writeFileSync(helper, APPLE);
+  writeFileSync(join(dirname(script), "phone-version.py"), VERSIONS);
+  writeFileSync(script, PHONE.replace(/\nmain "\$@"\s*$/, `\n${body}\n`));
+  try {
+    const result = Bun.spawnSync(["/bin/bash", script], {
+      env: {
+        ...process.env,
+        HOME: root,
+        PATH: `/nix/store/stale/bin:${process.env["PATH"]}`,
+        RUNE_PHONE_REPO: repoPath("."),
+        RUNE_PHONE_CONFIG: join(root, "private.json"),
+        IN_NIX_SHELL: "",
+        CC: "/nix/store/stale/cc",
+        SDKROOT: "/nix/store/stale/sdk",
+        DEVELOPER_DIR: "/nix/store/stale/developer",
+        NIX_LDFLAGS: "-L/nix/store/stale/lib",
+        RUSTFLAGS: "-L/nix/store/stale/lib",
+        RUSTC_WRAPPER: "/nix/store/stale/wrapper",
+        CARGO_TARGET_DIR: "/other/worktree/target",
+        PHUX_SOCKET: "/production/socket",
+      },
+    });
+    expect(result.stderr.toString()).toBe("");
+    expect(result.exitCode).toBe(exitCode);
+    const stdout = result.stdout.toString();
+    return Object.fromEntries(
+      stdout
+        .trim()
+        .split("\n")
+        .map((line) => {
+          const split = line.indexOf("=");
+          return [line.slice(0, split), line.slice(split + 1)];
+        }),
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("phone private state is created with an owner-only umask", () => {
+  const env = environment(
+    false,
+    'umask 022\nmain --help >/dev/null\nprintf "MASK=%s\\n" "$(umask)"',
+  );
+  expect(env["MASK"]).toBe("0077");
+});
+
+test("historical CI-only policies are refused before touching the source worktree", () => {
+  const env = environment(
+    false,
+    `
+rev=14705c274 short=historical
+qualify_source
+echo REACHED=yes
+`,
+    1,
+  );
+  expect(env["REACHED"]).toBeUndefined();
+});
+
+for (const entry of ["deliver main", "install"]) {
+  test(`${entry} cannot bypass failed native qualification`, () => {
+    const env = environment(
+      false,
+      `
+git() { echo main; }
+marketing() { echo 0.1.88; }
+build_number() { echo 1.52.0; }
+installed() { echo "0.1.80 1.48.1"; }
+qualify_source() { echo QUALIFIED=no; return 1; }
+make_build() { echo BUILT=yes; }
+version=0.1.88 build=1.52.0 rev=main short=main out="$HOME/out"
+${entry}
+`,
+      1,
+    );
+    expect(env["QUALIFIED"]).toBe("no");
+    expect(env["BUILT"]).toBeUndefined();
+  });
+}
+
+test("phone packaging stages deployment modes without changing the private profile", () => {
+  const env = environment(
+    false,
+    `
+umask 077
+home="$HOME/private" out="$HOME/private/out/main"
+profile="$HOME/private/original.mobileprovision"
+site="$HOME/private/site/scheduled" base=https://phone.invalid/scheduled/
+version=0.1.88 build=1.52.0 rev=main short=main identity=fixture keychain= udid=fixture
+mkdir -p "$home/src/clients/rune" "$site"
+printf profile >"$profile"
+cargo() {
+    local dest kind="$3"
+    while [[ "$#" -gt 0 ]]; do
+        if [[ "$1" == --out ]]; then dest="$2"; break; fi
+        shift
+    done
+    printf "MASK_%s=%s\\n" "$kind" "$(umask)"
+    mkdir -p "$dest/site"
+    printf fixture-ipa >"$dest/site/PhuxRune.ipa"
+}
+curl() { cat "$out/ota/site/PhuxRune.ipa"; }
+plutil() { printf "STAMP_KEY=%s\\nSTAMP_REV=%s\\n" "$2" "$4"; }
+make_build
+cat "$out/build.log" "$out/package.log"
+python3 - "$profile" "$out/profile.mobileprovision" "$out" <<'PY'
+import os, sys
+for name, path in zip(("ORIGINAL", "STAGED", "PRIVATE_OUT"), sys.argv[1:]):
+    print(name + "=" + oct(os.stat(path).st_mode & 0o777))
+print("PROFILE_BYTES_EQUAL=" + str(open(sys.argv[1], "rb").read() == open(sys.argv[2], "rb").read()))
+PY
+`,
+  );
+  expect(env["MASK_build"]).toBe("0022");
+  expect(env["MASK_package-ota"]).toBe("0022");
+  expect(env["ORIGINAL"]).toBe("0o600");
+  expect(env["STAGED"]).toBe("0o644");
+  expect(env["PRIVATE_OUT"]).toBe("0o700");
+  expect(env["PROFILE_BYTES_EQUAL"]).toBe("True");
+  expect(env["STAMP_KEY"]).toBe("PhuxRuneSourceRevision");
+  expect(env["STAMP_REV"]).toBe("main");
+});
+
+const VERSION_CASES = [
+  ["0.1.88", "1.52.0", "0.1.82", "1.48.47", "older"],
+  ["0.1.88", "1.52.0", "0.1.88", "1.52.0", "current"],
+  ["0.1.88", "1.52.0", "0.1.89", "1.48.47", "newer"],
+  ["0.1.88", "1.52.0", "0.1.82", "1.53.0", "newer"],
+  ["0.1.88", "1.52.0", "0.1.88", "1.51.99", "older"],
+  ["0.1.88", "1.52.0", "0.1.87", "1.52.0", "older"],
+  ["0.1.88", "1.52.0", "0.1.88.0", "1.52", "current"],
+  ["0.1.88", "1.52.0", "00.01.088", "01.052.000", "current"],
+  ["0.1.88", "1.52.0", "", "", "unknown"],
+  ["0.1.88", "1.52.0", "null", "null", "unknown"],
+  ["0.1.88", "1.52.0", "0.1.88", "1.52.x", "unknown"],
+  ["0.1.88", "1.52.0", "0.1.88 ", "1.52.0", "unknown"],
+];
+for (const [version, build, haveVersion, haveBuild, wanted] of VERSION_CASES) {
+  test(`phone version state ${version}/${build} versus ${haveVersion}/${haveBuild}`, () => {
+    const result = Bun.spawnSync([
+      "python3",
+      repoPath("clients/rune/ios/phone-version.py"),
+      version!,
+      build!,
+      haveVersion!,
+      haveBuild!,
+    ]);
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString().trim()).toBe(wanted!);
+  });
+}
+
+for (const installed of [false, true]) {
+  test(`phone ${installed ? "installed watcher" : "repository entrypoint"} uses a native environment`, () => {
+    const env = environment(installed);
+    expect(env["PATH"]?.split(":").slice(0, 4)).toEqual(["/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+    expect(env["PATH"]).not.toContain("/nix/store/");
+    for (const name of [
+      "CC",
+      "SDKROOT",
+      "DEVELOPER_DIR",
+      "NIX_LDFLAGS",
+      "RUSTFLAGS",
+      "RUSTC_WRAPPER",
+      "CARGO_TARGET_DIR",
+      "PHUX_SOCKET",
+    ]) {
+      expect(env[name]).toBeUndefined();
+    }
+    expect(env["RUNE_PHONE_CONFIG"]).toEndWith("/private.json");
+  });
+}

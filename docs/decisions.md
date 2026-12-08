@@ -150,6 +150,9 @@ and docs, not a quiet rewrite. Retired records are
   ciphertext-only relay already avoid VPNs and open ports; another would add a
   second trust model to every client.
 - No tmux behavior "for compatibility" where phux has a reason to differ.
+- No native Windows desktop client. Windows runs the CLI, server and TUI
+  inside WSL 2 in Windows Terminal; Rune does not build for Windows, so a
+  Windows app would be a third desktop platform to keep working (#3230).
 
 ## Release
 
