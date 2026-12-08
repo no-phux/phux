@@ -485,7 +485,7 @@ impl Desk {
         // After `open_wanted`, so a pane just shown is followed this poll.
         changed |= crate::features::poll(self, clock, tx);
         self.settle_pointer();
-        changed |= self.autoscroll(tx);
+        changed |= self.autoscroll(tx) | self.tick_wheel(tx);
         changed |= self.phone_touch_tick(tx);
         self.keep_find();
         self.keep_copy_mode();

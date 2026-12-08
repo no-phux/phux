@@ -174,7 +174,7 @@ fn divider_keys() -> Recording {
 }
 
 /// Two hundred lines of history.
-fn history() -> String {
+pub(super) fn history() -> String {
     (1..=200).fold(String::new(), |mut s, n| {
         let _ = std::fmt::Write::write_fmt(&mut s, format_args!("line {n}\r\n"));
         s

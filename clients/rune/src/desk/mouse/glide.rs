@@ -57,6 +57,11 @@ impl Desk {
             wheel.rows = 0.0;
         }
         wheel.rows += dy / cell_h;
+        // Parts of a row that add up to whole rows (a wheel's eased travel,
+        // fed a share a frame) land whole, not a hair past a row.
+        if glide && (wheel.rows - wheel.rows.round()).abs() < 1e-4 {
+            wheel.rows = wheel.rows.round();
+        }
         let rows = if glide {
             wheel.rows.ceil()
         } else {
@@ -93,6 +98,11 @@ impl Desk {
         }
     }
 
+    /// Drop the part of a row drawn: what moves the view next lands whole.
+    pub(super) fn forget_glide(&mut self) {
+        self.connection.pointer.wheel = Wheel::default();
+    }
+
     /// The glide in points: how far up `terminal`'s grid is drawn, and so
     /// how far below a point on the pane its cell lies.
     pub(crate) fn glide_points(&self, terminal: &ResourceId) -> f32 {
@@ -110,7 +120,7 @@ impl Desk {
     }
 
     /// The first history row `terminal`'s viewport shows.
-    pub(super) fn history_offset(&self, terminal: &ResourceId) -> Option<u64> {
+    pub(crate) fn history_offset(&self, terminal: &ResourceId) -> Option<u64> {
         let client = self.connection.client.as_ref()?;
         let frame = client.acquire_view(self.view_of(terminal)?)?;
         Some(frame.scrollbar.offset)

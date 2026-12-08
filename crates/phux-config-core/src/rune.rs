@@ -37,6 +37,10 @@ pub struct RuneCfg {
     /// The wheel over a full-screen program that doesn't use the mouse sends
     /// arrow keys, unless the program resets DEC 1007. On when unset.
     pub wheel_arrows: Option<bool>,
+    /// A mouse wheel's notches and Page Up/Down ease through history point
+    /// by point instead of landing whole rows; Reduce Motion lands them
+    /// whole either way. On when unset.
+    pub smooth_scroll: Option<bool>,
     /// Ask before closing a terminal or tab with something running.
     pub confirm_close: Option<bool>,
     /// Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to
@@ -212,6 +216,10 @@ mod tests {
         let rune = crate::loader::parse_client(look, std::path::Path::new("config.toml"));
         let rune = rune.expect("parses").rune;
         assert_eq!((rune.glass, rune.sidebar_width), (Some(40), Some(300.0)));
+        let pointer = "[rune]\nsmooth-scroll = false\n";
+        let rune = crate::loader::parse_client(pointer, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!(rune.smooth_scroll, Some(false));
         let auto = "[rune]\ntab-bar = \"auto\"\n";
         let auto = crate::loader::parse_client(auto, std::path::Path::new("config.toml"));
         assert_eq!(auto.expect("parses").rune.tab_bar, Some(TabBar::Auto));

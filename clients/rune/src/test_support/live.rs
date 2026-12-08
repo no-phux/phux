@@ -19,14 +19,15 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
     // only its fixture. The poll keeps the app's clock, which the windows
     // a motion keeps (a sidebar moving, a connection settling) read, and
     // takes down a toast whose time is up as `poll` does, moving as it
-    // asks.
+    // asks, and feeds a wheel's travel through history.
     let spec = rune::AppSpec {
         setup: None,
         poll: Some(|desk: &mut Desk, clock, tx| {
             desk.set_clock(clock);
             let gone = desk.expire_notice(tx);
             desk.animate_arrivals(gone, false, tx);
-            gone
+            // A wheel's travel through history is the window's own motion.
+            gone | desk.tick_wheel(tx)
         }),
         ..crate::app_spec(size, size)
     };

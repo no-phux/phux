@@ -177,6 +177,40 @@ pub(crate) fn split(t: &Tokens) -> Transition {
     gate(t, Transition::identity().springs(t.motion.drawer))
 }
 
+/// The spring a mouse wheel's notches and the page keys travel through a
+/// pane's history on (`desk::mouse::ease`): the press spring's, about
+/// 130 ms with no bounce, so the rows never pass where they stop, as a
+/// browser eases a notch. `None` under Reduce Motion: the rows land whole.
+pub(crate) const fn wheel(t: &Tokens) -> Option<rune::Spring> {
+    if t.motion.reduced {
+        None
+    } else {
+        Some(t.motion.press.enter)
+    }
+}
+
+/// [`wheel`]'s spring for a travel of `points`: slowed where its pull
+/// would pass `most` pt/s², so a page glides as evenly as a notch, only
+/// longer.
+pub(crate) fn wheel_travel(spring: rune::Spring, points: f32, most: f32) -> rune::Spring {
+    let tau = std::f32::consts::TAU;
+    let omega = tau / spring.duration;
+    let fits = (most / points.abs().max(1.0)).sqrt();
+    if fits >= omega {
+        spring
+    } else {
+        spring.with_duration(tau / fits)
+    }
+}
+
+/// A history rail's thumb: it widens under the pointer on the control
+/// spring, and follows the history it shows at once, the part of a row a
+/// glide draws included, so it never lags the text.
+pub(crate) fn rail_thumb(e: El, t: &Tokens) -> El {
+    e.frame_motion(t.motion.control.enter)
+        .offset_motion(rune::Anim::INSTANT)
+}
+
 /// A blinking cursor's opacity, fading between its phases on the fade
 /// curve; under Reduce Motion it flips, as the Mac's cursor blinks on.
 pub(crate) fn caret(glow: &rune::Live<f32>, t: &Tokens) -> rune::live::Binding<f32> {

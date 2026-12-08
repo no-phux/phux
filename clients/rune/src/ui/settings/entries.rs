@@ -12,12 +12,14 @@ use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
 mod ergonomics;
+mod pointer;
 mod theme;
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
+use pointer::{SMOOTH_SCROLL, WHEEL_ARROWS};
 use theme::THEME;
 
 /// One Settings row, whole: where it lives, what it says, what search
@@ -254,24 +256,6 @@ const OPTION_META: Spec = Spec {
     },
 };
 
-const WHEEL_ARROWS: Spec = Spec {
-    category: Category::Terminal,
-    title: "Scroll full-screen programs with arrows",
-    detail: |_| {
-        "Scrolling over a full-screen program that doesn't use the mouse sends Up and Down, \
-         unless the program turned that off. Off, scrolling there does nothing, so it can't \
-         recall old prompts in an agent's input."
-    },
-    aliases: "mouse wheel trackpad alternate scroll arrow keys history tui",
-    shown: always,
-    managed: |d| d.file.wheel_arrows.is_some(),
-    row: Row::Switch {
-        key: "set-wheel-arrows",
-        on: |d| d.settings.wheel_arrows,
-        press: Desk::toggle_wheel_arrows,
-    },
-};
-
 const QUICK_ALIASES: &str = "global hotkey shortcut drop down dropdown panel quake visor";
 
 const QUICK_TERMINAL: Spec = Spec {
@@ -430,7 +414,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 28] = [
+static SPECS: [&Spec; 29] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -447,6 +431,7 @@ static SPECS: [&Spec; 28] = [
     &CONFIRM_CLOSE,
     &OPTION_META,
     &WHEEL_ARROWS,
+    &SMOOTH_SCROLL,
     &PIN_ARROWS,
     &ACCESSORY_SYMBOLS,
     &ACCESSORY_NAVIGATION,

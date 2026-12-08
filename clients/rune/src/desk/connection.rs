@@ -214,10 +214,14 @@ pub(super) struct CallbackFence {
     server: Option<Vec<u8>>,
 }
 
-/// What the pointer is doing to the panes.
+/// What the pointer and the trackpad are doing to the panes.
 #[derive(Debug, Default)]
 pub(crate) struct Pointer {
     pub(super) wheel: mouse::Wheel,
+    /// A wheel's notches or a page key easing through a pane's history.
+    pub(super) ease: mouse::Ease,
+    /// The pane whose history rail is under the pointer or in its hand.
+    pub(super) rail: Option<ResourceId>,
     /// When the panes' sizes were last sent, while the pointer drags a
     /// divider or the window's edge.
     pub(super) resize: super::frame::coalesce::Coalesce,
