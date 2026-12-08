@@ -10,9 +10,10 @@ bundle's `Info.plist`.
   you're in. Each window has its own connection, session, tabs and focus,
   and **Window** lists them all. What the system hands the app (Open With,
   services, the Dock menu, AppleScript) goes to the window in front. The
-  first window keeps its frame for the next launch and posts the
-  notifications; closing it while another is open only hides it, and the
-  app quits with its last window unless the quick terminal's chord is on.
+  first window keeps its frame for the next launch, checks for updates and
+  posts the notifications (other windows still toast a note); closing it
+  while another is open only hides it, and the app quits with its last
+  window unless the quick terminal's chord is on.
   Settings changed in one window reach the others at the next launch.
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
   on the Dock icon and `open -a "Phux Rune" DIR` open a new tab at that
