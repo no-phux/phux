@@ -1,7 +1,7 @@
 //! The settings window's state: what is remembered between launches and how
 //! changing it reaches the runtime.
 
-use phux_config_core::rune::{TabBar, TitleBar};
+use phux_config_core::rune::{MotionStyle, TabBar, TitleBar};
 use phux_config_core::views::Density;
 use phux_config_core::{ClientConfig, RuneCfg};
 use rune::Tx;
@@ -123,6 +123,8 @@ pub struct Settings {
     /// How tightly the chrome draws: lists' rows and panes' title rows.
     /// A sidebar view set compact (`[sidebar.views] density`) stays so.
     pub density: Density,
+    /// How the springs move, beside the system's Reduce Motion.
+    pub motion: MotionStyle,
     /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
     pub font_features: &'static str,
     /// Phone keyboard tools and session chrome, remembered per installation.
@@ -165,6 +167,7 @@ impl Settings {
             tab_bar: TabBar::Auto,
             system_accent: prefs.get("system_accent").unwrap_or(false),
             density: prefs.get("density").unwrap_or_default(),
+            motion: prefs.get("motion").unwrap_or_default(),
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
             ),
@@ -198,6 +201,7 @@ impl Settings {
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
             system_accent: file.system_accent.unwrap_or(self.system_accent),
             density: self.density,
+            motion: file.motion.unwrap_or(self.motion),
             pin_arrows: self.pin_arrows,
             accessory_symbols: self.accessory_symbols,
             accessory_navigation: self.accessory_navigation,
@@ -275,6 +279,7 @@ impl Desk {
             tab_bar: Some(settings.tab_bar),
             title_bar: Some(settings.title_bar),
             system_accent: settings.system_accent.then_some(true),
+            motion: (settings.motion != MotionStyle::Natural).then_some(settings.motion),
             ..RuneCfg::default()
         }
     }
@@ -409,25 +414,6 @@ impl Desk {
         self.settings.theme = Some(fresh);
         self.apply_theme();
         true
-    }
-
-    /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
-    pub fn set_glass(&mut self, percent: u8) {
-        if self.file_managed(self.file.glass.is_some()) {
-            return;
-        }
-        self.settings.glass = percent.min(100);
-        let _ = self.prefs.set("glass", &self.settings.glass);
-    }
-
-    /// The glass fraction to draw: macOS only, where the window is
-    /// transparent and the system draws Liquid Glass behind it.
-    pub fn glass(&self) -> f32 {
-        if cfg!(target_os = "macos") {
-            f32::from(self.settings.glass) / 100.0
-        } else {
-            0.0
-        }
     }
 
     pub fn choose_theme(&mut self, theme: Option<&'static Theme>) {

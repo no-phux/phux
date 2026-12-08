@@ -1,0 +1,28 @@
+# Launch to an interactive terminal, in milliseconds from process start
+# (`src/perf/launch.rs`). `just rune-launch` (`cargo xtask launch`) runs an
+# optimized phux-rune headless against a fresh same-source server and fails
+# when a mark's median runs more than 20% past its budget here.
+#
+#   just rune-launch [RUNS] [OUT]   # RUNS launches (10), OUT/launch.json
+#
+# The marks: window_shown, chrome_frame, first_terminal_frame and
+# first_key_echo. Each run types into the restored terminal from the start,
+# so the echo is the first moment typing shows. RUNE_LAUNCH_JSON=FILE keeps
+# any launch's marks; Copy diagnostics carries them too.
+#
+# cold: the first launch, against a server that has served nothing yet.
+# warm: the median of the launches after it.
+#
+# Measured on an M-series Mac mini (macOS, headless, 3 runs) under heavy
+# load: cold first_terminal_frame 235 ms and first_key_echo 239 ms, warm
+# 105 ms and 108 ms. The budgets leave room for a slower machine; tighten
+# them from an idle `just rune-launch` on main, never past what it shows.
+# `window_shown` lands only in a real window, so it is not budgeted here.
+
+[cold]
+first_terminal_frame = 900
+first_key_echo = 1000
+
+[warm]
+first_terminal_frame = 400
+first_key_echo = 450

@@ -54,6 +54,51 @@ scoped to it and capped at exactly the findings it shows, so a new
 kind of finding there, or one more of the same, fails.
 A plain `cargo test` runs the gate without the budget.
 
+## The frame budget
+
+```sh
+just rune-motion-budget            # every desktop cell, one at a time
+just rune-motion-budget sidebar/   # the cells whose name contains "sidebar/"
+```
+
+`MOTION_GATE_TIMES=strict` turns those times into a gate
+(`src/motion_gate/times.rs`): cells run one at a time, and a desktop cell
+fails when its p95 frame runs past 8.33 ms (120 Hz) or more than one frame
+in fifty runs past twice that. The recipe builds the gate under its own
+`motion-budget` profile (`Cargo.toml`: optimized, no debug assertions), as
+a release build runs: the ordinary test build leaves this crate at
+opt-level 0, where the trackpad fling's p95 is past 30 ms and a divider
+drag's past 20. Optimized, every desktop cell's p95 came in within the
+budget (slowest: the trackpad fling at 5.6 ms and a divider drag at 5.0,
+best of three runs at four times the cores' load), so `OVERRIDES` is
+empty. A cell slower by design gets a row there with its measured p95 and
+its reason, as an allow row does. The phone's cells are printed here and
+held by `just rune-motion`'s own budget above. The times are each frame's
+thread CPU time, which a busy machine still slows (shared caches, clock
+speed), so the recipe refuses to judge (exit 3) on a machine whose load is
+past its core count; CI runs it on the macOS host without blocking
+until its baseline has held for a week.
+
+## Animation styles
+
+Settings' Animation row (`[rune] motion`) picks Natural (the house
+springs), Snappy (every spring and curve at 0.8 of its length, the same
+bounce) or Off (Reduce Motion's pairs). `MotionPairs::for_style` is the one
+switch. `MOTION_GATE_STYLE=snappy just rune-motion` runs every cell on
+Snappy's springs: nothing may overshoot, cut a fade short or never settle.
+Its quicker steps past the house's jerk and fade-snap pace are allowed in
+`src/motion_gate/snappy.rs`, read only on that run.
+
+## The cells
+
+`chrome`, `overlays`, `panes`, `phone`, `sheets`, `sidebar` and `tabs` under
+`src/motion_gate/`. The daily surfaces: the find bar stepping matches
+(`find/`), the popup's prompt (`popup/`), copy mode (`copy-mode/`), renaming
+a tab (`rename/`), the machines sheet (`machines/`), the keyboard shortcuts
+(`help/`), and a trackpad flung with macOS momentum past the top of history
+and back past the live tail (`panes/trackpad-fling`). A command with no
+chord is run as a person runs it, from the palette (`Stage::pick`).
+
 ## The loop
 
 1. Write or find the cell: `src/motion_gate/<surface>.rs`. A cell is one

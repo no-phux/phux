@@ -124,6 +124,7 @@ impl Tokens {
             reduce_transparency: desk.reduce_transparency(),
             reduce_motion: system.reduce_motion,
             bold_text: desk.bold_text(),
+            motion: desk.settings.motion,
             type_scale: scale.of(desk.content_size()),
             ..Inputs::system(dark)
         })

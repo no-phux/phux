@@ -143,6 +143,22 @@ opt-level = 1
 [profile.test.package.phux-rune]
 opt-level = 0
 
+# The motion gate's frame budget (`just rune-motion-budget`) times frames, so
+# it judges them as a release build runs them: optimized, without debug
+# assertions. Its own profile, so the ordinary test build stays quick.
+[profile.motion-budget]
+inherits = "test"
+opt-level = 3
+debug = "line-tables-only"
+debug-assertions = false
+overflow-checks = false
+
+[profile.motion-budget.package."*"]
+opt-level = 3
+
+[profile.motion-budget.package.phux-rune]
+opt-level = 3
+
 [lints.rust]
 # Rune exception: only `#[allow(unsafe_code)]` modules (platform FFI) use unsafe.
 unsafe_code = "deny"

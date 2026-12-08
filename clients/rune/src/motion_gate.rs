@@ -23,6 +23,7 @@ use crate::test_support::live;
 use crate::test_support::scene::Scene;
 use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState};
 use phux_client_runtime::control::{Event, Topology};
+use phux_config_core::rune::MotionStyle;
 
 mod chrome;
 mod film;
@@ -31,7 +32,9 @@ mod history;
 mod overlays;
 mod panes;
 mod phone;
+mod sheets;
 mod sidebar;
+mod snappy;
 mod tabs;
 mod times;
 mod window;
@@ -104,12 +107,13 @@ impl Stage {
     }
 
     fn start(
-        desk: Desk,
+        mut desk: Desk,
         size: (f32, f32),
         topology: Topology,
         agents: Vec<Event>,
         relayout: bool,
     ) -> Self {
+        desk.settings.motion = style();
         let mut rt = live::live(desk, size, Env::new(true, crate::test_support::SCALE));
         rt.update(Scene::arrive(topology, agents));
         if relayout {
@@ -205,6 +209,20 @@ impl Stage {
     }
 }
 
+/// The animation style every cell's window moves with: `MOTION_GATE_STYLE`
+/// (`natural`, `snappy` or `off`, as `[rune] motion` spells them), else
+/// the house's. `just rune-motion` runs Natural; Snappy's quicker springs
+/// must settle as cleanly.
+fn style() -> MotionStyle {
+    let named = std::env::var("MOTION_GATE_STYLE").unwrap_or_default();
+    match named.trim() {
+        "" | "natural" => MotionStyle::Natural,
+        "snappy" => MotionStyle::Snappy,
+        "off" => MotionStyle::Off,
+        other => panic!("MOTION_GATE_STYLE={other:?}: natural, snappy or off"),
+    }
+}
+
 /// An arrangement of one tab per tree, each named and identified by its
 /// place, `active` the one shown.
 pub(super) fn tabs_of(trees: &[LayoutNode], active: usize) -> ArrangementDoc {
@@ -228,9 +246,7 @@ pub(super) fn cell(name: &str, scenario: fn() -> Recording) -> (String, Job) {
     let named = name.to_owned();
     let job = move || {
         film::recording(&named);
-        let rec = scenario();
-        times::report(&named, &rec);
-        rec
+        times::timed(&named, scenario)
     };
     (name.to_owned(), Box::new(job))
 }
@@ -244,6 +260,7 @@ fn motion_gate() {
         overlays::cells(),
         panes::cells(),
         phone::cells(),
+        sheets::cells(),
         sidebar::cells(),
         tabs::cells(),
         window::cells(),
@@ -251,13 +268,20 @@ fn motion_gate() {
     .into_iter()
     .flatten()
     .collect();
+    let snappy = if style() == MotionStyle::Snappy {
+        snappy::allow()
+    } else {
+        Vec::new()
+    };
     let allow: Vec<_> = [
+        snappy,
         chrome::allow(),
         gestures::allow(),
         history::allow(),
         overlays::allow(),
         panes::allow(),
         phone::allow(),
+        sheets::allow(),
         sidebar::allow(),
         tabs::allow(),
         window::allow(),

@@ -375,14 +375,14 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         col()
             .py(s.s1)
             .gap(s.s1)
-            .child(search.w_full())
+            .child(super::motion::typed(search.w_full()))
             .child(tools.w_full().justify_end())
     } else {
         row()
             .min_h(s.row_h + s.s2)
             .gap(s.s1)
             .items_center()
-            .child(search.grow(1.0))
+            .child(super::motion::typed(search.grow(1.0)))
             .child(tools)
     };
     let bar = body

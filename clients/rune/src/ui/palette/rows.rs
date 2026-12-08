@@ -36,7 +36,7 @@ pub(super) struct Rows<'a> {
     /// Theme rows drop their `Theme:` prefix under a Themes heading or in
     /// the theme picker.
     pub bare_themes: bool,
-    pub shown: Vec<Addressable>,
+    pub shown: std::rc::Rc<[Addressable]>,
     pub current_terminal: Option<ResourceId>,
     pub current_session: Option<String>,
     pub kept_theme: Option<&'static str>,

@@ -9,15 +9,25 @@
 //! busy with other work doesn't inflate it; a cell filmed, whose frames
 //! also paint on the GPU, falls back to the wall clock.
 //!
-//! With `MOTION_GATE_BUDGET` set (`just rune-motion` sets it), a phone cell
-//! whose slowest frame takes longer than two of those frames fails the
-//! gate, unless an [`Allowance`] says why it may and how far.
+//! Two budgets make it a gate:
 //!
-//! Read it from an optimized build: the gate's own profile is one.
+//! - With `MOTION_GATE_BUDGET` set (`just rune-motion` sets it), a phone
+//!   cell whose slowest frame takes longer than two of those frames fails
+//!   the gate, unless an [`Allowance`] says why it may and how far.
+//! - `MOTION_GATE_TIMES=strict` (`just rune-motion-budget`) runs cells one
+//!   at a time, so no cell's frames wait on another's, and a desktop cell
+//!   whose p95 frame runs past the budget, or with more than one in
+//!   [`SLOW_ONE_IN`] of its frames past twice it, fails the run. A desktop
+//!   cell that is slower by design says why in [`OVERRIDES`].
+//!
+//! Read it from an optimized build: the ordinary test build runs this
+//! crate at opt-level 0, so `just rune-motion-budget` builds the gate
+//! under its own `motion-budget` profile (`Cargo.toml`), optimized and
+//! without debug assertions, as a release build runs.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 use rune::motion_gate::{Recording, Run};
 
@@ -28,6 +38,9 @@ const BUDGET: f32 = 1000.0 / 120.0;
 /// The most a phone cell's frame may take: two frames at 120 Hz, the one
 /// a page's first mount may borrow and no more.
 const LIMIT: f32 = 2.0 * BUDGET;
+/// One in this many of a desktop cell's frames may run past twice
+/// [`BUDGET`] (2%): a dropped frame now and then, never a stutter.
+const SLOW_ONE_IN: usize = 50;
 
 /// A phone cell whose slowest frame may pass [`LIMIT`], up to `max`, and
 /// why. Lower `max` as the cost comes down; never raise it to pass.
@@ -39,40 +52,78 @@ pub(super) struct Allowance {
 
 const ALLOWANCES: &[Allowance] = &[];
 
-/// Over-budget phone cells this run, for [`verdict`].
+/// A desktop cell held to its own p95 (ms) instead of [`BUDGET`], and why.
+/// Each row is a debt with its reason, as an allow row is: raise one only
+/// with the cause named.
+///
+/// Empty because none is due: under the `motion-budget` profile every
+/// desktop cell's p95 came in within [`BUDGET`], the slowest the trackpad
+/// fling (5.6 ms) and a divider drag (5.0 ms), best of three runs
+/// (MOTION.md, "The frame budget").
+const OVERRIDES: &[(&str, f32, &str)] = &[];
+
+/// One cell at a time under `strict`.
+static SERIAL: Mutex<()> = Mutex::new(());
+/// Each cell over its budget this run, as a line naming it, for
+/// [`verdict`].
 static OVER: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Print `rec`'s frame times under `cell`, when asked for: beside the
-/// gate's report (`MOTION_GATE_OUT`, as `just rune-motion` reads it) with
-/// `.times` added, else to stderr. Note a phone cell over its budget when
-/// `MOTION_GATE_BUDGET` asks.
-pub(super) fn report(cell: &str, rec: &Recording) {
-    if std::env::var_os("MOTION_GATE_BUDGET").is_some()
-        && let Some(over) = over_budget(cell, &rec.frame_cpu_ms, ALLOWANCES)
-    {
-        OVER.lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(over);
-    }
-    if std::env::var_os("MOTION_GATE_TIMES").is_some() {
-        append(".times", &format!("{}\n", line(cell, &rec.frame_cpu_ms)));
-    }
+/// Whether the desktop frame budget is a gate this run
+/// (`MOTION_GATE_TIMES=strict`).
+fn strict() -> bool {
+    std::env::var("MOTION_GATE_TIMES").is_ok_and(|mode| mode.trim() == "strict")
 }
 
-/// Fail the gate on the phone cells over their budget, each named in the
-/// gate's report.
+/// Play `scenario` as `cell`, alone when the budget is strict, report its
+/// frame times, and note it when it is over the budget this run holds it
+/// to.
+pub(super) fn timed(cell: &str, scenario: fn() -> Recording) -> Recording {
+    let strict = strict();
+    let alone = strict.then(|| SERIAL.lock().unwrap_or_else(PoisonError::into_inner));
+    let rec = scenario();
+    drop(alone);
+    let ms = &rec.frame_cpu_ms;
+    let breach = strict.then(|| breach(cell, ms)).flatten();
+    report(cell, &rec, breach.as_deref());
+    let mut over = OVER.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(why) = breach {
+        over.push(format!("over budget: {cell}: {why}"));
+    }
+    if std::env::var_os("MOTION_GATE_BUDGET").is_some()
+        && let Some(why) = over_budget(cell, ms, ALLOWANCES)
+    {
+        over.push(why);
+    }
+    drop(over);
+    rec
+}
+
+/// Fail the gate on the cells over their budget, each named in the gate's
+/// report.
 pub(super) fn verdict() {
-    let over = std::mem::take(
-        &mut *OVER
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
+    let over = std::mem::take(&mut *OVER.lock().unwrap_or_else(PoisonError::into_inner));
     if over.is_empty() {
         return;
     }
     let text = over.join("\n") + "\n";
     append("", &text);
-    panic!("phone frames over budget:\n{text}");
+    panic!("frames over budget:\n{text}");
+}
+
+/// Print `rec`'s frame times under `cell`, when asked for: beside the
+/// gate's report (`MOTION_GATE_OUT`, as `just rune-motion` reads it) with
+/// `.times` added, else to stderr. `breach` is why it failed its budget.
+fn report(cell: &str, rec: &Recording, breach: Option<&str>) {
+    use std::fmt::Write as _;
+    if std::env::var_os("MOTION_GATE_TIMES").is_none() {
+        return;
+    }
+    let mut text = line(cell, &rec.frame_cpu_ms);
+    if let Some(why) = breach {
+        let _ = write!(text, "  OVER BUDGET: {why}");
+    }
+    text.push('\n');
+    append(".times", &text);
 }
 
 /// `text` appended to the gate's report with `suffix`, else to stderr.
@@ -108,20 +159,47 @@ fn over_budget(cell: &str, ms: &[f32], allowances: &[Allowance]) -> Option<Strin
     })
 }
 
-fn line(cell: &str, ms: &[f32]) -> String {
+/// Why desktop `cell`'s frames `ms` miss its budget, if they do. The
+/// phone's cells are held by [`over_budget`] instead: their frames build a
+/// touch form the desktop's budget was not set for.
+fn breach(cell: &str, ms: &[f32]) -> Option<String> {
+    if cell.starts_with("phone/") || ms.is_empty() {
+        return None;
+    }
+    let cap = OVERRIDES
+        .iter()
+        .find(|(name, ..)| *name == cell)
+        .map_or(BUDGET, |&(_, p95, _)| p95);
+    let p95 = quantile(ms, 0.95);
+    if p95 > cap {
+        return Some(format!("p95 {p95:.2} ms past {cap:.2} ms"));
+    }
+    let slow = ms.iter().filter(|&&t| t > 2.0 * BUDGET).count();
+    (slow * SLOW_ONE_IN > ms.len()).then(|| {
+        format!(
+            "{slow}/{} frames past {:.2} ms (one in {SLOW_ONE_IN} may be)",
+            ms.len(),
+            2.0 * BUDGET
+        )
+    })
+}
+
+/// The `q` quantile of `ms`, nearest rank.
+fn quantile(ms: &[f32], q: f64) -> f32 {
     let mut sorted = ms.to_vec();
     sorted.sort_by(f32::total_cmp);
-    let at = |q: f64| {
-        let last = u32::try_from(sorted.len().saturating_sub(1)).unwrap_or(u32::MAX);
-        let at = crate::num::sat_usize((f64::from(last) * q).round());
-        sorted.get(at).copied().unwrap_or(0.0)
-    };
+    let last = u32::try_from(sorted.len().saturating_sub(1)).unwrap_or(u32::MAX);
+    let at = crate::num::sat_usize((f64::from(last) * q).round());
+    sorted.get(at).copied().unwrap_or(0.0)
+}
+
+fn line(cell: &str, ms: &[f32]) -> String {
     let over = ms.iter().filter(|&&t| t > BUDGET).count();
     format!(
         "frame ms  p50 {:6.2}  p95 {:6.2}  max {:6.2}  over budget {over:3}/{:<4}  {cell}",
-        at(0.5),
-        at(0.95),
-        at(1.0),
+        quantile(ms, 0.5),
+        quantile(ms, 0.95),
+        quantile(ms, 1.0),
         ms.len(),
     )
 }
@@ -210,4 +288,26 @@ fn every_allowance_is_a_phone_cell_with_a_reason_above_the_limit() {
             a.cell
         );
     }
+}
+
+/// Five slow frames in a hundred hide under the p95 but are a stutter: past
+/// the slow share, a breach. One is a dropped frame, within it. A phone
+/// cell is not held, and a p95 over the budget is a breach on its own.
+#[test]
+fn a_stutter_or_a_slow_p95_breaks_the_budget() {
+    let mut ms: Vec<f32> = [1.0, 2.0, 3.0].repeat(32);
+    ms.truncate(95);
+    ms.extend([20.0; 5]);
+    assert!((quantile(&ms, 0.95) - 3.0).abs() <= 2.0, "the p95 is fast");
+    let why = breach("sidebar/x", &ms).expect("a stutter breaks the budget");
+    assert!(why.contains("5/100 frames"), "{why}");
+    assert_eq!(breach("phone/x", &ms), None);
+
+    let mut once: Vec<f32> = vec![2.0; 99];
+    once.push(40.0);
+    assert_eq!(breach("sidebar/x", &once), None, "one dropped frame");
+
+    let slow = vec![9.0; 100];
+    let why = breach("sidebar/x", &slow).expect("a slow p95");
+    assert!(why.starts_with("p95 9.00"), "{why}");
 }

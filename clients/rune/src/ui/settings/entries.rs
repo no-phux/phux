@@ -16,7 +16,7 @@ mod pointer;
 mod theme;
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
-    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
+    ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
@@ -414,12 +414,13 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 30] = [
+static SPECS: [&Spec; 31] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
     &HOVER_TOOLBAR,
     &DENSITY,
+    &MOTION,
     &SESSION_ACTIONS,
     &SESSION_INDICATORS,
     &SQUARE_CORNERS,

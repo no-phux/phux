@@ -120,6 +120,7 @@ pub(crate) fn kit_overlay(overlay: El) {
 /// The window and phone roots: phux's own surfaces in `base`, the kit's
 /// overlays above them, the root carrying the kit's hover curves.
 pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+    crate::perf::launch::mark(crate::perf::launch::Mark::ChromeFrame);
     KIT_LAYER.with_borrow_mut(Vec::clear);
     let base = window(desk, cx);
     rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take))

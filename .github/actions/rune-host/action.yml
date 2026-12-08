@@ -89,6 +89,22 @@ runs:
         cargo test --locked --all-features
         cargo test --locked --package xtask
         bun test scripts/notice-texts.test.ts
+    # `just rune-motion-budget`: each desktop motion-gate cell held to a
+    # 120 Hz frame budget, one cell at a time, built optimized under the
+    # motion-budget profile (clients/rune/MOTION.md).
+    # Advisory until a week of main runs shows the baseline holds.
+    - name: Motion gate frame budget (advisory)
+      if: runner.os == 'macOS'
+      continue-on-error: true
+      shell: bash
+      working-directory: clients/rune
+      run: |
+        out="$RUNNER_TEMP/motion-gate"
+        status=0
+        MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
+          cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
+        grep -v '  phone/' "$out.times" | sort -k 12 || true
+        exit $status
     # `just rune-deny`, on one leg: the verdict doesn't depend on the host.
     - name: Check Rune's lockfile
       if: inputs.name == 'linux-x86_64'

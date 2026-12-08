@@ -36,6 +36,22 @@ pub(super) const GLASS: Spec = Spec {
     },
 };
 
+pub(super) const MOTION: Spec = Spec {
+    category: Category::Appearance,
+    title: "Animation",
+    detail: |_| "How panes, the sidebar, the palette and sheets move. Natural is the house motion, Snappy is a fifth quicker, and Off lands every change at once. The system's Reduce Motion turns motion off whatever you pick.",
+    aliases: "motion animation speed snappy natural off springs reduce fast slow",
+    shown: always,
+    managed: |d| d.file.motion.is_some(),
+    // Animation cycles in place, so it has nowhere to point.
+    row: Row::Link {
+        key: "settings-motion",
+        value: Desk::motion_label,
+        press: Desk::next_motion,
+        opens: false,
+    },
+};
+
 pub(super) const PIN_ARROWS: Spec = Spec {
     category: Category::Terminal,
     title: "Pin the arrow pad",

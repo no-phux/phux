@@ -1,7 +1,7 @@
 //! Panes as the server rearranges them and a person works them: a split
 //! arriving, a pane closing, zoom, the keyboard moving between panes, a
-//! divider dragged and stepped, a trackpad scrolling history, the caret
-//! blinking.
+//! divider dragged and stepped, a trackpad scrolling and flung through
+//! history, the caret blinking.
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use phux_protocol::ids::ResourceId;
@@ -21,13 +21,42 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("panes/divider-drag", divider_drag),
         cell("panes/divider-keys", divider_keys),
         cell("panes/trackpad-history", trackpad_history),
+        cell("panes/trackpad-fling", trackpad_fling),
         cell("panes/caret-blinks", caret_blinks),
     ]
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
     const GLIDE: &str = "panes/trackpad-history";
+    const FLING: &str = "panes/trackpad-fling";
     vec![
+        AllowRow::new(
+            "",
+            "grid-@1/r",
+            FLING,
+            "coasting at up to 60 pt a frame, the viewport crosses several \
+             rows a frame: a row comes into the clip whole and is a frame's \
+             travel further on the next, or is gone past the edge, as a \
+             flung list's rows are; the history's top and the live tail stop \
+             it hard, with no elastic overscroll",
+        )
+        .max(109),
+        AllowRow::new(
+            "jerk",
+            "pane-host-@1/#0/#0",
+            FLING,
+            "the grid's frame re-anchors a whole row each time the viewport \
+             crosses one while the fingers flick it (as in trackpad-history)",
+        )
+        .max(11),
+        AllowRow::new(
+            "",
+            "/caret",
+            FLING,
+            "the cursor is the live screen's: it goes with the first point \
+             flung back and comes back with the live tail",
+        )
+        .max(2),
         AllowRow::new(
             "fade-snap",
             "divider-[]/#1/#0",
@@ -114,7 +143,7 @@ fn zoom() -> Recording {
 }
 
 /// The scene's two terminals side by side, stored as the session's one tab.
-fn side_by_side() -> Stage {
+pub(super) fn side_by_side() -> Stage {
     Stage::arranged(&tabs_of(&[two(0.5)], 0))
 }
 
@@ -175,7 +204,12 @@ fn divider_keys() -> Recording {
 
 /// Two hundred lines of history.
 pub(super) fn history() -> String {
-    (1..=200).fold(String::new(), |mut s, n| {
+    lines(200)
+}
+
+/// `count` numbered lines of history.
+fn lines(count: u32) -> String {
+    (1..=count).fold(String::new(), |mut s, n| {
         let _ = std::fmt::Write::write_fmt(&mut s, format_args!("line {n}\r\n"));
         s
     })
@@ -206,6 +240,43 @@ fn trackpad_history() -> Recording {
 
 fn trackpad(x: f32, y: f32, dy: f32, phase: GesturePhase) -> WheelEvent {
     WheelEvent::new(0.0, dy).at(x, y).phase(phase).precise(true)
+}
+
+/// A trackpad flung up through a short history, as macOS sends it: the
+/// fingers' few moves, their lift, then the system's coasting deltas
+/// (`momentum`), each smaller than the last, running well past the top of
+/// history; then flung back down past the live tail.
+fn trackpad_fling() -> Recording {
+    let mut s = Stage::printed(false, &lines(60), |_| {});
+    let key = crate::ui::element_keys::pane_card(&ResourceId::local(1));
+    let (x, y) = s.run.rt.find(&key).expect("the pane");
+    for way in [1.0_f32, -1.0] {
+        s.run.act("fingers down", |rt| {
+            rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Began));
+        });
+        for _ in 0..20 {
+            s.run.act("flick", |rt| {
+                rt.wheel_event(trackpad(x, y, way * 12.0, GesturePhase::Moved));
+            });
+        }
+        s.run.act("fingers up", |rt| {
+            rt.wheel_event(trackpad(x, y, 0.0, GesturePhase::Ended));
+        });
+        let mut dy = 60.0_f32;
+        for frame in 0..90 {
+            let phase = match frame {
+                0 => GesturePhase::Began,
+                89 => GesturePhase::Ended,
+                _ => GesturePhase::Moved,
+            };
+            s.run.act("coast", |rt| {
+                rt.wheel_event(trackpad(x, y, way * dy, phase).momentum(true));
+            });
+            dy *= 0.955;
+        }
+        s.run.play(0.8);
+    }
+    s.done()
 }
 
 /// A program asks for a blinking cursor: it fades out and in a few times,

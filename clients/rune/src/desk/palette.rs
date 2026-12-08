@@ -240,7 +240,7 @@ impl Desk {
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
                 items.extend(Self::resource_items());
-                let listed: Vec<_> = shown.into_iter().map(|r| r.id).collect();
+                let listed: Vec<_> = shown.iter().map(|r| r.id.clone()).collect();
                 let tabs = self.palette_tabs(&listed);
                 self.sectioned(palette::rank_grouped(items, &tabs, query))
             }

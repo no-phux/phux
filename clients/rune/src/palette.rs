@@ -414,7 +414,36 @@ pub(crate) struct TabGroup {
 /// [`rank`], with each terminal of `tabs` under a heading for its tab,
 /// placed where its best terminal ranks. A tab whose title matches brings
 /// all its terminals, and a matched terminal brings its tab's heading.
+///
+/// The ranking is kept for the same items, tabs and query: the open
+/// palette's view, a key and its preview each rank the one list, and a
+/// streaming terminal builds the view every frame
+/// ([`crate::perf::PALETTE_RANKS`] counts the rankings run).
 pub(crate) fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
+    type Ranked = (Vec<Item>, Vec<TabGroup>, String, Vec<Hit>);
+    const KEEP: usize = 4;
+    thread_local! {
+        static RANKED: std::cell::RefCell<Vec<Ranked>> =
+            const { std::cell::RefCell::new(Vec::new()) };
+    }
+    RANKED.with_borrow_mut(|ranked| {
+        let same = |(i, t, q, _): &Ranked| *i == items && t == tabs && q == query;
+        if let Some(at) = ranked.iter().position(same) {
+            let kept = ranked.remove(at);
+            let hits = kept.3.clone();
+            ranked.insert(0, kept);
+            return hits;
+        }
+        crate::perf::PALETTE_RANKS.incr();
+        let hits = ranked_now(items.clone(), tabs, query);
+        ranked.insert(0, (items, tabs.to_vec(), query.to_owned(), hits.clone()));
+        ranked.truncate(KEEP);
+        hits
+    })
+}
+
+/// [`rank_grouped`], run.
+fn ranked_now(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     let tab_of = |item: &Item| match &item.target {
         Target::Terminal { id, .. } if item.kind == "terminal" => {
             tabs.iter().position(|tab| tab.panes.contains(id))

@@ -57,6 +57,8 @@ pub struct Resources {
     pub(super) clipboard_writes: super::clipboard_write::ClipboardWrites,
     /// When a pane's link was last declined.
     pub(super) link_declined: Option<std::time::Instant>,
+    /// `Desk::addressable` as last built, and what from.
+    pub(crate) addressable: crate::addressable::Memo,
 }
 
 impl std::fmt::Debug for Resources {

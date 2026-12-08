@@ -876,6 +876,26 @@
       },
       "type": "object"
     },
+    "MotionStyle": {
+      "description": "`[rune] motion`: how the window's springs move.",
+      "oneOf": [
+        {
+          "const": "natural",
+          "description": "The house springs.",
+          "type": "string"
+        },
+        {
+          "const": "snappy",
+          "description": "The same springs, a fifth quicker.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "No motion: every change lands at once.",
+          "type": "string"
+        }
+      ]
+    },
     "NewWindowScreen": {
       "description": "`[rune] new-window-screen`: the display a new window opens on.",
       "oneOf": [
@@ -1556,6 +1576,18 @@
             "array",
             "null"
           ]
+        },
+        "motion": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MotionStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the window's springs move: `\"natural\"` (the default), `\"snappy\"`\n(a fifth quicker, the same bounce) or `\"off\"` (every change\nlands at once, as the system's Reduce Motion does)."
         },
         "new-window-screen": {
           "anyOf": [
@@ -2857,6 +2889,7 @@
         "interface-size": null,
         "key-defaults": null,
         "markdown-viewer": null,
+        "motion": null,
         "new-window-screen": null,
         "notifications": null,
         "option-as-meta": null,

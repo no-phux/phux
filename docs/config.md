@@ -148,6 +148,7 @@ theme = "nord"                    # "" follows the system
 font-family = ["Berkeley Mono", "Symbols Nerd Font"]
 tab-bar = "bottom"                # "auto" (default), "top", "bottom", "hidden"
 glass = 40                        # macOS Liquid Glass behind the chrome, 0 to 100
+motion = "snappy"                 # "natural" (default), "snappy" or "off"
 sidebar-width = 280               # points, 160 to 480; unset follows the window or the dragged edge
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
@@ -155,6 +156,11 @@ ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 smooth-scroll = false             # wheel notches and Page Up/Down land whole rows
 trackpad-gestures = false         # no pinch-to-zoom or sidebar swipe over panes
 ```
+
+`motion` sets how panes, the sidebar, the palette and sheets move: `snappy`
+runs the same springs a fifth quicker, `off` lands every change at once. The
+system's Reduce Motion turns motion off whatever it says. Settings →
+Appearance → Animation changes it while the key is unset.
 
 `quick-terminal` shows a session named `quick` over the front app; `phux
 attach quick` reaches it too. `ssh-agent` matters because an app opened from
