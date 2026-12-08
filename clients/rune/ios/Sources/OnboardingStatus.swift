@@ -73,6 +73,8 @@ enum OnboardingStatus {
         case .quicRequired: "quic_required"
         case .invalidPairing: "pairing_document"
         case .destinationMismatch: "pairing_destination"
+        case let .jumpHost(_, failure): "jump_" + sshCode(failure)
+        case .unreachableThroughJumpHost: "jump_target_unreachable"
         }
     }
 }

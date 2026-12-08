@@ -78,6 +78,20 @@ final class PairingTests: XCTestCase {
         XCTAssertFalse(SSHHostKeyPolicyCheck.accepts("", policy: .pinned([])))
     }
 
+    func testJumpHostNamesAPeerAndAnAccount() {
+        var bastion = TailnetPeer(id: "bastion-node", name: "bastion", dnsName: "bastion.example.ts.net",
+                                  platform: .linux, online: true, address: "100.64.1.9")
+        bastion.sshHostKeys = ["ssh-ed25519 BBBB"]
+        let peers = [peer, bastion]
+        XCTAssertEqual(TailnetJumpHost.parse("ops@bastion", fallbackUser: "me", among: peers),
+                       TailnetJumpHost(peer: bastion, username: "ops"))
+        XCTAssertEqual(TailnetJumpHost.parse(" Bastion.example.ts.net ", fallbackUser: "me", among: peers),
+                       TailnetJumpHost(peer: bastion, username: "me"))
+        for spec in ["", "ops@", "ops@elsewhere", "$(id)@bastion", "ops@bastion:22"] {
+            XCTAssertNil(TailnetJumpHost.parse(spec, fallbackUser: "me", among: peers), spec)
+        }
+    }
+
     func testUsernameAndBannerAreNotShellOrCredentialChannels() {
         for name in ["", " ", "me\n", "$(id)", "me;echo", "me name", "me\u{1b}"] {
             XCTAssertFalse(TailnetPairing.validUsername(name))
