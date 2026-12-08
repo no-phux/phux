@@ -341,7 +341,7 @@ fn project_open_requires_trust_only_on_first_creation() {
     let project = root.path().join("trusted");
     std::fs::create_dir_all(project.join(".phux")).expect("recipe directory");
     let recipe = project.join(".phux/project.toml");
-    std::fs::write(&recipe, "[[windows]]\nname = \"shell\"\n").expect("recipe");
+    std::fs::write(&recipe, "[[tabs]]\nname = \"shell\"\n").expect("recipe");
     let path = project.to_str().expect("utf-8 project");
     let socket = server.socket_text();
     let open = || run(&["project", "open", path, "--json", "--socket", &socket]);
@@ -354,7 +354,7 @@ fn project_open_requires_trust_only_on_first_creation() {
     let first: Value = serde_json::from_str(&stdout).expect("open JSON");
     assert_eq!(first["created"], true);
     let first_id = first["terminal_id"].as_u64().expect("first terminal");
-    std::fs::write(&recipe, "[[windows]]\nname = \"changed\"\n").expect("change recipe");
+    std::fs::write(&recipe, "[[tabs]]\nname = \"changed\"\n").expect("change recipe");
     kill_and_wait_absent(&socket, &format!("@{first_id}"));
     let (code, stdout, stderr) = open();
     assert_eq!(
@@ -386,7 +386,7 @@ fn project_recipe_first_pane_cwd_survives_archive_roundtrip() {
     std::fs::create_dir(checkout.join("web")).expect("web directory");
     std::fs::write(
         checkout.join(".phux/project.toml"),
-        "focus = \"site.web\"\n[[windows]]\nid = \"site\"\n\
+        "focus = \"site.web\"\n[[tabs]]\nid = \"site\"\n\
          panes = [{ id = \"web\", cwd = \"web\" }]\n",
     )
     .expect("recipe");

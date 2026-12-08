@@ -40,24 +40,25 @@ const WRAPPER_SCRIPT: &str = "\"$@\"; exec \"${SHELL:-/bin/sh}\"";
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Recipe {
-    /// Environment for every pane; windows and panes layer over it.
+    /// Environment for every pane; tabs and panes layer over it.
     #[serde(default)]
     env: BTreeMap<String, String>,
-    /// `WINDOW.PANE` ids of the pane to focus. Default: the first pane.
+    /// `TAB.PANE` ids of the pane to focus. Default: the first pane.
     focus: Option<String>,
-    /// The session's windows, in order. Empty means one shell pane.
-    #[serde(default)]
-    windows: Vec<RecipeWindow>,
+    /// The session's tabs, in order. Empty means one shell pane. Older
+    /// recipes say `[[windows]]`.
+    #[serde(default, alias = "windows")]
+    tabs: Vec<RecipeTab>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RecipeWindow {
+struct RecipeTab {
     /// Recipe-local reference for `focus`; never displayed.
     id: Option<String>,
-    /// The window's displayed name.
+    /// The tab's displayed name.
     name: Option<String>,
-    /// Working directory for this window's panes, relative to the root.
+    /// Working directory for this tab's panes, relative to the root.
     cwd: Option<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
@@ -78,18 +79,18 @@ struct RecipePane {
     /// it exits instead of falling back to a shell.
     #[serde(default)]
     exec: bool,
-    /// Working directory, relative to the root; overrides the window's.
+    /// Working directory, relative to the root; overrides the tab's.
     cwd: Option<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
-    /// Where this pane goes. Required on every pane but a window's first.
+    /// Where this pane goes. Required on every pane but a tab's first.
     split: Option<RecipeSplit>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RecipeSplit {
-    /// The id of an earlier pane in the same window.
+    /// The id of an earlier pane in the same tab.
     target: String,
     direction: SplitDirection,
     /// Fraction of the split the target keeps, strictly between 0 and 1.
@@ -105,7 +106,11 @@ enum SplitDirection {
 
 /// Parse `text` without resolving anything against the filesystem.
 pub(crate) fn parse(text: &str) -> Result<Recipe, String> {
-    toml::from_str(text).map_err(|err| format!("invalid project recipe: {err}"))
+    toml::from_str(text).map_err(|err| match err.message() {
+        // `[[windows]]` is the older spelling of `[[tabs]]`.
+        "duplicate field `tabs`" => "use [[tabs]] or [[windows]], not both".to_owned(),
+        _ => format!("invalid project recipe: {err}"),
+    })
 }
 
 /// The recipe a new checkout starts from (`phux project init`).
@@ -114,14 +119,14 @@ pub(crate) const STARTER: &str = "\
 # the first time; reopening a live session never reruns it. Commands run
 # only after you approve these exact bytes (`phux project trust`).
 
-[[windows]]
+[[tabs]]
 name = \"code\"
 panes = [
   { id = \"editor\", command = [\"sh\", \"-c\", \"exec ${EDITOR:-vi} .\"] },
   { split = { target = \"editor\", direction = \"right\", ratio = 0.6 } },
 ]
 
-[[windows]]
+[[tabs]]
 name = \"shell\"
 ";
 
@@ -138,23 +143,23 @@ pub(crate) fn compile(
     let empty = Recipe {
         env: BTreeMap::new(),
         focus: None,
-        windows: Vec::new(),
+        tabs: Vec::new(),
     };
     let recipe = recipe.unwrap_or(&empty);
     check_env(&recipe.env, "the recipe")?;
     let focus = parse_focus(recipe.focus.as_deref())?;
 
     let mut windows = Vec::new();
-    let mut window_ids = HashSet::new();
+    let mut tab_ids = HashSet::new();
     let mut panes_total = 0usize;
     let mut focused = false;
-    for (index, window) in recipe.windows.iter().enumerate() {
-        let label = window_label(window, index);
+    for (index, window) in recipe.tabs.iter().enumerate() {
+        let label = tab_label(window, index);
         if let Some(id) = &window.id {
             check_id(id, &label)?;
-            if !window_ids.insert(id.as_str()) {
+            if !tab_ids.insert(id.as_str()) {
                 return Err(format!(
-                    "{label}: duplicate window id {id}",
+                    "{label}: duplicate tab id {id}",
                     id = crate::output::quoted(id)
                 ));
             }
@@ -175,7 +180,7 @@ pub(crate) fn compile(
         && !focused
     {
         return Err(format!(
-            "focus {} names no window and pane with those ids",
+            "focus {} names no tab and pane with those ids",
             crate::output::quoted(format!("{win}.{pane}"))
         ));
     }
@@ -209,11 +214,11 @@ pub(crate) fn compile(
     })
 }
 
-fn window_label(window: &RecipeWindow, index: usize) -> String {
-    match (&window.id, &window.name) {
-        (Some(id), _) => format!("window {}", quoted(id)),
-        (None, Some(name)) => format!("window {}", quoted(name)),
-        (None, None) => format!("window {}", index + 1),
+fn tab_label(tab: &RecipeTab, index: usize) -> String {
+    match (&tab.id, &tab.name) {
+        (Some(id), _) => format!("tab {}", quoted(id)),
+        (None, Some(name)) => format!("tab {}", quoted(name)),
+        (None, None) => format!("tab {}", index + 1),
     }
 }
 
@@ -239,14 +244,14 @@ fn default_window(recipe: &Recipe, root: &Path) -> Result<WorkspaceWindow, Strin
 
 fn compile_window(
     recipe: &Recipe,
-    window: &RecipeWindow,
+    window: &RecipeTab,
     label: &str,
     root: &Path,
     focus_pane: Option<&str>,
     preference: LaunchPreference,
 ) -> Result<WorkspaceWindow, String> {
     if window.panes.is_empty() {
-        // A window with no panes is one shell, the same as `panes = [{}]`.
+        // A tab with no panes is one shell, the same as `panes = [{}]`.
         let pane = RecipePane {
             id: None,
             command: None,
@@ -279,7 +284,7 @@ fn compile_window(
 
 fn compile_panes(
     recipe: &Recipe,
-    window: &RecipeWindow,
+    window: &RecipeTab,
     panes: &[RecipePane],
     label: &str,
     root: &Path,
@@ -342,7 +347,7 @@ fn compile_panes(
 
 fn compile_pane(
     recipe: &Recipe,
-    window: &RecipeWindow,
+    window: &RecipeTab,
     pane: &RecipePane,
     label: &str,
     root: &Path,
@@ -443,7 +448,7 @@ fn place_pane(
     match (&pane.split, index) {
         (None, 0) => Ok(()),
         (Some(_), 0) => Err(format!(
-            "{label}: the first pane in a window has nothing to split; remove `split`"
+            "{label}: the first pane in a tab has nothing to split; remove `split`"
         )),
         (None, _) => Err(format!(
             "{label}: every pane after the first needs `split = {{ target, direction }}`"
@@ -451,7 +456,7 @@ fn place_pane(
         (Some(split), _) => {
             let Some(&target) = ids.get(split.target.as_str()) else {
                 return Err(format!(
-                    "{label}: split target {} is not an earlier pane in this window",
+                    "{label}: split target {} is not an earlier pane in this tab",
                     crate::output::quoted(&split.target)
                 ));
             };
@@ -591,15 +596,15 @@ fn parse_focus(focus: Option<&str>) -> Result<Option<(String, String)>, String> 
     let Some(focus) = focus else {
         return Ok(None);
     };
-    let Some((window, pane)) = focus.split_once('.') else {
+    let Some((tab, pane)) = focus.split_once('.') else {
         return Err(format!(
-            "focus {focus} must be WINDOW.PANE ids",
+            "focus {focus} must be TAB.PANE ids",
             focus = crate::output::quoted(focus)
         ));
     };
-    check_id(window, "focus")?;
+    check_id(tab, "focus")?;
     check_id(pane, "focus")?;
-    Ok(Some((window.to_owned(), pane.to_owned())))
+    Ok(Some((tab.to_owned(), pane.to_owned())))
 }
 
 #[cfg(test)]
