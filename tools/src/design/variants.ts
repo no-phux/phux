@@ -11,6 +11,7 @@ import {
   decodeLut,
   floorSurfaces,
   hex,
+  mix,
   onFill,
   over,
   parse,
@@ -18,11 +19,14 @@ import {
   reachTone,
   rgb,
   tierSurfaces,
+  withAlpha,
+  worst,
   type CoreRoles,
   type Layer,
   type Mode,
   type Params,
   type Rgb,
+  type Rgba,
   type Roles,
 } from "./derive.ts";
 import type { Sources } from "./sources.ts";
@@ -106,14 +110,56 @@ export function contrastMoreParams(P: Params): Params {
   };
 }
 
-/** The increased-contrast variant, solved from the house roles by the same primitives. */
-export function solveContrastMore(S: Sources, mode: Mode, house: Roles, P: Params): Roles {
+/**
+ * Each layer moved away from `extreme` by the least that lets the extreme clear `bar` on it, on
+ * every wash over it and on its own status wash over it (a derived theme's light overlay: Nord,
+ * Dracula). Layers that already clear it are kept as given.
+ */
+function deepen(
+  layers: Record<Layer, Rgb>,
+  extreme: Rgb,
+  washes: Rgba[],
+  bar: number,
+  P: Params,
+  lut: Float64Array,
+): Partial<Record<Layer, Rgb>> {
+  const away = extreme === WHITE ? BLACK : WHITE;
+  const toneWash = withAlpha(extreme, P.status_alpha.wash);
+  const clears = (l: Rgb) =>
+    worst(extreme, [l, over(toneWash, l), ...washes.map((w) => over(w, l))], lut) >= bar;
+  const moved: Partial<Record<Layer, Rgb>> = {};
+  for (const name of LAYERS) {
+    const c = layers[name];
+    if (clears(c)) continue;
+    let lo = 0,
+      hi = 1;
+    for (let i = 0; i < P.iterations; i++) {
+      const mid = (lo + hi) / 2;
+      if (clears(mix(c, away, mid))) hi = mid;
+      else lo = mid;
+    }
+    moved[name] = mix(c, away, hi);
+  }
+  return moved;
+}
+
+/**
+ * The increased-contrast variant, solved from a role set by the same primitives: the house roles,
+ * or a derived theme's with its own `ansi`.
+ */
+export function solveContrastMore(
+  S: Sources,
+  mode: Mode,
+  house: Roles,
+  P: Params,
+  ansi: string[] = S.house.terminal[mode].ansi,
+): Roles {
   const Q = contrastMoreParams(P),
     lut = decodeLut(P.srgb_lut),
     B = Q.bars,
     n = P.iterations;
   const extreme = mode === "light" ? BLACK : WHITE;
-  const layer = Object.fromEntries(LAYERS.map((l) => [l, rgb(house.layer[l])])) as Record<
+  const given = Object.fromEntries(LAYERS.map((l) => [l, rgb(house.layer[l])])) as Record<
     Layer,
     Rgb
   >;
@@ -126,6 +172,8 @@ export function solveContrastMore(S: Sources, mode: Mode, house: Roles, P: Param
       ];
     }),
   );
+  const moved = deepen(given, extreme, Object.values(scaled), B.text_floor, P, lut);
+  const layer = { ...given, ...moved };
   const T = tierSurfaces(layer).map((s) => s.color),
     F = floorSurfaces(layer, scaled).map((s) => s.color);
   const up = (x: string, bar: number, surfaces: Rgb[]) =>
@@ -141,7 +189,10 @@ export function solveContrastMore(S: Sources, mode: Mode, house: Roles, P: Param
   const selBg = rgb(house.selection.bg);
   const core: CoreRoles = {
     mode,
-    layer: { ...house.layer },
+    layer: {
+      ...house.layer,
+      ...Object.fromEntries(Object.entries(moved).map(([l, c]) => [l, hex(c)])),
+    },
     text: {
       text: up(house.text.text, B.text_floor, F),
       dim: up(house.text.dim, B.text_floor, F),
@@ -170,5 +221,5 @@ export function solveContrastMore(S: Sources, mode: Mode, house: Roles, P: Param
     },
   };
   spaceTiers(core, Q);
-  return complete(core, S.house.terminal[mode].ansi, Q);
+  return complete(core, ansi, Q);
 }
