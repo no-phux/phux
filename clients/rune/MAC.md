@@ -7,6 +7,11 @@ bundle's `Info.plist`.
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
   on the Dock icon and `open -a "Phux Rune" DIR` open a new tab at that
   folder; a file opens one at its folder.
+- **Dropped folders.** A folder dragged from Finder onto the tab strip opens
+  a new tab at it, and onto the sidebar's sessions a new session named after
+  it; a file opens at its folder. Dropped on a pane, it pastes the path, as
+  in Terminal. A window showing another machine takes no folder drops: the
+  folder is on this Mac.
 - **Services.** Finder's services menu has **New phux Terminal at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).

@@ -407,8 +407,10 @@ pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
         line = line.child(motion::stance(slot, stance, true, ground, t));
     }
     let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
+    // A folder dropped here opens a new tab at it.
+    let outer = row().key("tab-strip-drop").radius(t.radius.xs);
     Some(
-        row()
+        crate::features::tab_strip_drop(outer, desk, t)
             .shrink()
             .min_w(0.0)
             .gap(t.space.s1)

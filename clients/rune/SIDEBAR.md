@@ -79,6 +79,11 @@ session moves its members together. Moves stay on the same machine and take
 effect after the server accepts them; dropping outside the session list or
 cancelling leaves them alone.
 
+A folder dragged from Finder onto the session list opens a new session at
+it. Drag the sidebar's trailing edge to resize it: the width is remembered,
+the arrows step it once the edge has focus, and a double-click on the edge
+hands the width back to the window.
+
 Only an actual multi-member tab has a layered identity and an inline member
 list. Its lead identity stays stable while its main press returns to the
 remembered member. Click a member directly, or use Left/Right on the focused
