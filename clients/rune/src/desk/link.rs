@@ -108,6 +108,8 @@ pub struct Link {
     /// The connection on which the phone started bringing back what a
     /// server restart ended, and since when.
     pub(super) restoring: Option<(u64, Instant)>,
+    /// Restore's relaunches, until each settles.
+    pub(super) restore_ops: std::collections::HashSet<phux_protocol::ids::OperationId>,
     /// Until when (app clock) a new connection's picture lands as it is.
     pub(super) settling_until: f64,
 }
@@ -146,6 +148,7 @@ impl Default for Link {
             nudged: None,
             hurried: None,
             restoring: None,
+            restore_ops: std::collections::HashSet::new(),
         }
     }
 }
