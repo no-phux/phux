@@ -5446,8 +5446,9 @@ or command failure stops the subscription.
 Usage: phux on [--target <TARGET>] <EVENT> <-- COMMAND>…
 
 Arguments:
-  <EVENT>        Exact journal event name from `phux watch`; metadata and gap
-                 notices are not dispatched.
+  <EVENT>        Exact journal event name from `phux watch`; metadata, gap
+                 notices and server-wide events (`phux watch --all`) are not
+                 dispatched.
   <-- COMMAND>…  The executable and its literal arguments.
 
 Flags:
@@ -9043,10 +9044,11 @@ Flags:
       --until <EVENT>   Exit 0 as soon as an event with this name arrives.
                         Repeatable. The names are the ones this stream prints,
                         such as `agent_state`, `asked`, `bell`,
-                        `command_finished`, `idle`, `pane_closed`,
-                        `session_created`, and `session_renamed`; an
-                        unrecognized name is a usage error (exit 2) that lists
-                        them all.
+                        `command_finished`, `idle`, and `pane_closed`.
+                        Server-wide events such as `session_created` and
+                        `session_renamed` need `--all`. An unrecognized name, or
+                        a server-wide one without `--all`, is a usage error
+                        (exit 2).
       --timeout <SECS>  Give up after this many seconds (exit 124). Subscribing
                         always gets at least 2 seconds. Default: stream until
                         EOF or Ctrl-C.

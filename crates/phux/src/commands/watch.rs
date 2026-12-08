@@ -88,6 +88,28 @@ pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
     "unknown",
 ];
 
+/// The names of server-wide events: organization changes, which the server
+/// journals with no pane, and forward notices. A pane's subscription never
+/// carries them, so `--until` accepts them only with `--all`, and `phux on`
+/// (always one pane) does not dispatch them. Sorted; a subset of
+/// [`WATCH_EVENT_NAMES`].
+pub(crate) const SERVER_EVENT_NAMES: &[&str] = &[
+    "activation_changed",
+    "arrangement_changed",
+    "forward_accepted",
+    "forward_stopped",
+    "intake_changed",
+    "membership_changed",
+    "resource_created",
+    "resource_removed",
+    "resource_renamed",
+    "session_created",
+    "session_deleted",
+    "session_lifetime_changed",
+    "session_project_set",
+    "session_renamed",
+];
+
 /// The `--until` gate names frozen at 1.0. `--until
 /// unknown` keeps matching events named later, which printed as `unknown`
 /// before they had names.
@@ -110,6 +132,36 @@ pub(crate) const FROZEN_GATE_NAMES: &[&str] = &[
 pub(crate) fn gate_matches(name: &str, item: &WatchItem) -> bool {
     let event = watch_item_event(item);
     name == event || (name == "unknown" && !FROZEN_GATE_NAMES.contains(&event))
+}
+
+/// Why `--until` can never be satisfied, checked before touching the
+/// network: a name outside the vocabulary, or a server-wide event on one
+/// pane's stream, would otherwise buy the caller a silent wait to the
+/// deadline instead of an answer.
+fn gate_refusal(until: &[String], all: bool) -> Option<json_err::Refusal> {
+    let unknown = until
+        .iter()
+        .find(|name| !WATCH_EVENT_NAMES.contains(&name.as_str()));
+    if let Some(name) = unknown {
+        return Some(json_err::Refusal::new(
+            json_err::codes::UNKNOWN_EVENT_NAME,
+            format!("'{name}' is not an event this stream emits"),
+            format!("use one of: {}", WATCH_EVENT_NAMES.join(", ")),
+            crate::exit_codes::EXIT_USAGE,
+        ));
+    }
+    if all {
+        return None;
+    }
+    let server_wide = until
+        .iter()
+        .find(|name| SERVER_EVENT_NAMES.contains(&name.as_str()))?;
+    Some(json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        format!("'{server_wide}' is a server-wide event that one pane's stream never carries"),
+        format!("watch the whole server: `phux watch --all --until {server_wide}`"),
+        crate::exit_codes::EXIT_USAGE,
+    ))
 }
 
 /// Arguments for [`run_watch`], mirroring the clap `Watch` variant.
@@ -145,19 +197,8 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
         socket,
     } = args;
 
-    // Validate the gate before touching the network. An event name outside
-    // the vocabulary can never arrive, so accepting it would buy the caller a
-    // silent wait to the deadline instead of an answer.
-    for name in until {
-        if !WATCH_EVENT_NAMES.contains(&name.as_str()) {
-            return json_err::Refusal::new(
-                json_err::codes::UNKNOWN_EVENT_NAME,
-                format!("'{name}' is not an event this stream emits"),
-                format!("use one of: {}", WATCH_EVENT_NAMES.join(", ")),
-                crate::exit_codes::EXIT_USAGE,
-            )
-            .emit(json);
-        }
+    if let Some(refusal) = gate_refusal(until, all) {
+        return refusal.emit(json);
     }
     let after = match after.map(str::parse::<Cursor>).transpose() {
         Ok(after) => after,

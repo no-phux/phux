@@ -180,9 +180,10 @@ pub(crate) struct WatchArgs {
 
     /// Exit 0 as soon as an event with this name arrives. Repeatable. The
     /// names are the ones this stream prints, such as `agent_state`,
-    /// `asked`, `bell`, `command_finished`, `idle`, `pane_closed`,
-    /// `session_created`, and `session_renamed`; an unrecognized name is a
-    /// usage error (exit 2) that lists them all.
+    /// `asked`, `bell`, `command_finished`, `idle`, and `pane_closed`.
+    /// Server-wide events such as `session_created` and `session_renamed`
+    /// need `--all`. An unrecognized name, or a server-wide one without
+    /// `--all`, is a usage error (exit 2).
     #[usage(long, value_name = "EVENT")]
     pub(crate) until: Vec<String>,
 
@@ -212,7 +213,8 @@ pub(crate) struct WatchArgs {
     example = "phux on command_finished --target build -- say done"
 )]
 pub(crate) struct OnArgs {
-    /// Exact journal event name from `phux watch`; metadata and gap notices are not dispatched.
+    /// Exact journal event name from `phux watch`; metadata, gap notices
+    /// and server-wide events (`phux watch --all`) are not dispatched.
     #[usage(value_name = "EVENT")]
     pub(crate) event: String,
 

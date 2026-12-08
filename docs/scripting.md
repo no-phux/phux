@@ -123,7 +123,8 @@ resource instead. Terminal-only verbs refuse other resource kinds with
 `phux watch` streams a pane's events, one per line, or JSON lines with
 `--json`; `phux watch --all` streams every pane's and session's events at
 once. `--until EVENT` exits 0 at the first match; the event names are in
-the [CLI reference](./reference/cli.md#phux-watch).
+the [CLI reference](./reference/cli.md#phux-watch). Server-wide events such
+as `session_created` never reach one pane's stream, so they need `--all`.
 
 ```sh
 phux watch --until command_finished --timeout 600 @7
@@ -148,7 +149,8 @@ phux on command_finished --target @7 -- jq -r '"\(.terminal) exited \(.exit_code
 No shell expansion. Handlers run one at a time, with only `PATH` inherited
 and a 30-second limit. It is a live subscription, not a queue: no history,
 no `--after`, no reconnect; a gap, disconnect, or handler failure exits
-nonzero. Run only handlers you trust and treat event fields as data. For
+nonzero. It follows one pane, so server-wide events such as
+`session_created` are refused (exit 2). Run only handlers you trust and treat event fields as data. For
 server-side rules, use [hooks](./hooks.md).
 
 ## Organizing panes
