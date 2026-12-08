@@ -22,8 +22,9 @@ pub const RETIRED_EXACT: &[(&str, &str)] = &[("Terminal", "pane"), ("Terminals",
 /// Old multi-word names matched anywhere, in any case.
 pub const RETIRED_PHRASES: &[(&str, &str)] = &[("slot tab", "split tab")];
 
-/// Names that, as written, are another thing: the operating system.
-pub const PROPER_NAMES: &[&str] = &["Windows"];
+/// Names that, as written, are another thing: the operating system and
+/// its terminal app.
+pub const PROPER_NAMES: &[&str] = &["Windows Terminal", "Windows"];
 
 /// Phrases where a window or group is another thing (the operating
 /// system's window, a sidebar's project group), skipped in any case.

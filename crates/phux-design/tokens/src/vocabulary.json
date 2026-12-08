@@ -22,7 +22,7 @@
     "count.tabs": "{count, plural, one {# tab} other {# tabs}}"
   },
   "retired": {
-    "description": "Old names for a tab or a pane, refused in user-facing prose outside code spans: CLI help, MCP tool text, action descriptions, and user docs. Each maps to the word to use. `words` match in any case; `exact` only as written; `phrases` anywhere. A `proper` name, as written, is another thing (the operating system) and is skipped; so is an `allowed` phrase is a window or group in another sense (the operating system's, a sidebar's).",
+    "description": "Old names for a tab or a pane, refused in user-facing prose outside code spans: CLI help, MCP tool text, action descriptions, and user docs. Each maps to the word to use. `words` match in any case; `exact` only as written; `phrases` anywhere. A `proper` name, as written, is another thing (the operating system, its terminal app) and is skipped; so is an `allowed` phrase is a window or group in another sense (the operating system's, a sidebar's).",
     "words": {
       "window": "tab",
       "windows": "tabs",
@@ -38,7 +38,7 @@
     "phrases": {
       "slot tab": "split tab"
     },
-    "proper": ["Windows"],
+    "proper": ["Windows Terminal", "Windows"],
     "allowed": [
       "process group",
       "project group",
