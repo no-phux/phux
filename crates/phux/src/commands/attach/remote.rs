@@ -167,6 +167,30 @@ fn run_attach_quic_outcome(
     attach_quic_planned(&rt, plan, &target, session, rec, None)
 }
 
+/// Attach directly over iroh to endpoint `id`, the server verified end to
+/// end against its pinned CA. Rides the same session loop as QUIC.
+///
+/// A failure is never repaired over ssh: that ladder installs a QUIC
+/// listener or re-pairs onto one, and an iroh host has neither on purpose.
+fn run_attach_iroh_outcome(
+    session: Option<String>,
+    id: &str,
+    credentials: &RemoteCredentials,
+    rec: Option<&RecordSpec>,
+) -> RemoteAttachOutcome {
+    let rt = match crate::commands::cli_runtime() {
+        Ok(rt) => rt,
+        Err(code) => return RemoteAttachOutcome::terminal(code),
+    };
+    let plan = match super::native::plan_iroh_dial(id, credentials) {
+        Ok(plan) => plan,
+        Err(refusal) => return RemoteAttachOutcome::terminal(refusal.report_for_attach()),
+    };
+    let endpoint = format!("{}{id}", phux_client_runtime::target::IROH_SCHEME);
+    let outcome = attach_quic_planned(&rt, plan, &endpoint, session, rec, None);
+    RemoteAttachOutcome::terminal(outcome.code)
+}
+
 /// Attach over a planned QUIC dial on `rt`, starting from `first` when a
 /// probe on that runtime already connected it.
 pub(crate) fn attach_quic_planned(
@@ -315,6 +339,7 @@ pub(crate) fn run_attach_remote_outcome(
             run_attach_quic_outcome(session, target, credentials, server_name, rec)
         }
         Endpoint::Ws(url) => run_attach_ws_outcome(session, url, credentials, server_name, rec),
+        Endpoint::Iroh(id) => run_attach_iroh_outcome(session, &id, &credentials, rec),
         // ADR-0120: bootstrap a direct QUIC attach over ssh first, and only
         // fall back to `exec`ing `ssh -t HOST phux attach` when that cannot
         // work. Only the direct path can carry a recording.

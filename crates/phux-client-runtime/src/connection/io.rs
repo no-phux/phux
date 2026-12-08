@@ -39,11 +39,11 @@ const SEND_BUDGET_CEILING: Duration = Duration::from_secs(60);
 /// window does not.
 const SEND_STALL_CHUNK: usize = 16 * 1024;
 
-/// The application-close reason a client's QUIC teardown sends.
-const CLOSE_REASON: &[u8] = b"session closed";
-
 mod child;
+mod link;
 mod read;
+
+pub(crate) use link::QuicLink;
 
 use child::ChildLink;
 pub(crate) use child::Explain;
@@ -83,31 +83,6 @@ impl LinkError {
             Self::Framing(error) => format!("{name} sent a malformed frame: {error}"),
             Self::Ws(error) | Self::Closed(error) => dial_message(name, error),
         }
-    }
-}
-
-/// A QUIC link's connection state, closed when the link is dropped so the
-/// server reaps the consumer at once rather than at its idle timeout.
-#[derive(Debug)]
-pub(crate) struct QuicLink {
-    endpoint: quinn::Endpoint,
-    connection: quinn::Connection,
-    /// Whether the connection may carry per-Terminal streams: a plain QUIC
-    /// stream, not an end-to-end session a relay splices (docs/protocol.md#quic-stream-routing,
-    /// "Relay": such a consumer stays on the single-stream shape).
-    terminal_streams: bool,
-}
-
-impl QuicLink {
-    fn close(&self) {
-        self.connection
-            .close(quinn::VarInt::from_u32(0), CLOSE_REASON);
-    }
-}
-
-impl Drop for QuicLink {
-    fn drop(&mut self) {
-        self.close();
     }
 }
 
@@ -170,12 +145,27 @@ impl Io {
     ) -> Self {
         let terminal_streams = matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
         let (reader, writer) = host_halves(stream);
-        let link = QuicLink {
+        let link = QuicLink::Quinn {
             endpoint,
             connection,
             terminal_streams,
         };
         Self::framed(reader, writer, Some(link), None)
+    }
+
+    /// A lane over the end-to-end session inside a direct iroh connection.
+    #[cfg(feature = "iroh")]
+    pub(crate) fn iroh(
+        link: phux_dial::iroh::IrohLink,
+        stream: phux_dial::iroh::IrohStream,
+    ) -> Self {
+        let (reader, writer) = tokio::io::split(stream);
+        Self::framed(
+            Box::new(reader),
+            Box::new(writer),
+            Some(QuicLink::Iroh(link)),
+            None,
+        )
     }
 
     fn framed(
@@ -244,7 +234,7 @@ impl Io {
         match self {
             Self::Stream {
                 quic: Some(link), ..
-            } => Some(link.connection.rtt()),
+            } => link.rtt(),
             _ => None,
         }
     }
@@ -254,8 +244,14 @@ impl Io {
     pub(crate) fn terminal_stream_connection(&self) -> Option<quinn::Connection> {
         match self {
             Self::Stream {
-                quic: Some(link), ..
-            } if link.terminal_streams => Some(link.connection.clone()),
+                quic:
+                    Some(QuicLink::Quinn {
+                        connection,
+                        terminal_streams: true,
+                        ..
+                    }),
+                ..
+            } => Some(connection.clone()),
             _ => None,
         }
     }
@@ -396,13 +392,22 @@ impl Io {
         else {
             return Ok(false);
         };
-        let local = link
-            .endpoint
+        let endpoint = match link {
+            QuicLink::Quinn { endpoint, .. } => endpoint,
+            // iroh migrates its own paths; tell it the network moved.
+            #[cfg(feature = "iroh")]
+            QuicLink::Iroh(link) => {
+                let endpoint = link.endpoint.clone();
+                tokio::spawn(async move { endpoint.network_change().await });
+                return Ok(true);
+            }
+        };
+        let local = endpoint
             .local_addr()
             .map_err(|error| format!("{name}: rebind: no local address: {error}"))?;
         let socket = std::net::UdpSocket::bind(unspecified_like(local))
             .map_err(|error| format!("{name}: rebind: bind a fresh socket: {error}"))?;
-        link.endpoint
+        endpoint
             .rebind(socket)
             .map_err(|error| format!("{name}: rebind: {error}"))?;
         Ok(true)
@@ -415,7 +420,14 @@ impl Io {
         } = &self
         {
             link.close();
-            link.endpoint.close(quinn::VarInt::from_u32(0), b"");
+            match link {
+                QuicLink::Quinn { endpoint, .. } => {
+                    endpoint.close(quinn::VarInt::from_u32(0), b"");
+                }
+                // Shared by every dial on this runtime: it stays bound.
+                #[cfg(feature = "iroh")]
+                QuicLink::Iroh(_) => {}
+            }
         }
     }
 
@@ -428,7 +440,19 @@ impl Io {
         } = &self
         {
             link.close();
-            link.endpoint.wait_idle().await;
+            match link {
+                QuicLink::Quinn { endpoint, .. } => endpoint.wait_idle().await,
+                // The shared endpoint delivers the close; wait for it to
+                // take effect on the connection.
+                #[cfg(feature = "iroh")]
+                QuicLink::Iroh(link) => {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(1),
+                        link.connection.closed(),
+                    )
+                    .await;
+                }
+            }
         }
     }
 }

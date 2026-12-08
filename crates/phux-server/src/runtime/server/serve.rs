@@ -9,15 +9,17 @@ use crate::runtime::listeners::{
     ConfiguredListeners, drive_accept_loops, serve_auto_overlay_listeners,
 };
 use crate::runtime::posture::{
-    auto_overlay_allowed, record_refused_listeners, remote_listener_configured, startup_policy,
+    auto_overlay_allowed, record_refused_iroh, record_refused_listeners,
+    remote_listener_configured, startup_policy,
 };
 use crate::runtime::services::{
     arm_idle_exit, drain_engines, install_hook_dispatcher, spawn_connector_supervisors,
     spawn_hub_links, spawn_shutdown_folder,
 };
 use crate::runtime::startup::{
-    adopt_or_bind_listener, install_hub_table, load_connector_consumer_tokens, location_path,
-    open_org_store, read_resume_blob, resume_session_tree, seed_initial_session,
+    adopt_or_bind_listener, install_hub_table, iroh_consumer_tokens,
+    load_connector_consumer_tokens, location_path, open_org_store, read_resume_blob,
+    resume_session_tree, seed_initial_session,
 };
 use crate::runtime::{delegation, revocation};
 use crate::state::{SharedState, StateConfig};
@@ -61,6 +63,7 @@ impl ServerRuntime {
         let env = &self.cfg.env;
         let mut ws_addr = self.ws_addr.or(env.ws_addr);
         let mut quic_addr = self.quic_addr.or(env.quic_addr);
+        let mut iroh = self.iroh.clone();
         #[cfg(feature = "webtransport")]
         let mut webtransport_addr = self.wt_addr.or(env.wt_addr);
         #[cfg(feature = "webtransport")]
@@ -73,7 +76,7 @@ impl ServerRuntime {
                 ws_addr,
                 quic_addr,
                 webtransport,
-                !self.connectors.is_empty(),
+                !self.connectors.is_empty() || iroh.is_some(),
             ),
             self.resume_fd.is_some(),
         )?;
@@ -96,6 +99,7 @@ impl ServerRuntime {
         // entry point; the flags stay in `runtime_flags`, so the next upgrade
         // after the operator sets a mode binds them again.
         let mut refused_listeners = Vec::new();
+        let mut iroh_refused = false;
         if fallback.is_some_and(|fallback| fallback.remote_dropped) {
             refused_listeners.extend(
                 [
@@ -114,8 +118,15 @@ impl ServerRuntime {
                 );
                 connector_specs.clear();
             }
+            if iroh.take().is_some() {
+                warn!("iroh endpoint not started: the [policy] mode admits no remote consumer");
+                iroh_refused = true;
+            }
         }
-        let connector_consumer_tokens = load_connector_consumer_tokens(&connector_specs, env)?;
+        let connector_consumer_tokens =
+            load_connector_consumer_tokens(!connector_specs.is_empty(), env)?;
+        let iroh_consumer_tokens =
+            iroh_consumer_tokens(iroh.is_some(), connector_consumer_tokens.as_ref(), env);
 
         let resume_blob = read_resume_blob(self.resume_fd, &self.inherited_upgrade)?;
         // Held until `serve` returns: one server per socket path.
@@ -143,6 +154,9 @@ impl ServerRuntime {
         });
 
         record_refused_listeners(&state, &refused_listeners);
+        if iroh_refused {
+            record_refused_iroh(&state);
+        }
         let mode_unset = self.cfg.policy_mode.is_none();
 
         let pre_seeded = self.cfg.pre_seeded_session.clone();
@@ -213,6 +227,14 @@ impl ServerRuntime {
                 // nothing slow may run between "a pane exists" and "the accept
                 // loop runs": a live pane must never race an unreachable server.
                 let configured = ConfiguredListeners::bind(ws_addr, quic_addr, &state).await;
+                let iroh_task = crate::runtime::services::spawn_iroh_listener(
+                    iroh,
+                    iroh_consumer_tokens.as_ref(),
+                    &state,
+                    Some(&input_lane_handle),
+                    &root_token,
+                )
+                .await;
                 #[cfg(feature = "webtransport")]
                 let webtransport_listener = webtransport_addr.and_then(|addr| {
                     let env = state.with(|s| s.config().server_env.clone());
@@ -354,6 +376,11 @@ impl ServerRuntime {
                 }
                 if let Some(task) = startup_task {
                     let _ = tokio::time::timeout(std::time::Duration::from_secs(8), task).await;
+                }
+                // iroh aborts an endpoint dropped mid-close, and devices
+                // would then wait out their idle timeout.
+                if let Some(task) = iroh_task {
+                    let _ = tokio::time::timeout(std::time::Duration::from_secs(5), task).await;
                 }
                 drain_engines(&state).await;
                 crate::runtime::apps::terminal::scrollback::finish(&state).await;

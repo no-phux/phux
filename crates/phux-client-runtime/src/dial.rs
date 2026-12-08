@@ -50,6 +50,9 @@ pub enum Dial {
     Quic(QuicDial),
     /// Dial a WebSocket listener; the plan owns its bearer token.
     Ws(WsDial),
+    /// Dial a server's iroh endpoint by id; the plan owns its bearer token.
+    #[cfg(feature = "iroh")]
+    Iroh(phux_dial::iroh::IrohDial),
 }
 
 impl Dial {
@@ -57,6 +60,37 @@ impl Dial {
     #[must_use]
     pub fn uds(path: &Path) -> Self {
         Self::Uds(path.to_path_buf())
+    }
+
+    /// Who this dial reaches, as a person names it.
+    #[must_use]
+    pub fn peer_label(&self) -> String {
+        match self {
+            Self::Uds(path) => path.display().to_string(),
+            #[cfg(windows)]
+            Self::Wsl { socket, .. } => socket.display().to_string(),
+            Self::Ssh { destination, .. } => destination.clone(),
+            Self::Quic(quic) => quic.addr.to_string(),
+            Self::Ws(ws) => ws.url.clone(),
+            #[cfg(feature = "iroh")]
+            Self::Iroh(iroh) => phux_dial::iroh::address(&iroh.endpoint_id),
+        }
+    }
+
+    /// The transport's name: `uds`, `wsl`, `ssh`, `quic`, `websocket`, or
+    /// `iroh`.
+    #[must_use]
+    pub const fn transport_name(&self) -> &'static str {
+        match self {
+            Self::Uds(_) => "uds",
+            #[cfg(windows)]
+            Self::Wsl { .. } => "wsl",
+            Self::Ssh { .. } => "ssh",
+            Self::Quic(_) => "quic",
+            Self::Ws(_) => "websocket",
+            #[cfg(feature = "iroh")]
+            Self::Iroh(_) => "iroh",
+        }
     }
 }
 
@@ -120,6 +154,38 @@ pub(crate) async fn plan_quic_with_token(
     )
     .map(|dial| dial.with_alternates(resolved_addrs.alternates))
     .map_err(|err| native_refusal(resolved, authority, &err).into())
+}
+
+/// Plan a direct iroh dial of endpoint `id`, with an optional in-memory
+/// token overriding the registry file.
+pub(crate) fn plan_iroh_with_token(
+    resolved: &Resolved,
+    id: &str,
+    token: Option<String>,
+) -> Result<Dial, PlanError> {
+    #[cfg(feature = "iroh")]
+    {
+        let token = match token {
+            Some(token) => Some(token),
+            None => load_token(resolved)?,
+        };
+        phux_dial::iroh::IrohDial::plan(
+            id,
+            token.as_deref(),
+            resolved.authority.ca.as_deref(),
+            resolved.client_identity.clone(),
+        )
+        .map(Dial::Iroh)
+        .map_err(|err| native_refusal(resolved, id, &err).into())
+    }
+    #[cfg(not(feature = "iroh"))]
+    {
+        let _ = (id, token);
+        Err(PlanError::Refused(format!(
+            "{}: this build cannot dial iroh:// endpoints",
+            resolved.name
+        )))
+    }
 }
 
 /// The certificate authority the phux server at `authority` (`HOST:PORT`)
@@ -272,6 +338,13 @@ fn native_refusal(resolved: &Resolved, endpoint: &str, error: &PlanRefusal) -> S
                 .unwrap_or(""),
         ),
         PlanRefusal::RelayRequiresQuic => format!("{name}: a relay route needs a quic:// endpoint"),
+        PlanRefusal::UnpinnedIroh => format!(
+            "{name}: {endpoint} has no certificate authority pin; re-pair it with \
+             `phux host add {name} --code LINK` from a fresh `phux pair --iroh` link"
+        ),
+        PlanRefusal::BadEndpointId => {
+            format!("{name}: {endpoint} is not an iroh endpoint id (64 hex digits)")
+        }
     }
 }
 

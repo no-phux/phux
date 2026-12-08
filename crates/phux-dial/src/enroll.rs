@@ -17,7 +17,7 @@ use crate::tls::{CertTrust, TlsClientIdentity};
 /// How long a finished exchange waits to see its close sent. The reply is
 /// already in hand; a full drain is 3 PTO, which on a loaded host (an RTT
 /// estimate of seconds) has outlasted the caller's whole dial budget.
-const CLOSE_DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
+pub(crate) const CLOSE_DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Where an enrollment goes: the server's QUIC listener and how to trust it.
 #[derive(Debug, Clone)]
@@ -162,7 +162,6 @@ async fn enroll_relayed(
     encoded: &[u8],
     observe: &(impl Fn(EnrollPhase) + Sync),
 ) -> Result<String, DialError> {
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let outer = crate::QuicDial {
         addr: d.addr,
         alternates: d.alternates.clone(),
@@ -177,24 +176,7 @@ async fn enroll_relayed(
         crate::quic::dial_relayed(&outer, inner, ENROLL_ALPN).await?;
     // Both messages are self-delimiting: a relay ends the whole splice when
     // either side finishes, so nobody half-closes before the reply is read.
-    let exchanged = async {
-        observe(EnrollPhase::Write);
-        stream.write_all(encoded).await?;
-        stream.flush().await?;
-        observe(EnrollPhase::Read);
-        let mut head = [0_u8; 5];
-        stream.read_exact(&mut head).await?;
-        let len = usize::try_from(u32::from_be_bytes([head[1], head[2], head[3], head[4]]))
-            .unwrap_or(usize::MAX);
-        if len > phux_protocol::enroll::MAX_REPLY_BODY {
-            return Err(std::io::Error::other("oversized enrollment reply"));
-        }
-        let mut reply = head.to_vec();
-        reply.resize(5 + len, 0);
-        stream.read_exact(&mut reply[5..]).await?;
-        Ok::<_, std::io::Error>(reply)
-    }
-    .await;
+    let exchanged = exchange_inside(&mut stream, encoded, observe).await;
     observe(EnrollPhase::Drain);
     conn.close(0_u32.into(), b"done");
     let _ = tokio::time::timeout(CLOSE_DRAIN, endpoint.wait_idle()).await;
@@ -203,7 +185,35 @@ async fn enroll_relayed(
     decoded(&reply)
 }
 
-fn decoded(reply: &[u8]) -> Result<String, DialError> {
+/// One request and its reply inside an end-to-end session. Both are
+/// self-delimiting, so nobody half-closes before the reply is read.
+pub(crate) async fn exchange_inside<S>(
+    stream: &mut S,
+    encoded: &[u8],
+    observe: &(impl Fn(EnrollPhase) + Sync),
+) -> std::io::Result<Vec<u8>>
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    observe(EnrollPhase::Write);
+    stream.write_all(encoded).await?;
+    stream.flush().await?;
+    observe(EnrollPhase::Read);
+    let mut head = [0_u8; 5];
+    stream.read_exact(&mut head).await?;
+    let len = usize::try_from(u32::from_be_bytes([head[1], head[2], head[3], head[4]]))
+        .unwrap_or(usize::MAX);
+    if len > phux_protocol::enroll::MAX_REPLY_BODY {
+        return Err(std::io::Error::other("oversized enrollment reply"));
+    }
+    let mut reply = head.to_vec();
+    reply.resize(5 + len, 0);
+    stream.read_exact(&mut reply[5..]).await?;
+    Ok(reply)
+}
+
+pub(crate) fn decoded(reply: &[u8]) -> Result<String, DialError> {
     match Reply::decode(reply)
         .map_err(|err| DialError::Connect(format!("enrollment reply: {err}")))?
     {
@@ -215,7 +225,7 @@ fn decoded(reply: &[u8]) -> Result<String, DialError> {
     }
 }
 
-fn io_lost(err: impl std::fmt::Display) -> DialError {
+pub(crate) fn io_lost(err: impl std::fmt::Display) -> DialError {
     DialError::Connect(format!("enrollment exchange: {err}"))
 }
 

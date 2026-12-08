@@ -25,6 +25,12 @@ test("ratcn may bring the layout cache, and only ratcn", () => {
   expect(violations({ full, lean, mcp: lean, ...HOST })).toEqual([]);
 });
 
+test("iroh may bring TLS 1.2, and only iroh", () => {
+  const lean = parseTree(CLEAN.replace(/^wtransport-proto.*\n/m, ""));
+  const full = parseTree(`${CLEAN.replaceAll("ring,std", "ring,std,tls12")}iroh v1.6.0|\n`);
+  expect(violations({ full, lean, mcp: lean, ...HOST })).toEqual([]);
+});
+
 test("each broken boundary is reported", () => {
   const full = parseTree(
     `${CLEAN.replace("default,std", "layout-cache")}wtransport v0.6.0|\nratatui-macros v0.1.0|\n`,
@@ -36,7 +42,7 @@ test("each broken boundary is reported", () => {
     "the lean executable must not inherit server defaults",
     "headless MCP must not compile TUI chrome",
     "full: unused TUI macros",
-    "mcp: TLS 1.2 re-enabled",
+    "mcp: TLS 1.2 re-enabled without iroh",
   ]);
 });
 

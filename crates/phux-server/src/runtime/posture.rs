@@ -71,6 +71,18 @@ pub(in crate::runtime) fn record_refused_listeners(
     });
 }
 
+/// Record the iroh endpoint as refused by the policy mode. It has no
+/// address of its own to report.
+pub(in crate::runtime) fn record_refused_iroh(state: &SharedState) {
+    state.with_mut(|s| {
+        s.record_remote_listener(RemoteListenerSlot::disabled(
+            RemoteListenerTransport::Iroh,
+            None,
+            ListenerDisabledReason::PolicyModeRefused,
+        ));
+    });
+}
+
 /// The engine the posture calls for, or `None` when the embedder injected
 /// one through [`ServerConfig::policy_engine`].
 ///

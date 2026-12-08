@@ -160,6 +160,20 @@ fn fail(json: bool, message: &str, status: u8) -> ExitCode {
     .emit(json)
 }
 
+/// A dial's bearer token back in the hex a [`Target`] carries.
+fn hex_token(bytes: Vec<u8>) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    bytes
+        .into_iter()
+        .flat_map(|byte| {
+            [
+                char::from(HEX[usize::from(byte >> 4)]),
+                char::from(HEX[usize::from(byte & 15)]),
+            ]
+        })
+        .collect()
+}
+
 /// Adapt the already validated headless dial without resolving/pairing a second time.
 pub(super) fn managed_target(dial: Dial) -> Target {
     let (mut target, trust) = match dial {
@@ -180,20 +194,19 @@ pub(super) fn managed_target(dial: Dial) -> Target {
             target.client_identity = ws.identity.unwrap_or(phux_dial::TlsClientIdentity::None);
             (target, ws.trust)
         }
+        Dial::Iroh(iroh) => {
+            let ca = match iroh.inner.trust {
+                CertTrust::Authority { ca } => Some(ca),
+                _ => None,
+            };
+            let mut target = Target::iroh(iroh.endpoint_id.to_string(), ca);
+            target.token = iroh.token.map(hex_token);
+            target.client_identity = iroh.inner.identity;
+            return target;
+        }
         Dial::Quic(quic) => {
             let mut target = Target::quic(quic.addr.to_string());
-            target.token = quic.token.map(|bytes| {
-                const HEX: &[u8; 16] = b"0123456789abcdef";
-                bytes
-                    .into_iter()
-                    .flat_map(|byte| {
-                        [
-                            char::from(HEX[usize::from(byte >> 4)]),
-                            char::from(HEX[usize::from(byte & 15)]),
-                        ]
-                    })
-                    .collect()
-            });
+            target.token = quic.token.map(hex_token);
             target.client_identity = quic.identity.unwrap_or(phux_dial::TlsClientIdentity::None);
             if let Some(inner) = quic.inner {
                 // Only a relayed dial carries its server name forward: the

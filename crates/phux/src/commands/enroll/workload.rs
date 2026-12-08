@@ -170,8 +170,8 @@ pub(super) fn accept_and_store(
 }
 
 /// Enroll a fresh local key with the single-use `ticket_hex` a connect link
-/// carried: over the link's `quic` endpoint, under the enrollment
-/// ALPN, trusting the server by the link's pins. The link must pin the
+/// carried: over the link's `quic` endpoint (or its `iroh://ID` endpoint),
+/// under the enrollment ALPN, trusting the server by the link's pins. The link must pin the
 /// server's CA (`ca`), which is never learned from the reply. The
 /// reply is checked as an ssh enrollment's is ([`ClientRequest::accept`]),
 /// its CA must be the link's `ca`, and the pair is stored owner-only in
@@ -181,7 +181,7 @@ pub(super) fn accept_and_store(
 ///
 /// Wording for the operator; never the ticket or the reply.
 pub(crate) fn enroll_with_ticket(
-    quic_target: &str,
+    endpoint: &str,
     pins: &TicketPins<'_>,
     ticket_hex: &str,
     workload: &WorkloadEnrollment<'_>,
@@ -203,12 +203,68 @@ pub(crate) fn enroll_with_ticket(
     };
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
+    let enrollment = phux_protocol::enroll::Request { ticket, csr };
+    let chain = if phux_dial::iroh::is_iroh(endpoint) {
+        enroll_over_iroh(&rt, endpoint, pinned, &enrollment)?
+    } else {
+        enroll_over_quic(&rt, endpoint, pins, pinned, &enrollment)?
+    };
+    let issued = request.accept(&chain).map_err(|err| err.to_string())?;
+    if phux_config::known_authorities::canonical_authority(pinned).as_deref()
+        != Some(issued.ca_fingerprint())
+    {
+        return Err("the issuing CA is not the one the link pins".to_owned());
+    }
+    let stem = identity_stem(workload.name, issued.credential_id());
+    let files = ClientIdentityFiles {
+        certificate: workload.dir.join(format!("{stem}{CERT_EXTENSION}")),
+        private_key: workload.dir.join(format!("{stem}{KEY_EXTENSION}")),
+        credential_id: Some(issued.credential_id().to_owned()),
+        fresh: true,
+    };
+    issued
+        .store(&files.private_key, &files.certificate)
+        .map_err(|err| format!("could not store the client identity: {err}"))?;
+    Ok(files)
+}
+
+/// Redeem `enrollment` at the server's iroh endpoint, verified against
+/// its CA `pinned` inside the connection.
+fn enroll_over_iroh(
+    rt: &tokio::runtime::Runtime,
+    endpoint: &str,
+    pinned: &str,
+    enrollment: &phux_protocol::enroll::Request,
+) -> Result<String, String> {
+    // Enrollment deliberately presents no existing workload identity.
+    let dial =
+        phux_dial::iroh::IrohDial::plan(endpoint, None, Some(pinned), TlsClientIdentity::None)
+            .map_err(|refusal| refusal.to_string())?;
+    // Finding the server by key, punching through, or falling back to a
+    // relay can take most of the iroh dial's own bound; the exchange then
+    // gets the usual deadline. Timing out mid-exchange can spend the ticket.
+    let deadline = dial.timeout + probe_deadline();
+    rt.block_on(async {
+        tokio::time::timeout(deadline, phux_dial::iroh::enroll(&dial, enrollment)).await
+    })
+    .map_err(|_| "the server did not answer the enrollment in time".to_owned())?
+    .map_err(|err| err.to_string())
+}
+
+/// Redeem `enrollment` at the server's QUIC listener, or through its relay.
+fn enroll_over_quic(
+    rt: &tokio::runtime::Runtime,
+    quic_target: &str,
+    pins: &TicketPins<'_>,
+    pinned: &str,
+    enrollment: &phux_protocol::enroll::Request,
+) -> Result<String, String> {
     let pin = phux_client_runtime::target::AuthorityPin {
         ca: Some(pinned.to_owned()),
         route: pins.route.map(str::to_owned),
     };
     let plan = super::super::attach::native::plan_quic_dial(
-        &rt,
+        rt,
         quic_target,
         super::super::attach::native::RemoteCredentials {
             name: None,
@@ -231,36 +287,15 @@ pub(crate) fn enroll_with_ticket(
         trust: dial.trust,
         inner: dial.inner,
     };
-    let chain = rt
-        .block_on(async {
-            tokio::time::timeout(
-                probe_deadline(),
-                phux_dial::enroll::enroll(
-                    &enroll_dial,
-                    &phux_protocol::enroll::Request { ticket, csr },
-                ),
-            )
-            .await
-        })
-        .map_err(|_| "the server did not answer the enrollment in time".to_owned())?
-        .map_err(|err| err.to_string())?;
-    let issued = request.accept(&chain).map_err(|err| err.to_string())?;
-    if phux_config::known_authorities::canonical_authority(pinned).as_deref()
-        != Some(issued.ca_fingerprint())
-    {
-        return Err("the issuing CA is not the one the link pins".to_owned());
-    }
-    let stem = identity_stem(workload.name, issued.credential_id());
-    let files = ClientIdentityFiles {
-        certificate: workload.dir.join(format!("{stem}{CERT_EXTENSION}")),
-        private_key: workload.dir.join(format!("{stem}{KEY_EXTENSION}")),
-        credential_id: Some(issued.credential_id().to_owned()),
-        fresh: true,
-    };
-    issued
-        .store(&files.private_key, &files.certificate)
-        .map_err(|err| format!("could not store the client identity: {err}"))?;
-    Ok(files)
+    rt.block_on(async {
+        tokio::time::timeout(
+            probe_deadline(),
+            phux_dial::enroll::enroll(&enroll_dial, enrollment),
+        )
+        .await
+    })
+    .map_err(|_| "the server did not answer the enrollment in time".to_owned())?
+    .map_err(|err| err.to_string())
 }
 
 /// The pins a connect link gave for a ticket enrollment.

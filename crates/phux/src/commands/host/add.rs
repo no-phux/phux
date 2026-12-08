@@ -123,14 +123,18 @@ pub(super) fn run_add_manual(name: &str, endpoint: &str, opts: &AddOpts) -> Exit
         .and_then(|new| new.with_tls_server_name(opts.tls_server_name.as_deref()))
         .map_err(reject_entry)
         .and_then(|new| {
+            // Settled before anything is written: an unpinned entry must
+            // never be registered.
+            let authority = relay_route_authority(endpoint, opts)?;
             remote::add_or_update(&new).map_err(registry_failure)?;
             // The server's CA, keyed by the relay's pin and the route: what a
-            // relay link's `ca` records.
+            // relay link's `ca` records. An iroh endpoint's is keyed by its id.
+            let iroh = remote::Endpoint::iroh_id(endpoint);
             remote::pin_authority(
                 &new.name,
-                new.cert_fingerprint.as_deref(),
+                iroh.as_deref().or(new.cert_fingerprint.as_deref()),
                 new.tls_server_name.as_deref(),
-                relay_route_authority(endpoint, opts)?.as_deref(),
+                authority.as_deref(),
             );
             Ok(HostRow::from_new_remote(new))
         }),
@@ -167,14 +171,23 @@ pub(super) fn run_add_manual(name: &str, endpoint: &str, opts: &AddOpts) -> Exit
     )
 }
 
-/// The server CA a manual relay-route registration pins: required
+/// The server CA a manual relay-route or iroh registration pins: required
 /// with `--tls-server-name` on a `quic://` endpoint, since the relay would
-/// otherwise read the session, and refused anywhere else.
+/// otherwise read the session, and on an `iroh://` endpoint, which carries
+/// no leaf pin; refused anywhere else.
 pub(super) fn relay_route_authority(
     endpoint: &str,
     opts: &AddOpts,
 ) -> Result<Option<String>, CliError> {
     let relayed = opts.tls_server_name.is_some() && endpoint.starts_with("quic://");
+    let iroh = remote::Endpoint::iroh_id(endpoint).is_some();
+    if iroh && opts.tls_server_name.is_some() {
+        return Err(CliError::new(
+            codes::REGISTRY,
+            "--tls-server-name names a relay route; an iroh endpoint is dialed by its key alone",
+            "drop --tls-server-name",
+        ));
+    }
     let Some(pin) = opts.ca_fingerprint.as_deref() else {
         if relayed {
             return Err(CliError::new(
@@ -185,13 +198,23 @@ pub(super) fn relay_route_authority(
                  or register from the relay link with `phux attach --remote NAME --code LINK`",
             ));
         }
+        if iroh {
+            return Err(CliError::new(
+                codes::REGISTRY,
+                "an iroh endpoint needs the certificate authority of the server behind it: \
+                 every dial verifies that server end to end",
+                "pass --ca-fingerprint (the `ca_fingerprint` `phux pair --iroh --json` prints), \
+                 or register from the link with `phux host add NAME --code LINK`",
+            ));
+        }
         return Ok(None);
     };
-    if !relayed || opts.role != HostRole::Remote {
+    if !(relayed || iroh) || opts.role != HostRole::Remote {
         return Err(CliError::new(
             codes::REGISTRY,
-            "--ca-fingerprint names the server behind a relay route",
-            "pass it with --tls-server-name and the relay's quic:// endpoint (`--role remote`)",
+            "--ca-fingerprint names the server behind a relay route or an iroh endpoint",
+            "pass it with --tls-server-name and the relay's quic:// endpoint, or with an \
+             iroh:// endpoint (`--role remote`)",
         ));
     }
     phux_config::known_authorities::canonical_authority(pin)

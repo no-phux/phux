@@ -108,10 +108,13 @@ pub(super) fn live_listeners(
         wss: bound_addr(RemoteListenerTransport::Wss),
         quic: bound_addr(RemoteListenerTransport::Quic),
     };
-    // A relay tunnel is not a listener a direct link can dial; it pairs
-    // through `--relay-route` instead.
+    // A relay tunnel or an iroh endpoint is not a listener a direct link
+    // can dial; they pair through `--relay-route` and `--iroh` instead.
     let listener = |slot: &&phux_protocol::wire::RemoteListenerSlot| {
-        slot.transport != RemoteListenerTransport::Relay
+        !matches!(
+            slot.transport,
+            RemoteListenerTransport::Relay | RemoteListenerTransport::Iroh
+        )
     };
     let any_bound = report.is_some_and(|report| {
         report

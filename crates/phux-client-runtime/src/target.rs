@@ -198,6 +198,9 @@ pub enum Transport {
     Quic(String),
     /// `ws://` or `wss://`, carrying the URL.
     Ws(String),
+    /// `iroh://ENDPOINT-ID`, carrying the id: a direct device-to-device
+    /// connection found by the server's public key.
+    Iroh(String),
     /// `ssh://[USER@]HOST[:PORT]`: the protocol over ssh stdio.
     Ssh {
         /// The endpoint, which ssh takes as a destination.
@@ -214,6 +217,7 @@ impl Transport {
         match self {
             Self::Quic(_) => "quic",
             Self::Ws(_) => "ws",
+            Self::Iroh(_) => "iroh",
             Self::Ssh { .. } => "ssh",
         }
     }
@@ -258,9 +262,26 @@ pub fn classify(endpoint: &str, target: &RemoteTarget) -> Result<(String, Transp
     if trimmed.starts_with("ssh://") {
         return Ok((trimmed.to_owned(), Transport::ssh(trimmed)));
     }
+    if let Some(rest) = trimmed.strip_prefix(IROH_SCHEME) {
+        let id = iroh_endpoint_id(rest)
+            .ok_or_else(|| format!("registry endpoint {trimmed:?} needs iroh://ENDPOINT-ID"))?;
+        return Ok((format!("{IROH_SCHEME}{id}"), Transport::Iroh(id)));
+    }
     Err(format!(
-        "registry endpoint {trimmed:?} must start with quic://, wss://, or ws://"
+        "registry endpoint {trimmed:?} must start with quic://, wss://, ws://, or iroh://"
     ))
+}
+
+/// The scheme of a direct iroh endpoint.
+pub const IROH_SCHEME: &str = "iroh://";
+
+/// An iroh endpoint id as the registry stores it: the server's ed25519
+/// public key as 64 lowercase hex digits, which is also the key its CA pin
+/// is filed under in `known-authorities`.
+#[must_use]
+pub fn iroh_endpoint_id(raw: &str) -> Option<String> {
+    let id = raw.trim().trim_end_matches('/').to_ascii_lowercase();
+    (id.len() == 64 && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(id)
 }
 
 /// Validate a TLS server name a dial would offer as SNI, returning it trimmed.
@@ -380,11 +401,16 @@ pub fn resolve(raw: &str, config_path: Option<&Path>) -> Result<Resolved, String
     reject_duplicates(&config.remote)?;
     let entry = find_entry(&config.remote, &target).ok_or_else(|| unregistered(&target))?;
     let mut resolved = resolve_entry(entry, &target)?;
-    resolved.authority = AuthorityPin::from_store(
-        &path,
-        resolved.cert_fingerprint.as_deref(),
-        resolved.tls_server_name.as_deref(),
-    );
+    resolved.authority = match &resolved.transport {
+        // A direct iroh endpoint has no leaf: its CA pin is filed under
+        // its endpoint id, the key the iroh hop authenticates.
+        Transport::Iroh(id) => AuthorityPin::from_store(&path, Some(id), None),
+        _ => AuthorityPin::from_store(
+            &path,
+            resolved.cert_fingerprint.as_deref(),
+            resolved.tls_server_name.as_deref(),
+        ),
+    };
     Ok(resolved)
 }
 

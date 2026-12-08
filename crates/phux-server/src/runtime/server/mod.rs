@@ -40,6 +40,8 @@ pub struct ServerRuntime {
     connectors: Vec<phux_config::ConnectorConfigEntry>,
     /// Raw `--connect` value, kept for the upgrade argv.
     connect_override: Option<String>,
+    /// The direct device-to-device iroh endpoint (`[iroh] enabled`).
+    iroh: Option<crate::transport::iroh::IrohListen>,
     /// Hubs this server dials out to as a satellite (ADR-0182).
     uplinks: Vec<phux_config::UplinkConfigEntry>,
     /// `[share]` served on `SHARE_ALPN`. `enabled = false` exposes nothing.
@@ -99,6 +101,7 @@ impl ServerRuntime {
             satellite_source: None,
             connectors: Vec::new(),
             connect_override: None,
+            iroh: None,
             uplinks: Vec::new(),
             shares: phux_config::ShareCfg::default(),
             share_source: None,
@@ -236,6 +239,14 @@ impl ServerRuntime {
     ) -> Self {
         self.connectors = entries;
         self.connect_override = connect_override;
+        self
+    }
+
+    /// Accept paired devices over iroh, dialed by this server's endpoint
+    /// id (`docs/remote.md#direct-device-connections`).
+    #[must_use]
+    pub fn iroh(mut self, listen: crate::transport::iroh::IrohListen) -> Self {
+        self.iroh = Some(listen);
         self
     }
 

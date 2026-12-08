@@ -5392,6 +5392,11 @@ Flags:
       --relay <HOST:PORT>    The `[[connector]]` relay (its `relay =
                              "HOST:PORT"`) a `--relay-route` link dials. Needed
                              only when several are configured.
+      --iroh                 Mint for this server's iroh endpoint instead of a
+                             listener: the device dials it by public key,
+                             directly when the network allows, through n0's
+                             relays otherwise. Turns `[iroh]` on and restarts
+                             the server (panes kept) when it is off.
       --enroll               Also mint a single-use enrollment ticket (ten
                              minutes) into the link, so a device without ssh can
                              enroll a workload certificate. A mint printed on a

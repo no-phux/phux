@@ -24,6 +24,9 @@ pub struct ConnectLink {
     pub quic: Option<String>,
     /// TLS SNI used to route a relay connection.
     pub tls_server_name: Option<String>,
+    /// The server's direct iroh endpoint, `iroh://ENDPOINT-ID`
+    /// (`docs/remote.md#direct-device-connections`).
+    pub iroh: Option<String>,
     /// Optional operator-supplied friendly label.
     pub name: Option<String>,
     /// Leaf certificate fingerprint, in its original spelling.
@@ -53,7 +56,10 @@ impl ConnectLink {
         if self.tls_server_name.is_some() {
             self.quic.as_deref()
         } else {
-            self.url.as_deref().or(self.quic.as_deref())
+            self.url
+                .as_deref()
+                .or(self.quic.as_deref())
+                .or(self.iroh.as_deref())
         }
     }
 }
@@ -77,17 +83,43 @@ pub fn parse_connect_link(link: &str) -> Result<ConnectLink, String> {
     let query = connect_query(link)?;
     let fields = parse_connect_fields(query)?;
     let tls_server_name = parse_sni(fields.sni)?;
-    let (url, quic) =
-        validate_connect_endpoints(fields.url, fields.quic, tls_server_name.is_some())?;
+    let iroh = parse_iroh(fields.iroh)?;
+    let ca_fingerprint = parse_authority(fields.authority)?;
+    if iroh.is_some() && ca_fingerprint.is_none() {
+        return Err(
+            "connect code carries `iroh=` but no `ca=` — an iroh endpoint needs the server's \
+             certificate authority pin"
+                .into(),
+        );
+    }
+    // An iroh link names one endpoint: its pin is keyed by the endpoint id,
+    // so it cannot also stand for a listener or a relay route.
+    let (url, quic) = if iroh.is_some() {
+        if tls_server_name.is_some()
+            || [fields.url, fields.quic]
+                .into_iter()
+                .any(|f| nonempty(f).is_some())
+        {
+            return Err(
+                "connect code carries `iroh=` beside `url=`, `quic=`, or `sni=`; an iroh link \
+                 names only its iroh endpoint"
+                    .into(),
+            );
+        }
+        (None, None)
+    } else {
+        validate_connect_endpoints(fields.url, fields.quic, tls_server_name.is_some())?
+    };
     let token =
         nonempty(fields.token).ok_or("connect code carries no `token=` — it grants no access")?;
     Ok(ConnectLink {
         url,
         quic,
         tls_server_name,
+        iroh,
         name: nonempty(fields.name),
         cert_fingerprint: nonempty(fields.fingerprint),
-        ca_fingerprint: parse_authority(fields.authority)?,
+        ca_fingerprint,
         enrollment_ticket: nonempty(fields.enrollment),
         token,
     })
@@ -163,6 +195,18 @@ fn parse_sni(sni: Option<String>) -> Result<Option<String>, String> {
         .transpose()
 }
 
+/// An `iroh=` field: the endpoint id, bare or as `iroh://ID`.
+fn parse_iroh(iroh: Option<String>) -> Result<Option<String>, String> {
+    nonempty(iroh)
+        .map(|raw| {
+            let id = raw.strip_prefix(crate::target::IROH_SCHEME).unwrap_or(&raw);
+            crate::target::iroh_endpoint_id(id)
+                .map(|id| format!("{}{id}", crate::target::IROH_SCHEME))
+                .ok_or_else(|| "connect code iroh must be an endpoint id (64 hex digits)".into())
+        })
+        .transpose()
+}
+
 fn parse_authority(authority: Option<String>) -> Result<Option<String>, String> {
     nonempty(authority)
         .map(|ca| {
@@ -177,6 +221,7 @@ struct ConnectFields {
     url: Option<String>,
     quic: Option<String>,
     sni: Option<String>,
+    iroh: Option<String>,
     name: Option<String>,
     fingerprint: Option<String>,
     authority: Option<String>,
@@ -206,6 +251,7 @@ fn set_connect_field(fields: &mut ConnectFields, key: &str, value: String) {
         "url" => &mut fields.url,
         "quic" => &mut fields.quic,
         "sni" => &mut fields.sni,
+        "iroh" => &mut fields.iroh,
         "name" => &mut fields.name,
         "fp" => &mut fields.fingerprint,
         "ca" => &mut fields.authority,
@@ -319,201 +365,4 @@ const fn hex_digit(byte: u8) -> Option<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const DIRECT: &str =
-        "https://phux.sh/connect?url=wss://mini:8787&quic=quic://mini:8788&token=legacy-token";
-
-    /// A link is recognized under every prefix, quoted or not, and an
-    /// error message never carries what follows `?` or `#`.
-    #[test]
-    fn connect_links_are_recognized_and_redacted() {
-        for link in [
-            DIRECT.to_owned(),
-            format!("'{DIRECT}'"),
-            DIRECT.replace(CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX),
-            DIRECT.replace(CONNECT_URI_PREFIX, LEGACY_HOST_CONNECT_URI_PREFIX),
-            "https://phux.sh/connect#token=t".to_owned(),
-        ] {
-            assert!(is_connect_link(&link), "{link}");
-        }
-        for other in [
-            "quic://mini:8788",
-            "https://phux.sh/connected?token=t",
-            "https://example.com/connect?x=1",
-            "mini",
-        ] {
-            assert!(!is_connect_link(other), "{other}");
-        }
-        let fragment = "https://phux.sh/connect?url=wss://m:1#enroll=ticket&token=secret";
-        assert_eq!(redact_uri(fragment), "https://phux.sh/connect?\u{2026}");
-        assert_eq!(redact_uri(DIRECT), "https://phux.sh/connect?\u{2026}");
-        assert_eq!(redact_uri(" wss://m:1#token=x "), "wss://m:1#\u{2026}");
-        assert_eq!(redact_uri("quic://mini:8788"), "quic://mini:8788");
-    }
-
-    #[test]
-    fn pairing_preserves_cli_endpoint_selection_and_legacy_credentials() {
-        let direct = parse_connect_link(DIRECT).unwrap();
-        assert_eq!(direct.token, "legacy-token");
-        assert_eq!(direct.registry_endpoint(), Some("wss://mini:8787"));
-        assert_eq!(direct.quic.as_deref(), Some("quic://mini:8788"));
-        for prefix in [LEGACY_CONNECT_URI_PREFIX, LEGACY_HOST_CONNECT_URI_PREFIX] {
-            assert_eq!(
-                parse_connect_link(&DIRECT.replace(CONNECT_URI_PREFIX, prefix)).unwrap(),
-                direct
-            );
-        }
-        assert_eq!(
-            parse_connect_link(&format!("  '{DIRECT}'\n")).unwrap(),
-            direct
-        );
-        let relay =
-            parse_connect_link("phux://connect?quic=quic://relay:4433&sni=mini-route&token=t")
-                .unwrap();
-        assert_eq!(relay.registry_endpoint(), Some("quic://relay:4433"));
-        assert_eq!(relay.tls_server_name.as_deref(), Some("mini-route"));
-    }
-
-    #[test]
-    fn pairing_accepts_direct_quic_without_inventing_a_websocket_fallback() {
-        let direct =
-            parse_connect_link("https://phux.sh/connect?quic=quic://mini:8788&token=t").unwrap();
-        assert_eq!(direct.url, None);
-        assert_eq!(direct.tls_server_name, None);
-        assert_eq!(direct.registry_endpoint(), Some("quic://mini:8788"));
-        for query in [
-            "token=t",
-            "url=&quic=&token=t",
-            "quic=quic://mini:0&token=t",
-            "quic=quic://user@mini:8788&token=t",
-            "quic=ws://mini:8788&token=t",
-            "url=wss://mini:8787&sni=route&token=t",
-        ] {
-            assert!(
-                parse_connect_link(&format!("https://phux.sh/connect?{query}")).is_err(),
-                "{query}"
-            );
-        }
-    }
-
-    #[test]
-    fn pairing_decodes_once_and_preserves_literal_plus() {
-        let parsed = parse_connect_link(&format!(
-            "{DIRECT}&name=mini+box%20%F0%9F%A6%80&future=%2520"
-        ))
-        .unwrap();
-        assert_eq!(parsed.name.as_deref(), Some("mini+box 🦀"));
-        assert_eq!(
-            parse_connect_link(&DIRECT.replace("token=legacy-token", "t%6fken=a%2Bb+c"))
-                .unwrap()
-                .token,
-            "a+b+c"
-        );
-    }
-
-    #[test]
-    fn pairing_refuses_duplicates_even_with_escaped_keys() {
-        for extra in [
-            "token=other",
-            "t%6fken=other",
-            "url=wss://other:1",
-            "name=a&name=b",
-            "enroll=a&enroll=b",
-            "future=a&future=b",
-        ] {
-            assert!(parse_connect_link(&format!("{DIRECT}&{extra}")).is_err());
-        }
-    }
-
-    #[test]
-    fn pairing_checks_the_whole_outer_uri() {
-        for prefix in [
-            "https://phux.sh/connect/",
-            "https://phux.sh/connect.evil",
-            "https://phux.sh@evil/connect",
-            "https://phux.sh:444/connect",
-            "https://phux.sh/other/../connect",
-            "phux://connect/",
-            "phux-rune://connect",
-        ] {
-            assert!(parse_connect_link(&DIRECT.replace(CONNECT_URI_PREFIX, prefix)).is_err());
-        }
-        for suffix in [
-            "#fragment",
-            "#token=again",
-            "#a=1#b=2",
-            "\0",
-            "&name=raw space",
-            "&token=\nsecret",
-        ] {
-            assert!(parse_connect_link(&format!("{DIRECT}{suffix}")).is_err());
-        }
-    }
-
-    #[test]
-    fn pairing_reads_secrets_from_the_fragment() {
-        let query = "https://phux.sh/connect?url=wss://mini:8787&fp=AB&enroll=ticket&token=t";
-        let fragment = "https://phux.sh/connect?url=wss://mini:8787&fp=AB#enroll=ticket&token=t";
-        let parsed = parse_connect_link(fragment).unwrap();
-        assert_eq!(parsed, parse_connect_link(query).unwrap());
-        assert_eq!(parsed.token, "t");
-        assert_eq!(parsed.enrollment_ticket.as_deref(), Some("ticket"));
-        assert_eq!(
-            parse_connect_link(&fragment.replace(CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX))
-                .unwrap(),
-            parsed
-        );
-        assert!(parse_connect_link("phux://connect#url=wss://mini:8787&token=t").is_err());
-    }
-
-    #[test]
-    fn pairing_refuses_malformed_escapes_controls_and_large_imports() {
-        for value in [
-            "%",
-            "%0",
-            "%GG",
-            "%FF",
-            "%00",
-            "%0A",
-            "%7f",
-            "%C2%85",
-            "raw\0",
-            "raw\tvalue",
-        ] {
-            assert!(parse_connect_link(&format!("{DIRECT}&name={value}")).is_err());
-            assert!(parse_connect_link(&format!("{DIRECT}&{value}=unknown")).is_err());
-        }
-        let at_limit = format!(
-            "{DIRECT}&name={}",
-            "a".repeat(MAX_CONNECT_LINK_BYTES - DIRECT.len() - 6)
-        );
-        assert!(parse_connect_link(&at_limit).is_ok());
-        assert!(parse_connect_link(&(at_limit + "a")).is_err());
-    }
-
-    #[test]
-    fn pairing_errors_and_debug_never_echo_imported_secrets() {
-        let secret = "unique-private-bearer";
-        for field in [
-            secret.to_owned(),
-            format!("sni={secret}%20bad"),
-            format!("quic={secret}"),
-            format!("url={secret}"),
-            format!("ca={secret}"),
-            format!("name={secret}%GG"),
-            format!("name={secret}%FF"),
-        ] {
-            let error =
-                parse_connect_link(&format!("phux://connect?{field}&token={secret}")).unwrap_err();
-            assert!(!error.contains(secret));
-        }
-        let debug = format!(
-            "{:?}",
-            parse_connect_link(&format!("{DIRECT}&name={secret}&enroll={secret}")).unwrap()
-        );
-        assert!(!debug.contains(secret));
-        assert!(!debug.contains("legacy-token"));
-    }
-}
+mod tests;

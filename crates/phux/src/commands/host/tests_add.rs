@@ -83,6 +83,15 @@ fn a_manual_relay_route_requires_the_servers_authority() {
     routed.ca_fingerprint = Some("sha256:nope".to_owned());
     assert!(relay_route_authority(relay, &routed).is_err());
 
+    let iroh = format!("iroh://{}", "cd".repeat(32));
+    let mut by_key = opts();
+    assert!(relay_route_authority(&iroh, &by_key).is_err(), "an iroh CA");
+    by_key.ca_fingerprint = Some(format!("sha256:{}", "ab".repeat(32)));
+    assert_eq!(
+        relay_route_authority(&iroh, &by_key).expect("pinned"),
+        Some(format!("sha256:{}", "ab".repeat(32)))
+    );
+
     let mut direct = opts();
     assert_eq!(relay_route_authority(relay, &direct).expect("direct"), None);
     direct.ca_fingerprint = Some(format!("sha256:{}", "ab".repeat(32)));

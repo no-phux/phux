@@ -19,6 +19,8 @@
 pub use quictun::cert;
 pub mod addrs;
 pub mod enroll;
+#[cfg(feature = "iroh")]
+pub mod iroh;
 pub mod quic;
 #[cfg(feature = "relay")]
 pub mod relay;
@@ -59,6 +61,13 @@ pub enum PlanRefusal {
     /// Native WebSocket has no end-to-end relay session.
     #[error("a relay route needs a quic:// endpoint")]
     RelayRequiresQuic,
+    /// An iroh address authenticates only the server's key, so the session
+    /// inside it needs the server's CA pin.
+    #[error("an iroh:// endpoint needs the server's certificate authority pin")]
+    UnpinnedIroh,
+    /// An iroh address whose endpoint id is not a public key.
+    #[error("the iroh endpoint id is not a valid public key")]
+    BadEndpointId,
 }
 
 /// Errors surfaced while establishing a remote transport.

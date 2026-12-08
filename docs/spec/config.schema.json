@@ -530,6 +530,18 @@
       ],
       "type": "object"
     },
+    "IrohCfg": {
+      "additionalProperties": false,
+      "description": "`[iroh]`: direct device-to-device connections\n(`docs/remote.md#direct-device-connections`).",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Accept paired devices over iroh: they dial this server's endpoint id,\ndirectly when the network allows and through n0's public relays\notherwise. Needs `[policy] mode = \"paired\"`. `phux pair --iroh` sets\nit.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "JoinedAccess": {
       "description": "How a full-joined machine may use one configured share.\n\nThe wire values are `rw`, `ro`, and `none`. The default is read-write.",
       "oneOf": [
@@ -2616,6 +2628,17 @@
         "$ref": "#/definitions/IconConfigEntry"
       },
       "type": "array"
+    },
+    "iroh": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/IrohCfg"
+        }
+      ],
+      "default": {
+        "enabled": false
+      },
+      "description": "`[iroh]`: direct device-to-device connections dialed by this\nserver's endpoint id (`docs/remote.md#direct-device-connections`)."
     },
     "keybindings": {
       "allOf": [

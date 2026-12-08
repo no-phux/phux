@@ -98,7 +98,7 @@ struct ConnectorIncoming {
     refusals: Arc<crate::transport::RefusalWarnings>,
 }
 
-type BridgedConsumer = (
+pub(crate) type BridgedConsumer = (
     BridgedReader,
     BridgedWriter,
     crate::auth::ConnectionIdentity,
@@ -205,7 +205,7 @@ async fn admit_consumer(
     let mut first = [0_u8; 1];
     let read_first = tokio::time::timeout(deadline, recv.read_exact(&mut first)).await;
     if !matches!(read_first, Ok(Ok(()))) {
-        refused(&refusals, relay, "no admission bytes within the deadline");
+        refused(&refusals, &relay, "no admission bytes within the deadline");
         let _ = send.reset(AUTH_FAILED_CODE.into());
         let _ = recv.stop(AUTH_FAILED_CODE.into());
         return None;
@@ -213,7 +213,7 @@ async fn admit_consumer(
     if first[0] != TLS_HANDSHAKE {
         refused(
             &refusals,
-            relay,
+            &relay,
             "a plain relayed stream: the relay would read it, so only an end-to-end session \
              is admitted (re-pair with `phux pair --relay-route`)",
         );
@@ -227,27 +227,58 @@ async fn admit_consumer(
         std::io::Cursor::new(first).chain(recv),
         TrackedSend::new(send, window),
     );
-    admit_inner(&inner, io, relay, consumer_tokens, &refusals).await
+    admit_inner(
+        &inner,
+        io,
+        &relay,
+        Some(relay.ip()),
+        consumer_tokens,
+        &refusals,
+    )
+    .await
+    .consumer()
 }
 
-/// The inner session, then the bearer preamble inside it.
-async fn admit_inner<S>(
+/// What one end-to-end session amounted to.
+pub(crate) enum InnerAdmission {
+    /// A consumer to serve.
+    Consumer(Box<BridgedConsumer>),
+    /// An enrollment, answered inside the session.
+    Enrolled,
+    /// The session or its bearer was refused.
+    Refused,
+}
+
+impl InnerAdmission {
+    /// The consumer, when there is one.
+    pub(crate) fn consumer(self) -> Option<BridgedConsumer> {
+        match self {
+            Self::Consumer(consumer) => Some(*consumer),
+            Self::Enrolled | Self::Refused => None,
+        }
+    }
+}
+
+/// The inner session, then the bearer preamble inside it. `peer` names the
+/// carrier in logs; `source` is the address stamped on the identity.
+pub(crate) async fn admit_inner<S>(
     inner: &InnerTls,
     io: S,
-    relay: SocketAddr,
+    peer: &dyn std::fmt::Display,
+    source: Option<std::net::IpAddr>,
     consumer_tokens: Arc<crate::auth::ReloadingTokenStore>,
     refusals: &crate::transport::RefusalWarnings,
-) -> Option<BridgedConsumer>
+) -> InnerAdmission
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     let deadline = crate::transport::HANDSHAKE_DEADLINE;
     let (mut stream, workload) = match tokio::time::timeout(deadline, inner.accept(io)).await {
         Ok(InnerAccepted::Terminal { stream, workload }) => (stream, workload.map(|w| *w)),
-        Ok(InnerAccepted::Enrolled) => return None,
+        Ok(InnerAccepted::Enrolled) => return InnerAdmission::Enrolled,
         Ok(InnerAccepted::Refused) | Err(_) => {
-            refused(refusals, relay, "end-to-end TLS refused");
-            return None;
+            refused(refusals, peer, "end-to-end TLS refused");
+            return InnerAdmission::Refused;
         }
     };
     let preamble = tokio::time::timeout(deadline, async {
@@ -256,26 +287,26 @@ where
     })
     .await;
     let Ok(Some(credential)) = preamble else {
-        refused(refusals, relay, "missing or invalid server token");
+        refused(refusals, peer, "missing or invalid server token");
         let _ = stream.shutdown().await;
-        return None;
+        return InnerAdmission::Refused;
     };
     let (read, write) = tokio::io::split(stream);
-    Some((
+    InnerAdmission::Consumer(Box::new((
         BridgedReader {
             stream: read,
             frames: crate::transport::FrameAssembler::default(),
         },
         BridgedWriter(write),
-        bridged_identity(relay, &consumer_tokens, credential, workload),
-    ))
+        bridged_identity(source, &consumer_tokens, credential, workload),
+    )))
 }
 
 /// A bridged consumer's identity: its workload credential when its inner
 /// session presented one, else its bearer, whose revocation ends it live
 /// either way.
 fn bridged_identity(
-    relay: SocketAddr,
+    source: Option<std::net::IpAddr>,
     consumer_tokens: &Arc<crate::auth::ReloadingTokenStore>,
     bearer: crate::auth::AuthenticatedCredential,
     workload: Option<crate::auth::AuthenticatedCredential>,
@@ -289,7 +320,7 @@ fn bridged_identity(
             exe_path: None,
             mcp_host_key: Some(credential.id.clone()),
             transport: TransportType::Quic,
-            source_addr: Some(relay.ip()),
+            source_addr: source,
         },
         bearer: Some(admission),
         credential: Some(credential),
@@ -320,11 +351,15 @@ where
 
 /// Log one refused bridged consumer, at a bounded rate: anyone who knows the
 /// route can open a bridged stream.
-fn refused(refusals: &crate::transport::RefusalWarnings, relay: SocketAddr, why: &str) {
+pub(crate) fn refused(
+    refusals: &crate::transport::RefusalWarnings,
+    peer: &dyn std::fmt::Display,
+    why: &str,
+) {
     if let Some(suppressed) = refusals.due() {
-        warn!(%relay, suppressed, "bridged consumer refused: {why}");
+        warn!(%peer, suppressed, "bridged consumer refused: {why}");
     } else {
-        debug!(%relay, "bridged consumer refused: {why}");
+        debug!(%peer, "bridged consumer refused: {why}");
     }
 }
 

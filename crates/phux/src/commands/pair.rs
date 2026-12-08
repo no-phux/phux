@@ -21,10 +21,14 @@ pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
 mod card;
 mod connector;
+mod door;
 #[cfg(test)]
 mod endpoint_tests;
+mod iroh_door;
 mod link_name;
 mod mint;
+pub(crate) use door::{Door, Lifetime, RelayRoute};
+use door::LINK_SECONDS;
 pub(crate) use mint::run;
 #[cfg(test)]
 mod link_tests;
@@ -480,57 +484,12 @@ const fn shows_default_qr(other_form: bool, stdout_is_terminal: bool) -> bool {
     !other_form && stdout_is_terminal
 }
 
-/// What a mint's link reaches the server through.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Door {
-    /// A bound listener; with `enroll`, the link also carries a single-use
-    /// enrollment ticket.
-    Listener {
-        /// `--enroll`.
-        enroll: bool,
-    },
-    /// A relay route (`--relay-route`, ADR-0149); with `enroll`, as for a
-    /// listener, enrolled end to end through the relay.
-    Relay {
-        /// The route.
-        route: RelayRoute,
-        /// `--enroll`.
-        enroll: bool,
-    },
-}
-
 /// A server with a remote listener is in `paired` mode and admits only
 /// enrolled devices, so every link a human mint prints, QR or not, lets a
 /// phone enroll (#2397). `--json` enrolls only on `--enroll`; `--no-enroll`
 /// opts out of all of it.
 const fn phone_enrollment_requested(enroll: bool, output: LinkOutput<'_>, has_link: bool) -> bool {
     !output.no_enroll && (enroll || output.qr || (!output.json && has_link))
-}
-
-/// A single-use link's window, the enrollment ticket's (#2398).
-const LINK_SECONDS: i64 = phux_server::workload::tickets::DEFAULT_TICKET_SECONDS;
-
-/// `--reusable` and `--no-enroll`: what a mint leaves out of its link.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct Lifetime {
-    /// Mint the bearer valid until revoked (or `--expires`).
-    pub(crate) reusable: bool,
-    /// Leave the phone enrollment ticket out.
-    pub(crate) no_enroll: bool,
-}
-
-impl Lifetime {
-    /// A printed link, or any mint meant for a phone, is single use (#2398);
-    /// `--expires`, `--reusable`, and a plain `--json` mint (`phux host add`)
-    /// keep a bearer any holder may use.
-    fn first_use_by(self, expires: bool, json: bool, door: &Door) -> Option<jiff::Timestamp> {
-        let enroll = matches!(
-            door,
-            Door::Listener { enroll: true } | Door::Relay { enroll: true, .. }
-        );
-        (!self.reusable && !expires && (!json || enroll))
-            .then(|| jiff::Timestamp::now() + jiff::SignedDuration::from_secs(LINK_SECONDS))
-    }
 }
 
 /// Why phone enrollment refuses a server certificate no workload CA issued.
@@ -565,16 +524,6 @@ fn add_pins_to_document(
         document["enrollment_ticket_id"] = serde_json::json!(ticket.id);
         document["enrollment_expires_at"] = serde_json::json!(ticket.expires_at);
     }
-}
-
-/// `phux pair --relay-route ROUTE [--relay HOST:PORT]`: which relay route a
-/// credential is minted for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct RelayRoute {
-    /// The route the relay enrolled this server's connector under.
-    pub(crate) route: String,
-    /// The `[[connector]]` entry's `relay`, when several are configured.
-    pub(crate) relay: Option<String>,
 }
 
 /// How a mint presents its link.

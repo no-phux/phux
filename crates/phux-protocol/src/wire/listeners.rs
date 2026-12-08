@@ -73,6 +73,10 @@ pub enum RemoteListenerTransport {
     /// so `addr` is the relay this server dials and `bound` means the tunnel
     /// is up. One row per relay. Older readers see it as `unknown`.
     Relay,
+    /// The direct device-to-device iroh endpoint: `addr` is its
+    /// `iroh://ENDPOINT-ID`, dialed by key rather than bound to an address.
+    /// Older readers see it as `unknown`.
+    Iroh,
     /// A transport this build does not know, from a newer server.
     #[serde(other)]
     Unknown,
@@ -87,6 +91,7 @@ impl RemoteListenerTransport {
             Self::Quic => "quic",
             Self::Wt => "wt",
             Self::Relay => "relay",
+            Self::Iroh => "iroh",
             Self::Unknown => "unknown",
         }
     }

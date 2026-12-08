@@ -71,7 +71,13 @@ export function violations({ full, lean, mcp, server, terminalApi, config }: Gra
   for (const [name, graph] of Object.entries({ full, lean, mcp })) {
     expect.that(!graph.has("ratatui-crossterm"), `${name}: unused terminal backend`);
     expect.that(!graph.has("ratatui-macros"), `${name}: unused TUI macros`);
-    expect.that(!enables(graph, "rustls", "tls12", name), `${name}: TLS 1.2 re-enabled`);
+    // iroh's relay client (reqwest) compiles TLS 1.2 in and Cargo cannot
+    // take it out; every phux config names TLS 1.3 (clippy bans the
+    // defaults). Nothing else may bring it.
+    expect.that(
+      !enables(graph, "rustls", "tls12", name) || graph.has("iroh"),
+      `${name}: TLS 1.2 re-enabled without iroh`,
+    );
   }
   expect.that(!server.has("phux-client-core"), "server: production graph reaches client state");
   for (const [name, graph] of Object.entries({ server, terminalApi, config })) {

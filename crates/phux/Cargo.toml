@@ -39,7 +39,7 @@ phux-client.workspace = true
 # `archive import --plan` prints the shared host/directory/project lines.
 phux-client-core.workspace = true
 # The attach loop's reconnect cadence is the client runtime's ladder.
-phux-client-runtime.workspace = true
+phux-client-runtime = { workspace = true, features = ["iroh"] }
 # The reference TUI (`phux attach`, `phux snapshot --render`).
 phux-tui.workspace = true
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.

@@ -77,7 +77,8 @@ pub(crate) fn quic_candidate(entry: &RemoteEntry) -> Option<String> {
         .as_deref()
         .filter(|direct| matches!(Endpoint::parse(direct), Ok(Endpoint::Quic(_))));
     match Endpoint::parse(&entry.endpoint).ok()? {
-        Endpoint::Quic(_) => None,
+        // An iroh endpoint already rides QUIC, found by its key.
+        Endpoint::Quic(_) | Endpoint::Iroh(_) => None,
         Endpoint::Ssh(_) => kept.map(str::to_owned),
         // A relay route has no WebSocket leg to upgrade from, and plaintext
         // `ws://` is a loopback development listener.

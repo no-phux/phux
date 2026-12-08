@@ -235,6 +235,7 @@ fn plan_entry_inner(
     let plan = match endpoint {
         Endpoint::Quic(addr) => native::plan_quic_dial(rt, &addr, credentials, server_name),
         Endpoint::Ws(url) => native::plan_ws_dial(url, credentials, server_name),
+        Endpoint::Iroh(id) => native::plan_iroh_dial(&id, &credentials),
         Endpoint::Ssh(destination) => {
             return Err(ssh_only_refusal(
                 &entry.name,

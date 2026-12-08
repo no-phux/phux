@@ -9,6 +9,7 @@
 
 mod hub_relay_federation;
 mod hub_runtime;
+mod iroh_e2e;
 mod relay_blind;
 mod relay_common;
 mod relay_e2e;

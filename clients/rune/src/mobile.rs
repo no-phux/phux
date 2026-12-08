@@ -347,6 +347,9 @@ impl Configuration {
                 "A relay route needs the server's certificate authority pin from pairing.".into()
             }
             PlanRefusal::RelayRequiresQuic => "A relay route needs a quic:// endpoint.".into(),
+            PlanRefusal::UnpinnedIroh | PlanRefusal::BadEndpointId => {
+                "This phone can't dial iroh:// endpoints yet; use quic:// or a relay.".into()
+            }
         })
     }
 }

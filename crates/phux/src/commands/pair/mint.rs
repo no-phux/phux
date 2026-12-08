@@ -19,7 +19,8 @@ use super::{
 /// reachable wss listener the credentials are also printed as a connect
 /// link, followed on a terminal by its QR unless `--no-qr`; `--qr` is the
 /// camera form, the QR alone. With `relay` the credential is minted for a
-/// relay route instead ([`mint_relay_link`]).
+/// relay route instead ([`mint_relay_link`]), and with `iroh` for the
+/// server's iroh endpoint.
 pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::PairArgs {
         action,
@@ -39,7 +40,16 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         no_enroll,
         reusable,
         enable,
+        iroh,
     } = args;
+    let door = match (relay_route, iroh) {
+        (Some(route), _) => Door::Relay {
+            route: RelayRoute { route, relay },
+            enroll,
+        },
+        (None, true) => Door::Iroh { enroll },
+        (None, false) => Door::Listener { enroll },
+    };
     run_pair(
         action,
         socket,
@@ -53,10 +63,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
         name,
         json,
         replace_token,
-        relay_route.map_or(Door::Listener { enroll }, |route| Door::Relay {
-            route: RelayRoute { route, relay },
-            enroll,
-        }),
+        door,
         enable,
         Lifetime {
             reusable,
@@ -142,12 +149,16 @@ fn run_pair(
         first_use_by,
         no_enroll: lifetime.no_enroll,
     };
+    let replace = replace_token.as_deref();
     let enroll = match door {
         Door::Listener { enroll } => enroll,
         Door::Relay { route, enroll } => {
-            let replace = replace_token.as_deref();
             let enroll = phone_enrollment_requested(enroll, output, true);
             return mint_relay_link(&route, &socket, &tokens, output, replace, enroll);
+        }
+        Door::Iroh { enroll } => {
+            let enroll = phone_enrollment_requested(enroll, output, true);
+            return super::iroh_door::mint_iroh_link(&socket, &tokens, output, replace, enroll);
         }
     };
     let Some(live) = bound_remote_listener(&socket, enable, json) else {

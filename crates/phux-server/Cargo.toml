@@ -112,7 +112,8 @@ x509-parser = "0.18"
 quinn.workspace = true
 # Shared dial/TLS stack for hub links; `provision` shares the self-signed
 # certificate generator with the relay.
-phux-dial = { workspace = true, features = ["provision"] }
+phux-dial = { workspace = true, features = ["provision", "iroh"] }
+iroh.workspace = true
 # WebTransport CONNECT parsing on a phux-owned accept path (duplicate
 # `Authorization` fields are refused before QPACK collapses them). Already in
 # the graph via the test dialer.
@@ -146,7 +147,7 @@ phux-server-testkit.workspace = true
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay
 # e2e test runs the production relay. Dev-only: the relay must never depend
 # on phux-server (ADR-0051).
-phux-dial = { workspace = true, features = ["provision", "relay", "testing"] }
+phux-dial = { workspace = true, features = ["provision", "relay", "testing", "iroh"] }
 # WebTransport test client; `dangerous-configuration` trusts the throwaway
 # self-signed leaf.
 wtransport = { version = "0.7.2", default-features = false, features = ["ring", "dangerous-configuration"] }

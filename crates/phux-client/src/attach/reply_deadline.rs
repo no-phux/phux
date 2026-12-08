@@ -34,14 +34,7 @@ pub(super) fn installed() -> Option<Duration> {
 
 /// Who `dial` reaches, as a person names it.
 pub(super) fn peer_label(dial: &Dial) -> String {
-    match dial {
-        Dial::Uds(path) => path.display().to_string(),
-        #[cfg(windows)]
-        Dial::Wsl { socket, .. } => socket.display().to_string(),
-        Dial::Ssh { destination, .. } => destination.clone(),
-        Dial::Quic(quic) => quic.addr.to_string(),
-        Dial::Ws(ws) => ws.url.clone(),
-    }
+    dial.peer_label()
 }
 
 /// Await `exchange`, bounded by `deadline` when set; on expiry, a

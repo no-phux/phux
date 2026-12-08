@@ -23,6 +23,9 @@ engine = ["dep:libghostty-vt", "dep:phux-vt", "phux-client-core/native-engine"]
 # Test-only hooks a consumer's tests need to drive session and publication
 # state without a network, the way phux-dial's `testing` feature exposes its fixtures.
 testing = []
+# Direct device-to-device connections dialed by iroh endpoint id
+# (`iroh://ID` hosts). Off in mobile builds until their platforms are proven.
+iroh = ["phux-dial/iroh", "dep:iroh"]
 
 [dependencies]
 # Every dependency below was already carried by phux-client-ffi or the
@@ -42,6 +45,7 @@ phux-core.workspace = true
 # security-sensitive dial path exists once; this crate plans dials and
 # supplies the policy around them.
 phux-dial.workspace = true
+iroh = { workspace = true, optional = true }
 # SPEC section 5 framing (`wire::framing`) and the frame codec the control
 # plane decodes inbound frames with. Default features only: no engine
 # surface.

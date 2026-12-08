@@ -307,7 +307,7 @@ pub(crate) fn predictive_config_for(dial: &Dial) -> PredictiveConfig {
 fn dial_leaves_the_machine(dial: &Dial) -> bool {
     match dial {
         Dial::Uds(_) => false,
-        Dial::Ssh { .. } => true,
+        Dial::Ssh { .. } | Dial::Iroh(_) => true,
         Dial::Quic(quic) => !quic.addr.ip().is_loopback(),
         Dial::Ws(ws) => {
             phux_dial::ws::WsTarget::parse(&ws.url).is_ok_and(|target| !target.is_loopback())

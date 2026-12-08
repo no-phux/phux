@@ -26,8 +26,8 @@ pub(super) async fn read_stream_frames(
         if read != 0 {
             continue;
         }
-        if let Some(reason) = quic.and_then(|link| link.connection.close_reason()) {
-            return Err(LinkError::Closed(phux_dial::quic::close_error(&reason)));
+        if let Some(error) = quic.and_then(QuicLink::close_error) {
+            return Err(LinkError::Closed(error));
         }
         return Ok(None);
     }
@@ -64,10 +64,7 @@ pub(super) fn refused_or(error: LinkError, quic: Option<&QuicLink>) -> LinkError
     if !matches!(error, LinkError::Read(_) | LinkError::Write(_)) {
         return error;
     }
-    match quic
-        .and_then(|link| link.connection.close_reason())
-        .map(|reason| phux_dial::quic::close_error(&reason))
-    {
+    match quic.and_then(QuicLink::close_error) {
         Some(refused @ DialError::AuthRefused(_)) => LinkError::Closed(refused),
         _ => error,
     }

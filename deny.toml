@@ -28,6 +28,13 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
+# iroh-relay's wasm32-only WebSocket client; phux never builds for wasm.
+# The Unlicense is a public-domain dedication.
+exceptions = [
+    { allow = ["Unlicense"], crate = "ws_stream_wasm" },
+    { allow = ["Unlicense"], crate = "async_io_stream" },
+    { allow = ["Unlicense"], crate = "pharos" },
+]
 
 [bans]
 multiple-versions = "warn"
@@ -49,6 +56,7 @@ unknown-git = "deny"
 # quictun, the relay, is its own repository and is pinned to a release tag.
 allow-git = [
     "https://github.com/no-phux/quictun",
+    "https://github.com/no-phux/net-tools",
     "https://github.com/Uzaaft/libghostty-rs",
     "https://github.com/uzaaft/libghostty-rs",
     "https://github.com/phall1/libghostty-rs",

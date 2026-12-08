@@ -41,6 +41,14 @@ pub const QUIC_RELAY_ALPN: &[u8] = b"phux-relay/1";
 /// phux frame, so it MUST never equal [`QUIC_ALPN`].
 pub const ENROLL_ALPN: &[u8] = b"phux-enroll/1";
 
+/// ALPN protocol id for a direct iroh connection, dialed by the server's
+/// endpoint id (`docs/remote.md#direct-device-connections`).
+///
+/// Every stream on it carries an end-to-end TLS session pinned to the
+/// server's CA, which offers [`QUIC_ALPN`] or [`ENROLL_ALPN`] inside, as a
+/// relayed stream does. It MUST never equal any other phux ALPN.
+pub const IROH_ALPN: &[u8] = b"phux-iroh/1";
+
 /// ALPN protocol id for a satellite's outbound link to its hub.
 ///
 /// See `docs/remote.md#linking-machines` and ADR-0182. The satellite dials

@@ -93,7 +93,7 @@ async fn handshake_as(
 
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider.clone())
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(&[&rustls::version::TLS13])
         .expect("client protocol versions")
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(NameValidating(provider)))

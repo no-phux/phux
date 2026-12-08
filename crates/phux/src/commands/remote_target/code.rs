@@ -75,17 +75,20 @@ pub(crate) fn pair_from_code(
 }
 
 /// Why a relay link with no enrollment ticket registers nothing here.
-pub(super) const RELAY_LINK_NEEDS_TICKET: &str = "this relay link carries no enrollment \
-     ticket and this machine holds no client certificate for the server, which admits a \
-     relayed device only with one (ADR-0179), so nothing was registered. On the server, mint \
-     the link with `phux pair --relay-route ROUTE` (its printed link carries a ticket), or add \
-     `--enroll` to a `--json` mint";
+pub(super) const RELAY_LINK_NEEDS_TICKET: &str = "this relay or iroh link carries no \
+     enrollment ticket and this machine holds no client certificate for the server, which \
+     admits such a device only with one (ADR-0179), so nothing was registered. On the server, \
+     mint the link with `phux pair --relay-route ROUTE` or `phux pair --iroh` (its printed \
+     link carries a ticket), or add `--enroll` to a `--json` mint";
 
-/// A relay link a machine cannot use: it carries no ticket to enroll a
-/// client certificate with, and none is held for the entry already. A
-/// direct link says nothing of the server's mode, so it is not judged here.
+/// A relay or iroh link a machine cannot use: it carries no ticket to enroll
+/// a client certificate with, and none is held for the entry already. Both
+/// reach a paired server only. A direct link says nothing of the server's
+/// mode, so it is not judged here.
 pub(super) const fn cannot_enroll(link: &pair::ConnectLink, holds_identity: bool) -> bool {
-    link.tls_server_name.is_some() && link.enrollment_ticket.is_none() && !holds_identity
+    (link.tls_server_name.is_some() || link.iroh.is_some())
+        && link.enrollment_ticket.is_none()
+        && !holds_identity
 }
 
 /// The client certificate and key the entry `name` already records: what a
@@ -159,10 +162,15 @@ fn save(
     remote::add_or_update(&new).map_err(|err| format!("--code: {err}"))?;
     // A relay link pins the relay's leaf, and its `ca` is the server's,
     // which the end-to-end session inside the relayed stream verifies:
-    // keyed by the route beside the relay's leaf.
+    // keyed by the route beside the relay's leaf. An iroh link has no
+    // leaf: its `ca` is keyed by the endpoint id the iroh hop authenticates.
+    let iroh_id = link
+        .iroh
+        .as_deref()
+        .and_then(|endpoint| endpoint.strip_prefix(phux_client_runtime::target::IROH_SCHEME));
     remote::pin_authority(
         &new.name,
-        link.cert_fingerprint.as_deref(),
+        iroh_id.or(link.cert_fingerprint.as_deref()),
         link.tls_server_name.as_deref(),
         link.ca_fingerprint.as_deref(),
     );
@@ -179,12 +187,17 @@ fn redeem_ticket(
     let Some(ticket) = link.enrollment_ticket.as_deref() else {
         return Ok(None);
     };
-    let quic = link
-        .quic
+    let endpoint = link
+        .iroh
         .as_deref()
-        .and_then(|quic| quic.strip_prefix("quic://"))
+        .or_else(|| {
+            link.quic
+                .as_deref()
+                .and_then(|quic| quic.strip_prefix("quic://"))
+        })
         .ok_or_else(|| {
-            "the link carries an enrollment ticket but no quic endpoint to enroll over".to_owned()
+            "the link carries an enrollment ticket but no quic or iroh endpoint to enroll over"
+                .to_owned()
         })?;
     let remotes_dir = phux_config::instance::state_dir().join("remotes");
     let pins = enroll::TicketPins {
@@ -199,7 +212,7 @@ fn redeem_ticket(
         name,
         hardware_key: hardware_key || enroll::is_hardware_key(held.as_deref()),
     };
-    enroll::enroll_with_ticket(quic, &pins, ticket, &workload).map(Some)
+    enroll::enroll_with_ticket(endpoint, &pins, ticket, &workload).map(Some)
 }
 
 /// The typed name, or `NAME-PORT` beside another server's `NAME`.

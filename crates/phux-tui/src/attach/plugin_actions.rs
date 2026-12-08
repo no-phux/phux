@@ -83,15 +83,7 @@ pub(in crate::attach) fn capture_context(
 }
 
 const fn transport_name(dial: &crate::attach::Dial) -> &'static str {
-    use crate::attach::Dial;
-    match dial {
-        Dial::Uds(_) => "uds",
-        Dial::Ssh { .. } => "ssh",
-        Dial::Quic(_) => "quic",
-        Dial::Ws(_) => "websocket",
-        #[cfg(windows)]
-        Dial::Wsl { .. } => "wsl",
-    }
+    dial.transport_name()
 }
 
 /// `true` when the run completed with exit code 0.

@@ -178,6 +178,36 @@ with the server inside the relayed stream.
 relay refuses (rotated by a second `phux relay pair`) says so in the server
 log and in `phux doctor`; give the new one to `phux relay connect`.
 
+## Direct device connections
+
+When the machines share no network and you run no relay, connect them
+device to device over [iroh](https://www.iroh.computer):
+
+```sh
+# on the server
+phux pair --iroh                      # a link for each device
+```
+
+The device dials the server by its public key, not by an address. iroh
+punches through NAT for a direct path, and falls back to n0's public relays
+when it can't. Neither machine needs an open port.
+
+`phux pair --iroh` sets `[iroh] enabled = true`
+([config](./reference/config.md)), sets `[policy] mode = "paired"` if it is
+unset, and restarts a running server in place, panes kept. The link carries
+the server's endpoint (`iroh://` and 64 hex digits) and pins the server's
+certificate authority. Register it like any other link: `phux host add mini
+--code LINK`.
+
+**n0's relays see only ciphertext.** TLS runs end to end with the server
+inside the iroh connection, just as through a phux relay. Both layers use
+the post-quantum key exchange. The server's key lives owner-only at
+`iroh/secret.key` in its state directory. Delete it to change the endpoint,
+then re-pair every device.
+
+Rune on iOS and Android cannot dial `iroh://` hosts yet; it uses a QUIC
+listener or a relay.
+
 ## Linking machines
 
 A **hub** lists and routes to other servers, its **satellites**, whose panes

@@ -248,6 +248,13 @@ pub(crate) struct PairArgs {
     #[usage(long, value_name = "HOST:PORT", requires("--relay-route"))]
     pub(crate) relay: Option<String>,
 
+    /// Mint for this server's iroh endpoint instead of a listener: the
+    /// device dials it by public key, directly when the network allows,
+    /// through n0's relays otherwise. Turns `[iroh]` on and restarts the
+    /// server (panes kept) when it is off.
+    #[usage(long, conflicts("--relay-route", "--host"))]
+    pub(crate) iroh: bool,
+
     /// Also mint a single-use enrollment ticket (ten minutes) into the
     /// link, so a device without ssh can enroll a workload certificate.
     /// A mint printed on a terminal implies it; `--json` needs it spelled

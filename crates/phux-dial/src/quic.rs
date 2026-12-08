@@ -288,22 +288,38 @@ pub(crate) async fn dial_relayed(
         .open_bi()
         .await
         .map_err(|err| DialError::Connect(format!("open QUIC stream: {err}")))?;
+    let stream = inner_session(tokio::io::join(recv, send), inner, alpn, |err| {
+        conn.close_reason().map_or_else(
+            || DialError::Connect(format!("end-to-end TLS through the relay: {err}")),
+            |close| close_error(&close),
+        )
+    })
+    .await?;
+    Ok((endpoint, conn, stream))
+}
+
+/// The end-to-end TLS session to the server over `io`, offering `alpn`.
+///
+/// A server presenting another CA than the pin is
+/// [`DialError::AuthorityChanged`]; any other failure is `lost`'s reading of
+/// it, which knows the carrier's close reason.
+pub(crate) async fn inner_session<IO>(
+    io: IO,
+    inner: &InnerTls,
+    alpn: &[u8],
+    lost: impl FnOnce(std::io::Error) -> DialError,
+) -> Result<tokio_rustls::client::TlsStream<IO>, DialError>
+where
+    IO: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
+{
     let (config, refusal) =
         crate::tls::client_config_reporting(&inner.trust, Some(&inner.identity), Some(alpn))?;
     let name = rustls::pki_types::ServerName::try_from(inner.server_name.clone())
         .map_err(|err| DialError::Connect(format!("invalid TLS server name: {err}")))?;
-    let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
-        .connect(name, tokio::io::join(recv, send))
+    tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(name, io)
         .await
-        .map_err(|err| {
-            crate::tls::authority_refusal(&refusal).unwrap_or_else(|| {
-                conn.close_reason().map_or_else(
-                    || DialError::Connect(format!("end-to-end TLS through the relay: {err}")),
-                    |close| close_error(&close),
-                )
-            })
-        })?;
-    Ok((endpoint, conn, stream))
+        .map_err(|err| crate::tls::authority_refusal(&refusal).unwrap_or_else(|| lost(err)))
 }
 
 /// Handshake only, offering `alpn`, and open no stream.

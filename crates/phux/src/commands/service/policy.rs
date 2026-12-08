@@ -40,6 +40,9 @@ fn remote_entry_point(
     if inherited_env {
         return Some("PHUX_WS_ADDR/PHUX_QUIC_ADDR/PHUX_WT_ADDR");
     }
+    if config.iroh.enabled {
+        return Some("[iroh]");
+    }
     (!config.connector.is_empty()).then_some("[[connector]]")
 }
 

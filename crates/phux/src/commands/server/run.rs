@@ -147,6 +147,7 @@ fn listener_summary(
             RemoteListenerTransport::Wt => "webtransport https://",
             // Relay tunnels are dialed, not bound; `relays` names them.
             RemoteListenerTransport::Relay => continue,
+            // An iroh address is its own scheme: `iroh://ENDPOINT-ID`.
             _ => "",
         };
         let addr = slot.addr.as_deref().unwrap_or("?");
@@ -173,7 +174,8 @@ fn listener_summary(
     extra
 }
 
-/// Attach the optional network listeners the flags asked for.
+/// Attach the optional network listeners the flags asked for, and the iroh
+/// endpoint when `[iroh] enabled`.
 #[allow(
     clippy::missing_const_for_fn,
     reason = "the WebTransport-disabled listener logs a warning and is not const"
@@ -183,7 +185,11 @@ fn with_network_listeners(
     listen: Option<std::net::SocketAddr>,
     quic: Option<std::net::SocketAddr>,
     webtransport: Option<std::net::SocketAddr>,
+    iroh: bool,
 ) -> ServerRuntime {
+    if iroh {
+        server = server.iroh(phux_server::transport::iroh::IrohListen::public());
+    }
     if let Some(addr) = listen {
         server = server.listen_ws(addr);
     }
@@ -331,6 +337,7 @@ pub(crate) fn run_server(
         listen,
         quic,
         webtransport,
+        config.iroh.enabled,
     )
     .on_listening(move |listeners| {
         crate::terminal_browser::install(&socket_path);
@@ -529,56 +536,4 @@ mod share_stamp;
 mod share_config_tests;
 
 #[cfg(test)]
-mod tests {
-    use super::ShareViewCache;
-
-    #[test]
-    fn the_same_config_stamp_does_not_parse_again() {
-        let mut cache = ShareViewCache::default();
-        let mut loads = 0;
-        assert_eq!(
-            cache.get(7, || {
-                loads += 1;
-                1
-            }),
-            1
-        );
-        assert_eq!(
-            cache.get(7, || {
-                loads += 1;
-                2
-            }),
-            1
-        );
-        assert_eq!(loads, 1);
-        assert_eq!(
-            cache.get(8, || {
-                loads += 1;
-                3
-            }),
-            3
-        );
-        assert_eq!(loads, 2);
-    }
-
-    #[test]
-    fn config_stamp_changes_when_an_extends_file_changes() {
-        let dir = tempfile::tempdir().unwrap();
-        let base = dir.path().join("base.toml");
-        let root = dir.path().join("config.toml");
-        std::fs::write(&base, "history-limit = 1\n").unwrap();
-        std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
-        let first = super::share_stamp::stamp(&root).expect("first stamp").stamp;
-        std::fs::write(&base, "history-limit = 12\n").unwrap();
-        let second = super::share_stamp::stamp(&root)
-            .expect("second stamp")
-            .stamp;
-        assert_ne!(first, second, "the extends file is part of the stamp");
-        assert_eq!(
-            second,
-            super::share_stamp::stamp(&root)
-                .expect("stable stamp")
-                .stamp
-        );
-    }
-}
+mod tests;

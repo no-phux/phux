@@ -152,6 +152,9 @@ libghostty-vt = { version = "0.2", git = "https://github.com/phall1/libghostty-r
 png = "0.18"
 # Ring backs QUIC packet protection. Omit log to avoid tracing/log unification.
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+# Direct device-to-device connections dialed by public key, hole-punched with
+# n0's relays as the fallback path. phux runs its own pinned TLS inside.
+iroh = { version = "1.6", default-features = false, features = ["tls-ring", "portmapper", "fast-apple-datapath"] }
 # Share the TLS provider and feature set between listeners and dialers.
 # aws_lc_rs supplies only the post-quantum X25519MLKEM768 key exchange that
 # phux_dial::tls::provider() puts ahead of ring's groups.
@@ -218,3 +221,9 @@ debug = "line-tables-only"
 inherits = "release"
 debug = 1
 strip = "none"
+
+# netwatch (in iroh's tree) takes noq-udp with its default `tracing-log`,
+# which turns on `tracing/log` for every crate here. The no-phux fork drops
+# that default and changes nothing else. Remove once upstream does the same.
+[patch.crates-io]
+netwatch = { git = "https://github.com/no-phux/net-tools", rev = "23db133e62ccf367e8670ede4c7e6d27c6311659" }

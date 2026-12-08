@@ -287,7 +287,6 @@ pub(crate) fn acceptor_from_pem_with_client_ca(
         cert_path,
         key_path,
         auth,
-        false,
         &[],
     )?)))
 }
@@ -323,7 +322,7 @@ pub(crate) fn quic_server_config_with_client_ca(
         (true, false) => &[QUIC_ALPN, ENROLL_ALPN],
         (false, _) => &[QUIC_ALPN],
     };
-    server_config(cert_path, key_path, auth, true, alpns)
+    server_config(cert_path, key_path, auth, alpns)
 }
 
 /// The config of the TLS session a consumer runs inside a relayed stream
@@ -340,7 +339,6 @@ pub(crate) fn inner_server_config(
         cert_path,
         key_path,
         auth,
-        true,
         &[QUIC_ALPN, phux_protocol::policy::ENROLL_ALPN],
     )
 }
@@ -352,7 +350,7 @@ pub(crate) fn webtransport_server_config(
     cert_path: &Path,
     key_path: &Path,
 ) -> Result<ServerConfig, TlsError> {
-    server_config(cert_path, key_path, ClientAuth::None, true, &[b"h3"])
+    server_config(cert_path, key_path, ClientAuth::None, &[b"h3"])
 }
 
 /// Whether a handshake asks for a workload client certificate.
@@ -367,24 +365,21 @@ enum ClientAuth<'a> {
     Requested(&'a ClientRoots),
 }
 
-/// One rustls server config over the shared cert material. QUIC forbids
-/// anything below TLS 1.3; the `wss://` acceptor takes rustls' safe defaults.
+/// One rustls server config over the shared cert material, TLS 1.3 only on
+/// every listener. The version is named rather than left to rustls'
+/// defaults: iroh's HTTP client compiles TLS 1.2 into the shared rustls.
 fn server_config(
     cert_path: &Path,
     key_path: &Path,
     client_auth: ClientAuth<'_>,
-    tls13_only: bool,
     alpns: &[&[u8]],
 ) -> Result<ServerConfig, TlsError> {
     let certs = cert::load_certs(cert_path)?;
     let key = cert::load_key(key_path)?;
     let builder = ServerConfig::builder_with_provider(Arc::new(phux_dial::tls::provider()));
-    let builder = if tls13_only {
-        builder.with_protocol_versions(&[&rustls::version::TLS13])
-    } else {
-        builder.with_safe_default_protocol_versions()
-    }
-    .map_err(TlsError::Rustls)?;
+    let builder = builder
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .map_err(TlsError::Rustls)?;
     let mut config = match client_auth {
         ClientAuth::Required(roots) => builder
             .with_client_cert_verifier(WorkloadVerifier::new(roots, false)?)

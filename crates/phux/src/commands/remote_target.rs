@@ -96,8 +96,9 @@ pub(crate) fn with_port_override(entry: RemoteEntry, target: &RemoteTarget) -> R
             format!("{scheme}://{}", target.authority())
         }
         // ssh:// has no port in this grammar; leave the entry alone rather
-        // than fabricating one the ssh config may already answer.
-        Endpoint::Ssh(_) => return entry,
+        // than fabricating one the ssh config may already answer. An iroh
+        // endpoint is a public key, with no port at all.
+        Endpoint::Ssh(_) | Endpoint::Iroh(_) => return entry,
     };
     RemoteEntry { endpoint, ..entry }
 }

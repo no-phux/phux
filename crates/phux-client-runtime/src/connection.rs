@@ -44,6 +44,9 @@ pub enum Transport {
     /// A `HOST:PORT` QUIC authority. Off loopback it needs the pin and
     /// token a registry entry carries.
     Quic(String),
+    /// A direct iroh connection to this endpoint id. It needs the server's
+    /// CA pin and token a registry entry carries.
+    Iroh(String),
 }
 
 impl Transport {
@@ -56,6 +59,7 @@ impl Transport {
             Self::Ssh { .. } => "ssh",
             Self::Ws(_) => "ws",
             Self::Quic(_) => "quic",
+            Self::Iroh(_) => "iroh",
         }
     }
 }
@@ -167,6 +171,23 @@ impl Target {
         }
     }
 
+    /// A server's iroh endpoint `id` (64 hex digits), pinning its CA `ca`.
+    #[must_use]
+    pub fn iroh(id: impl Into<String>, ca: Option<String>) -> Self {
+        let id = id.into();
+        Self {
+            name: iroh_endpoint(&id),
+            transport: Transport::Iroh(id),
+            cert_fingerprint: None,
+            authority: AuthorityPin { ca, route: None },
+            token_file: None,
+            token: None,
+            tls_server_name: None,
+            client_identity: TlsClientIdentity::None,
+            ssh_askpass: None,
+        }
+    }
+
     /// A registered host: `[USER@]HOST[:PORT]` resolved against the CLI's
     /// `[[remote]]` registry, which supplies the pin and token file.
     pub fn resolve(raw: &str, config_path: Option<&Path>) -> Result<Self, String> {
@@ -214,6 +235,10 @@ impl Target {
                     .await
                     .map(Dial::Quic)
             }
+            Transport::Iroh(id) => {
+                let resolved = self.remote(iroh_endpoint(id), Lane::Iroh(id.clone()));
+                crate::dial::plan_iroh_with_token(&resolved, id, self.token.clone())
+            }
         }
     }
 
@@ -225,6 +250,7 @@ impl Target {
             Transport::Quic(authority) => {
                 Some(self.remote(format!("quic://{authority}"), Lane::Quic(authority.clone())))
             }
+            Transport::Iroh(id) => Some(self.remote(iroh_endpoint(id), Lane::Iroh(id.clone()))),
         }
     }
 
@@ -249,6 +275,7 @@ impl From<Resolved> for Target {
         let transport = match &resolved.transport {
             Lane::Quic(authority) => Transport::Quic(authority.clone()),
             Lane::Ws(url) => Transport::Ws(url.clone()),
+            Lane::Iroh(id) => Transport::Iroh(id.clone()),
             Lane::Ssh {
                 destination,
                 remote_phux,
@@ -371,3 +398,8 @@ pub use ssh::{
 
 pub(crate) use driver::frames;
 pub use driver::run_session;
+
+/// The registry endpoint of an iroh endpoint id.
+fn iroh_endpoint(id: &str) -> String {
+    format!("{}{id}", crate::target::IROH_SCHEME)
+}

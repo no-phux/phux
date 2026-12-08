@@ -10,8 +10,9 @@
 //! add` enrolled, ADR-0116, presented on every TLS dial to this remote).
 //!
 //! Endpoint schemes: `ssh://HOST` (no pairing; attach rides QUIC or
-//! ssh stdio), `quic://HOST:PORT` (token and pin, ADR-0031), and `wss://HOST:PORT`
-//! (the same, where UDP is blocked). A remote is a server this consumer dials
+//! ssh stdio), `quic://HOST:PORT` (token and pin, ADR-0031), `wss://HOST:PORT`
+//! (the same, where UDP is blocked), and `iroh://ENDPOINT-ID` (token and the
+//! server's CA pin, dialed directly by key). A remote is a server this consumer dials
 //! for itself; a satellite (`[[satellites]]`) is one a hub dials for its users.
 
 use std::collections::BTreeSet;
@@ -23,6 +24,10 @@ use phux_dial::TlsClientIdentity;
 use toml_edit::{Table, value};
 
 use super::toml_registry;
+
+mod endpoint;
+
+pub(crate) use endpoint::Endpoint;
 
 /// The `config.toml` key this registry owns.
 const KEY: &str = "remote";
@@ -65,9 +70,12 @@ impl RemoteEntry {
     /// The certificate-authority pin beside this entry's leaf pin:
     /// the one `known-authorities` holds from pairing, if any.
     pub(crate) fn authority_pin(&self) -> phux_client_runtime::target::AuthorityPin {
+        // An iroh endpoint has no leaf: its CA pin is filed under its
+        // endpoint id, the key the iroh hop authenticates.
+        let iroh = Endpoint::iroh_id(&self.endpoint);
         phux_client_runtime::target::AuthorityPin::from_store(
             &config_loader::config_path(),
-            self.cert_fingerprint.as_deref(),
+            iroh.as_deref().or(self.cert_fingerprint.as_deref()),
             self.tls_server_name.as_deref(),
         )
     }
@@ -142,50 +150,6 @@ impl RemoteEntry {
     /// The `phux` to run over ssh there: the recorded one, else `phux`.
     pub(crate) fn remote_phux(&self) -> &str {
         self.remote_phux.as_deref().unwrap_or("phux")
-    }
-}
-
-/// The transport a validated endpoint names.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Endpoint {
-    /// `quic://HOST:PORT`, carrying the `HOST:PORT` the QUIC dialer wants.
-    Quic(String),
-    /// `ws://` or `wss://`, carrying the URL unchanged.
-    Ws(String),
-    /// `ssh://HOST`, carrying the destination `ssh` takes for it.
-    Ssh(String),
-}
-
-impl Endpoint {
-    /// Classify a registry endpoint URI, so `phux host add` rejects a typo up
-    /// front.
-    pub(crate) fn parse(endpoint: &str) -> Result<Self, String> {
-        let trimmed = endpoint.trim();
-        if let Some(rest) = trimmed.strip_prefix("quic://") {
-            if rest.is_empty() || !rest.contains(':') {
-                return Err(
-                    "quic:// endpoint needs HOST:PORT (e.g. quic://mini.tailnet.ts.net:8788)"
-                        .to_owned(),
-                );
-            }
-            return Ok(Self::Quic(rest.to_owned()));
-        }
-        if trimmed.starts_with("wss://") || trimmed.starts_with("ws://") {
-            return Ok(Self::Ws(trimmed.to_owned()));
-        }
-        if let Some(rest) = trimmed.strip_prefix("ssh://") {
-            return super::enroll::uri_destination(rest).map(Self::Ssh);
-        }
-        Err(format!(
-            "remote endpoint {} must start with quic://, wss://, ws://, or ssh://",
-            crate::output::quoted(redact_uri(trimmed))
-        ))
-    }
-
-    /// Whether this transport authenticates with a pairing token and a pin.
-    /// `ssh://` does not: it rides the operator's existing ssh trust.
-    const fn needs_pairing(&self) -> bool {
-        matches!(self, Self::Quic(_) | Self::Ws(_))
     }
 }
 
@@ -352,7 +316,7 @@ impl NewRemote {
         let over_wss = self.endpoint.starts_with("wss://");
         self.direct = match direct.map(str::trim).filter(|s| !s.is_empty()) {
             Some(direct) if self.endpoint.starts_with("ssh://") => match Endpoint::parse(direct)? {
-                Endpoint::Quic(_) | Endpoint::Ws(_) => Some(direct.to_owned()),
+                Endpoint::Quic(_) | Endpoint::Ws(_) | Endpoint::Iroh(_) => Some(direct.to_owned()),
                 Endpoint::Ssh(_) => {
                     return Err(format!(
                         "direct endpoint {direct} must be quic:// or wss://, not ssh://"
@@ -361,7 +325,7 @@ impl NewRemote {
             },
             Some(direct) if over_wss => match Endpoint::parse(direct)? {
                 Endpoint::Quic(_) => Some(direct.to_owned()),
-                Endpoint::Ws(_) | Endpoint::Ssh(_) => None,
+                Endpoint::Ws(_) | Endpoint::Ssh(_) | Endpoint::Iroh(_) => None,
             },
             _ => None,
         };

@@ -8,6 +8,7 @@
 //! ignores text/ping/pong, and treats Close as EOF.
 
 pub mod inner_tls;
+pub mod iroh;
 pub mod quic;
 pub mod tls;
 #[cfg(feature = "webtransport")]

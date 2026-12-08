@@ -264,6 +264,85 @@ pub(in crate::runtime) fn spawn_connector_supervisors(
     crate::connector::spawn_connectors(specs, tokens, &inner, state, input_lane, root_token);
 }
 
+/// Bind the iroh endpoint when `[iroh] enabled`, record its row, and serve
+/// it. Every stream is admitted like a relayed consumer, so it shares the
+/// connectors' consumer-token store and their end-to-end session.
+///
+/// The returned task ends once the endpoint has closed after `root_token`
+/// is cancelled; shutdown awaits it so the close reaches every device.
+pub(in crate::runtime) async fn spawn_iroh_listener(
+    listen: Option<crate::transport::iroh::IrohListen>,
+    consumer_tokens: Option<&std::sync::Arc<crate::auth::ReloadingTokenStore>>,
+    state: &SharedState,
+    input_lane: Option<&InputLane>,
+    root_token: &CancellationToken,
+) -> Option<tokio::task::JoinHandle<()>> {
+    use phux_protocol::wire::{
+        ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport,
+    };
+    let listen = listen?;
+    let record = |slot| state.with_mut(|s| s.record_remote_listener(slot));
+    let disabled =
+        |reason| RemoteListenerSlot::disabled(RemoteListenerTransport::Iroh, None, reason);
+    let Some(tokens) = consumer_tokens else {
+        record(disabled(ListenerDisabledReason::TokenStoreLoadFailed));
+        return None;
+    };
+    let paired = state.with(|s| s.config().workload_mtls_required());
+    let env = state.with(|s| s.config().server_env.clone());
+    let Some(inner) = connector_inner_tls(paired, &env) else {
+        error!(
+            "iroh endpoint disabled: the end-to-end TLS session every iroh consumer runs \
+             could not be built; fix the cause logged above"
+        );
+        record(disabled(ListenerDisabledReason::TlsSetupFailed));
+        return None;
+    };
+    let path = listen.secret.clone().unwrap_or_else(|| {
+        crate::transport::iroh::secret_path(&phux_config::instance::state_dir())
+    });
+    let secret = match crate::transport::iroh::load_or_create_secret(&path) {
+        Ok(secret) => secret,
+        Err(err) => {
+            error!(error = %err, "iroh endpoint disabled: its key is unusable");
+            record(disabled(ListenerDisabledReason::CertProvisionFailed));
+            return None;
+        }
+    };
+    let incoming = match crate::transport::iroh::IrohIncoming::bind(
+        secret,
+        listen.discovery,
+        listen.bind,
+        std::sync::Arc::clone(tokens),
+        inner,
+    )
+    .await
+    {
+        Ok(incoming) => incoming,
+        Err(err) => {
+            warn!(error = %err, "failed to bind the iroh endpoint; it stays off");
+            record(disabled(ListenerDisabledReason::BindFailed));
+            return None;
+        }
+    };
+    let address = phux_dial::iroh::address(&incoming.id());
+    info!(endpoint = %address, "iroh listening");
+    record(RemoteListenerSlot::bound(
+        RemoteListenerTransport::Iroh,
+        address,
+    ));
+    let state = state.clone();
+    let input_lane = input_lane.cloned();
+    let cancel = root_token.child_token();
+    Some(tokio::task::spawn_local(async move {
+        if let Err(error) = crate::runtime::accept_loop(&incoming, state, cancel, input_lane).await
+        {
+            warn!(%error, "iroh endpoint stopped");
+        }
+        incoming.close().await;
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::drain_engines;

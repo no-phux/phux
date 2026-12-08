@@ -28,4 +28,5 @@ disallowed-methods = [
     { path = "rustls::server::WebPkiClientVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
     { path = "rustls::client::WebPkiServerVerifier::builder", reason = "use builder_with_provider(.., phux_dial::tls::provider())" },
     { path = "rustls::crypto::CryptoProvider::get_default", reason = "pass phux_dial::tls::provider() explicitly" },
+    { path = "rustls::ConfigBuilder::with_safe_default_protocol_versions", reason = "name TLS 1.3: iroh compiles TLS 1.2 into rustls" },
 ]

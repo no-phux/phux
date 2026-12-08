@@ -82,7 +82,19 @@ pub(crate) async fn establish(dial: &Dial) -> Result<Io, DialFailure> {
             .map_err(DialFailure::Ssh),
         Dial::Quic(plan) => establish_quic(plan).await,
         Dial::Ws(plan) => establish_ws(plan).await,
+        #[cfg(feature = "iroh")]
+        // Boxed: an iroh dial's future would otherwise inflate every
+        // connection attempt's.
+        Dial::Iroh(plan) => Box::pin(establish_iroh(plan)).await,
     }
+}
+
+#[cfg(feature = "iroh")]
+async fn establish_iroh(plan: &phux_dial::iroh::IrohDial) -> Result<Io, DialFailure> {
+    let (link, stream) = phux_dial::iroh::dial(plan)
+        .await
+        .map_err(DialFailure::Remote)?;
+    Ok(Io::iroh(link, stream))
 }
 
 #[cfg(unix)]

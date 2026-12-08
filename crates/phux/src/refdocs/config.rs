@@ -197,6 +197,13 @@ const SECTIONS: &[Section] = &[
                   that turns an uploaded clip into text for a paste.",
     },
     Section {
+        key: "iroh",
+        header: "[iroh]",
+        summary: "Direct device-to-device connections: `enabled` lets paired \
+                  devices dial this server by its iroh endpoint id \
+                  (`phux pair --iroh`).",
+    },
+    Section {
         key: "organize",
         header: "[organize]",
         summary: "Who judges where panes belong for `phux organize`: \
