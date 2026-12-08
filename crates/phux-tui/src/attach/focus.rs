@@ -180,7 +180,7 @@ impl FocusHistory {
         }
     }
 
-    #[cfg(test)]
+    /// The pane focused before the current one, as last recorded.
     pub(super) const fn previous(&self) -> Option<&ResourceId> {
         self.previous.as_ref()
     }

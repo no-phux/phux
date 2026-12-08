@@ -13,7 +13,9 @@ use crate::layout::{
 };
 use crate::multi_pane::{pane_rects_proportional_in, split_content_span_at};
 
+mod closed;
 mod pending;
+pub(super) use closed::apply_terminal_closed;
 pub(super) use pending::{Adopt, ParkedAdopt, PendingSplit, PendingWindow, SpawnedPane, SplitHost};
 
 /// Errors from the pure action helpers; the driver logs and bells.
@@ -50,31 +52,6 @@ pub fn apply_split(
         tree: Some(new_tree),
         focus: Some(new_pane),
     })
-}
-
-/// Remove the focused leaf. The sibling is promoted and focus moves to the
-/// first DFS leaf; killing the last leaf empties the state.
-///
-/// # Errors
-/// [`ActionError::NoFocus`] / [`ActionError::EmptyTree`] on an empty state;
-/// [`ActionError::Layout`] when the focus is not a leaf.
-pub fn apply_kill(state: &LayoutState) -> Result<LayoutState, ActionError> {
-    let tree = state.tree.as_ref().ok_or(ActionError::EmptyTree)?;
-    let focused = state.focus.as_ref().ok_or(ActionError::NoFocus)?;
-    let new_tree = layout::kill_pane(tree, focused)?;
-    Ok(new_tree.map_or(
-        LayoutState {
-            tree: None,
-            focus: None,
-        },
-        |tree| {
-            let focus = Some(tree.first_leaf().clone());
-            LayoutState {
-                tree: Some(tree),
-                focus,
-            }
-        },
-    ))
 }
 
 /// Move focus to the neighbour in `dir`; `None` at the layout edge (no bell,
@@ -365,23 +342,6 @@ pub(super) fn predicted_spawn_dims(
     rects.get(&placeholder).map(|rect| (rect.w, rect.h))
 }
 
-/// Fold a closed Terminal out of `state` via [`apply_kill`] (first-DFS-leaf
-/// focus).
-///
-/// # Errors
-/// [`ActionError::Layout`] when `dying` is not a leaf (the caller drops the
-/// slot either way).
-pub(super) fn apply_terminal_closed(
-    state: &LayoutState,
-    dying: &ResourceId,
-) -> Result<LayoutState, ActionError> {
-    let anchored = LayoutState {
-        tree: state.tree.clone(),
-        focus: Some(dying.clone()),
-    };
-    apply_kill(&anchored)
-}
-
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
 mod tests {
@@ -448,15 +408,6 @@ mod tests {
             apply_split(&unfocused, t(2), SplitDir::Horizontal),
             Err(ActionError::NoFocus)
         ));
-
-        let out = apply_kill(&LayoutState::single(t(1))).unwrap();
-        assert!(out.tree.is_none() && out.focus.is_none());
-        let out = apply_kill(&two_pane(SplitDir::Horizontal)).unwrap();
-        assert!(matches!(out.tree.as_ref().unwrap(), LayoutNode::Leaf(p) if *p == t(2)));
-        assert_eq!(out.focus, Some(t(2)));
-        let out = apply_kill(&three_pane_mixed()).unwrap();
-        assert_eq!(out.focus, Some(t(1)), "first DFS leaf after the collapse");
-        assert_eq!(leaves(&out), vec![t(1), t(3)]);
 
         let state = two_pane(SplitDir::Horizontal);
         assert_eq!(
@@ -749,20 +700,5 @@ mod tests {
         )
         .unwrap();
         assert_eq!(leaves(&out), vec![t(1), t(2)]);
-    }
-
-    #[test]
-    fn apply_terminal_closed_folds_known_leaves_only() {
-        let mut state = two_pane(SplitDir::Horizontal);
-        state.focus = Some(t(2));
-        let out = apply_terminal_closed(&state, &t(1)).unwrap();
-        assert!(matches!(out.tree.as_ref().unwrap(), LayoutNode::Leaf(p) if *p == t(2)));
-        assert_eq!(out.focus, Some(t(2)));
-        let out = apply_terminal_closed(&LayoutState::single(t(1)), &t(1)).unwrap();
-        assert!(out.tree.is_none() && out.focus.is_none());
-        assert!(matches!(
-            apply_terminal_closed(&LayoutState::single(t(1)), &t(99)),
-            Err(ActionError::Layout(_))
-        ));
     }
 }

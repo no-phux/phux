@@ -28,6 +28,7 @@ use crate::layout::{ArrangementDoc, Group, LayoutState};
 use crate::predict::{PredictionState, PredictiveConfig};
 use crate::render::chrome::status_bar::NoticeSeverity;
 
+mod closes;
 mod floating;
 mod history;
 mod refused_opens;
@@ -206,6 +207,8 @@ struct H {
     out: Vec<u8>,
     viewport: (u16, u16),
     defer_paint: bool,
+    /// The driver's focus history: the pane focused before the current one.
+    previous_focus: Option<ResourceId>,
 }
 
 impl H {
@@ -219,6 +222,7 @@ impl H {
             out: Vec::new(),
             viewport: (80, 24),
             defer_paint: false,
+            previous_focus: None,
         }
     }
 
@@ -270,6 +274,7 @@ impl H {
         let env = FrameEnv {
             viewport_dims: self.viewport,
             defer_paint: self.defer_paint,
+            previous_focus: self.previous_focus.as_ref(),
             ..FrameEnv::default()
         };
         handle_server_frame(&mut self.mirror, env, &mut self.out, frame)
@@ -1404,211 +1409,7 @@ fn satellite_unreachable_greys_the_pane_and_keeps_its_leaf() {
     assert_eq!(outcome.notices.len(), 1);
 }
 
-// ---- close, detach, and the empty state ------------------------------------
-
-/// The last pane closing detaches the client, carrying its status (`None`
-/// for a signal death, so the CLI can say "killed").
-#[test]
-fn last_pane_closed_detaches_the_client() {
-    for status in [Some(0), None] {
-        let pane = tid(1);
-        let mut h = H::on(ArrangementDoc::single(pane.clone()), &[&pane]);
-        let outcome = h.send(closed(&pane, status));
-        assert!(outcome.exit);
-        assert_eq!(
-            outcome.exit_reason,
-            Some(AttachEnd::LastPaneClosed {
-                exit_status: status
-            })
-        );
-        assert!(h.mirror.workspace.groups.is_empty());
-        assert!(!h.mirror.panes.contains_key(&pane));
-    }
-}
-
-/// Closing one of several panes keeps the attach: the leaf folds out, focus
-/// re-anchors, and a repaint + broadcast + survivor reflow is requested. A
-/// non-zero or signal death raises a Warn notice; a clean exit, or a close
-/// this client requested (whose marker is drained), does not.
-#[test]
-fn closing_one_of_several_panes_keeps_the_client_attached() {
-    let (left, right) = (tid(1), tid(2));
-    for (pane, status, expected, notice) in [
-        (&left, Some(0), false, None),
-        (&left, Some(137), false, Some("pane 1: exited 137")),
-        (
-            &right,
-            None,
-            false,
-            Some("pane 2: killed (signal or unknown)"),
-        ),
-        (&left, Some(137), true, None),
-    ] {
-        let mut h = H::on(ws1(split2(1, 2, 1)), &[&left, &right]);
-        if expected {
-            h.mirror.expected_closes.insert(pane.clone());
-        }
-        let outcome = h.send(closed(pane, status));
-        assert!(!outcome.exit);
-        assert_eq!(h.mirror.workspace.groups.len(), 1);
-        assert!(outcome.layout_replaced && outcome.emit_set_metadata && outcome.reflow_panes);
-        assert_eq!(
-            outcome.notices.first().map(|n| n.text.as_str()),
-            notice,
-            "{pane:?} {status:?}"
-        );
-        if notice.is_some() {
-            assert_eq!(outcome.notices.len(), 1);
-            assert_eq!(outcome.notices[0].severity, NoticeSeverity::Warn);
-        }
-        assert!(
-            h.mirror.expected_closes.is_empty(),
-            "the expectation is consumed"
-        );
-    }
-    let mut h = H::on(ws1(split2(1, 2, 1)), &[&left, &right]);
-    h.send(closed(&left, Some(0)));
-    assert_eq!(
-        h.mirror.focused_resource,
-        Some(right),
-        "focus re-anchors onto the survivor"
-    );
-}
-
-/// `DETACHED` exits with the server's stated reason, including none.
-#[test]
-fn detached_carries_the_servers_reason_into_the_exit() {
-    for reason in [
-        None,
-        Some(DetachReason::Requested),
-        Some(DetachReason::ServerShutdown),
-        Some(DetachReason::Replaced),
-    ] {
-        let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
-        let outcome = h.send(FrameKind::Detached {
-            reason,
-            message: "diagnostic only".to_owned(),
-        });
-        assert!(outcome.exit);
-        assert_eq!(outcome.exit_reason, Some(AttachEnd::Detached { reason }));
-    }
-}
-
-/// The last pane of a persistent session closing keeps the attach, leaves
-/// the empty state, and clears the dead layout.
-#[test]
-fn a_persistent_session_stays_attached_when_its_last_pane_closes() {
-    let pane = tid(1);
-    let mut h = H::on(ArrangementDoc::single(pane.clone()), &[&pane]);
-    h.mirror.members.insert(pane.clone());
-    h.mirror.lifetime = phux_protocol::wire::frame::SessionLifetime::Persistent;
-
-    let outcome = h.send(closed(&pane, Some(0)));
-    assert!(!outcome.exit && outcome.exit_reason.is_none());
-    assert!(outcome.clear_layout, "the dead layout is tombstoned");
-    assert!(outcome.layout_replaced, "the empty state is painted");
-    assert!(h.mirror.workspace.groups.is_empty());
-    assert_eq!(h.mirror.focused_resource, None);
-    assert!(!h.mirror.panes.contains_key(&pane));
-    assert!(h.mirror.members.is_empty());
-}
-
-/// R15: an ephemeral session whose last arranged pane closes stays attached
-/// while another member runs with no view, keeping the empty arrangement;
-/// it detaches when that member ends too, since the session ends with it.
-#[test]
-fn an_emptied_arrangement_stays_attached_while_members_run() {
-    let (shown, hidden) = (tid(1), tid(2));
-    let mut h = H::on(ArrangementDoc::single(shown.clone()), &[&shown, &hidden]);
-    h.mirror.members.extend([shown.clone(), hidden.clone()]);
-
-    let outcome = h.send(closed(&shown, Some(0)));
-    assert!(!outcome.exit, "a member still runs");
-    assert!(outcome.layout_replaced && outcome.emit_set_metadata);
-    assert!(!outcome.clear_layout, "the empty arrangement is kept");
-    assert!(h.mirror.workspace.groups.is_empty());
-    assert_eq!(h.mirror.unarranged_members(), vec![hidden.clone()]);
-
-    let outcome = h.send(closed(&hidden, Some(3)));
-    assert!(outcome.exit);
-    assert_eq!(
-        outcome.exit_reason,
-        Some(AttachEnd::LastPaneClosed {
-            exit_status: Some(3)
-        })
-    );
-}
-
-/// R15: deletion of the attached session detaches; another session's
-/// deletion, or an event before the key is known, does not. A lifetime
-/// change for this session is adopted.
-#[test]
-fn deleting_the_attached_session_detaches() {
-    use phux_protocol::ids::{Revision, SessionKey};
-    use phux_protocol::wire::frame::SessionLifetime;
-    let ours = SessionKey::new([1; 16]).expect("key");
-    let theirs = SessionKey::new([2; 16]).expect("key");
-    let event = |event| FrameKind::Event {
-        terminal: None,
-        event,
-        stamp: None,
-    };
-    let deleted = |session| {
-        event(AgentEvent::SessionDeleted {
-            session,
-            revision: Revision::new(3),
-            name: "scratch".to_owned(),
-        })
-    };
-    let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
-    assert!(!h.send(deleted(ours)).exit, "no key known yet");
-    h.mirror.session_key = Some(ours);
-    assert!(!h.send(deleted(theirs)).exit);
-    h.send(event(AgentEvent::SessionLifetimeChanged {
-        session: ours,
-        lifetime: SessionLifetime::Persistent,
-        revision: Revision::new(2),
-    }));
-    assert_eq!(h.mirror.lifetime, SessionLifetime::Persistent);
-    let outcome = h.send(deleted(ours));
-    assert!(outcome.exit);
-    assert_eq!(
-        outcome.exit_reason,
-        Some(AttachEnd::Detached {
-            reason: Some(DetachReason::SessionKilled)
-        })
-    );
-}
-
-/// An ephemeral session's deletion arrives ahead of its last member's
-/// `RESOURCE_CLOSED`; that close ends the attach and names the exit.
-#[test]
-fn an_ephemeral_session_deletion_defers_to_its_last_close() {
-    use phux_protocol::ids::{Revision, SessionKey};
-    use phux_protocol::wire::frame::SessionLifetime;
-    let ours = SessionKey::new([1; 16]).expect("key");
-    let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
-    h.mirror.session_key = Some(ours);
-    h.mirror.lifetime = SessionLifetime::Ephemeral;
-    let outcome = h.send(FrameKind::Event {
-        terminal: None,
-        event: AgentEvent::SessionDeleted {
-            session: ours,
-            revision: Revision::new(2),
-            name: "scratch".to_owned(),
-        },
-        stamp: None,
-    });
-    assert!(!outcome.exit, "the last close explains the ending");
-    let outcome = h.send(closed(&tid(1), Some(7)));
-    assert!(outcome.exit);
-    assert_eq!(
-        outcome.exit_reason,
-        Some(AttachEnd::LastPaneClosed {
-            exit_status: Some(7)
-        })
-    );
-}
+// ---- session and arrangement events ----------------------------------------
 
 /// An arrangement change for this session asks the driver to read the
 /// record again; another session's does not.

@@ -27,6 +27,7 @@ impl super::super::SessionLoop {
             viewport_dims: self.viewport_dims,
             overlay_active: self.overlays.is_active(),
             defer_paint,
+            previous_focus: self.focus_history.previous(),
         };
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;
         self.plugin_sessions
