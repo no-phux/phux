@@ -29,11 +29,13 @@ mod keyboard;
 pub(super) mod motion;
 pub(super) mod navigation;
 pub(super) mod sheet;
+mod swipeable;
 use accessory::accessory;
 use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
 use frames::{surfaces, tab_dock};
 use keyboard::keyboard;
+pub(in crate::ui) use swipeable::{lifts_with_swipe, swipeable};
 
 /// What the phone styles with: the phone form's tokens for a ground, its
 /// own type roles in [`Tokens::phone`] at the reported text size. Reads
@@ -384,30 +386,6 @@ pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Contr
         }
     }
     placeholder
-}
-
-/// `page`, while it is the page a swipe would take ([`Desk::swipe_away`]),
-/// bound to where the finger has it: it follows one to one without a
-/// rebuild or a layout, and a let-go short of leaving springs it home on
-/// the drawer spring. A drawer or a level fades as it goes; a sheet slides
-/// whole, as a system sheet does, so a glass sheet never blurs inside a
-/// fading layer. Never a page under the top one.
-pub(in crate::ui) fn swipeable(
-    desk: &Desk,
-    page: El,
-    away: crate::desk::phone::dismiss::Away,
-    p: &Tokens,
-) -> El {
-    use crate::desk::phone::dismiss::Way;
-    let Some(phone) = desk.phone.as_ref().filter(|_| desk.swipes(away)) else {
-        return page;
-    };
-    let spring = p.motion.drawer.enter;
-    let page = page.live_offset(phone.dismiss.shift.smooth(spring));
-    match away.way() {
-        Way::Down => page,
-        Way::Left | Way::Back => page.live_opacity(phone.dismiss.shown.smooth(spring)),
-    }
 }
 
 /// Settings' page, which a swipe in from the leading edge takes at its

@@ -71,7 +71,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         .child(header)
         .child(body.max_w(column_max()))
         .children(menu::view(desk, p));
-    let sheet = drawer(sheet, page, pull, phone.stage[0], p);
+    let sheet = drawer(desk, sheet, page, p);
     // Pulled or open, Sessions is the one element in the one frame, so a
     // lift that opens it springs on from where the finger left it rather
     // than swapping a pulled copy for an open one, the two crossfading.

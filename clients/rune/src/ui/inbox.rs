@@ -530,7 +530,14 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
             .child(el().grow(1.0))
             .child(drawer);
         let close = Desk::close_inbox;
-        return super::phone::sheet::holder("inbox-scrim", "Inbox", close, true, t, sheet);
+        return super::phone::sheet::holder(
+            "inbox-scrim",
+            "Inbox",
+            close,
+            Some((desk, Away::Inbox)),
+            t,
+            sheet,
+        );
     }
     // A desktop's drawer is the modal itself, pinned to the trailing edge,
     // with the dim behind it a sibling (`dim`): each comes and goes on its

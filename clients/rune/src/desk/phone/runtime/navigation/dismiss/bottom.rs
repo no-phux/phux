@@ -78,3 +78,33 @@ fn an_edited_rename_stays_under_a_downward_swipe() {
     assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::Rename)));
     no_terminal_input(&client);
 }
+
+/// A sheet's dim lifts with it under the finger, and comes back whole
+/// when a let-go short springs the sheet home.
+#[test]
+fn a_bottom_sheets_scrim_lifts_with_its_swipe() {
+    use crate::desk::phone::dismiss::Bottom;
+    let (_, mut rt) = detailed();
+    rt.update(|d, tx| {
+        d.toggle_news();
+        tx.instant();
+    });
+    run_frames(&mut rt, 60);
+    let dim = "news-scrim-dim";
+    let whole = crate::ui::element(&rt, dim).opacity;
+    let panel = crate::ui::element(&rt, Bottom::News.key()).rect;
+    let header = [panel[0] + panel[2] / 3.0, panel[1] + 24.0];
+    finger(&mut rt, Started, header, 1.0);
+    for k in 1..=6_u8 {
+        let at = [header[0], header[1] + 20.0 * f32::from(k)];
+        finger(&mut rt, Moved, at, 1.0 + 0.05 * f64::from(k));
+    }
+    settle_ticks(&mut rt);
+    let lifted = crate::ui::element(&rt, dim).opacity;
+    assert!(lifted < whole * 0.95, "{lifted} lifts from {whole}");
+    finger(&mut rt, Ended, [header[0], header[1] + 120.0], 2.0);
+    run_frames(&mut rt, 90);
+    let back = crate::ui::element(&rt, dim).opacity;
+    assert!((back - whole).abs() < 0.01, "{back} is whole again");
+    assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::News)));
+}

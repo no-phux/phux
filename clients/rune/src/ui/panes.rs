@@ -401,6 +401,11 @@ fn terminal_layer(
     if rise > 0.0 {
         layer = layer.clip_rounded(0.0);
     }
+    // A phone's finger past history's top stretches the grid after it,
+    // and a coast arriving there bounces (`desk/phone/overscroll.rs`).
+    if let Some(stretch) = desk.scrollback_stretch(id) {
+        layer = layer.live_offset(stretch.smooth(t.motion.page.enter));
+    }
     if keyboard && desk.modal().is_none() && !editing {
         layer = layer.child(grid::ime_layer(
             frame,
@@ -440,6 +445,11 @@ fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
         rune::Cursor::Text
     })
     .on_pointer_move_local(move |d: &mut Desk, event, tx| {
+        // A finger carrying the page, the drawer or the canvas is theirs
+        // (`phone/touch.rs`): it hovers nothing, and runs no view.
+        if d.phone_finger_carries() {
+            return tx.live_only();
+        }
         let y = event.y - pad + d.glide_points(&moved);
         d.hover(&moved, event.x - pad, y, tx.mods());
     })

@@ -44,7 +44,18 @@ pub fn touch(
     y: f32,
     seconds: f64,
 ) {
+    // A drag timed by its touch's own stamp, not by when a frame ran.
+    if let Some(phone) = rt.state.phone.as_mut() {
+        phone.stamps.record([x, y], seconds);
+    }
     crate::desk::phone::dismiss::touch(rt, id, phase, x, y, seconds);
+}
+
+/// Whether the phone needs a frame every vsync now: a finger moving the
+/// terminal or a coast it threw. The host keeps its display link running
+/// while this holds, beside Rune's own animations.
+pub fn wants_frames(rt: &rune::Runtime<State>) -> bool {
+    rt.state.phone_driving_frames()
 }
 
 /// Called before a changed native viewport reaches Rune. Restart the grid's

@@ -1,13 +1,16 @@
 use super::*;
 
 mod axis;
+mod coast;
 mod divider;
 mod fixture;
+mod flick;
 mod ime;
 mod input;
 mod motion;
 mod picker;
 mod refit;
+mod stretch;
 mod swipe;
 mod touch;
 mod touch_ownership;

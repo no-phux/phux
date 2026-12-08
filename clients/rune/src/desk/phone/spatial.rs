@@ -281,18 +281,18 @@ impl Desk {
         true
     }
 
-    pub(super) fn move_pane_swipe(&mut self, travel: [f32; 2]) {
+    /// The finger's travel toward a neighbour, carrying the canvas. True
+    /// when the view must run: the swipe ended (a modal or find covered
+    /// it). Otherwise only the canvas's live travel moved.
+    pub(super) fn move_pane_swipe(&mut self, travel: [f32; 2]) -> bool {
         if self.pane_swipe_blocked() {
-            return self.end_pane_swipe(travel, true);
+            self.end_pane_swipe(travel, true, [0.0; 2]);
+            return true;
         }
         let Some(axis) = self.phone.as_ref().and_then(|phone| phone.navigation) else {
-            return;
+            return false;
         };
-        let resistance = if self.swipe_neighbor(axis, travel).is_some() {
-            1.0
-        } else {
-            0.2
-        };
+        let resistance = self.pane_resistance(axis, travel);
         if let Some(phone) = self.phone.as_mut() {
             let [dx, dy] = axis.project(travel);
             let [w, h] = phone.stage;
@@ -300,23 +300,51 @@ impl Desk {
                 dx.clamp(-w * 0.65, w * 0.65) * resistance,
                 dy.clamp(-h * 0.65, h * 0.65) * resistance,
             ];
+            phone.follow.travel_at(phone.travel);
+        }
+        false
+    }
+
+    /// How much of the finger's travel the canvas takes: all of it toward
+    /// a neighbour, a fifth where there is none.
+    fn pane_resistance(&self, axis: Axis, travel: [f32; 2]) -> f32 {
+        if self.swipe_neighbor(axis, travel).is_some() {
+            1.0
+        } else {
+            0.2
         }
     }
 
-    pub(super) fn end_pane_swipe(&mut self, travel: [f32; 2], cancelled: bool) {
+    /// The finger lifted at `speed` (points a second, across and down):
+    /// the canvas springs from there to its place, the next pane's when
+    /// the swipe went far enough.
+    pub(super) fn end_pane_swipe(&mut self, travel: [f32; 2], cancelled: bool, speed: [f32; 2]) {
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
         let axis = phone.navigation.take();
         phone.travel = [0.0; 2];
         let Some(axis) = axis.filter(|_| !cancelled && !self.pane_swipe_blocked()) else {
+            if let Some(phone) = self.phone.as_mut() {
+                phone.follow.travel_home([0.0; 2]);
+            }
             return;
         };
+        let resistance = self.pane_resistance(axis, travel);
+        let [vx, vy] = axis.project(speed);
         let [dx, dy] = axis.project(travel);
-        if dx.hypot(dy) >= COMMIT
-            && let Some(next) = self.swipe_neighbor(axis, travel)
-        {
+        let next = (dx.hypot(dy) >= COMMIT)
+            .then(|| self.swipe_neighbor(axis, travel))
+            .flatten();
+        // Committed, the canvas is already where the finger left it beside
+        // the next pane's camera: it carries on from there at its speed.
+        // The focus change comes first, so nothing it resets can start the
+        // canvas again from rest after the speed is handed on.
+        if let Some(next) = next {
             self.focus_pane(&next);
+        }
+        if let Some(phone) = self.phone.as_mut() {
+            phone.follow.travel_home([vx * resistance, vy * resistance]);
         }
     }
 }

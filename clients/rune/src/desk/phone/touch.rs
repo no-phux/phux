@@ -7,10 +7,10 @@
 //! tabs/sessions. The leading edge opens Sessions; the trailing edge
 //! also admits vertical split navigation without taking over scrollback.
 //!
-//! Rune's drag carries no time. Every clock here is the app clock: a frame
-//! polls before it delivers its input, so a handler reads that frame's.
+//! A hold is timed on the app clock: a frame polls before it delivers its
+//! input, so a handler reads that frame's. A lift's speed is timed by the
+//! touches themselves ([`Desk::touch_time`]).
 
-use crate::num;
 use std::time::Duration;
 
 use phux_client_runtime::engine::MouseMode;
@@ -20,26 +20,13 @@ use rune::{Drag, Mods, Phase, PointerButton, Tx};
 use super::super::input::selection::Selected;
 use super::super::mouse::Press;
 use super::super::{Desk, NoticeKind};
+use super::swipe::Across;
 use super::{spatial::Axis, swipe::EDGE};
 
 /// How far a finger travels, in points, before its touch is a drag.
 const SLOP: f32 = 8.0;
 /// A finger held still this long, in seconds, selects instead of scrolling.
 const HOLD: f64 = 0.35;
-/// A finger still for this long before lifting throws nothing.
-const SETTLE: f64 = 0.1;
-/// The slowest lift, in points a second, that coasts on.
-const FLING_MIN: f32 = 80.0;
-/// A coast slower than this has stopped.
-const FLING_STOP: f32 = 24.0;
-/// How fast a coast decays, per second: a system scroll view's rate over
-/// history, and a quicker stop where each row is a key or a wheel event
-/// sent to a program.
-const FRICTION: f32 = 2.0;
-const FRICTION_PROGRAM: f32 = 5.0;
-/// The longest step one tick coasts, in seconds, after a stalled frame.
-const MAX_STEP: f64 = 0.05;
-const FRAME: Duration = Duration::from_millis(8);
 
 /// Feedback a native host plays: a phone has haptics, Rune has none yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,32 +65,21 @@ pub(crate) struct Touch {
     /// Where the finger landed and where it is, in the grid's points.
     origin: [f32; 2],
     at: [f32; 2],
-    /// When the finger landed.
+    /// When the finger landed, on the app clock.
     since: f64,
     mode: Mode,
-    /// Vertical travel already scrolled, and what the last poll hasn't timed.
+    /// Vertical travel already scrolled.
     scrolled: f32,
-    untimed: f32,
-    /// Points a second, smoothed over polls, and when it last moved.
-    velocity: f32,
-    sampled: f64,
-    moved: f64,
-    /// The finger lifted mid-scroll; the next poll decides its coast.
-    lifted: bool,
+    /// How far past history's top it has dragged (`overscroll.rs`).
+    pub(super) over: f32,
     /// It landed in the left edge's zone, where a sideways drag pulls the
     /// drawer rather than paging sessions.
     leading_edge: bool,
     trailing_edge: bool,
     /// Sideways travel and speed, for paging and the drawer.
-    pub(super) across: super::swipe::Across,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct Fling {
-    terminal: ResourceId,
-    at: [f32; 2],
-    velocity: f32,
-    stamp: f64,
+    pub(super) across: Across,
+    /// Vertical travel and speed, for a scroll's coast.
+    down: Across,
 }
 
 /// A tap or a hold's own click: selection by words suits a fingertip.
@@ -121,7 +97,7 @@ fn press(phase: Phase, [x, y]: [f32; 2], clicks: u32) -> Press {
 }
 
 impl Desk {
-    fn tracks_mouse(&self, terminal: &ResourceId) -> bool {
+    pub(super) fn tracks_mouse(&self, terminal: &ResourceId) -> bool {
         self.mouse_mode(terminal) != MouseMode::None
     }
 
@@ -130,14 +106,22 @@ impl Desk {
     pub fn phone_touch(&mut self, terminal: &ResourceId, step: &Press, drag: &Drag, tx: &mut Tx) {
         let at = [step.x, step.y];
         let travel = [drag.dx, drag.dy];
+        let time = self.touch_time(drag);
         match step.phase {
-            Phase::Down => self.touch_down(terminal, at, drag, tx),
-            Phase::Move => self.touch_move(terminal, at, travel, tx),
-            Phase::Up => self.touch_up(terminal, at, travel, drag.cancelled(), tx),
+            Phase::Down => self.touch_down(terminal, at, drag, time, tx),
+            Phase::Move => self.touch_move(terminal, at, travel, time, tx),
+            Phase::Up => self.touch_up(terminal, at, travel, (time, drag.cancelled()), tx),
         }
     }
 
-    fn touch_down(&mut self, terminal: &ResourceId, at: [f32; 2], drag: &Drag, tx: &mut Tx) {
+    fn touch_down(
+        &mut self,
+        terminal: &ResourceId,
+        at: [f32; 2],
+        drag: &Drag,
+        time: f64,
+        tx: &mut Tx,
+    ) {
         self.focus_pane(terminal);
         // Records a link under the finger; a phone opens it on a tap.
         self.press_link(terminal, Phase::Down, at[0], at[1], false, tx);
@@ -154,66 +138,79 @@ impl Desk {
             since: clock,
             mode: if caught { Mode::Scroll } else { Mode::Pending },
             scrolled: 0.0,
-            untimed: 0.0,
-            velocity: 0.0,
-            sampled: clock,
-            moved: clock,
-            lifted: false,
+            over: 0.0,
             leading_edge: drag.window_point()[0] <= EDGE,
             trailing_edge: drag.w - drag.x <= EDGE,
-            across: super::swipe::Across::new(clock),
+            across: Across::new(time),
+            down: Across::new(time),
         });
         tx.wake_after(Duration::from_secs_f64(HOLD));
     }
 
-    fn touch_move(&mut self, terminal: &ResourceId, at: [f32; 2], travel: [f32; 2], tx: &mut Tx) {
-        self.claim_touch(terminal, travel);
+    fn touch_move(
+        &mut self,
+        terminal: &ResourceId,
+        at: [f32; 2],
+        travel: [f32; 2],
+        time: f64,
+        tx: &mut Tx,
+    ) {
+        let claimed = self.claim_touch(terminal, travel);
         let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) else {
             return;
         };
-        if &touch.terminal != terminal || touch.lifted {
+        if &touch.terminal != terminal {
             return;
         }
         touch.at = at;
         // Rune lifts as a last move, then the release, in one frame
         // (`Across::still`): that move must not land the release at once.
-        if matches!(touch.mode, Mode::Page | Mode::Pull) && touch.across.still(travel[0]) {
-            tx.animated();
-        }
-        touch.across.sample(travel[0], self.clock);
-        match touch.mode {
+        let still = matches!(touch.mode, Mode::Page | Mode::Pull | Mode::Pane)
+            && touch.across.still(travel[0])
+            && touch.down.still(travel[1]);
+        touch.across.sample(travel[0], time);
+        touch.down.sample(travel[1], time);
+        // The page, the drawer and the canvas follow through live values:
+        // the view runs only when what it shows changes.
+        let mode = touch.mode;
+        let shape = match mode {
             Mode::Scroll => {
                 let dy = travel[1] - touch.scrolled;
                 touch.scrolled = travel[1];
-                touch.untimed += dy;
-                self.wheel(terminal, at[0], at[1], dy, Mods::default());
+                return self.scroll_touch(terminal, at, dy);
             }
             Mode::Select => {
                 let step = press(Phase::Move, at, WORDS);
                 self.track_drag(terminal, &step, tx);
                 self.select(terminal, Phase::Move, at[0], at[1], WORDS);
+                return;
             }
-            Mode::Report => self.pointer(terminal, &press(Phase::Move, at, 1), tx),
+            Mode::Report => return self.pointer(terminal, &press(Phase::Move, at, 1), tx),
+            Mode::Pending => return,
             Mode::Page => self.page_move(travel[0]),
-            Mode::Pane => {
-                tx.animated();
-                self.move_pane_swipe(travel);
-            }
+            Mode::Pane => self.move_pane_swipe(travel) | claimed,
             Mode::Pull => self.pull_move(travel[0]),
-            Mode::Pending => {}
+        };
+        // A drawer or a peek mounting under the finger is where the finger
+        // has it; the canvas's map fades in as a swipe toward a split starts.
+        if still || (shape && mode == Mode::Pane) {
+            tx.animated();
+        } else if !shape {
+            tx.live_only();
         }
     }
 
-    /// Lock the first deliberate movement to one owner until the finger lifts.
-    fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) {
+    /// Lock the first deliberate movement to one owner until the finger
+    /// lifts. True when this movement did.
+    fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) -> bool {
         let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
-            return;
+            return false;
         };
         if &touch.terminal != terminal
             || touch.mode != Mode::Pending
             || travel[0].hypot(travel[1]) <= SLOP
         {
-            return;
+            return false;
         }
         let axis = Axis::of(travel);
         let (leading, trailing) = (touch.leading_edge, touch.trailing_edge);
@@ -221,6 +218,7 @@ impl Desk {
         if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
             touch.mode = mode;
         }
+        true
     }
 
     fn first_drag_mode(
@@ -247,15 +245,18 @@ impl Desk {
         terminal: &ResourceId,
         at: [f32; 2],
         travel: [f32; 2],
-        cancelled: bool,
+        (time, cancelled): (f64, bool),
         tx: &mut Tx,
     ) {
-        let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.take()) else {
+        let Some(mut touch) = self.phone.as_mut().and_then(|p| p.touch.take()) else {
             return;
         };
         if &touch.terminal != terminal {
             return;
         }
+        // The lift is the speed's last sample, at its own time.
+        touch.across.sample(travel[0], time);
+        touch.down.sample(travel[1], time);
         if matches!(touch.mode, Mode::Page | Mode::Pull) {
             // The finger hands the page or drawer to its spring.
             tx.animated();
@@ -263,13 +264,8 @@ impl Desk {
         match (touch.mode, cancelled) {
             (Mode::Pending, false) => self.tap(terminal, at, tx),
             (Mode::Scroll, false) => {
-                // The clock is the last poll's: let the next one time the lift.
-                if let Some(phone) = self.phone.as_mut() {
-                    phone.touch = Some(Touch {
-                        at,
-                        lifted: true,
-                        ..touch
-                    });
+                if !self.release_stretch(touch.over, touch.down.velocity(time)) {
+                    self.release_scroll(touch.terminal.clone(), at, &touch.down, time);
                 }
                 tx.wake_after(Duration::ZERO);
             }
@@ -281,16 +277,20 @@ impl Desk {
             (Mode::Report, false) => {
                 self.pointer(terminal, &press(Phase::Up, at, 1), tx);
             }
-            (Mode::Page, false) => self.page_release(&touch.across),
-            (Mode::Pull, false) => self.pull_release(&touch.across),
+            (Mode::Page, false) => self.page_release(&touch.across, time),
+            (Mode::Pull, false) => self.pull_release(&touch.across, time),
             (Mode::Pane, _) => {
                 tx.animated();
-                self.end_pane_swipe(travel, cancelled);
+                let speed = [touch.across.velocity(time), touch.down.velocity(time)];
+                self.end_pane_swipe(travel, cancelled, speed);
             }
             (Mode::Select, true) => self.end_drag(),
             (Mode::Report, true) => self.release_capture(),
             (Mode::Page | Mode::Pull, true) => self.settle_swipe(),
-            (Mode::Pending | Mode::Scroll, true) => {}
+            (Mode::Scroll, true) => {
+                self.release_stretch(touch.over, 0.0);
+            }
+            (Mode::Pending, true) => {}
         }
         if touch.mode != Mode::Pending || cancelled {
             // Whatever else the gesture became, it was not a link's tap.
@@ -341,8 +341,8 @@ impl Desk {
         }
     }
 
-    /// The gesture's clockwork, once a poll: a hold coming due, a scroll's
-    /// speed, and a coast. True when the screen moved.
+    /// The gesture's clockwork, once a poll: a hold coming due, and a
+    /// coast. True when the screen moved.
     pub(in crate::desk) fn phone_touch_tick(&mut self, tx: &mut Tx) -> bool {
         let landed = self.land_swipe(tx);
         self.time_touch(tx);
@@ -354,33 +354,41 @@ impl Desk {
         if self.touch_lost() {
             return self.phone_interrupted();
         }
-        let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) else {
+        let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
             return;
         };
         let since = touch.since;
-        match touch.mode {
-            Mode::Pending if clock - since >= HOLD => self.hold(tx),
-            Mode::Pending => tx.wake_after(Duration::from_secs_f64(HOLD - (clock - since))),
-            Mode::Scroll => {
-                // A finger that rested has no speed left to throw with,
-                // whatever its last roll-off adds.
-                if clock - touch.moved > SETTLE {
-                    touch.velocity = 0.0;
-                }
-                let dt = num::narrow(clock - touch.sampled);
-                if touch.untimed != 0.0 && dt > 0.0 {
-                    let now = touch.untimed / dt;
-                    touch.velocity = f32::midpoint(touch.velocity, now);
-                    touch.untimed = 0.0;
-                    touch.moved = clock;
-                }
-                touch.sampled = clock;
-                if touch.lifted {
-                    self.release_scroll();
-                }
-            }
-            Mode::Select | Mode::Report | Mode::Page | Mode::Pull | Mode::Pane => {}
+        if touch.mode != Mode::Pending {
+            return;
         }
+        if clock - since >= HOLD {
+            self.hold(tx);
+        } else {
+            tx.wake_after(Duration::from_secs_f64(HOLD - (clock - since)));
+        }
+    }
+
+    /// Whether a finger is carrying the page, the drawer or the canvas
+    /// through live values.
+    pub fn phone_finger_carries(&self) -> bool {
+        let touch = self.phone.as_ref().and_then(|p| p.touch.as_ref());
+        touch.is_some_and(|t| matches!(t.mode, Mode::Page | Mode::Pull | Mode::Pane))
+    }
+
+    /// Whether a finger or a coast is moving the terminal now: a native
+    /// host keeps its display link running while one does, so each step
+    /// lands on a vsync rather than on a timer that misses them.
+    pub fn phone_driving_frames(&self) -> bool {
+        let Some(phone) = self.phone.as_ref() else {
+            return false;
+        };
+        let dragging = phone.touch.as_ref().is_some_and(|touch| {
+            matches!(
+                touch.mode,
+                Mode::Scroll | Mode::Page | Mode::Pull | Mode::Pane
+            )
+        });
+        dragging || phone.fling.is_some()
     }
 
     /// Whether the finger's release can no longer arrive: its pane is not
@@ -414,8 +422,12 @@ impl Desk {
             Mode::Select => self.end_drag(),
             Mode::Report => self.release_capture(),
             Mode::Page | Mode::Pull => self.settle_swipe(),
-            Mode::Pane => self.end_pane_swipe([0.0; 2], true),
-            Mode::Pending | Mode::Scroll => {}
+            Mode::Pane => self.end_pane_swipe([0.0; 2], true, [0.0; 2]),
+            // A grid stretched past history's top springs back from rest.
+            Mode::Scroll => {
+                self.release_stretch(touch.over, 0.0);
+            }
+            Mode::Pending => {}
         }
         self.forget_link_tap();
     }
@@ -445,96 +457,5 @@ impl Desk {
             self.pointer(&terminal, &press(Phase::Down, at, 1), tx);
         }
         self.phone_feedback(Feedback::Hold);
-    }
-
-    fn release_scroll(&mut self) {
-        let clock = self.clock;
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
-        let Some(touch) = phone.touch.take() else {
-            return;
-        };
-        let still = clock - touch.moved > SETTLE;
-        if still || touch.velocity.abs() < FLING_MIN {
-            return;
-        }
-        phone.fling = Some(Fling {
-            terminal: touch.terminal,
-            at: touch.at,
-            velocity: touch.velocity,
-            stamp: clock,
-        });
-    }
-
-    fn coast(&mut self, tx: &mut Tx) -> bool {
-        let clock = self.clock;
-        let Some(fling) = self.phone.as_ref().and_then(|p| p.fling.clone()) else {
-            return false;
-        };
-        let focused = self
-            .connection
-            .shown
-            .as_ref()
-            .is_some_and(|s| s.resource == fling.terminal);
-        if !focused || self.modal().is_some() || self.coast_ended(&fling) {
-            self.stop_coast();
-            return false;
-        }
-        let dt = num::narrow((clock - fling.stamp).clamp(0.0, MAX_STEP));
-        let [x, y] = fling.at;
-        self.wheel(&fling.terminal, x, y, fling.velocity * dt, Mods::default());
-        let friction = if self.scrolls_history(&fling.terminal) {
-            FRICTION
-        } else {
-            FRICTION_PROGRAM
-        };
-        let velocity = fling.velocity * (-friction * dt).exp();
-        if velocity.abs() < FLING_STOP {
-            self.stop_coast();
-        } else if let Some(phone) = self.phone.as_mut() {
-            phone.fling = Some(Fling {
-                velocity,
-                stamp: clock,
-                ..fling
-            });
-            tx.wake_after(FRAME);
-        }
-        dt > 0.0
-    }
-
-    /// Typing, a new gesture or a covered terminal ends a coast.
-    pub(in crate::desk) fn stop_coast(&mut self) {
-        if let Some(phone) = self.phone.as_mut() {
-            phone.fling = None;
-        }
-    }
-
-    /// Local history, not a pager's arrows or a program's own wheel.
-    fn scrolls_history(&self, terminal: &ResourceId) -> bool {
-        !self.tracks_mouse(terminal)
-            && self
-                .connection
-                .client
-                .as_ref()
-                .is_none_or(|client| !client.is_alt_screen(terminal))
-    }
-
-    /// History has an end to stop at; a program's scrolling does not say.
-    fn coast_ended(&self, fling: &Fling) -> bool {
-        if !self.scrolls_history(&fling.terminal) {
-            return false;
-        }
-        let frame = self
-            .view_of(&fling.terminal)
-            .zip(self.connection.client.as_ref())
-            .and_then(|(view, client)| client.acquire_view(view));
-        frame.is_none_or(|frame| {
-            if fling.velocity > 0.0 {
-                frame.scrollbar.offset == 0
-            } else {
-                frame.scrollbar.at_tail()
-            }
-        })
     }
 }

@@ -6,9 +6,10 @@
 //! rather than slid into. Nowhere to go resists like a rubber band. A quick
 //! flick does for a long drag, as a phone's pager and its edge drawers do.
 
+use rune_motion::VelocityTracker;
+
 use super::super::Desk;
 use super::touch::Feedback;
-use crate::num;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
 /// in Settings, goes back): a thumb's reach past a case's lip and a little
@@ -34,13 +35,22 @@ const FALLBACK_W: f32 = 390.0;
 /// How long a paged-away session waits off the stage for the next one.
 const LANDING: f64 = 1.5;
 
-/// What the sideways gesture shows, read by the stage and the drawer.
+/// What the sideways gesture is, read by the stage and the drawer. Where
+/// the finger has them moves through live values instead
+/// ([`super::follow::Follow`]), so the view reads only what changes less
+/// often than a move: that a finger pages or pulls, where a lift goes,
+/// and whether it would commit.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Swipe {
-    /// The terminal's sideways offset while paging; 0 at rest.
+    /// The terminal's sideways offset while paging; 0 at rest. The view
+    /// draws [`super::follow::Follow::page`] instead.
     pub page: f32,
     /// A finger is on the page offset: it follows that, not a spring.
     pub paging: bool,
+    /// Where lifting the paging finger goes.
+    pub beside: Option<Beside>,
+    /// The finger is past the commit point: lifting now goes there.
+    pub lit: bool,
     /// How far the drawer is pulled in while the finger holds it.
     pub pull: Option<f32>,
     /// Which way the last committed page went: the incoming session
@@ -71,25 +81,29 @@ impl Beside {
     }
 }
 
-/// Sideways travel and its speed, sampled on the app clock.
-#[derive(Debug, Clone, Copy)]
+/// Travel along one axis and its speed: a least-squares fit over the last
+/// 100 ms of samples, each at its own touch's time ([`Desk::touch_time`]),
+/// as a phone's own scroll views and pagers estimate a lift. The same
+/// flick then commits and coasts alike however frames happened to land.
+#[derive(Debug, Clone)]
 pub(crate) struct Across {
     dx: f32,
-    /// Position paired with `sampled`, independent of later same-frame moves.
-    sampled_dx: f32,
-    velocity: f32,
+    /// The fit, and when its newest sample was taken.
+    tracker: VelocityTracker<f32>,
     sampled: f64,
     /// Past the commit point, so the detent ticks once per crossing.
     past: bool,
 }
 
 impl Across {
-    pub(super) const fn new(clock: f64) -> Self {
+    /// A finger landing at `time`: no travel yet, itself a sample.
+    pub(super) fn new(time: f64) -> Self {
+        let mut tracker = VelocityTracker::new();
+        tracker.add(time, 0.0);
         Self {
             dx: 0.0,
-            sampled_dx: 0.0,
-            velocity: 0.0,
-            sampled: clock,
+            tracker,
+            sampled: time,
             past: false,
         }
     }
@@ -107,45 +121,39 @@ impl Across {
         dx == self.dx
     }
 
-    pub(super) fn sample(&mut self, dx: f32, clock: f64) {
-        let dt = num::narrow(clock - self.sampled);
-        // A finger that rested has no speed left to throw with, whatever
-        // the roll-off of its lift adds.
-        if f64::from(dt) > SETTLE {
-            self.velocity = 0.0;
-        }
-        if dt > 0.0 {
-            let now = (dx - self.sampled_dx) / dt;
-            self.velocity = f32::midpoint(self.velocity, now);
-            self.sampled = clock;
-            self.sampled_dx = dx;
-        }
-        // A frame can deliver several moves before the lift. Distance always
-        // follows the last one, even when no further time can sample velocity.
+    /// The finger at `dx` at `time`. Moves one frame delivers together may
+    /// share a time: each still counts toward the fit, and distance always
+    /// follows the last.
+    pub(super) fn sample(&mut self, dx: f32, time: f64) {
+        self.tracker.add(time, dx);
+        self.sampled = self.sampled.max(time);
         self.dx = dx;
     }
 
-    /// The lift's speed along the drag, points a second: none after the
-    /// finger rested.
-    pub(super) fn velocity(&self, clock: f64) -> f32 {
-        if clock - self.sampled > SETTLE {
+    /// The lift's speed along the drag, points a second, at `time` on the
+    /// samples' clock. A finger that rested has none left to throw with,
+    /// whatever the roll-off of its lift adds: the fit stops at a 40 ms
+    /// gap between samples, and nothing is thrown [`SETTLE`] after the
+    /// last.
+    pub(super) fn velocity(&self, time: f64) -> f32 {
+        if time - self.sampled > SETTLE {
             0.0
         } else {
-            self.velocity
+            self.tracker.velocity()
         }
     }
 
     /// A slow drag past `fraction` of `w`, or a flick along it at least
-    /// `flick_min` points long.
+    /// `flick_min` points long, lifted at `time`.
     pub(super) fn commits(
         &self,
         dx: f32,
         w: f32,
         fraction: f32,
         flick_min: f32,
-        clock: f64,
+        time: f64,
     ) -> bool {
-        let v = self.velocity(clock);
+        let v = self.velocity(time);
         let flicked = v.abs() >= FLICK && v.signum() == dx.signum() && dx.abs() >= flick_min;
         // A flick back against the drag cancels it, however far it went.
         let reversed = v.abs() >= FLICK && v.signum() != dx.signum();
@@ -220,8 +228,11 @@ impl Desk {
         format!("{session}/{tab}")
     }
 
-    /// The finger's sideways travel since it landed, paging.
-    pub(super) fn page_move(&mut self, dx: f32) {
+    /// The finger's sideways travel since it landed, paging. True when the
+    /// view must run: the page started following a finger, or where a
+    /// lift goes (or whether it would) changed. Otherwise only live values
+    /// moved.
+    pub(super) fn page_move(&mut self, dx: f32) -> bool {
         let w = self.stage_w();
         let next = self.page_target(dx);
         let shown = match &next {
@@ -229,41 +240,55 @@ impl Desk {
             Some(Beside::Session(_)) => (dx * SESSION_GIVE).clamp(-w, w),
             None => rubber(dx, w),
         };
-        let past = next.as_ref().is_some_and(|n| dx.abs() >= w * n.commit());
+        let commit = next.as_ref().map(Beside::commit);
+        let share = commit.map_or(0.0, |commit| dx.abs() / (w * commit));
+        let past = share >= 1.0;
         let detent = match next {
             Some(Beside::Session(_)) => Feedback::Threshold,
             _ => Feedback::Detent,
         };
         let Some(phone) = self.phone.as_mut() else {
-            return;
+            return false;
         };
-        phone.swipe.page = shown;
-        phone.swipe.paging = true;
-        phone.swipe.arrival = None;
-        phone.swipe.leaving = None;
+        let swipe = &mut phone.swipe;
+        let parked = swipe.leaving.is_some() || swipe.arrival.is_some();
+        let reshaped = !swipe.paging || parked || swipe.beside != next || swipe.lit != past;
+        swipe.page = shown;
+        swipe.paging = true;
+        swipe.beside = next;
+        swipe.lit = past;
+        swipe.arrival = None;
+        swipe.leaving = None;
+        phone.follow.page_at(shown, w, share);
         if let Some(touch) = phone.touch.as_mut() {
             tick(&mut touch.across.past, past, detent, &mut phone.feedback);
         }
+        reshaped
     }
 
     /// The finger's sideways travel from the edge, pulling the drawer.
-    pub(super) fn pull_move(&mut self, dx: f32) {
+    /// True when the view must run: the drawer just mounted.
+    pub(super) fn pull_move(&mut self, dx: f32) -> bool {
         let w = self.stage_w();
         let pulled = dx.clamp(0.0, w);
         let past = pulled >= w * PULL_COMMIT;
         let Some(phone) = self.phone.as_mut() else {
-            return;
+            return false;
         };
+        let mounting = phone.swipe.pull.is_none();
         phone.swipe.pull = Some(pulled);
+        phone.follow.pull_at(pulled / w);
         if let Some(touch) = phone.touch.as_mut() {
             let detent = Feedback::Detent;
             tick(&mut touch.across.past, past, detent, &mut phone.feedback);
         }
+        mounting
     }
 
-    /// Lift while paging: on to the neighbour, or back where it was. A
-    /// flick into another session must still have crossed a tab's worth.
-    pub(super) fn page_release(&mut self, across: &Across) {
+    /// Lift while paging at `time`: on to the neighbour, or back where it
+    /// was, either way at the finger's speed. A flick into another session
+    /// must still have crossed a tab's worth.
+    pub(super) fn page_release(&mut self, across: &Across, time: f64) {
         let dx = across.dx;
         let w = self.stage_w();
         let next = self.page_target(dx).filter(|next| {
@@ -271,64 +296,104 @@ impl Desk {
                 Beside::Tab(_) => FLICK_MIN,
                 Beside::Session(_) => w * PAGE_COMMIT,
             };
-            across.commits(dx, w, next.commit(), flick_min, self.clock)
+            across.commits(dx, w, next.commit(), flick_min, time)
         });
-        self.settle_swipe();
-        let Some(next) = next else { return };
+        let speed = across.velocity(time);
+        let shown = self.phone.as_ref().map_or(0.0, |phone| phone.swipe.page);
+        self.end_swipe();
+        let Some(next) = next else {
+            if let Some(phone) = self.phone.as_mut() {
+                phone.follow.page_home(speed);
+            }
+            return;
+        };
         let leaving = self.page_key();
-        let clock = self.clock;
-        if let Some(phone) = self.phone.as_mut() {
-            phone.swipe.arrival = Some(dx.signum());
-            phone.swipe.leaving = Some((leaving, clock));
-        }
         match next {
             Beside::Tab(at) => self.select_tab(at),
             Beside::Session(name) => self.show_session(&name),
         }
+        // A tab shows at once, so the next page comes in beside the one
+        // going; another session waits on the server, parked off the stage.
+        let landed = self.page_key() != leaving;
+        let clock = self.clock;
+        let Some(phone) = self.phone.as_mut() else {
+            return;
+        };
+        let way = dx.signum();
+        phone.swipe.arrival = Some(way);
+        phone.swipe.leaving = (!landed).then_some((leaving, clock));
+        let beside = landed.then_some(shown - way * w);
+        phone.follow.page_away(way * w, speed, beside);
     }
 
     /// A paged-away page still shown after [`LANDING`] did not switch:
-    /// bring it back rather than leave the stage empty.
+    /// bring it back rather than leave the stage empty. One that switched
+    /// lets the next page land on its own values.
     pub(in crate::desk) fn land_swipe(&mut self, tx: &mut rune::Tx) -> bool {
         let clock = self.clock;
         let selected = Some(self.page_key());
         let Some(phone) = self.phone.as_mut() else {
             return false;
         };
+        let settled = phone.follow.settle_page();
         let Some((name, since)) = &phone.swipe.leaving else {
-            return false;
+            return settled;
         };
         if selected.as_ref() != Some(name) {
             phone.swipe.leaving = None;
+            phone.follow.page_landed();
             true
         } else if clock - since >= LANDING {
             phone.swipe.leaving = None;
             phone.swipe.arrival = None;
+            phone.follow.page_home(0.0);
             true
         } else {
             tx.wake_after(std::time::Duration::from_secs_f64(
                 LANDING - (clock - since),
             ));
-            false
+            settled
         }
     }
 
-    /// Lift while pulling: the drawer opens, or slides back out.
-    pub(super) fn pull_release(&mut self, across: &Across) {
-        let (w, clock) = (self.stage_w(), self.clock);
-        let open = across.commits(across.dx, w, PULL_COMMIT, FLICK_MIN, clock) && across.dx > 0.0;
-        self.settle_swipe();
+    /// Lift while pulling at `time`: the drawer opens, or slides back out,
+    /// either way at the finger's speed.
+    pub(super) fn pull_release(&mut self, across: &Across, time: f64) {
+        let w = self.stage_w();
+        let open = across.commits(across.dx, w, PULL_COMMIT, FLICK_MIN, time) && across.dx > 0.0;
+        let speed = across.velocity(time) / w;
+        if let Some(phone) = self.phone.as_mut() {
+            phone.follow.pull_lifted(open, speed);
+        }
+        self.end_swipe();
         if open {
             self.open_phone_sessions();
         }
     }
 
     /// Let the page spring home and the drawer go.
-    pub(in crate::desk) const fn settle_swipe(&mut self) {
+    pub(in crate::desk) fn settle_swipe(&mut self) {
+        let Some(phone) = self.phone.as_mut() else {
+            return;
+        };
+        if phone.swipe.paging {
+            phone.follow.page_home(0.0);
+        }
+        if phone.swipe.pull.is_some() {
+            phone.follow.pull_lifted(false, 0.0);
+        }
+        self.end_swipe();
+    }
+
+    /// No finger on the page or the drawer any more.
+    fn end_swipe(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
-            phone.swipe.page = 0.0;
-            phone.swipe.paging = false;
-            phone.swipe.pull = None;
+            let swipe = &mut phone.swipe;
+            swipe.page = 0.0;
+            swipe.paging = false;
+            swipe.beside = None;
+            swipe.lit = false;
+            swipe.pull = None;
         }
     }
 }
@@ -347,98 +412,4 @@ pub(super) const fn tick(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_rubber_band_gives_less_the_farther_it_goes() {
-        let w = 400.0;
-        let near = rubber(40.0, w);
-        let far = rubber(400.0, w);
-        assert!(near > 0.0 && near < 40.0);
-        assert!(far < 400.0 * 0.5);
-        assert!(far - rubber(360.0, w) < near);
-        assert_eq!(rubber(-40.0, w), -near);
-    }
-
-    #[test]
-    fn same_clock_moves_keep_the_latest_distance() {
-        let mut across = Across::new(0.0);
-        across.sample(-60.0, 0.016);
-        across.sample(-240.0, 0.016);
-        assert_eq!(across.dx, -240.0);
-        assert!(across.commits(across.dx, 400.0, SESSION_COMMIT, 132.0, 0.3));
-        across.sample(-40.0, 0.016);
-        assert_eq!(across.dx, -40.0);
-        assert!(!across.commits(across.dx, 400.0, SESSION_COMMIT, 132.0, 0.3));
-    }
-
-    #[test]
-    fn untimed_moves_preserve_the_velocity_baseline_without_double_counting() {
-        let mut across = Across::new(0.0);
-        across.sample(-20.0, 0.02);
-        assert!((across.velocity + 500.0).abs() < 0.1);
-        across.sample(-60.0, 0.02);
-        assert!((across.velocity + 500.0).abs() < 0.1);
-        across.sample(-100.0, 0.04);
-        assert!((across.velocity + 2250.0).abs() < 0.1);
-        across.sample(-100.0, 0.06);
-        assert!((across.velocity + 1125.0).abs() < 0.1);
-        across.sample(200.0, 0.06);
-        assert_eq!(across.dx, 200.0, "a reversal updates distance, not time");
-        assert_eq!(
-            across.velocity(0.3),
-            0.0,
-            "untimed moves cannot revive a flick"
-        );
-    }
-
-    #[test]
-    fn an_entire_drag_at_the_initial_clock_has_distance_but_no_fabricated_flick() {
-        let mut across = Across::new(1.0);
-        across.sample(-20.0, 1.0);
-        assert!(!across.commits(across.dx, 400.0, PAGE_COMMIT, FLICK_MIN, 1.0));
-        across.sample(-240.0, 1.0);
-        assert!(across.commits(across.dx, 400.0, SESSION_COMMIT, 132.0, 1.0));
-        assert_eq!(across.velocity, 0.0);
-    }
-
-    #[test]
-    fn a_slow_drag_commits_past_its_fraction_and_a_flick_short_of_it() {
-        let mut across = Across::new(0.0);
-        across.sample(-140.0, 1.0);
-        assert!(across.commits(-140.0, 400.0, PAGE_COMMIT, FLICK_MIN, 1.0));
-        assert!(!across.commits(-100.0, 400.0, PAGE_COMMIT, FLICK_MIN, 2.0));
-        let mut flick = Across::new(0.0);
-        flick.sample(-30.0, 0.016);
-        flick.sample(-60.0, 0.032);
-        assert!(flick.commits(-60.0, 400.0, PAGE_COMMIT, FLICK_MIN, 0.04));
-        assert!(
-            !flick.commits(-60.0, 400.0, PAGE_COMMIT, FLICK_MIN, 0.5),
-            "a rest throws nothing"
-        );
-        flick.sample(-60.0, 0.5);
-        assert!(
-            !flick.commits(-60.0, 400.0, PAGE_COMMIT, FLICK_MIN, 0.5),
-            "nor the lift's last still step after it"
-        );
-        let mut back = Across::new(0.0);
-        back.sample(-200.0, 0.5);
-        back.sample(-170.0, 0.516);
-        back.sample(-140.0, 0.532);
-        assert!(
-            !back.commits(-140.0, 400.0, PAGE_COMMIT, FLICK_MIN, 0.54),
-            "a flick back cancels"
-        );
-    }
-
-    #[test]
-    fn the_detent_ticks_once_on_the_way_in() {
-        let (mut past, mut feedback) = (false, None);
-        tick(&mut past, true, Feedback::Detent, &mut feedback);
-        assert_eq!(feedback.take(), Some(Feedback::Detent));
-        tick(&mut past, true, Feedback::Detent, &mut feedback);
-        tick(&mut past, false, Feedback::Detent, &mut feedback);
-        assert_eq!(feedback, None);
-    }
-}
+mod tests;

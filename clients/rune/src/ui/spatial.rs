@@ -91,12 +91,8 @@ fn canvas(
         .key("phone-canvas")
         .absolute(x, y)
         .size(cw, ch)
-        .offset(phone.travel[0], phone.travel[1])
-        .offset_motion(if phone.navigating() {
-            rune::Spring::NONE
-        } else {
-            page_spring(p)
-        })
+        // A finger swiping toward a split carries it without a rebuild.
+        .live_offset(phone.follow.travel.smooth(page_spring(p)))
         .motion(page_spring(p));
     for (id, rect) in all {
         let focused = desk
@@ -134,57 +130,54 @@ fn canvas(
 }
 
 /// One tab's page of the stage ([`Desk::page_key`]). A sideways finger
-/// carries it; lifted, it springs home, or slides off as the next tab or
-/// session slides in from the other side, parked off the stage until that
-/// one shows.
+/// carries it through a live value, so a move runs no view; lifted, it
+/// springs home from the finger's speed, or slides off at it as the next
+/// tab comes in beside it (another session, waiting on the server, parks
+/// it off the stage until that one shows, then slides in from the other
+/// side).
 fn pager(phone: &Phone, key: &str, content: El, p: &Look) -> El {
     let swipe = &phone.swipe;
     let leaving = (swipe.leaving.as_ref()).is_some_and(|(name, _)| name == key);
-    let x = if leaving {
-        swipe.arrival.unwrap_or(0.0) * phone.stage[0]
-    } else if swipe.paging {
-        swipe.page
-    } else {
-        0.0
-    };
     let page = el()
         .key(format!("phone-page-{key}"))
         .cover()
-        .offset(x, 0.0)
-        .offset_motion(if swipe.paging {
-            rune::Spring::NONE
-        } else {
-            page_spring(p)
-        })
+        .live_offset(phone.follow.page.smooth(page_spring(p)))
         .child(content);
-    let way = if swipe.paging {
-        (swipe.page != 0.0).then(|| swipe.page.signum())
-    } else {
-        swipe.arrival
-    };
-    let Some(way) = way else { return page };
-    page.transition(super::motion::page(way, p))
+    // Under a finger, parked or arriving beside the page it left, its live
+    // offset moves it: removed, it adds no move of its own.
+    if swipe.paging || leaving || phone.follow.arriving() {
+        return page.transition(super::phone::motion::carried(page_transition(p)));
+    }
+    match swipe.arrival {
+        Some(way) => page.transition(super::motion::page(way, p)),
+        None => page,
+    }
+}
+
+/// A page's own coming and going, whose springs a carried one keeps.
+fn page_transition(p: &Look) -> rune::Transition {
+    super::motion::page(1.0, p)
 }
 
 /// Under the sliding page, in the strip it uncovers: quietly, where a
 /// lift goes, in the page's own type rather than a button. A tab is named
 /// as the strip names it; another session carries its name over a "Next"
 /// or "Previous session" line, lit once lifting commits. Nothing at
-/// either end, where the page only gives.
+/// either end, where the page only gives. The strip and the cue's fade
+/// follow the finger through live values; the cue rides the page's edge.
 fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
-    use crate::desk::phone::swipe::Beside;
+    use crate::desk::phone::swipe::{Beside, PAGE_COMMIT, SESSION_COMMIT, SESSION_GIVE};
     let swipe = &phone.swipe;
     if !swipe.paging {
         return None;
     }
-    let next = desk.page_target(swipe.page)?;
+    let next = swipe.beside.as_ref()?;
     let w = phone.stage[0];
     let forward = swipe.page < 0.0;
-    let (name, over, commit) = match &next {
+    let (name, over, room) = match next {
         Beside::Tab(at) => {
             let tab = desk.connection.tabs.list.get(*at)?;
-            let commit = crate::desk::phone::swipe::PAGE_COMMIT;
-            (desk.tab_label(tab), None, commit)
+            (desk.tab_label(tab), None, PAGE_COMMIT)
         }
         Beside::Session(name) => {
             let over = if forward {
@@ -192,34 +185,31 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
             } else {
                 "Previous session"
             };
-            let commit = crate::desk::phone::swipe::SESSION_COMMIT;
-            (name.clone(), Some(over), commit)
+            (name.clone(), Some(over), SESSION_COMMIT * SESSION_GIVE)
         }
     };
-    // The page shows less than the finger travels into another session, so
-    // the cue reads the finger's own share of the way to committing.
-    let travel = match next {
-        Beside::Tab(_) => swipe.page.abs(),
-        Beside::Session(_) => swipe.page.abs() / crate::desk::phone::swipe::SESSION_GIVE,
-    };
-    let lit = travel >= w * commit;
-    let ink = if lit {
+    let ink = if swipe.lit {
         p.roles.text.text.paint()
     } else {
         p.roles.text.dim.paint()
     };
-    let gap = swipe.page.abs().min(w);
     let words = if forward {
         format!("{name} ›")
     } else {
         format!("‹ {name}")
     };
+    // The strip the page uncovers where a lift commits: the cue sits in
+    // it, against the page's edge, and comes out with it.
+    let gap = w * room;
     let cue = col()
         .key("phone-page-peek")
-        .max_w((gap - 2.0 * p.space.s3).max(0.0))
+        .absolute(if forward { 0.0 } else { w - gap }, 0.0)
+        .w(gap)
+        .h_full()
+        .px(p.space.s3)
         .gap(p.space.s1)
-        .items_center()
-        .opacity((travel / (w * commit).max(1.0)).min(1.0))
+        .center()
+        .live_opacity(&phone.follow.cue)
         .children(over.map(|over| {
             text(over)
                 .font(p.phone.caption.medium())
@@ -232,18 +222,19 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
                 .color(ink)
                 .truncate(),
         );
-    // The uncovered strip reads as the layer under the page.
+    // The uncovered strip reads as the layer under the page: a lane the
+    // stage's width, shifted so only that strip shows.
     let lane = row()
-        .absolute(if forward { w - gap } else { 0.0 }, 0.0)
-        .w(gap)
+        .key("phone-page-lane")
+        .absolute(0.0, 0.0)
+        .w(w)
         .h_full()
-        .center()
         .fill(p.roles.layer.sidebar.paint())
+        .live_offset(&phone.follow.lane)
         .inert()
         .a11y_hidden();
     Some(lane.child(cue))
 }
-
 fn minimap(all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look) -> El {
     let (w, h) = PHONE.minimap;
     let hairline = p.space.hairline;

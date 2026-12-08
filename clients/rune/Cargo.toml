@@ -35,8 +35,11 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
 rune-notify = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
 rune-perf = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+# Least-squares lift velocity for the phone's gestures (`VelocityTracker`);
+# already in Rune's graph, which does not re-export it.
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
 # The quick terminal's shortcut recorder in Settings.
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+rune-kit ={ git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
 # Never called directly: Rune's decoder guesses the format, so these
 # features (unified with Rune's png/jpeg) let typed documents draw GIF/WebP.
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }

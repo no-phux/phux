@@ -10,12 +10,16 @@ use super::input::Modal;
 use crate::keys::{self, Typed};
 
 pub(crate) mod attach;
+mod coast;
 pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
+pub(crate) mod follow;
 pub(crate) mod navigation;
+mod overscroll;
 mod refit;
 pub(crate) mod spatial;
+pub(crate) mod stamps;
 pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod touch;
@@ -66,13 +70,17 @@ pub struct Phone {
     navigation: Option<spatial::Axis>,
     /// The finger on the terminal, and the coast it left behind.
     touch: Option<touch::Touch>,
-    fling: Option<touch::Fling>,
+    fling: Option<coast::Fling>,
+    /// When the host saw its latest touches, to time a lift's speed by.
+    pub(crate) stamps: stamps::Stamps,
     /// The changed grid waiting for the keyboard or sheet layout to settle.
     refit: Option<refit::Refit>,
     /// What a native host should play next (a haptic).
     pub feedback: Option<touch::Feedback>,
     /// A sideways drag between sessions, or the edge-pulled drawer.
     pub swipe: swipe::Swipe,
+    /// Where a finger has the page, the drawer and the canvas, as live values.
+    pub follow: follow::Follow,
     /// A page a finger is swiping away, and the live values it binds.
     pub dismiss: dismiss::Dismiss,
     /// The navigation page a child it opened goes back to on closing.
@@ -114,9 +122,11 @@ impl Default for Phone {
             navigation: None,
             touch: None,
             fling: None,
+            stamps: stamps::Stamps::default(),
             refit: None,
             feedback: None,
             swipe: swipe::Swipe::default(),
+            follow: follow::Follow::default(),
             dismiss: dismiss::Dismiss::default(),
             return_to: None,
             sessions_scroll: navigation::Offset::default(),
@@ -164,6 +174,7 @@ impl Phone {
             || self.swipe != swipe::Swipe::default();
         self.reset_navigation();
         self.swipe = swipe::Swipe::default();
+        self.follow.rest();
         moving
     }
 
@@ -173,8 +184,14 @@ impl Phone {
         self.travel != [0.0; 2]
     }
 
+    /// Drop a swipe toward a split. A canvas a finger has let go of keeps
+    /// springing home at the speed it was handed: a committed swipe's own
+    /// focus change lands here, and re-setting its travel would start it
+    /// again from rest.
     pub(super) fn reset_navigation(&mut self) {
-        self.navigation = None;
+        if self.navigation.take().is_some() || self.travelling() {
+            self.follow.travel_home([0.0; 2]);
+        }
         self.travel = [0.0; 2];
         self.fling = None;
         self.refit = None;

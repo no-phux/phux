@@ -19,6 +19,7 @@ const DIRECT: &[&str] = &[
     "rune-perf",
     "rune-kit",
     "rune-knobs",
+    "rune-motion",
     "rune-psychoscript",
 ];
 

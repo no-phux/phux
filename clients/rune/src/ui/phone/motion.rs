@@ -22,9 +22,9 @@ pub(in crate::ui) fn sheet(p: &Tokens) -> Transition {
 }
 
 /// A Settings level: one `deeper` than the list comes in from the trailing
-/// edge and goes back out to it; the list it covers drifts toward the
-/// leading edge as far as Sessions drifts in from it, and dims, and comes
-/// back from there.
+/// edge and goes back out to it; the list it covers drifts three tenths
+/// of its width toward the leading edge as it fades, the parallax of a
+/// navigation stack, and comes back from there.
 pub(in crate::ui) fn level(deeper: bool, p: &Tokens) -> Transition {
     let effect = if deeper {
         Effect {
@@ -33,7 +33,7 @@ pub(in crate::ui) fn level(deeper: bool, p: &Tokens) -> Transition {
         }
     } else {
         Effect {
-            offset: Vec2::new(-p.space.s16, 0.0),
+            offset_fraction: Vec2::new(-0.3, 0.0),
             opacity: 0.0,
             ..Effect::IDENTITY
         }
@@ -49,12 +49,27 @@ pub(in crate::ui) fn level(deeper: bool, p: &Tokens) -> Transition {
     level.springs(p.motion.page)
 }
 
-/// Sessions' list: it drifts in from the leading edge as far as a Settings
-/// level's cover drifts out, fading, on `springs` (a pair of the tokens').
+/// Sessions' list: it drifts in from the leading edge, fading, on
+/// `springs` (a pair of the tokens').
 pub(in crate::ui) fn drift(springs: rune::SpringPair, p: &Tokens) -> Transition {
     Transition::offset(-p.space.s16, 0.0)
         .combined(Transition::opacity())
         .springs(springs)
+}
+
+/// `page`'s coming and going while a finger carries it: a live offset
+/// moves it on from where the finger lets go, at the finger's speed
+/// ([`crate::desk::phone::dismiss`], [`crate::desk::phone::follow`]), so
+/// it enters and leaves with no move of its own, only fading over the
+/// last sliver of its spring once it is off the screen. Without this a
+/// committed swipe would stall at the lift and start again from rest.
+pub(in crate::ui) fn carried(page: Transition) -> Transition {
+    let still = Transition::identity().fade_last(0.01);
+    Transition {
+        insertion: Effect::IDENTITY,
+        removal: still.removal,
+        ..page
+    }
 }
 
 /// What a page's holder (its modal, its scrim) wears: it arrives as
