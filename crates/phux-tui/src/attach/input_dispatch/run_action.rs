@@ -22,6 +22,7 @@ mod plugins;
 mod popup;
 mod sessions;
 mod spawn;
+mod unseen;
 mod views;
 mod windows;
 pub(in crate::attach) use popup::popup;
@@ -45,6 +46,7 @@ pub(in crate::attach) use sessions::{
     switch_session,
 };
 pub(in crate::attach) use spawn::{find_path, go_to_directory, insert_path, new_window};
+pub(in crate::attach) use unseen::next_unseen;
 #[cfg(test)]
 pub(in crate::attach) use views::waiting_elsewhere;
 pub(in crate::attach) use views::{

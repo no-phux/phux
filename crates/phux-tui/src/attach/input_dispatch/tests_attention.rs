@@ -1,4 +1,4 @@
-//! `next-attention` (C-a q) across sessions.
+//! `next-attention` (C-a q) and `next-unseen` (C-a v) across sessions.
 
 use std::collections::HashMap;
 
@@ -68,4 +68,24 @@ fn next_attention_falls_back_to_another_sessions_waiting_pane() {
         super::run_action::waiting_elsewhere(&peers(3, &foreign_attention)).is_none(),
         "the session being viewed is not elsewhere"
     );
+}
+
+/// `C-a v` lands on a marked pane in another tab and saves one return
+/// origin; with nothing waiting or marked it bells.
+#[test]
+fn next_unseen_lands_on_a_marked_pane_in_another_tab() {
+    use super::args::bare_action;
+    use super::test_support::{fx, tid};
+
+    let mut workspace = crate::layout::ArrangementDoc::single(tid(1));
+    workspace.add_group("2".to_owned(), tid(2));
+    workspace.select(0);
+    let mut f = fx(workspace);
+    let panes = HashMap::new();
+    assert!(f.run_in(&bare_action("next-unseen"), &panes).bell);
+
+    f.unseen.set(tid(2), Some(b"finished"));
+    let effects = f.run_in(&bare_action("next-unseen"), &panes);
+    assert_eq!((f.workspace.active, effects.set_focus), (1, Some(tid(2))));
+    assert_eq!(f.attention_navigation.take_origin(), Some(tid(1)));
 }

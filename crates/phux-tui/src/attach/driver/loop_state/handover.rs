@@ -34,6 +34,8 @@ pub(in super::super) struct CarriedPeers {
     hosts: Vec<phux_protocol::wire::info::HostInventory>,
     /// Attached session names, oldest first, for `last-session`.
     session_history: Vec<String>,
+    /// Unseen marks and the `next-unseen` walk.
+    unseen: crate::attach::unseen::UnseenMarks,
 }
 
 impl super::SessionLoop {
@@ -130,6 +132,7 @@ impl super::SessionLoop {
             project_tags: std::mem::take(&mut self.peers.project_tags),
             hosts: std::mem::take(&mut self.peers.hosts),
             session_history: self.focus_history.take_sessions(),
+            unseen: self.unseen.carry(),
         }
     }
 
@@ -145,6 +148,7 @@ impl super::SessionLoop {
         self.peers.project_tags = carried.project_tags;
         self.peers.hosts = carried.hosts;
         self.focus_history.adopt_sessions(carried.session_history);
+        self.unseen = carried.unseen;
     }
 
     /// Once `ATTACHED` named this session, move its own panes' carried agent

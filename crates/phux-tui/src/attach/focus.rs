@@ -31,6 +31,11 @@ impl Default for FocusReports {
 }
 
 impl FocusReports {
+    /// Whether the outer terminal window has focus.
+    pub(super) const fn outer(&self) -> bool {
+        self.outer
+    }
+
     /// Follow the outer terminal window's focus.
     pub(super) const fn set_outer(&mut self, focused: bool) {
         self.outer = focused;
