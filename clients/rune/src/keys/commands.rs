@@ -13,6 +13,8 @@ pub(crate) use chord::{Cap, Chord};
 #[cfg(test)]
 mod effective_tests;
 mod keycaps;
+#[cfg(test)]
+mod reference;
 
 /// One thing the app can do.
 #[derive(Debug)]
@@ -282,13 +284,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::LastTab, "Last Tab", [], []),
     // Shift beside Command+Left/Right, which walk the session's terminals.
     row!(
-        Shortcut::NextSlotTab,
+        Shortcut::NextSplitTab,
         "Next Tab in Split",
         [Chord::cmd(Cap::Right).shift()],
         [Chord::ctrl(Cap::Right).shift()]
     ),
     row!(
-        Shortcut::PreviousSlotTab,
+        Shortcut::PreviousSplitTab,
         "Previous Tab in Split",
         [Chord::cmd(Cap::Left).shift()],
         [Chord::ctrl(Cap::Left).shift()]

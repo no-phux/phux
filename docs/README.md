@@ -12,7 +12,7 @@ the version you have.
 ## Get started
 
 - [Install](./install.md): install, update, and remove phux and the desktop app.
-- [Getting started](./getting-started.md): the first ten minutes.
+- [Getting started](./getting-started.md): the first ten minutes, in the desktop app or a terminal.
 - [Concepts](./concepts.md): server, sessions, panes, targets, and what survives a restart.
 - [phux vs tmux, Herdr, cmux, and OpenCode (Rune)](./compare.md): which one fits the job.
 
@@ -60,18 +60,19 @@ the version you have.
 
 - [Troubleshooting](./troubleshooting.md): `phux doctor` and known failures.
 - [Report a bug](./troubleshooting.md#reporting-a-bug): what to gather and redact.
-- [Phux Rune diagnostics](../clients/rune/README.md#what-it-does): the desktop app's logs.
+- [Phux Rune diagnostics](../clients/rune/GUIDE.md#what-it-does): the desktop app's logs.
 - [Discord](https://discord.gg/dUv5rzdHp): questions and setup help.
 - [GitHub issues](https://github.com/no-phux/phux/issues): bugs and proposals.
 
 ## Reference
 
-Generated from the `phux` binary.
+Generated from the code: the `phux` binary, and the desktop app's command table.
 
 - [All reference pages](./reference/README.md)
 - [CLI](./reference/cli.md)
 - [Configuration settings](./reference/config.md)
 - [Default key bindings](./reference/keys.md)
+- [Desktop app shortcuts](./reference/app-keys.md)
 - [Actions](./reference/actions.md)
 - [Status bar widgets](./reference/widgets.md)
 - [Hook events](./reference/hooks.md)
@@ -84,11 +85,11 @@ Generated from the `phux` binary.
 ## Work on phux
 
 - [Architecture](./architecture.md): process model, crates, clients, and rule ownership.
-- [Architecture end state](./architecture-end-state.md): accepted implementation target and required qualification, not a shipping-status claim.
+- [Architecture end state](./architecture-end-state.md): the accepted implementation target and what must pass before it ships, not a shipping-status claim.
 - [Architecture materialization](./architecture-materialization.md): backward prerequisites, ownership tracks, and required exits.
 - [Decisions](./decisions.md): the constraints the code keeps.
 - [Organization](./organization.md): how the server owns sessions.
-- [Organization store](./organization-store.md): durability, receipts, and restart reconciliation.
+- [Organization store](./organization-store.md): durability, and how sessions are restored after a restart.
 - [Substrate](./substrate.md): people, hosts, and agents.
 - [Authority](./authority.md): who may watch or control pages, windows, and displays.
 - [libghostty](./libghostty.md): the terminal engine.

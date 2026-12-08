@@ -5,10 +5,36 @@ order: 2
 
 # Getting started
 
-Your first ten minutes: start phux, run an agent, split panes, detach, and
-come back. [Concepts](./concepts.md) defines the terms.
+Your first ten minutes: open phux in the desktop app or a terminal, run an
+agent, split panes, detach, and come back. [Concepts](./concepts.md) defines
+the terms.
 
-## Start
+## In the desktop app
+
+[Install](./install.md#desktop-app) Phux Rune and open it. It starts the
+phux server, attaches the session you used last, and the first time walks
+you through the look, your agents and the keys. The app and the terminal UI
+share one server, so the same sessions, tabs and panes show in both. Its
+keys need no prefix:
+
+| macOS                              | Linux                                          | Does                                   |
+| ---------------------------------- | ---------------------------------------------- | -------------------------------------- |
+| <kbd>⌘T</kbd>                       | <kbd>Ctrl+Shift+T</kbd>                         | new tab                                |
+| <kbd>⌘D</kbd>, <kbd>⇧⌘D</kbd>        | <kbd>Ctrl+Shift+D</kbd>, <kbd>Ctrl+Shift+E</kbd> | split right, split down                |
+| <kbd>⌘W</kbd>                       | <kbd>Ctrl+Shift+W</kbd>                         | close the pane                         |
+| <kbd>⌘K</kbd>                       | <kbd>Ctrl+Shift+K</kbd>                         | command palette: any command or session |
+| <kbd>⌘J</kbd>                       | <kbd>Ctrl+Shift+J</kbd>                         | jump to the pane that needs you        |
+| <kbd>⌘I</kbd>                       | <kbd>Ctrl+Shift+I</kbd>                         | Inbox: every question, in one place    |
+| <kbd>⇧⌘S</kbd>                      | <kbd>Ctrl+Shift+S</kbd>                         | switch or create a session             |
+| <kbd>⌘B</kbd>                       | <kbd>Ctrl+Shift+B</kbd>                         | show or hide the sidebar               |
+
+**Get started** in the palette replays the first-run guide, and **Keyboard
+shortcuts: essentials** lists these keys in the app.
+[Desktop app shortcuts](./reference/app-keys.md) lists every key, and
+[What Phux Rune does](../clients/rune/GUIDE.md) every feature. The rest of
+this page is the terminal UI.
+
+## In a terminal
 
 ```sh
 curl -fsSL https://phux.sh/install | sh   # or see Install
@@ -109,10 +135,10 @@ differences:
 | tmux                                   | phux                                                   |
 | -------------------------------------- | ------------------------------------------------------ |
 | prefix <kbd>C-b</kbd>                  | <kbd>C-a</kbd>; set `[keybindings] prefix = "C-b"` to keep yours |
-| window                                 | tab; config actions still say `window` (`new-window`)  |
+| `window`                               | tab (`new-tab`); tmux's `new-window` still works       |
 | arrows move between panes              | <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd>    |
 | <kbd>;</kbd> last pane                 | <kbd>=</kbd>; <kbd>;</kbd> is the previous pane        |
-| <kbd>&</kbd> close window              | <kbd>X</kbd> closes a tab                              |
+| <kbd>&</kbd> `kill-window`             | <kbd>X</kbd> closes a tab                              |
 | <kbd>(</kbd> <kbd>)</kbd> sessions     | <kbd>P</kbd> <kbd>N</kbd>; <kbd>)</kbd> is the last session |
 | <kbd>q</kbd> pane numbers              | <kbd>i</kbd>; <kbd>q</kbd> jumps to the pane that needs you |
 | `synchronize-panes`                    | <kbd>y</kbd> toggles it for the tab                    |

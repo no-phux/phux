@@ -128,14 +128,14 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         S::PreviousTerminal
         | S::PreviousTerminalInSession
         | S::PreviousTab
-        | S::PreviousSlotTab
+        | S::PreviousSplitTab
         | S::LastPane
         | S::LastTab
         | S::FocusLeft => &icons::ARROW_LEFT,
         S::NextTerminal
         | S::NextTerminalInSession
         | S::NextTab
-        | S::NextSlotTab
+        | S::NextSplitTab
         | S::FocusRight
         | S::Tab(_) => &icons::ARROW_RIGHT,
         _ => &icons::COMMAND,

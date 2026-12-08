@@ -149,9 +149,11 @@ docs-check *ARGS:
 
 # Regenerate docs/reference/ from the compiled binary after CLI changes.
 [group('gates')]
-[doc('Regenerate reference pages from the CLI, config, and action catalogs.')]
+[doc('Regenerate reference pages from the CLI, config, action, and app-key catalogs.')]
 docs-gen:
     cargo run -q -p phux --bin phux -- gen-reference-docs
+    # docs/reference/app-keys.md, from the desktop app's command table.
+    cd clients/rune && RUNE_APP_KEYS_BLESS=1 cargo test -q --locked --lib app_keys_reference_is_current
 
 
 # Regenerate the design-token exports after editing crates/phux-design/tokens/src

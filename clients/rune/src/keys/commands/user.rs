@@ -203,10 +203,13 @@ pub(super) fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (B
             problems.push(format!("{chord}: duplicate canonical shortcut"));
             continue;
         }
-        // The names before `scroll-to-top` and `scroll-to-bottom`.
+        // Older names: before `scroll-to-top` and `scroll-to-bottom`, and
+        // the split's tabs before they matched the terminal UI's names.
         let name = match name.as_str() {
             "scroll-top" => "scroll-to-top",
             "scroll-bottom" => "scroll-to-bottom",
+            "next-slot-tab" => "next-split-tab",
+            "previous-slot-tab" => "previous-split-tab",
             name => name,
         };
         let action = COMMANDS.iter().map(|command| command.action);

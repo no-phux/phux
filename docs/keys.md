@@ -110,8 +110,8 @@ shows the active mode's name.
 "v" = { action = "enter-mode", name = "views" }
 
 [keybindings.modes.views]
-"n" = "next-window"
-"p" = "previous-window"
+"n" = "next-tab"
+"p" = "previous-tab"
 "q" = "exit-mode"
 
 [keybindings.mode-options.views]
@@ -159,10 +159,10 @@ key-defaults = true   # false: only your chords, plus palette and Settings until
 ```
 
 Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. Command
-names are the kebab-case ids of the
-[Rune command table](../clients/rune/src/keys/commands.rs) (`split-right`,
-`next-tab`, `tab-1`, `palette`, `settings`, ...); an unknown name is reported
-as `no command named NAME`. Menus still show the built-in chords.
+names are listed with every default key in
+[Desktop app shortcuts](./reference/app-keys.md) (`split-right`, `next-tab`,
+`tab-1`, `palette`, `settings`, ...); an unknown name is reported as
+`no command named NAME`. Menus still show the built-in chords.
 
 ## Inspecting and debugging
 
