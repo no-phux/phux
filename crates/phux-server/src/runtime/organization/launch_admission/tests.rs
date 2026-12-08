@@ -2,6 +2,8 @@ use super::*;
 use crate::state::SharedState;
 use phux_protocol::policy::{PeerIdentity, TransportType};
 
+mod shells;
+
 /// The proposal binds the server's whole inherited environment, and a
 /// document past the bounded approval payload is refused (a `nix develop`
 /// or direnv shell alone exceeds it). These authorization tests must not
@@ -480,9 +482,17 @@ fn shell_archive_must_match_current_host_defaults_and_relaunch_keeps_the_templat
     });
     state.with_mut(|s| s.config_mut().shell = "different-current-shell".into());
     state.with(|s| {
-        assert!(
-            terminal_recipe(s, &launch).is_err(),
-            "old shell argv is never an archive fallback"
-        );
+        let shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+        match terminal_recipe(s, &launch) {
+            Ok(LaunchSpec::Terminal(admitted)) => {
+                assert!(super::listed_shell(&launch.argv, &shells));
+                assert!(admitted.env.is_empty(), "never the archived environment");
+            }
+            Ok(other) => panic!("{other:?}"),
+            Err(_) => assert!(
+                !super::listed_shell(&launch.argv, &shells),
+                "old shell argv is a fallback only as a listed interactive shell"
+            ),
+        }
     });
 }
