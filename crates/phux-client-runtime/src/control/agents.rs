@@ -44,6 +44,12 @@ impl ControlPlane {
                 })));
                 return Ok(());
             }
+            AgentEvent::Clipboard { text } => {
+                if let Some(terminal_id) = terminal {
+                    self.clipboard_request(terminal_id, text);
+                }
+                return Ok(());
+            }
             AgentEvent::OpenUrl { id, url } => {
                 if let Some(terminal_id) = terminal {
                     self.push_event(Event::OpenUrl {

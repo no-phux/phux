@@ -105,6 +105,7 @@ impl Desk {
 
     pub fn cancel_pending(&mut self) {
         self.decline_open_url();
+        self.decline_clipboard_read();
         self.pending = None;
         self.cancel_raw_relaunch();
     }

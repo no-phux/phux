@@ -16,6 +16,7 @@ use super::codec::encode_optional_u32;
 // Every tag and body type the child codecs name.
 use super::*;
 
+mod clipboard;
 mod command_bodies;
 mod command_decode;
 mod command_encode;

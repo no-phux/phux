@@ -161,6 +161,9 @@ pub(super) async fn serve(
         Command::OpenUrl { terminal_id, op } => {
             crate::runtime::open_url::handle(ctx, terminal_id, op).await
         }
+        Command::Clipboard { terminal_id, op } => {
+            crate::runtime::clipboard::handle(ctx, terminal_id, op).await
+        }
         Command::ReportAsked {
             terminal_id,
             id,

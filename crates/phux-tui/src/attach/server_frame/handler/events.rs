@@ -67,6 +67,23 @@ pub(super) fn handle_agent_event<W: crate::attach::RenderSink>(
             open_url: Some((terminal, id, url)),
             ..FrameOutcome::default()
         },
+        // A pane's `phux clipboard`: its OSC 52 write, or its read.
+        FrameKind::Event {
+            terminal: Some(terminal),
+            event: AgentEvent::Clipboard { text: Some(text) },
+            ..
+        } => FrameOutcome {
+            clipboard_writes: vec![(terminal, phux_client_core::engine::ClipboardText(text))],
+            ..FrameOutcome::default()
+        },
+        FrameKind::Event {
+            terminal: Some(terminal),
+            event: AgentEvent::Clipboard { text: None },
+            ..
+        } => FrameOutcome {
+            clipboard_paste: Some(terminal),
+            ..FrameOutcome::default()
+        },
         // A document, tree, or surface spawned: its kind names a placeholder
         // leaf before its bootstrap; the inventory refresh brings its name.
         FrameKind::Event {

@@ -332,6 +332,13 @@ pub(super) fn reply_samples() -> Vec<FrameKind> {
             },
             stamp: None,
         },
+        FrameKind::Event {
+            terminal: Some(crate::ids::ResourceId::local(7)),
+            event: AgentEvent::Clipboard {
+                text: Some("copied".to_owned()),
+            },
+            stamp: None,
+        },
     ]
 }
 

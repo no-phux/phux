@@ -19,6 +19,10 @@ impl super::super::SessionLoop {
                 .borrow()
                 .deadline()
                 .map(tokio::time::Instant::from_std),
+            self.clipboard_reads
+                .borrow()
+                .deadline()
+                .map(tokio::time::Instant::from_std),
             self.lua.asking_until.map(tokio::time::Instant::from_std),
             self.lua
                 .focus

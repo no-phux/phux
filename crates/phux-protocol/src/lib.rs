@@ -31,6 +31,7 @@ pub mod agent_endpoint;
 pub mod api;
 pub mod caps;
 pub mod checkout;
+pub mod clipboard;
 pub mod credentials;
 pub mod enroll;
 pub mod forward;

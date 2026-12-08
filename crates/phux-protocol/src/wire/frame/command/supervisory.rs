@@ -203,6 +203,15 @@ macro_rules! supervisory_commands {
         /// The request, or its answer.
         op: crate::open_url::OpenUrlOp,
     },
+    /// Copy to or paste from the clipboard of the person typing into
+    /// `terminal_id`, or refuse such a paste; gated on
+    /// `features_ext2.CLIPBOARD` (`crate::clipboard`).
+    Clipboard {
+        /// The Terminal the request comes from.
+        terminal_id: ResourceId,
+        /// The request, or a refusal.
+        op: crate::clipboard::ClipboardOp,
+    },
     /// Report that an agent in `terminal_id` is blocked on a question;
     /// the server emits [`AgentEvent::Asked`]. An empty question
     /// with an id withdraws the question reported under that id, and does

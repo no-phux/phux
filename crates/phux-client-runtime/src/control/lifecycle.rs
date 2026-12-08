@@ -66,6 +66,7 @@ impl ControlPlane {
             events: Vec::new(),
             clipboard_event_bytes: 0,
             clipboard_focus: None,
+            clipboard_pastes: HashSet::new(),
             events_dropped: 0,
             damaged: Vec::new(),
             extensions: extensions::Extensions::default(),

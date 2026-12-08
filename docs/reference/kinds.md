@@ -171,6 +171,9 @@ The kind's facet.
 | `CHECKOUT` | command `0x3c` | INPUT | yes | `checkout` (features_ext) | shipped |
 | `OPEN_URL` | command `0x51` | INPUT | yes | `open_url` (features_ext) | shipped |
 | `OPEN_URL_REPLY` | command `0x52` | INPUT | yes | `open_url` (features_ext) | shipped |
+| `CLIPBOARD_COPY` | command `0x5b` | INPUT | yes | `clipboard` (features_ext2) | shipped |
+| `CLIPBOARD_PASTE` | command `0x5c` | INPUT | yes | `clipboard` (features_ext2) | shipped |
+| `CLIPBOARD_REFUSE` | command `0x5d` | INPUT | yes | `clipboard` (features_ext2) | shipped |
 | `TRANSCRIBE` | command `0x19` | INPUT | yes | `transcribe` | shipped |
 | `GET_TERMINAL_STATE` | command `0x0c` | INVENTORY | no | none | shipped |
 | `ACQUIRE_INPUT` | command `0x0f` | BIND | yes | none | shipped |
@@ -194,6 +197,7 @@ The kind's facet.
 | `cwd_changed` | `0x0a` |
 | `input_activity` | `0x0f` |
 | `open_url` | `0x22` |
+| `clipboard` | `0x25` |
 
 ### Resource metadata keys
 
@@ -371,6 +375,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `AGENT_SESSION_ENDPOINT` | INPUT | `ParentOfNamedAndGlobal` |
 | `FORWARD_LIST` | INVENTORY | `Global { owner_uds_only: false }` |
 | `OPEN_URL`, `OPEN_URL_REPLY` | INPUT | `NamedTerminal` |
+| `CLIPBOARD_COPY`, `CLIPBOARD_PASTE`, `CLIPBOARD_REFUSE` | INPUT | `NamedTerminal` |
 | `TRANSCRIBE` | INPUT | `NamedTerminal` |
 | `DETACH_CLIENTS { session: Some }` | SIGNAL | `ResolvedGroup` |
 | `DETACH_CLIENTS { session: None }` | SIGNAL | `Global { owner_uds_only: false }` |

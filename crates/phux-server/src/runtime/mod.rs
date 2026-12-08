@@ -16,6 +16,7 @@ mod agent_endpoint;
 mod api;
 pub(crate) mod apps;
 mod checklist;
+pub(crate) mod clipboard;
 mod command_tasks;
 pub mod commands;
 pub(crate) mod committed_close;

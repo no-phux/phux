@@ -1,11 +1,14 @@
 //! An OSC 52 write from a pane's output. Only the focused pane may
 //! write; `defaults.clipboard-write` allows, asks, or denies. The text never
-//! reaches a log.
+//! reaches a log. A pane's `phux clipboard` copy and paste arrive as its
+//! OSC 52 write and read.
 
 use std::time::Instant;
 
 use phux_config::{ClipboardRead, ClipboardWrite};
+use phux_protocol::clipboard::ClipboardOp;
 use phux_protocol::input::paste::ClipboardData;
+use phux_protocol::wire::frame::Command;
 
 use super::super::{AttachError, Connection, FrameKind, FrameOutcome};
 use crate::attach::clipboard_read::{ClipboardReadOverlay, ReadAction};
@@ -53,6 +56,13 @@ impl super::super::SessionLoop {
         out: &mut W,
         outcome: &mut FrameOutcome,
     ) -> Result<(), AttachError> {
+        if let Some(pane) = outcome.clipboard_paste.take() {
+            self.clipboard_reads.borrow_mut().note_paste(pane.clone());
+            outcome.clipboard_reads.push((
+                pane,
+                phux_client_core::engine::ClipboardSelection::Clipboard,
+            ));
+        }
         for (pane, selection) in std::mem::take(&mut outcome.clipboard_reads) {
             let policy = self.settings.clipboard_read;
             // A read that would ask while another question is up is dropped.
@@ -115,6 +125,30 @@ impl super::super::SessionLoop {
         if let Some(query) = query {
             out.write_all(&query)?;
             out.flush()?;
+        }
+        Ok(())
+    }
+
+    /// Tell each refused `phux clipboard paste` why.
+    pub(in crate::attach::driver::loop_state) async fn send_clipboard_refusals(
+        &mut self,
+        conn: &mut Connection,
+    ) -> Result<(), AttachError> {
+        let refusals = self
+            .clipboard_reads
+            .borrow_mut()
+            .take_refusals(Instant::now());
+        for (terminal_id, reason) in refusals {
+            let request_id = self.take_request_id();
+            let command = Command::Clipboard {
+                terminal_id,
+                op: ClipboardOp::Refuse { reason },
+            };
+            let frame = FrameKind::Command {
+                request_id,
+                command,
+            };
+            super::super::super::session_io::send_unless_peer_gone(conn, &frame).await?;
         }
         Ok(())
     }

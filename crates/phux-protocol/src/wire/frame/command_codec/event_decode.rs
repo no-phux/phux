@@ -119,6 +119,15 @@ pub(in crate::wire) fn decode_agent_event(
                 },
             }
         }
+        crate::wire::frame::EVENT_TAG_CLIPBOARD => body_dec
+            .read_option("Clipboard.text", |dec| dec.read_str().map(str::to_owned))
+            .map_or_else(
+                |_| AgentEvent::Unknown {
+                    tag,
+                    body: body.to_vec(),
+                },
+                |text| AgentEvent::Clipboard { text },
+            ),
 
         // An organization event whose body is malformed or names an unknown
         // enum value is kept opaque rather than failing the frame.

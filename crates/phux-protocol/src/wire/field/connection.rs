@@ -41,6 +41,8 @@ tlv_body! {
         /// Client prompts for and answers `open_url` events (`u8` boolean);
         /// absent = false.
         pub const OPEN_URL: u32 = 14;
+        /// Client handles `clipboard` events (`u8` boolean); absent = false.
+        pub const CLIPBOARD: u32 = 15;
     }
 }
 

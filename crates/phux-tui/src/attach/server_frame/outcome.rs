@@ -172,6 +172,9 @@ pub(in crate::attach) struct FrameOutcome {
     /// applies `defaults.clipboard-read`.
     pub(in crate::attach) clipboard_reads:
         Vec<(ResourceId, phux_client_core::engine::ClipboardSelection)>,
+    /// A pane's `phux clipboard paste`, decided like its OSC 52 read but
+    /// told why when refused.
+    pub(in crate::attach) clipboard_paste: Option<ResourceId>,
     /// A link a pane asks to open here: the pane, the request and the link.
     pub(in crate::attach) open_url: Option<(ResourceId, u64, String)>,
 }

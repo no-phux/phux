@@ -97,3 +97,71 @@ fn a_server_without_replies_is_never_asked() {
     ));
     assert!(plane.take_outbound().is_empty());
 }
+
+fn clipboard_event(plane: &mut ControlPlane, text: Option<&str>) {
+    plane
+        .feed(FrameKind::Event {
+            terminal: Some(terminal()),
+            event: phux_protocol::wire::frame::AgentEvent::Clipboard {
+                text: text.map(str::to_owned),
+            },
+            stamp: None,
+        })
+        .unwrap();
+}
+
+fn refusals(plane: &mut ControlPlane) -> Vec<phux_protocol::clipboard::ClipboardRefusal> {
+    use phux_protocol::clipboard::ClipboardOp;
+    outbound(plane)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command:
+                    Command::Clipboard {
+                        terminal_id,
+                        op: ClipboardOp::Refuse { reason },
+                    },
+                ..
+            } if terminal_id == terminal() => Some(reason),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_pane_request_is_its_osc_52_write_or_read_and_only_a_paste_is_refused() {
+    use phux_protocol::clipboard::ClipboardRefusal;
+    let mut plane = attached_to(true);
+    clipboard_event(&mut plane, Some("lost"));
+    clipboard_event(&mut plane, None);
+    assert!(plane.take_events().is_empty(), "unfocused");
+    assert_eq!(refusals(&mut plane), [ClipboardRefusal::Unavailable]);
+
+    plane.send_focus(&terminal(), FocusEvent::Gained);
+    let _ = plane.take_outbound();
+    clipboard_event(&mut plane, Some("copied"));
+    let writes: Vec<_> = plane
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::ClipboardWrite { terminal_id, text } => Some((terminal_id, text.0)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(writes, [(terminal(), "copied".to_owned())]);
+
+    clipboard_event(&mut plane, None);
+    assert_eq!(
+        reads(&mut plane),
+        [(terminal(), ClipboardSelection::Clipboard)]
+    );
+    plane.refuse_clipboard_read(&terminal(), ClipboardRefusal::Disabled);
+    plane.refuse_clipboard_read(&terminal(), ClipboardRefusal::Disabled);
+    assert_eq!(refusals(&mut plane), [ClipboardRefusal::Disabled]);
+
+    // The pane's own read is never refused out loud.
+    output(&mut plane, 1, READ);
+    assert_eq!(reads(&mut plane).len(), 1);
+    plane.refuse_clipboard_read(&terminal(), ClipboardRefusal::Declined);
+    assert!(refusals(&mut plane).is_empty());
+}
