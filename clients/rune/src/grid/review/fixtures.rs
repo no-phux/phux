@@ -201,6 +201,8 @@ fn scripts() -> String {
         "missing: [\u{378}] [\u{fdd0}]",
         "keys: ⌘ ⌥ ⇧ ⌃ ⎋ ⏎ ⌫ → ← ↑ ↓",
         "math: ∀x∈ℝ: x² ≥ 0 ≠ ∞ ≈ π ∑ ∫",
+        // A terminal keeps logical order: each letter in its own column.
+        "logical order: ab שלום cd سلام ١٢٣ \u{202e}xyz\u{202c}",
     ];
     for (row, line) in (3..).zip(lines) {
         at(&mut out, row, line);

@@ -184,3 +184,27 @@ fn a_rounded_corner_is_not_a_fill() {
     let corner = marks(&m, "╭", false);
     assert_eq!((corner.els.len(), corner.quads.len()), (1, 0));
 }
+
+/// Right-to-left letters, Arabic numbers and bidi controls never join a
+/// shaped run, where bidi reordering would paint them out of the cells the
+/// terminal gave them: each keeps its own cell, in every family Settings
+/// offers, even one that draws Hebrew a cell wide.
+#[test]
+fn right_to_left_text_keeps_a_cell_per_character() {
+    use super::super::{FAMILIES, FONT_CHOICES, mono_family};
+    for ch in ['ש', 'ا', '\u{661}', '\u{202e}', '\u{2067}', '\u{200f}'] {
+        assert!(reorders(ch), "{ch:?} reorders");
+    }
+    for ch in ['a', 'п', 'λ', 'é', '→', ' ', '1'] {
+        assert!(!reorders(ch), "{ch:?} stays in order");
+    }
+    for family in FONT_CHOICES {
+        let _fonts = rune::text::with_families(FAMILIES.0, &mono_family(family));
+        let m = Metrics::new(13.0, 2.0);
+        assert!(!fits_cell('ש', m.style(false, false)), "{family:?}");
+        // `ab` and `cd` shape; each of the four Hebrew letters is alone,
+        // as a glyph or, in a face without it, a box of four sides.
+        let row = marks(&m, "ab שלום cd", false);
+        assert_eq!(row.els.len() + row.quads.len() / 4, 6, "{family:?}");
+    }
+}

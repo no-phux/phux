@@ -1,9 +1,11 @@
 //! One row's text runs as elements. Text whose every character is exactly a
 //! cell wide in the chosen face (ASCII, and Cyrillic, Greek, accented Latin
 //! or arrows the face draws itself) stays one shaped string on the cell
-//! grid, as other terminals shape runs; everything else gets its column
-//! back: a line, shade, braille or Powerline character is drawn from the
-//! cell's edges, and any other glyph is shaped alone, set smaller when a
+//! grid in the terminal's left-to-right cell order, as other terminals
+//! shape runs. Everything else gets its column back: right-to-left letters,
+//! which bidi reordering would move within a run, are each set alone; a
+//! line, shade, braille or Powerline character is drawn from the cell's
+//! edges, and any other glyph is shaped alone, set smaller when a
 //! fallback face's glyph is wider than its cells, and clipped to them, so it
 //! can't shift the text after it or spill onto its neighbours.
 
@@ -110,8 +112,11 @@ impl<'m> Marks<'m> {
         };
         let x = f32::from(col) * self.metrics.cell_w;
         perf::SHAPED.incr();
+        // A terminal has already put each character in its cell: no bidi
+        // reordering (UAX #9) may move one out of it.
         self.els.push(
             text(glyphs)
+                .text_byte_order(true)
                 .absolute(x, 0.0)
                 .font(style)
                 .color(color)
@@ -209,16 +214,22 @@ fn unblanked(content: &str, col: u16) -> Option<(&str, u16)> {
 }
 
 /// Whether `ch` lands on the cell grid in a run as ASCII does: the face
-/// `style` resolves it to draws it a cell wide, and it is not a character
-/// the grid draws itself or boxes because no face has it. Asked once per
-/// character, style and set of fonts on each thread.
+/// `style` resolves it to draws it a cell wide, it is not a character the
+/// grid draws itself or boxes because no face has it, and it is not one
+/// bidi reordering or Arabic joining would move or reshape within a run
+/// (`reorders`). Asked once per character, style and set of fonts on each
+/// thread.
 pub(super) fn fits_cell(ch: char, style: TextStyle) -> bool {
     /// Answers by character and style hash, and the font epoch they hold for.
     type Answers = (u64, HashMap<(char, u64), bool>);
     thread_local! {
         static FITS: RefCell<Answers> = RefCell::default();
     }
-    if ch == super::images::PLACEHOLDER || boxes::draws(ch) || missing::nothing_draws(ch) {
+    if ch == super::images::PLACEHOLDER
+        || boxes::draws(ch)
+        || missing::nothing_draws(ch)
+        || reorders(ch)
+    {
         return false;
     }
     let epoch = rune::text::font_epoch();
@@ -239,6 +250,29 @@ pub(super) fn fits_cell(ch: char, style: TextStyle) -> bool {
             (advance(ch.encode_utf8(&mut one), style) - cell).abs() <= 0.01
         })
     })
+}
+
+/// Whether `ch` is right-to-left (Hebrew, Arabic, Syriac, Thaana and the
+/// like), an Arabic number, or an explicit bidi embedding, override
+/// or isolate. Each keeps a cell of its own, as before runs were shaped:
+/// alone, it can neither be reordered nor joined to its neighbours.
+fn reorders(ch: char) -> bool {
+    use icu_properties::{CodePointMapData, props::BidiClass};
+    matches!(
+        CodePointMapData::<BidiClass>::new().get(ch),
+        BidiClass::RightToLeft
+            | BidiClass::ArabicLetter
+            | BidiClass::ArabicNumber
+            | BidiClass::LeftToRightEmbedding
+            | BidiClass::RightToLeftEmbedding
+            | BidiClass::LeftToRightOverride
+            | BidiClass::RightToLeftOverride
+            | BidiClass::PopDirectionalFormat
+            | BidiClass::LeftToRightIsolate
+            | BidiClass::RightToLeftIsolate
+            | BidiClass::FirstStrongIsolate
+            | BidiClass::PopDirectionalIsolate
+    )
 }
 
 /// `style` for `content` set alone in `room` points: smaller when its glyph,

@@ -43,6 +43,9 @@ image = { version = "0.25", default-features = false, features = ["gif", "webp"]
 # Cuts the onboarding fox's 16-bit sprite strips into frames; already locked.
 png = "0.17"
 serde_json = "1"
+# The grid keeps right-to-left letters out of shaped runs by their bidi
+# class; already locked (Rune's text).
+icu_properties = "2"
 tokio = { version = "1", features = ["sync"] }
 # Settings writes developer mode and labs back to config.toml; already locked (phux-config).
 toml = "1"
