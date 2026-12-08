@@ -377,15 +377,13 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         else {
             return false;
         };
-        let previous_focus = group.state.focus.clone();
-        let Ok(mut state) =
-            crate::attach::actions::apply_terminal_closed(&group.state, &owned.target.resource)
-        else {
+        let Ok(state) = crate::attach::actions::apply_terminal_closed(
+            &group.state,
+            &owned.target.resource,
+            None,
+        ) else {
             return false;
         };
-        if previous_focus.as_ref() != Some(&owned.target.resource) {
-            state.focus = previous_focus;
-        }
         group.state = state;
         self.ctx.geometry.reconcile(self.ctx.workspace);
         self.ctx.workspace.prune_empty_groups();

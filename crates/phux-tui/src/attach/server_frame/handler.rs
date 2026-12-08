@@ -69,6 +69,9 @@ pub(in crate::attach) struct FrameEnv<'a> {
     /// An earlier frame of a coalesced burst: apply, but leave the paint to
     /// the pane's last frame in the burst.
     pub(in crate::attach) defer_paint: bool,
+    /// The pane focused before the current one, where focus goes back to
+    /// when the focused pane closes.
+    pub(in crate::attach) previous_focus: Option<&'a ResourceId>,
 }
 
 /// The driver state one inbound frame is dispatched against: the
@@ -121,6 +124,7 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     // An earlier frame of a coalesced burst: apply, but leave the paint to the
     // pane's last frame in the burst.
     defer_paint: bool,
+    previous_focus: Option<&'a ResourceId>,
     /// The per-inbound-frame dispatch span. The heavy content arms record
     /// their identifiers and payload sizes onto it.
     frame_span: &'a tracing::Span,
@@ -198,6 +202,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         viewport_dims,
         overlay_active,
         defer_paint,
+        previous_focus,
     } = env;
     let is_output = matches!(frame, FrameKind::ResourceOutput { .. });
     let apply_span = is_output.then(|| tracing::debug_span!("vt_apply"));
@@ -245,6 +250,7 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         leaves,
         overlay_active,
         defer_paint,
+        previous_focus,
         frame_span: &frame_span,
     };
     let clipboard_writes = std::mem::take(&mut kernel_route.clipboard_writes);

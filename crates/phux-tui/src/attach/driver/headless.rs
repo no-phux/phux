@@ -142,6 +142,7 @@ impl HeadlessSession {
             viewport_dims: self.viewport_dims,
             overlay_active: false,
             defer_paint: true,
+            previous_focus: None,
         };
         handle_server_frame(&mut self.mirror, env, &mut self.sink, frame)
     }
