@@ -330,10 +330,11 @@ fn shell_recipe(
         .env
         .iter()
         .all(|(key, value)| shell.get_env(key) == Some(std::ffi::OsStr::new(value)));
-    let already_tried = launch
-        .program_resume
-        .as_ref()
-        .is_some_and(|record| record.tried && launch.env.is_empty() && launch.argv == record.argv);
+    let already_tried = launch.program_resume.as_ref().is_some_and(|record| {
+        record.tried
+            && launch.argv == record.argv
+            && launch.env.iter().all(|pair| record.env.contains(pair))
+    });
     if already_tried {
         admitted.argv.clear();
         admitted.env.clear();
@@ -361,7 +362,8 @@ fn shell_recipe(
 }
 
 /// A trusted, allowlisted, not-yet-tried OSC 7577 record, launched as argv
-/// with no shell. Anything else falls through; it is not a refusal.
+/// with no shell and its recorded `[restore] program-env` variables. Anything
+/// else falls through; it is not a refusal.
 fn program_resume_launch(
     s: &ServerState,
     launch: &phux_core::TerminalLaunch,
@@ -382,7 +384,14 @@ fn program_resume_launch(
     admitted.argv.clone_from(&record.argv);
     admitted.cwd = Some(cwd.clone());
     admitted.last_cwd = None;
-    admitted.env.clear();
+    // Only variables the current config still names, whatever the store says.
+    let names = s.config().restore.program_env_names();
+    admitted.env = record
+        .env
+        .iter()
+        .filter(|(name, _)| names.contains(&name.as_str()))
+        .cloned()
+        .collect();
     admitted.resume = None;
     let mut next = record.clone();
     next.tried = true;

@@ -1350,6 +1350,22 @@
           },
           "type": "array"
         },
+        "program-env": {
+          "default": [],
+          "description": "Environment variables copied from a trusted OSC 7577 reporter and set\nagain when its command resumes, besides `CLAUDE_CONFIG_DIR`,\n`CODEX_HOME` and `OPENCODE_CONFIG`. No other variable is copied.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "program-env-append": {
+          "default": [],
+          "description": "Environment variables copied from a trusted OSC 7577 reporter and set\nagain when its command resumes, besides `CLAUDE_CONFIG_DIR`,\n`CODEX_HOME` and `OPENCODE_CONFIG`. No other variable is copied.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "program-resume": {
           "default": false,
           "description": "Accept OSC 7577 program-resume reports and, when a record is trusted\nand listed in `[[restore.trust]]`, relaunch that command after a crash\nor reboot. Off by default. A server running as root never resumes one.",
@@ -2817,6 +2833,7 @@
       "default": {
         "on-start": false,
         "program": [],
+        "program-env": [],
         "program-resume": false,
         "scrollback": 0,
         "scrollback-exclude": [],
