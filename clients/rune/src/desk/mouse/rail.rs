@@ -1,9 +1,10 @@
 //! The history rail's thumb: where it sits, the part of a row a trackpad
 //! or a wheel's travel has drawn included, and the pointer that grabs it.
 //!
-//! Grabbed, the thumb follows the pointer and the view scrolls to the row
-//! under it, whole rows only: scrubbing drops any part of a row and any
-//! wheel travel under way. A press on the track beside the thumb pages
+//! Grabbed, the thumb follows the pointer and the view glides to the part
+//! of a row under it, as a trackpad's fingers move it, so history moves
+//! evenly with the pointer instead of a row's jump at a time; a wheel's
+//! travel under way stops. A press on the track beside the thumb pages
 //! toward the pointer, as a Mac's scroller does.
 
 use phux_client_runtime::engine::Scroll;
@@ -11,7 +12,6 @@ use phux_client_runtime::publication::Scrollbar;
 use phux_protocol::ids::ResourceId;
 
 use super::super::Desk;
-use crate::num;
 
 /// Where a history thumb sits on its track, in points from the top.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -43,12 +43,13 @@ impl Thumb {
         }
     }
 
-    /// The history row a thumb whose top is at `top` shows first.
-    fn row_at(self, top: f32) -> u64 {
+    /// Where in history, in rows from its top, a thumb whose top is at
+    /// `top` shows: the first row and the part of the next drawn.
+    fn rows_at(self, top: f32) -> f32 {
         if self.span <= 0.0 {
-            return 0;
+            return 0.0;
         }
-        num::sat_u64((top.clamp(0.0, self.span) / self.span * self.rows).round())
+        top.clamp(0.0, self.span) / self.span * self.rows
     }
 }
 
@@ -101,8 +102,8 @@ impl Desk {
         if drag.data.is_nan() || drag.cancelled() {
             return;
         }
-        let row = thumb.row_at(drag.y - drag.data);
-        self.scrub_to(terminal, row);
+        let rows = thumb.rows_at(drag.y - drag.data);
+        self.scrub_to(terminal, rows);
     }
 
     /// A page of `terminal`'s history, older when `up`.
@@ -119,21 +120,15 @@ impl Desk {
         self.generation += 1;
     }
 
-    /// Scroll `terminal`'s view to show history row `row` first, whole.
-    fn scrub_to(&mut self, terminal: &ResourceId, row: u64) {
-        let (Some(client), Some(view)) = (self.connection.client.clone(), self.view_of(terminal))
-        else {
-            return;
-        };
-        self.forget_glide();
+    /// Glide `terminal`'s view to `rows` from the top of its history.
+    fn scrub_to(&mut self, terminal: &ResourceId, rows: f32) {
         let Some(at) = self.history_offset(terminal) else {
             return;
         };
-        let delta = num::sat_i64(row as f64 - at as f64);
-        if delta != 0 {
-            let _ = client.with_control(|control| control.scroll_view(view, Scroll::Delta(delta)));
+        let older = at as f32 + self.glide(terminal) - rows;
+        if older.abs() > 1e-3 {
+            self.glide_rows(terminal, older);
         }
-        self.generation += 1;
     }
 }
 
@@ -161,9 +156,10 @@ mod tests {
     #[test]
     fn the_thumb_maps_back_to_the_row_it_shows() {
         let thumb = Thumb::of(bar(0), 0.0, 400.0, 24.0);
-        assert_eq!(thumb.row_at(0.0), 0);
-        assert_eq!(thumb.row_at(-50.0), 0, "past the top is the top");
-        assert_eq!(thumb.row_at(thumb.span), 200);
-        assert_eq!(thumb.row_at(thumb.span / 2.0), 100);
+        assert_eq!(thumb.rows_at(0.0), 0.0);
+        assert_eq!(thumb.rows_at(-50.0), 0.0, "past the top is the top");
+        assert_eq!(thumb.rows_at(thumb.span), 200.0);
+        assert_eq!(thumb.rows_at(thumb.span / 2.0), 100.0);
+        assert_eq!(thumb.rows_at(thumb.span / 400.0), 0.5, "a part of a row");
     }
 }

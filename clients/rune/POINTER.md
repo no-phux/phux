@@ -30,8 +30,9 @@ is in the history and how much of it shows. It moves with the view, part
 rows included, and fades out when the view returns to the live tail.
 
 - **Hover** widens it, so it is easy to grab.
-- **Drag** the thumb to scrub through history; letting go at the top shows
-  its first row.
+- **Drag** the thumb to scrub through history. The text moves evenly with
+  it, a part of a row at a time, as under two fingers; the top of the
+  track shows history's first row.
 - **Press beside** the thumb to move a page toward the pointer.
 
 The rail is a pointer control only: screen readers move through history

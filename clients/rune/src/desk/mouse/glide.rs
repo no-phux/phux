@@ -98,11 +98,6 @@ impl Desk {
         }
     }
 
-    /// Drop the part of a row drawn: what moves the view next lands whole.
-    pub(super) fn forget_glide(&mut self) {
-        self.connection.pointer.wheel = Wheel::default();
-    }
-
     /// The glide in points: how far up `terminal`'s grid is drawn, and so
     /// how far below a point on the pane its cell lies.
     pub(crate) fn glide_points(&self, terminal: &ResourceId) -> f32 {

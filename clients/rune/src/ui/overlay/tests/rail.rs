@@ -1,6 +1,6 @@
 //! The history rail: its thumb glides with a trackpad's part of a row,
-//! widens under the pointer, scrubs history when dragged and pages toward
-//! a press beside it.
+//! widens under the pointer, scrubs history a part of a row at a time when
+//! dragged and pages toward a press beside it.
 
 use std::fmt::Write as _;
 
@@ -79,6 +79,14 @@ fn dragging_the_thumb_to_the_top_shows_history_s_first_row() {
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
     rt.frame(TICK);
+    // A point of the thumb is a part of a row: the view glides with it.
+    let at = |rt: &Runtime<Desk>| offset(rt, &replica) as f32 - rt.state.glide(&replica.terminal);
+    let before = at(&rt);
+    rt.pointer_move(x, y - 1.0);
+    rt.frame(TICK);
+    let moved = before - at(&rt);
+    let part = (moved - moved.round()).abs();
+    assert!(moved > 0.0 && part > 0.01, "{moved} rows for a point");
     for step in 1..=20_u8 {
         rt.pointer_move(x, y - 30.0 * f32::from(step));
         rt.frame(TICK);
@@ -86,7 +94,7 @@ fn dragging_the_thumb_to_the_top_shows_history_s_first_row() {
     rt.pointer_up(x, 0.0);
     settle(&mut rt);
     assert_eq!(offset(&rt, &replica), 0);
-    assert_eq!(rt.state.glide(&replica.terminal), 0.0, "scrubbed whole");
+    assert_eq!(rt.state.glide(&replica.terminal), 0.0, "the top is whole");
 }
 
 #[test]

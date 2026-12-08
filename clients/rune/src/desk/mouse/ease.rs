@@ -174,7 +174,7 @@ impl Desk {
 
     /// Scroll `terminal`'s history `rows`, positive older, by the glide a
     /// trackpad's take. False once it can go no further that way.
-    fn glide_rows(&mut self, terminal: &ResourceId, rows: f32) -> bool {
+    pub(super) fn glide_rows(&mut self, terminal: &ResourceId, rows: f32) -> bool {
         let (Some(client), Some(view)) = (self.connection.client.clone(), self.view_of(terminal))
         else {
             return false;
