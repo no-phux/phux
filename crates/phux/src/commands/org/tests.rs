@@ -81,3 +81,14 @@ fn restore_names_the_review_for_an_untrusted_recipe() {
         2
     );
 }
+
+#[test]
+fn the_dry_run_reads_the_servers_plan_and_names_a_refusal() {
+    let plan = super::restore_report::parse_plan(
+        br#"{"a":{"action":"resume opencode session ses_1"},"b":{"refused":"invalid archived_recipe: no"},"c":{}}"#,
+    );
+    assert_eq!(plan["a"], "resume opencode session ses_1");
+    assert_eq!(plan["b"], "refused: invalid archived_recipe: no");
+    assert!(!plan.contains_key("c"));
+    assert!(super::restore_report::parse_plan(b"not json").is_empty());
+}
