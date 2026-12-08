@@ -30,6 +30,7 @@ mod film;
 mod overlays;
 mod panes;
 mod phone;
+mod sheets;
 mod sidebar;
 mod snappy;
 mod tabs;
@@ -227,6 +228,7 @@ fn motion_gate() {
         overlays::cells(),
         panes::cells(),
         phone::cells(),
+        sheets::cells(),
         sidebar::cells(),
         tabs::cells(),
     ]
@@ -244,6 +246,7 @@ fn motion_gate() {
         overlays::allow(),
         panes::allow(),
         phone::allow(),
+        sheets::allow(),
         sidebar::allow(),
         tabs::allow(),
     ]

@@ -33,6 +33,16 @@ Snappy's springs: nothing may overshoot, cut a fade short or never settle.
 Its quicker steps past the house's jerk and fade-snap pace are allowed in
 `src/motion_gate/snappy.rs`, read only on that run.
 
+## The cells
+
+`chrome`, `overlays`, `panes`, `phone`, `sheets`, `sidebar` and `tabs` under
+`src/motion_gate/`. The daily surfaces: the find bar stepping matches
+(`find/`), the popup's prompt (`popup/`), copy mode (`copy-mode/`), renaming
+a tab (`rename/`), the machines sheet (`machines/`), the keyboard shortcuts
+(`help/`), and a trackpad flung with macOS momentum past the top of history
+and back past the live tail (`panes/trackpad-fling`). A command with no
+chord is run as a person runs it, from the palette (`Stage::pick`).
+
 ## The loop
 
 1. Write or find the cell: `src/motion_gate/<surface>.rs`. A cell is one

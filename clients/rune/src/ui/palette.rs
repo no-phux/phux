@@ -438,13 +438,14 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
         .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
-        .child(
+        // The hints follow the query: Enter's verb goes with the last row.
+        .child(super::motion::typed(
             el().key("palette-footer")
                 .w_full()
                 .px(g.lead())
                 .py(s.s2)
                 .child(footer_hints(&hints(!hits.is_empty(), verb), t)),
-        );
+        ));
     let panel = Surface::new(Tier::Overlay)
         .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
         .edge(Edging::Sheen)

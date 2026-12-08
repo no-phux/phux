@@ -41,7 +41,7 @@ fn key(rt: &mut Runtime<Desk>, key: Key) {
 
 impl Stage {
     /// A person presses `k` alone, then `secs` play.
-    fn tap_key(&mut self, k: Key, secs: f64) -> &mut Self {
+    pub(super) fn tap_key(&mut self, k: Key, secs: f64) -> &mut Self {
         let what = format!("{k:?}");
         self.run.act(&what, move |rt| key(rt, k));
         self.run.play(secs);
@@ -50,7 +50,7 @@ impl Stage {
 
     /// A person types `words` a letter at a time, `gap` seconds apart,
     /// then `secs` play.
-    fn type_words(&mut self, words: &str, gap: f64, secs: f64) -> &mut Self {
+    pub(super) fn type_words(&mut self, words: &str, gap: f64, secs: f64) -> &mut Self {
         for c in words.chars() {
             self.tap_key(Key::Text(c.to_string()), gap);
         }
