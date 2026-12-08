@@ -229,14 +229,16 @@ async fn run_native_server_kernel_flow(
         .expect("bootstrap capture");
     let cursor = capture.capture.cursor;
 
-    let mut kernel = SessionKernel::with_history_config(
+    // Boxed: the adapter carries a whole terminal theme, and held inline it
+    // would make every test future that awaits this flow a large one.
+    let mut kernel = Box::new(SessionKernel::with_history_config(
         GhosttyAdapter::new(limits),
         BootstrapProfile::NativeState {
             codec: EngineCodec::LibghosttySnapshotV1,
             features: EngineFeatureSet::required_native(),
         },
         history_config,
-    );
+    ));
     let mut effects = EffectBuffer::new();
     for frame in &capture.frames {
         apply_native_wire_frame(&mut kernel, frame, &mut effects);
