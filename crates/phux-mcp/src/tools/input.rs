@@ -8,6 +8,14 @@ async fn phux_send_keys(args: &Value) -> Result<Value, ToolError> {
             "`keys` must be a non-empty array of strings",
         ));
     }
+    if let Err(err) = phux_client::send_keys::check_keys(&keys) {
+        return Err(ToolError::new(format!(
+            "key {} ('{}') is not a key: {}; nothing was sent",
+            err.index.saturating_add(1),
+            err.spec,
+            err.reason
+        )));
+    }
     let target = resolve_kinded(&socket, &selector, true).await?;
     target.require_terminal("phux_send_keys", Verb::SendKeys)?;
     if let Err(err) = phux_client::send_keys::send_to(&socket, target.id.clone(), &keys).await {

@@ -7028,9 +7028,16 @@ Examples:
 ```text
 Send keys to a pane
 
-Each KEY is a named key (`Enter`, `Tab`, `Escape`, `Up`, `C-c`, `M-x`, …) or a
-literal string. A literal run immediately before `Enter` is delivered as a paste
-followed by the real key. The pane is neither attached nor resized.
+Each KEY is a named key or a literal string. A key is any `[keybindings]` name
+(`Enter`, `Tab`, `BackTab`, `Escape`, `Space`, `Backspace`, `Up`, `Down`,
+`Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Delete`,
+`F1`-`F24`) or tmux name (`PPage`, `NPage`, `IC`, `DC`, `BTab`, `BSpace`), in
+any case, optionally after `C-`, `M-` or `S-` (`C-c`, `M-x`, `C-Space`). A word
+written like a key name that is none (`PageUpp`, `F25`, `C-cc`) is refused with
+exit 2 and nothing is sent; any other word is text. A literal run immediately
+before `Enter` is delivered as a paste followed by the real key, and all the
+keys reach the pane as one unit that no other client's input can split. The pane
+is neither attached nor resized.
 
 Flags (`--json`, `--socket`) MUST precede TARGET: anything after TARGET is taken
 as a key to send.

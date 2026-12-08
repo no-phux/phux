@@ -212,26 +212,34 @@ fn parse_key_token(s: &str) -> Result<(PhysicalKey, bool), KeybindError> {
         return Ok((key, false));
     }
 
-    let key = match s {
-        "Tab" | "BackTab" => PhysicalKey::Tab,
-        "Enter" => PhysicalKey::Enter,
-        "Esc" | "Escape" => PhysicalKey::Escape,
-        "Space" => PhysicalKey::Space,
-        "Backspace" => PhysicalKey::Backspace,
-        "Delete" => PhysicalKey::Delete,
-        "Up" => PhysicalKey::ArrowUp,
-        "Down" => PhysicalKey::ArrowDown,
-        "Left" => PhysicalKey::ArrowLeft,
-        "Right" => PhysicalKey::ArrowRight,
-        "Home" => PhysicalKey::Home,
-        "End" => PhysicalKey::End,
-        "PageUp" => PhysicalKey::PageUp,
-        "PageDown" => PhysicalKey::PageDown,
-        "Insert" => PhysicalKey::Insert,
-        _ => return Err(unknown()),
-    };
-    Ok((key, s == "BackTab"))
+    let (_, key) = NAMED_KEYS
+        .iter()
+        .find(|(name, _)| *name == s)
+        .ok_or_else(unknown)?;
+    Ok((*key, s == "BackTab"))
 }
+
+/// The named keys a chord accepts (case-sensitive), besides `F1`..=`F24`.
+/// `BackTab` is Shift plus `Tab`. `phux send-keys` reads the same names.
+pub const NAMED_KEYS: &[(&str, PhysicalKey)] = &[
+    ("Tab", K::Tab),
+    ("BackTab", K::Tab),
+    ("Enter", K::Enter),
+    ("Esc", K::Escape),
+    ("Escape", K::Escape),
+    ("Space", K::Space),
+    ("Backspace", K::Backspace),
+    ("Delete", K::Delete),
+    ("Up", K::ArrowUp),
+    ("Down", K::ArrowDown),
+    ("Left", K::ArrowLeft),
+    ("Right", K::ArrowRight),
+    ("Home", K::Home),
+    ("End", K::End),
+    ("PageUp", K::PageUp),
+    ("PageDown", K::PageDown),
+    ("Insert", K::Insert),
+];
 
 const LETTERS: [PhysicalKey; 26] = [
     K::A,
