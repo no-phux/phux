@@ -418,10 +418,15 @@ impl ScriptSpec {
     }
 
     /// Acknowledge the first `acked` `ROUTE_INPUT`s, then go silent: a
-    /// command line that lands without its Enter.
+    /// command line that lands without its Enter. Only a server without
+    /// `ACKNOWLEDGED_INPUT` takes them as separate writes, so this one does
+    /// not advertise it.
     #[must_use]
     pub const fn wedge_input_after(mut self, acked: usize) -> Self {
         self.input_acks_left = Some(acked);
+        self.server_features = self
+            .server_features
+            .without(phux_protocol::caps::ServerFeature::AcknowledgedInput);
         self
     }
 

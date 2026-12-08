@@ -18,6 +18,7 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, keys, json) = (args.target, args.keys, args.json.json);
     ctx::run_local(socket, json, |ctx| {
+        phux_client::send_keys::check_keys(&keys).map_err(|err| key_spec_refusal(&err))?;
         let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             // Keys reach a Terminal only; a document's input is typed intents.
@@ -37,6 +38,24 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
             Ok(report_receipt(json, &panes, events))
         })
     })
+}
+
+/// A key argument that looks like a key name but is none: `invalid_key_spec`,
+/// exit 2, nothing sent. Shared with `phux agent send-keys`.
+pub(crate) fn key_spec_refusal(err: &phux_client::send_keys::KeySpecError) -> Refusal {
+    Refusal::new(
+        crate::commands::json_err::codes::INVALID_KEY_SPEC,
+        format!(
+            "key {} ('{}') is not a key: {}; nothing was sent",
+            err.index.saturating_add(1),
+            err.spec,
+            err.reason
+        ),
+        "key names: Enter, Tab, BTab, Escape, Space, BSpace, Up, Down, Left, Right, Home, \
+         End, PageUp (PPage), PageDown (NPage), Insert (IC), Delete (DC), F1-F24, each \
+         with optional C-/M-/S- prefixes. To type the word itself, use `phux paste`",
+        crate::exit_codes::EXIT_USAGE,
+    )
 }
 
 /// The receipt for input the server acknowledged: `{schema_version, sent,

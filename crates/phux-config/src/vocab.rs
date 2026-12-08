@@ -257,7 +257,8 @@ pub fn did_you_mean<'a>(input: &str, candidates: &[&'a str]) -> Option<&'a str> 
 }
 
 /// Levenshtein edit distance over `char`s (two-row dynamic program).
-fn levenshtein(a: &str, b: &str) -> usize {
+#[must_use]
+pub fn levenshtein(a: &str, b: &str) -> usize {
     let b_chars: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
     let mut cur: Vec<usize> = vec![0; b_chars.len() + 1];

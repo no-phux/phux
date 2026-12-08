@@ -496,3 +496,44 @@ async fn a_tombstone_after_the_write_is_a_departure_not_a_completion() {
         "{outcome:?}"
     );
 }
+
+/// Plain `phux send-keys TEXT Enter` against a server with
+/// `ACKNOWLEDGED_INPUT` is one `APPLY_INPUT` carrying every event, never one
+/// `ROUTE_INPUT` per event that another client's input could land between.
+#[tokio::test]
+async fn plain_send_keys_writes_text_and_enter_as_one_batch() {
+    let trace: WireTrace = Arc::new(Mutex::new(Vec::new()));
+    let script = Script::new(None)
+        .apply(vec![
+            refused(ErrorCode::ResourceExhausted),
+            CommandResult::Ok,
+        ])
+        .traced(Arc::clone(&trace));
+    let (_server, socket, seen) = serve(script);
+    let keys = ["echo client-a-1".to_owned(), "Enter".to_owned()];
+
+    let sent = phux_client::send_keys::send_counted(&socket, &ResourceId::local(7), &keys)
+        .await
+        .expect("acknowledged on the second attempt");
+
+    assert_eq!(sent, 2);
+    let observed = trace.lock().expect("trace").clone();
+    let batches: Vec<_> = observed
+        .iter()
+        .filter_map(|frame| match frame {
+            Observed::ApplyInput { events, .. } => Some(*events),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        batches,
+        [2, 2],
+        "a busy pane retries the whole batch: {observed:?}"
+    );
+    assert!(
+        !observed.contains(&Observed::Other),
+        "no per-event ROUTE_INPUT: {observed:?}"
+    );
+    let ids = seen.lock().expect("ids").clone();
+    assert_eq!(ids[0], ids[1], "the retry reuses its operation id");
+}

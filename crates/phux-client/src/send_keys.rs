@@ -4,120 +4,43 @@
 //! literal string typed character by character. A literal run immediately
 //! before `Enter` is instead one paste followed by the real key, so a
 //! paste-aware TUI can tell text from submission. Bytes go through the same
-//! [`StdinParser`] the interactive client uses, and events ride the
-//! side-effect-free `ROUTE_INPUT` command (docs/protocol.md): nothing attaches,
-//! subscribes, or resizes the pane.
+//! [`StdinParser`](crate::attach::input::StdinParser) the interactive client
+//! uses, and events ride the side-effect-free `ROUTE_INPUT` command
+//! (docs/protocol.md): nothing attaches, subscribes, or resizes the pane. A
+//! server with `ACKNOWLEDGED_INPUT` takes the whole list as one
+//! `APPLY_INPUT` instead, so another client's input cannot land between two
+//! of them.
+//!
+//! An argument is a key when it is one of these, matched ignoring case:
+//!
+//! - a `[keybindings]` key name
+//!   ([`NAMED_KEYS`](phux_config::keybind::NAMED_KEYS), `F1`..=`F24`) or a
+//!   tmux one (`PPage`, `NPage`, `PgUp`, `PgDn`, `IC`, `DC`, `BTab`,
+//!   `BSpace`, `Return`);
+//! - anything starting `C-`, `M-` or `S-` (stackable), followed by one ASCII
+//!   character or a key name.
+//!
+//! [`check_keys`] refuses an argument that looks like a key but is none: a
+//! modifier prefix without a key after it, `F` and digits outside 1-24, or
+//! a word with a capital first letter one edit from a key name of four or
+//! more letters starting with the same letter (`PageUpp`, `Entr`). Anything
+//! else is text, so lowercase words (`and`, `lift`) always type as written.
 
 use std::path::Path;
 
 use phux_protocol::ResourceId;
+use phux_protocol::caps::ServerFeature;
+use phux_protocol::ids::InputOperationId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
-use phux_protocol::wire::frame::{Command, CommandResult};
+use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode};
 
+use crate::agent_prompt::{ApplyVerdict, Refusal, SUBMIT_DEADLINE, backoff_schedule, classify};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::attach::input::StdinParser;
 
-/// The bytes of a named key (case-insensitive), if `arg` is one.
-fn named_key_bytes(arg: &str) -> Option<&'static [u8]> {
-    Some(match arg.to_ascii_lowercase().as_str() {
-        "enter" | "return" => b"\r",
-        "tab" => b"\t",
-        "escape" | "esc" => b"\x1b",
-        "space" => b" ",
-        "bspace" | "backspace" => b"\x7f",
-        "up" => b"\x1b[A",
-        "down" => b"\x1b[B",
-        "right" => b"\x1b[C",
-        "left" => b"\x1b[D",
-        "home" => b"\x1b[H",
-        "end" => b"\x1b[F",
-        _ => return None,
-    })
-}
-
-/// Translate one key-spec argument to the bytes a terminal would receive:
-/// named keys to their escape bytes, `C-<x>` to a control byte, `M-<x>`
-/// ESC-prefixed, anything else literal UTF-8.
-#[must_use]
-pub fn spec_to_bytes(arg: &str) -> Vec<u8> {
-    if let Some(bytes) = named_key_bytes(arg) {
-        return bytes.to_vec();
-    }
-    if let Some(rest) = strip_prefix_ci(arg, "c-")
-        && rest.chars().count() == 1
-        && let Some(c) = rest.chars().next()
-        && c.is_ascii()
-    {
-        return vec![(c.to_ascii_uppercase() as u8) & 0x1f];
-    }
-    if let Some(rest) = strip_prefix_ci(arg, "m-") {
-        let mut v = vec![0x1b];
-        v.extend_from_slice(rest.as_bytes());
-        return v;
-    }
-    arg.as_bytes().to_vec()
-}
-
-/// Case-insensitive prefix strip (so `C-` and `c-` both work).
-fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
-        Some(&s[prefix.len()..])
-    } else {
-        None
-    }
-}
-
-/// Translate all key-spec args into [`InputEvent`]s. A literal run followed
-/// by `Enter` becomes one trusted paste plus the key, so the server can
-/// bracket it when the pane has DEC mode 2004 on.
-#[must_use]
-pub fn events_for(args: &[String]) -> Vec<InputEvent> {
-    let mut parser = StdinParser::default();
-    let mut events = Vec::new();
-    let mut index = 0;
-
-    while index < args.len() {
-        if is_named_spec(&args[index]) {
-            events.extend(parser.feed(&spec_to_bytes(&args[index])));
-            index += 1;
-            continue;
-        }
-
-        let literal_start = index;
-        while index < args.len() && !is_named_spec(&args[index]) {
-            index += 1;
-        }
-        if index < args.len() && is_enter_spec(&args[index]) {
-            events.extend(parser.flush());
-            let data = args[literal_start..index]
-                .iter()
-                .flat_map(|arg| arg.bytes())
-                .collect();
-            events.push(InputEvent::Paste(PasteEvent {
-                trust: PasteTrust::Trusted,
-                data,
-            }));
-        } else {
-            for arg in &args[literal_start..index] {
-                events.extend(parser.feed(arg.as_bytes()));
-            }
-        }
-    }
-    events.extend(parser.flush());
-    events
-}
-
-fn is_enter_spec(arg: &str) -> bool {
-    matches!(arg.to_ascii_lowercase().as_str(), "enter" | "return")
-}
-
-fn is_named_spec(arg: &str) -> bool {
-    named_key_bytes(arg).is_some()
-        || strip_prefix_ci(arg, "c-").is_some_and(|rest| rest.chars().count() == 1)
-        || strip_prefix_ci(arg, "m-").is_some()
-}
+mod keys;
+pub use keys::{KeySpecError, check_keys, events_for};
 
 /// Send `keys` to a pre-resolved `pane` via `ROUTE_INPUT`.
 ///
@@ -136,8 +59,9 @@ pub async fn send_to(socket: &Path, pane: ResourceId, keys: &[String]) -> Result
 #[derive(Debug)]
 pub struct SendFailure {
     /// Input events the server acknowledged before the failure. Zero after a
-    /// connect failure or a refusal of the first event: nothing reached the
-    /// pane. Anything else means part of the keys did.
+    /// connect failure or a refusal of the first event (or of the whole
+    /// batch): nothing reached the pane. Anything else means part of the keys
+    /// did, or may have: a batch whose delivery is unknown counts in full.
     pub delivered: usize,
     /// Why it stopped.
     pub error: AttachError,
@@ -202,7 +126,8 @@ pub(crate) async fn route_keys(
         .map_err(|failure| failure.error)
 }
 
-/// [`route_keys`], counting the events acknowledged.
+/// [`route_keys`], counting the events acknowledged. One `APPLY_INPUT`
+/// when the server takes it, else one `ROUTE_INPUT` per event.
 async fn route_keys_counted(
     conn: &mut Connection,
     pane: &ResourceId,
@@ -210,6 +135,26 @@ async fn route_keys_counted(
 ) -> Result<usize, SendFailure> {
     let events = events_for(keys);
     let total = events.len();
+    let acknowledged = conn.negotiated_bootstrap().is_some_and(|negotiated| {
+        negotiated
+            .server_features
+            .contains(ServerFeature::AcknowledgedInput)
+    });
+    // ponytail: a batch over the APPLY_INPUT caps falls back to per-event
+    // ROUTE_INPUT, which another client can interleave; chunk it if that bites.
+    if acknowledged
+        && phux_client_core::input_replay::validate_apply_input_batch(&events).is_ok()
+        && let Some(applied) = apply_whole(conn, pane, events.clone()).await
+    {
+        return applied.map(|()| total).map_err(|error| SendFailure {
+            delivered: if matches!(error, Applied::Unknown(_)) {
+                total
+            } else {
+                0
+            },
+            error: error.into_attach(),
+        });
+    }
     for (delivered, event) in events.into_iter().enumerate() {
         // Id 1 may have been a preceding GET_STATE on this connection.
         let request_id = u32::try_from(delivered)
@@ -220,6 +165,87 @@ async fn route_keys_counted(
             .map_err(|error| SendFailure { delivered, error })?;
     }
     Ok(total)
+}
+
+/// Why one whole-batch `APPLY_INPUT` failed.
+enum Applied {
+    /// Nothing was written.
+    NotWritten(AttachError),
+    /// Some, all, or none of the batch may have reached the pane.
+    Unknown(String),
+}
+
+impl Applied {
+    fn into_attach(self) -> AttachError {
+        match self {
+            Self::NotWritten(error) => error,
+            Self::Unknown(message) => AttachError::Refused(message),
+        }
+    }
+}
+
+/// Write `events` to `pane` as one `APPLY_INPUT`, retried under one
+/// operation id while another batch holds the pane. `None` when a satellite
+/// cannot take it, which forwards nothing, so the caller may route instead.
+async fn apply_whole(
+    conn: &mut Connection,
+    pane: &ResourceId,
+    events: Vec<InputEvent>,
+) -> Option<Result<(), Applied>> {
+    let operation_id = InputOperationId::new(uuid::Uuid::new_v4().into_bytes())?;
+    let mut delays = backoff_schedule(&operation_id).into_iter();
+    loop {
+        let command = Command::ApplyInput {
+            operation_id,
+            terminal_id: pane.clone(),
+            events: events.clone(),
+        };
+        // Id 1 may have been a preceding GET_STATE on this connection; a
+        // retry follows a completed round trip, so id 2 is free again.
+        let reply = tokio::time::timeout(SUBMIT_DEADLINE, conn.request(2, command)).await;
+        let result = match reply {
+            Err(_elapsed) => {
+                return Some(Err(Applied::Unknown(format!(
+                    "no answer to APPLY_INPUT within {}s",
+                    SUBMIT_DEADLINE.as_secs()
+                ))));
+            }
+            Ok(Err(AttachError::Disconnected)) => {
+                return Some(Err(Applied::Unknown(AttachError::Disconnected.to_string())));
+            }
+            Ok(Err(error)) => return Some(Err(Applied::NotWritten(error))),
+            Ok(Ok(reply)) => reply.into_result_ignoring_interleaved(),
+        };
+        let CommandResult::Error { code, message } = &result else {
+            return Some(match classify(&result) {
+                ApplyVerdict::Acked => Ok(()),
+                _ => Err(Applied::Unknown(format!(
+                    "unexpected APPLY_INPUT answer: {result:?}"
+                ))),
+            });
+        };
+        match classify(&result) {
+            ApplyVerdict::Busy(_) => {
+                if let Some(delay) = delays.next() {
+                    tokio::time::sleep(delay).await;
+                    continue;
+                }
+            }
+            ApplyVerdict::Refused(Refusal::SatelliteTarget { .. })
+                if *code == ErrorCode::UnsupportedSatelliteRoute =>
+            {
+                return None;
+            }
+            ApplyVerdict::Unknown(_) if *code != ErrorCode::WrongResourceKind => {
+                return Some(Err(Applied::Unknown(message.clone())));
+            }
+            _ => {}
+        }
+        return Some(Err(Applied::NotWritten(AttachError::refusal(
+            *code,
+            message.clone(),
+        ))));
+    }
 }
 
 /// One `ROUTE_INPUT`. The interleave is safely ignored: this connection
@@ -242,55 +268,5 @@ async fn route_input(
             "ROUTE_INPUT",
             &other,
         ))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn key_specs_map_to_terminal_bytes() {
-        for (spec, bytes) in [
-            ("Enter", &b"\r"[..]),
-            ("tab", b"\t"),
-            ("Escape", b"\x1b"),
-            ("Up", b"\x1b[A"),
-            ("C-c", b"\x03"),
-            ("c-a", b"\x01"),
-            ("M-x", b"\x1bx"),
-            ("echo hi", b"echo hi"),
-        ] {
-            assert_eq!(spec_to_bytes(spec), bytes, "{spec}");
-        }
-    }
-
-    #[test]
-    fn literal_text_before_enter_becomes_submission_safe_paste() {
-        let events = events_for(&[
-            "Reply with ".to_owned(),
-            "OK".to_owned(),
-            "Enter".to_owned(),
-        ]);
-        assert_eq!(events.len(), 2, "got {events:?}");
-        assert_eq!(
-            events[0],
-            InputEvent::Paste(PasteEvent {
-                trust: PasteTrust::Trusted,
-                data: b"Reply with OK".to_vec(),
-            })
-        );
-        assert!(matches!(events[1], InputEvent::Key(_)));
-    }
-
-    #[test]
-    fn literal_text_without_enter_remains_character_keys() {
-        let events = events_for(&["ab".to_owned()]);
-        assert_eq!(events.len(), 2, "got {events:?}");
-        assert!(
-            events
-                .iter()
-                .all(|event| matches!(event, InputEvent::Key(_)))
-        );
     }
 }
