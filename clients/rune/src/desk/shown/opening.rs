@@ -11,13 +11,35 @@ use std::time::Duration;
 use super::super::{Desk, NoticeKind, link::Standing};
 
 const PATIENCE: f64 = 8.0;
+const SHOW_AFTER: f64 = 0.18;
 
 pub(in crate::desk) type Opening = HashMap<Option<ResourceId>, FirstFrame>;
 
 #[derive(Debug)]
 pub(in crate::desk) enum FirstFrame {
+    QuietUntil { show: f64, stall: f64 },
     WaitingUntil(f64),
     Stalled,
+}
+
+impl FirstFrame {
+    fn advance(&mut self, clock: f64, refused: bool, tx: &mut Tx) -> bool {
+        let until = match *self {
+            Self::QuietUntil { show, .. } if !refused && clock < show => return false,
+            Self::QuietUntil { stall, .. } if !refused && clock < stall => {
+                *self = Self::WaitingUntil(stall);
+                tx.wake_after(Duration::from_secs_f64(stall - clock));
+                return true;
+            }
+            Self::QuietUntil { stall, .. } | Self::WaitingUntil(stall) => stall,
+            Self::Stalled => return false,
+        };
+        if !refused && clock < until {
+            return false;
+        }
+        *self = Self::Stalled;
+        true
+    }
 }
 
 impl Desk {
@@ -83,17 +105,16 @@ impl Desk {
             .opening
             .entry(id.cloned())
             .or_insert_with(|| {
-                tx.wake_after(Duration::from_secs_f64(PATIENCE));
-                FirstFrame::WaitingUntil(self.clock + PATIENCE)
+                tx.wake_after(Duration::from_secs_f64(SHOW_AFTER));
+                FirstFrame::QuietUntil {
+                    show: self.clock + SHOW_AFTER,
+                    stall: self.clock + PATIENCE,
+                }
             });
-        let FirstFrame::WaitingUntil(until) = phase else {
-            return false;
-        };
-        if !refused && self.clock < *until {
-            return false;
-        }
-        *phase = FirstFrame::Stalled;
-        if self.connection.shown.is_some()
+        let changed = phase.advance(self.clock, refused, tx);
+        if changed
+            && matches!(phase, FirstFrame::Stalled)
+            && self.connection.shown.is_some()
             && id.as_ref().is_some_and(|id| {
                 self.connection
                     .wanted
@@ -106,7 +127,7 @@ impl Desk {
                 "That terminal hasn't opened. Choose it again or open another terminal.",
             );
         }
-        true
+        changed
     }
 
     fn view_refused(&self, pane: &ResourceId) -> bool {
@@ -129,6 +150,13 @@ impl Desk {
                 .values()
                 .any(|phase| matches!(phase, FirstFrame::Stalled)),
         }
+    }
+
+    pub(crate) fn opening_visible(&self, pane: &ResourceId) -> bool {
+        matches!(
+            self.connection.opening.get(&Some(pane.clone())),
+            Some(FirstFrame::WaitingUntil(_))
+        )
     }
 
     pub(crate) fn choose_terminal(&mut self) {
@@ -155,6 +183,24 @@ mod tests {
     use super::*;
     use crate::test_support::{self, terminal::Replica};
     use phux_client_core::layout::SplitDir;
+
+    #[test]
+    fn a_split_wait_is_quiet_until_it_takes_long_enough_to_notice() {
+        let replica = Replica::new(80, 24, 1);
+        let mut desk = replica.window();
+        let pane = ResourceId::local(2);
+        let mut tx = Tx::default();
+        desk.connection.layout = Some(LayoutNode::Leaf(pane.clone()));
+        assert!(!desk.tend_opening(&replica.client, &mut tx));
+        assert!(!desk.opening_visible(&pane));
+        desk.clock = SHOW_AFTER;
+        assert!(desk.tend_opening(&replica.client, &mut tx));
+        assert!(desk.opening_visible(&pane));
+        assert!(!desk.opening_stalled(Some(&pane)));
+        desk.clock = PATIENCE;
+        assert!(desk.tend_opening(&replica.client, &mut tx));
+        assert!(desk.opening_stalled(Some(&pane)));
+    }
 
     #[test]
     fn each_missing_split_gets_its_own_deadline_and_retires_on_removal() {

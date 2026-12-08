@@ -1,68 +1,16 @@
 //! The band over the terminal (kit `WindowTitlebar`) and what it says:
-//! the session and terminal on screen, the tabs, the link's trouble, the
-//! terminal's size while it changes, and the toolbar that shows on hover.
+//! the session and terminal on screen, the tabs, the terminal's size while
+//! it changes, and the toolbar that shows on hover.
 
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::TITLEBAR;
-use phux_client_runtime::control::Status;
 use phux_config_core::rune::{TabBar, TitleBar};
-use phux_design::State;
 use rune::{ChromeInsets, Color, Edge, El, el, row, text};
 use rune_kit::WindowTitlebar;
 
-use super::{Desk, Paint, Shortcut, Tokens, badge, icons, tabs, tip};
+use super::{Desk, Paint, Shortcut, Tokens, icons, tabs, tip};
 use crate::ui::controls::terminal_icon_press;
 use crate::ui::{PAD, motion, stage_gutters};
-
-/// How the link is, when it isn't simply up: a healthy window says nothing.
-/// Each state is the status ladder's mark, a sentence-case word and the
-/// state's tone together (docs/design-language.md): on the way up is the
-/// working tone's `Connecting…`, gone is the failed tone's `Lost`.
-fn link_trouble(desk: &Desk, t: &Tokens) -> Option<El> {
-    match desk.connection.status {
-        _ if desk.connection.client.is_none() && desk.link_word() != "connecting" => Some(lost(t)),
-        Status::Attached => None,
-        // Negotiated is a step on the way up, not a state to read.
-        Status::Idle | Status::Connecting | Status::Negotiated => Some(link_status(
-            t,
-            "link-connecting",
-            State::Working,
-            "Connecting…",
-        )),
-        Status::Closed | Status::Failed => Some(lost(t)),
-    }
-}
-
-fn lost(t: &Tokens) -> El {
-    let word = sentence(State::Lost.word().unwrap_or("lost"));
-    link_status(t, "link-lost", State::Lost, &word)
-}
-
-/// `word` with its first letter capital, as a status reads alone.
-fn sentence(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
-    })
-}
-
-/// The link's state in the title bar: `state`'s mark and `word` in its
-/// tone, spoken once as the word.
-fn link_status(t: &Tokens, key: &'static str, state: State, word: &str) -> El {
-    let tone = t.status.state(state).tone.ink;
-    row()
-        .key(key)
-        .gap(t.space.s1)
-        .items_center()
-        .label(word.to_owned())
-        .child(badge::mark(t, state, t.icon.size.xs).a11y_hidden())
-        .child(
-            text(word.to_owned())
-                .font(t.ty.caption.medium())
-                .color(tone)
-                .a11y_hidden(),
-        )
-}
 
 /// `e`, out of the accessibility tree when it says nothing: a reader
 /// would stop on an empty label.
@@ -297,9 +245,6 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         .tabs(lane);
     for item in crate::features::titlebar(desk, p) {
         bar = bar.trailing(item);
-    }
-    if let Some(trouble) = link_trouble(desk, t) {
-        bar = bar.trailing(trouble);
     }
     if let Some(pill) = super::super::updates::pill(desk, p) {
         bar = bar.trailing(pill);

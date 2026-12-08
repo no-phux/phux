@@ -57,12 +57,6 @@ pub(super) fn repairs(desk: &Desk, standing: &Standing) -> bool {
     desk.native.is_some() && desk.unpaired() && matches!(standing, Standing::Unreachable(_))
 }
 
-/// Whether the phone app's dial has outlasted a healthy one: `standing`
-/// then carries what to check, and trying again is offered beside it.
-pub(super) const fn slow_dial(desk: &Desk, standing: &Standing) -> bool {
-    desk.native.is_some() && matches!(standing, Standing::Connecting(why) if !why.is_empty())
-}
-
 /// Back to the host's pairing, which is where the phone's computers are.
 pub(super) const fn pair_again(key: &'static str) -> Act {
     Act::new("Pair again", key, Desk::toggle_machines)
@@ -247,11 +241,15 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .border(s.hairline, r.border.base.paint())
         .no_window_drag()
         .child(content);
-    col()
-        .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
-        .px(s.s3)
-        .items_center()
-        .child(t.elevate(card, super::Tier::Raised))
+    super::super::motion::connection_notice(
+        col()
+            .key("reconnect-feedback")
+            .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
+            .px(s.s3)
+            .items_center()
+            .child(t.elevate(card, super::Tier::Raised)),
+        t,
+    )
 }
 
 /// A phone's empty list on the raised tier: its symbol, what is missing

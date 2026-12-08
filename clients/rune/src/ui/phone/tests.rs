@@ -58,10 +58,14 @@ fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
     let mut desk = crate::test_support::settings_window().with_phone(true);
     desk.settings.theme = None;
     desk.settings_open = false;
-    // No terminal yet: the black one starts on, so a light-mode phone
-    // does not open on a white page between a dark launch and terminal.
-    assert_eq!(terminal_ground(&desk), Color::BLACK);
-    assert_eq!(edge_color(&desk), Color::BLACK);
+    // Before a frame arrives the phone already uses its terminal palette.
+    for (dark, theme) in [(true, "phux"), (false, "phux-light")] {
+        desk.follow_appearance(dark);
+        let expected = crate::theme::color(crate::theme::find(theme).unwrap().background);
+        assert_eq!(terminal_ground(&desk), expected);
+        assert_eq!(edge_color(&desk), expected);
+    }
+    desk.follow_appearance(true);
     let sheets = page_look(&desk);
     assert_eq!(
         crate::theme::on_fill(sheets.roles.layer.raised.paint()),

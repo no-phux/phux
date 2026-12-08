@@ -5,7 +5,7 @@
 
 use rune::{Cx, El, col, el};
 
-use super::{motion, notices, page_look, top_bar_slot};
+use super::{Look, bars::tab_pills, motion, notices, page_look, top_bar_slot};
 use crate::desk::Desk;
 use crate::desk::surfaces::Surface;
 use crate::ui::tokens::Tokens;
@@ -14,6 +14,20 @@ use crate::ui::{Cover, settings, spatial};
 /// Where a phone modal paints: over the content, the dock and every frame
 /// under it.
 pub(in crate::ui) const FRONT: i16 = 2;
+
+/// The tab dock sits outside the content frame, below its overlays. Hold
+/// its room before the first pane so the canvas opens at its final size.
+pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
+    if desk.settings_open {
+        return None;
+    }
+    tab_pills(desk, p).or_else(|| {
+        desk.connection
+            .shown
+            .is_none()
+            .then(|| el().h(p.space.touch_min).inert())
+    })
+}
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own
 /// the dock that [`super::view`] ends the top one with. `region` is the room above

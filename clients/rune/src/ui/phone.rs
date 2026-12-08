@@ -30,9 +30,9 @@ pub(super) mod motion;
 pub(super) mod navigation;
 pub(super) mod sheet;
 use accessory::accessory;
-use bars::{tab_pills, top_bar};
-use frames::surfaces;
+use bars::top_bar;
 pub(in crate::ui) use frames::{FRONT, frame, scrim_frame};
+use frames::{surfaces, tab_dock};
 use keyboard::keyboard;
 
 /// What the phone styles with: the phone form's tokens for a ground, its
@@ -181,15 +181,10 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let shown = rune::Live::new(if owned.is_some() { 0.0 } else { 1.0 });
     let behind = dock().live_opacity(&shown);
     let idle = owned.is_none().then(idle_focus).flatten();
-    // The canvas dock is outside the content overlays, like the key rail:
-    // a reconnect banner must stop above it rather than cover its controls.
-    let tabs = (!desk.settings_open)
-        .then(|| tab_pills(desk, controls))
-        .flatten();
     let root = col().key("phone").w_full().h_full();
     super::glassed(root, fill, desk.glass(), &p)
         .child(content)
-        .children(tabs)
+        .children(tab_dock(desk, controls))
         .children(frames)
         .children(owned)
         .child(behind)
@@ -197,8 +192,8 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before
-/// a terminal is on screen it is the theme's, or the black a terminal
-/// starts on: never the system's light page behind a dark launch.
+/// a terminal is on screen, use the same theme the runtime will give its
+/// first frame. A program may supply its own background once it arrives.
 pub(super) fn terminal_ground(desk: &Desk) -> Color {
     let frame = desk
         .connection
@@ -208,8 +203,8 @@ pub(super) fn terminal_ground(desk: &Desk) -> Color {
         .and_then(|(client, shown)| client.acquire_view(shown.view?));
     frame.map_or_else(
         || {
-            let theme = desk.theme();
-            theme.map_or(Color::BLACK, |theme| crate::theme::color(theme.background))
+            let [r, g, b] = desk.terminal_theme().background;
+            crate::grid::color(phux_client_runtime::publication::Rgb { r, g, b })
         },
         |frame| crate::grid::background(&frame),
     )

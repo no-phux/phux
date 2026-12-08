@@ -1,7 +1,63 @@
 //! The window's words about itself, on a desktop and on the phone app.
 
 use super::*;
+use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
+
+#[test]
+fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
+    use crate::test_support::{drive, live, terminal::Replica};
+    use std::time::Duration;
+
+    for (phone, size, sidebar) in [
+        (false, (1100.0, 720.0), true),
+        (false, (640.0, 360.0), false),
+        (true, (320.0, 568.0), false),
+    ] {
+        let replica = Replica::new(80, 24, 1);
+        let mut desk = replica.window().with_phone(phone);
+        replica.show(&mut desk);
+        desk.window_laid_out([size.0, size.1]);
+        desk.sidebar_open = sidebar;
+        let shown = desk.connection.shown.take();
+        let layout = desk.connection.layout.take();
+        desk.connection.status = Status::Connecting;
+        let mut rt = live::live(desk, size, rune::Env::new(true, 1.0));
+        let wait = drive::rect(&rt, "placeholder-title");
+        let stage_key = if phone { "phone-stage" } else { "terminal" };
+        let terminal = drive::rect(&rt, stage_key);
+        assert!(rt.find("link-connecting").is_none());
+        assert!(rt.find("phone-keyboard").is_none());
+        assert!(rt.find("placeholder-machines").is_none());
+
+        rt.update(|d, _| d.connection.status = Status::Attached);
+        rt.frame(drive::TICK);
+        assert_eq!(drive::rect(&rt, "placeholder-title"), wait);
+
+        rt.update(move |d, _| {
+            d.connection.shown = shown;
+            d.connection.layout = layout;
+        });
+        rt.frame(drive::TICK);
+        assert!(rt.presented("placeholder-title").is_none());
+        assert_eq!(drive::rect(&rt, stage_key), terminal);
+        assert!(
+            rt.find(&crate::ui::element_keys::pane_card(&replica.terminal))
+                .is_some()
+        );
+        assert!(rt.find("phone-keyboard").is_none());
+
+        rt.update(|d, _| {
+            d.connection.shown = None;
+            d.connection.layout = None;
+            d.connection.status = Status::Connecting;
+            d.link.down_for(Duration::from_secs(2));
+        });
+        rt.frame(drive::TICK);
+        assert!(rt.find("placeholder-retry").is_some());
+        assert!(rt.find("placeholder-machines").is_some());
+    }
+}
 
 #[test]
 fn settings_open_from_the_titlebar_with_or_without_the_sidebar() {

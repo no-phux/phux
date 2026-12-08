@@ -82,15 +82,14 @@ impl Desk {
         self.window_h > 0.0 && self.window_h <= phux_design::tokens::LAYOUT.breakpoint.desktop_min_h
     }
 
-    /// The window is one surface: a desk with its sidebar away and one pane
-    /// on screen. The pane loses its card and runs edge to edge, the
-    /// window's controls sitting on its ground, as a terminal window's do.
+    /// With the sidebar away, one pane or the stage waiting for it is an
+    /// edge-to-edge surface, with the window controls on the same ground.
     pub fn flush(&self) -> bool {
         self.phone.is_none()
             && !self.sidebar_docked()
             && matches!(
                 self.connection.layout,
-                Some(phux_client_core::layout::LayoutNode::Leaf(_))
+                None | Some(phux_client_core::layout::LayoutNode::Leaf(_))
             )
     }
 

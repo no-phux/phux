@@ -341,13 +341,17 @@ impl Desk {
     }
 
     fn install_terminal_theme(&self) {
-        let theme = self.theme();
-        self.worn.set(theme);
+        self.worn.set(self.theme());
         if let Some(client) = &self.connection.client {
-            let dark = self.system_dark.get().unwrap_or(true);
-            let theme = theme.map_or_else(|| Theme::system_terminal(dark), Theme::terminal);
+            let theme = self.terminal_theme();
             client.with_control(|control| control.set_terminal_theme(Some(theme)));
         }
+    }
+
+    pub(crate) fn terminal_theme(&self) -> phux_client_runtime::engine::TerminalTheme {
+        let dark = self.system_dark.get().unwrap_or(true);
+        self.theme()
+            .map_or_else(|| Theme::system_terminal(dark), Theme::terminal)
     }
 
     /// The theme this window wears: the viewed machine's own, a satellite's

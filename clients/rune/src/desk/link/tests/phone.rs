@@ -246,13 +246,23 @@ fn the_phones_placeholder_offers_what_can_help() {
             // Unanswered: try again, or go elsewhere.
             let [pair, retry, machines] = keys(unshown(UNANSWERED));
             assert!(pair.is_none() && retry.is_some() && machines.is_some_and(|h| h >= 44.0));
-            // Dialing says nothing at first, then offers a retry beside its hint.
+            // While opening the workspace, Connections is already in the
+            // top bar. Recovery actions only enter the stage if dialing drags.
             let mut dialing = unshown(UNANSWERED);
             dialing.connection.status = Status::Connecting;
             dialing.connection.error = None;
             dialing.link.down_since = None;
-            let [pair, retry, machines] = keys(dialing);
-            assert!(pair.is_none() && retry.is_none() && machines.is_some());
+            let mut rt = drawn(dialing, PHONE);
+            for key in [
+                "placeholder-pair",
+                "placeholder-retry",
+                "placeholder-machines",
+            ] {
+                assert!(rt.find(key).is_none());
+            }
+            assert!(rt.accessibility_action("phone-place", Action::Click, None));
+            rt.frame(0.0);
+            assert!(rt.state.native.as_ref().unwrap().connection_requested);
             let mut slow = unshown(UNANSWERED);
             slow.connection.status = Status::Connecting;
             slow.connection.error = None;

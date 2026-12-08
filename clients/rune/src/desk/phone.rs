@@ -242,7 +242,10 @@ fn steps(travel: f32) -> i32 {
 impl Desk {
     #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
-        self.phone = phone.then(Phone::default);
+        self.phone = phone.then(|| Phone {
+            keyboard: false,
+            ..Phone::default()
+        });
         self
     }
 

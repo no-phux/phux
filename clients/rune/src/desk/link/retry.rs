@@ -19,6 +19,9 @@ impl Desk {
         }
         if self.link_is_up() {
             let was_down = self.link.down_since.is_some();
+            if self.link.warned && self.connection.shown.is_some() {
+                tx.animated();
+            }
             self.link.up();
             return was_down;
         }
@@ -30,6 +33,9 @@ impl Desk {
         // The banner has nothing else to redraw it.
         let due = self.link.is_down_for(BANNER_AFTER);
         let warn = due && !std::mem::replace(&mut self.link.warned, due);
+        if warn && self.connection.shown.is_some() {
+            tx.animated();
+        }
         let dead = self
             .connection
             .client
@@ -87,5 +93,50 @@ mod tests {
         assert_eq!(backoff(3), Duration::from_secs(16));
         assert_eq!(backoff(9), RETRY_CEILING);
         assert_eq!(backoff(u32::MAX), RETRY_CEILING);
+    }
+
+    #[test]
+    fn reconnect_feedback_fades_without_moving_the_terminal() {
+        use crate::test_support::{drive, live, terminal::Replica};
+        use phux_client_runtime::control::Status;
+
+        for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
+            for reduced in [false, true] {
+                let replica = Replica::new(80, 24, 1);
+                let mut desk = replica.window().with_phone(phone);
+                replica.show(&mut desk);
+                let mut rt = live::live(desk, size, rune::Env::new(true, 1.0));
+                rt.set_system_reduced_motion(reduced);
+                drive::settle_layout(&mut rt);
+                let key = crate::ui::element_keys::pane_card(&replica.terminal);
+                let pane = drive::rect(&rt, &key);
+                rt.update(|d, tx| {
+                    d.connection.status = Status::Connecting;
+                    d.tend_link(tx);
+                });
+                rt.frame(drive::TICK);
+                assert!(rt.find("reconnect-banner").is_none());
+
+                rt.update(|d, tx| {
+                    d.link.down_for(BANNER_AFTER);
+                    assert!(d.tend_link(tx));
+                });
+                drive::run_frames(&mut rt, 3);
+                let opacity = rt.presented("reconnect-banner").expect("shown banner").1;
+                assert_eq!(opacity < 0.99, !reduced, "phone={phone}, opacity={opacity}");
+                assert_eq!(drive::rect(&rt, &key), pane);
+                drive::settle_animations(&mut rt);
+
+                rt.update(|d, tx| {
+                    d.connection.status = Status::Attached;
+                    assert!(d.tend_link(tx));
+                });
+                drive::run_frames(&mut rt, 3);
+                assert_eq!(rt.presented("reconnect-banner").is_none(), reduced);
+                drive::settle_animations(&mut rt);
+                assert!(rt.presented("reconnect-banner").is_none());
+                assert_eq!(drive::rect(&rt, &key), pane);
+            }
+        }
     }
 }

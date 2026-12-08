@@ -231,6 +231,11 @@ impl Desk {
         })))
     }
 
+    /// Reserve detailed connection feedback for a wait people can act on.
+    pub(crate) fn connection_wait_is_slow(&self) -> bool {
+        self.link.is_down_for(BANNER_AFTER)
+    }
+
     /// The machine refused this window's credential: pairing again is the
     /// only way back.
     pub fn unpaired(&self) -> bool {

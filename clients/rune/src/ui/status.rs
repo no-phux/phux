@@ -5,6 +5,7 @@ use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
 use phux_design::State;
+use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 
@@ -95,7 +96,11 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             ),
         ),
         Standing::Unreachable(why) => ("Can't reach phux", why.clone()),
-        Standing::Connecting(why) => ("Connecting…", why.clone()),
+        Standing::Connecting(why) if why.is_empty() => (
+            "Still connecting…",
+            format!("Waiting for phux on {machine} to respond."),
+        ),
+        Standing::Connecting(why) => ("Still connecting…", why.clone()),
         Standing::Closed(why) => ("Disconnected", why.clone()),
         Standing::NoSessions => (
             "No sessions",
@@ -219,9 +224,7 @@ fn said(desk: &Desk, standing: &Standing) -> (String, String) {
 /// whether this computer's can fix it.
 fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
     Some(match standing {
-        Standing::Starting | Standing::Installing | Standing::Connecting(_) | Standing::Opening => {
-            return None;
-        }
+        Standing::Starting | Standing::Installing | Standing::Opening => return None,
         Standing::NoCli(None) => {
             Act::new("Install phux", "placeholder-install", Desk::install_phux)
         }
@@ -239,7 +242,10 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
                 d.updater.check_now();
             })
         }
-        Standing::Incompatible(_) | Standing::Unreachable(_) | Standing::Closed(_) => retry(),
+        Standing::Incompatible(_)
+        | Standing::Unreachable(_)
+        | Standing::Closed(_)
+        | Standing::Connecting(_) => retry(),
     })
 }
 
@@ -290,45 +296,76 @@ fn title_line(title: String, failed: bool, t: &Tokens) -> El {
         )
 }
 
-/// What stands in for the terminal, and what can be done about it.
-pub(super) fn placeholder(desk: &Desk, p: &Tokens) -> El {
-    let t = p;
-    let standing = desk.standing();
+/// Before inventory and the first terminal arrive, launch has one face.
+/// These intermediate steps often complete between two frames.
+fn workspace_wait(phone: bool, t: &Tokens) -> El {
+    let font = if phone { t.phone.lead } else { t.ty.lead };
+    col()
+        .key("placeholder")
+        .w_full()
+        .max_w(STATUS.placeholder_w)
+        .px(t.space.sheet_pad)
+        .gap(t.space.s2)
+        .items_center()
+        .child(
+            rune::icon(&icons::PROMPT, t.icon.size.lg)
+                .color(t.roles.text.dim.paint())
+                .a11y_hidden(),
+        )
+        .child(
+            text("Opening workspace…")
+                .key("placeholder-title")
+                .font(font.medium())
+                .color(t.roles.text.text.paint())
+                .align(rune::Align::Center)
+                .wrap()
+                .role("status"),
+        )
+}
+
+fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
     let native = desk.native.is_some();
-    let (title, detail) = said(desk, &standing);
     // The phone app has no updater, and its other computers are in its host.
-    let updates = !native && updates_can_fix(&standing, desk.machines.current.is_some());
-    let repair = phone::repairs(desk, &standing);
+    let updates = !native && updates_can_fix(standing, desk.machines.current.is_some());
+    let repair = phone::repairs(desk, standing);
     let elsewhere = if native {
         "Change computer…"
     } else {
         "Other machines…"
     };
-    let failed = matches!(
-        standing,
-        Standing::Unreachable(_) | Standing::Incompatible(_) | Standing::NoCli(Some(_))
-    );
-    let acts: Vec<Act> = repair
+    repair
         .then(|| phone::pair_again("placeholder-pair"))
         .into_iter()
-        .chain(remedy(&standing, updates))
-        .chain((standing == Standing::OpeningStalled).then(refresh_streams))
+        .chain(remedy(standing, updates))
+        .chain((*standing == Standing::OpeningStalled).then(refresh_streams))
         .chain(desk.can_review_raw_relaunch().then(|| {
             Act::new("Review raw recipe…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
         }))
-        // Words under the phone's dial mean it has gone on long enough to
-        // act on.
-        .chain(phone::slow_dial(desk, &standing).then(retry))
         // A server updated from elsewhere never says so.
         .chain(updates.then(retry))
         // Pairing again already goes where the phone's computers are.
         .chain((!repair).then(|| {
             Act::new(elsewhere, "placeholder-machines", Desk::toggle_machines).secondary()
         }))
-        .collect();
+        .collect()
+}
+
+/// What stands in for the terminal, and what can be done about it.
+pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
+    let standing = desk.standing();
+    if matches!(standing, Standing::Starting | Standing::Opening)
+        || (matches!(standing, Standing::Connecting(_)) && !desk.connection_wait_is_slow())
+    {
+        return workspace_wait(desk.phone.is_some(), t);
+    }
+    let (title, detail) = said(desk, &standing);
+    let failed = matches!(
+        standing,
+        Standing::Unreachable(_) | Standing::Incompatible(_) | Standing::NoCli(Some(_))
+    );
+    let acts = stage_actions(desk, &standing);
     let extra = match standing {
         Standing::Installing => Some(progress("Installing phux", t)),
-        Standing::Starting => Some(progress("Starting phux", t)),
         Standing::NoCli(_) => Some(install_line(t)),
         _ => None,
     };
@@ -357,32 +394,43 @@ pub(super) fn placeholder(desk: &Desk, p: &Tokens) -> El {
         .max_w(STATUS.placeholder_w)
         .px(s.sheet_pad)
         .child(title_line(title, failed, t))
-        .child(
+        .children((!detail.is_empty()).then(|| {
             text(detail)
                 .font(t.ty.label)
                 .color(t.roles.text.dim.paint())
                 .align(rune::Align::Center)
-                .wrap(),
-        )
+                .wrap()
+        }))
         .children(extra)
         .child(buttons)
 }
 
-/// A phone's pane whose first frame has not arrived: the stage's calm
-/// opening state, never drawn over terminal text.
-pub(super) fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
-    if !phone && !stalled {
-        return text("Opening…")
-            .font(p.ty.caption)
-            .color(p.roles.text.dim.paint());
+/// Feedback in one pane whose first frame has not arrived. Leave a new split
+/// quiet during the brief wait its neighbor is already moving through.
+pub(super) fn opening(desk: &Desk, id: &ResourceId, p: &Tokens) -> Option<El> {
+    if desk.opening_stalled(Some(id)) {
+        return Some(stalled_pane(desk, p));
     }
-    let standing = if stalled {
-        Standing::OpeningStalled
-    } else {
-        Standing::Opening
-    };
+    desk.opening_visible(id).then(|| {
+        let font = if desk.phone.is_some() {
+            p.phone.body
+        } else {
+            p.ty.caption
+        };
+        text("Opening terminal…")
+            .key("pane-opening")
+            .font(font)
+            .color(p.roles.text.dim.paint())
+            .align(rune::Align::Center)
+            .wrap()
+            .role("status")
+    })
+}
+
+fn stalled_pane(desk: &Desk, p: &Tokens) -> El {
+    let standing = Standing::OpeningStalled;
     let (title, detail) = words(&standing, "", false);
-    if !phone {
+    if desk.phone.is_none() {
         return col()
             .center()
             .gap(p.space.s2)
@@ -397,7 +445,7 @@ pub(super) fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
         failed: false,
     };
     let actions = [choose_terminal(), refresh_streams().secondary()];
-    phone::stage(&said, if stalled { &actions } else { &[] }, None, p)
+    phone::stage(&said, &actions, None, p)
 }
 
 /// Over panes that have stopped updating: what happened, and a way to act.
@@ -467,15 +515,16 @@ pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
                 ),
         )
         .children(Act::prioritized(&actions).map(|act| act.button(t)));
-    Some(
+    Some(super::motion::connection_notice(
         col()
+            .key("reconnect-feedback")
             .absolute(0.0, phone::banner_top(desk))
             .w_full()
             .px(s.s3)
             .items_center()
-            .transition(super::motion::fade(t))
             .child(Surface::new(Tier::Raised).dress(surface, t)),
-    )
+        t,
+    ))
 }
 
 #[cfg(test)]

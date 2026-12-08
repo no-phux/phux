@@ -3,12 +3,19 @@ use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, grid};
+use crate::desk::link::Standing;
 use crate::ui::icons;
 use crate::ui::tokens::Paint;
 
 pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
     if desk.connection.topology.is_none() {
-        return loading(desk, p);
+        return match desk.standing() {
+            Standing::Starting
+            | Standing::Installing
+            | Standing::Connecting(_)
+            | Standing::Opening => loading(desk, p),
+            _ => unavailable(p),
+        };
     }
     if !query.trim().is_empty() {
         return no_matches(p);
@@ -41,6 +48,30 @@ pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
                 .font(p.phone.body)
                 .color(p.roles.text.dim.paint())
                 .align(rune::Align::Center)
+                .wrap(),
+        )
+}
+
+/// The inventory can't arrive until its connection is repaired. The
+/// Connections row above the list still leads to that computer.
+fn unavailable(p: &Look) -> El {
+    col()
+        .key("phone-session-unavailable")
+        .w_full()
+        .px(grid::inset(p))
+        .py(p.space.s2)
+        .gap(p.space.s2)
+        .child(
+            text("Sessions unavailable")
+                .font(p.phone.lead.semibold())
+                .color(p.roles.text.text.paint())
+                .wrap()
+                .role("heading"),
+        )
+        .child(
+            text("Reconnect to see your sessions.")
+                .font(p.phone.body)
+                .color(p.roles.text.dim.paint())
                 .wrap(),
         )
 }

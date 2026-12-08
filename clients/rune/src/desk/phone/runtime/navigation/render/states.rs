@@ -157,7 +157,7 @@ fn the_phone_stage_stacks_its_actions_as_full_width_touch_targets() {
 /// A phone with a layout but no pane chosen yet says what is coming,
 /// instead of a blank stage; a calm wait offers no Retry.
 #[test]
-fn a_phone_with_no_pane_chosen_says_a_terminal_is_opening() {
+fn a_phone_with_no_pane_chosen_says_the_workspace_is_opening() {
     let (_, mut rt) = detailed();
     rt.set_viewport((393.0, 852.0), 1.0);
     rt.update(|d, tx| arrange(d, "opening", tx));
@@ -166,8 +166,22 @@ fn a_phone_with_no_pane_chosen_says_a_terminal_is_opening() {
     assert!(
         rt.accessibility_json()
             .to_string()
-            .contains("Opening terminal")
+            .contains("Opening workspace")
     );
     assert!(rt.find("placeholder-retry").is_none());
     assert!(rt.find("phone-spatial-stage").is_none());
+}
+
+#[test]
+fn sessions_dont_show_loading_when_the_computer_is_unreachable() {
+    let (_, mut rt) = detailed();
+    rt.update(|d, tx| {
+        arrange(d, "unreachable", tx);
+        d.connection.topology = None;
+        d.open_phone_sessions();
+    });
+    settle_for_snapshot(&mut rt);
+    assert!(rt.find("phone-session-loading").is_none());
+    assert!(rt.find("phone-session-unavailable").is_some());
+    assert!(rt.find("phone-session-connections").is_some());
 }

@@ -287,8 +287,10 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let Some((frame, view)) = frame else {
         perf::ACQUIRE_REJECTED.incr();
         let ground = t.roles.layer.ground.paint();
-        let words = super::status::opening(desk.opening_stalled(Some(id)), desk.phone.is_some(), t);
-        let opening = host.fill(ground).center().child(words);
+        let opening = host
+            .fill(ground)
+            .center()
+            .children(super::status::opening(desk, id, t));
         let opening = headed(desk, id, several, focused, opening, t);
         return keyed(desk, id, framed(desk, id, opening, ground, lit, t), t);
     };

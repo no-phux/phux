@@ -156,6 +156,10 @@ pub fn run_desktop() {
     let app = app
         .init(move || {
             let mut desk = Desk::new(&resolved).with_phone(phone);
+            // Use the requested geometry before the root reports its first
+            // layout, so the sidebar doesn't resize under the launch message.
+            let zoom = desk.ui_zoom();
+            desk.window_laid_out([size.0 / zoom, size.1 / zoom]);
             desk.machines.window = Some(window.clone());
             desk.onboarding.dock.window = Some(window);
             desk.machines.pending = argv_links;

@@ -27,6 +27,19 @@ pub(crate) fn fade(t: &Tokens) -> Transition {
     gate(t, Transition::opacity())
 }
 
+/// A connection notice fades where it stands. When motion is reduced it
+/// goes away on the same frame that the terminal becomes interactive again.
+pub(crate) fn connection_notice(e: El, t: &Tokens) -> El {
+    // The card and its text are one surface; their children have no
+    // independent entrance when the card itself is already doing the work.
+    let e = e.instant_changes();
+    if t.motion.reduced {
+        e.instant_entrances().transition(Transition::none())
+    } else {
+        e.transition(fade_on(t.motion.press, t))
+    }
+}
+
 /// The share of an entrance's presence its fade runs over, from its start.
 const SOLID_IN: (f32, f32) = (0.0, 0.3);
 /// The share of an exit's presence its fade runs over, from its start.
