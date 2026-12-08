@@ -72,6 +72,24 @@ impl Desk {
     /// and then every other session's, so no session is left empty until
     /// someone visits it.
     pub fn restore_session(&mut self) {
+        if self.connection.client.is_none() {
+            return;
+        }
+        // Restoring is a fresh choice of what to show. The restarted server
+        // numbers its terminals afresh, so a request for an old terminal
+        // id, still waiting from before the restart, would name whichever
+        // terminal now holds that number and is refused: drop requests for
+        // terminals no longer listed, so the restored one opens on its own.
+        let stale: Vec<_> = (self.connection.view_intents.keys())
+            .filter(|id| !self.lists_resource(id))
+            .cloned()
+            .collect();
+        for id in &stale {
+            self.connection.view_intents.remove(id);
+        }
+        if (self.connection.wanted.as_ref()).is_some_and(|(id, _)| !self.lists_resource(id)) {
+            self.connection.wanted = None;
+        }
         let Some(client) = &self.connection.client else {
             return;
         };

@@ -4,7 +4,10 @@
 use phux_client_runtime::control::Status;
 use phux_client_runtime::reconnect::{AUTHORITY_CHANGED, is_fatal_refusal_detail};
 
-use super::{BANNER_AFTER, Desk, incompatible};
+use super::{BANNER_AFTER, Desk, Instant, incompatible};
+
+/// How long the phone's own restore may take before Restore is offered.
+const RESTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// What the phone app says once its computer has refused its credential.
 pub(super) const UNPAIRED: &str = "This computer no longer accepts this phone. Pair again.";
@@ -92,6 +95,8 @@ pub enum Standing {
     NoTerminals,
     /// A server restart ended this many of the selected session's terminals.
     Ended(usize),
+    /// The phone is bringing back this many terminals a restart ended.
+    Restoring(usize),
     /// Nothing is wrong; a terminal is on its way.
     Opening,
     /// No first frame arrived, or the original view is no longer available.
@@ -192,11 +197,36 @@ impl Desk {
             {
                 match self.ended_by_restart().len() {
                     0 => Standing::NoTerminals,
+                    ended if self.restoring() => Standing::Restoring(ended),
                     ended => Standing::Ended(ended),
                 }
             }
             _ => Standing::Opening,
         }
+    }
+
+    /// A phone back on a server that restarted brings back what the restart
+    /// ended in the session it shows, once a connection, rather than waiting
+    /// on a Restore tap. True when it started.
+    pub(super) fn restore_on_return(&mut self) -> bool {
+        let epoch = self.connection.view_epoch;
+        if self.phone.is_none() || self.link.restoring.is_some_and(|(at, _)| at == epoch) {
+            return false;
+        }
+        if !matches!(self.inventory(), Standing::Ended(_)) {
+            return false;
+        }
+        self.link.restoring = Some((epoch, Instant::now()));
+        self.restore_session();
+        true
+    }
+
+    /// Whether the phone's own restore is still on its way. Past
+    /// [`RESTORE_PATIENCE`] the Restore button comes back.
+    fn restoring(&self) -> bool {
+        self.link.restoring.is_some_and(|(epoch, since)| {
+            epoch == self.connection.view_epoch && since.elapsed() < RESTORE_PATIENCE
+        })
     }
 
     /// What to say over panes that have stopped updating. Silent for the
@@ -267,3 +297,6 @@ impl Desk {
         }
     }
 }
+
+#[cfg(test)]
+mod restore_tests;
