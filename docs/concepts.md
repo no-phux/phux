@@ -119,7 +119,10 @@ key, new process.
 | server crash, `phux kill --server`, reboot   | end          | come back             | lost, unless [`restore.scrollback`](#kept-scrollback) |
 
 When the server stops, its programs stop. The next server brings back
-sessions, tabs, panes, and each pane's directory, with nothing running:
+sessions, tabs, panes, and each pane's directory, and starts every pane
+again in every session, as `phux restore` would. With
+[`restore.on-start`](./reference/config.md) set to `false` they come back
+with nothing running until you ask:
 
 ```sh
 phux restore       # start every pane a server stop ended; resumes supported agents
@@ -133,14 +136,13 @@ a program. It starts your default shell, another shell listed in
 trusted OSC 7577 resume, and legacy `[[restore.program]]` resumes. Any other
 saved command is refused, and nothing runs, until you review its exact recipe
 and type yes: `phux relaunch ^KEY --approve-raw`, with the key `phux restore`
-prints ([why](./organization.md#restore-and-executable-authority)). To restore
-automatically, and to resume programs that report
+prints ([why](./organization.md#restore-and-executable-authority)). To also
+resume programs that report
 [OSC 7577](./program-protocol.md#program-resume-osc-7577) (or, for older
 programs, a legacy resume token):
 
 ```toml
 [restore]
-on-start = true
 program-resume = true
 
 [[restore.trust]]

@@ -106,7 +106,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `organize.offline` | `false` |
 | `policy.mode` | unset — `local`, and a configured remote listener, relay connector, or workload authority location refuses to start the server. `local` admits the owner socket only; `paired` requires an enrolled workload certificate on every TLS connection |
 | `policy.tailnet-owner` | `false` |
-| `restore.on-start` | `false` |
+| `restore.on-start` | `true` |
 | `restore.program-resume` | `false` |
 | `restore.scrollback` | `0` |
 | `share.bulk-delete-limit` | `20` |

@@ -171,9 +171,11 @@ stays 8 MiB. A removal past the bulk-delete rail does not return
 
 ## After a crash or reboot
 
-A crash, reboot, or server stop ends the programs in your panes; the
-sessions come back empty. `phux ls` lists them first, and `phux restore`
-relaunches them ([what survives what](./concepts.md#what-survives-what)).
+A crash, reboot, or server stop ends the programs in your panes. The next
+server start relaunches them in every session; with `restore.on-start =
+false` the sessions come back empty and `phux restore` relaunches them
+([what survives what](./concepts.md#what-survives-what)). A pane it refuses
+stays listed with the reason in `phux restore --dry-run`.
 
 A pane shown as **lost** may still have a running process that phux no
 longer controls. No command recovers it. Do not kill a guessed PID or edit

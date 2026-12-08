@@ -1330,8 +1330,8 @@
       "description": "`[restore]` table: bringing panes back after a reboot or a crash.",
       "properties": {
         "on-start": {
-          "default": false,
-          "description": "Run `phux restore` when the server starts: relaunch every pane a\nserver stop ended, and resume agents whose integration supports it.\nNothing is typed into a relaunched program.",
+          "default": true,
+          "description": "Run `phux restore` when the server starts: relaunch every pane a\nserver stop ended, in every session, and resume agents whose\nintegration supports it. Nothing is typed into a relaunched program.\nOn by default; `false` leaves panes ended until `phux restore`.",
           "type": "boolean"
         },
         "program": {
@@ -2831,7 +2831,7 @@
         }
       ],
       "default": {
-        "on-start": false,
+        "on-start": true,
         "program": [],
         "program-env": [],
         "program-resume": false,

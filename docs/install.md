@@ -175,7 +175,7 @@ docker exec -it phux phux
 ```
 
 `--init` reaps pane processes. The two volumes keep sessions and config, so
-after a restart `phux restore` starts their programs again.
+after a restart the server starts their programs again.
 
 ## Update
 
