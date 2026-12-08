@@ -13,6 +13,8 @@ use crate::ui::item::Item;
 use crate::ui::state_marks::face;
 use crate::ui::tokens::Paint;
 
+mod companion;
+
 pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     let s = &p.space;
     let session = desk
@@ -58,6 +60,7 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .window_drag()
         .child(back(desk, p))
         .child(place)
+        .children(companion::button(desk, p))
         .child(trailing)
 }
 

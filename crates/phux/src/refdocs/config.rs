@@ -283,6 +283,11 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
          build with the `plugin-ui` feature",
     ),
     (
+        "labs.bypane-companion",
+        "unset — off. `true` shows a shortcut between bypane and its launch pane in \
+         Rune's phone layout",
+    ),
+    (
         "policy.mode",
         "unset — `local`, and a configured remote listener, relay connector, \
          or workload authority location refuses to start the server. \
