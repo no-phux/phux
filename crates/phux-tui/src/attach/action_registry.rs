@@ -167,9 +167,11 @@ const PALETTE_VARIANTS: &[PaletteVariant] = &[
     },
 ];
 
-/// The registry row named `name`, if any.
+/// The registry row named `name`, if any. An older name (`new-window`)
+/// finds its canonical row (`new-tab`).
 #[must_use]
 pub fn find(name: &str) -> Option<&'static ActionSpec> {
+    let name = phux_config::vocab::canonical_action(name);
     ACTIONS.iter().find(|spec| spec.name == name)
 }
 

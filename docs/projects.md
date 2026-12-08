@@ -18,34 +18,35 @@ phux project open     # build the session, or attach to it
 ## Writing a recipe
 
 ```toml
-[[windows]]
+[[tabs]]
 name = "code"
 panes = [
   { id = "editor", command = ["sh", "-c", "exec ${EDITOR:-vi} ."] },
   { split = { target = "editor", direction = "right", ratio = 0.6 } },
 ]
 
-[[windows]]
+[[tabs]]
 name = "shell"
 ```
 
-Each `[[windows]]` entry is a tab. A window's first pane needs no `split`;
-each later one splits an earlier pane by `id`, `right` or `down`, with
-`ratio` the share the target keeps.
+Each `[[tabs]]` entry is a tab. A tab's first pane needs no `split`; each
+later one splits an earlier pane by `id`, `right` or `down`, with `ratio`
+the share the target keeps. Recipes written as `[[windows]]` still open;
+use one spelling per file.
 
 | Key | Where | Means |
 | --- | --- | --- |
-| `name` | window | Tab name |
-| `id` | window, pane | Name for `focus` and `split`: letters, digits, `-`, `_` |
+| `name` | tab | Tab name |
+| `id` | tab, pane | Name for `focus` and `split`: letters, digits, `-`, `_` |
 | `command` | pane | Argv to run; omit for a shell |
 | `exec` | pane | `true` closes the pane when `command` exits |
-| `cwd` | window, pane | Directory relative to the checkout |
-| `env` | top, window, pane | Variables; inner tables add to outer ones; no `PHUX_*` |
-| `focus` | top | `"WINDOW.PANE"` to focus; default the first |
+| `cwd` | tab, pane | Directory relative to the checkout |
+| `env` | top, tab, pane | Variables; inner tables add to outer ones; no `PHUX_*` |
+| `focus` | top | `"TAB.PANE"` to focus; default the first |
 
 Commands are argv lists and never pass through a shell unless you run one.
 phux validates the whole recipe first: an unknown key, a missing split
-target or directory, or more than 64 panes refuses it with the window and
+target or directory, or more than 64 panes refuses it with the tab and
 pane named.
 
 ## Opening
@@ -89,8 +90,8 @@ recipe = "~/.config/phux/recipes/site.toml"    # optional; needs no approval
 
 ## Grouping sessions
 
-The sidebar, session picker, and `phux ls` group sessions by project. A
-session created in a git checkout joins its repository's group, across
+The sidebar, session picker, and `phux ls` sort sessions by project. A
+session created in a git checkout joins its repository's project group, across
 machines. Link any other session by name; the server that owns it stores the
 link:
 

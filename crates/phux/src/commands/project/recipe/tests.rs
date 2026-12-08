@@ -55,9 +55,9 @@ fn splits_build_the_tree_and_focus_and_env_layer() {
         r#"
         env = { A = "recipe", B = "recipe" }
         focus = "main.agent"
-        [[windows]]
+        [[tabs]]
         id = "main"
-        env = { B = "window" }
+        env = { B = "tab" }
         panes = [
           { id = "editor", command = ["nvim"], exec = true },
           { id = "agent", command = ["claude"], cwd = "web", env = { C = "pane" },
@@ -89,7 +89,7 @@ fn splits_build_the_tree_and_focus_and_env_layer() {
             .is_some_and(|cwd| cwd.ends_with("/web"))
     );
     assert_eq!(window.panes[1].env["A"], "recipe");
-    assert_eq!(window.panes[1].env["B"], "window");
+    assert_eq!(window.panes[1].env["B"], "tab");
     assert_eq!(window.panes[1].env["C"], "pane");
     let Some(WorkspaceLayoutNode::Split {
         dir,
@@ -117,27 +117,53 @@ fn invalid_recipes_are_refused_before_anything_runs() {
     let dir = root();
     for text in [
         "bogus = 1",
-        "[[windows]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]",
-        "[[windows]]\npanes = [{}, {}]",
-        "[[windows]]\npanes = [{}, { split = { target = \"nope\", direction = \"down\" } }]",
-        "[[windows]]\npanes = [{ id = \"a\" }, { split = { target = \"a\", direction = \"down\", ratio = 1.0 } }]",
+        "[[tabs]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]",
+        "[[tabs]]\npanes = [{}, {}]",
+        "[[tabs]]\npanes = [{}, { split = { target = \"nope\", direction = \"down\" } }]",
+        "[[tabs]]\npanes = [{ id = \"a\" }, { split = { target = \"a\", direction = \"down\", ratio = 1.0 } }]",
         "env = { PHUX_SOCKET = \"/x\" }",
         "focus = \"nowhere.pane\"",
-        "[[windows]]\ncwd = \"missing\"",
-        "[[windows]]\npanes = [{ command = [] }]",
-        "[[windows]]\npanes = [{ exec = true }]",
-        "[[windows]]\nid = \"bad id\"",
-        "[[windows]]\npanes = [{ integration = \"omp\", command = [\"omp\"] }]",
-        "[[windows]]\npanes = [{ integration = \"omp\", exec = true }]",
+        "[[tabs]]\ncwd = \"missing\"",
+        "[[tabs]]\npanes = [{ command = [] }]",
+        "[[tabs]]\npanes = [{ exec = true }]",
+        "[[tabs]]\nid = \"bad id\"",
+        "[[tabs]]\npanes = [{ integration = \"omp\", command = [\"omp\"] }]",
+        "[[tabs]]\npanes = [{ integration = \"omp\", exec = true }]",
+        "[[tabs]]\nid = \"a\"\n[[tabs]]\nid = \"a\"",
+        "[[tabs]]\npanes = [{ split = { target = \"x\", direction = \"right\" } }]\n[[windows]]",
     ] {
-        compile_text(text, dir.path()).expect_err(text);
+        let refusal = compile_text(text, dir.path()).expect_err(text);
+        assert!(
+            !refusal.contains("window ") && !refusal.contains("WINDOW"),
+            "{refusal}"
+        );
     }
+}
+
+/// `[[windows]]`, the older spelling, builds the same session as
+/// `[[tabs]]`; a recipe that uses both is refused.
+#[test]
+fn older_windows_spelling_compiles_the_same_and_both_are_refused() {
+    let dir = root();
+    let plan = |text: &str| format!("{:?}", compile_text(text, dir.path()).expect(text));
+    let tabs = STARTER.replace("[[windows]]", "[[tabs]]");
+    assert_eq!(plan(&tabs.replace("[[tabs]]", "[[windows]]")), plan(&tabs));
+    let both = "[[tabs]]\nname = \"a\"\n[[windows]]\nname = \"b\"";
+    assert_eq!(
+        compile_text(both, dir.path()).expect_err("both"),
+        "use [[tabs]] or [[windows]], not both"
+    );
+    let refusal = compile_text("[[windows]]\npanes = [{}, {}]", dir.path()).expect_err("split");
+    assert!(refusal.starts_with("tab 1 pane 2: "), "{refusal}");
 }
 
 #[test]
 fn native_preference_never_reinterprets_a_raw_terminal_command() {
     let dir = root();
-    let recipe = parse("[[windows]]\npanes = [{ command = [\"omp\", \"--resume\", \"saved-session\"], exec = true }]").expect("recipe");
+    let recipe = parse(
+        "[[tabs]]\npanes = [{ command = [\"omp\", \"--resume\", \"saved-session\"], exec = true }]",
+    )
+    .expect("recipe");
     let archive = compile(
         Some(&recipe),
         dir.path(),

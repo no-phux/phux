@@ -250,7 +250,7 @@ phux: let pane @3 on mini sign with SHA256:Xr0... (me@laptop)? [y/N]
 
 The [audit log](./security.md#audit-log) records each forwarded connection,
 each listener's start and end, and each signature request, never the data. The wire contract (timeouts,
-windows, limits, errors) is
+flow control, limits, errors) is
 [`phux-protocol/src/forward.rs`](../crates/phux-protocol/src/forward.rs);
 tags are in [kinds](./reference/kinds.md).
 
@@ -295,7 +295,7 @@ sign-in's return needs the same port, so a sign-in whose port is taken here
 says so instead of opening. The link opens with only its port changed (a
 wildcard address opens as `localhost`, another `127.x.y.z` as `127.0.0.1`).
 The next click reuses the forward. Running forwards are listed in the
-palette, where each can be stopped, and all of them stop when the window
+palette, where each can be stopped, and all of them stop when the app's window
 leaves that machine. On macOS a program started here on the same port
 afterwards, listening on every address, does not get its loopback
 connections while the forward runs; stop the forward in the palette. The iOS

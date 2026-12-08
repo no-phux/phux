@@ -128,7 +128,7 @@ impl FocusHistory {
         self.left_window = focus;
     }
 
-    /// The pane that names the tab last left, for `last-window`.
+    /// The pane that names the tab last left, for `last-tab`.
     pub(super) const fn left_window(&self) -> Option<&ResourceId> {
         self.left_window.as_ref()
     }

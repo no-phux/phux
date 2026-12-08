@@ -26,6 +26,48 @@ prompt/focus/layout operations; do not grow parallel admission policy. No new
 network listener, general RPC proxy, server-global focus, emulator, or universal
 orchestration framework is introduced.
 
+## Portable extensions and client support
+
+What each client presents today, moved from the user-facing
+[Clients](./clients.md) page.
+
+Packages are directories with `phux-plugin.toml`, not per-client registries. The
+shared catalog normalizes plugin-qualified actions, panes, profiles, links,
+sidebar sections, widgets, themes and agent declarations. A declaration being
+configured or valid does not mean a client can present it. Legacy surface support
+is listed in [plugins](./plugins.md#what-each-client-draws).
+
+Opt-in [`stdio-v1` actions](./plugins.md#portable-action-dialogue) use private stdio
+and a captured caller. The shared interface covers searchable pick/input,
+captured-session facts/screen text, captured-host path search, client-local focus/
+resize, declared invocation-owned panes, original-target paste and notifications.
+Private invocation couriers carry bounded sanitized panel data without sharing
+another caller's session; only that invocation's pane receives its courier path. A supporting adapter
+advertises its actual capabilities in hello; a missing capability must be explicit,
+never a dead row or a fallback to a different client's focus. Manifest `shortcut`
+is a portable modifier chord; TUI `keys` is still a prefix-table sequence. Explicit
+plugin-qualified user bindings override defaults.
+
+**Availability:** qualify the exact CLI/TUI/Rune adapters, not merely a manifest
+or shared crate. Headless effects require explicit unsupported/refused results;
+`--target-json` is data, not a live client credential. Interactive CLI support,
+where implemented, owns its own picker/input rather than borrowing a desktop.
+Remote primaries unable to execute the installed local pane package must refuse
+presentation, not assume shared filesystem paths. This is not a claim of browser,
+phone, iOS or MCP presentation parity.
+Rune's confined `[ui]` scripts remain a separate presentation tier, not a second
+package/state/action authority. External processes remain trusted user programs.
+
+The [picker](../examples/plugins/external-picker/README.md) and
+[sidecar](../examples/plugins/agent-sidecar/README.md) can be copied and installed
+outside this checkout. `just extension-examples` exercises copied packages with a
+simulated host. The explicit-binary `--mode all` driver starts private servers and
+two real TUI clients, plus Rune `--realtime --script --tree --snap`; it checks
+acknowledged effects and input destinations while another client watches. Missing
+adapters fail. Screenshots/element trees qualify rendered behavior, not a native
+OS window or accessibility bridge. See [plugins](./plugins.md#portable-action-dialogue)
+for install, bind, invoke, reload, update, restore availability, health and disable.
+
 ## Logical owners
 
 - **Package store:** immutable installed revisions, source provenance, exact lock,

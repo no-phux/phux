@@ -8,44 +8,22 @@ order: 2
 The programs that show sessions from a phux server. All speak the same
 [protocol](./protocol.md), so several can show one session at once.
 
-## Portable extensions and client support
+## Which client
 
-Packages are directories with `phux-plugin.toml`, not per-client registries. The
-shared catalog normalizes plugin-qualified actions, panes, profiles, links,
-sidebar sections, widgets, themes and agent declarations. A declaration being
-configured or valid does not mean a client can present it. Legacy surface support
-is listed in [plugins](./plugins.md#what-each-client-draws).
+Pick by where you work. Every client shows the same server, so you can
+switch, or use several at once.
 
-Opt-in [`stdio-v1` actions](./plugins.md#portable-action-dialogue) use private stdio
-and a captured caller. The shared interface covers searchable pick/input,
-captured-session facts/screen text, captured-host path search, client-local focus/
-resize, declared invocation-owned panes, original-target paste and notifications.
-Private invocation couriers carry bounded sanitized panel data without sharing
-another caller's session; only that invocation's pane receives its courier path. A supporting adapter
-advertises its actual capabilities in hello; a missing capability must be explicit,
-never a dead row or a fallback to a different client's focus. Manifest `shortcut`
-is a portable modifier chord; TUI `keys` is still a prefix-table sequence. Explicit
-plugin-qualified user bindings override defaults.
+| Client | How you get it | Best for | Docs |
+| --- | --- | --- | --- |
+| Terminal UI | `phux`, in any terminal; ships with every release | keyboard-first work, SSH, tmux habits | [Terminal UI](#terminal-ui), [Getting started](./getting-started.md#in-a-terminal) |
+| Phux Rune, the desktop app | `curl -fsSL https://phux.sh/install \| sh -s -- --rune` (macOS 14+ on Apple silicon, Linux) | a native app: mouse, palette, Inbox, notifications | [Desktop](#desktop), [Getting started](./getting-started.md#in-the-desktop-app) |
+| Your phone | the iPhone beta on TestFlight; Android in closed testing | checking on agents and answering them away from the desk | [Phones](#phones) |
+| Native terminal windows | `phux native create`, one pane per terminal window | a tiling window manager that does its own layout | [Native terminal windows](#native-terminal-windows) |
+| Coding agents | `phux mcp`, registered with your agent | an agent that reads panes, types into them and waits | [MCP](./agents.md#mcp) |
+| Scripts | `phux snapshot`, `phux run`, `phux wait` with `--json` | automation from any language | [Scripting](./scripting.md) |
 
-**Availability:** qualify the exact CLI/TUI/Rune adapters, not merely a manifest
-or shared crate. Headless effects require explicit unsupported/refused results;
-`--target-json` is data, not a live client credential. Interactive CLI support,
-where implemented, owns its own picker/input rather than borrowing a desktop.
-Remote primaries unable to execute the installed local pane package must refuse
-presentation, not assume shared filesystem paths. This is not a claim of browser,
-phone, iOS or MCP presentation parity.
-Rune's confined `[ui]` scripts remain a separate presentation tier, not a second
-package/state/action authority. External processes remain trusted user programs.
-
-The [picker](../examples/plugins/external-picker/README.md) and
-[sidecar](../examples/plugins/agent-sidecar/README.md) can be copied and installed
-outside this checkout. `just extension-examples` exercises copied packages with a
-simulated host. The explicit-binary `--mode all` driver starts private servers and
-two real TUI clients, plus Rune `--realtime --script --tree --snap`; it checks
-acknowledged effects and input destinations while another client watches. Missing
-adapters fail. Screenshots/element trees qualify rendered behavior, not a native
-OS window or accessibility bridge. See [plugins](./plugins.md#portable-action-dialogue)
-for install, bind, invoke, reload, update, restore availability, health and disable.
+What a plugin can draw in each client is in
+[Plugins](./plugins.md#what-each-client-draws).
 
 ## Terminal UI
 
@@ -54,7 +32,7 @@ ships in every release and is the reference client; it draws panes with
 [libghostty](./libghostty.md), the emulator the server uses.
 [Getting started](./getting-started.md) covers it.
 
-A document, window mirror, accessibility tree, or agent pane another client
+A document, mirrored window, accessibility tree, or agent pane another client
 placed in the arrangement ([resource kinds](./resource-kinds.md)) shows as a
 tile naming its kind and title. Typing there does nothing. Killing such a
 pane only closes the view; `reopen-views` shows a hidden document again.
@@ -80,8 +58,8 @@ socket API need a terminal-browser upgrade before pane integration works.
 The coordinator supplies `TERMINAL_BROWSER_TERMINAL_SOCKET` automatically.
 Its local, same-user socket implements terminal-browser protocol 1: pane
 discovery, listing, cardinal neighbors, splits in all four directions, text
-delivery and the Ctrl-V clipboard key. A tab is a phux arrangement group;
-terminal-browser stays scoped to the panes shown together, even inside a
+delivery and the Ctrl-V clipboard key. A terminal-browser tab is a phux
+tab; terminal-browser stays scoped to the panes shown together, even inside a
 wrapper's nested PTY. Split commands execute as argv in the caller's cwd,
 not as text typed into a shell.
 
@@ -100,9 +78,9 @@ on a network listener.
 
 ## Native terminal windows
 
-`phux native create` shows one server-owned terminal in your emulator's own
-window, with no sidebar, tabs, status bar, or layout; your window manager
-tiles the windows.
+`phux native create` shows one server-owned pane in a native terminal window
+of your emulator, with no sidebar, tabs, status bar, or layout; your
+window manager tiles them.
 
 ```sh
 phux native create                      # a new terminal in session omarchy
@@ -112,8 +90,8 @@ phux native attach @3                   # reattach by exact address
 ```
 
 Each `create` makes a distinct terminal. Ctrl-] detaches and the process
-keeps running; Ctrl-C and Ctrl-Z go to the program; closing the window
-leaves the shell running. Rune and the CLI see and manage the same
+keeps running; Ctrl-C and Ctrl-Z go to the program; closing
+the terminal window leaves the shell running. Rune and the CLI see and manage the same
 terminals when on the same server. Native clients never change layout or
 focus. One PTY has one size, so the last resize wins.
 
@@ -140,7 +118,7 @@ changes, and popups. It ships as signed `rune-v*` releases. The same app has
 a [phone form](../clients/rune/MOBILE.md). On Windows, run the CLI and
 server in WSL 2.
 
-### Two hosts in one window
+### Two hosts in one app window
 
 Open a workspace on a [hub](./remote.md#linking-machines), with a session
 already running on the other host. Right-click a terminal pane or open the

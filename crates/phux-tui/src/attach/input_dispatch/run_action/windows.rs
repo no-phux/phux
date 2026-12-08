@@ -13,17 +13,17 @@ use crate::render::overlay::PromptOverlay;
 
 use super::ActionCall;
 
-/// `next-window`: activate the tab after the active one, wrapping.
+/// `next-tab`: activate the tab after the active one, wrapping.
 pub(in crate::attach) fn next_window(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>) {
     switch_window(ctx, effects, ArrangementDoc::next);
 }
 
-/// `previous-window`: activate the tab before the active one, wrapping.
+/// `previous-tab`: activate the tab before the active one, wrapping.
 pub(in crate::attach) fn previous_window(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>) {
     switch_window(ctx, effects, ArrangementDoc::prev);
 }
 
-/// `last-window`: back to the tab this client switched away from last.
+/// `last-tab`: back to the tab this client switched away from last.
 pub(in crate::attach) fn last_window(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>) {
     let left = ctx.focus_history.left_window().cloned();
     let index = left.and_then(|pane| window_holding(ctx.workspace, &pane));
@@ -104,7 +104,7 @@ pub(in crate::attach) fn reopen_views(
     effects.set_metadata = true;
 }
 
-/// `kill-window`: without a target, confirm what the active window's kill
+/// `close-tab`: without a target, confirm what the active window's kill
 /// ends; with the confirmed `terminals`, one `KILL_RESOURCE` each.
 pub(in crate::attach) fn kill_window(
     ActionCall {
@@ -149,7 +149,7 @@ fn confirm_kill_window(ctx: &mut DispatchCtx<'_>, effects: &mut ActionEffects) {
     }
     // A tab of placeholders only ends nothing: close its views, unasked.
     if !super::placeholders::close_active_window_views(ctx, effects) {
-        tracing::warn!("kill-window: no active window to kill; dropping action");
+        tracing::warn!("close-tab: no active window to kill; dropping action");
         effects.bell = true;
     }
 }
@@ -310,7 +310,7 @@ pub(in crate::attach) fn select_window(
     }: ActionCall<'_, '_>,
 ) {
     let Some(mut index) = index_arg(resolved) else {
-        tracing::warn!(args = ?resolved.args, "select-window missing/bad `index` arg");
+        tracing::warn!(args = ?resolved.args, "select-tab missing/bad `index` arg");
         effects.bell = true;
         return;
     };
@@ -346,7 +346,7 @@ pub(in crate::attach) fn move_window(
             Some(offset_index(from, delta, ctx.workspace.groups.len()))
         });
     let Some(to) = target else {
-        tracing::warn!(args = ?resolved.args, "move-window needs `index` or `delta`");
+        tracing::warn!(args = ?resolved.args, "move-tab needs `index` or `delta`");
         effects.bell = true;
         return;
     };
@@ -379,7 +379,7 @@ pub(in crate::attach) fn rename_window(
     }: ActionCall<'_, '_>,
 ) {
     if ctx.workspace.active_group().is_none() {
-        tracing::warn!("rename-window: no active window; dropping action");
+        tracing::warn!("rename-tab: no active window; dropping action");
         effects.bell = true;
         return;
     }
@@ -392,7 +392,7 @@ pub(in crate::attach) fn rename_window(
     } else {
         // No name ⇒ open the interactive prompt pre-filled with
         // the active window's current name. On commit it re-runs
-        // `rename-window` with the typed name.
+        // `rename-tab` with the typed name.
         let current = ctx
             .workspace
             .groups
@@ -426,11 +426,11 @@ mod tests {
         let mut ctx = f.ctx();
         let panes = HashMap::new();
         let mut run = |name: &str| run_action(&bare_action(name), &mut ctx, None, &panes);
-        assert!(run("last-window").bell, "no tab was left yet");
-        run("previous-window");
-        let effects = run("last-window");
+        assert!(run("last-tab").bell, "no tab was left yet");
+        run("previous-tab");
+        let effects = run("last-tab");
         assert_eq!(effects.set_focus, Some(tid(1)));
-        let effects = run("last-window");
+        let effects = run("last-tab");
         assert_eq!(effects.set_focus, Some(tid(3)));
     }
 

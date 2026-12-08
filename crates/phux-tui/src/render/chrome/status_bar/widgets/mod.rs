@@ -45,7 +45,7 @@ pub use windows::WindowsWidget;
 /// derive from one model and cannot drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellHit {
-    /// Selects window `i` (the `select-window` index).
+    /// Selects window `i` (the `select-tab` index).
     Window(usize),
     /// Opens the fleet switcher.
     Switch,
@@ -67,7 +67,7 @@ pub struct Cell {
 }
 
 /// A window as the `windows` widget and the sidebar see it. Its index in the
-/// slice is its `select-window` index.
+/// slice is its `select-tab` index.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WindowInfo {
     /// Window display name.

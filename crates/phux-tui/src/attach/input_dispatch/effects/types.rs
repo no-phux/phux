@@ -40,7 +40,7 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) detach: bool,
     /// A parked `split-pane` spawn: send, then park in `pending_splits`.
     pub(in crate::attach) spawn_terminal: Option<(u32, PendingSplit, FrameKind)>,
-    /// A parked `new-window` spawn: send, then park in `pending_windows`.
+    /// A parked `new-tab` spawn: send, then park in `pending_windows`.
     pub(in crate::attach) spawn_window: Option<(u32, PendingWindow, FrameKind)>,
     /// A floating plugin overlay spawn `(request, title, frame)`:
     /// send, then park the title in `pending_floating`.
@@ -50,7 +50,7 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) move_pane: Option<PaneMoveIntent>,
     /// A session management request, prepared or confirmed on a control connection.
     pub(in crate::attach) session_management: Option<phux_config::keybind::ResolvedAction>,
-    /// A `lock-window` / `unlock-window`: the tab's group id and the lock.
+    /// A `lock-tab` / `unlock-tab`: the tab's group id and the lock.
     pub(in crate::attach) tab_lock: Option<([u8; 16], bool)>,
     /// Approval listing, review, or an explicitly confirmed decision.
     pub(in crate::attach) approval: Option<phux_config::keybind::ResolvedAction>,

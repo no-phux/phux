@@ -68,7 +68,7 @@ async fn a_click_types_there_while_another_pane_opens() {
 #[tokio::test]
 async fn an_action_ends_the_hold() {
     let mut env = opening_env();
-    let action = super::args::bare_action("next-window");
+    let action = super::args::bare_action("next-tab");
     super::run_action::run_action(&action, &mut env.fx.ctx(), None, &env.panes);
     assert_eq!(typed_into(&mut env).await, vec![tid(1)]);
 }

@@ -116,9 +116,9 @@ fn find(buf: &Buffer, needle: &str) -> (u16, u16) {
 fn clicking_a_row_commits_it() {
     let mut sl = grouped();
     let buf = render_buf(&sl, 100, 30);
-    let (x, y) = find(&buf, "new-window");
+    let (x, y) = find(&buf, "new-tab");
     match crate::test_util::click(&mut sl, (x, y)) {
-        OverlayCommand::Commit(a) => assert_eq!(a.action, "new-window"),
+        OverlayCommand::Commit(a) => assert_eq!(a.action, "new-tab"),
         other => panic!("expected a commit, got {other:?}"),
     }
     let (x, y) = find(&buf, "Window");
@@ -140,7 +140,7 @@ fn clicking_a_row_commits_it() {
     );
     assert_eq!(
         commit(&mut sl).as_deref(),
-        Some("new-window"),
+        Some("new-tab"),
         "the clicked row holds the cursor"
     );
 }

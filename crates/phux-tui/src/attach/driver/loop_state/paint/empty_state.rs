@@ -4,7 +4,7 @@ use super::super::{ChromeCtx, RepaintLevel, SidebarReservation, StatusBarPaint};
 
 impl super::super::SessionLoop {
     /// Paint an attached session's empty state: members running with no view
-    /// and how to show them, else the new-window hint.
+    /// and how to show them, else the new-tab hint.
     pub(in crate::attach::driver::loop_state) fn paint_empty_state<W: crate::attach::RenderSink>(
         &mut self,
         out: &mut W,
@@ -23,7 +23,7 @@ impl super::super::SessionLoop {
         let action = if running > 0 {
             "reopen-views"
         } else {
-            "new-window"
+            "new-tab"
         };
         let resolved = crate::attach::resolved(action, std::collections::BTreeMap::new());
         let chord = crate::attach::action_registry::bound_chord_for(

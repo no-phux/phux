@@ -12,7 +12,7 @@ A `[[status.widgets]]` entry (or a plugin's `[[widgets]]` contribution) names on
 
 ## `button`
 
-A clickable label that runs one argument-free TUI action (`new-window`, `new-session`, `session-picker`, ...) through the ordinary action dispatcher. Every cell, padding included, is the click target; the button shows whole or not at all.
+A clickable label that runs one argument-free TUI action (`new-tab`, `new-session`, `session-picker`, ...) through the ordinary action dispatcher. Every cell, padding included, is the click target; the button shows whole or not at all.
 
 Options:
 
@@ -96,7 +96,7 @@ Options:
 
 ## `windows`
 
-The tmux-style tab bar: one segment per window, the active one in the `active` style and the rest in `inactive`, joined by `separator`. A window whose focused pane runs an agent shows that agent's badge glyph before its name. A zoomed active window gets a ` Z` marker, and the status ladder marks the rest as the sidebar does: ` ●` for a window waiting on a human answer (unless its badge already says so), ` ×N` for a retained pane that failed and ` –` for one that exited cleanly (` *`, ` xN` and ` -` in the ASCII column), and every tab is a click target committing `select-window` for its index (the shown tab's goes back to the last one) — in any slot, top or bottom bar. Overflow arrows select the nearest hidden window; long active labels keep these arrows when space permits.
+The tmux-style tab bar: one segment per window, the active one in the `active` style and the rest in `inactive`, joined by `separator`. A window whose focused pane runs an agent shows that agent's badge glyph before its name. A zoomed active window gets a ` Z` marker, and the status ladder marks the rest as the sidebar does: ` ●` for a window waiting on a human answer (unless its badge already says so), ` ×N` for a retained pane that failed and ` –` for one that exited cleanly (` *`, ` xN` and ` -` in the ASCII column), and every tab is a click target committing `select-tab` for its index (the shown tab's goes back to the last one) — in any slot, top or bottom bar. Overflow arrows select the nearest hidden window; long active labels keep these arrows when space permits.
 
 Options:
 
@@ -104,7 +104,7 @@ Options:
 - `inactive` — style table, default dim — style of inactive windows' segments.
 - `index` — style table, default none — ink layered over the segment's style for the `{index}` part only, so the selector can recede behind the name while keeping the tab's background.
 - `separator` — string, default `" "` — literal text between segments.
-- `format` — string, default `"{index}:{name}"` — per-segment template; `{index}` (0-based position, the `select-window` selector) and `{name}` (the editable label) are substituted.
+- `format` — string, default `"{index}:{name}"` — per-segment template; `{index}` (0-based position, the `select-tab` selector) and `{name}` (the editable label) are substituted.
 
 ## The universal `style` option
 

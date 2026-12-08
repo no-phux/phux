@@ -4,7 +4,7 @@
 use crate::attach::copy::extract_selection_text;
 use crate::attach::input_dispatch::ReattachTarget;
 use crate::attach::input_dispatch::args::{
-    focus_terminal, ordered_workspace_panes, str_arg, usize_arg,
+    focus_terminal, ordered_workspace_panes, str_arg, tab_arg, usize_arg,
 };
 use crate::attach::input_dispatch::dispatch::{
     focused_pane_rect, open_context_menu, terminal_in_alt_screen, terminal_wants_mouse_tracking,
@@ -411,11 +411,10 @@ pub(in crate::attach) fn focus_pane(
         ..
     }: ActionCall<'_, '_>,
 ) {
-    let (Some(win), Some(ord)) = (usize_arg(resolved, "window"), usize_arg(resolved, "pane"))
-    else {
+    let (Some(win), Some(ord)) = (tab_arg(resolved), usize_arg(resolved, "pane")) else {
         tracing::warn!(
             args = ?resolved.args,
-            "focus-pane missing/bad `window`/`pane` args",
+            "focus-pane missing/bad `tab`/`pane` args",
         );
         effects.bell = true;
         return;

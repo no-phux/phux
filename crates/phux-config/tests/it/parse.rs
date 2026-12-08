@@ -24,14 +24,14 @@ prefix = "ctrl+space"
 "c"        = { action = "new-pane", direction = "horizontal" }
 "v"        = { action = "new-pane", direction = "vertical" }
 "x"        = "kill-pane"
-"n"        = "new-window"
-"tab"      = "next-window"
+"n"        = "new-tab"
+"tab"      = "next-tab"
 "h"        = { action = "focus-pane", direction = "left" }
 "j"        = { action = "focus-pane", direction = "down" }
 "k"        = { action = "focus-pane", direction = "up" }
 "l"        = { action = "focus-pane", direction = "right" }
 "d"        = "detach"
-"shift+r"  = "rename-window"
+"shift+r"  = "rename-tab"
 
 # Global table: bindings that fire without a prefix.
 [keybindings.global]

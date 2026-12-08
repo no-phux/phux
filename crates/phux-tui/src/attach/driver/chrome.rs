@@ -260,7 +260,7 @@ pub(super) fn window_infos(
             let branch = focus.and_then(|fid| vcs.branch_for_pane(fid));
             let name = display_window_name(&w.name, focus, panes, agent_meta);
             crate::render::chrome::status_bar::widgets::WindowInfo {
-                // A locked tab (`lock-window`) wears a lock.
+                // A locked tab (`lock-tab`) wears a lock.
                 name: if w.locked {
                     format!("\u{1f512}{name}")
                 } else {

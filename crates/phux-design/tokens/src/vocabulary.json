@@ -20,5 +20,48 @@
     "count.panes": "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
     "count.sessions": "{count, plural, one {# session} other {# sessions}}",
     "count.tabs": "{count, plural, one {# tab} other {# tabs}}"
+  },
+  "retired": {
+    "description": "Old names for a tab or a pane, refused in user-facing prose outside code spans: CLI help, MCP tool text, action descriptions, and user docs. Each maps to the word to use. `words` match in any case; `exact` only as written; `phrases` anywhere. A `proper` name, as written, is another thing (the operating system) and is skipped; so is an `allowed` phrase is a window or group in another sense (the operating system's, a sidebar's).",
+    "words": {
+      "window": "tab",
+      "windows": "tabs",
+      "group": "tab",
+      "groups": "tabs",
+      "member": "pane",
+      "members": "panes"
+    },
+    "exact": {
+      "Terminal": "pane",
+      "Terminals": "panes"
+    },
+    "phrases": {
+      "slot tab": "split tab"
+    },
+    "proper": ["Windows"],
+    "allowed": [
+      "process group",
+      "project group",
+      "window or display",
+      "window or a display",
+      "windows and displays",
+      "windows, and displays",
+      "window, or display",
+      "displays and windows",
+      "native terminal window",
+      "native window",
+      "terminal window",
+      "no window on screen",
+      "app's window",
+      "app window",
+      "browser window",
+      "the window as",
+      "window id",
+      "mirrored window",
+      "window surface",
+      "window manager",
+      "terminal ui",
+      "terminal.app"
+    ]
   }
 }

@@ -258,10 +258,9 @@ fn keybinding_findings(
             }
             let name = vocab::action_name(action);
             if !vocab::ACTION_NAMES.contains(&name) {
-                let message = format!(
-                    "unknown action `{name}`{}",
-                    suggest(name, vocab::ACTION_NAMES)
-                );
+                let hint = vocab::suggest_action(name)
+                    .map_or_default(|hit| format!(" (did you mean `{hit}`?)"));
+                let message = format!("unknown action `{name}`{hint}");
                 push_semantic(findings, provenance, path, Fault::UnknownName, message);
             }
         }

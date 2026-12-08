@@ -1,6 +1,6 @@
 # All reference pages
 
-Every page here is generated from the `phux` binary, so it matches the code the rest of the docs describe.
+Every page here is generated from the code it describes (the `phux` binary, or the desktop app's command table), so it matches what the rest of the docs describe.
 
 <!--
 GENERATED FILE - do not edit. A unit test byte-compares this page
@@ -21,5 +21,6 @@ hand edits do not survive. Regenerate with `just docs-gen`.
 | [File locations](files.md) | The symbolic path rule for every file phux reads or writes: socket, config, logs, TLS material, tokens, bug reports, and the ideas spool. |
 | [Resource kinds](kinds.md) | Every resource kind, its methods and events, and the verb each frame and command needs. |
 | [CLI and MCP parity](parity.md) | Every MCP tool, the CLI verb it mirrors, how it runs, and its annotations. |
+| [Desktop app shortcuts](app-keys.md) | Every Phux Rune command with its `[rune.keys]` name and its macOS and Linux keys (written by the Rune client's `app_keys_reference_is_current` test). |
 
 Working on phux? Run `just docs-gen` after changing a command, setting, or anything else listed here; a unit test fails until the pages match the binary.

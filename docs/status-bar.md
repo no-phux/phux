@@ -122,7 +122,7 @@ phux notify-mode @4 on
 `unread-only` keeps state, badges, and counts but raises no toast, sound, or
 system notification; `off` also drops the pane from counts such as the Dock's.
 The server stores the mode in the pane's `phux.notify/v1` metadata, so every
-client honours it and it survives `phux upgrade`. A session, group, or tag
+client honours it and it survives `phux upgrade`. A session, tab, or tag
 target sets the panes it holds now; panes added later start `on`.
 
 ## Debugging

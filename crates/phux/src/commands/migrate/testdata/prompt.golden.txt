@@ -84,7 +84,7 @@ Write every line marked "write" exactly as given, in the table it names, once. A
 - ~/.tmux.conf:12 `bind r source-file ~/.tmux.conf \; display "reloaded"`
   write `"r" = "reload-config"` in `[keybindings.prefix-table]`; differs from the source: reloads phux config, not the tmux file
 - ~/.tmux.conf:13 `bind -n M-1 select-window -t :1`
-  write `"M-1" = { action = "select-window", index = 0 }` in `[keybindings.global]`; differs from the source: uses tab position after subtracting tmux base-index; gaps in tmux window numbering cannot be preserved
+  write `"M-1" = { action = "select-tab", index = 0 }` in `[keybindings.global]`; differs from the source: uses tab position after subtracting tmux base-index; gaps in tmux window numbering cannot be preserved
 - ~/.tmux.conf:14 `bind z resize-pane -Z`
   already phux's default, not written
 - ~/.tmux.conf:15 `bind c new-window`
@@ -124,7 +124,7 @@ Write every line marked "write" exactly as given, in the table it names, once. A
 - ~/.config/ghostty/config:5 `keybind = ctrl+h=goto_split:right`
   write `"C-h" = { action = "focus-direction", direction = "right" }` in `[keybindings.global]`
 - ~/.config/ghostty/config:6 `keybind = ctrl+shift+t=new_tab`
-  write `"C-S-t" = "new-window"` in `[keybindings.global]`
+  write `"C-S-t" = "new-tab"` in `[keybindings.global]`
 
 ### Ghostty: translate these yourself
 For each binding below, write a phux line only where an action under "Actions you may bind" does exactly what it does; otherwise it goes under "Could not migrate" with one sentence on why. Lines that only open or close a block are context and need no entry.

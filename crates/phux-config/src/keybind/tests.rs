@@ -76,7 +76,7 @@ fn shipped_keybindings_are_clean_and_documented() {
 
     for (chord, action) in [
         ("s", "session-picker"),
-        ("w", "window-picker"),
+        ("w", "tab-picker"),
         ("q", "next-attention"),
         ("Q", "return-from-attention"),
         ("A", "agent-fleet"),
@@ -112,10 +112,10 @@ fn lenient_build_skips_only_the_offending_binding() {
             "detach",
         ),
         (
-            "[keybindings.prefix-table]\n\"c\" = \"new-window\"\n\"c x\" = \"kill-pane\"\n",
+            "[keybindings.prefix-table]\n\"c\" = \"new-tab\"\n\"c x\" = \"kill-pane\"\n",
             "c x",
             &["C-a", "c"],
-            "new-window",
+            "new-tab",
         ),
         (
             "[keybindings.global]\n\"C-a\" = \"kill-pane\"\n[keybindings.prefix-table]\nd = \"detach\"\n",

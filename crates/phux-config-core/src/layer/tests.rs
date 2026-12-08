@@ -4,8 +4,7 @@ use std::path::Path;
 /// Binding tables replace whole entries.
 #[test]
 fn a_rebound_key_drops_the_replaced_bindings_arguments() {
-    let defaults =
-        "[keybindings.prefix-table]\n\"0\" = { action = \"select-window\", index = 0 }\n";
+    let defaults = "[keybindings.prefix-table]\n\"0\" = { action = \"select-tab\", index = 0 }\n";
     let user = "[keybindings.prefix-table]\n\"0\" = { action = \"toggle-zoom\" }\n";
     let (merged, provenance) =
         merged_layers(defaults, user, Path::new("config.toml")).expect("merges");

@@ -52,7 +52,7 @@ impl Group {
         }
         if action.ends_with("-pane") || PANE.contains(&action) {
             Self::Pane
-        } else if action.contains("window") || action == "go-to-directory" {
+        } else if action.ends_with("-tab") || action == "go-to-directory" {
             Self::Window
         } else if action.contains("session") {
             Self::Session
@@ -72,8 +72,8 @@ pub(super) const ACTION_ORDER: &[&str] = &[
     "previous-pane",
     "last-pane",
     "display-panes",
-    "next-slot-tab",
-    "previous-slot-tab",
+    "next-split-tab",
+    "previous-split-tab",
     "toggle-zoom",
     "move-pane",
     "copy-mode",
@@ -81,15 +81,15 @@ pub(super) const ACTION_ORDER: &[&str] = &[
     "take-input",
     "give-input",
     "signal-terminal",
-    "new-window",
-    "kill-window",
-    "select-window",
-    "next-window",
-    "previous-window",
-    "last-window",
-    "window-picker",
-    "rename-window",
-    "move-window",
+    "new-tab",
+    "close-tab",
+    "select-tab",
+    "next-tab",
+    "previous-tab",
+    "last-tab",
+    "tab-picker",
+    "rename-tab",
+    "move-tab",
     "go-to-directory",
     // Detach leads its group: it is the first key onboarding teaches, so a
     // cramped popup that keeps each group's first rows still shows it.
@@ -187,7 +187,7 @@ pub(super) fn rows_for(cfg: &KeybindingsCfg) -> Vec<Row> {
         }
     }
     if let Some((key, label)) = compact_window_jump_keys(&window_jump_keys) {
-        push_merged(&mut rows, "select-window", key, label);
+        push_merged(&mut rows, "select-tab", key, label);
     }
     push_directional(&mut rows, &mut directional);
     rows.sort_by(|a, b| (a.group, a.rank, &a.label).cmp(&(b.group, b.rank, &b.label)));
@@ -279,8 +279,8 @@ pub(super) fn action_label(action: &Action) -> String {
     };
     match (name, arg("direction").as_deref(), arg("delta").as_deref()) {
         ("split-pane", Some("horizontal"), _) => return "Split below".to_owned(),
-        ("move-window", _, Some("-1")) => return "Move tab left".to_owned(),
-        ("move-window", _, Some("1")) => return "Move tab right".to_owned(),
+        ("move-tab", _, Some("-1")) => return "Move tab left".to_owned(),
+        ("move-tab", _, Some("1")) => return "Move tab right".to_owned(),
         ("resize-pane", Some(direction), _) => return format!("Resize {direction}"),
         ("focus-direction", Some(direction), _) => return format!("Focus {direction}"),
         _ => {}
@@ -291,7 +291,7 @@ pub(super) fn action_label(action: &Action) -> String {
     if let ("enter-mode", Some(mode)) = (name, arg("name")) {
         return sentence_case(&format!("{mode} mode"));
     }
-    let mut label = name.replace('-', " ").replace("window", "tab");
+    let mut label = name.replace('-', " ");
     for value in args.values() {
         label.push(' ');
         label.push_str(
@@ -314,7 +314,7 @@ pub(super) fn sentence_case(text: &str) -> String {
 pub(super) fn is_indexed_select_window(action: &Action) -> bool {
     matches!(
         action,
-        Action::Parameterized(p) if p.action == "select-window" && p.args.contains_key("index")
+        Action::Parameterized(p) if p.action == "select-tab" && p.args.contains_key("index")
     )
 }
 

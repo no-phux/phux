@@ -67,8 +67,8 @@ every_shortcut!(
     PreviousTerminal,
     NextTerminalInSession,
     PreviousTerminalInSession,
-    NextSlotTab,
-    PreviousSlotTab,
+    NextSplitTab,
+    PreviousSplitTab,
     NextSession,
     PreviousSession,
     ZoomIn,
@@ -243,6 +243,7 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
         ("ctrl+9", "tab-3"),
         ("shift+pageup", "scroll-page-up"),
         ("cmd+home", "scroll-top"),
+        ("cmd+u", "next-slot-tab"),
     ]
     .into_iter()
     .map(|(chord, name)| (chord.to_owned(), name.to_owned()))
@@ -284,6 +285,11 @@ fn config_keys_add_a_chord_take_one_away_and_report_a_bad_name() {
         let chord = Chord::ctrl(Cap::Char('u')).alt();
         assert_eq!(lookup(&aliased, true, chord), Some(action), "{name}");
     }
+    // So does the split's tab under its name before `next-split-tab`.
+    assert_eq!(
+        lookup(&user, true, Chord::cmd(Cap::Char('u'))),
+        Some(Shortcut::NextSplitTab)
+    );
     // Without the built-in chords only yours act, and the palette and
     // Settings until you bind them.
     let first = |action| command(action).expect("a row").chords()[0];

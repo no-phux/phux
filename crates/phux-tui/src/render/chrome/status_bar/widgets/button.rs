@@ -68,7 +68,7 @@ mod tests {
     #[test]
     fn renders_a_padded_label_stamped_with_its_action() {
         let widget = ButtonWidget {
-            action: "new-window",
+            action: "new-tab",
             label: "+".to_owned(),
             style: CellStyle::default(),
         };
@@ -77,7 +77,7 @@ mod tests {
         assert!(
             cells
                 .iter()
-                .all(|cell| cell.hit == Some(CellHit::Action("new-window")))
+                .all(|cell| cell.hit == Some(CellHit::Action("new-tab")))
         );
         assert!(widget.render_within(&ctx(), 2).cells.is_empty());
     }

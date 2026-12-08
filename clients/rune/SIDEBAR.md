@@ -2,7 +2,7 @@
 
 The sidebar shows the work on every host: sessions and their
 screen-addressable resources (terminals, accessibility trees, pixel
-surfaces and supported documents). See [Phux Rune](./README.md#what-it-does)
+surfaces and supported documents). See [Phux Rune](./GUIDE.md#what-it-does)
 for the rest of the app.
 
 ## Views

@@ -75,11 +75,11 @@ fn edits_workspace(action: &str) -> bool {
         action,
         "split-pane"
             | "move-pane"
-            | "new-window"
+            | "new-tab"
             | "kill-pane"
-            | "kill-window"
-            | "rename-window"
-            | "move-window"
+            | "close-tab"
+            | "rename-tab"
+            | "move-tab"
             | "resize-pane"
             | "plugin-pane"
     )

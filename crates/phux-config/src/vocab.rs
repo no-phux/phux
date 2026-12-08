@@ -17,25 +17,25 @@ pub const ACTION_NAMES: &[&str] = &[
     "kill-pane",
     "close-view",
     "reopen-views",
-    "new-window",
+    "new-tab",
     "go-to-directory",
     "find-path",
     "insert-path",
-    "kill-window",
+    "close-tab",
     "kill-session",
     "delete-empty-session",
     "organize",
     "organize-session",
     "organize-undo",
     "session-actions",
-    "next-window",
-    "previous-window",
-    "last-window",
-    "select-window",
-    "move-window",
-    "rename-window",
-    "lock-window",
-    "unlock-window",
+    "next-tab",
+    "previous-tab",
+    "last-tab",
+    "select-tab",
+    "move-tab",
+    "rename-tab",
+    "lock-tab",
+    "unlock-tab",
     "rename-session",
     "focus-direction",
     "resize-pane",
@@ -56,14 +56,14 @@ pub const ACTION_NAMES: &[&str] = &[
     "next-pane",
     "previous-pane",
     "last-pane",
-    "next-slot-tab",
-    "previous-slot-tab",
+    "next-split-tab",
+    "previous-split-tab",
     "toggle-zoom",
     "toggle-sidebar",
     "focus-sidebar",
     "command-palette",
     "context-menu",
-    "window-picker",
+    "tab-picker",
     "session-picker",
     "agent-fleet",
     "agents-filter",
@@ -98,6 +98,53 @@ pub const ACTION_NAMES: &[&str] = &[
     "enter-mode",
     "exit-mode",
 ];
+
+/// Older action names still accepted, each with the name it means.
+///
+/// tmux's word "window" for a tab, and "slot tab" for a split's tab.
+/// Configs, Lua, and the palette's history may still say them.
+pub const ACTION_SYNONYMS: &[(&str, &str)] = &[
+    ("new-window", "new-tab"),
+    ("kill-window", "close-tab"),
+    ("next-window", "next-tab"),
+    ("previous-window", "previous-tab"),
+    ("last-window", "last-tab"),
+    ("select-window", "select-tab"),
+    ("move-window", "move-tab"),
+    ("rename-window", "rename-tab"),
+    ("lock-window", "lock-tab"),
+    ("unlock-window", "unlock-tab"),
+    ("window-picker", "tab-picker"),
+    ("next-slot-tab", "next-split-tab"),
+    ("previous-slot-tab", "previous-split-tab"),
+];
+
+/// The canonical name for action `name`: its [`ACTION_SYNONYMS`] target
+/// when it is an older name, otherwise `name` unchanged.
+#[must_use]
+pub fn canonical_action(name: &str) -> &str {
+    ACTION_SYNONYMS
+        .iter()
+        .find(|(old, _)| *old == name)
+        .map_or(name, |(_, new)| new)
+}
+
+/// The canonical action closest to the unknown `name`, older names
+/// included (`new-windoww` suggests `new-tab` by way of `new-window`).
+#[must_use]
+pub fn suggest_action(name: &str) -> Option<&'static str> {
+    let older: Vec<&'static str> = ACTION_SYNONYMS.iter().map(|(old, _)| *old).collect();
+    let candidates = [ACTION_NAMES, older.as_slice()].concat();
+    did_you_mean(name, &candidates).map(canonical_action)
+}
+
+/// The older names `name` (canonical) also answers to, for references.
+pub fn action_synonyms(name: &str) -> impl Iterator<Item = &'static str> + '_ {
+    ACTION_SYNONYMS
+        .iter()
+        .filter(move |(_, new)| *new == name)
+        .map(|(old, _)| *old)
+}
 
 /// Hook point: pane creation (`docs/hooks.md`).
 pub const AFTER_NEW_PANE: &str = "after-new-pane";
@@ -206,7 +253,7 @@ pub fn unknown_hook_when_keys<'a, V>(
 /// - `agent`: the `phux.agent/v1` record's name;
 /// - `cwd`: the working directory, `$HOME` collapsed to `~`;
 /// - `exit`: the last OSC-133 command exit code;
-/// - `index`: the window's `select-window` index;
+/// - `index`: the window's `select-tab` index;
 /// - `state`: the agent record's lifecycle state;
 /// - `title`: the OSC window title;
 /// - `window`: the window's label, as its tab shows it.
@@ -316,6 +363,18 @@ mod tests {
         ] {
             assert_eq!(did_you_mean(input, candidates), want, "{input}");
         }
+    }
+
+    #[test]
+    fn every_synonym_names_a_canonical_action() {
+        for &(old, new) in super::ACTION_SYNONYMS {
+            assert!(ACTION_NAMES.contains(&new), "{old} -> {new}");
+            assert!(!ACTION_NAMES.contains(&old), "{old} is still canonical");
+            assert_eq!(super::canonical_action(old), new);
+            assert!(super::action_synonyms(new).any(|name| name == old));
+        }
+        assert_eq!(super::canonical_action("new-tab"), "new-tab");
+        assert_eq!(super::canonical_action("frobnicate"), "frobnicate");
     }
 
     #[test]

@@ -509,7 +509,7 @@ fn foreign_pane_row(
     // Window/pane ordinals never approach i64::MAX; the lossless path is
     // the only one that can fire in practice.
     args.insert(
-        "window".to_owned(),
+        "tab".to_owned(),
         toml::Value::Integer(i64::try_from(w).unwrap_or(i64::MAX)),
     );
     args.insert(

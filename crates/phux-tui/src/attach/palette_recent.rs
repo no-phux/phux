@@ -36,11 +36,23 @@ pub fn key(action: &ResolvedAction) -> String {
     key.replace('\n', " ")
 }
 
-/// The remembered keys at `path`, newest first; empty when unreadable.
+/// The remembered keys at `path`, newest first; empty when unreadable. A
+/// key saved under an older action name reads under its canonical one.
 #[must_use]
 pub fn load(path: &Path) -> Vec<String> {
     std::fs::read_to_string(path)
-        .map_or_default(|text| text.lines().map(str::to_owned).take(KEEP).collect())
+        .map_or_default(|text| text.lines().map(canonical_key).take(KEEP).collect())
+}
+
+/// `line` with its leading action name made canonical.
+fn canonical_key(line: &str) -> String {
+    let (name, rest) = line.split_once(' ').map_or((line, ""), |(n, r)| (n, r));
+    let name = phux_config::vocab::canonical_action(name);
+    if rest.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{name} {rest}")
+    }
 }
 
 /// Remember `action` as the newest at `path`. Best effort: a palette that
@@ -81,11 +93,11 @@ mod tests {
         let path = dir.path().join("state/palette-recent");
         assert!(load(&path).is_empty(), "nothing yet, nothing broken");
         note(&path, &act("split-pane"));
-        note(&path, &act("new-window"));
+        note(&path, &act("new-tab"));
         note(&path, &act("split-pane"));
         let recent = load(&path);
-        assert_eq!(recent, ["split-pane", "new-window"]);
-        assert!(boost(&recent, &act("split-pane")) > boost(&recent, &act("new-window")));
+        assert_eq!(recent, ["split-pane", "new-tab"]);
+        assert!(boost(&recent, &act("split-pane")) > boost(&recent, &act("new-tab")));
         assert_eq!(boost(&recent, &act("detach")), 0);
     }
 
@@ -96,5 +108,13 @@ mod tests {
             .args
             .insert("direction".into(), toml::Value::String("down".into()));
         assert_ne!(key(&below), key(&act("split-pane")));
+    }
+
+    #[test]
+    fn history_saved_under_an_older_name_reads_canonical() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("palette-recent");
+        std::fs::write(&path, "new-window\nselect-window index=2\ndetach\n").expect("write");
+        assert_eq!(load(&path), ["new-tab", "select-tab index=2", "detach"]);
     }
 }

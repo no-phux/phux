@@ -2844,7 +2844,8 @@ does not parse, an unknown action, a conflict) are listed as warnings on stderr.
 Usage: phux config keys [--json] [ACTION]
 
 Arguments:
-  [ACTION]  Only show bindings for this action, such as `split-pane`.
+  [ACTION]  Only show bindings for this action, such as `split-pane`. An older
+            name finds the action it stands for (`new-window` finds `new-tab`).
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).

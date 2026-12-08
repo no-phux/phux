@@ -179,7 +179,7 @@ impl Rig {
         self.glass.vt_write(&out);
     }
 
-    /// `next-window` (`C-a n`): advance the active window, re-anchor focus,
+    /// `next-tab` (`C-a n`): advance the active window, re-anchor focus,
     /// repaint — the `switch_window` + `layout_changed` sequence.
     fn switch_next(&mut self) {
         self.mirror.workspace.next();

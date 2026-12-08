@@ -89,6 +89,18 @@ pub(super) fn run_action(
         tracing::debug!(action = %resolved.action, "unhandled resolved action");
         return effects;
     };
+    // Handlers read the canonical name, even for one built from an older
+    // name outside config parsing (Lua, a plugin, an old palette history).
+    let canonical;
+    let resolved = if resolved.action == spec.name {
+        resolved
+    } else {
+        canonical = phux_config::keybind::ResolvedAction {
+            action: spec.name.to_owned(),
+            args: resolved.args.clone(),
+        };
+        &canonical
+    };
     // The user moved on from a pane still opening; opening one holds anew.
     ctx.hold_typing(false);
     (spec.run)(ActionCall {

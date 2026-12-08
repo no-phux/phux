@@ -25,8 +25,8 @@ A capital letter means Shift: <kbd>X</kbd> is <kbd>Shift</kbd>+<kbd>x</kbd>. Whe
 | <kbd>;</kbd> | Previous pane | `previous-pane` |
 | <kbd>=</kbd> | Last pane | `last-pane` |
 | <kbd>i</kbd> | Show pane numbers | `display-panes` |
-| <kbd>}</kbd> | Next split tab | `next-slot-tab` |
-| <kbd>{</kbd> | Previous split tab | `previous-slot-tab` |
+| <kbd>}</kbd> | Next split tab | `next-split-tab` |
+| <kbd>{</kbd> | Previous split tab | `previous-split-tab` |
 | <kbd>z</kbd> | Zoom pane | `toggle-zoom` |
 | <kbd>[</kbd> | Copy mode | `copy-mode` |
 | <kbd>F</kbd> | Insert path… | `find-path` |
@@ -43,16 +43,16 @@ A capital letter means Shift: <kbd>X</kbd> is <kbd>Shift</kbd>+<kbd>x</kbd>. Whe
 
 | Keys | Does | Action |
 |---|---|---|
-| <kbd>c</kbd> | New tab | `new-window` |
-| <kbd>X</kbd> | Kill tab… | `kill-window` |
-| <kbd>0</kbd>–<kbd>9</kbd> | Go to tab | `select-window` |
-| <kbd>Tab</kbd> <kbd>n</kbd> | Next tab | `next-window` |
-| <kbd>p</kbd> | Previous tab | `previous-window` |
-| <kbd>t</kbd> | Last tab | `last-window` |
-| <kbd>w</kbd> | Go to tab… | `window-picker` |
-| <kbd>,</kbd> | Rename tab… | `rename-window` |
-| <kbd>&lt;</kbd> | Move tab left | `move-window` |
-| <kbd>&gt;</kbd> | Move tab right | `move-window` |
+| <kbd>c</kbd> | New tab | `new-tab` |
+| <kbd>X</kbd> | Kill tab… | `close-tab` |
+| <kbd>0</kbd>–<kbd>9</kbd> | Go to tab | `select-tab` |
+| <kbd>Tab</kbd> <kbd>n</kbd> | Next tab | `next-tab` |
+| <kbd>p</kbd> | Previous tab | `previous-tab` |
+| <kbd>t</kbd> | Last tab | `last-tab` |
+| <kbd>w</kbd> | Go to tab… | `tab-picker` |
+| <kbd>,</kbd> | Rename tab… | `rename-tab` |
+| <kbd>&lt;</kbd> | Move tab left | `move-tab` |
+| <kbd>&gt;</kbd> | Move tab right | `move-tab` |
 | <kbd>G</kbd> | New tab in folder… | `go-to-directory` |
 
 ## Session

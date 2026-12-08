@@ -13,7 +13,7 @@ fn strip(h: u16) -> Rect {
     }
 }
 
-/// Window blocks commit `select-window`, the footer `new-window`, the
+/// Window blocks commit `select-tab`, the footer `new-tab`, the
 /// collapse corner `toggle-sidebar`, and headers their management views;
 /// blank rows and the separator commit nothing.
 #[test]
@@ -25,10 +25,10 @@ fn sidebar_click_action_maps_rows_to_registry_actions() {
     let window = hit(4, 15).expect("window row");
     assert_eq!(
         (window.action.as_str(), index_arg(&window)),
-        ("select-window", Some(1))
+        ("select-tab", Some(1))
     );
     for (x, y, action) in [
-        (4, 22, "new-window"),
+        (4, 22, "new-tab"),
         (27, 22, "toggle-sidebar"),
         (4, 11, "session-picker"),
     ] {
@@ -67,7 +67,7 @@ fn sidebar_plugin_rows_commit_focus_pane() {
     let click = sidebar_click_action(strip(23), &t, 4, 11).expect("plugin row");
     assert_eq!(click.action, "focus-pane");
     assert_eq!(
-        (usize_arg(&click, "window"), usize_arg(&click, "pane")),
+        (usize_arg(&click, "tab"), usize_arg(&click, "pane")),
         (Some(1), Some(2))
     );
     assert!(
@@ -92,13 +92,13 @@ fn sidebar_queue_and_roster_rows_commit_their_own_actions() {
     let local = sidebar_click_action(strip(23), &t, 4, 2).expect("queue row 0");
     assert_eq!(
         (local.action.as_str(), index_arg(&local)),
-        ("select-window", Some(1))
+        ("select-tab", Some(1))
     );
     let peer = sidebar_click_action(strip(23), &t, 4, 3).expect("queue row 1");
     assert_eq!(peer.action, "switch-session");
     assert_eq!(str_arg(&peer, "name").as_deref(), Some("peer-1"));
     assert_eq!(
-        (usize_arg(&peer, "window"), usize_arg(&peer, "pane")),
+        (usize_arg(&peer, "tab"), usize_arg(&peer, "pane")),
         (Some(2), Some(3))
     );
     assert!(!peer.args.contains_key("resource"));
@@ -114,7 +114,7 @@ fn sidebar_queue_and_roster_rows_commit_their_own_actions() {
     let click = sidebar_click_action(strip(23), &graph, 4, 3).expect("graph row");
     assert_eq!(str_arg(&click, "resource").as_deref(), Some("@10"));
     assert!(
-        !click.args.contains_key("window") && !click.args.contains_key("pane"),
+        !click.args.contains_key("tab") && !click.args.contains_key("pane"),
         "{:?}",
         click.args
     );

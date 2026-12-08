@@ -32,8 +32,8 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 fn rm_schema() -> Value {
     schema(
         "phux_rm",
-        "Remove a pane whose process has ended, or delete a session with no members. A pane \
-         that still runs, or a session that still has members, is refused: stop it with \
+        "Remove a pane whose process has ended, or delete a session with no panes. A pane \
+         that still runs, or a session that still has panes, is refused: stop it with \
          phux_kill first. Requires confirm=true.",
         json!({
             "target": { "type": "string", "description": "Pane selector, session name, or key `^ab23cd`." },

@@ -309,7 +309,7 @@ Default: copied-package simulated-host tests. Basic: real CLI install/list/toggl
 Full: private profiles/sockets, real TUI PTYs and Rune
 `--realtime --script --tree --snap`; typed reads/effects, contextual panel text,
 input destinations and multiline refusal/cancel while another client watches.
-Missing adapters fail. Rendered Rune evidence is not native OS window/bridge proof.
+Missing adapters fail. Rendered Rune evidence does not prove a native window or bridge.
 The driver never replaces an installed phux, uses a live server, or kills by port/name.
 
 ## Link handlers
@@ -342,14 +342,14 @@ inject code. A link that starts with `-` matches no handler.
   in the pane's directory when the pane is local, else the plugin's.
 - `run_on = "pane-host"` opens a split beside the pane running the command
   in its directory, on the server that runs it. A federated satellite's
-  pane refuses it; open a window on that machine.
+  pane refuses it; open a client on that machine.
 
 The terminal UI's URL picker still only copies.
 
 ## In-app UI
 
-A `[ui]` table declares scripts Phux Rune's desktop app runs inside its
-window, in a confined JavaScript engine: no files, network, processes or
+A `[ui]` table declares scripts Phux Rune's desktop app runs inside the
+app's window, in a confined JavaScript engine: no files, network, processes or
 `eval`, only the capabilities the table lists and you allow. It is a lab:
 a build with the `plugin-ui` feature runs them while `[labs] plugin-ui` is
 on.

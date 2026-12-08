@@ -23,6 +23,15 @@ const GENERATED_MARKER: &str = "<!--\n\
     hand edits do not survive. Regenerate with `just docs-gen`.\n\
     -->";
 
+/// Reference pages another workspace generates, listed in the index but
+/// written and byte-checked by their own test: file, title, summary.
+const EXTERNAL_PAGES: &[(&str, &str, &str)] = &[(
+    "app-keys.md",
+    "Desktop app shortcuts",
+    "Every Phux Rune command with its `[rune.keys]` name and its macOS and Linux keys \
+     (written by the Rune client's `app_keys_reference_is_current` test).",
+)];
+
 /// One generated reference page: identity for the registry and the index,
 /// plus the rendered markdown body.
 pub(crate) struct Page {
@@ -98,6 +107,9 @@ fn index_page(content: &[Page]) -> Page {
         } = page;
         let _ = writeln!(body, "| [{title}]({file}) | {summary} |");
     }
+    for (file, title, summary) in EXTERNAL_PAGES {
+        let _ = writeln!(body, "| [{title}]({file}) | {summary} |");
+    }
     body.push_str(
         "\nWorking on phux? Run `just docs-gen` after changing a command, \
          setting, or anything else listed here; a unit test fails until the \
@@ -107,8 +119,9 @@ fn index_page(content: &[Page]) -> Page {
         file: "README.md",
         title: "All reference pages",
         summary: "Index of the generated reference pages.",
-        lede: "Every page here is generated from the `phux` binary, so it \
-               matches the code the rest of the docs describe.",
+        lede: "Every page here is generated from the code it describes (the \
+               `phux` binary, or the desktop app's command table), so it \
+               matches what the rest of the docs describe.",
         body,
     }
 }
@@ -118,7 +131,7 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
-    use super::{Page, pages};
+    use super::{EXTERNAL_PAGES, Page, pages};
 
     /// `docs/reference/` in this checkout, resolved from the crate root so
     /// the test works from any test-runner working directory.
@@ -156,8 +169,9 @@ mod tests {
         for entry in fs::read_dir(&dir).expect("docs/reference/ is a readable directory") {
             let name = entry.expect("readable directory entry").file_name();
             let name = name.to_string_lossy();
+            let external = EXTERNAL_PAGES.iter().any(|(file, ..)| *file == name);
             assert!(
-                pages.iter().any(|page| page.file == name),
+                external || pages.iter().any(|page| page.file == name),
                 "docs/reference/{name} is not produced by refdocs::pages(); \
                  every file under docs/reference/ is generated, with no \
                  hand-authored exemptions — register a renderer for it (then \

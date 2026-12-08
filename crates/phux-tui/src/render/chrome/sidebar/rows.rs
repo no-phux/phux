@@ -82,7 +82,7 @@ pub(crate) enum SidebarRow {
 /// from counts), resolved against [`SidebarTargets`] at commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SidebarHit {
-    /// A nested window row selects window `i` (its `select-window` index).
+    /// A nested window row selects window `i` (its `select-tab` index).
     Window(usize),
     /// Agent row `j` (legacy variant name).
     NeedsYou(usize),

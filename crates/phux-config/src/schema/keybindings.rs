@@ -79,8 +79,9 @@ pub struct ModeOptions {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum Action {
-    /// `"detach"`.
-    Bare(String),
+    /// `"detach"`. An older name (`new-window`) reads as the one it stands
+    /// for (`new-tab`).
+    Bare(#[serde(deserialize_with = "canonical_name")] String),
     /// `{ action = "new-pane", direction = "vertical" }`.
     Parameterized(ParamAction),
 }
@@ -89,11 +90,20 @@ pub enum Action {
 /// dispatcher, not here.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct ParamAction {
-    /// The action name. Hooks spell it `kind`; both are accepted.
-    #[serde(alias = "kind")]
+    /// The action name. Hooks spell it `kind`; both are accepted. An older
+    /// name (`new-window`) reads as the one it stands for (`new-tab`).
+    #[serde(alias = "kind", deserialize_with = "canonical_name")]
     pub action: String,
     /// Remaining inline-table fields.
     #[serde(flatten)]
     #[schemars(with = "BTreeMap<String, serde_json::Value>")]
     pub args: BTreeMap<String, toml::Value>,
+}
+
+/// An action name as written, read as its canonical name
+/// ([`crate::vocab::canonical_action`]), so dispatchers, the palette and
+/// `phux config keys` see one name per action.
+fn canonical_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let name = String::deserialize(deserializer)?;
+    Ok(crate::vocab::canonical_action(&name).to_owned())
 }

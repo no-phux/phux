@@ -21,7 +21,7 @@ const EMPTY_SESSION_BODY: &str = "Open a new tab to start a terminal.";
 const UNARRANGED_BODY: &str = "Hidden panes keep their terminals running.";
 
 /// The lines a persistent session with no members shows. The hint names the
-/// chord bound to `new-window`, or the command palette when no chord is
+/// chord bound to `new-tab`, or the command palette when no chord is
 /// bound.
 pub(in crate::attach) fn empty_session_lines(new_window_chord: Option<&str>) -> [String; 3] {
     let hint = new_window_chord.map_or_else(
@@ -97,7 +97,7 @@ pub(in crate::attach) fn write_centered_lines<W: Write>(
 mod tests {
     use super::*;
 
-    /// The empty state says what happened and names the `new-window` chord
+    /// The empty state says what happened and names the `new-tab` chord
     /// (or the palette), with no pane owning the cursor.
     #[test]
     fn empty_session_state_names_the_new_window_action() {

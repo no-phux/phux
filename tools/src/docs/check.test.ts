@@ -67,6 +67,18 @@ beforeAll(() => {
   capture(["git", "-C", repo, "init", "-q"]);
   write(".gitignore", "ignored/\n");
   write("justfile", "check:\nalias verify := check\n");
+  write(
+    "crates/phux-design/tokens/src/vocabulary.json",
+    JSON.stringify({
+      retired: {
+        words: { window: "tab", member: "pane" },
+        exact: { Terminal: "pane" },
+        phrases: { "slot tab": "split tab" },
+        proper: ["Windows"],
+        allowed: ["process group", "app window"],
+      },
+    }),
+  );
   write("just/docs.just", "scoped:\n");
   write(
     "docs/reference/cli.md",
@@ -251,4 +263,46 @@ test("shell blocks drop prompts, comments, wrappers and assignments", () => {
     [3, "just", "check", ""],
     [3, "phux", "ls", ""],
   ]);
+});
+
+const START = "---\ngroup: start\norder: 1\n---\n";
+
+test.each([
+  ["Open a new window.\n", 'line 6: "window" (say tab)'],
+  ["Each Terminal of the tab.\n", 'line 6: "Terminal" (say pane)'],
+  ["Show the next slot tab.\n", 'line 6: "slot tab" (say split tab)'],
+])("words: %j fails on a start page", (body, expected) => {
+  write("docs/guide.md", `${START}# Guide\n${body}`);
+  expectFail(expected, "words");
+});
+
+test("words: code, frontmatter, allowed phrases, proper names and internals pages pass", () => {
+  const body = [
+    "# Guide",
+    "Bind `new-window` or `group:ID`; set window-size.",
+    "```toml",
+    '"c" = "new-window" # a window',
+    "```",
+    "The app window, a process group, WSL on Windows.",
+  ].join("\n");
+  write("docs/guide.md", `${START}${body}\n`);
+  expectPass("words");
+  write("docs/guide.md", "---\ngroup: internals\norder: 1\n---\n# Guide\nEvery member window.\n");
+  expectPass("words");
+  write("docs/Parent/Nested.md", "---\ngroup: start\norder: 1\n---\nA window.\n");
+  expectPass("words");
+  remove("docs/Parent/Nested.md");
+});
+
+test("jargon: start and connect pages name no internals unless written for authors", () => {
+  write("docs/guide.md", `${START}# Guide\nThe courier carries a receipt (ADR-0042).\n`);
+  const found = problems("jargon").join("\n");
+  for (const term of ["courier", "receipt", "ADR-0042"]) expect(found).toContain(`"${term}"`);
+  write("docs/guide.md", `${START}# Guide\nRun \`phux receipt\` to see it.\n`);
+  expectPass("jargon");
+  const authors = "---\ngroup: connect\norder: 1\naudience: authors\n---\n";
+  write("docs/guide.md", `${authors}# Guide\nThe courier carries a receipt.\n`);
+  expectPass("jargon");
+  write("docs/guide.md", "---\ngroup: customize\norder: 1\n---\n# Guide\nA receipt.\n");
+  expectPass("jargon");
 });

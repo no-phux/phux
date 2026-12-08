@@ -100,7 +100,7 @@ fn pane_rows_carry_window_and_leaf_ordinals() {
     // Pre-snapshot fallback: flat pane rows, no headers.
     assert_eq!(items.len(), 3);
     assert_eq!(
-        items[0].action.args.get("window"),
+        items[0].action.args.get("tab"),
         Some(&toml::Value::Integer(0))
     );
     assert_eq!(
@@ -112,7 +112,7 @@ fn pane_rows_carry_window_and_leaf_ordinals() {
         Some(&toml::Value::Integer(1))
     );
     assert_eq!(
-        items[2].action.args.get("window"),
+        items[2].action.args.get("tab"),
         Some(&toml::Value::Integer(1))
     );
     assert_eq!(
@@ -387,14 +387,14 @@ fn foreign_session_with_cached_layout_lists_one_step_pane_rows() {
             r.action.args.get("name"),
             Some(&toml::Value::String("scratch".to_owned()))
         );
-        assert!(r.action.args.contains_key("window"));
+        assert!(r.action.args.contains_key("tab"));
         assert!(r.action.args.contains_key("pane"));
     }
     // First row addresses window 0 pane 0 and shows the codex agent.
     assert_eq!(rows[0].label, "◔ 0:main.0 packer [codex]");
     assert_eq!(rows[0].secondary.as_deref(), Some("working"));
     assert_eq!(
-        rows[0].action.args.get("window"),
+        rows[0].action.args.get("tab"),
         Some(&toml::Value::Integer(0))
     );
     assert_eq!(
@@ -408,7 +408,7 @@ fn foreign_session_with_cached_layout_lists_one_step_pane_rows() {
     assert_eq!(rows[2].label, "· 1:logs.0 no agent");
     assert_eq!(rows[2].secondary, None);
     assert_eq!(
-        rows[2].action.args.get("window"),
+        rows[2].action.args.get("tab"),
         Some(&toml::Value::Integer(1))
     );
 }
@@ -437,7 +437,7 @@ fn foreign_session_with_empty_cached_layout_falls_back_to_switch_row() {
         .position(|i| i.is_header() && i.label == "scratch")
         .expect("scratch header present");
     assert_eq!(items[scratch_hdr + 1].action.action, "switch-session");
-    assert!(!items[scratch_hdr + 1].action.args.contains_key("window"));
+    assert!(!items[scratch_hdr + 1].action.args.contains_key("tab"));
     assert_eq!(
         items[scratch_hdr + 1].secondary.as_deref(),
         Some("4 terminals")
@@ -509,7 +509,7 @@ fn opens_on_the_longest_wait_and_names_background_work() {
     let at = |meta: &HashMap<_, _>| {
         let action = oldest_waiting(&workspace, &agents, meta).expect("one waits");
         (
-            action.args["window"].as_integer(),
+            action.args["tab"].as_integer(),
             action.args["pane"].as_integer(),
         )
     };

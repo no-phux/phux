@@ -34,7 +34,7 @@ pub(crate) use rows::{
     SessionRosterTarget, SidebarHit, SidebarRule, SidebarTarget, SidebarTargets,
 };
 
-/// Label of the "create" affordance row (runs `new-window`).
+/// Label of the "create" affordance row (runs `new-tab`).
 pub(crate) const NEW_LABEL: &str = "+ new tab";
 /// Agents header.
 pub(crate) const NEEDS_YOU_HEADER: &str = "Agents";
@@ -68,7 +68,7 @@ const ICON_COLUMNS: usize = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentEntry {
     /// The session holding the agent's pane, `None` for ours. `None` commits
-    /// `select-window` (client-local focus); `Some` commits a real
+    /// `select-tab` (client-local focus); `Some` commits a real
     /// `switch-session { name, window, pane }` re-attach.
     pub(crate) session: Option<String>,
     /// Stable identity of [`Self::session`] when the row came from the
@@ -76,9 +76,9 @@ pub(crate) struct AgentEntry {
     /// `None`) and for satellite hops whose ids are not attachable here.
     pub(crate) session_id: Option<SessionId>,
     /// Stable pane identity when the row came from a peer layout or the
-    /// server graph. `None` for a local row, which commits `select-window`.
+    /// server graph. `None` for a local row, which commits `select-tab`.
     pub(crate) resource: Option<ResourceId>,
-    /// Index of the window holding the agent's pane (its `select-window`
+    /// Index of the window holding the agent's pane (its `select-tab`
     /// index) — clicking the row jumps there.
     pub(crate) window: usize,
     /// The window's stored name, herdr's "workspace" column on the row.

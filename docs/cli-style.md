@@ -13,14 +13,21 @@ beside each rule. Pull requests are reviewed against the rest.
 
 - One word for each thing: **session**, **tab**, **pane**, **host**.
   Never call a tab a window or group, or a pane a member, terminal or
-  resource, in prose. The shared words live in
-  `crates/phux-design/tokens/src/vocabulary.json`.
-  Test: `help_says_tab_and_pane` (`crates/phux/src/help_inventory/pages.rs`);
-  Rune's toasts, labels and dialogs: `rune_speaks_plainly_and_in_phux_words`
-  (`clients/rune/tests/policy/copy.rs`), which also says **host**, not
-  machine, and keeps server jargon (receipt, epoch, incarnation) out.
+  resource, in prose. The shared words, and the retired ones with the
+  phrases where a window or group means something else, live in
+  `crates/phux-design/tokens/src/vocabulary.json`. Tests:
+  `help_says_tab_and_pane` (`phux --help`),
+  `tool_text_uses_the_tab_and_pane_vocabulary` (MCP tools),
+  `registry_text_uses_the_tab_and_pane_vocabulary` (actions), and the
+  `words` gate of `just docs-check` (start, connect, customize and
+  automate pages, and the Rune README); Rune's toasts, labels and dialogs:
+  `rune_speaks_plainly_and_in_phux_words` (`clients/rune/tests/policy/copy.rs`),
+  which also says **host**, not machine, and keeps server jargon (receipt,
+  epoch, incarnation) out. The `jargon` gate keeps start and
+  connect pages free of internal terms; a page for extension authors opts
+  out with `audience: authors`.
 - Syntax you type keeps its spelling, in a code span: `group:ID`,
-  `new-window`, `--role satellite`. The word checks skip code spans.
+  `select-tab`, `--role satellite`. The word checks skip code spans.
 - No internal names in help: schema ids, capability flags, ticket ids,
   ADR numbers, crate names, protocol jargon. Say what the thing does.
   Test: `help_leaks_no_internal_ids`.

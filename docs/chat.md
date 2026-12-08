@@ -112,7 +112,7 @@ cannot accidentally choose another mailbox. MCP mail tools also accept an
 explicit `conversation_record`; they do not infer one from a shared
 server's environment.
 
-## Addresses, history and receipts
+## Addresses, history and delivery
 
 Each participant gets a randomly named enrolled namespace and a local
 `inbox` address. The private record pins both addresses, the hub, and its
@@ -134,8 +134,8 @@ the receiving agent.
 - **Welcome stored:** the hub has the real first message.
 - **Welcome received:** the joining CLI fetched that exact message from
   the expected participant.
-- **Peer confirmed welcome:** the other participant returned a correlated
-  receipt naming that welcome and conversation.
+- **Peer confirmed welcome:** the other participant answered with a reply
+  naming that welcome and conversation.
 - **Stored on hub:** a later send committed. This is not proof that a
   human read it or an agent handled it.
 

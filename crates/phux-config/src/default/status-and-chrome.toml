@@ -1,6 +1,6 @@
 [status]
-# Left: the window/tab bar. The `windows` widget renders one tab per
-# window from `format` (`{index}` and `{name}`); a window running an agent
+# Left: the tab bar. The `windows` widget renders one entry per tab from
+# `format` (`{index}` and `{name}`); a tab running an agent
 # shows that agent's state glyph before its name. Every part is
 # restylable — `active`/`inactive`/`index` take a style table (fg/bg color
 # strings + bold/dim/italic/underline/reverse), and `separator`/`format`
@@ -9,7 +9,7 @@
 # Right: session name + clock (the leading space in the time format keeps
 # them apart).
 #
-# The shipped lineup: padded window tabs left, empty center, session name
+# The shipped lineup: padded tabs left, empty center, session name
 # + clock right. Destinations live on the prefix, the command palette
 # (`prefix Space` / `:`), and the context menu — not as a permanent hint
 # strip. `help-hints` remains available if you want the teaching bar back:
@@ -38,7 +38,7 @@
 # so they read as part of the strip rather than as alerts.
 left = [
   { kind = "windows", format = " {index} {name} ", separator = " ", active = { fg = "theme.accent", bg = "theme.selection_bg", bold = true }, inactive = { fg = "theme.dim" }, index = { fg = "theme.border" } },
-  { kind = "button", label = "+", action = "new-window", style = { fg = "theme.dim", bold = true } },
+  { kind = "button", label = "+", action = "new-tab", style = { fg = "theme.dim", bold = true } },
 ]
 center = []
 # The right slot changes shape with the terminal, via the universal

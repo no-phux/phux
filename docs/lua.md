@@ -62,7 +62,7 @@ phux keeps focus, zoom, and floating panes in each client:
 | `pane.zoom`, `session.zoom_block` | `toggle-zoom` |
 | `pane.resize` | `resize-pane` |
 | `pane.send_key` | the key's bytes, typed into the pane |
-| `client.tab.*`, `session.focus_window` | `new-window`, `select-window`, ... |
+| `client.tab.*`, `session.focus_window` | `new-tab`, `select-tab`, ... |
 | `session.select` | `switch-session` |
 | `session.new_layer` | `popup` running the layer's first block |
 | `client.url.open` | the system's opener |

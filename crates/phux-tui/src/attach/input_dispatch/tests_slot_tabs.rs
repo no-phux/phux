@@ -1,4 +1,4 @@
-//! The slot tab keys: `next-slot-tab` and `previous-slot-tab` switch what
+//! The slot tab keys: `next-split-tab` and `previous-split-tab` switch what
 //! this client shows of the focused slot and write nothing.
 
 use crate::layout::{ArrangementDoc, Slot, leaves};
@@ -25,14 +25,14 @@ fn shown(doc: &ArrangementDoc) -> Vec<phux_protocol::ResourceId> {
 #[test]
 fn the_keys_switch_the_focused_slots_tab_and_write_nothing() {
     let mut f = fx(slotted());
-    let effects = f.run(&bare_action("next-slot-tab"));
+    let effects = f.run(&bare_action("next-split-tab"));
     assert!(
         effects.layout_mutated && !effects.set_metadata,
         "client-local"
     );
     assert_eq!(effects.set_focus, Some(tid(3)));
     assert_eq!(shown(&f.workspace), [tid(1), tid(3)]);
-    let effects = f.run(&bare_action("previous-slot-tab"));
+    let effects = f.run(&bare_action("previous-split-tab"));
     assert_eq!(effects.set_focus, Some(tid(2)));
     assert_eq!(shown(&f.workspace), [tid(1), tid(2)]);
 }
@@ -40,6 +40,6 @@ fn the_keys_switch_the_focused_slots_tab_and_write_nothing() {
 #[test]
 fn a_pane_outside_a_slot_bells() {
     let mut f = fx(two_pane_workspace());
-    let effects = f.run(&bare_action("next-slot-tab"));
+    let effects = f.run(&bare_action("next-split-tab"));
     assert!(effects.bell && !effects.layout_mutated);
 }

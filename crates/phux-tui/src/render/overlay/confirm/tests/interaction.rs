@@ -112,6 +112,6 @@ fn a_narrow_dialog_stacks_whole_actions_and_keeps_cancel_focused() {
     );
     assert_eq!(
         kill_args(overlay.handle_key(&press(PhysicalKey::Enter))).0,
-        "kill-window"
+        "close-tab"
     );
 }

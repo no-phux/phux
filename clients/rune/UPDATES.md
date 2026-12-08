@@ -62,4 +62,4 @@ it was and drops the download; **Restart & update server** moves both.
 
 The startup check draws off-screen: a build that fails only when opening a
 real window can still install. Update outcomes go to `rune-update.log`; see
-[Diagnostics](./README.md#what-it-does) for log locations and **Copy diagnostics**.
+[Diagnostics](./GUIDE.md#what-it-does) for log locations and **Copy diagnostics**.

@@ -23,7 +23,7 @@ async fn rename_from_prompt(state: &mut SessionLoop, conn: &mut Connection, out:
         .overlays
         .push(Box::new(crate::render::overlay::PromptOverlay::new(
             "rename tab",
-            "rename-window",
+            "rename-tab",
             "name",
             "renamed",
             &state.settings.theme,

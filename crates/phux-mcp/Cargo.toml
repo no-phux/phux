@@ -43,3 +43,5 @@ phux-server.workspace = true
 phux-server-testkit.workspace = true
 # Reuse the workspace CLI's locked validator to pin input/output contracts.
 jsonschema = { version = "0.60", default-features = false }
+# The retired layout nouns tool text must not say.
+phux-design.workspace = true

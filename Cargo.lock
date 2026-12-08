@@ -4172,6 +4172,7 @@ dependencies = [
  "phux-client",
  "phux-client-runtime",
  "phux-config",
+ "phux-design",
  "phux-plugin",
  "phux-protocol",
  "phux-server",

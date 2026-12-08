@@ -1,4 +1,4 @@
-//! The kill confirms: `kill-pane` and `kill-window` end nothing until
+//! The kill confirms: `kill-pane` and `close-tab` end nothing until
 //! the user commits the target set the confirm named.
 
 use super::*;
@@ -38,13 +38,13 @@ fn kill_pane_confirms_then_kills_the_named_terminal() {
     assert_eq!(f.workspace.groups.len(), 1);
 }
 
-/// kill-window kills nothing on its own: it opens a confirm naming the
+/// close-tab kills nothing on its own: it opens a confirm naming the
 /// count. Committing it kills exactly the leaves it named (each correlated,
 /// each an expected close); nothing is removed until the closes land.
 #[test]
 fn kill_window_confirms_then_kills_exactly_the_named_terminals() {
     let mut f = fx(three_pane_window());
-    let effects = f.run(&bare_action("kill-window"));
+    let effects = f.run(&bare_action("close-tab"));
     assert!(effects.kill_frames.is_empty() && !effects.bell);
     assert!(f.overlays.is_active(), "the confirm is up");
     let crate::render::overlay::OverlayOutcome::RunAction(commit) = f
@@ -67,7 +67,7 @@ fn kill_window_confirms_then_kills_exactly_the_named_terminals() {
     assert_eq!(effects.expected_closes, vec![tid(1), tid(2), tid(3)]);
     assert_eq!(f.workspace.groups.len(), 2);
 
-    let effects = run(&bare_action("kill-window"), &mut ArrangementDoc::default());
+    let effects = run(&bare_action("close-tab"), &mut ArrangementDoc::default());
     assert!(effects.bell && effects.kill_frames.is_empty());
 }
 
@@ -80,7 +80,7 @@ fn kill_window_cancel_kills_nothing() {
         phux_protocol::input::key::PhysicalKey::N,
     ] {
         let mut f = fx(three_pane_window());
-        f.run(&bare_action("kill-window"));
+        f.run(&bare_action("close-tab"));
         assert_eq!(
             f.overlays.handle_key(&press_key(key)),
             crate::render::overlay::OverlayOutcome::None

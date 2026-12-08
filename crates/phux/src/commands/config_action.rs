@@ -144,7 +144,9 @@ pub(crate) enum ConfigAction {
     /// UI would skip (a key that does not parse, an unknown action, a
     /// conflict) are listed as warnings on stderr.
     Keys {
-        /// Only show bindings for this action, such as `split-pane`.
+        /// Only show bindings for this action, such as `split-pane`. An
+        /// older name finds the action it stands for (`new-window` finds
+        /// `new-tab`).
         #[usage(value_name = "ACTION")]
         action: Option<String>,
 

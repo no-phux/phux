@@ -271,10 +271,10 @@ detail = true                  # each row's path or command, after its name
 
 A view named after a built-in replaces it outright: its unset keys are the
 `sessions` view's. Rune reads the file again when it changes, so an edit
-shows in the sidebar while you look at it. The group holding what you are
-looking at and the machine you are on always start open; a group you fold
-or open stays that way, per view. `arranged` is the order you drag sessions
-into, shared by every client.
+shows in the sidebar while you look at it. The project group holding what
+you are looking at and the machine you are on always start open; a
+project group you fold or open stays that way, per view. `arranged` is the
+order you drag sessions into, shared by every client.
 
 ## Developer mode and labs
 

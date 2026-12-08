@@ -238,13 +238,13 @@ impl super::SessionLoop {
                 ],
             )]),
             ClientOp::ClosePane => one("kill-pane"),
-            ClientOp::NewTab => one("new-window"),
-            ClientOp::CloseTab => one("kill-window"),
-            ClientOp::NextTab => one("next-window"),
-            ClientOp::PreviousTab => one("previous-window"),
+            ClientOp::NewTab => one("new-tab"),
+            ClientOp::CloseTab => one("close-tab"),
+            ClientOp::NextTab => one("next-tab"),
+            ClientOp::PreviousTab => one("previous-tab"),
             ClientOp::GotoTab(index) => Ok(vec![select_window(index.saturating_sub(1))]),
             ClientOp::FocusWindow(window) => self.focus_window(window),
-            ClientOp::RenameTab => one("rename-window"),
+            ClientOp::RenameTab => one("rename-tab"),
             ClientOp::NewSession => one("new-session"),
             ClientOp::NextSession => one("next-session"),
             ClientOp::PreviousSession => one("previous-session"),
@@ -277,10 +277,7 @@ impl super::SessionLoop {
                 return Ok(vec![action(
                     "focus-pane",
                     &[
-                        (
-                            "window",
-                            toml::Value::Integer(i64::try_from(w).unwrap_or(0)),
-                        ),
+                        ("tab", toml::Value::Integer(i64::try_from(w).unwrap_or(0))),
                         ("pane", toml::Value::Integer(i64::try_from(p).unwrap_or(0))),
                     ],
                 )]);
@@ -291,7 +288,7 @@ impl super::SessionLoop {
         )))
     }
 
-    /// `select-window` for `window:<session>/<group hex>`.
+    /// `select-tab` for `window:<session>/<group hex>`.
     fn focus_window(&self, window: &str) -> Result<Vec<ResolvedAction>, ApiError> {
         let group = window
             .rsplit_once('/')
@@ -474,7 +471,7 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
 
 fn select_window(index: usize) -> ResolvedAction {
     action(
-        "select-window",
+        "select-tab",
         &[(
             "index",
             toml::Value::Integer(i64::try_from(index).unwrap_or(0)),

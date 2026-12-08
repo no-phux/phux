@@ -123,7 +123,7 @@ impl PendingWindow {
     }
 }
 
-/// An in-flight `new-window`, parked by request id; its reply opens a window
+/// An in-flight `new-tab`, parked by request id; its reply opens a window
 /// named `name` on the spawned pane.
 #[derive(Debug, Clone)]
 pub(in crate::attach) struct PendingWindow {

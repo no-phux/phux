@@ -63,7 +63,7 @@ pub(super) fn close_active_window_views(
     close_views(ctx, effects, &views)
 }
 
-/// The views a confirmed `kill-window` closes: the placeholders sharing a
+/// The views a confirmed `close-tab` closes: the placeholders sharing a
 /// window with the killed `terminals` when every terminal there dies, plus
 /// any placeholder named as a target itself.
 pub(super) fn views_closed_by_kill(

@@ -13,7 +13,7 @@ const KIND: &str = "button";
 pub const SPEC: WidgetKindSpec = WidgetKindSpec {
     kind: KIND,
     summary: "A clickable label that runs one argument-free TUI action \
-              (`new-window`, `new-session`, `session-picker`, ...) through \
+              (`new-tab`, `new-session`, `session-picker`, ...) through \
               the ordinary action dispatcher. Every cell, padding included, \
               is the click target; the button shows whole or not at all.",
     options: &[
@@ -51,7 +51,7 @@ pub struct ButtonOpts {
 
 /// Actions a bare click cannot run: each needs an argument naming its target.
 const NEEDS_ARGUMENTS: &[&str] = &[
-    "select-window",
+    "select-tab",
     "focus-direction",
     "resize-pane",
     "focus-pane",
@@ -62,11 +62,13 @@ const NEEDS_ARGUMENTS: &[&str] = &[
     "set-pane",
     "plugin-action",
     "plugin-pane",
-    "move-window",
+    "move-tab",
 ];
 
-/// The canonical `&'static` spelling of `name`, when a click may run it.
+/// The canonical `&'static` spelling of `name` (an older name reads as its
+/// canonical one), when a click may run it.
 fn clickable_action(name: &str) -> Option<&'static str> {
+    let name = crate::vocab::canonical_action(name);
     crate::vocab::ACTION_NAMES
         .iter()
         .copied()
@@ -120,7 +122,7 @@ mod tests {
     fn accepts_only_bare_vocabulary_actions() {
         assert!(parse(&opts(&[("action", "new-session"), ("label", "+ session")])).is_ok());
         assert!(parse(&opts(&[("action", "nope")])).is_err());
-        assert!(parse(&opts(&[("action", "select-window")])).is_err());
+        assert!(parse(&opts(&[("action", "select-tab")])).is_err());
         assert!(parse(&opts(&[])).is_err());
     }
 }

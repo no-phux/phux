@@ -51,14 +51,14 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface",
     "Open the fuzzy commands and help finder",
     "" },
-    hidden! { "select-window", run::select_window,
+    hidden! { "select-tab", run::select_window,
     "parameterized by `index`, which the palette has no UI to \
                  collect; the tab picker is the surface for \"jump to \
                  tab N\"",
     "Focus the tab at a given index",
     "`index` (0-based tab position); `toggle = true` goes to the last tab when \
      `index` is the one shown" },
-    hidden! { "move-window", run::move_window,
+    hidden! { "move-tab", run::move_window,
     "parameterized by direction; bound to `<` and `>` under the leader, \
                  offered in the tab context menu, and done by dragging a tab \
                  or a sidebar tab row",
@@ -74,24 +74,25 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
                  the fleet's foreign rows), so a bare palette row would \
                  have no target to act on",
     "Re-attach this client to another session",
-    "`name`; `window?` (window index to select after the \
-                 switch); `pane?` (DFS leaf ordinal to focus in that \
-                 window); `host?` (a satellite of this hub: opens that \
+    "`name`; `tab?` (tab index to select after the switch; \
+                 `window?` also works); `pane?` (pane number to focus in \
+                 that tab, counted depth-first); `host?` (a satellite of this hub: opens that \
                  session's active pane here through the relay instead of \
                  re-attaching)" },
     hidden! { "switch-host", run::switch_host,
     "requires `host` and `name` args supplied by the sidebar's \
-                 machine segments or the session picker's machine groups, \
+                 machine segments or the session picker's machine sections, \
                  so a bare palette row would have no target to act on",
     "Re-attach this terminal to a session on another machine",
     "`host` (a registered host name, or `local` for this \
                  machine); `name` (the session there)" },
     hidden! { "toggle-project-group", run::toggle_project_group,
-    "requires the `project` arg the sidebar's group header supplies, \
-                 so a bare palette row would have no group to act on",
+    "requires the `project` arg the sidebar's project group header \
+                 supplies, so a bare palette row would have no project group \
+                 to act on",
     "Collapse or expand one project group in the sidebar's \
                       Sessions zone",
-    "`project` (the group's key, as the sidebar header carries it)" },
+    "`project` (the project group's key, as the sidebar header carries it)" },
     hidden! { "copy-mode", run::push_copy_mode,
     "a modal input surface entered from its keybinding, not a \
                  one-shot command the palette can commit",
@@ -112,10 +113,11 @@ pub(super) const HIDDEN_ROWS: &[ActionSpec] = &[
     "`plugin`, `pane`" },
     hidden! { "focus-pane", run::focus_pane,
     "parameterized by coordinates only the agent-fleet \
-                 dashboard's rows can supply (the `select-window` \
+                 dashboard's rows can supply (the `select-tab` \
                  precedent)",
-    "Focus a pane by window index and DFS leaf ordinal",
-    "`window` (window index), `pane` (DFS leaf ordinal)" },
+    "Focus a pane by tab index and pane number",
+    "`tab` (tab index; `window` also works), `pane` (pane number in \
+                 the tab, counted depth-first)" },
     hidden! { "enter-mode", run::enter_mode,
     "parameterized by `name`, a mode the config defines; reached \
                  from its binding (the shipped resize mode is the prefix then `R`)",

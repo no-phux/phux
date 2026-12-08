@@ -26,7 +26,7 @@ fn valid_configs_check_clean() {
         "[defaults]\nhistory-bytes = 1\n".to_owned(),
         format!("[limits]\nmetadata-value-bytes = {floor}\n"),
         "[[hooks.after-new-pane]]\nwhen = { session-startswith = \"work\" }\naction = \"noop\"\n".to_owned(),
-        "[keybindings]\nprefix = \"C-b\"\n\n[keybindings.global]\n\"M-Enter\" = \"detach\"\n\n[keybindings.prefix-table]\nw = \"window-picker\"\n".to_owned(),
+        "[keybindings]\nprefix = \"C-b\"\n\n[keybindings.global]\n\"M-Enter\" = \"detach\"\n\n[keybindings.prefix-table]\nw = \"tab-picker\"\n".to_owned(),
         // A user key mode, entered once from the prefix table.
         "[keybindings.modes.pick]\ny = \"copy-mode\"\nq = \"exit-mode\"\n\n\
          [keybindings.mode-options.pick]\nexclusive = false\n\n\

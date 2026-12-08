@@ -15,10 +15,10 @@ pub(super) fn waits(meta: &FleetPaneMeta, record: Option<&AgentRecord>) -> bool 
     meta.attention || record.is_some_and(|r| r.effective_attention() == AgentAttention::High)
 }
 
-/// `focus-pane { window, pane }`. Ordinals never approach `i64::MAX`.
+/// `focus-pane { tab, pane }`. Ordinals never approach `i64::MAX`.
 pub(super) fn focus_pane(w: usize, p: usize) -> ResolvedAction {
     let int = |n: usize| toml::Value::Integer(i64::try_from(n).unwrap_or(i64::MAX));
-    let args = BTreeMap::from([("window".to_owned(), int(w)), ("pane".to_owned(), int(p))]);
+    let args = BTreeMap::from([("tab".to_owned(), int(w)), ("pane".to_owned(), int(p))]);
     crate::attach::resolved("focus-pane", args)
 }
 

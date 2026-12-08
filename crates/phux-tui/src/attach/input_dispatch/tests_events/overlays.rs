@@ -228,7 +228,7 @@ async fn bracketed_paste_populates_modal_text_without_reaching_the_pane() {
         (
             Box::new(PromptOverlay::rename_window("", &theme)),
             b"build\r\n\t jobs\x1b\x08",
-            "rename-window",
+            "rename-tab",
             Some("build jobs"),
         ),
         (Box::new(picker), b"k\tit\n", "chosen-session", None),
@@ -271,7 +271,7 @@ async fn bracketed_paste_populates_modal_text_without_reaching_the_pane() {
 #[test]
 fn rename_prompt_for_an_auto_named_tab_opens_empty() {
     let mut f = fx(crate::layout::ArrangementDoc::single(tid(1)));
-    f.run(&bare_action("rename-window"));
+    f.run(&bare_action("rename-tab"));
     f.overlays.handle_paste("build");
     let InputEvent::Key(enter) = press(PhysicalKey::Enter, None) else {
         unreachable!()

@@ -150,16 +150,16 @@ mod tests {
         let commands = vec![
             SelectItem::header("Pane"),
             row("split-pane"),
-            row("new-window"),
+            row("new-tab"),
         ];
         let recent = [
-            "new-window".to_owned(),
+            "new-tab".to_owned(),
             "gone".to_owned(),
             "split-pane".to_owned(),
         ];
         let rows = recent_rows(&recent, &commands);
         let labels: Vec<&str> = rows.iter().map(|item| item.label.as_str()).collect();
-        assert_eq!(labels, ["Recent", "new-window", "split-pane"]);
+        assert_eq!(labels, ["Recent", "new-tab", "split-pane"]);
         assert!(rows[1..].iter().all(|item| item.browse_only));
         assert!(
             recent_rows(&[], &commands).is_empty(),

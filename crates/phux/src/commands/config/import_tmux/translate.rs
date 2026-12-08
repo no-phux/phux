@@ -321,15 +321,15 @@ fn fixed_command(command: &[&str]) -> Option<(Value, Option<&'static str>)> {
     let mappings: &[(&[&str], &str, Option<&str>)] = &[
         (&["detach-client"], "detach", None),
         (&["last-pane"], "last-pane", None),
-        (&["next-window"], "next-window", None),
-        (&["previous-window"], "previous-window", None),
-        (&["new-window"], "new-window", None),
+        (&["next-window"], "next-tab", None),
+        (&["previous-window"], "previous-tab", None),
+        (&["new-window"], "new-tab", None),
         (
             &["kill-pane"],
             "kill-pane",
             Some("phux asks before killing the pane"),
         ),
-        (&["rename-window"], "rename-window", None),
+        (&["rename-window"], "rename-tab", None),
         (&["rename-session"], "rename-session", None),
         (&["resize-pane", "-Z"], "toggle-zoom", None),
         (&["select-pane", "-t", ".+"], "next-pane", None),
@@ -350,12 +350,12 @@ fn fixed_command(command: &[&str]) -> Option<(Value, Option<&'static str>)> {
         ),
         (
             &["choose-tree", "-Zw"],
-            "window-picker",
+            "tab-picker",
             Some("opens phux's tab picker"),
         ),
         (
             &["choose-window"],
-            "window-picker",
+            "tab-picker",
             Some("opens phux's tab picker"),
         ),
         (
@@ -378,7 +378,7 @@ fn fixed_command(command: &[&str]) -> Option<(Value, Option<&'static str>)> {
 fn adapted_prompt(command: &[&str]) -> Option<(Value, Option<&'static str>)> {
     let (name, note) = match command {
         ["confirm-before", "-p", _, "kill-window"] => (
-            "kill-window",
+            "close-tab",
             "phux confirms closing the active tab using its own prompt",
         ),
         ["confirm-before", "-p", _, "kill-pane"] => (
@@ -395,7 +395,7 @@ fn adapted_prompt(command: &[&str]) -> Option<(Value, Option<&'static str>)> {
             "}",
         ]
         | ["command-prompt", "-I", "#W", "rename-window %%"] => {
-            ("rename-window", "opens phux's rename-tab prompt")
+            ("rename-tab", "opens phux's rename-tab prompt")
         }
         [
             "command-prompt",
@@ -451,10 +451,7 @@ pub(crate) fn window_target(
         .map_or(Some(0), |v| v.parse::<u32>().ok())?;
     let index = target.parse::<u32>().ok()?.checked_sub(base)?;
     Some((
-        action(
-            "select-window",
-            &[("index", Value::Integer(i64::from(index)))],
-        ),
+        action("select-tab", &[("index", Value::Integer(i64::from(index)))]),
         Some(
             "uses tab position after subtracting tmux base-index; gaps in tmux window numbering cannot be preserved",
         ),

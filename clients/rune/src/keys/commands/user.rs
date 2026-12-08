@@ -257,11 +257,14 @@ pub(super) fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (B
 
 /// The command `[rune.keys]` names `name`.
 pub(crate) fn named(name: &str) -> Option<Shortcut> {
-    // The names before `scroll-to-top` and `scroll-to-bottom`, and the
-    // pane and host words the commands are titled with.
+    // Older names: before `scroll-to-top` and `scroll-to-bottom`, and the
+    // split's tabs before they matched the terminal UI's names; and the pane
+    // and host words the commands are titled with.
     let name = match name {
         "scroll-top" => "scroll-to-top",
         "scroll-bottom" => "scroll-to-bottom",
+        "next-slot-tab" => "next-split-tab",
+        "previous-slot-tab" => "previous-split-tab",
         "close-pane" => "close-terminal",
         "next-pane" => "next-terminal",
         "previous-pane" => "previous-terminal",

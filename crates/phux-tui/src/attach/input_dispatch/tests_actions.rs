@@ -214,8 +214,8 @@ fn reload_config_action_raises_only_the_reload_effect() {
 #[test]
 fn new_window_parks_pending_and_emits_a_sized_unbound_spawn() {
     let mut workspace = ArrangementDoc::single(tid(1));
-    let effects = run(&bare_action("new-window"), &mut workspace);
-    let (_, pending, frame) = effects.spawn_window.expect("new-window parks a SPAWN");
+    let effects = run(&bare_action("new-tab"), &mut workspace);
+    let (_, pending, frame) = effects.spawn_window.expect("new-tab parks a SPAWN");
     assert_eq!(pending.name, "2", "the default name skips the in-use \"1\"");
     // One leaf fills the 80x23 content rect (row 0 is the rail).
     assert_eq!(spawn_initial_size_of(&frame), Some((80, 23)));
@@ -225,9 +225,9 @@ fn new_window_parks_pending_and_emits_a_sized_unbound_spawn() {
     );
     assert_eq!(workspace.groups.len(), 1, "the window opens on reply");
 
-    // new-window also works from the empty state of a session with nothing
+    // new-tab also works from the empty state of a session with nothing
     // arranged.
-    let effects = run(&bare_action("new-window"), &mut ArrangementDoc::default());
+    let effects = run(&bare_action("new-tab"), &mut ArrangementDoc::default());
     let (_, _, frame) = effects.spawn_window.expect("spawns from the empty state");
     assert!(matches!(
         frame,
@@ -238,11 +238,11 @@ fn new_window_parks_pending_and_emits_a_sized_unbound_spawn() {
     ));
 }
 
-/// `new-window { cwd, host }` (the directory picker's confirm row) spawns in
+/// `new-tab { cwd, host }` (the directory picker's confirm row) spawns in
 /// that directory, on that satellite when a host is named.
 #[test]
 fn new_window_cwd_and_host_args_ride_the_spawn() {
-    let cwd = act("new-window", &[("cwd", "/srv/app".into())]);
+    let cwd = act("new-tab", &[("cwd", "/srv/app".into())]);
     let (_, _, frame) = run(&cwd, &mut ArrangementDoc::single(tid(1)))
         .spawn_window
         .expect("SPAWN");
@@ -252,7 +252,7 @@ fn new_window_cwd_and_host_args_ride_the_spawn() {
     );
 
     let hosted = act(
-        "new-window",
+        "new-tab",
         &[("cwd", "/home/e/src".into()), ("host", "edge".into())],
     );
     let (_, _, frame) = run(&hosted, &mut ArrangementDoc::single(tid(1)))
@@ -339,30 +339,24 @@ fn window_navigation_switches_active_without_broadcasting() {
     let mut workspace = ArrangementDoc::single(tid(1));
     workspace.add_group("2".to_owned(), tid(2));
     workspace.select(0);
-    let effects = run(&bare_action("next-window"), &mut workspace);
+    let effects = run(&bare_action("next-tab"), &mut workspace);
     assert_eq!(workspace.active, 1);
     assert!(effects.layout_mutated && effects.clear_predict);
     assert!(!effects.set_metadata, "window switch is per-client");
     assert_eq!(effects.set_focus, Some(tid(2)));
 
     let mut single = ArrangementDoc::single(tid(1));
-    let effects = run(&bare_action("next-window"), &mut single);
+    let effects = run(&bare_action("next-tab"), &mut single);
     assert!(!effects.layout_mutated && !effects.clear_predict);
 
     let mut workspace = three_windows();
-    let effects = run(
-        &act("select-window", &[("index", 0.into())]),
-        &mut workspace,
-    );
+    let effects = run(&act("select-tab", &[("index", 0.into())]), &mut workspace);
     assert_eq!(workspace.active, 0);
     assert!(effects.layout_mutated);
     assert_eq!(effects.set_focus, Some(tid(1)));
-    let effects = run(
-        &act("select-window", &[("index", 5.into())]),
-        &mut workspace,
-    );
+    let effects = run(&act("select-tab", &[("index", 5.into())]), &mut workspace);
     assert!(!effects.layout_mutated, "out of range is a no-op");
-    let effects = run(&bare_action("select-window"), &mut workspace);
+    let effects = run(&bare_action("select-tab"), &mut workspace);
     assert!(
         effects.bell && !effects.layout_mutated,
         "missing index bells"
@@ -405,44 +399,32 @@ fn last_pane_jumps_across_windows_and_toggles() {
     assert_eq!(history.previous(), Some(&tid(2)));
 }
 
-/// `move-window` moves the active window (keeping it active) and broadcasts;
+/// `move-tab` moves the active window (keeping it active) and broadcasts;
 /// `delta` and `index` both clamp at the ends; no destination bells.
 #[test]
 fn move_window_moves_the_active_window_and_clamps() {
     let mut workspace = three_windows();
-    let effects = run(
-        &act("move-window", &[("delta", (-1).into())]),
-        &mut workspace,
-    );
+    let effects = run(&act("move-tab", &[("delta", (-1).into())]), &mut workspace);
     assert_eq!(names(&workspace), ["1", "3", "2"]);
     assert_eq!(workspace.active, 1);
     assert!(effects.layout_mutated && effects.set_metadata && !effects.bell);
 
-    run(
-        &act("move-window", &[("delta", (-9).into())]),
-        &mut workspace,
-    );
+    run(&act("move-tab", &[("delta", (-9).into())]), &mut workspace);
     assert_eq!(names(&workspace), ["3", "1", "2"]);
-    let effects = run(
-        &act("move-window", &[("delta", (-1).into())]),
-        &mut workspace,
-    );
+    let effects = run(&act("move-tab", &[("delta", (-1).into())]), &mut workspace);
     assert!(effects.bell && !effects.set_metadata, "already first");
 
     for index in [2, 99] {
         let mut workspace = three_windows();
         workspace.select(0);
-        let effects = run(
-            &act("move-window", &[("index", index.into())]),
-            &mut workspace,
-        );
+        let effects = run(&act("move-tab", &[("index", index.into())]), &mut workspace);
         assert_eq!(names(&workspace), ["2", "3", "1"]);
         assert_eq!(workspace.active, 2);
         assert!(effects.set_metadata);
     }
 
     let mut workspace = three_windows();
-    let effects = run(&bare_action("move-window"), &mut workspace);
+    let effects = run(&bare_action("move-tab"), &mut workspace);
     assert!(effects.bell && !effects.layout_mutated);
     assert_eq!(names(&workspace), ["1", "2", "3"]);
 }
@@ -481,20 +463,20 @@ async fn apply_effects_flips_sidebar_enabled_state() {
 #[path = "tests_geometry.rs"]
 mod geometry;
 
-/// rename-window with a name renames and broadcasts; without one it opens a
+/// rename-tab with a name renames and broadcasts; without one it opens a
 /// prompt and broadcasts nothing until commit.
 #[test]
 fn rename_window_renames_or_prompts() {
     let mut workspace = ArrangementDoc::single(tid(1));
     let effects = run(
-        &act("rename-window", &[("name", "build".into())]),
+        &act("rename-tab", &[("name", "build".into())]),
         &mut workspace,
     );
     assert_eq!(workspace.groups[0].name, "build");
     assert!(effects.layout_mutated && effects.set_metadata);
 
     let mut f = fx(ArrangementDoc::single(tid(1)));
-    let effects = f.run(&bare_action("rename-window"));
+    let effects = f.run(&bare_action("rename-tab"));
     assert!(f.overlays.is_active() && effects.layout_mutated && !effects.set_metadata);
     assert_eq!(f.workspace.groups[0].name, "1");
 }
@@ -938,9 +920,9 @@ fn overlay_actions_push_their_overlay() {
     }
     let mut f = fx(ArrangementDoc::single(tid(1)));
     f.workspace.add_group("2".to_owned(), tid(2));
-    assert!(!f.run(&bare_action("window-picker")).bell);
+    assert!(!f.run(&bare_action("tab-picker")).bell);
     assert!(f.overlays.is_active());
-    for action in ["window-picker", "agent-fleet"] {
+    for action in ["tab-picker", "agent-fleet"] {
         let mut f = fx(ArrangementDoc::default());
         assert!(
             f.run(&bare_action(action)).bell,
@@ -1032,8 +1014,8 @@ fn window_picker_groups_windows_under_their_session() {
         assert!(items[0].is_header());
         assert_eq!(items[0].label, "work");
         assert!(!items[1].is_header() && items[1].indented);
-        assert_eq!(items[1].action.action, "select-window");
-        assert_eq!(items[2].action.action, "select-window");
+        assert_eq!(items[1].action.action, "select-tab");
+        assert_eq!(items[2].action.action, "select-tab");
         let at = items
             .iter()
             .position(|i| i.is_header() && i.label == "scratch")
@@ -1044,7 +1026,7 @@ fn window_picker_groups_windows_under_their_session() {
                 items[at + 1].action.args.get("name"),
                 Some(&Value::String("scratch".to_owned()))
             );
-            assert!(!items[at + 1].action.args.contains_key("window"));
+            assert!(!items[at + 1].action.args.contains_key("tab"));
             continue;
         }
         for (i, label) in ["build", "logs"].into_iter().enumerate() {
@@ -1053,7 +1035,7 @@ fn window_picker_groups_windows_under_their_session() {
             assert!(row.indented);
             assert_eq!(row.action.action, "switch-session");
             assert_eq!(
-                row.action.args.get("window"),
+                row.action.args.get("tab"),
                 Some(&Value::Integer(i64::try_from(i).unwrap()))
             );
         }

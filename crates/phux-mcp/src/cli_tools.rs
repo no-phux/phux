@@ -97,7 +97,7 @@ fn launch_schema() -> Value {
 fn spawn_schema() -> Value {
     schema(
         "phux_spawn",
-        "Spawn a Terminal without attaching; target/split/ratio atomically creates it beside a split leaf in the shared arrangement.",
+        "Spawn a pane without attaching; target/split/ratio atomically creates it beside a split leaf in the shared arrangement.",
         json!({
             "target": string_schema(),
             "satellite": string_schema(),
@@ -148,7 +148,7 @@ fn signal_schema() -> Value {
 fn tag_schema() -> Value {
     schema(
         "phux_tag",
-        "List, add, or remove Terminal tags through the canonical phux tag command.",
+        "List, add, or remove pane tags through the canonical phux tag command.",
         json!({
             "action": { "type": "string", "enum": ["ls", "add", "rm"] },
             "target": string_schema(),

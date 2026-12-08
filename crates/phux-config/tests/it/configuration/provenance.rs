@@ -36,7 +36,7 @@ mouse         = false
 manifest = "/opt/base/phux-plugin.toml"
 
 [keybindings.prefix-table]
-"b" = "new-window"
+"b" = "new-tab"
 "#,
     );
     write(

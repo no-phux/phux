@@ -138,7 +138,7 @@ fn failed_reload_keeps_previous_settings() {
 }
 
 /// Reloading a file that binds `c` to a misspelled action must not
-/// replace the working `new-window` binding with one that does nothing:
+/// replace the working `new-tab` binding with one that does nothing:
 /// the reload is refused, the toast names the binding and the fix, and
 /// the previous bindings stay.
 #[test]
@@ -155,7 +155,7 @@ fn reload_refuses_an_unknown_action_and_keeps_the_working_binding() {
         .expect_err("an unknown action must fail the reload");
     assert_eq!(
         err,
-        "keybinding \"c\": unknown action `new-windoww` (did you mean `new-window`?)"
+        "keybinding \"c\": unknown action `new-windoww` (did you mean `new-tab`?)"
     );
     let mut resolver = settings.resolver;
     assert_eq!(
@@ -163,7 +163,7 @@ fn reload_refuses_an_unknown_action_and_keeps_the_working_binding() {
         Feed::Partial
     );
     match resolver.feed(parse_chord("c").expect("chord parses")) {
-        Feed::Resolved(action) => assert_eq!(action.action, "new-window"),
+        Feed::Resolved(action) => assert_eq!(action.action, "new-tab"),
         other => panic!("the shipped binding must survive, got {other:?}"),
     }
 }

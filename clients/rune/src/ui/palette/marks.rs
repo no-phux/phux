@@ -143,7 +143,7 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         S::PreviousTerminal
         | S::PreviousTerminalInSession
         | S::PreviousTab
-        | S::PreviousSlotTab
+        | S::PreviousSplitTab
         | S::LastPane
         | S::LastTab
         | S::MoveTabLeft
@@ -152,7 +152,7 @@ fn arrow_mark(action: Shortcut) -> &'static Icon {
         S::NextTerminal
         | S::NextTerminalInSession
         | S::NextTab
-        | S::NextSlotTab
+        | S::NextSplitTab
         | S::FocusRight
         | S::MoveTabRight
         | S::ResizeRight

@@ -169,7 +169,7 @@ pub(super) fn palette_overlay() -> Box<dyn RenderOverlay> {
     let theme = crate::render::Theme::default();
     Box::new(SelectList::new(
         "command palette",
-        vec![item("detach"), item("new-window")],
+        vec![item("detach"), item("new-tab")],
         &theme,
     ))
 }
@@ -237,7 +237,7 @@ fn all_floating_overlays_keep_sidebar_visible() {
             "prompt",
             Box::new(crate::render::overlay::PromptOverlay::new(
                 "rename tab",
-                "rename-window",
+                "rename-tab",
                 "name",
                 "1",
                 &theme,
