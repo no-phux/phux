@@ -32,6 +32,9 @@ frame and its time. A cell that may take longer gets an `Allowance` in
 `src/motion_gate/times.rs` with its ceiling and why; lower the ceiling
 as the cost comes down. `phone/crowded-sessions-tap` opens Sessions over
 forty working sessions, so a long inventory is held to the same budget.
+Its motion is gated too: it gets `phone/sessions-tap`'s allow rows,
+scoped to it and capped at exactly the findings it shows, so a new
+kind of finding there, or one more of the same, fails.
 A plain `cargo test` runs the gate without the budget.
 
 ## The loop
