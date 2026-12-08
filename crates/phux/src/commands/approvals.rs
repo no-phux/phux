@@ -179,17 +179,48 @@ async fn confirm_approval(
         )
         .emit(json));
     }
-    confirm::confirmed_for(
-        json,
-        yes,
-        &format!(
-            "approve held action:\n{}",
-            approvals_table(std::slice::from_ref(&record), now_ms())
-                .lines()
-                .join("\n")
-        ),
-    )?;
+    confirm::confirmed_for(json, yes, &confirmation_prompt(&record, now_ms()))?;
     Ok(record.credential.is_some())
+}
+
+/// The `phux approve ID` prompt: the table row in words, then the exact
+/// method, signal and every subject, quoted. The row may count panes
+/// ("Close 4 panes"); consent names each one.
+fn confirmation_prompt(record: &Approval, now_ms: u64) -> String {
+    let mut lines = vec!["approve held action:".to_owned()];
+    lines.extend(approvals_table(std::slice::from_ref(record), now_ms).lines());
+    lines.extend(
+        exact_lines(record)
+            .into_iter()
+            .map(|line| format!("  {line}")),
+    );
+    lines.join("\n")
+}
+
+/// A non-credential held action exactly as the server will run it:
+/// method, signal and every subject, quoted.
+fn exact_lines(approval: &Approval) -> Vec<String> {
+    use crate::output::quoted;
+    if approval.credential.is_some() {
+        return Vec::new();
+    }
+    let subjects = if approval.subjects.is_empty() {
+        "none".to_owned()
+    } else {
+        let quoted: Vec<String> = approval.subjects.iter().map(quoted).collect();
+        quoted.join(", ")
+    };
+    vec![
+        format!("Method: {}", quoted(&approval.method)),
+        format!(
+            "Signal: {}",
+            approval
+                .signal
+                .as_deref()
+                .map_or_else(|| "none".to_owned(), quoted)
+        ),
+        format!("Subjects: {subjects}"),
+    ]
 }
 
 fn approval_error(verb: &str, err: &ApprovalError) -> CliError {
@@ -322,6 +353,56 @@ mod tests {
                 "0123456789abcdef0123456789abcdef  Force-quit pane @3  client 4 (sha256:ab)  in 100s",
             ]
         );
+    }
+
+    #[test]
+    fn a_confirmation_names_every_subject_even_when_the_row_counts_them() {
+        let approval = Approval {
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            requester: Requester {
+                client: 4,
+                credential_id: None,
+                client_name: None,
+            },
+            method: "KILL_RESOURCES".to_owned(),
+            signal: None,
+            subjects: ["terminal:1", "terminal:2", "terminal:3", "terminal:5"]
+                .map(str::to_owned)
+                .to_vec(),
+            credential: None,
+            requested_at_ms: 1_000,
+            expires_at_ms: 121_000,
+        };
+        let prompt = confirmation_prompt(&approval, 21_000);
+        assert!(prompt.contains("Close 4 panes"), "{prompt}");
+        for detail in [
+            "Method: 'KILL_RESOURCES'",
+            "Signal: none",
+            "Subjects: 'terminal:1', 'terminal:2', 'terminal:3', 'terminal:5'",
+        ] {
+            assert!(prompt.contains(detail), "missing {detail}: {prompt}");
+        }
+    }
+
+    #[test]
+    fn a_confirmation_quotes_the_exact_signal() {
+        let approval = Approval {
+            id: "0123456789abcdef0123456789abcdef".to_owned(),
+            requester: Requester {
+                client: 4,
+                credential_id: None,
+                client_name: None,
+            },
+            method: "SIGNAL_TERMINAL".to_owned(),
+            signal: Some("kill".to_owned()),
+            subjects: vec!["terminal:3".to_owned()],
+            credential: None,
+            requested_at_ms: 1_000,
+            expires_at_ms: 121_000,
+        };
+        let prompt = confirmation_prompt(&approval, 21_000);
+        assert!(prompt.contains("Signal: 'kill'"), "{prompt}");
+        assert!(prompt.contains("Subjects: 'terminal:3'"), "{prompt}");
     }
 
     #[test]

@@ -110,7 +110,10 @@ phux deny ID
 Each held action reads as what it would do, to what: "Close pane @4",
 "Send TERM to pane @4", "Close session 'work'". `phux approvals`, the
 terminal UI's approvals picker and Phux Rune's Inbox use the same words;
-`phux approvals --json` keeps the raw method, signal and subjects.
+`phux approvals --json` keeps the raw method, signal and subjects. The
+list may count panes ("Close 4 panes"), but `phux approve ID` asks with the
+exact method, signal and every subject quoted under that row, so you see
+what you release.
 
 Other verbs cannot be held, and `?input` only on a control class. An
 un-held grant that also covers the subject wins. Approving runs the action
