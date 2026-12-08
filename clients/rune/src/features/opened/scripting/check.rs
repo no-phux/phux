@@ -110,7 +110,9 @@ fn judge(expect: &Expect, status: Option<bool>, out: &str, err: &str) -> Result<
         (Expect::Prints(wanted), true) => Err(format!("printed \"{out}\", not \"{wanted}\"")),
         (Expect::AtLeast(least), true) => match out.parse::<usize>() {
             Ok(count) if count >= *least => Ok(()),
-            _ => Err(format!("printed \"{out}\", not a count of at least {least}")),
+            _ => Err(format!(
+                "printed \"{out}\", not a count of at least {least}"
+            )),
         },
         (Expect::Succeeds, true) => Ok(()),
     }
