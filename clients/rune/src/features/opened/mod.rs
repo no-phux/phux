@@ -13,6 +13,7 @@ use crate::desk::Desk;
 use crate::keys::Shortcut;
 use crate::palette::Target;
 
+pub(crate) mod drop;
 mod scripting;
 mod services;
 
@@ -45,8 +46,8 @@ impl super::Feature for Hooks {
 pub(crate) enum At {
     /// A new tab in the session on screen.
     Tab,
-    /// A new session named after the folder (the macOS Finder service).
-    #[cfg(any(target_os = "macos", test))]
+    /// A new session named after the folder (the macOS Finder service, a
+    /// folder dropped on the sidebar).
     Session,
 }
 
@@ -58,6 +59,9 @@ pub(crate) struct Opened {
     scripts: Vec<scripting::Script>,
     /// The Dock menu as last handed to the system.
     dock: Option<DockMenu>,
+    /// Where a folder dragged over the window would open, while it is
+    /// over the title bar, the tab row or the sidebar's sessions.
+    pub(crate) hover: Option<At>,
 }
 
 /// The folder `path` stands for: itself, or the folder a file is in. Paths
@@ -148,6 +152,32 @@ impl Desk {
         }
     }
 
+    /// Whether a drag of `paths` from another app can open here: a folder
+    /// among them (or a file's), and this Mac's server in the window, since
+    /// the folder is on this Mac.
+    pub(crate) fn takes_dropped(&self, paths: &[PathBuf]) -> bool {
+        self.machines.current.is_none() && paths.iter().any(|path| folder_of(path).is_some())
+    }
+
+    /// Files and folders dropped where the tabs are (`At::Tab`) or the
+    /// sidebar's sessions (`At::Session`): one tab or session at each
+    /// folder, or at the folder a file is in, each folder once.
+    pub(crate) fn open_dropped(&mut self, at: At, paths: &[PathBuf]) {
+        self.features.opened.hover = None;
+        if !self.takes_dropped(paths) {
+            return;
+        }
+        let mut folders: Vec<PathBuf> = Vec::new();
+        for folder in paths.iter().filter_map(|path| folder_of(path)) {
+            if !folders.contains(&folder) {
+                folders.push(folder);
+            }
+        }
+        for folder in folders {
+            self.open_at_folder(at, folder);
+        }
+    }
+
     /// Open `folder` as `at` once the server's sessions are known, and
     /// bring the window forward.
     pub(crate) fn open_at_folder(&mut self, at: At, folder: PathBuf) {
@@ -165,7 +195,6 @@ impl Desk {
         for (at, folder) in std::mem::take(&mut self.features.opened.folders) {
             match at {
                 At::Tab => self.terminal_at_folder(&folder),
-                #[cfg(any(target_os = "macos", test))]
                 At::Session => self.session_at_folder(Some(&folder), None),
             }
         }

@@ -334,18 +334,46 @@ fn pulse(t: &Tokens) -> rune::LoopSpec {
     rune::LoopSpec::opacity(f64::from(p.period), 0.0, 1.0, p.min_opacity)
 }
 
-/// A dragged row lifted off the list: raised over its neighbours on the
-/// floating tier's shadow, a touch larger, following the pointer `dy`
+/// An item of a list a drag is under way in (a sidebar row, a tab),
+/// standing as `stance` says along its list: down it, or `across` it.
+pub(crate) fn stance(
+    e: El,
+    stance: crate::desk::Stance,
+    across: bool,
+    ground: rune::Color,
+    t: &Tokens,
+) -> El {
+    use crate::desk::Stance;
+    let along = |d: f32| if across { [d, 0.0] } else { [0.0, d] };
+    // A tab's place in the strip moves on the spring its offset does: a
+    // drop that moves it and clears its lift in one commit carries it on
+    // from where it was let go. (The sidebar's rows are a growth list,
+    // which does that already.)
+    let e = if across && !matches!(stance, Stance::Lifted(_)) {
+        e.token_motion(t.motion.list.enter)
+    } else {
+        e
+    };
+    match stance {
+        Stance::Lifted(d) => lifted(e, along(d), ground, t),
+        Stance::Landing => landing(e, ground, t),
+        Stance::Aside(d) => aside(e, along(d), t),
+        Stance::Rest => aside(e, [0.0; 2], t),
+    }
+}
+
+/// A dragged item lifted off its list: raised over its neighbours on the
+/// floating tier's shadow, a touch larger, following the pointer `by`
 /// exactly. Under Reduce Motion it does not grow. Its ground is there from
 /// the first frame: one fading in would let what it passes show through.
-pub(crate) fn lifted(e: El, dy: f32, ground: rune::Color, t: &Tokens) -> El {
+fn lifted(e: El, [dx, dy]: [f32; 2], ground: rune::Color, t: &Tokens) -> El {
     let e = t
         .elevate_panel(
             e.fill(ground).motion(rune::Spring::NONE),
             super::tokens::Tier::Floating,
         )
         .raise()
-        .offset(0.0, dy)
+        .offset(dx, dy)
         .offset_motion(rune::Anim::INSTANT);
     if t.motion.reduced {
         e
@@ -365,8 +393,8 @@ pub(crate) fn carried(e: El, ground: rune::Color) -> El {
 
 /// A dropped row settling into its place on the list spring, still over
 /// the rows it passes on its `ground`, so their words never show through.
-pub(crate) fn landing(e: El, ground: rune::Color, t: &Tokens) -> El {
-    aside(e.fill(ground), 0.0, t).raise()
+fn landing(e: El, ground: rune::Color, t: &Tokens) -> El {
+    aside(e.fill(ground), [0.0; 2], t).raise()
 }
 
 /// A row of the sidebar's list: it grows open and shuts with its space
@@ -377,9 +405,9 @@ pub(crate) fn list_row(e: El, t: &Tokens) -> El {
     e.transition(holder(t.motion.press, t))
 }
 
-/// A row stepping aside by `dy` for a dragged one, on the list spring.
-pub(crate) fn aside(e: El, dy: f32, t: &Tokens) -> El {
-    e.offset(0.0, dy).offset_motion(t.motion.list.enter)
+/// An item stepping aside `by` for a dragged one, on the list spring.
+fn aside(e: El, [dx, dy]: [f32; 2], t: &Tokens) -> El {
+    e.offset(dx, dy).offset_motion(t.motion.list.enter)
 }
 
 #[cfg(test)]

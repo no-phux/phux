@@ -121,6 +121,8 @@ impl Desk {
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
+        let connection = &mut self.connection;
+        (connection.reorder).hold_tab_order(&mut connection.tabs.list);
         self.note_tab_strip(shown);
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
@@ -262,6 +264,7 @@ impl Desk {
         })
     }
 
+    /// Send `doc`, or say `failure`. True when it went.
     #[expect(
         clippy::print_stderr,
         reason = "stderr is the app's log for a failure the window also reports"
@@ -272,11 +275,13 @@ impl Desk {
         session: SessionKey,
         doc: &ArrangementDoc,
         failure: &str,
-    ) {
-        if let Err(error) = self.submit_arrangement(client, session, doc) {
-            eprintln!("{failure}: {error}");
-            self.say(NoticeKind::Error, format!("{failure}. Try again."));
-        }
+    ) -> bool {
+        let Err(error) = self.submit_arrangement(client, session, doc) else {
+            return true;
+        };
+        eprintln!("{failure}: {error}");
+        self.say(NoticeKind::Error, format!("{failure}. Try again."));
+        false
     }
 
     /// Send `doc`, remembering the operation to hear how it went.

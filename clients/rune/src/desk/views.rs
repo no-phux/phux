@@ -38,6 +38,9 @@ pub struct Views {
     checked: f64,
     /// When (app clock) the sidebar last docked beside the panes or left.
     pub(super) moved: f64,
+    /// The sidebar's edge held: the width it took hold at and the width
+    /// the pointer has it at now (`settings/sidebar_edge.rs`).
+    pub(super) edge: Option<[f32; 2]>,
 }
 
 impl Views {
@@ -52,6 +55,7 @@ impl Views {
             stamp: stamp(),
             checked: 0.0,
             moved: f64::NEG_INFINITY,
+            edge: None,
         }
     }
 

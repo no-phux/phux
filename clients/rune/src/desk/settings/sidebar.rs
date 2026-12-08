@@ -5,6 +5,9 @@ use phux_config_core::rune::TabBar;
 
 use crate::desk::Desk;
 
+/// The least room a usable terminal needs beside the docked sidebar.
+pub(super) const MIN_STAGE: f32 = 420.0;
+
 impl Desk {
     pub fn toggle_sidebar(&mut self) {
         // A narrow window folds the sidebar on its own; the toggle peeks
@@ -35,7 +38,6 @@ impl Desk {
     /// Whether the window is too narrow for the sidebar beside a usable
     /// terminal. Unknown (before the first layout) counts as wide.
     pub fn sidebar_narrow(&self) -> bool {
-        const MIN_STAGE: f32 = 420.0;
         self.window_w > 0.0 && self.window_w < self.sidebar_width() + MIN_STAGE
     }
 
@@ -64,7 +66,12 @@ impl Desk {
         }
     }
 
+    /// The sidebar's width: where its held edge has it, else the setting
+    /// or the window's share.
     pub(crate) fn sidebar_width(&self) -> f32 {
+        if let Some([_, live]) = self.views.edge {
+            return live;
+        }
         crate::ui::tokens::layout::sidebar_width(self.window_w, self.settings.sidebar_width)
     }
 

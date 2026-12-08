@@ -192,3 +192,65 @@ fn under_reduce_motion_the_tabs_row_opens_at_once() {
     let open = crate::ui::tokens_for(true, None).space.titlebar_h;
     assert_eq!(rt.presented("tab-bar-bottom").expect("the row").0[3], open);
 }
+
+/// Where `key` is drawn: its centre across.
+fn centre(rt: &Runtime<Desk>, key: &str) -> f32 {
+    let [x, _, w, _] = rt.presented(key).unwrap_or_else(|| panic!("no {key}")).0;
+    x + w / 2.0
+}
+
+/// The first tab held and carried `dx` across, a move a frame, as a mouse
+/// reports one. Where the pointer took hold.
+fn carry(rt: &mut Runtime<Desk>, dx: f32) -> (f32, f32) {
+    let ([x, y, w, h], _) = rt.presented(&slot(0)).expect("the first tab");
+    let (px, py) = (x + w / 2.0, y + h / 2.0);
+    rt.pointer_down(px, py);
+    for step in 1..=10_u8 {
+        rt.pointer_move(px + dx * f32::from(step) / 10.0, py);
+        run_frames(rt, 1);
+    }
+    (px, py)
+}
+
+#[test]
+fn a_dragged_tab_rides_the_pointer_and_the_tabs_it_passes_step_aside() {
+    let mut rt = strip(3, false);
+    let (first, second) = (x(&rt, &slot(0)), x(&rt, &slot(1)));
+    let held = centre(&rt, &slot(0));
+    let third = x(&rt, &slot(2));
+    // Over the second tab: it steps into the room the held one left.
+    let dx = second - first + 10.0;
+    let (px, py) = carry(&mut rt, dx);
+    let (lifted, passing) = (centre(&rt, &slot(0)), x(&rt, &slot(1)));
+    assert!(
+        (lifted - (held + dx)).abs() < 0.5,
+        "under the pointer: {lifted} for {}",
+        held + dx
+    );
+    assert!(between(passing, second, first), "stepping aside: {passing}");
+    run_frames(&mut rt, 60);
+    assert!(
+        (x(&rt, &slot(1)) - first).abs() < 0.5,
+        "by the held tab's width and the gap"
+    );
+    assert_eq!(x(&rt, &slot(2)), third, "a tab not passed stays");
+    let divider = format!("{}/line", element_keys::tab_divider(&[2; 16]));
+    assert_eq!(rt.presented(&divider).expect("a divider").1, 0.0);
+    // Let go with no server to move it: it settles home, and so do they.
+    rt.pointer_up(px + dx, py);
+    run_frames(&mut rt, 3);
+    let landing = x(&rt, &slot(0));
+    assert!(between(landing, first + dx, first), "it lands: {landing}");
+    run_frames(&mut rt, 60);
+    assert!((x(&rt, &slot(0)) - first).abs() < 0.5);
+    assert!((x(&rt, &slot(1)) - second).abs() < 0.5);
+    assert_eq!(rt.presented(&divider).expect("a divider").1, 1.0);
+}
+
+#[test]
+fn under_reduce_motion_the_tabs_a_drag_passes_step_aside_at_once() {
+    let mut rt = strip(3, true);
+    let (first, second) = (x(&rt, &slot(0)), x(&rt, &slot(1)));
+    carry(&mut rt, second - first + 10.0);
+    assert!((x(&rt, &slot(1)) - first).abs() < 0.5, "in one frame");
+}

@@ -283,12 +283,8 @@ impl Painter<'_, '_> {
         let slot = motion::list_row(slot, t);
         let slot = if carried { slot.raise() } else { slot };
         let ground = t.roles.layer.sidebar.paint();
-        match (self.lift.as_ref()).map_or(Stance::Rest, |lift| lift.stance(grab, owner)) {
-            Stance::Lifted(dy) => motion::lifted(slot, dy, ground, t),
-            Stance::Landing => motion::landing(slot, ground, t),
-            Stance::Aside(dy) => motion::aside(slot, dy, t),
-            Stance::Rest => motion::aside(slot, 0.0, t),
-        }
+        let stance = (self.lift.as_ref()).map_or(Stance::Rest, |lift| lift.stance(grab, owner));
+        motion::stance(slot, stance, false, ground, t)
     }
 
     /// Whether another row of `leaf`'s session shares `item`'s name.

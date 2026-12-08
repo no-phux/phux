@@ -19,6 +19,7 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("sidebar/row-picked", row_picked),
         cell("sidebar/group-folds", group_folds),
         cell("sidebar/session-dragged", session_dragged),
+        cell("sidebar/edge-drag", edge_drag),
     ]
 }
 
@@ -59,6 +60,15 @@ pub(super) fn allow() -> Vec<AllowRow> {
              selection sliding, and the stage's own motion is the panes cells'",
         )
         .max(24),
+        AllowRow::new(
+            "fade-snap",
+            "sidebar-edge/#0",
+            "sidebar/edge-drag",
+            "the edge's ink shows the moment the pointer is on it, as every \
+             hover in the window does and a pane divider's grip does; here \
+             the press that takes hold is the hover",
+        )
+        .max(1),
     ]
 }
 
@@ -188,5 +198,30 @@ fn session_dragged() -> Recording {
     s.run.play(0.3);
     s.run.act("up", |rt| rt.pointer_up(x, y + far));
     s.run.play(1.2);
+    s.done()
+}
+
+/// The sidebar's edge held and eased out 120 pt and back to 60 pt over a
+/// second and a quarter, the rail and the stage under the pointer each
+/// frame; let go, then double-clicked back to the window's width.
+fn edge_drag() -> Recording {
+    let mut s = Stage::new(false);
+    let (x, y) = s.run.rt.find("sidebar-edge").expect("the sidebar's edge");
+    s.run.act("press the edge", |rt| rt.pointer_down(x, y));
+    let mut at = x;
+    for frame in 1..=150_u16 {
+        let t = f32::from(frame) / 150.0;
+        at = x + 120.0 * (std::f32::consts::PI * t).sin() + 60.0 * t * t;
+        s.run.act("drag", |rt| rt.pointer_move(at, y));
+    }
+    s.run.act("release", |rt| rt.pointer_up(at, y));
+    s.run.play(1.0);
+    for click in ["click", "double-click"] {
+        s.run.act(click, |rt| {
+            rt.pointer_down(at, y);
+            rt.pointer_up(at, y);
+        });
+    }
+    s.run.play(1.5);
     s.done()
 }

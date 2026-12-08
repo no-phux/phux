@@ -96,7 +96,10 @@ pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Op
 /// `title-bar = "hidden"` the tabs as a row of their own (`tab-bar = "top"`)
 /// or a thin strip, either of which still moves the window.
 pub(crate) fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
-    let drag_strip = |height| el().key("window-drag").w_full().h(height).window_drag();
+    let drag_strip = |height| {
+        let strip = el().key("window-drag").w_full().h(height).window_drag();
+        folder_drop(strip, desk, p)
+    };
     match desk.settings.title_bar {
         TitleBar::Shown => Some(band(desk, p, chrome, Color::TRANSPARENT)),
         TitleBar::Hover => (chrome.height > 0.0).then(|| drag_strip(chrome.height)),
@@ -132,13 +135,13 @@ pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) ->
     }
     let strip = tabs::strip(desk, p);
     let [left, right] = stage_gutters(desk, &p.space);
+    let key = if at == TabBar::Bottom {
+        "tab-bar-bottom"
+    } else {
+        "tab-bar-top"
+    };
     Some(
-        row()
-            .key(if at == TabBar::Bottom {
-                "tab-bar-bottom"
-            } else {
-                "tab-bar-top"
-            })
+        folder_drop(row().key(key), desk, p)
             .w_full()
             .h(heights[usize::from(strip.is_some())])
             .clip_rounded(0.0)
@@ -156,6 +159,14 @@ pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar, heights: [f32; 2]) ->
                     .child(strip)
             })),
     )
+}
+
+/// A folder dropped on `e`, where the tabs are or would be, opens a new
+/// tab at it. The title bar's lane, the strip that stands for a hidden
+/// title bar and the tab row are there with one tab as well as many; the
+/// tab strip itself only arrives with a second.
+fn folder_drop(e: El, desk: &Desk, t: &Tokens) -> El {
+    crate::features::tab_strip_drop(e.radius(t.radius.xs), desk, t)
 }
 
 fn caption_leading(desk: &Desk, lights: f32) -> f32 {
@@ -199,8 +210,7 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     // Everything between the sidebar's button and the window's own words:
     // its width is the room the tabs are cut from.
     let lane_gap = s.icon_gap;
-    let lane = row()
-        .key("titlebar-lane")
+    let lane = folder_drop(row().key("titlebar-lane"), desk, p)
         .grow(1.0)
         .min_w(0.0)
         .h_full()

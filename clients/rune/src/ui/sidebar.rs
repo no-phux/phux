@@ -38,6 +38,7 @@ pub(in crate::ui) use row::doing;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
+pub(super) mod edge;
 mod heading;
 pub(crate) use heading::Level as Heading;
 mod hosts;
@@ -420,7 +421,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
     t.sidebar_material(rail, desk.glass())
         .child(header(desk, t, inset, leading, waiting))
-        .child(drag::region(
+        .child(drag::region(folder_drop(
             col()
                 .key("sidebar-scroll")
                 .w_full()
@@ -431,7 +432,9 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                     stick_bottom: false,
                 })
                 .child(list),
-        ))
+            desk,
+            t,
+        )))
         .children(crate::features::sidebar(desk, t))
         .child(
             row()
@@ -465,11 +468,18 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 }
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
 pub(in crate::ui) mod tests;
 #[cfg(test)]
 mod views_tests;
+
+/// A folder dropped on the sessions opens a new session at it.
+fn folder_drop(list: El, desk: &Desk, t: &Tokens) -> El {
+    crate::features::sessions_drop(list.radius(t.radius.sm), desk, t)
+}
 
 /// A linked worktree's branch, drawn in the same icon language as its controls.
 fn branch_mark(t: &Tokens) -> El {

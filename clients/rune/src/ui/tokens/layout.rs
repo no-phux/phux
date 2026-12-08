@@ -8,8 +8,12 @@ use phux_design::tokens::{LAYOUT, SPACE};
 /// never narrower or wider than the two bounds.
 const SIDEBAR_SHARE: f32 = 0.24;
 const SIDEBAR_FOLLOWS: (f32, f32) = (208.0, 264.0);
-/// The widths `[rune] sidebar-width` is held to.
+/// The widths `[rune] sidebar-width` and the dragged edge are held to.
 pub(crate) const SIDEBAR_SET: (f32, f32) = (160.0, 480.0);
+/// The sidebar edge's grip: how wide a strip, centred on the edge, takes
+/// the pointer. Half over the rail, half over the stage, so the rail's
+/// own scroller keeps its strip.
+pub(crate) const SIDEBAR_EDGE: f32 = 6.0;
 
 /// The sidebar's width: `set` (`[rune] sidebar-width`) when there is one.
 /// Otherwise keep the rail compact in a narrow window and give readable

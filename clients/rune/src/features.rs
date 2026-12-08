@@ -231,6 +231,18 @@ pub(crate) fn sidebar(desk: &Desk, t: &Tokens) -> Vec<El> {
         .collect()
 }
 
+/// Where the tabs are (the title bar's lane, or the tab row), taking
+/// folders dropped from Finder as new tabs there (`opened::drop`).
+pub(crate) fn tab_strip_drop(e: El, desk: &Desk, t: &Tokens) -> El {
+    opened::drop::target(e, desk, opened::At::Tab, t)
+}
+
+/// The sidebar's sessions, taking folders dropped from Finder as new
+/// sessions there.
+pub(crate) fn sessions_drop(e: El, desk: &Desk, t: &Tokens) -> El {
+    opened::drop::target(e, desk, opened::At::Session, t)
+}
+
 pub(crate) fn titlebar(desk: &Desk, t: &Tokens) -> Vec<El> {
     ALL.iter()
         .filter_map(|feature| feature.titlebar(desk, t))
