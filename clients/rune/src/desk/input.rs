@@ -14,6 +14,7 @@ use crate::keys::{self, Shortcut, Typed};
 mod echo;
 pub(super) mod focus;
 mod modal;
+mod regions;
 pub(super) mod selection;
 mod shortcuts;
 mod window_keys;

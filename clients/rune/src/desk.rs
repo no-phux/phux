@@ -431,6 +431,7 @@ impl Desk {
             | self.follow_host_theme()
             | self.pump_onboarding(tx)
             | self.follow_accessibility()
+            | self.follow_reader(tx)
             | self.phone_return(tx)
             | self.settle_switcher()
             | self.settle_landings(tx);
@@ -486,6 +487,7 @@ impl Desk {
         changed |= self.take_paths(&client) | self.take_screens();
         changed |= self.take_changes(&client);
         let alerts = self.sync_alerts();
+        self.speak(tx);
         changed |= alerts | self.tick_inbox(tx);
         arrived |= alerts;
         self.animate_arrivals(arrived, self.connection.view_epoch != epoch, tx);

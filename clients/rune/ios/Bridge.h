@@ -88,9 +88,11 @@ void phux_rune_ios_pinch(void *host, uint32_t phase, double scale, double x, dou
 void phux_rune_ios_active(void *host, bool active);
 // The system's appearance and accessibility settings. bold_text is iOS
 // Bold Text. content_size is a UIContentSizeCategory raw value; an unknown
-// one reads as the default.
+// one reads as the default. assistive: VoiceOver or Switch Control runs, so
+// the terminal's screen is built as words for it.
 void phux_rune_ios_traits(void *host, bool dark, bool reduced_motion, bool increased_contrast,
-                          bool reduce_transparency, bool bold_text, const char *content_size);
+                          bool reduce_transparency, bool bold_text, const char *content_size,
+                          bool assistive);
 // Qualification log: the probe observed input_ready and is about to type.
 void phux_rune_ios_trace_input_ready(void *host);
 char *phux_rune_ios_report(void *host, const char *marker);

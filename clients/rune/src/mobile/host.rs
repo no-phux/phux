@@ -200,6 +200,12 @@ pub fn set_accessibility(
     });
 }
 
+/// Whether `VoiceOver` or Switch Control reads the phone: the terminal's
+/// screen is built as words only then (`grid::Reader`).
+pub fn set_assistive(rt: &mut rune::Runtime<State>, on: bool) {
+    rt.update_if(|state, _| state.set_assistive_reader(on));
+}
+
 /// The host's pinch, `scale` since it began at (`x`, `y`): the terminal
 /// follows it live, and the text size steps once as it ends.
 pub fn pinch(rt: &mut rune::Runtime<State>, phase: rune::TouchPhase, scale: f32, x: f32, y: f32) {

@@ -225,7 +225,11 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
             .iter())
         .map(|a| a["description"].as_str().unwrap_or_default())
         .collect();
-        assert_eq!(actions, ["Rename tab", "Close tab"], "{tab}");
+        let mut want = vec!["Rename tab"];
+        want.extend((index > 0).then_some("Move tab left"));
+        want.extend((index < 2).then_some("Move tab right"));
+        want.push("Close tab");
+        assert_eq!(actions, want, "{tab}");
     }
     // Rename, from the reader, opens that tab's rename field.
     let tab = crate::ui::keyed(&tree, &element_keys::tab(2))
@@ -240,4 +244,61 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
     ));
     rt.frame(5.0);
     assert!(rt.find("rename-field").is_some());
+}
+
+/// A reader's "Move tab right" reaches the move; offline, with no server
+/// to write to, it says the tab stayed put rather than where it went
+/// (`desk::reorder::tests::keyed` hears a connected move land).
+#[test]
+fn a_tab_moved_by_a_reader_offline_says_it_did_not_move() {
+    let mut rt = laid_out(3, 0, (1100.0, 720.0));
+    let tree = rt.accessibility_json();
+    let tab = crate::ui::keyed(&tree, &element_keys::tab(0))
+        .cloned()
+        .unwrap();
+    let right = (tab["customActions"].as_array().unwrap().iter())
+        .find(|a| a["description"] == "Move tab right")
+        .expect("move right");
+    let id = i32::try_from(right["id"].as_i64().unwrap()).unwrap();
+    assert!(rt.accessibility_action(
+        &element_keys::tab(0),
+        rune::accesskit::Action::CustomAction,
+        Some(rune::accesskit::ActionData::CustomAction(id)),
+    ));
+    rt.frame(5.0);
+    let said = rt.accessibility_json().to_string();
+    assert!(said.contains("Tab not moved"), "{said}");
+    assert!(!said.contains("Moved to position"), "{said}");
+}
+
+/// ⌃F6 walks the drawn landmarks: the sidebar is folded here, so the tabs,
+/// then the terminals (the keyboard back to the terminal), then round.
+#[test]
+fn focus_next_region_walks_the_drawn_landmarks() {
+    let mut rt = laid_out(3, 1, (1100.0, 720.0));
+    let step = |rt: &mut rune::Runtime<Desk>, action, at: f64| {
+        rt.update(|d, tx| d.shortcut(action, tx));
+        rt.frame(at);
+        rt.frame(at + 0.1);
+    };
+    step(&mut rt, crate::keys::Shortcut::FocusNextRegion, 5.0);
+    assert!(
+        crate::ui::element(&rt, &element_keys::tab(1)).focused,
+        "the active tab"
+    );
+    step(&mut rt, crate::keys::Shortcut::FocusNextRegion, 6.0);
+    assert!(
+        !crate::ui::element(&rt, &element_keys::tab(1)).focused,
+        "the terminals"
+    );
+    step(&mut rt, crate::keys::Shortcut::FocusPreviousRegion, 7.0);
+    assert!(
+        crate::ui::element(&rt, &element_keys::tab(1)).focused,
+        "back to the tabs"
+    );
+    let tree = rt.accessibility_json().to_string();
+    assert!(
+        tree.contains("\"role\":\"main\""),
+        "the terminals' landmark: {tree}"
+    );
 }

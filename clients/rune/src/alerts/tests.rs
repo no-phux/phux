@@ -15,6 +15,7 @@ fn raised(id: &str, target: Target) -> Alert {
         target,
         status: Some(Status::Blocked),
         actions: Actions::None,
+        urgent: true,
     }
 }
 
@@ -64,6 +65,40 @@ fn a_new_question_is_a_new_alert() {
     let next = t.sync(vec![raised("b", terminal(1))], |_| false, false);
     assert_eq!(next.post.len(), 1);
     assert_eq!(next.remove, vec!["a".to_owned()]);
+}
+
+#[test]
+fn a_reader_hears_each_new_alert_once_wherever_it_is() {
+    let mut alerts = Alerts::default();
+    let item = |n: u32| {
+        Item::Terminal(inbox::Waiting {
+            terminal: ResourceId::local(n),
+            session: "s".to_owned(),
+            label: format!("agent {n}"),
+            agent: None,
+            kind: None,
+            mark: Mark::Blocked,
+            ask: None,
+            host: None,
+            background: false,
+        })
+    };
+    let on = |_: &ResourceId| PaneNotify::On;
+    alerts.connected();
+    alerts.sync(&[item(1)], |_| false, on, true);
+    assert!(alerts.take_fresh().is_empty(), "a replay is old news");
+    alerts.quiet_until = None;
+    // On screen and with notifications off, the reader still hears it.
+    alerts.sync(&[item(1), item(2)], |_| true, on, false);
+    let fresh = alerts.take_fresh();
+    assert_eq!(fresh.len(), 1, "{fresh:?}");
+    assert_eq!(fresh[0].id, format!("{}:blocked", ResourceId::local(2)));
+    assert!(fresh[0].urgent);
+    alerts.sync(&[item(1), item(2)], |_| true, on, false);
+    assert!(
+        alerts.take_fresh().is_empty(),
+        "the same item twice is said once"
+    );
 }
 
 fn waiting(mark: Mark, ask: Option<&str>) -> Item {

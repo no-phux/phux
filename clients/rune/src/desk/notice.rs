@@ -273,6 +273,7 @@ impl Desk {
                 },
                 status: None,
                 actions: crate::alerts::Actions::None,
+                urgent: note.level == NoteLevel::Error,
             });
         }
         true

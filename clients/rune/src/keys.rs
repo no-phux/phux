@@ -141,6 +141,16 @@ pub enum Shortcut {
     LastPane,
     /// Back to the tab the keyboard left last.
     LastTab,
+    /// The keyboard to the next landmark: the sidebar, the tabs, the
+    /// terminals (`desk::input::regions`).
+    FocusNextRegion,
+    FocusPreviousRegion,
+    /// The active tab a place along the strip.
+    MoveTabLeft,
+    MoveTabRight,
+    /// The shown session a place along the sidebar.
+    MoveSessionUp,
+    MoveSessionDown,
 }
 
 impl Shortcut {
@@ -369,6 +379,7 @@ fn cap(key: &Key, physical: Option<PhysicalKeyCode>) -> Option<Cap> {
         Key::PageUp => Cap::PageUp,
         Key::PageDown => Cap::PageDown,
         Key::Insert => Cap::Insert,
+        Key::Function(n) => Cap::Function(*n),
         _ => return None,
     })
 }

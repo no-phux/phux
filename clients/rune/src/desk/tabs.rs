@@ -264,7 +264,7 @@ impl Desk {
         })
     }
 
-    /// Send `doc`, or say `failure`. True when it went.
+    /// Send `doc`, or say `failure`. True when it was sent.
     #[expect(
         clippy::print_stderr,
         reason = "stderr is the app's log for a failure the window also reports"

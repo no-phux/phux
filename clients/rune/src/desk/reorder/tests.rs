@@ -5,6 +5,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
 
 mod fixture;
+mod keyed;
 mod order;
 use fixture::*;
 

@@ -223,6 +223,12 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                 .role("treeitem")
                 .label(session_name(session))
                 .help("Drag to reorder session")
+                .a11y_action("move-up", "Move session up", move |d: &mut Desk, tx| {
+                    d.move_session_by(key, -1, tx);
+                })
+                .a11y_action("move-down", "Move session down", move |d: &mut Desk, tx| {
+                    d.move_session_by(key, 1, tx);
+                })
                 .on_press_tx(move |d: &mut Desk, tx| {
                     d.show_session(&name);
                     return_from_sidebar(d, tx);

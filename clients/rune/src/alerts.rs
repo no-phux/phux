@@ -8,6 +8,10 @@
 //! an agent's question takes an answer, where the system offers buttons
 //! ([`actions`]). Clicks arrive on a system thread, so they queue here for
 //! the next poll.
+//!
+//! Every alert also queues once, wherever it is, for a screen reader to say
+//! (`Alerts::take_fresh`): someone typing in one pane hears that another
+//! agent asked, finished or failed, as the badge shows it to everyone else.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -81,6 +85,9 @@ pub struct Alert {
     /// program's own note.
     pub status: Option<Status>,
     pub actions: Actions,
+    /// It blocks work (a question, a failure, a held action): a screen
+    /// reader says it at once instead of after what it is saying.
+    pub urgent: bool,
 }
 
 /// The alert an item raises.
@@ -99,6 +106,7 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
             actions: Actions::Decide {
                 approval: approval.id.clone(),
             },
+            urgent: true,
         }),
         Item::Terminal(waiting) => {
             let who = waiting.agent.as_deref().unwrap_or(&waiting.label);
@@ -132,6 +140,7 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
                 },
                 status: Status::of(waiting.mark),
                 actions,
+                urgent: waiting.mark != Mark::Done,
             })
         }
     }
@@ -156,6 +165,9 @@ pub(crate) const fn notifications_detail(available: bool, macos: bool) -> &'stat
 pub(crate) struct Changes {
     pub post: Vec<Alert>,
     pub remove: Vec<String>,
+    /// Alerts first seen this sync, posted or not: on screen, quiet or with
+    /// notifications off, a screen reader still hears them once.
+    pub fresh: Vec<Alert>,
 }
 
 /// Which alerts exist and which were raised.
@@ -194,6 +206,9 @@ impl Tracker {
             let new = self.known.insert(alert.id.clone());
             let led = (alert.target.clone(), alert.actions.clone());
             self.targets.insert(alert.id.clone(), led);
+            if new {
+                changes.fresh.push(alert.clone());
+            }
             if seen {
                 if self.delivered.remove(&alert.id) {
                     changes.remove.push(alert.id);
@@ -231,6 +246,8 @@ pub struct Alerts {
     bouncing: HashMap<String, isize>,
     /// The pane a bell lit where you can see it.
     pub(crate) bell: bell::Bell,
+    /// New since a screen reader was last told, past the replay.
+    fresh: Vec<Alert>,
 }
 
 impl Default for Alerts {
@@ -244,6 +261,7 @@ impl Default for Alerts {
             policy: Policy::default(),
             bouncing: HashMap::new(),
             bell: bell::Bell::default(),
+            fresh: Vec::new(),
         }
     }
 }
@@ -313,8 +331,11 @@ impl Alerts {
             .filter(|item| mode_of(item).alerts())
             .filter_map(alert)
             .collect();
-        let quiet = !enabled || self.quiet_until.is_some_and(|t| Instant::now() < t);
-        let changes = self.tracker.sync(alerts, visible, quiet);
+        let replaying = self.quiet_until.is_some_and(|t| Instant::now() < t);
+        let changes = self.tracker.sync(alerts, visible, !enabled || replaying);
+        if !replaying {
+            self.fresh.extend(changes.fresh);
+        }
         for alert in changes.post {
             self.raise(alert);
         }
@@ -378,6 +399,12 @@ impl Alerts {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(click);
+    }
+
+    /// The alerts new since the last call, past a connection's replay and
+    /// each once, for a screen reader to say.
+    pub fn take_fresh(&mut self) -> Vec<Alert> {
+        std::mem::take(&mut self.fresh)
     }
 
     /// Whether a click is waiting for `take_clicks`.

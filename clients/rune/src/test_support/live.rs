@@ -58,6 +58,7 @@ pub(crate) fn chord(action: Shortcut) -> KeyEvent {
         Cap::PageUp => Key::PageUp,
         Cap::PageDown => Key::PageDown,
         Cap::Insert => Key::Insert,
+        Cap::Function(n) => Key::Function(n),
     };
     // Rune's `cmd` is Ctrl off macOS; the table names Super there.
     let apple = cfg!(any(target_os = "macos", target_os = "ios"));

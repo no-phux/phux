@@ -139,7 +139,7 @@ pub fn reach_tone(
     })
 }
 
-fn bisect_least(c: Rgb8, toward: Rgb8, n: u32, ok: impl Fn(Rgb8) -> bool) -> Rgb8 {
+pub(crate) fn bisect_least(c: Rgb8, toward: Rgb8, n: u32, ok: impl Fn(Rgb8) -> bool) -> Rgb8 {
     if ok(c) {
         return c;
     }

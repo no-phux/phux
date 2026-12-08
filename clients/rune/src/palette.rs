@@ -88,7 +88,8 @@ pub enum Mode {
 }
 
 /// The most rows the palette renders; the highlight stays within them.
-pub(crate) const ROWS: usize = 64;
+/// The shortcut list, every bound command, must fit.
+pub(crate) const ROWS: usize = 72;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {

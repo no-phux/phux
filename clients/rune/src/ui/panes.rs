@@ -17,6 +17,7 @@ use phux_design::tokens::SPACE;
 mod card;
 mod divider;
 mod header;
+mod name;
 pub(super) use card::{Lit, card};
 use card::{keyed, pane_card, phone_document_card, rim};
 use divider::divider;
@@ -324,6 +325,8 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .children(question.map(|card| card.content))
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));
+    let reader = desk.grid_reader();
+    let host = grid::beneath_reader(host, &frame, &desk.metrics(), reader, pad);
     let host = headed(desk, id, several, focused, host, t);
     let frame = framed(desk, id, host, ground, lit, t);
     let frame = super::motion::pinched(frame, desk.pinch(id), t).children(joining.then(|| {
@@ -380,11 +383,11 @@ fn terminal_layer(
     let scrolled = el()
         .child(grid::paint(
             frame,
-            keyboard,
-            desk.blink_on,
+            (keyboard, desk.blink_on),
             &metrics,
             colors,
             rise > 0.0,
+            desk.grid_reader(),
         ))
         .children(overlay::link_underline(desk, id, &metrics, ink))
         .offset(0.0, -rise)

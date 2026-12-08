@@ -318,6 +318,44 @@ pub(crate) const COMMANDS: &[Command] = &[
         [m('b').shift()],
         [l('b').alt()]
     ),
+    // The Mac's and Windows' own chords for the next pane of a window.
+    row!(
+        Shortcut::FocusNextRegion,
+        "Focus Next Region",
+        [Chord::ctrl(Cap::Function(6))],
+        [Chord::ctrl(Cap::Function(6))]
+    ),
+    row!(
+        Shortcut::FocusPreviousRegion,
+        "Focus Previous Region",
+        [Chord::ctrl(Cap::Function(6)).shift()],
+        [Chord::ctrl(Cap::Function(6)).shift()]
+    ),
+    // Control beside Command+arrows, which walk the tabs and sessions.
+    row!(
+        Shortcut::MoveTabLeft,
+        "Move Tab Left",
+        [Chord::cmd(Cap::Left).and_ctrl()],
+        [Chord::ctrl(Cap::PageUp).shift().alt()]
+    ),
+    row!(
+        Shortcut::MoveTabRight,
+        "Move Tab Right",
+        [Chord::cmd(Cap::Right).and_ctrl()],
+        [Chord::ctrl(Cap::PageDown).shift().alt()]
+    ),
+    row!(
+        Shortcut::MoveSessionUp,
+        "Move Session Up",
+        [Chord::cmd(Cap::Up).and_ctrl()],
+        []
+    ),
+    row!(
+        Shortcut::MoveSessionDown,
+        "Move Session Down",
+        [Chord::cmd(Cap::Down).and_ctrl()],
+        []
+    ),
     row!(
         Shortcut::DisplayPanes,
         "Show Pane Numbers",

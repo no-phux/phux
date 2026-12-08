@@ -5,7 +5,8 @@
 //! (`rune.prepare`: reusing the whole pane when its frame didn't move,
 //! `rune.prepare_reused`, else keeping unchanged rows and rebuilding the
 //! rest, `rune.prepare_patched`), and each rebuilt row counts in
-//! `rune.rows_built` and its text elements in `rune.shaped`.
+//! `rune.rows_built` and its text elements in `rune.shaped`. A screen
+//! flattened into words for a screen reader counts in `rune.reader_text`.
 //!
 //! Everything is a `static` from [`phux_perf`], always on, one relaxed atomic
 //! add per sample. Three environment variables read it out, none on by
@@ -43,6 +44,9 @@ pub(crate) static PREPARE_PATCHED: Counter = Counter::new();
 pub(crate) static ROWS_BUILT: Counter = Counter::new();
 /// Text elements built: Rune shapes each one it has not seen.
 pub(crate) static SHAPED: Counter = Counter::new();
+/// Screens flattened into words for a screen reader: none while no
+/// assistive technology reads the window.
+pub(crate) static READER_TEXT: Counter = Counter::new();
 /// Kitty image contents handed to the GPU: one per image change, not per frame.
 pub(crate) static IMAGE_UPLOADS: Counter = Counter::new();
 
@@ -69,6 +73,7 @@ pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.resizes_sent", Unit::Count, &RESIZES_SENT),
     Metric::counter("rune.addressable_builds", Unit::Count, &ADDRESSABLE_BUILDS),
     Metric::counter("rune.palette_ranks", Unit::Count, &PALETTE_RANKS),
+    Metric::counter("rune.reader_text", Unit::Count, &READER_TEXT),
 ];
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);

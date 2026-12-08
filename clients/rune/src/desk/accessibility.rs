@@ -12,10 +12,16 @@
 //!
 //! `Tokens` hashes both into `tokens.version`, so a memo keyed on it
 //! repaints when either changes.
+//!
+//! Whether a screen reader reads the window, and what it is told unasked,
+//! live in `reader`.
 
 use rune::prefs::Prefs;
 
 use super::Desk;
+
+mod reader;
+use reader::Reading;
 
 /// The chrome text sizes the desktop steps through: 100% to 140%, the
 /// largest the gallery checks.
@@ -106,6 +112,8 @@ pub(crate) struct Accessibility {
     /// The display-options change count last read (macOS); `None` before
     /// the first read.
     read: Option<u64>,
+    /// A screen reader, and what it was last told (`reader`).
+    reading: Reading,
 }
 
 impl Accessibility {
@@ -116,6 +124,7 @@ impl Accessibility {
             content_size: ContentSize::default(),
             text_scale: snap(prefs.get::<f32>(TEXT_SCALE_PREF).unwrap_or(1.0)),
             read: None,
+            reading: Reading::load(prefs),
         }
     }
 }

@@ -95,14 +95,15 @@ fn a_reader_opens_a_sessions_row_that_no_native_press_reaches() {
 }
 
 #[test]
-fn a_reader_renames_and_closes_a_phone_tab_from_the_rotor() {
+fn a_reader_renames_moves_and_closes_a_phone_tab_from_the_rotor() {
     let (client, mut rt) = phone();
     let key = crate::ui::element_keys::phone_tab(1);
     let tab = node(&rt, &key);
     let names: Vec<_> = (tab["customActions"].as_array().into_iter().flatten())
         .map(|a| a["description"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(names, ["Rename tab", "Close tab"], "{tab}");
+    // The last of two tabs: it moves left only.
+    assert_eq!(names, ["Rename tab", "Move tab left", "Close tab"], "{tab}");
     assert!(act(&mut rt, &key, &custom(&tab, "Rename tab")));
     assert!(rt.find("rename-field").is_some(), "its rename field opens");
     assert!(act(&mut rt, "", "escape"), "an unedited name goes");

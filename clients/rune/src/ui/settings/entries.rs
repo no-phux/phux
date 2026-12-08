@@ -14,6 +14,7 @@ mod developer;
 mod ergonomics;
 mod mac;
 mod pointer;
+mod reading;
 mod terminal;
 mod theme;
 use developer::{diagnostics, lab_detail, lab_toggle};
@@ -23,6 +24,7 @@ use ergonomics::{
 };
 use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE};
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
+use reading::READ_OUTPUT;
 use terminal::{
     CONTRAST, CURSOR, CURSOR_BLINK, DISPLAY_P3, EXTENDED_PALETTE, FONT_WEIGHT, LINE_HEIGHT, PADDING,
 };
@@ -415,7 +417,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 42] = [
+static SPECS: [&Spec; 43] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -452,6 +454,7 @@ static SPECS: [&Spec; 42] = [
     &NOTIFICATIONS,
     &MENU_BAR_ICON,
     &LOGIN_ITEM,
+    &READ_OUTPUT,
     &HOSTS,
     &PAIR_PHONE,
     &DEVELOPER_MODE,

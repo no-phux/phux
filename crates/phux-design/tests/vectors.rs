@@ -483,3 +483,27 @@ fn the_house_look_and_its_variant_pass_verify() {
         assert_eq!(errors, vec![], "contrast_more {mode:?}");
     }
 }
+
+/// Increase Contrast over every catalog theme, not only the house look: a
+/// Nord or Gruvbox window under the setting draws `contrast_more` of its
+/// derived roles, held to the same bars (7:1 words, 4.5:1 controls).
+#[test]
+fn every_catalog_theme_holds_the_contrast_more_bars() {
+    let p = Params::house();
+    let more = Check {
+        contrast_more: true,
+        warn: &["V3"],
+        ..Check::default()
+    };
+    let themes = &catalog().themes;
+    assert!(themes.len() >= 40, "the whole catalog: {}", themes.len());
+    for t in themes {
+        let theme = t.input();
+        let roles = contrast_more(&derive(&theme, &p), &theme.ansi, &p);
+        let errors: Vec<_> = verify(&roles, &p, &more)
+            .into_iter()
+            .filter(|x| x.severity == Severity::Error)
+            .collect();
+        assert_eq!(errors, vec![], "{} under Increase Contrast", t.id);
+    }
+}

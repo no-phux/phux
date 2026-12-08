@@ -502,8 +502,8 @@ mod invite;
 pub use accessibility::accessibility_action;
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, set_accessibility, set_active, set_live, take_requests, touch, viewport_changed,
-    wants_frames,
+    pinch, press, set_accessibility, set_active, set_assistive, set_live, take_requests, touch,
+    viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 

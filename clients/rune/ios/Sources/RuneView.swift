@@ -4,12 +4,6 @@ import Network
 import SafariServices
 
 @MainActor
-private final class DisplayTick: NSObject {
-    weak var owner: RuneView?
-    @objc func tick(_ link: CADisplayLink) { owner?.drawFrame() }
-}
-
-@MainActor
 final class RuneView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
     let editor = RuneInput()
@@ -84,7 +78,9 @@ final class RuneView: UIView {
         }
         for name in [UIAccessibility.reduceMotionStatusDidChangeNotification,
                      UIAccessibility.reduceTransparencyStatusDidChangeNotification,
-                     UIAccessibility.boldTextStatusDidChangeNotification] {
+                     UIAccessibility.boldTextStatusDidChangeNotification,
+                     UIAccessibility.voiceOverStatusDidChangeNotification,
+                     UIAccessibility.switchControlStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self,selector:#selector(preferencesChanged),name:name,object:nil)
         }
         tick.owner = self
@@ -125,9 +121,17 @@ final class RuneView: UIView {
                            increasedContrast: traitCollection.accessibilityContrast == .high,
                            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled,
                            boldText: traitCollection.legibilityWeight == .bold || UIAccessibility.isBoldTextEnabled,
-                           contentSize: traitCollection.preferredContentSizeCategory)
+                           contentSize: traitCollection.preferredContentSizeCategory,
+                           assistive: assistive)
             drawFrame()
         } catch { fail(error) }
+    }
+
+    /// A screen reader reads the view, so the terminal builds its screen as
+    /// words. Qualification reads them as a reader would.
+    private var assistive: Bool {
+        UIAccessibility.isVoiceOverRunning || UIAccessibility.isSwitchControlRunning
+            || qualification != nil
     }
 
     /// The system's appearance. The window takes the terminal theme's mode
@@ -149,15 +153,6 @@ final class RuneView: UIView {
         sceneObservation = scene?.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
             [weak self] (_: UIWindowScene, _: UITraitCollection) in self?.refresh()
         }
-    }
-
-    /// Whether a point of the view shows a point of the drawable: unscaled
-    /// contents with the wrong layer scale draw the terminal several times
-    /// too large, which no report from inside Rune can see.
-    private var showsPixelsAtScale: Bool {
-        guard let metal = layer as? CAMetalLayer else { return false }
-        let (drawable, scale) = (metal.drawableSize, metal.contentsScale)
-        return abs(drawable.width - bounds.width * scale) <= 1 && abs(drawable.height - bounds.height * scale) <= 1
     }
 
     /// The display link draws the next frame; drawing here as well would
