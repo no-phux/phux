@@ -1,4 +1,5 @@
 use super::*;
+use libghostty_vt::{color::PaletteIndex, screen::CellContentTag, style::StyleColor};
 
 /// A scrollback-bearing snapshot applied as the client does reconstructs
 /// both the viewport and every history row.
@@ -46,6 +47,50 @@ fn scrollback_snapshot_round_trips_history_and_viewport() {
         source_hist.iter().any(|l| l == "line7"),
         "sanity: line7 is the most-recent history row and must survive"
     );
+}
+
+#[test]
+fn scrollback_snapshot_preserves_erased_cell_backgrounds() {
+    let mut source = fresh(8, 2);
+    source.vt_write(b"X\x1b[42m\x1b[K\x1b[0m\r\n\x1b[48;2;1;2;3m\x1b[K\x1b[0m\r\nY\r\nZ");
+    assert_eq!(source.scrollback_rows().expect("source history"), 2);
+
+    let synth = SnapshotSynthesizer::new().expect("synth");
+    let snap = synth
+        .synthesize_with_scrollback(&source, Some(SCROLLBACK_ALL))
+        .expect("synthesize_with_scrollback");
+    let mut client = fresh(8, 2);
+    client.vt_write(&snap.scrollback);
+    client.vt_write(&snap.bytes);
+    assert_eq!(client.scrollback_rows().expect("client history"), 2);
+    assert_eq!(render_grid(&client), render_grid(&source));
+
+    for (y, start, tag, color) in [
+        (
+            0,
+            1,
+            CellContentTag::BgColorPalette,
+            StyleColor::Palette(PaletteIndex(2)),
+        ),
+        (
+            1,
+            0,
+            CellContentTag::BgColorRgb,
+            StyleColor::Rgb(RgbColor { r: 1, g: 2, b: 3 }),
+        ),
+    ] {
+        for x in start..8 {
+            let point = Point::History(PointCoordinate { x, y });
+            let original = source
+                .grid_ref(point)
+                .expect("source cell")
+                .cell()
+                .expect("cell");
+            assert_eq!(original.content_tag().expect("tag"), tag, "({x}, {y})");
+            let replay = client.grid_ref(point).expect("replayed cell");
+            assert_eq!(replay.style().expect("style").bg_color, color, "({x}, {y})");
+        }
+    }
 }
 
 /// A bounded request keeps only the most-recent `n` history rows.

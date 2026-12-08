@@ -6,6 +6,11 @@ use super::{
 };
 use std::io::Write as _;
 
+use libghostty_vt::{
+    screen::{CellContentTag, cell},
+    style::StyleColor,
+};
+
 impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// History rows `[start, total)` as styled VT, rows joined by CRLF, then
     /// an SGR reset and an `SU` that scrolls them into the client's
@@ -124,10 +129,18 @@ fn emit_history_row_styled(
     for x in 0..cols {
         let point = Point::History(PointCoordinate { x, y });
         let grid_ref = terminal.grid_ref(point)?;
-        if matches!(grid_ref.cell()?.wide()?, CellWide::SpacerTail) {
+        let raw_cell = grid_ref.cell()?;
+        let (wide, content) = raw_cell.get_multi((cell::Wide, cell::ContentTag))?;
+        if matches!(wide, CellWide::SpacerTail) {
             continue;
         }
-        let style = grid_ref.style()?;
+        let mut style = grid_ref.style()?;
+        // Erasure stores the background directly on blank cells.
+        style.bg_color = match content {
+            CellContentTag::BgColorPalette => StyleColor::Palette(raw_cell.bg_color_palette()?),
+            CellContentTag::BgColorRgb => StyleColor::Rgb(raw_cell.bg_color_rgb()?),
+            CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => style.bg_color,
+        };
         if prev_style.as_ref() != Some(&style) {
             write_reset_and_sgr_unresolved(&mut out.bytes, &style);
             out.check()?;
