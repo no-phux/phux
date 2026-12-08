@@ -349,8 +349,9 @@ impl Desk {
         self.swipe_away() == Some(away)
     }
 
-    /// A committed swipe: the page goes as its own close control takes it.
-    fn swiped_away(&mut self, away: Away, tx: &mut rune::Tx) {
+    /// A committed swipe or `VoiceOver` escape: the page goes as its own close
+    /// control takes it.
+    pub(crate) fn swiped_away(&mut self, away: Away, tx: &mut rune::Tx) {
         match away {
             Away::Sessions | Away::Sheet(_) => self.close_phone_navigation(),
             Away::Inbox => {

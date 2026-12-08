@@ -116,7 +116,7 @@ composer send also requires its closed output marker in that same selected-grid
 tree before readiness is written; a live delivery receipt or encoded command
 echo cannot replace presented output. Send waits for a fresh input-ready observation;
 once queued, it is never retried. It records the element tree/report/screenshot
-and nineteen UIKit input/onboarding/control-contract groups, and
+and twenty-two UIKit contract groups, and
 publishes success only while the terminal is currently input-ready, with zero raw
 refusals and any claimed composer receipt empty and nonpending. Retained traces
 validate every raw injection's same-attempt readiness; lifecycle receipts require
@@ -135,7 +135,8 @@ After the first terminal screenshot the runner posts a Darwin notification
 inside its simulator; the probe records the top bar's UIKit Liquid Glass
 controls, taps the real glass back button, and reports once the Sessions
 page has removed the covered bar's glass and shown its own glass dock and Done
-(`rune-glass.json`, `ios-glass-sessions.png`). It never adopts a user's simulator
+(`rune-glass.json`, `ios-glass-sessions.png`). A second walks
+VoiceOver elements (`rune-reader.json`). It never adopts a user's simulator
 or production socket. Qualification-only socket/command launch arguments
 are compiled out on devices.
 
@@ -330,5 +331,5 @@ See [Native input](./NATIVE_INPUT.md) for editor ownership and accessory keys.
 Remaining qualification/integration is tracked in Beads: provisioned device
 and TestFlight, OS-driven keyboard/IME tests, physical-camera recognition and
 real-device Tailscale sign-in/SSH qualification,
-VoiceOver mapping, file/image clipboard, haptics beyond a hold and a copy,
+on-device VoiceOver, file/image clipboard, haptics beyond a hold and a copy,
 hardware-keyboard repeat, landscape and Android. See [MOBILE.md](../MOBILE.md) for the desktop/native distinction.

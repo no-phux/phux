@@ -128,6 +128,11 @@ final class NativeBridge {
     }
     /// True when Rune queued the native control's press for its next frame.
     func press(_ id: String) -> Bool { id.withCString { phux_rune_ios_press(pointer, $0) } }
+    /// A reader's `verb` for the tree node keyed `key` (Bridge.h lists them):
+    /// true when Rune queued or did it.
+    func accessibilityAction(_ key: String, _ verb: String) -> Bool {
+        key.withCString { k in verb.withCString { phux_rune_ios_accessibility_action(pointer, k, $0) } }
+    }
     /// The long-press menu picked verb `id`: true when Rune ran it.
     func menuPick(_ request: UInt64, _ id: String) -> Bool {
         id.withCString { phux_rune_ios_menu_pick(pointer, request, $0) }

@@ -210,6 +210,23 @@ impl Desk {
             .or_else(|| self.session_beside(step).map(Beside::Session))
     }
 
+    /// The tab beside, else the session beside, as a sideways swipe pages
+    /// them, moving `forward` as a finger moving left does: only on the
+    /// terminal, with no page over it. For a reader's three-finger swipe.
+    pub(crate) fn page_beside(&mut self, forward: bool) -> bool {
+        if self.phone.is_none() || self.modal().is_some() {
+            return false;
+        }
+        let Some(next) = self.page_target(if forward { -1.0 } else { 1.0 }) else {
+            return false;
+        };
+        match next {
+            Beside::Tab(at) => self.select_tab(at),
+            Beside::Session(name) => self.show_session(&name),
+        }
+        true
+    }
+
     /// What the stage's page is: its session and tab, so a page to either
     /// slides the old one off as the new one comes in.
     pub fn page_key(&self) -> String {

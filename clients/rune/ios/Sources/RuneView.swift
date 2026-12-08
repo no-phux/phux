@@ -216,6 +216,7 @@ final class RuneView: UIView {
             synchronizeInput(frame)
             // Not on an undrawn frame: the controls stay where it last drew.
             if let specs = frame["controls"] as? [[String: Any]] { nativeControls().update(specs) }
+            if frame["drew"] as? Bool == true { reader.frameDrew() }
             scheduleFrame(frame)
             if let requests = frame["requests"] as? [String: Any] { serve(requests) }
             updateGround(frame)
@@ -329,6 +330,23 @@ final class RuneView: UIView {
     var glassEvidence: [[String: Any]] { controls?.evidence ?? [] }
     /// Simulator qualification: tap `id`'s real UIKit button.
     func tapNativeControl(_ id: String) -> NativeControls.TapResult { controls?.tap(id) ?? .unavailable }
+
+    /// VoiceOver, Switch Control and Voice Control: Rune's tree as elements.
+    private(set) lazy var reader: RuneAccessibility = {
+        let reader = RuneAccessibility(host: self)
+        reader.tree = { [weak self] in try? self?.bridge?.tree() }
+        reader.natives = { [weak self] in self?.controls?.buttons ?? [:] }
+        reader.act = { [weak self] key, verb in
+            guard let self, active, let bridge, bridge.accessibilityAction(key, verb) else { return false }
+            wake(); return true
+        }
+        return reader
+    }()
+    override var accessibilityElements: [Any]? { get { reader.current() } set {} }
+    override func accessibilityPerformEscape() -> Bool { reader.escape() }
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        reader.page(direction)
+    }
 
     /// A tap on a Liquid Glass control runs its Rune press in the next frame.
     private func press(_ id: String) -> Bool {

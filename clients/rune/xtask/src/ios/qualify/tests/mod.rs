@@ -5,6 +5,7 @@ mod capture;
 mod flow;
 mod lane;
 mod limits;
+mod reader;
 mod reports;
 mod scene;
 mod simulator;
@@ -190,8 +191,12 @@ pub(super) fn app(documents: PathBuf) -> impl FnMut(&[String]) -> Reply {
             ["simctl", "launch", _, bundle, ..] if *bundle == super::BUNDLE_ID => {
                 foreground(&documents);
             }
-            ["simctl", "spawn", _, "notifyutil", ..] => {
-                write(&documents.join("rune-glass.json"), &scene::glass());
+            ["simctl", "spawn", _, "notifyutil", "-p", signal] => {
+                if *signal == super::reader::READER_SIGNAL {
+                    write(&documents.join("rune-reader.json"), &reader::receipt());
+                } else {
+                    write(&documents.join("rune-glass.json"), &scene::glass());
+                }
             }
             _ => {}
         }

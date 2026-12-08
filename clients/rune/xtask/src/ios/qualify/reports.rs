@@ -15,12 +15,13 @@ pub(crate) const SESSION: &str = "rune-ios-native";
 pub(crate) const COMPOSER_MARKER: &str = "RUNE_IOS_COMPOSER_OK";
 pub(crate) const INPUT_GATE: &str = "rune-input-gate.json";
 #[rustfmt::skip]
-pub(crate) const INPUT_CONTRACTS: [&str; 20] = [
+pub(crate) const INPUT_CONTRACTS: [&str; 22] = [
     "field-editing", "rejected-edit", "composition-revision", "raw-composition",
     "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal",
     "pairing-import", "pairing-confirmation", "pairing-save-retry", "pairing-cancelled-identity",
     "tailnet-account", "tailnet-errors", "tailnet-import", "native-control-stability",
-    "native-control-teardown", "earlier-app-scenes", "earlier-app-hosts",
+    "native-control-teardown", "earlier-app-scenes", "earlier-app-hosts", "reader-elements",
+    "reader-actions",
 ];
 pub(crate) const GLASS_SIGNAL: &str = "sh.phux.rune.qualification.glass";
 pub(crate) const TOP_BAR: [&str; 2] = ["phone-back", "phone-more"];

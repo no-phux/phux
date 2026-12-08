@@ -86,6 +86,10 @@ final class NativeControls {
 
     func removeAll() { update([]) }
 
+    /// The buttons UIKit shows now, by Rune key: a reader meets each in
+    /// the place Rune's tree gives it (RuneAccessibility.swift).
+    var buttons: [String: UIView] { controls.mapValues(\.button) }
+
     /// Simulator qualification: the glass controls UIKit shows now.
     var evidence: [[String: Any]] {
         controls.sorted { $0.key < $1.key }.map { id, control in

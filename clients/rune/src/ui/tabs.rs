@@ -206,8 +206,8 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
 }
 
 /// A tab's actions for assistive technology: rename, and close unless
-/// it is locked.
-fn actions(base: El, index: usize, locked: bool) -> El {
+/// it is locked. The phone's tab pills offer the same two.
+pub(super) fn actions(base: El, index: usize, locked: bool) -> El {
     let base = base.a11y_action("rename", "Rename tab", move |d: &mut Desk, _| {
         d.select_tab(index);
         d.rename_tab(index);

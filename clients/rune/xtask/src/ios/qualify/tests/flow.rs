@@ -16,7 +16,7 @@ use super::{
 };
 
 /// A launched lane with the cooperative app, `hook` intercepting first.
-fn running(
+pub(super) fn running(
     mut hook: impl FnMut(&[String], &std::path::Path) -> Option<Reply> + 'static,
 ) -> Fixture {
     let documents: Rc<RefCell<PathBuf>> = Rc::default();

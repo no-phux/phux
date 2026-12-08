@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::Value;
 
 use super::lane::{Lane, MARKER, QUERY_ATTEMPTS, marker_command, remove};
+use super::reader::{READER_SIGNAL, validate_reader};
 use super::reports::{GLASS_SIGNAL, INPUT_GATE, SESSION, Scene, input_gate_reason};
 use super::reports::{validate_cycle, validate_glass, validate_report, validate_tree};
 
@@ -138,6 +139,24 @@ impl Lane {
         self.require_alive(pid)?;
         self.screenshot("ios-glass-sessions.png")?;
         Ok(glass)
+    }
+
+    /// Post the reader signal with Sessions up from the glass step: the
+    /// app's probe reads `RuneView.accessibilityElements` there, activates
+    /// a row through its element as `VoiceOver`'s double tap does, reads the
+    /// terminal that shows, then the Inbox.
+    pub(crate) fn qualify_reader(&mut self, pid: u32) -> Result<Value> {
+        let source = self.documents()?.join("rune-reader.json");
+        remove(&source)?;
+        let udid = self.owned()?;
+        self.simctl(&["spawn", &udid, "notifyutil", "-p", READER_SIGNAL])?;
+        let missing = "Rune's accessibility elements were not qualified";
+        let reader = self.await_scene_report(&source, pid, missing)?;
+        fs::copy(&source, self.out.join("rune-reader.json"))?;
+        validate_reader(&reader)?;
+        self.require_alive(pid)?;
+        self.screenshot("ios-reader-inbox.png")?;
+        Ok(reader)
     }
 
     /// Relaunch with no ticket or configuration: only saved public
