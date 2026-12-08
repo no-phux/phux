@@ -70,6 +70,8 @@ pub(crate) struct Touch {
     mode: Mode,
     /// Vertical travel already scrolled.
     scrolled: f32,
+    /// How far past history's top it has dragged (`overscroll.rs`).
+    pub(super) over: f32,
     /// It landed in the left edge's zone, where a sideways drag pulls the
     /// drawer rather than paging sessions.
     leading_edge: bool,
@@ -136,6 +138,7 @@ impl Desk {
             since: clock,
             mode: if caught { Mode::Scroll } else { Mode::Pending },
             scrolled: 0.0,
+            over: 0.0,
             leading_edge: drag.window_point()[0] <= EDGE,
             trailing_edge: drag.w - drag.x <= EDGE,
             across: Across::new(time),
@@ -152,7 +155,7 @@ impl Desk {
         time: f64,
         tx: &mut Tx,
     ) {
-        self.claim_touch(terminal, travel);
+        let claimed = self.claim_touch(terminal, travel);
         let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) else {
             return;
         };
@@ -162,43 +165,52 @@ impl Desk {
         touch.at = at;
         // Rune lifts as a last move, then the release, in one frame
         // (`Across::still`): that move must not land the release at once.
-        if matches!(touch.mode, Mode::Page | Mode::Pull) && touch.across.still(travel[0]) {
-            tx.animated();
-        }
+        let still = matches!(touch.mode, Mode::Page | Mode::Pull | Mode::Pane)
+            && touch.across.still(travel[0])
+            && touch.down.still(travel[1]);
         touch.across.sample(travel[0], time);
         touch.down.sample(travel[1], time);
-        match touch.mode {
+        // The page, the drawer and the canvas follow through live values:
+        // the view runs only when what it shows changes.
+        let mode = touch.mode;
+        let shape = match mode {
             Mode::Scroll => {
                 let dy = travel[1] - touch.scrolled;
                 touch.scrolled = travel[1];
-                self.wheel(terminal, at[0], at[1], dy, Mods::default());
+                return self.scroll_touch(terminal, at, dy);
             }
             Mode::Select => {
                 let step = press(Phase::Move, at, WORDS);
                 self.track_drag(terminal, &step, tx);
                 self.select(terminal, Phase::Move, at[0], at[1], WORDS);
+                return;
             }
-            Mode::Report => self.pointer(terminal, &press(Phase::Move, at, 1), tx),
+            Mode::Report => return self.pointer(terminal, &press(Phase::Move, at, 1), tx),
+            Mode::Pending => return,
             Mode::Page => self.page_move(travel[0]),
-            Mode::Pane => {
-                tx.animated();
-                self.move_pane_swipe(travel);
-            }
+            Mode::Pane => self.move_pane_swipe(travel) | claimed,
             Mode::Pull => self.pull_move(travel[0]),
-            Mode::Pending => {}
+        };
+        // A drawer or a peek mounting under the finger is where the finger
+        // has it; the canvas's map fades in as a swipe toward a split starts.
+        if still || (shape && mode == Mode::Pane) {
+            tx.animated();
+        } else if !shape {
+            tx.live_only();
         }
     }
 
-    /// Lock the first deliberate movement to one owner until the finger lifts.
-    fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) {
+    /// Lock the first deliberate movement to one owner until the finger
+    /// lifts. True when this movement did.
+    fn claim_touch(&mut self, terminal: &ResourceId, travel: [f32; 2]) -> bool {
         let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
-            return;
+            return false;
         };
         if &touch.terminal != terminal
             || touch.mode != Mode::Pending
             || travel[0].hypot(travel[1]) <= SLOP
         {
-            return;
+            return false;
         }
         let axis = Axis::of(travel);
         let (leading, trailing) = (touch.leading_edge, touch.trailing_edge);
@@ -206,6 +218,7 @@ impl Desk {
         if let Some(touch) = self.phone.as_mut().and_then(|p| p.touch.as_mut()) {
             touch.mode = mode;
         }
+        true
     }
 
     fn first_drag_mode(
@@ -251,7 +264,9 @@ impl Desk {
         match (touch.mode, cancelled) {
             (Mode::Pending, false) => self.tap(terminal, at, tx),
             (Mode::Scroll, false) => {
-                self.release_scroll(touch.terminal.clone(), at, &touch.down, time);
+                if !self.release_stretch(touch.over, touch.down.velocity(time)) {
+                    self.release_scroll(touch.terminal.clone(), at, &touch.down, time);
+                }
                 tx.wake_after(Duration::ZERO);
             }
             (Mode::Select, false) => {
@@ -266,12 +281,16 @@ impl Desk {
             (Mode::Pull, false) => self.pull_release(&touch.across, time),
             (Mode::Pane, _) => {
                 tx.animated();
-                self.end_pane_swipe(travel, cancelled);
+                let speed = [touch.across.velocity(time), touch.down.velocity(time)];
+                self.end_pane_swipe(travel, cancelled, speed);
             }
             (Mode::Select, true) => self.end_drag(),
             (Mode::Report, true) => self.release_capture(),
             (Mode::Page | Mode::Pull, true) => self.settle_swipe(),
-            (Mode::Pending | Mode::Scroll, true) => {}
+            (Mode::Scroll, true) => {
+                self.release_stretch(touch.over, 0.0);
+            }
+            (Mode::Pending, true) => {}
         }
         if touch.mode != Mode::Pending || cancelled {
             // Whatever else the gesture became, it was not a link's tap.
@@ -349,6 +368,13 @@ impl Desk {
         }
     }
 
+    /// Whether a finger is carrying the page, the drawer or the canvas
+    /// through live values.
+    pub fn phone_finger_carries(&self) -> bool {
+        let touch = self.phone.as_ref().and_then(|p| p.touch.as_ref());
+        touch.is_some_and(|t| matches!(t.mode, Mode::Page | Mode::Pull | Mode::Pane))
+    }
+
     /// Whether a finger or a coast is moving the terminal now: a native
     /// host keeps its display link running while one does, so each step
     /// lands on a vsync rather than on a timer that misses them.
@@ -396,7 +422,7 @@ impl Desk {
             Mode::Select => self.end_drag(),
             Mode::Report => self.release_capture(),
             Mode::Page | Mode::Pull => self.settle_swipe(),
-            Mode::Pane => self.end_pane_swipe([0.0; 2], true),
+            Mode::Pane => self.end_pane_swipe([0.0; 2], true, [0.0; 2]),
             Mode::Pending | Mode::Scroll => {}
         }
         self.forget_link_tap();

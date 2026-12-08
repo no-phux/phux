@@ -83,26 +83,36 @@ const fn layer_key(page: Page) -> &'static str {
 /// behind the finger and sharpens. A let-go pull or a close fades it back
 /// off, and a swipe toward that edge takes it. Terminal actions is one
 /// glass page. Opaque where glass may not draw.
-pub(super) fn drawer(sheet: El, page: Page, pull: Option<f32>, width: f32, p: &Look) -> El {
+///
+/// The pull moves through the phone's live values
+/// ([`crate::desk::phone::follow::Follow`]), so a move paints without a
+/// rebuild; at rest they are whole, and an opening by its control plays
+/// the layer's own drift.
+pub(super) fn drawer(desk: &Desk, sheet: El, page: Page, p: &Look) -> El {
     if page != Page::Sessions {
         return glass(sheet, p);
     }
-    let shown = shown(pull, width);
-    let drift = p.space.s16;
+    let Some(phone) = desk.phone.as_ref() else {
+        return sheet;
+    };
+    let follow = &phone.follow;
+    let spring = p.motion.drawer.enter;
     // The list trails the frost, so it reads once the glass has come up
-    // behind it rather than as text floating on the terminal.
-    sheet
-        .offset(-drift * (1.0 - shown), 0.0)
-        .offset_motion(follow(pull, p))
-        .opacity(shown * shown)
-        .opacity_motion(follow(pull, p))
+    // behind it rather than as text floating on the terminal: its share
+    // shown, twice over.
+    let sheet = sheet
+        .live_offset(follow.drift.smooth(spring))
+        .live_opacity(follow.shown.smooth(spring));
+    el().cover()
+        .live_opacity(follow.shown.smooth(spring))
+        .child(sheet)
 }
 
 /// The frost Sessions comes up on: the whole terminal blurred in place.
-/// Under a pulling finger it thickens, its blur and tint growing from
-/// clear to whole by the point a lift opens, so the terminal never shows
-/// crisp through the list. A sibling under the list, never inside a layer
-/// that fades as one, which would flatten what it blurs.
+/// Under a pulling finger it thickens, from clear to whole by the point a
+/// lift opens, so the terminal never shows crisp through the list. A
+/// sibling under the list, never inside a layer that fades as one, which
+/// would flatten what it blurs.
 pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     let phone = desk.phone.as_ref()?;
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
@@ -111,14 +121,11 @@ pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
         return None;
     }
     let p = &crate::ui::phone::page_look(desk);
-    let commit = crate::desk::phone::swipe::PULL_COMMIT;
-    let thick = (shown(pull, phone.stage[0]) / commit).min(1.0);
-    let frost = p.glass_panel_thick(
+    let frost = p.glass_panel(
         el().key("phone-drawer-frost").cover(),
         GlassSurface::PhoneBar,
         p.glass_tint_layer(),
         p.roles.layer.ground,
-        thick,
     );
     // A swipe toward the edge leaves it whole while the list goes, and it
     // clears on a longer exit than the list's, so the terminal never shows
@@ -126,13 +133,13 @@ pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     // list opacities).
     Some(
         frost
+            .live_opacity(phone.follow.frost.smooth(p.motion.drawer.enter))
             .transition(crate::ui::motion::fade_on(frost_springs(p), p))
             .paint_order(OVER_LEAVING)
             .inert()
             .a11y_hidden(),
     )
 }
-
 /// Sessions' list leaves on a control's quick exit, well inside the
 /// drawer's, so it is gone before the frost under it clears.
 fn list_springs(p: &Look) -> rune::SpringPair {
@@ -152,19 +159,4 @@ fn glass(panel: El, p: &Look) -> El {
         p.glass_tint_layer(),
         p.roles.layer.ground,
     )
-}
-
-/// How far in Sessions has come: whole once open.
-fn shown(pull: Option<f32>, width: f32) -> f32 {
-    pull.map_or(1.0, |pulled| (pulled / width.max(1.0)).clamp(0.0, 1.0))
-}
-
-/// A pulling finger is followed exactly; a let-go one settles on the
-/// drawer spring.
-fn follow(pull: Option<f32>, p: &Look) -> rune::Spring {
-    if pull.is_some() {
-        rune::Spring::NONE
-    } else {
-        p.motion.drawer.enter
-    }
 }

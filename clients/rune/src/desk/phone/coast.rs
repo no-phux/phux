@@ -71,7 +71,12 @@ impl Desk {
             .shown
             .as_ref()
             .is_some_and(|s| s.resource == fling.terminal);
-        if !focused || self.modal().is_some() || self.coast_ended(&fling) {
+        if !focused || self.modal().is_some() {
+            self.stop_coast();
+            return false;
+        }
+        if self.coast_ended(&fling) {
+            self.bounce(&fling.terminal, fling.velocity);
             self.stop_coast();
             return false;
         }

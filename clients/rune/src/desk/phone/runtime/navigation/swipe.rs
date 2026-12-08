@@ -198,7 +198,7 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
     tick(&mut rt, 1.016);
     let page = swipe(&rt).page;
     assert!(page > 0.0 && page < 120.0, "{page}: resists past the end");
-    assert!(rt.find("phone-session-peek").is_none());
+    assert!(rt.find("phone-page-peek").is_none());
     assert_eq!(rt.state.phone.as_ref().unwrap().feedback, None);
     rt.touch(9, Ended, x + 200.0, y, 1.032);
     tick(&mut rt, 1.032);
@@ -230,11 +230,11 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let frost = crate::ui::element(&rt, "phone-drawer-frost");
     assert_eq!(frost.rect[0], 0.0, "{frost:?} stays put");
     assert!(list.opacity < shown, "{list:?} sharpens after the glass");
-    let thin = frost.fill.a;
+    let thin = frost.opacity;
     assert_eq!(rt.state.phone_page(), None, "not open until lifted");
     rt.touch(9, Moved, 204.0, y, 1.032);
     tick(&mut rt, 1.032);
-    let thick = crate::ui::element(&rt, "phone-drawer-frost").fill.a;
+    let thick = crate::ui::element(&rt, "phone-drawer-frost").opacity;
     assert!(thin > 0.0 && thin < thick, "{thin} thickens to {thick}");
     assert_eq!(
         rt.state.phone.as_mut().unwrap().feedback.take(),
@@ -319,6 +319,9 @@ fn a_failed_page_landing_rebuilds_the_idle_stage_from_the_poll_alone() {
         let phone = d.phone.as_mut().unwrap();
         phone.swipe.arrival = Some(-1.0);
         phone.swipe.leaving = Some((key, since));
+        // Paged away, its own live offset parked it off the stage.
+        let w = phone.stage[0];
+        phone.follow.page.snap([-w, 0.0]);
         tx.instant();
     });
     rt.frame(0.0);
@@ -416,4 +419,46 @@ fn the_edge_reaches_a_thumb_landing_just_inside_the_screen() {
     assert!(swipe(&rt).pull.is_none() && swipe(&rt).paging);
     rt.touch(9, rune::TouchPhase::Cancelled, 100.0, y, 3.032);
     tick(&mut rt, 3.032);
+}
+
+/// Rebuilds of the view while one finger from `(x, y)` moves 30 times by
+/// `step` at a time, a frame apart, then lets go.
+fn rebuilds_over(rt: &mut Runtime<Desk>, (x, y): (f32, f32), step: f32, clock: f64) -> u64 {
+    rt.touch(9, Started, x, y, clock);
+    run_frames(rt, 3);
+    let before = rt.stats.rebuilds;
+    for k in 1..=30_u8 {
+        let at = clock + 0.016 * f64::from(k);
+        rt.touch(9, Moved, x + step * f32::from(k), y, at);
+        rt.frame(1.0 / 60.0);
+    }
+    let rebuilds = rt.stats.rebuilds - before;
+    rt.touch(9, Ended, x + step * 30.0, y, clock + 1.0);
+    run_frames(rt, 60);
+    rebuilds
+}
+
+/// A sideways finger and an edge pull move live values, not the view: the
+/// moves inside the touch slop and the one that claims the gesture run it
+/// (the page starting to follow, or the drawer mounting), none after.
+/// Rune's own check first confirms each skipped rebuild would have built
+/// the same view.
+#[test]
+fn a_dragged_page_and_a_pulled_drawer_follow_without_rebuilding() {
+    let (_, mut rt) = scene();
+    let (x, y) = middle(&rt);
+    let stage = crate::ui::element(&rt, "phone-spatial-stage").rect;
+    let edge = (stage[0] + 2.0, y);
+    rt.check_live_only(true);
+    rebuilds_over(&mut rt, (x, y), -3.0, 1.0);
+    rebuilds_over(&mut rt, edge, 4.0, 3.0);
+    assert_eq!(rt.live_only_warnings(), &[] as &[String]);
+    rt.update(|d, _| d.close_phone_navigation());
+    run_frames(&mut rt, 60);
+    // The check builds the view to compare: off, to count what runs.
+    rt.check_live_only(false);
+    let paging = rebuilds_over(&mut rt, (x, y), -3.0, 5.0);
+    assert!(paging <= 5, "{paging} rebuilds over 30 moves of a page");
+    let pulling = rebuilds_over(&mut rt, edge, 4.0, 7.0);
+    assert!(pulling <= 5, "{pulling} rebuilds over 30 moves of a pull");
 }

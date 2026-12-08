@@ -1,6 +1,8 @@
 //! The phone, as a thumb drives it: every page coming and going by its
 //! control and by its swipe, a let-go short springing home, and the
-//! terminal paging tabs, sessions and splits under a sideways drag. Each
+//! terminal paging tabs, sessions and splits under a sideways drag, and
+//! each of those thrown: a flick lifts at speed, which the page, the card
+//! or the canvas carries on at rather than starting again. Each
 //! touch goes through the native host's path (`mobile::touch`), one move a
 //! frame at 120 Hz, as a finger on a phone's screen sends them.
 
@@ -35,11 +37,24 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("phone/canvas-next-session", canvas_next_session),
         cell("phone/canvas-let-go-short", canvas_let_go_short),
         cell("phone/canvas-split", canvas_split),
+        cell("phone/canvas-flick-next", canvas_flick_next),
+        cell("phone/canvas-flick-short", canvas_flick_short),
+        cell("phone/sessions-flick-close", sessions_flick_close),
+        cell("phone/scrollback-top-bounce", scrollback_top_bounce),
     ]
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
     vec![
+        AllowRow::new(
+            "excursion",
+            "pane-host-",
+            "phone/scrollback-top-bounce",
+            "a coast that meets history's top carries the grid on past it at \
+             its speed and springs it back, as a phone's scroll view bounces \
+             (`desk/phone/overscroll.rs`, `bounce`)",
+        )
+        .max(1),
         AllowRow::new(
             "fade-snap",
             "phone/phone-dock",
@@ -49,16 +64,8 @@ pub(super) fn allow() -> Vec<AllowRow> {
              (`ui/phone.rs`, `dock`): nothing on screen changes",
         )
         .max(24),
-        AllowRow::new("pop-in", "-modal", "phone/", HOLDER).max(10),
+        AllowRow::new("pop-in", "-modal", "phone/", HOLDER).max(11),
         AllowRow::new("pop-in", "-scrim", "phone/", HOLDER).max(4),
-        AllowRow::new(
-            "pop-in",
-            "phone-drawer-frost",
-            "phone/sessions-",
-            "the frost mounts clear under a finger at the edge and thickens \
-             as it pulls (`navigation/layer.rs`, `frost`)",
-        )
-        .max(2),
         AllowRow::new(
             "jerk",
             "",
@@ -78,7 +85,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
              the gate reads as ink; the list trails the frost in and leaves \
              ahead of it",
         )
-        .max(60),
+        .max(84),
         AllowRow::new(
             "",
             "phone-s",
@@ -125,6 +132,23 @@ impl Stage {
     /// A finger lands at `from`, travels to `to` over `travel` seconds with
     /// a move every frame, eased as a thumb is, lifts, then `secs` play.
     fn swipe(&mut self, from: [f32; 2], to: [f32; 2], travel: f64, secs: f64) -> &mut Self {
+        self.stroke(from, to, travel, secs, true)
+    }
+
+    /// A flick: a finger lands at `from` and is thrown to `to` at an even
+    /// speed over `travel` seconds, lifting at that speed, then `secs` play.
+    fn flick(&mut self, from: [f32; 2], to: [f32; 2], travel: f64, secs: f64) -> &mut Self {
+        self.stroke(from, to, travel, secs, false)
+    }
+
+    fn stroke(
+        &mut self,
+        from: [f32; 2],
+        to: [f32; 2],
+        travel: f64,
+        secs: f64,
+        eased: bool,
+    ) -> &mut Self {
         self.run.act("finger down", |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 2, Started, from[0], from[1], at);
@@ -133,7 +157,7 @@ impl Stage {
         for k in 1..=n {
             // Ease in and out: a thumb speeds up, then slows to its lift.
             let t = f32::from(k) / f32::from(n);
-            let s = t * t * (3.0 - 2.0 * t);
+            let s = if eased { t * t * (3.0 - 2.0 * t) } else { t };
             let (x, y) = (
                 from[0] + (to[0] - from[0]) * s,
                 from[1] + (to[1] - from[1]) * s,
@@ -290,5 +314,42 @@ fn canvas_split() -> Recording {
     let mut s = Stage::phone_split();
     s.swipe([320.0, MID_Y], [60.0, MID_Y + 4.0], 0.2, 1.0);
     s.swipe([60.0, MID_Y], [330.0, MID_Y + 4.0], 0.2, 1.0);
+    s.done()
+}
+
+fn canvas_flick_next() -> Recording {
+    let mut s = Stage::phone(false);
+    s.flick([320.0, MID_Y], [160.0, MID_Y + 4.0], 0.08, 1.0);
+    s.done()
+}
+
+fn canvas_flick_short() -> Recording {
+    let mut s = Stage::phone(false);
+    s.flick([320.0, MID_Y], [296.0, MID_Y + 2.0], 0.05, 1.0);
+    s.done()
+}
+
+fn sessions_flick_close() -> Recording {
+    let mut s = Stage::phone(false);
+    s.touch_tap("phone-back", 0.8);
+    s.flick([300.0, MID_Y], [180.0, MID_Y + 4.0], 0.06, 0.8);
+    s.done()
+}
+
+/// The shown terminal scrolled to the top of its history, as a wheel does.
+fn to_history_top(d: &mut Desk) {
+    if let Some(shown) = d.connection.shown.as_ref().map(|s| s.resource.clone()) {
+        let mods = rune::Mods::default();
+        d.wheel(&shown, 10.0, 10.0, 100_000.0, mods);
+    }
+}
+
+fn scrollback_top_bounce() -> Recording {
+    let mut s = Stage::phone(false);
+    s.phone_do("scroll to history's top", to_history_top, 0.5);
+    // Dragged past the top, the grid stretches after the finger and
+    // springs back; a throw into the top bounces there.
+    s.swipe([200.0, MID_Y - 120.0], [204.0, MID_Y + 180.0], 0.3, 1.0);
+    s.flick([200.0, MID_Y], [201.0, MID_Y + 30.0], 0.025, 1.0);
     s.done()
 }

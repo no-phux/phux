@@ -27,8 +27,9 @@ pub(crate) struct Slide {
     /// The card's sideways shift: zero at rest.
     pub(crate) shift: Live<[f32; 2]>,
     finger: Option<Finger>,
-    /// A paged card is drawn beside the stage, to settle next frame.
-    arriving: bool,
+    /// A paged card is drawn beside the stage, to settle next frame at
+    /// the speed (points a second) the finger let it go at.
+    arriving: Option<f32>,
 }
 
 impl Default for Slide {
@@ -36,7 +37,7 @@ impl Default for Slide {
         Self {
             shift: Live::new([0.0; 2]),
             finger: None,
-            arriving: false,
+            arriving: None,
         }
     }
 }
@@ -104,8 +105,10 @@ impl Card {
         let pages = !drag.cancelled()
             && self.beyond(dx)
             && (finger.across).commits(dx, w, PAGE_COMMIT, FLICK_MIN, self.clock);
+        // Either way the card carries on at the finger's speed.
+        let speed = finger.across.velocity(self.clock);
         if !pages {
-            slide.shift.set([0.0; 2]);
+            slide.shift.set_with_velocity([0.0; 2], [speed, 0.0]);
             return None;
         }
         // The next card carries on the finger's way: it is drawn where the
@@ -113,7 +116,7 @@ impl Card {
         // and settles from there next frame.
         let step = if dx < 0.0 { 1 } else { -1 };
         slide.shift.snap([dx + w * step as f32, 0.0]);
-        slide.arriving = true;
+        slide.arriving = Some(speed);
         // A flick short of the point has not ticked yet.
         Some((step, !finger.past))
     }
@@ -347,9 +350,9 @@ impl Desk {
     pub(in crate::desk) fn settle_switcher(&mut self) -> bool {
         let slide = self.phone.as_mut().and_then(|p| p.switcher.as_mut());
         if let Some(slide) = slide.map(|page| &mut page.slide)
-            && std::mem::take(&mut slide.arriving)
+            && let Some(speed) = slide.arriving.take()
         {
-            slide.shift.set([0.0; 2]);
+            slide.shift.set_with_velocity([0.0; 2], [speed, 0.0]);
         }
         false
     }

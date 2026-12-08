@@ -14,14 +14,20 @@ The phone's cells (`src/motion_gate/phone.rs`) hold an iPhone-sized
 window and drive it through the native host's touch path
 (`mobile::touch`), a move every frame at 120 Hz: every page by its
 control and by its swipe, a let-go short springing home, and the
-terminal paging tabs, sessions and splits. A split cell needs the
+terminal paging tabs, sessions and splits. The `-flick-` cells throw
+instead (`Stage::flick`: an even speed, lifting at it in under a tenth
+of a second), which a swipe's eased thumb never does: what the finger
+lets go of must carry on at its speed (`desk/phone/follow.rs`), not
+start again from rest, which the jerk rule sees. A split cell needs the
 session laid out (`Stage::arranged_in`); unarranged, the phone has no
 pane tree and draws only the focused pane.
 
 `MOTION_GATE_TIMES=1 just rune-motion phone/` prints each cell's frame
 times (p50, p95, max and the frames over a 120 Hz budget): smooth on the
 virtual clock is not the same as on time, and a gesture that rebuilds
-the view per move shows here.
+the view per move shows here. A finger carrying the page, the drawer or
+the canvas moves live values and asks for no view (`Tx::live_only`);
+`a_dragged_page_and_a_pulled_drawer_follow_without_rebuilding` counts it.
 
 ## The loop
 

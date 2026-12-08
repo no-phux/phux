@@ -14,7 +14,9 @@ mod coast;
 pub(crate) mod composer;
 pub(crate) mod dictation;
 pub(crate) mod dismiss;
+pub(crate) mod follow;
 pub(crate) mod navigation;
+mod overscroll;
 mod refit;
 pub(crate) mod spatial;
 pub(crate) mod stamps;
@@ -77,6 +79,8 @@ pub struct Phone {
     pub feedback: Option<touch::Feedback>,
     /// A sideways drag between sessions, or the edge-pulled drawer.
     pub swipe: swipe::Swipe,
+    /// Where a finger has the page, the drawer and the canvas, as live values.
+    pub follow: follow::Follow,
     /// A page a finger is swiping away, and the live values it binds.
     pub dismiss: dismiss::Dismiss,
     /// The navigation page a child it opened goes back to on closing.
@@ -122,6 +126,7 @@ impl Default for Phone {
             refit: None,
             feedback: None,
             swipe: swipe::Swipe::default(),
+            follow: follow::Follow::default(),
             dismiss: dismiss::Dismiss::default(),
             return_to: None,
             sessions_scroll: navigation::Offset::default(),
@@ -169,6 +174,7 @@ impl Phone {
             || self.swipe != swipe::Swipe::default();
         self.reset_navigation();
         self.swipe = swipe::Swipe::default();
+        self.follow.rest();
         moving
     }
 
@@ -181,6 +187,7 @@ impl Phone {
     pub(super) fn reset_navigation(&mut self) {
         self.navigation = None;
         self.travel = [0.0; 2];
+        self.follow.travel_home([0.0; 2]);
         self.fling = None;
         self.refit = None;
     }
