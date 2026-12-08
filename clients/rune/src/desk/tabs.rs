@@ -10,15 +10,17 @@ use phux_client_core::layout::{ArrangementDoc, leaves};
 use phux_client_runtime::Client;
 use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
-use rune::{Key, KeyEvent, TextEdit, Tx};
+use rune::TextEdit;
 
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
 mod close;
+mod rename;
+pub(crate) use rename::RENAME_TAB_HINT;
 mod reopen;
 #[cfg(test)]
-pub(crate) use reopen::GRACE;
+pub(crate) use reopen::{GRACE, TAB_CLOSED};
 mod scripted;
 mod strip;
 
@@ -322,8 +324,9 @@ impl Desk {
 
     /// Whether closing `terminal` asks first. An idle prompt never asks.
     /// With "Confirm before closing" on, anything else does. With it never
-    /// chosen, a terminal an agent runs in still does, so a stray Cmd+W
-    /// cannot end one; turning the setting off by hand stops that too.
+    /// chosen, a terminal an agent or another program runs in still does,
+    /// so a stray Cmd+W or tap cannot end a server; turning the setting off
+    /// by hand stops that too.
     pub(super) fn asks_to_close(&self, terminal: &ResourceId) -> bool {
         if self.vouched_idle(terminal) {
             return false;
@@ -339,9 +342,24 @@ impl Desk {
             .iter()
             .flat_map(|t| &t.agent_sessions);
         !chosen
-            && agents
-                .into_iter()
-                .any(|a| a.parent.as_ref() == Some(terminal))
+            && (self.runs_program(terminal)
+                || agents
+                    .into_iter()
+                    .any(|a| a.parent.as_ref() == Some(terminal)))
+    }
+
+    /// Whether a program other than the shell has the terminal: shell
+    /// integration says a command runs, or the server's occupant record
+    /// names something that is not a shell.
+    fn runs_program(&self, terminal: &ResourceId) -> bool {
+        let command = (self.connection.client.as_ref())
+            .and_then(|c| c.with_control(|control| control.command_state(terminal)));
+        if let Some(running) = command {
+            return running;
+        }
+        (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(terminal)?.foreground.as_deref())
+            .is_some_and(|program| !phux_client_core::pane_label::is_shell(program))
     }
 
     /// Close the focused terminal: at once at a prompt shell integration
@@ -450,93 +468,6 @@ impl Desk {
             .and_then(|t| t.session_keyed(&key))
         {
             self.pending = Some(Pending::CloseSession(key, session.name.clone()));
-        }
-    }
-
-    pub fn rename_session(&mut self, key: SessionKey, name: &str) {
-        self.open_rename(Renaming::Session(key), name.to_owned());
-    }
-
-    pub fn rename_selected_session(&mut self) {
-        let session = self.connection.client.as_ref().and_then(|client| {
-            let session = self.selected_entry(client)?;
-            Some((session.key?, session.name.clone()))
-        });
-        if let Some((key, name)) = session {
-            self.rename_session(key, &name);
-        }
-    }
-
-    pub fn rename_tab(&mut self, index: usize) {
-        if let Some(tab) = self.connection.tabs.list.get(index) {
-            let (id, label) = (tab.id, self.tab_label(tab));
-            self.open_rename(Renaming::Tab(id), label);
-        }
-    }
-
-    pub fn rename_active_tab(&mut self) {
-        if let Some(at) = self.connection.tabs.list.iter().position(|t| t.active) {
-            self.rename_tab(at);
-        }
-    }
-
-    fn open_rename(&mut self, target: Renaming, current: String) {
-        self.retire_phone_dismissal();
-        self.connection.tabs.renaming = Some(target);
-        let end = current.len();
-        self.connection.tabs.rename_from.clone_from(&current);
-        self.connection.tabs.rename_field = TextEdit::new(current);
-        self.connection.tabs.rename_field.set_selection(0, end);
-        self.connection.tabs.rename_field.focused = true;
-    }
-
-    pub fn cancel_rename(&mut self) {
-        if self.connection.tabs.renaming.is_some() {
-            self.retire_phone_dismissal();
-        }
-        self.connection.tabs.renaming = None;
-        self.connection.tabs.rename_field.focused = false;
-    }
-
-    pub fn rename_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if event.key != Key::Escape {
-            return false;
-        }
-        self.cancel_rename();
-        tx.blur();
-        true
-    }
-
-    #[expect(
-        clippy::print_stderr,
-        reason = "stderr is the app's log for a failure the window also reports"
-    )]
-    pub fn submit_rename(&mut self, tx: &mut Tx) {
-        let name = self.connection.tabs.rename_field.text.trim().to_owned();
-        let target = self.connection.tabs.renaming.clone();
-        self.cancel_rename();
-        tx.blur();
-        let (Some(target), Some(client)) = (target, self.connection.client.clone()) else {
-            return;
-        };
-        if name.is_empty() {
-            return;
-        }
-        match target {
-            Renaming::Session(key) => {
-                if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
-                    eprintln!("Rename failed: {error}");
-                    self.say(NoticeKind::Error, "Rename failed. Try again.");
-                }
-            }
-            Renaming::Tab(id) => {
-                if let Some((session, mut doc)) = self.arrangement(&client) {
-                    if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
-                        group.name = name;
-                    }
-                    self.write_arrangement(&client, session, &doc, "Rename failed");
-                }
-            }
         }
     }
 }

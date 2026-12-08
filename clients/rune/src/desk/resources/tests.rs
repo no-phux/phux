@@ -103,6 +103,15 @@ fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &Arrang
 }
 
 fn fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Runtime<Desk>) {
+    fixture_on(records, doc, false)
+}
+
+/// [`fixture`] in the phone form when `phone`.
+fn fixture_on(
+    records: &[ResourceRecord],
+    doc: &ArrangementDoc,
+    phone: bool,
+) -> (Arc<Client>, Runtime<Desk>) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".to_owned())),
         ..ControlOptions::default()
@@ -140,11 +149,16 @@ fn fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Ru
         );
     }
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
-    let mut desk = crate::test_support::window();
+    let mut desk = crate::test_support::window().with_phone(phone);
     desk.link.heard = true; // no first-run preferences write
     desk.connection.client = Some(Arc::clone(&client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));
-    let mut rt = crate::test_support::app(desk, (800.0, 600.0), 1.0);
+    let size = if phone {
+        (393.0, 852.0)
+    } else {
+        (800.0, 600.0)
+    };
+    let mut rt = crate::test_support::app(desk, size, 1.0);
     rt.on_key = Some(Desk::key);
     step(&mut rt);
     (client, rt)
@@ -485,6 +499,7 @@ mod closing;
 mod input;
 mod lifecycle;
 mod native;
+mod phone_tabs;
 mod receipts;
 mod review;
 mod satellite;

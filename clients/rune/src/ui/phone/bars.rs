@@ -275,6 +275,10 @@ fn place_detail(desk: &Desk, session: &str) -> String {
     if let Some((at, of)) = tucked_tab(desk) {
         detail = format!("{detail} · tab {at} of {of}");
     }
+    // A split tab shows one pane at a time: the title says which.
+    if let Some((at, of)) = desk.phone_pane_place() {
+        detail = format!("{detail} · pane {at} of {of}");
+    }
     detail
 }
 
@@ -357,6 +361,78 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         .children(several.then_some(pills))
         .child(new);
     // A modal owns the current group until it closes.
+    Some(if desk.modal().is_some() {
+        strip.inert()
+    } else {
+        strip
+    })
+}
+
+/// A split tab's panes, one chip each, and + for another beside the one
+/// shown: the phone shows one pane at a time and this is how to change it.
+pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
+    let panes = desk.phone_split_panes();
+    if panes.is_empty() || desk.phone_typing() {
+        return None;
+    }
+    let s = &p.space;
+    let shown = desk.shown_resource();
+    let count = panes.len();
+    let mut strip = row()
+        .key("phone-panes")
+        .w_full()
+        .px(s.s3)
+        .gap(s.s1)
+        .center();
+    for (index, id) in panes.into_iter().enumerate() {
+        let active = Some(&id) == shown;
+        let name = desk.addressable_of(&id).map_or_default(|r| r.label);
+        let label = format!("Pane {} of {count}, {name}", index + 1);
+        let (ink, font) = if active {
+            (p.roles.text.text, p.phone.caption.semibold())
+        } else {
+            (p.roles.text.dim, p.phone.caption.medium())
+        };
+        let chip = row()
+            .h(s.s6)
+            .min_w(s.s6)
+            .px(s.s3)
+            .radius(p.radius.full)
+            .center()
+            .child(text((index + 1).to_string()).font(font).color(ink.paint()));
+        let chip = if active { surface(chip, p) } else { chip };
+        let pill = el()
+            .key(crate::ui::element_keys::phone_pane_chip(index))
+            .h(s.touch_min)
+            .min_w(s.touch_min)
+            .radius(p.radius.full)
+            .center()
+            .role("tab")
+            .label(label)
+            .on_press(move |d: &mut Desk| d.phone_pick(&id))
+            .child(chip);
+        strip = strip.child(touchable(pill, p));
+    }
+    let (key, label) = ("phone-pane-new", "Split pane");
+    let new = touchable(
+        el().key(key)
+            .size(s.touch_min, s.touch_min)
+            .radius(p.radius.full)
+            .center()
+            .label(label)
+            .on_press_tx(|d: &mut Desk, tx| d.phone_action(crate::keys::Shortcut::SplitRight, tx))
+            .child(glyph(
+                &icons::PLUS,
+                p.icon.size.md,
+                p.roles.text.dim.paint(),
+            )),
+        p,
+    );
+    let strip = strip.child(hosted(
+        desk,
+        new,
+        crate::mobile::Control::painted(key, label, true),
+    ));
     Some(if desk.modal().is_some() {
         strip.inert()
     } else {
