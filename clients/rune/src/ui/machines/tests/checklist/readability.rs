@@ -70,7 +70,7 @@ fn checklist_feedback_and_exact_commands_fit_without_smaller_type() {
         readable(&rt, "Restore after restart");
         readable(&rt, "The server is not supervised.");
         readable(&rt, FIX);
-        readable(&rt, "Runs on This Mac.");
+        readable(&rt, &format!("Runs on {}.", crate::machines::LOCAL));
         if case.phone() && case.large {
             let heading = words(&rt, "What works here");
             let refresh = crate::ui::element(&rt, "check-refresh");
