@@ -103,43 +103,16 @@ fn words(text: &str) -> impl Iterator<Item = &str> {
 
 /// The two nouns the help uses for the layout: a session holds tabs, a
 /// tab holds panes. The old names (window and group for a tab; member or
-/// a capitalised Terminal for a pane) are refused in help prose. A window
-/// in the operating system's sense (an app's window, a display) is written
-/// in one of the allowed phrases.
+/// a capitalised Terminal for a pane) are refused in help prose; the list
+/// and the operating-system phrases it allows live in the design
+/// vocabulary, shared with the MCP, action-table and docs checks.
 #[test]
 fn help_says_tab_and_pane() {
-    /// Old names for a tab (window, group) and a pane (member), any case.
-    const BANNED: &[&str] = &["window", "windows", "group", "groups", "member", "members"];
-    /// Phrases where `window` or `group` is the operating system's, not a tab.
-    const ALLOWED: &[&str] = &[
-        "process group",
-        "window or display",
-        "window or a display",
-        "windows and displays",
-        "displays and windows",
-        "native terminal window",
-        "no window on screen",
-        "app's window",
-        "the window as",
-        "window id",
-        "mirrored window",
-    ];
     let mut problems = Vec::new();
     for (path, prose) in every_prose() {
         let text = without_code_spans(&prose).replace('\n', " ");
-        let mut lower = text.to_lowercase();
-        for phrase in ALLOWED {
-            lower = lower.replace(phrase, " ");
-        }
-        for word in words(&lower).filter(|word| BANNED.contains(word)) {
-            problems.push(format!("`{path}`: {word:?}"));
-        }
-        // A pane is a pane; a lowercase terminal is what a user types into.
-        for word in words(&text).filter(|word| matches!(*word, "Terminal" | "Terminals")) {
-            problems.push(format!("`{path}`: {word:?}"));
-        }
-        if lower.contains("slot tab") {
-            problems.push(format!("`{path}`: \"slot tab\""));
+        for name in phux_design::vocabulary::old_names(&text) {
+            problems.push(format!("`{path}`: {name}"));
         }
     }
     problems.dedup();

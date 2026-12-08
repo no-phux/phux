@@ -88,7 +88,7 @@ fn doctor_schema() -> Value {
          `status` one of `pass`, `warn`, `fail`. \
          READ EVERY ROW, NOT THE FIRST: check names are NOT unique. `server-health` reports one \
          row per condition that holds — a crash-loop (the server restarted repeatedly inside the \
-         start-history window), a legacy supervisor unit that restarts on every exit unthrottled, \
+         start-history span), a legacy supervisor unit that restarts on every exit unthrottled, \
          and version skew between the running server and this binary — and those co-occur more \
          than they don't, because a legacy unit is exactly what turns a dying server into a \
          crash-loop. \

@@ -13,6 +13,8 @@
 //   nav       every flat docs/*.md opens with frontmatter that places it in
 //             the site nav (`group:` and numeric `order:`), or opts out with
 //             `publish: false`. The website reads this; there is no catalog.
+//   words     user pages say tab and pane (./words.ts)
+//   jargon    start and connect pages name no internals (./words.ts)
 //
 // The command list comes from docs/reference/cli.md, which a unit test keeps
 // identical to the binary, so this needs no build.
@@ -28,8 +30,19 @@ import {
   splitAnchor,
   withoutCode,
 } from "./markdown.ts";
+import {
+  JARGON_GROUPS,
+  WORD_GROUPS,
+  WORD_PAGES,
+  VOCABULARY,
+  inScope,
+  jargon,
+  loadRetired,
+  oldNames,
+  proseProblems,
+} from "./words.ts";
 
-export const GATES = ["links", "commands", "crates", "citations", "nav"] as const;
+export const GATES = ["links", "commands", "crates", "citations", "nav", "words", "jargon"] as const;
 export type Gate = (typeof GATES)[number];
 
 export interface Violation {
@@ -238,6 +251,36 @@ class Gates {
         for (const message of navProblems(readText(page) ?? "")) this.violate("nav", page, message);
       }
     }
+  }
+
+  words(): void {
+    const retired = loadRetired(this.root);
+    if (retired === undefined) {
+      this.violate("words", `${this.root}/${VOCABULARY}`, "no `retired` block to check against");
+      return;
+    }
+    const extra = WORD_PAGES.map((rel) => `${this.root}/${rel}`).filter(isFile);
+    for (const page of [...this.userPages(WORD_GROUPS), ...extra]) {
+      for (const [line, old] of proseProblems(readText(page) ?? "", (l) => oldNames(l, retired)))
+        this.violate("words", page, `line ${line}: ${old}; a tab is a tab and a pane a pane`);
+    }
+  }
+
+  jargon(): void {
+    for (const page of this.userPages(JARGON_GROUPS)) {
+      for (const [line, term] of proseProblems(readText(page) ?? "", jargon))
+        this.violate("jargon", page, `line ${line}: "${term}" is an internal term; say what it does`);
+    }
+  }
+
+  /** Flat docs/*.md pages in one of `groups`, minus `audience: authors` pages. */
+  private userPages(groups: readonly string[]): string[] {
+    const docs = `${this.root}/docs/`;
+    return this.files.filter((file) => {
+      if (!file.startsWith(docs) || file.slice(docs.length).includes("/")) return false;
+      const fields = frontmatter(readText(file) ?? "");
+      return inScope(fields.get("group"), fields.get("audience"), groups);
+    });
   }
 }
 

@@ -86,7 +86,7 @@ fn schema() -> Value {
             "type": "object",
             "additionalProperties": false,
             "properties": {
-                "target": { "type": "string", "description": "Target selector: session, session:group, session:group.pane, @paneid, host/@paneid, or `.` for the focused session." },
+                "target": { "type": "string", "description": "Target selector: `session`, `session:group`, `session:group.pane`, `@paneid`, `host/@paneid`, or `.` for the focused session." },
                 "op": { "type": "string", "enum": ["status", "diff", "log", "branches", "pr", "show"] },
                 "path": { "type": "string", "description": "Checkout-relative path: the file for diff, an optional filter for log." },
                 "area": { "type": "string", "enum": ["unstaged", "staged", "untracked"], "description": "diff only. Default unstaged." },

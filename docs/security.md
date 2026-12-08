@@ -78,8 +78,8 @@ predecessor and its live connections end at once, with no overlap.
 
 ## Pages, windows, and displays
 
-Typing into a mirrored page, window, or display, and watching a window or
-display, is never inherited from a terminal grant, not even `*@global`. It
+Typing into a mirrored page, window, or display, and watching a
+window or display, is never inherited from a terminal grant, not even `*@global`. It
 needs a grant naming the class: `input@page`, `input@window`,
 `input@display`, `observe@window`, `observe@display`, each optionally
 `:HOST` for a satellite, or `@resource:KEY` for one document. A mirror with
@@ -152,7 +152,7 @@ state directory runs without a log rather than fork the chain.
 
 Off unless `[restore] program-resume` is true. A program that knows the
 pane's `OSC7577_TOKEN` can report a command. phux checks a SHA-256 of the
-report and that token, a 60-second window, and that the reporting process is
+report and that token, a 60-second limit, and that the reporting process is
 a same-uid direct child of the pane's shell. Text from `cat`, `tail -f`,
 `ssh`, or `less` does not know the token, so a planted report is ignored.
 
@@ -287,7 +287,7 @@ OpenCode's background service. That password is full control of the agent:
 it can read every conversation the service holds, prompt any session, and
 run tools as the server's user. So:
 
-- The gate is `INPUT` on the session's parent Terminal and `INPUT` on the
+- The gate is `INPUT` on the session's parent pane and `INPUT` on the
   server. Typing into the pane already lets a caller drive the agent, and
   reaching the port needs a forward, which is `INPUT` on the server. The
   answer gives no caller more than those two grants already do. A
@@ -337,7 +337,7 @@ shows each credential's owner and organization.
 A plugin's `[ui]` scripts (a lab in Phux Rune's desktop app) run inside the
 app in a confined JavaScript engine with no files, network, processes or
 `eval`, and gain no authority: they read only the pane facts the sidebar
-already shows, may ask the window to show a pane or run one of the plugin's
+already shows, may ask the app to show a pane or run one of the plugin's
 own `[[actions]]` or open their own panel only when you press something
 they drew, may keep a small store of their own in the app's preferences
 (`storage`, capped and apart per plugin), and never hold the server

@@ -46,6 +46,8 @@ mod stdio;
 mod terminal_tools;
 mod tool_table;
 mod tools;
+#[cfg(test)]
+mod vocabulary_tests;
 
 use std::future::Future;
 use std::io::Write;

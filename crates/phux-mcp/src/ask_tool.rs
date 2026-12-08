@@ -40,7 +40,7 @@ fn schema() -> Value {
         "inputSchema": {
             "type": "object",
             "properties": {
-                "target": { "type": "string", "description": "Target selector: session, session:group, session:group.pane, @paneid, host/@paneid, or `.` for the focused session. `=` is unsupported because MCP has no attached-client focus history." },
+                "target": { "type": "string", "description": "Target selector: `session`, `session:group`, `session:group.pane`, `@paneid`, `host/@paneid`, or `.` for the focused session. `=` is unsupported because MCP has no attached-client focus history." },
                 "id": { "type": "string", "description": "Stable question id for answer correlation." },
                 "question": { "type": "string", "description": "Human-facing question text." },
                 "suggestions": { "type": "array", "items": { "type": "string" }, "description": "Suggested answers in display order." },

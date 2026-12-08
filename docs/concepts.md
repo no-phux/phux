@@ -31,8 +31,9 @@ set up [remote access](./remote.md).
 
 - A **pane** is one terminal: a program and its screen. It closes when its
   program exits, unless `[defaults] retain-on-exit = true`.
-- A **tab** holds panes, split side by side or stacked. Config actions call
-  it `window` (`new-window`); targets and `--help` call it `group`.
+- A **tab** holds panes, split side by side or stacked. Selectors spell
+  it `group:ID`; config actions say tab (`new-tab`) and still accept
+  tmux's names (`new-window`).
 - A **session** is a named set of tabs, usually one per project. A session
   you create stays, empty, until you end it (`phux kill`). The session bare
   `phux` starts, and one from `phux new --ephemeral`, ends with its last
@@ -44,14 +45,14 @@ set up [remote access](./remote.md).
 `phux new NAME` is exact creation: an existing name is refused, including
 with `--ephemeral`. `phux attach NAME` only selects an existing session; it
 never creates one. With `defaults.attach-session`, a no-name attach asks the
-host to ensure that session atomically, then selects the receipt's exact
-identity. Ensuring an existing session does not start another pane. Older
-servers that cannot ensure refuse without creating; an uncertain receipt
-requires inspecting `phux ls`, not automatically creating again.
+host to ensure that session atomically, then selects exactly the session
+the host reports. Ensuring an existing session does not start another pane. Older
+servers that cannot ensure refuse without creating; when the answer is
+uncertain, check `phux ls` rather than creating again.
 
 `phux worktree open` uses the same atomic ensure: it preserves an existing
 session and its panes, or creates the worktree's persistent session with its
-project identity. `--attach` selects the receipt's exact session; a missing
+project identity. `--attach` selects exactly the session it reports; a missing
 live pane in headless output is a committed intent to reconcile, not permission
 to create again.
 

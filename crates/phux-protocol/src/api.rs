@@ -48,7 +48,7 @@ pub struct TerminalCreate {
     #[serde(default)]
     #[schemars(schema_with = "schemas::name")]
     pub name: Option<String>,
-    /// Placement is committed before any process starts. Defaults to a new group.
+    /// Placement is committed before any process starts. Defaults to a new tab.
     #[serde(default)]
     pub placement: TerminalPlacement,
 }
@@ -88,7 +88,7 @@ pub fn terminal_operation_schema() -> serde_json::Value {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TerminalPlacement {
-    /// Append a new unnamed group to the session arrangement.
+    /// Append a new unnamed tab to the session arrangement.
     #[default]
     NewGroup,
     /// Split one exact entry while it still displays the observed execution.

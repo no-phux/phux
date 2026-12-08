@@ -106,7 +106,7 @@ phux server permissions                          # what the server holds, and wh
 phux server permissions --open full-disk-access  # open that Settings pane and print what to add
 ```
 
-A server auto-started from Terminal or Ghostty is charged to that terminal.
+A server auto-started from Terminal.app or Ghostty is charged to that terminal.
 To have **phux Server** hold the grants itself, run it under
 `phux service install`. Restart the server after granting; a restart ends
 the programs in panes.

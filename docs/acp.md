@@ -22,8 +22,8 @@ never downloads an agent, signs in, or falls back to a terminal.
 - **OpenCode:** the built-in profile runs `opencode acp`, found on `PATH`
   or at `~/.opencode/bin/opencode`.
 - **fx:** the built-in profile runs `fx acp` from `PATH` in the workspace
-  ([fx ACP guide](https://fx.sh/docs/using-fx/acp)). Terminal fx's
-  `fx mcp add` servers do not apply to it.
+  ([fx ACP guide](https://fx.sh/docs/using-fx/acp)). The servers
+  `fx mcp add` gives terminal fx do not apply to it.
 
 A plugin's profile for the same provider replaces the built-in one, and an
 invalid or ambiguous profile is refused, not skipped. A profile is argv,

@@ -39,13 +39,13 @@ pub(super) fn session_open_schema() -> Value {
         "phux_agent_session_open",
         "Open an AgentSession resource bound to a pane: the server-side, producer-fed event \
          log an agent harness appends to with phux_agent_emit. The session is a child of the \
-         Terminal it names — closing the pane closes it — and it is what `%name` targets, \
+         pane it names — closing the pane closes it — and it is what `%name` targets, \
          phux_agent_log reads, and the sidebar shows under the pane. Refused with \
          `unsupported_server` on a server that does not advertise `resource_kinds` (check \
          phux_status's `features`). Returns {schema_version, resource, parent, provider, \
          native_id}.",
         json!({
-            "target": target_schema("The parent pane: a selector resolving to one Terminal-kind resource. Required."),
+            "target": target_schema("The parent pane: a selector resolving to one pane. Required."),
             "provider": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Agent provider slug, e.g. `claude`." },
             "native_id": { "type": "string", "minLength": 1, "maxLength": 4096, "description": "Opaque provider-native session id, when the provider has one." },
             "socket": string_schema(),

@@ -69,8 +69,8 @@ change permission policy, copy credentials, or install tools.
 - Follows Omarchy's current theme unless your config already picks one, and
   adds a `theme-set` hook that runs `phux config reload` on every switch.
 - Rebinds <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>Return</kbd> (open phux) and
-  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>K</kbd> (list its keys), marks Rune's
-  window as a terminal, and starts the phux server with the desktop session,
+  <kbd>Super</kbd> <kbd>Ctrl</kbd> <kbd>K</kbd> (list its keys), marks the Rune
+  app's window as a terminal, and starts the phux server with the desktop session,
   so panes reach the Wayland clipboard even when you first attach over SSH.
 - Adds Install › AI › Phux Rune and Learn › Phux to Omarchy's menu
   (Omarchy 4 and later).

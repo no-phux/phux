@@ -8,6 +8,7 @@
 //!   bit for bit with the generator's `tools/src/design/derive.ts`;
 //! - [`tone_of`], [`plural`] and [`word`]: the status vocabulary;
 //! - [`verify()`]: the floor checks, as the generator runs them;
+//! - [`vocabulary::old_names`]: the retired layout nouns prose must not say;
 //! - [`catalog()`]: the unified theme catalog (`tokens/src/themes.json`).
 //!
 //! `tests/vectors.rs` spot-checks it against the generated subset of the
@@ -24,6 +25,7 @@ mod roles;
 pub mod solve;
 mod status;
 mod verify;
+pub mod vocabulary;
 
 /// The generated constants: the house look, its variants and every
 /// non-colour group (type, radius, space, motion, elevation, materials…).

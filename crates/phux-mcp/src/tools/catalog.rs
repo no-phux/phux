@@ -1,6 +1,6 @@
 /// Shared `inputSchema` description for the `target` selector argument.
-const TARGET_DESC: &str = "Target selector: session, session:group, \
-    session:group.pane, @paneid, or `.` for the focused session. `=` is \
+const TARGET_DESC: &str = "Target selector: `session`, `session:group`, \
+    `session:group.pane`, `@paneid`, or `.` for the focused session. `=` is \
     unsupported because MCP has no attached-client focus history. Omit for \
     the focused session.";
 
@@ -42,7 +42,7 @@ const CORE_SPECS: &[ToolSpec] = &[
 fn ls_schema() -> Value {
     json!({
         "name": "phux_ls",
-        "description": "List phux sessions on the running server (names, lifetimes, members, attached-client counts).",
+        "description": "List phux sessions on the running server (names, lifetimes, panes, attached-client counts).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -63,7 +63,7 @@ fn snapshot_schema() -> Value {
                 "scrollback": { "type": "number", "description": "Include scrollback history. 0 = all retained history; N = the most-recent N rows. Omit for the viewport only." },
                 "cells": { "type": "boolean", "description": "When true, include per-cell OSC-133 marks and styles. Default false." },
                 "format": { "type": "string", "enum": ["html", "vt"], "description": "Render through the server's libghostty-vt Formatter instead of the lines/cells projection: 'html' for inline-styled markup, 'vt' for re-playable VT escape sequences (base64 in the `rendered.data` field). Populates the reply's `rendered` field. Cannot be combined with `cells`." },
-                "tail": { "type": "number", "description": "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a window narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`)." },
+                "tail": { "type": "number", "description": "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a client narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`)." },
                 "unwrap": { "type": "boolean", "description": "Join soft-wrapped rows into logical lines (rows as written, not as painted), so a match straddling a wrap is findable. Cannot be combined with `cells`: cell coordinates are grid coordinates and do not survive the join. With `format`, this instead asks the server's Formatter to join soft-wrapped rows in the rendered capture." },
                 "socket": { "type": "string" }
             }
@@ -74,7 +74,7 @@ fn snapshot_schema() -> Value {
 fn send_keys_schema() -> Value {
     json!({
         "name": "phux_send_keys",
-        "description": "Send input to a pane. Each key is a named key (Enter, Tab, C-c, ...) or a literal string, tmux-style. Keys reach a terminal only: a document resource is refused with `wrong_resource_kind`, because a page's or a window's tree and surface take typed intents (phux_document_type, phux_document_key) and a typed document takes no input.",
+        "description": "Send input to a pane. Each key is a named key (Enter, Tab, C-c, ...) or a literal string, tmux-style. Keys reach a terminal only: a document resource is refused with `wrong_resource_kind`, because a page's or an app window's tree and surface take typed intents (phux_document_type, phux_document_key) and a typed document takes no input.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -180,7 +180,7 @@ fn new_schema() -> Value {
 fn kill_schema() -> Value {
     json!({
         "name": "phux_kill",
-        "description": "Kill what a selector resolves to: a whole session, a group, a pane, or `#tag`. Killing a whole session ends every member, work added meanwhile included, and deletes the session in one server step. Requires confirm=true.",
+        "description": "Kill what a selector resolves to: a whole session, a tab, a pane, or `#tag`. Killing a whole session ends every pane, work added meanwhile included, and deletes the session in one server step. Requires confirm=true.",
         "inputSchema": {
             "type": "object",
             "additionalProperties": false,
@@ -215,11 +215,11 @@ fn detach_schema() -> Value {
 fn watch_schema() -> Value {
     json!({
         "name": "phux_watch",
-        "description": "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local Terminal in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per Terminal (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
+        "description": "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "target": { "type": "string", "description": "Pane selector to watch. Omit to watch server-wide events and every local Terminal's agent_state changes." },
+                "target": { "type": "string", "description": "Pane selector to watch. Omit to watch server-wide events and every local pane's agent_state changes." },
                 "max_events": { "type": "number", "description": "Return after collecting this many items, agent_state included. Omit for no count cap." },
                 "timeout_secs": { "type": "number", "description": "Return after this many seconds regardless of count. Strongly recommended — without it the call blocks until the server exits." },
                 "socket": { "type": "string" }
