@@ -15,7 +15,14 @@ pub(crate) type Inventory = BTreeMap<String, Geometry>;
 
 pub(crate) const THEMES: [&str; 2] = ["dark", "light"];
 /// The packaged families; `rune-snap` paints others that are not reviewed.
-pub(crate) const FAMILIES: [&str; 5] = ["inbox", "settings", "navigation", "palette", "resources"];
+pub(crate) const FAMILIES: [&str; 6] = [
+    "inbox",
+    "settings",
+    "navigation",
+    "palette",
+    "resources",
+    "terminal",
+];
 
 /// Whole-number geometry.
 pub(crate) fn g(width: u32, height: u32, scale: u32) -> Geometry {
@@ -40,6 +47,26 @@ pub(crate) fn required() -> Inventory {
     cases.extend(navigation::inventory());
     cases.extend(palette());
     cases.insert("resources/mixed.png".to_owned(), g(800, 600, 1));
+    cases.extend(terminal());
+    cases
+}
+
+/// The terminal grid over each VT torture screen (`grid::review`), in each
+/// of its themes, at 1x and 2x.
+pub(crate) fn terminal() -> Inventory {
+    use crate::grid::review::{FAMILY, SCALES, THEMES, VIEWPORT, names};
+    let mut cases = Inventory::new();
+    for name in names() {
+        for theme in THEMES {
+            for scale in SCALES {
+                let (w, h) = (u32::from(VIEWPORT.0), u32::from(VIEWPORT.1));
+                cases.insert(
+                    format!("{FAMILY}/{name}-{theme}-{scale}x.png"),
+                    g(w, h, u32::from(scale)),
+                );
+            }
+        }
+    }
     cases
 }
 
@@ -402,6 +429,7 @@ pub(crate) fn exporter_for(family: &str, stem: &str) -> &'static str {
         "inbox" if stem.starts_with("phone-acp-") => "phone_acp_visual_review_frames",
         "inbox" => "phone_inbox_visual_review_frames",
         "palette" => "palette_visual_review_frames",
+        "terminal" => "terminal_rendering_visual_review_frames",
         _ => "native_resources_visual_review_frames",
     }
 }

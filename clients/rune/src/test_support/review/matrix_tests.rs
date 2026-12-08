@@ -226,6 +226,11 @@ fn stems_dispatch_to_their_exporters() {
             "mixed",
             "native_resources_visual_review_frames",
         ),
+        (
+            "terminal",
+            "underlines-nord-2x",
+            "terminal_rendering_visual_review_frames",
+        ),
     ] {
         assert_eq!(exporter_for(family, stem), exporter, "{family}/{stem}");
     }

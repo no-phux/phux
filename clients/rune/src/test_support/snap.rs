@@ -107,6 +107,23 @@ pub(crate) fn write(
     pixels: &[u8],
     scenario: &str,
 ) {
+    let dark = rt
+        .state
+        .settings
+        .theme
+        .map_or(rt.env.system_dark, |theme| theme.dark);
+    let theme = if dark { "dark" } else { "light" };
+    write_tree(path, rt, (size, pixels), scenario, theme);
+}
+
+/// [`write`] for any view's runtime, whose `theme` the exporter names.
+pub(crate) fn write_tree<S>(
+    path: &Path,
+    rt: &rune::Runtime<S>,
+    (size, pixels): ((u32, u32), &[u8]),
+    scenario: &str,
+    theme: &str,
+) {
     rune::render::write_png(path, size.0, size.1, pixels).expect("the frame's PNG");
     let elements: Vec<_> = rt
         .elements()
@@ -123,17 +140,12 @@ pub(crate) fn write(
             })
         })
         .collect();
-    let dark = rt
-        .state
-        .settings
-        .theme
-        .map_or(rt.env.system_dark, |theme| theme.dark);
     let tree = serde_json::json!({
         "schema": 1,
         "projection": "ordered geometry, focus, text and accessibility; not Rune's private trace format",
         "viewport": [rt.viewport.0, rt.viewport.1],
         "scenario": scenario,
-        "theme": if dark { "dark" } else { "light" },
+        "theme": theme,
         "scale": rt.env.scale, "pixels": [size.0, size.1],
         "elements": elements, "accessibility": rt.accessibility_json(),
     });
