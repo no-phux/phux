@@ -106,7 +106,7 @@ mod tests {
 
         for (phone, size, bell) in [
             (false, (1100.0, 720.0), "news-button"),
-            // A phone keeps What's new in ⋯'s Terminal actions.
+            // A phone keeps What's new in ⋯'s Pane actions.
             (true, (393.0, 852.0), "phone-action-news"),
         ] {
             let mut desk = crate::test_support::settings_window().with_phone(phone);

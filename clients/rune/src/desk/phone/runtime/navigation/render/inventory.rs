@@ -1,4 +1,4 @@
-//! The Sessions and Terminal actions pages as the iOS host draws them: the
+//! The Sessions and Pane actions pages as the iOS host draws them: the
 //! native safe area, Liquid Glass controls, and the text sizes people run.
 use super::*;
 

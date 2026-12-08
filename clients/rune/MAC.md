@@ -7,7 +7,7 @@ bundle's `Info.plist`.
 - **Open With and the Dock icon.** Finder's **Open With**, a folder dropped
   on the Dock icon and `open -a "Phux Rune" DIR` open a new tab at that
   folder; a file opens one at its folder.
-- **Services.** Finder's services menu has **New phux Terminal at Folder**
+- **Services.** Finder's services menu has **New phux Tab at Folder**
   and **New phux Session at Folder**, which starts a session named after the
   folder (`-2`, `-3` added while that name is taken).
 - **Dock menu.** **New Tab**, **New Session** and your sessions, or

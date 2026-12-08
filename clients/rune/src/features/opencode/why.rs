@@ -1,6 +1,6 @@
 //! Why a timeline is not live, and what its pane says about it: one short
 //! sentence on what is wrong and what the person can do, above the
-//! session's "Open the terminal" button.
+//! session's "Open its pane" button.
 
 use phux_client_runtime::control::EndpointError;
 use phux_protocol::agent_endpoint::EndpointRefusalCode as Code;

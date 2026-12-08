@@ -241,7 +241,7 @@ pub(crate) fn refusal(url: &str, remote: bool) -> Option<String> {
         return None;
     }
     if remote {
-        return Some("That file is on the other machine, so it wasn't opened here.".to_owned());
+        return Some("That file is on another host, so it wasn't opened here.".to_owned());
     }
     open::check_file(url)
 }

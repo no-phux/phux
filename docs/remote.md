@@ -57,7 +57,7 @@ phux host add mini.tail1234.ts.net --name mini --install --accept-new-host-key
 `--accept-new-host-key` is safe here because the tailnet vouches for the
 address. Your own devices can skip pairing
 ([tailnet owner devices](./config.md#tailnet-owner-devices)). The desktop
-app's **Add a machine** does the same.
+app's **Add a host** does the same.
 
 ## Using a machine
 

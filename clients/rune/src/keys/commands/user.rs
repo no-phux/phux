@@ -203,10 +203,17 @@ pub(super) fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (B
             problems.push(format!("{chord}: duplicate canonical shortcut"));
             continue;
         }
-        // The names before `scroll-to-top` and `scroll-to-bottom`.
+        // The names before `scroll-to-top` and `scroll-to-bottom`, and the
+        // pane and host words the commands are titled with.
         let name = match name.as_str() {
             "scroll-top" => "scroll-to-top",
             "scroll-bottom" => "scroll-to-bottom",
+            "close-pane" => "close-terminal",
+            "next-pane" => "next-terminal",
+            "previous-pane" => "previous-terminal",
+            "next-pane-in-session" => "next-terminal-in-session",
+            "previous-pane-in-session" => "previous-terminal-in-session",
+            "hosts" => "machines",
             name => name,
         };
         let action = COMMANDS.iter().map(|command| command.action);

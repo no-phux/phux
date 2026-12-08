@@ -1,4 +1,4 @@
-//! Terminal actions: grouped touch lists with an icon per row.
+//! Pane actions: grouped touch lists with an icon per row.
 use crate::ui::tokens::Voice;
 use phux_design::State;
 use rune::{El, col, el, row, text};
@@ -8,7 +8,7 @@ use crate::keys::{self, Shortcut};
 use crate::ui::icons;
 use crate::ui::tokens::Paint;
 
-/// Terminal actions as grouped lists: making, finding, naming, going
+/// Pane actions as grouped lists: making, finding, naming, going
 /// elsewhere, and closing on its own at the end in the failure tone.
 pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     /// The Inbox, Computers and Settings group, which What's new ends.

@@ -49,7 +49,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     }
     let title = match page {
         Page::Sessions => "Sessions",
-        Page::Actions => "Terminal actions",
+        Page::Actions => "Pane actions",
         Page::Switcher => unreachable!(),
     };
     let header = header(desk, page, title, p);

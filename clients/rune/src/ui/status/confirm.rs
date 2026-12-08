@@ -61,7 +61,7 @@ fn link(asked: &crate::desk::open_url::Asked, t: &Tokens) -> El {
                 format!("It is on port {port} of {machine}: opening it forwards that port here.")
             }
             Open::SignIn { .. } => format!(
-                "It comes back to port {port} on this machine: opening it forwards that \
+                "It comes back to port {port} on this computer: opening it forwards that \
                  port from {machine} first."
             ),
         }

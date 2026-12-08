@@ -94,7 +94,7 @@ impl Desk {
         };
         if folder.is_some() && self.machines.current.is_some() {
             return Err(
-                "That folder is on this Mac, and this window shows another machine.".to_owned(),
+                "That folder is on this Mac, and this window shows another host.".to_owned(),
             );
         }
         let before = self.connection.error.take();
@@ -205,7 +205,7 @@ mod tests {
         };
         assert_eq!(
             desk.scripted(&run),
-            Err("Terminal creation was not queued: session_unavailable".to_owned())
+            Err("The new pane didn't start: that session is gone.".to_owned())
         );
         // A folder here, while the window shows another machine.
         desk.machines.current = Some("other".to_owned());
@@ -213,7 +213,7 @@ mod tests {
             name: None,
             folder: Some(std::env::temp_dir()),
         };
-        assert!(desk.scripted(&at).unwrap_err().contains("another machine"));
+        assert!(desk.scripted(&at).unwrap_err().contains("another host"));
     }
 
     #[test]

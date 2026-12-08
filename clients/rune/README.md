@@ -164,7 +164,7 @@ session (or `--session NAME`). It never creates a session on its own.
   for the chord, and the Dock brings it back
   ([config](../../docs/config.md#rune)).
 - **Insert Path.** ⌥; (or ⇧⌘I) opens a picker at the cursor that searches
-  the focused pane's folder on the machine it runs on. Return types the path at the prompt as one shell word, relative to
+  the focused pane's folder on the host it runs on. Return types the path at the prompt as one shell word, relative to
   that folder and quoted only when it must be.
 - **Splits.** The selected session's arrangement is the server-stored split
   tree the terminal UI uses, so both show the same layout. Each pane floats
@@ -190,7 +190,7 @@ session (or `--session NAME`). It never creates a session on its own.
   tap on a link opens it, and a drag across one still selects. URLs wrapped
   across rows count. Paths to files that exist count too, absolute, `~/` or
   relative to the pane's directory, with or without a `:line:col` suffix;
-  ⌘-click opens the file with its default app. A pane on another machine
+  ⌘-click opens the file with its default app. A pane on another host
   links paths only for a [handler](../../docs/plugins.md#link-handlers).
 - **Plugins.** Enabled [plugins](../../docs/plugins.md#what-each-client-draws)
   add their actions to the palette and, on Linux and macOS, their

@@ -7,12 +7,25 @@
 /// `source` as tokens: identifiers and numbers, `::`, `->`, `=>`, and every
 /// other character alone. Comments and string and char literals are dropped.
 pub(crate) fn tokens(source: &str) -> Vec<&str> {
+    lex(source, false)
+}
+
+/// [`tokens`] with each string literal kept as a token of its own, quotes
+/// and all, for the copy policy to read.
+pub(crate) fn tokens_and_strings(source: &str) -> Vec<&str> {
+    lex(source, true)
+}
+
+fn lex(source: &str, strings: bool) -> Vec<&str> {
     let bytes = source.as_bytes();
     let mut out = Vec::new();
     let mut at = 0;
     while let Some(&byte) = bytes.get(at) {
         let rest = &source[at..];
         if let Some(skip) = skipped(bytes, at) {
+            if strings && rest.starts_with(['"', 'r', 'b']) {
+                out.push(&rest[..skip]);
+            }
             at += skip;
         } else if rest.starts_with("r#") && !after_word(bytes, at) {
             // A raw identifier is its name.

@@ -447,7 +447,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .child(rule(t))
                 .child(foot(
                     desk,
-                    "Terminal",
+                    "Pane",
                     "new-terminal",
                     Shortcut::NewTerminal,
                     t,

@@ -79,8 +79,8 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
     let list = &desk.machines;
     let head = heading(
         &icons::MACHINES,
-        "Add your other machines",
-        "Choose machines to set up over SSH. Their sessions will appear in the sidebar.",
+        "Add your other hosts",
+        "Choose hosts to set up over SSH. Their sessions will appear in the sidebar.",
         t,
     );
     let offered = list.offered();
@@ -88,7 +88,7 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
     let mut panel = panel(t).max_w(GEOMETRY.machines_max).gap(t.space.s1);
     if empty {
         panel = panel.child(note(
-            "No other machines found in your SSH config or tailnet. Add one later from \
+            "No other hosts found in your SSH config or tailnet. Add one later from \
              Settings → Remote hosts.",
             t,
         ));
@@ -101,8 +101,8 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
     }
     let set_up = (picked > 0).then(|| {
         let label = match picked {
-            1 => "Set up 1 machine".to_owned(),
-            n => format!("Set up {n} machines"),
+            1 => "Set up 1 host".to_owned(),
+            n => format!("Set up {n} hosts"),
         };
         button(
             "onboarding-machines-set-up",

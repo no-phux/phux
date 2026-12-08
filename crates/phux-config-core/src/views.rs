@@ -300,7 +300,7 @@ pub const BUILTIN: &[(&str, Make)] = &[
         ..ViewSpec::default()
     }),
     ("machines", || ViewSpec {
-        title: Some("Machines".to_owned()),
+        title: Some("Hosts".to_owned()),
         group: vec![Level::Host, Level::Session],
         ..ViewSpec::default()
     }),

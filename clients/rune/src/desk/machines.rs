@@ -202,7 +202,7 @@ impl Machines {
 
     fn add(&mut self, request: Add) {
         let Some(phux) = self.phux.clone() else {
-            self.error = Some("Install the phux CLI to add a machine.".to_owned());
+            self.error = Some("Install the phux CLI to add a host.".to_owned());
             return;
         };
         if self.adding.is_some() {
@@ -324,7 +324,7 @@ impl Desk {
     pub fn accept_pairing(&mut self) {
         if self.machines.adding.is_some() {
             self.machines.error =
-                Some("Another machine is still being set up. Pair once it finishes.".to_owned());
+                Some("Another host is still being set up. Pair once it finishes.".to_owned());
             return;
         }
         if let Some(offer) = self.machines.offer.take() {

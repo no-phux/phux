@@ -67,7 +67,7 @@ impl Geometry {
             .ok_or_else(|| "The geometry owner is no longer attached".to_owned())?;
         let token = self
             .group_token(group)
-            .ok_or_else(|| "The geometry group has no continuity evidence".to_owned())?;
+            .ok_or_else(|| "The tab's layout can't be matched up".to_owned())?;
         Ok((owner, token))
     }
 
@@ -178,7 +178,7 @@ impl Desk {
             .geometry
             .accepts_candidate(&owner, group, token)
         {
-            return Err("The geometry owner or group continuity changed".to_owned());
+            return Err("The tab's layout changed meanwhile".to_owned());
         }
         let changed = self
             .connection

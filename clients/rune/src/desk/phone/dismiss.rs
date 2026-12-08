@@ -138,7 +138,7 @@ impl Bottom {
 pub enum Away {
     /// The Sessions drawer.
     Sessions,
-    /// Terminal actions or the session switcher.
+    /// Pane actions or the session switcher.
     Sheet(Page),
     Inbox,
     Palette,

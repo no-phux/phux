@@ -122,7 +122,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>New phux Terminal at Folder</string>
+				<string>New phux Tab at Folder</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>newTerminalAtFolder</string>

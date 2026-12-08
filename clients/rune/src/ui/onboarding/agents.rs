@@ -106,7 +106,7 @@ fn shim_card(desk: &Desk, t: &Tokens) -> El {
         }
         Some(Probe::Ready(agents)) => card
             .child(note(
-                format!("{}. Open a new terminal to use them.", agents.join(", ")),
+                format!("{}. Open a new pane to use them.", agents.join(", ")),
                 t,
             ))
             .child(good("Set up", t)),

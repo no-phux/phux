@@ -234,7 +234,6 @@ pub fn plural(key: &str, count: u64) -> Option<String> {
         "count.panes" => c.panes,
         "count.sessions" => c.sessions,
         "count.tabs" => c.tabs,
-        "count.terminals" => c.terminals,
         _ => return None,
     };
     plural_message(message, count)
@@ -274,13 +273,11 @@ mod tests {
     }
 
     #[test]
-    fn panes_sessions_and_terminals_are_counted_in_words() {
+    fn panes_and_sessions_are_counted_in_words() {
         assert_eq!(plural("count.panes", 0).as_deref(), Some("No panes"));
         assert_eq!(plural("count.panes", 1).as_deref(), Some("1 pane"));
         assert_eq!(plural("count.panes", 3).as_deref(), Some("3 panes"));
         assert_eq!(plural("count.sessions", 1).as_deref(), Some("1 session"));
-        assert_eq!(plural("count.terminals", 1).as_deref(), Some("1 terminal"));
-        assert_eq!(plural("count.terminals", 0).as_deref(), Some("0 terminals"));
     }
 
     #[test]

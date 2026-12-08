@@ -122,7 +122,7 @@ fn without_a_terminal_nothing_is_picked() {
     desk.connection.shown = None;
     desk.screenshot();
     assert!(!desk.native.as_ref().unwrap().attach_requested);
-    assert_eq!(notice(&desk), "No terminal to attach to.");
+    assert_eq!(notice(&desk), "No pane to attach to.");
 }
 
 #[test]

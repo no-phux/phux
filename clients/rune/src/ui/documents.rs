@@ -160,7 +160,7 @@ fn body(body: &Body, area: [f32; 2], ink: &Tokens, id: &ResourceId) -> El {
     match body {
         Body::Pending => message("Waiting for the producer’s first document…", ink),
         Body::Decoding => message("Decoding image…", ink),
-        Body::Empty => message("Empty document · waiting for the next publication", ink),
+        Body::Empty => message("Empty document · waiting for its next update", ink),
         Body::Invalid(error) => message(error.clone(), ink),
         Body::Tree(json) => source_text(json, ink, id),
         Body::Surface(image) => surface(image, area, ink),

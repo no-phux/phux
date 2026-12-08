@@ -1,7 +1,7 @@
 use super::*;
 use crate::desk::NoticeKind;
 
-const WARNING: &str = "Draft kept. Check the terminal before sending again. \
+const WARNING: &str = "Draft kept. Check the pane before sending again. \
     Read the complete result before repeating a command; an uncertain reply \
     does not prove that the command failed. End of notice.";
 

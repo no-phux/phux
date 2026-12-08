@@ -339,7 +339,7 @@ impl Scene<'_> {
             .child(text("PHUX // FLEET").font(EYEBROW).color(self.light))
             .child(
                 text(format!(
-                    "{hosts} MACHINES  ·  {agents} AGENTS  ·  {working} WORKING"
+                    "{hosts} HOSTS  ·  {agents} AGENTS  ·  {working} WORKING"
                 ))
                 .font(STATS)
                 .color(self.p.roles.text.dim.paint()),

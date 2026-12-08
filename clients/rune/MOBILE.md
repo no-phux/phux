@@ -33,7 +33,7 @@ desktop one, so every CI build and release proves it draws a session.
 | --- | --- |
 | Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `xtask/src/ios/build`, `xtask/src/ios/qualify`, `ios/Sources/`, `ios/bridge/` |
 | System text input through UIKit `UITextInput`; the desktop-hosted phone keeps its drawn keyboard | `ios/Sources/RuneInput.swift`, `src/desk/native_input/` |
-| Composer on iPhone, available in Terminal actions or from the pencil while typing. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
+| Composer on iPhone, available in Pane actions or from the pencil while typing. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
 | Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `xtask/src/ios/build/swift.rs` (`Metadata.appintents`) |
 | Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator | `ios/Sources/App.swift`, `src/mobile/host.rs`, `xtask/src/ios/build/resources.rs` (`compile_assets`) |
 | Host services an embedded runtime cannot reach: pasteboard, attachment pickers, links, haptics, and a retryable failed surface | `src/mobile/host.rs`, `src/desk/phone/attach.rs`, `ios/Sources/RuneView.swift` (`serve`), `ios/Sources/Attachments.swift`, `ios/Sources/App.swift` |
@@ -44,7 +44,7 @@ desktop one, so every CI build and release proves it draws a session.
 | The terminal on its own ground, framed by 44-point controls in its theme's tokens | `src/ui/phone.rs` (`surface`), `src/ui/spatial.rs` |
 | Liquid Glass on iOS for the top bar, Done, the Sessions footer and Back to terminal, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `xtask/src/ios/qualify/glass.rs` |
 | Every pane of the active split tab in its real arrangement, with a spring camera on the focused pane | `src/desk/layout.rs`, `src/ui/spatial.rs` |
-| Thumb swipes move between splits and briefly reveal a small pane map over the canvas. Terminal actions offers a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |
+| Thumb swipes move between splits and briefly reveal a small pane map over the canvas. Pane actions offers a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |
 | One finger on the terminal: scroll with momentum, hold to select and copy, tap to open a link or click | `src/desk/phone/touch.rs`, `src/desk/mouse.rs`, `src/desk/links.rs` |
 | Touch capture (`El::touch_drags_at_once`) for terminal gestures and the arrow pad | `src/ui/panes.rs`, `src/ui/phone/accessory.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
 | Compact tab chips and an add button in the canvas dock | `src/ui/phone/bars.rs` |
@@ -59,7 +59,7 @@ desktop one, so every CI build and release proves it draws a session.
 | Command palette as a searchable page of touch rows | `src/palette/`, `src/ui/palette/` |
 | Stage placeholders while choosing, connecting, opening or failing | `src/ui/status.rs`, `src/ui/status/phone.rs`, `src/ui/panes.rs` |
 | Settings: category drill-down, bottom search, live theme preview, Labs | `src/ui/settings.rs`, `src/ui/settings/`, `src/desk/settings.rs`, `src/desk/settings/labs.rs`, `ios/Sources/App.swift` (`configHome`) |
-| Machines, What's new and rename as bottom sheets at phone width | `src/ui/controls.rs` (`Sheet`), `src/ui/machines.rs`, `src/ui/inbox.rs`, `src/ui/status.rs` |
+| Hosts, What's new and rename as bottom sheets at phone width | `src/ui/controls.rs` (`Sheet`), `src/ui/machines.rs`, `src/ui/inbox.rs`, `src/ui/status.rs` |
 | Reconnect banner with full-width Retry and Pair again | `src/ui/status/phone.rs`, `src/desk/phone/runtime/navigation/render/reconnect.rs` |
 | Notices above the composer and keyboard, one at a time | `src/ui/overlay/phone_toast.rs`, `src/desk/phone/runtime/composer/toasts.rs` |
 

@@ -21,7 +21,7 @@ impl Desk {
         if folder.is_some() && self.machines.current.is_some() {
             return self.say(
                 NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another machine.",
+                "That folder is on this Mac, and this window shows another host.",
             );
         }
         let here = || {

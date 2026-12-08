@@ -37,7 +37,7 @@ fn action(
 /// the tooltip, so the list starts right under the window's top edge. It
 /// says the command's own name, as the palette and the menu bar do.
 pub(super) fn search(desk: &Desk, t: &Tokens) -> El {
-    let words = crate::keys::command(Shortcut::Palette).map_or_default(|c| c.label());
+    let words = crate::keys::command(Shortcut::Palette).map_or_default(crate::keys::Command::label);
     let button = action(
         &icons::SEARCH,
         "Command palette",

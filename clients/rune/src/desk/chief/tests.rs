@@ -50,7 +50,7 @@ fn only_a_connected_prompting_acp_agent_in_the_named_session_is_a_target() {
 
     // A plain terminal is never typed into.
     let plain = target(Some(&topology), "chief", |_| None).unwrap_err();
-    assert!(plain.contains("never typed into"), "{plain}");
+    assert!(plain.contains("never types into a pane"), "{plain}");
 
     // An agent in another session is not the chief.
     topology.agent_sessions = vec![agent(10, 1)];
@@ -61,7 +61,7 @@ fn only_a_connected_prompting_acp_agent_in_the_named_session_is_a_target() {
     let unsupported = target(Some(&topology), "chief", |_| Some(view(true, false)));
     assert!(unsupported.unwrap_err().contains("takes no prompts"));
     let gone = target(Some(&topology), "chief", |_| Some(view(false, true)));
-    assert!(gone.unwrap_err().contains("no terminal fallback"));
+    assert!(gone.unwrap_err().contains("nothing was typed into a pane instead"));
     let quiet = target(Some(&topology), "chief", |_| None);
     assert!(quiet.unwrap_err().contains("hasn't reported"));
 

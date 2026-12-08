@@ -77,11 +77,8 @@ fn a_popup_is_refused_in_words_wherever_it_cannot_start() {
         refusal(false, false, false, Some(&here)),
         "Not connected"
     ));
-    assert!(said(refusal(false, false, true, None), "focused terminal"));
-    assert!(said(
-        refusal(false, false, true, Some(&away)),
-        "that machine"
-    ));
+    assert!(said(refusal(false, false, true, None), "focused pane"));
+    assert!(said(refusal(false, false, true, Some(&away)), "that host"));
 }
 
 #[test]

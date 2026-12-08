@@ -168,7 +168,7 @@ impl Desk {
             }
             // The registry may not list it yet; its group lists it now.
             self.machines.peek(Some(host.to_owned()), self.clock);
-            let offer = format!("{host} is set up. Switch to it from Machines.");
+            let offer = format!("{host} is set up. Switch to it from Hosts.");
             return self.say(NoticeKind::Info, offer);
         }
         self.rebuild(Some(host.to_owned()), None);

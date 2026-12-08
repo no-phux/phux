@@ -5,7 +5,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// How many symlinks one click follows. Linux's `MAXSYMLINKS`.
 const MAX_SYMLINKS: usize = 40;
-const ANOTHER_MACHINE: &str = "That file link names another machine, so it wasn't opened.";
+const ANOTHER_MACHINE: &str = "That file link names another host, so it wasn't opened.";
 const PROGRAM: &str = "That file is an app or a program, so it wasn't opened.";
 const BAD_LINK: &str = "That file link wasn't opened.";
 

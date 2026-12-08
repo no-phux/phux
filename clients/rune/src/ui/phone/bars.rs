@@ -31,16 +31,16 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         None => detail,
     };
     let place = place(desk, title, detail, p);
-    // What's new lives behind ⋯ (Terminal actions); its unread dot rides
+    // What's new lives behind ⋯ (Pane actions); its unread dot rides
     // on ⋯.
     let unread = desk.news.unread.then(|| news::unread_tone(p));
     let trailing = floating_round(
         desk,
         "phone-more",
         if unread.is_some() {
-            "Terminal actions, What's new has updates"
+            "Pane actions, What's new has updates"
         } else {
-            "Terminal actions"
+            "Pane actions"
         },
         &icons::MORE,
         "ellipsis",

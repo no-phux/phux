@@ -1,4 +1,4 @@
-//! Finder's "New phux Terminal at Folder" and "New phux Session at Folder":
+//! Finder's "New phux Tab at Folder" and "New phux Session at Folder":
 //! the `NSServices` entries in the bundle's Info.plist name
 //! `newTerminalAtFolder:userData:error:` and
 //! `newSessionAtFolder:userData:error:`, and the provider here answers them
@@ -159,7 +159,7 @@ mod tests {
     fn the_bundle_names_both_services_this_provider_answers() {
         let messages: Vec<&str> = values("NSMessage").map(|(_, v)| v).collect();
         assert_eq!(messages, ["newTerminalAtFolder", "newSessionAtFolder"]);
-        for item in ["New phux Terminal at Folder", "New phux Session at Folder"] {
+        for item in ["New phux Tab at Folder", "New phux Session at Folder"] {
             assert!(
                 PLIST.contains(&format!("<string>{item}</string>")),
                 "{item}"

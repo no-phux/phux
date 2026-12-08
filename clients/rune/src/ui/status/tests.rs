@@ -392,12 +392,12 @@ fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
 fn a_session_a_restart_ended_offers_to_restore_it() {
     assert_eq!(
         words(&Standing::Ended(1), "here", false).1,
-        "It ended this session's terminal. Restore starts it again."
+        "It ended this session's pane. Restore starts it again."
     );
     assert!(
         words(&Standing::Ended(3), "here", false)
             .1
-            .contains("3 terminals")
+            .contains("3 panes")
     );
     assert!(remedy(&Standing::Ended(2), false).is_some());
 }

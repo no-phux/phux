@@ -121,7 +121,7 @@ impl Desk {
                 .and_then(|topology| topology.pane(&handoff.terminal))
                 .map(|pane| pane.session_id)
             else {
-                return Err("The original agent terminal is not in the destination inventory.");
+                return Err("The agent's pane isn't on the destination host.");
             };
             if control.selected_session() != Some(session) {
                 control.attach_session(AttachTarget::ById(SessionId::new(session)));

@@ -178,7 +178,7 @@ impl Desk {
         self.connection.unplaced_splits.clear();
         self.connection.split_write = None;
         if pending {
-            self.say(NoticeKind::Error, "Pending pane/layout actions cancelled: the server incarnation changed or could not be verified. Check the server’s panes in the palette before retrying; a producer may already be running.");
+            self.say(NoticeKind::Error, "Pending pane and layout changes were cancelled: the server restarted or couldn't be checked. Check the server’s panes in the palette before trying again; a mirror may already be running.");
         }
         pending | quick | sidebar | popup
     }

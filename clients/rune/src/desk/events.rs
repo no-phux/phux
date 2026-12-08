@@ -351,10 +351,7 @@ impl Desk {
                     .is_some_and(|intent| intent.subscription_answer(request_id, error.is_some()));
                 if answered && let Some(reason) = error {
                     self.abandon_unplaced_split(&terminal_id);
-                    self.say(
-                        NoticeKind::Error,
-                        format!("Couldn't open terminal: {reason}"),
-                    );
+                    self.say(NoticeKind::Error, format!("Couldn't open a pane: {reason}"));
                 }
                 answered
             }

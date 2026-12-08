@@ -34,7 +34,7 @@ fn refused(desk: &mut Desk) -> String {
 fn remote_disconnected_and_unselected_main_windows_answer_the_panel() {
     let (_, mut desk) = connected();
     desk.machines.current = Some("remote".to_owned());
-    assert!(refused(&mut desk).contains("another machine"));
+    assert!(refused(&mut desk).contains("another host"));
     desk.machines.current = None;
     desk.connection.client = None;
     assert!(refused(&mut desk).contains("Connect the main window"));
@@ -137,7 +137,7 @@ fn an_organization_conflict_keeps_the_terminal_out_of_the_layout() {
             current: Revision::new(2),
         }),
     );
-    assert!(result.try_recv().unwrap().unwrap_err().contains("Conflict"));
+    assert!((result.try_recv().unwrap().unwrap_err()).contains("something else changed it first"));
     assert!(!desk.splits_waiting());
     assert!(desk.connection.quick_move.is_none());
 }
@@ -382,7 +382,7 @@ fn an_older_quick_move_completion_preserves_the_newer_pending_focus_intent() {
             .try_recv()
             .unwrap()
             .unwrap_err()
-            .contains("newer selection")
+            .contains("what you chose since")
     );
     assert_eq!(
         desk.connection.wanted.as_ref().map(|(id, _)| id),
@@ -406,7 +406,7 @@ fn a_panel_from_another_original_server_cannot_capture_the_main_windows_reused_i
             .try_recv()
             .unwrap()
             .unwrap_err()
-            .contains("original server view")
+            .contains("no longer the one it was on")
     );
     assert!(desk.connection.quick_move.is_none());
     assert!(!desk.splits_waiting());
@@ -428,7 +428,7 @@ fn admitted_move_without_committed_receipt_does_not_place_or_complete_as_success
         CommandResult::Accepted { operation },
     );
     let error = result.try_recv().unwrap().unwrap_err();
-    assert!(error.contains(&phux_protocol::ids::hex16(operation.as_bytes())));
+    assert!(error.contains("hasn't confirmed it"), "{error}");
     assert!(desk.connection.quick_move.is_none());
     assert!(desk.connection.unplaced_splits.is_empty());
     assert!(!desk.splits_waiting());

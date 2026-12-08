@@ -168,10 +168,8 @@ impl Desk {
     /// A tab's label: its given name, else what its terminal is called
     /// (server default names are just numbers).
     pub fn tab_label(&self, tab: &Tab) -> String {
-        match tab.given_name() {
-            Some(name) => name.to_owned(),
-            None => self.automatic_tab_label(tab),
-        }
+        tab.given_name()
+            .map_or_else(|| self.automatic_tab_label(tab), str::to_owned)
     }
 
     /// What `tab` is called without a given name: what its pane is called.
@@ -255,7 +253,7 @@ impl Desk {
         if self.machines.current.is_some() {
             return self.say(
                 NoticeKind::Error,
-                "That folder is on this Mac, and this window shows another machine.",
+                "That folder is on this Mac, and this window shows another host.",
             );
         }
         self.new_tab_at(Some(folder.display().to_string()), None);

@@ -75,7 +75,7 @@ impl Desk {
         };
         for key in self.ended_by_restart() {
             if let Err(error) = client.with_control(|control| control.relaunch_resource(key)) {
-                self.connection.error = Some(format!("Couldn't restore a terminal: {error}"));
+                self.connection.error = Some(format!("Couldn't restore a pane: {error}"));
             }
         }
     }
@@ -179,7 +179,7 @@ impl Desk {
         });
         let Some(submission) = submission else {
             self.connection.error =
-                Some("Terminal creation cancelled: its observed server changed.".to_owned());
+                Some("The new pane was cancelled: the server changed meanwhile.".to_owned());
             return None;
         };
         self.accept_spawn(submission)
@@ -211,7 +211,8 @@ impl Desk {
                 Some(request_id)
             }
             WorkflowSubmission::NotQueued { reason } => {
-                self.connection.error = Some(format!("Terminal creation was not queued: {reason}"));
+                let why = crate::desk::outcome::not_queued_words(&reason);
+                self.connection.error = Some(format!("The new pane didn't start: {why}."));
                 None
             }
             WorkflowSubmission::Journaled {

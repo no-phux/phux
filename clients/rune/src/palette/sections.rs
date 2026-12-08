@@ -11,7 +11,7 @@ use super::{Hit, Item, Target};
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 pub(crate) const TOP_HIT: &str = "Top hit";
 pub(crate) const SUGGESTED: &str = "Suggested";
-pub(crate) const TERMINALS: &str = "Terminals";
+pub(crate) const TERMINALS: &str = "Panes";
 pub(crate) const WINDOWS: &str = "Windows";
 pub(crate) const SESSIONS: &str = "Sessions";
 pub(crate) const CREATE: &str = "Create";

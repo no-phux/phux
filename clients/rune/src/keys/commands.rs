@@ -122,7 +122,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::RestoreSessions, "Restore Sessions", [], []),
     row!(
         Shortcut::ReviewRawRelaunch,
-        "Review Archived Raw Execution…",
+        "Relaunch Archived Command…",
         [],
         []
     ),
@@ -158,7 +158,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::GetStarted, "Get Started", [], []),
     row!(Shortcut::CheckForUpdates, "Check for Updates", [], []),
     row!(Shortcut::InstallUpdate, "Update Now", [], []),
-    row!(Shortcut::Machines, "Switch or Add Machine", [], []),
+    row!(Shortcut::Machines, "Switch or Add Host", [], []),
     row!(Shortcut::WhatWorksHere, "What Works Here", [], []),
     row!(Shortcut::PairPhone, "Pair a Phone", [], []),
     row!(Shortcut::RetryConnection, "Retry Connection", [], []),
@@ -181,12 +181,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         [Chord::cmd(Cap::Enter).shift()],
         [Chord::ctrl(Cap::Enter).shift()]
     ),
-    row!(
-        Shortcut::CloseTerminal,
-        "Close Terminal",
-        [m('w')],
-        [l('w')]
-    ),
+    row!(Shortcut::CloseTerminal, "Close Pane", [m('w')], [l('w')]),
     row!(
         Shortcut::CloseTab,
         "Close Tab",
@@ -231,10 +226,10 @@ pub(crate) const COMMANDS: &[Command] = &[
         [Chord::cmd(Cap::Down).alt()],
         [Chord::ctrl(Cap::Down).alt()]
     ),
-    row!(Shortcut::NextTerminal, "Next Terminal", [m(']')], [l(']')]),
+    row!(Shortcut::NextTerminal, "Next Pane", [m(']')], [l(']')]),
     row!(
         Shortcut::PreviousTerminal,
-        "Previous Terminal",
+        "Previous Pane",
         [m('[')],
         [l('[')]
     ),
@@ -243,13 +238,13 @@ pub(crate) const COMMANDS: &[Command] = &[
     // to the window manager elsewhere, so only the palette reaches them.
     row!(
         Shortcut::NextTerminalInSession,
-        "Next Terminal in Session",
+        "Next Pane in Session",
         [Chord::cmd(Cap::Right)],
         []
     ),
     row!(
         Shortcut::PreviousTerminalInSession,
-        "Previous Terminal in Session",
+        "Previous Pane in Session",
         [Chord::cmd(Cap::Left)],
         []
     ),

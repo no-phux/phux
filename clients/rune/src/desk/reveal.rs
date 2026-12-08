@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::{SessionDescriptor, Topology};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::text::quoted;
 
 use super::{Desk, NoticeKind};
 use crate::links::open::percent_decode;
@@ -90,7 +91,10 @@ pub(crate) fn target(url: &str) -> Option<Result<Link, String>> {
     let trimmed = rest.trim_end_matches('/');
     Some(match kind.to_ascii_lowercase().as_str() {
         "pane" => pane(trimmed).map(Link::Pane).ok_or_else(|| {
-            format!("This pane link can't be used: {rest:?} isn't a pane id like @3.")
+            format!(
+                "This pane link can't be used: {} isn't a pane address like @3.",
+                quoted(rest)
+            )
         }),
         "session" => name(trimmed)
             .map(Link::Session)
@@ -148,7 +152,7 @@ fn folder(rest: &str) -> Result<Link, String> {
     match path {
         Some(path) if path.is_dir() => Ok(Link::Folder(path)),
         _ => Err(
-            "This folder link doesn't name a folder on this machine, so nothing was opened."
+            "This folder link doesn't name a folder on this computer, so nothing was opened."
                 .to_owned(),
         ),
     }
@@ -165,7 +169,12 @@ fn locate(topology: &Topology, pane: &ResourceId) -> Result<String, String> {
 fn session<'a>(topology: &'a Topology, name: &str) -> Result<&'a SessionDescriptor, String> {
     (topology.sessions.iter())
         .find(|s| s.name == name)
-        .ok_or_else(|| format!("No session {name:?} on this server, so nothing was revealed."))
+        .ok_or_else(|| {
+            format!(
+                "No session {} on this server, so nothing was revealed.",
+                quoted(name)
+            )
+        })
 }
 
 impl Desk {
@@ -227,7 +236,7 @@ impl Desk {
         if !reveal.current(&self.connection) {
             self.say(
                 NoticeKind::Info,
-                "Link cancelled: its original view scope is no longer current.",
+                "Link cancelled: the window moved on before it opened.",
             );
             return false;
         }
@@ -314,7 +323,8 @@ impl Desk {
                         }));
                     }
                     return Err(format!(
-                        "Session {name:?}'s tabs didn't load, so nothing was revealed."
+                        "Session {}'s tabs didn't load, so nothing was revealed.",
+                        quoted(name)
                     ));
                 };
                 tabs.get(index - 1)
@@ -325,7 +335,10 @@ impl Desk {
                     })
                     .map(|pane| Step::Pane(pane, name.clone()))
                     .ok_or_else(|| {
-                        format!("Session {name:?} has no tab {index}, so nothing was revealed.")
+                        format!(
+                            "Session {} has no tab {index}, so nothing was revealed.",
+                            quoted(name)
+                        )
                     })
             }
         }

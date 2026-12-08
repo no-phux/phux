@@ -121,7 +121,7 @@ fn an_add_finishing_behind_a_closed_sheet_stays_put_and_offers() {
         Some(Ok("mini is set up.".to_owned()))
     );
     let notice = desk.notice.as_ref().map(|notice| notice.text.as_str());
-    assert_eq!(notice, Some("mini is set up. Switch to it from Machines."));
+    assert_eq!(notice, Some("mini is set up. Switch to it from Hosts."));
 }
 
 const LINK: &str = "phux://connect?quic=quic://relay.example:4433&sni=mini-route\
@@ -158,7 +158,7 @@ fn a_link_pairs_only_once_accepted() {
     desk.accept_pairing();
     assert_eq!(
         desk.machines.error.as_deref(),
-        Some("Install the phux CLI to add a machine.")
+        Some("Install the phux CLI to add a host.")
     );
     desk.machines.phux = Some(PathBuf::from("/nonexistent/phux"));
     desk.pair_from_link(LINK);
@@ -176,7 +176,7 @@ fn a_link_pairs_only_once_accepted() {
             .error
             .as_deref()
             .unwrap_or_default()
-            .starts_with("Another machine")
+            .starts_with("Another host")
     );
 }
 

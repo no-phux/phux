@@ -108,7 +108,7 @@ impl Desk {
                 super::super::view_intent::ViewIntent::new(client, id, origin.server, origin.epoch);
             if intent.refused() {
                 self.forget_spawn_continuation(request);
-                self.say(NoticeKind::Error, "Pending pane view cancelled: its original source is no longer available. Check the server’s panes in the palette before retrying; a producer may already be running.");
+                self.say(NoticeKind::Error, "The new pane's view was cancelled: what it showed is gone. Check the server’s panes in the palette before trying again; a mirror may already be running.");
                 return None;
             }
             if follow {

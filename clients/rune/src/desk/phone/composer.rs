@@ -154,7 +154,7 @@ impl Desk {
         if self.composer_owner().as_ref() == Some(owner) {
             self.submit_composer(owner, true);
         } else {
-            self.say(NoticeKind::Error, "Terminal changed. Your draft was kept.");
+            self.say(NoticeKind::Error, "The pane changed. Your draft was kept.");
         }
     }
 
@@ -260,7 +260,7 @@ impl Desk {
             }
             DeliveryOutcome::Unknown => self.say(
                 NoticeKind::Error,
-                "Draft kept. Check the terminal before sending again.",
+                "Draft kept. Check the pane before sending again.",
             ),
         }
         true

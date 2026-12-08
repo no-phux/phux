@@ -78,7 +78,10 @@ impl Options {
                 link if crate::connect::is_link(link) => {
                     options.links.push(crate::machines::Secret(link.to_owned()));
                 }
-                other => return Err(format!("unknown argument {other:?}\n{USAGE}")),
+                other => {
+                    let other = phux_protocol::text::quoted(other);
+                    return Err(format!("unknown argument {other}\n{USAGE}"));
+                }
             }
         }
         Ok(options)

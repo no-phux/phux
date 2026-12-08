@@ -98,12 +98,12 @@ const fn refusal(
         _ if busy => Some("A popup is already open. Close it first."),
         _ if phone => Some("A popup needs the desktop window."),
         _ if !up => Some("Not connected; a popup can't start."),
-        None => Some("A popup needs a focused terminal."),
+        None => Some("A popup needs a focused pane."),
         // ponytail: this window's spawn can't name a hub's satellite, so it
         // would run here, not there; carry `satellite` in `SpawnRequest`
         // when popups should reach those terminals.
         Some(id) if id.host().is_some() => {
-            Some("A popup can't start on that machine's terminal from here.")
+            Some("A popup can't start in that host's pane from here.")
         }
         Some(_) => None,
     }

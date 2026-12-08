@@ -51,7 +51,7 @@ pub(super) fn glance_row(
     dial: bool,
     t: &Tokens,
 ) -> El {
-    let terminals = phux_design::plural("count.terminals", glance.terminals).unwrap_or_default();
+    let terminals = phux_design::plural("count.panes", glance.terminals).unwrap_or_default();
     // The dot stands in a tile's cell, so the name starts on the column
     // this machine's rows and its heading share, at the rows' rhythm.
     let mark = super::super::tile::cell(t).center().child(host_color::dot(

@@ -1,5 +1,5 @@
 //! The bottom action a navigation page keeps under the thumb: Sessions'
-//! New session, Terminal actions' Close. Native Liquid Glass on the iOS
+//! New session, Pane actions' Close. Native Liquid Glass on the iOS
 //! host and an opaque raised capsule elsewhere; at large text sizes a
 //! wrapping card that scrolls with the list.
 
@@ -49,7 +49,7 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
 
 /// Back to the terminal, under the thumb on a page whose Done is at the
 /// top: the same dismissal as Done and a swipe down, whose way its chevron
-/// points. It names where it goes, never "Close" beside Close Terminal.
+/// points. It names where it goes, never "Close" beside Close Pane.
 pub(super) fn close(desk: &Desk, p: &Look) -> El {
     let dock = Dock {
         key: "phone-navigation-dock-close",

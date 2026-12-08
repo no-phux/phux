@@ -52,7 +52,7 @@ fn centre(rt: &Runtime<Desk>, key: &str) -> [f32; 2] {
     rt.find(key).unwrap_or_else(|| panic!("no {key}")).into()
 }
 
-/// How far Terminal actions' list is scrolled, as it reported.
+/// How far Pane actions' list is scrolled, as it reported.
 fn actions_top(rt: &Runtime<Desk>) -> f32 {
     let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
     dismiss.list_offset(Away::Sheet(Page::Actions))

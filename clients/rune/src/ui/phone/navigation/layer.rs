@@ -81,7 +81,7 @@ const fn layer_key(page: Page) -> &'static str {
 /// frost rather than a sliding panel: the terminal blurs in place under
 /// [`frost`] (the phone's one blur) while the list drifts a short way in
 /// behind the finger and sharpens. A let-go pull or a close fades it back
-/// off, and a swipe toward that edge takes it. Terminal actions is one
+/// off, and a swipe toward that edge takes it. Pane actions is one
 /// glass page. Opaque where glass may not draw.
 pub(super) fn drawer(sheet: El, page: Page, pull: Option<f32>, width: f32, p: &Look) -> El {
     if page != Page::Sessions {

@@ -108,7 +108,7 @@ const HOVER_TOOLBAR: Spec = Spec {
     category: Category::Appearance,
     title: "Show toolbar on hover",
     detail: |_| {
-        "Tabs and buttons hide until the pointer reaches the top edge, so the terminal fills \
+        "Tabs and buttons hide until the pointer reaches the top edge, so the panes fill \
          the window."
     },
     aliases: "titlebar tab bar hide reveal edge to edge full window chrome",
@@ -125,7 +125,7 @@ const INTERFACE_SIZE: Spec = Spec {
     category: Category::Appearance,
     title: "Interface size",
     detail: |_| {
-        "The sidebar, tabs, palette and Settings from 80% to 200%. The terminal's text keeps \
+        "The sidebar, tabs, palette and Settings from 80% to 200%. Pane text keeps \
          its own size."
     },
     aliases: "ui scale zoom bigger larger sidebar accessibility",
@@ -141,7 +141,7 @@ const DENSITY: Spec = Spec {
     category: Category::Appearance,
     title: "Density",
     detail: |_| {
-        "Comfortable rows show where each terminal is; compact rows and pane headers are \
+        "Comfortable rows show where each pane is; compact rows and pane headers are \
          tighter."
     },
     aliases: "compact comfortable spacing rows tight dense",
@@ -226,8 +226,8 @@ const CONFIRM_CLOSE: Spec = Spec {
     category: Category::Terminal,
     title: "Confirm before closing",
     detail: |_| {
-        "Ask before closing a terminal or tab that's still running something. Until you \
-         choose, only a terminal an agent runs in asks."
+        "Ask before closing a pane or tab that's still running something. Until you \
+         choose, only a pane an agent runs in asks."
     },
     aliases: "confirmation closing safety",
     shown: always,
@@ -278,7 +278,7 @@ const QUICK_TERMINAL: Spec = Spec {
     category: Category::Terminal,
     title: "Quick terminal",
     detail: |_| {
-        "A shortcut drops a terminal over any app, holding the quick session on this \
+        "A shortcut drops the quick terminal over any app, holding its session on this \
          computer. It works in every app, so it's off until you turn it on."
     },
     aliases: QUICK_ALIASES,
@@ -322,8 +322,8 @@ const NOTIFICATIONS: Spec = Spec {
 
 const HOSTS: Spec = Spec {
     category: Category::RemoteHosts,
-    title: "Machines",
-    detail: |_| "Connect to a remote host, add a machine or manage your existing machines.",
+    title: "Hosts",
+    detail: |_| "Add a host over SSH, or switch to one you have.",
     aliases: "remote ssh connection",
     shown: always,
     managed: never,
@@ -356,7 +356,7 @@ const DEVELOPER_MODE: Spec = Spec {
     title: "Developer mode",
     detail: |_| {
         "Observability for working on phux: draws the performance overlay over the \
-         terminals. Saved to config.toml, so the terminal UI and phux config labs see it too."
+         panes. Saved to config.toml, so the terminal UI and phux config labs see it too."
     },
     aliases: "debug performance overlay perf observability advanced",
     shown: always,

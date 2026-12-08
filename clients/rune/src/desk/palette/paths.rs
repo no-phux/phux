@@ -36,7 +36,7 @@ impl Desk {
         let Some(origin) = self.focused_cwd() else {
             return self.say(
                 NoticeKind::Error,
-                "This terminal hasn't said which folder it is in.",
+                "This pane hasn't said which folder it is in.",
             );
         };
         self.open_palette(Mode::Paths);

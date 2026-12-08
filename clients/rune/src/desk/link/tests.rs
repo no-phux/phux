@@ -455,7 +455,7 @@ fn transport_errors_read_as_words() {
     );
     assert_eq!(
         plainly("connect: no answer within the initial budget"),
-        "No answer from the machine."
+        "No answer from the host."
     );
     assert!(plainly("websocket: 401 pairing token refused").contains("Set it up again"));
     assert!(plainly(QUIC_REFUSED).contains("Set it up again"));

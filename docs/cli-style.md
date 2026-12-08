@@ -15,7 +15,10 @@ beside each rule. Pull requests are reviewed against the rest.
   Never call a tab a window or group, or a pane a member, terminal or
   resource, in prose. The shared words live in
   `crates/phux-design/tokens/src/vocabulary.json`.
-  Test: `help_says_tab_and_pane` (`crates/phux/src/help_inventory/pages.rs`).
+  Test: `help_says_tab_and_pane` (`crates/phux/src/help_inventory/pages.rs`);
+  Rune's toasts, labels and dialogs: `rune_speaks_plainly_and_in_phux_words`
+  (`clients/rune/tests/policy/copy.rs`), which also says **host**, not
+  machine, and keeps server jargon (receipt, epoch, incarnation) out.
 - Syntax you type keeps its spelling, in a code span: `group:ID`,
   `new-window`, `--role satellite`. The word checks skip code spans.
 - No internal names in help: schema ids, capability flags, ticket ids,
@@ -53,7 +56,8 @@ beside each rule. Pull requests are reviewed against the rest.
 - Never show Rust `Debug` text (`{:?}`) or a raw parser message, in an
   error or in a success line. Say what was expected ("expected a whole
   number"). Test: `crates/phux/src/tests/debug_format.rs`, which also
-  scans MCP tool errors, config findings and server refusals.
+  scans MCP tool errors, config findings and server refusals; Rune's
+  copy policy (above) checks the app's own.
 - Name the real problem first. A missing session comes before "this
   needs a terminal".
 - Typo suggestions run best match first and leave out aliases and
