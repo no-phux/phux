@@ -11,91 +11,11 @@ use crate::ui::tokens::{GlassSurface, SheetWidth};
 
 use super::*;
 
-/// What a held action would do, and the word for doing it. The key that
-/// does it is drawn beside the word as its keycap ([`keys`]), never spelt
-/// into it. `touch` has no keys, so its clipboard question names none.
-/// `called` names a terminal.
-pub(super) fn question(
-    pending: &Pending,
-    touch: bool,
-    called: &dyn Fn(&ResourceId) -> String,
-) -> (String, &'static str) {
-    match pending {
-        Pending::Mirror(source, target) => (
-            format!(
-                "Start {} mirror of {target:?} in a new producer terminal? {} Read-only; no browser/app input or process migration.",
-                source.verb(),
-                source.prerequisites()
-            ),
-            "Start",
-        ),
-        Pending::Paste(_, held) => {
-            let lines = held.lines().count().max(1);
-            let plural = if lines == 1 { "" } else { "s" };
-            (
-                format!(
-                    "This paste has {lines} line{plural} and would run as typed commands. Paste anyway?"
-                ),
-                "Paste",
-            )
-        }
-        Pending::SendDraft(owner) => (
-            format!(
-                "Send this draft to {}? Line breaks may run as separate commands.",
-                called(owner.terminal())
-            ),
-            "Send draft",
-        ),
-        Pending::Close(terminal) => (
-            format!("Close {}? Anything running in it ends.", called(terminal)),
-            "Close",
-        ),
-        Pending::CloseTab(terminals) if terminals.len() == 1 => (
-            "Close this tab? Anything running in it ends.".to_owned(),
-            "Close",
-        ),
-        Pending::CloseTab(terminals) => (
-            format!(
-                "Close this tab and its {} terminals? Anything running in them ends.",
-                terminals.len()
-            ),
-            "Close",
-        ),
-        Pending::ClipboardRead(terminal, _) => (
-            format!(
-                "{} wants to read your clipboard.{}",
-                called(terminal),
-                if touch {
-                    ""
-                } else {
-                    " A allows this pane until reconnect."
-                }
-            ),
-            "Allow once",
-        ),
-        Pending::ClipboardWrite(terminal, text) => (
-            format!(
-                "{} wants to set your clipboard ({} characters).",
-                called(terminal),
-                text.chars().count()
-            ),
-            "Allow",
-        ),
-        // Its pane by address: a title is the program's to write.
-        Pending::OpenUrl(asked) => (
-            format!(
-                "{} on {} asks to open this link here:",
-                asked.terminal, asked.machine
-            ),
-            "Open",
-        ),
-        Pending::SshSign(text) => (text.clone(), "Sign"),
-        Pending::CloseSession(_, name) => (
-            format!("End session {name} and everything running in it?"),
-            "End session",
-        ),
-    }
-}
+mod question;
+#[cfg(test)]
+pub(in crate::ui) use question::Names;
+use question::On;
+pub(in crate::ui) use question::{Question, question};
 
 /// The keys that confirm and decline `pending`, as accelerators the kit
 /// draws as keycap glyphs beside each button's word (`↩`, `⎋`, `⌘↩`):
@@ -191,7 +111,7 @@ fn pane_ids(message: &str) -> Vec<rune::Span> {
 }
 
 /// Whether confirming `pending` ends something: the destructive verbs
-/// (Close, End session) draw as the danger button.
+/// (Close, Close session) draw as the danger button.
 pub(super) const fn destructive(pending: &Pending) -> bool {
     matches!(
         pending,
@@ -299,7 +219,7 @@ fn parts<'a>(
     t: &Tokens,
 ) -> (El, Option<&'a crate::desk::open_url::Asked>, El, El) {
     let touch = desk.phone.is_some();
-    let (message, verb) = question(pending, touch, &|id| called(desk, id));
+    let Question { title, body, verb } = question(pending, touch, &On(desk));
     let asked = match pending {
         Pending::OpenUrl(asked) => Some(&**asked),
         _ => None,
@@ -332,10 +252,18 @@ fn parts<'a>(
         .on_press_tx(Desk::confirm_pending_tx)
         .build(&t.kit)
         .key("confirm-ok");
-    let message = rune::rich(message.clone(), pane_ids(&message))
-        .font(t.ty.label)
-        .color(t.roles.text.text.paint())
-        .wrap();
+    // The question in bold over what doing it ends, as a Mac alert puts
+    // its message over its informative text.
+    let words = |words: String, font, ink: rune::Color| {
+        let ids = pane_ids(&words);
+        rune::rich(words, ids).font(font).color(ink).wrap().w_full()
+    };
+    let r = &t.roles.text;
+    let message = col()
+        .min_w(0.0)
+        .gap(t.space.s1)
+        .child(words(title, t.ty.label.semibold(), r.text.paint()).key("confirm-title"))
+        .children(body.map(|body| words(body, t.ty.label, r.dim.paint()).key("confirm-body")));
     (message, asked, touchable(cancel, t), touchable(ok, t))
 }
 

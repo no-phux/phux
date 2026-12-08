@@ -72,20 +72,21 @@ session (or `--session NAME`). It never creates a session on its own.
   continues; Escape goes back. A quit resumes at the same step. An older
   phux reads **Update phux to enable this**. **Get Started** in the palette
   or Settings reopens it; runs aimed at a server never open it on their own.
-- **Machines.** The switcher under the sidebar's title moves the window to
-  any machine in the CLI's registry; the choice is remembered, and sessions
+- **Hosts.** The switcher under the sidebar's title moves the window to
+  any host in the CLI's registry; the choice is remembered, and sessions
   keep running wherever they are. On desktop, automatic refreshes of expanded
-  machines pause while the window is offscreen and resume when it returns;
-  connections and completed responses still drain. **Add a machine** takes `me@host`, a
-  machine from your tailnet or a host from `~/.ssh/config`, and runs
-   `phux host add --install` over the ssh access you already have.
-   **Set up** waits for an address or SSH alias, and stays unavailable while
-   another setup is running; the address field remains editable.
-  Onboarding offers the same hosts to tick and sets them up one by one. A window shows one machine at a time. On a new
-  computer the local server is empty, so sessions living elsewhere appear
-  only once that machine is added. Opening a `phux://connect?...` or
+  hosts pause while the window is offscreen and resume when it returns;
+  connections and completed responses still drain. **Add a host** takes
+  `me@host`, one from your tailnet or from `~/.ssh/config`, and runs
+  `phux host add --install` over the ssh access you already have.
+  **Set up** waits for an address or SSH alias, and stays unavailable while
+  another setup is running; the address field remains editable.
+  Onboarding offers the same hosts to tick and sets them up one by one. A
+  window shows one host at a time. On a new computer the local server is
+  empty, so sessions living elsewhere appear only once that host is added.
+  Opening a `phux://connect?...` or
   `https://phux.sh/connect?...` link from `phux pair` (relay links too)
-  opens Machines asking to pair with where it dials; **Pair** runs
+  opens Hosts asking to pair with where it dials; **Pair** runs
   `phux host add NAME --code -` and moves the window there, and a bad or
   spent link says why. On Linux a later plain launch, or one a link
   starts, goes to the running window instead of opening another; runs
@@ -124,7 +125,7 @@ session (or `--session NAME`). It never creates a session on its own.
 - **On the Mac.** Open With, Finder services, a Dock menu, AppleScript and
   the privacy prompts: [MAC.md](./MAC.md).
 - **Tabs.** The session's arrangement groups, shared with the terminal UI.
-  ⌘T opens a terminal in a new tab, ⌘1–⌘9 switch, clicking the shown tab
+  ⌘T opens a pane in a new tab, ⌘1–⌘9 switch, clicking the shown tab
   goes back, double-click renames, and a drag reorders them on the server. The strip appears from two tabs up; a
   dot marks a tab that needs you, and a jump from anywhere lands on the
   right tab.
@@ -134,7 +135,7 @@ session (or `--session NAME`). It never creates a session on its own.
   ⌘J jumps to what needs you; ⌘B folds the sidebar.
   [Sidebar navigation](./SIDEBAR.md) covers states, child panes, session actions
   and moving work between sessions.
-- **Command palette.** ⌘K (or ⌘P) reaches every terminal, session and
+- **Command palette.** ⌘K (or ⌘P) reaches every pane, session and
   action by fuzzy search. **Keyboard Shortcuts: Essentials** lists the keys
   worth learning first, each row runnable, with every chord one row further;
   the first time a window connects, a tip offers it. Hovering **+ Terminal**
@@ -235,16 +236,16 @@ session (or `--session NAME`). It never creates a session on its own.
   `clients/rune/demo/themes.mp4`.
 - **Sessions.** ⇧⌘S switches session by name, or creates one with the name
   you typed. Double-click a session to rename it; the palette also renames
-  tabs and ends sessions.
+  tabs (an empty name restores the automatic one) and closes sessions.
 - **Typing.** What you type shows as typed while the server confirms it,
   never underlined.
 - Closing the window detaches; the server and its programs keep running. The
-  window title follows the focused terminal.
+  window title follows the focused pane.
 
 | Keys (macOS) | Action |
 | --- | --- |
 | ⌘K / ⌘P | Command palette |
-| ⌘J | Jump to the next terminal that needs you |
+| ⌘J | Jump to the next pane that needs you |
 | ⌘I | Inbox |
 | ⌘, | Settings |
 | ⌘T / ⌘N | New tab / new session |
@@ -253,8 +254,9 @@ session (or `--session NAME`). It never creates a session on its own.
 | ⌘D / ⌘⇧D | Split right / down |
 | ⌘⌥ arrows | Move between panes |
 | ⌘⇧↩ | Zoom the focused pane |
-| ⌘W | Close the terminal (**Confirm before closing** asks if something is running) |
-| ⌘] / ⌘[ | Next / previous terminal, any session |
+| ⌘W | Close the pane (**Confirm before closing** asks if something is running) |
+| ⌘⇧W / ⌘⇧T | Close the tab / reopen it (for 30 s, as its toast offers) |
+| ⌘] / ⌘[ | Next / previous pane, any session |
 | ⌘B | Fold the sidebar |
 | ⌘F / ⌘G / ⌘⇧G / ⌘E | Find / older / newer / the selection |
 | ⌘⇧C | Copy mode: vi keys, `/` `?` `n` `N` search; `v` selects, `y` copies |
@@ -263,7 +265,7 @@ session (or `--session NAME`). It never creates a session on its own.
 | ⌘C / ⌘V | Copy the selection / paste (bracketed) |
 | ⌘= / ⌘- / ⌘0 | Bigger / smaller / default text |
 | ⌘⌥= / ⌘⌥- / ⌘⌥0 | Bigger / smaller / default interface (sidebar, tabs, palette, Settings) |
-| ⌘← / ⌘→ | Previous / next terminal in the session |
+| ⌘← / ⌘→ | Previous / next pane in the session |
 | ⌘⇧← / ⌘⇧→ | Previous / next tab in the split |
 | ⌘↑ / ⌘↓ | Previous / next session |
 | ⌘⇧↑ / ⌘⇧↓ | Previous / next prompt |
@@ -286,7 +288,7 @@ each line; the window asks first (Return pastes, Esc cancels).
 
 ## Known gaps
 
-- One window, and the server has no call to rename a single terminal.
+- One window, and the server has no call to rename a single pane.
 - Plugin sections and widgets are desktop only: the phone form's sessions
   sheet and status draw neither. Plugin `[[panes]]` are not offered yet, and
   widget kinds other than `exec` and `text` (a clock, the tab list) stay the
@@ -312,15 +314,10 @@ each line; the window asks first (Return pastes, Esc cancels).
 
 ## Read-only mirrors
 
-Markdown documents render with bundled [tmd](https://github.com/jtnk/tmd),
-with a source switch and a [replaceable renderer](../../docs/config.md#markdown-viewer).
-The first adapter uses print mode in the native document pane, not a second
-terminal or browser runtime.
-
-The palette opens AccessibilityTree and PixelSurface resources beside
-terminals, and can start a page, tree or surface producer.
-[MIRRORS.md](./MIRRORS.md) covers live and read-only mirrors and starting a
-source.
+The palette opens Markdown documents, rendered with bundled
+[tmd](https://github.com/jtnk/tmd), and AccessibilityTree and PixelSurface
+resources beside panes, and can start a page, tree or surface producer.
+[MIRRORS.md](./MIRRORS.md) covers them and starting a source.
 
 ## Develop
 

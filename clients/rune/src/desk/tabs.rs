@@ -10,12 +10,13 @@ use phux_client_core::layout::{ArrangementDoc, leaves};
 use phux_client_runtime::Client;
 use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
-use rune::{Key, KeyEvent, TextEdit, Tx};
+use rune::TextEdit;
 
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
 mod close;
+mod rename;
 mod reopen;
 #[cfg(test)]
 pub(crate) use reopen::GRACE;
@@ -167,9 +168,14 @@ impl Desk {
     /// A tab's label: its given name, else what its terminal is called
     /// (server default names are just numbers).
     pub fn tab_label(&self, tab: &Tab) -> String {
-        if let Some(name) = tab.given_name() {
-            return name.to_owned();
+        match tab.given_name() {
+            Some(name) => name.to_owned(),
+            None => self.automatic_tab_label(tab),
         }
+    }
+
+    /// What `tab` is called without a given name: what its pane is called.
+    pub fn automatic_tab_label(&self, tab: &Tab) -> String {
         let terminal = self
             .connection
             .tabs
@@ -383,7 +389,7 @@ impl Desk {
     }
 
     /// Whether shell integration vouches this terminal is at a prompt.
-    pub(super) fn vouched_idle(&self, terminal: &ResourceId) -> bool {
+    pub(crate) fn vouched_idle(&self, terminal: &ResourceId) -> bool {
         let Some(client) = &self.connection.client else {
             return false;
         };
@@ -450,93 +456,6 @@ impl Desk {
             .and_then(|t| t.session_keyed(&key))
         {
             self.pending = Some(Pending::CloseSession(key, session.name.clone()));
-        }
-    }
-
-    pub fn rename_session(&mut self, key: SessionKey, name: &str) {
-        self.open_rename(Renaming::Session(key), name.to_owned());
-    }
-
-    pub fn rename_selected_session(&mut self) {
-        let session = self.connection.client.as_ref().and_then(|client| {
-            let session = self.selected_entry(client)?;
-            Some((session.key?, session.name.clone()))
-        });
-        if let Some((key, name)) = session {
-            self.rename_session(key, &name);
-        }
-    }
-
-    pub fn rename_tab(&mut self, index: usize) {
-        if let Some(tab) = self.connection.tabs.list.get(index) {
-            let (id, label) = (tab.id, self.tab_label(tab));
-            self.open_rename(Renaming::Tab(id), label);
-        }
-    }
-
-    pub fn rename_active_tab(&mut self) {
-        if let Some(at) = self.connection.tabs.list.iter().position(|t| t.active) {
-            self.rename_tab(at);
-        }
-    }
-
-    fn open_rename(&mut self, target: Renaming, current: String) {
-        self.retire_phone_dismissal();
-        self.connection.tabs.renaming = Some(target);
-        let end = current.len();
-        self.connection.tabs.rename_from.clone_from(&current);
-        self.connection.tabs.rename_field = TextEdit::new(current);
-        self.connection.tabs.rename_field.set_selection(0, end);
-        self.connection.tabs.rename_field.focused = true;
-    }
-
-    pub fn cancel_rename(&mut self) {
-        if self.connection.tabs.renaming.is_some() {
-            self.retire_phone_dismissal();
-        }
-        self.connection.tabs.renaming = None;
-        self.connection.tabs.rename_field.focused = false;
-    }
-
-    pub fn rename_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if event.key != Key::Escape {
-            return false;
-        }
-        self.cancel_rename();
-        tx.blur();
-        true
-    }
-
-    #[expect(
-        clippy::print_stderr,
-        reason = "stderr is the app's log for a failure the window also reports"
-    )]
-    pub fn submit_rename(&mut self, tx: &mut Tx) {
-        let name = self.connection.tabs.rename_field.text.trim().to_owned();
-        let target = self.connection.tabs.renaming.clone();
-        self.cancel_rename();
-        tx.blur();
-        let (Some(target), Some(client)) = (target, self.connection.client.clone()) else {
-            return;
-        };
-        if name.is_empty() {
-            return;
-        }
-        match target {
-            Renaming::Session(key) => {
-                if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
-                    eprintln!("Rename failed: {error}");
-                    self.say(NoticeKind::Error, "Rename failed. Try again.");
-                }
-            }
-            Renaming::Tab(id) => {
-                if let Some((session, mut doc)) = self.arrangement(&client) {
-                    if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
-                        group.name = name;
-                    }
-                    self.write_arrangement(&client, session, &doc, "Rename failed");
-                }
-            }
         }
     }
 }

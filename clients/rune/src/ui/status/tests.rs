@@ -129,15 +129,51 @@ fn bare(id: &ResourceId) -> String {
 }
 
 #[test]
-fn a_held_tab_close_counts_its_terminals() {
+fn a_held_tab_close_counts_its_panes() {
     let close = |n| Pending::CloseTab((0..n).map(ResourceId::local).collect());
+    let one = question(&close(1), false, &bare);
+    assert_eq!(one.title, "Close this tab?");
+    assert_eq!(one.body.as_deref(), Some("Anything running in it ends."));
+    let three = question(&close(3), false, &bare);
+    assert_eq!(three.title, "Close this tab and its 3 panes?");
     assert_eq!(
-        question(&close(1), false, &bare).0,
-        "Close this tab? Anything running in it ends."
+        three.body.as_deref(),
+        Some("Anything running in them ends.")
     );
+}
+
+/// A tab named `build` whose panes run `cargo test`, an idle `zsh`, and
+/// four more programs.
+struct Build;
+
+impl Names for Build {
+    fn pane(&self, id: &ResourceId) -> String {
+        id.to_string()
+    }
+    fn tab(&self, _: &[ResourceId]) -> Option<String> {
+        Some("build".to_owned())
+    }
+    fn running(&self, pane: &ResourceId) -> Option<String> {
+        let programs = ["cargo test", "zsh", "vim", "htop", "tail -f log", "watch"];
+        let n = pane.to_string()[1..].parse::<usize>().expect("an address");
+        // The idle shell is vouched idle at its prompt: nothing runs.
+        (n != 1).then(|| programs[n].to_owned())
+    }
+}
+
+#[test]
+fn close_tab_question_names_tab_and_running_programs() {
+    let two = Pending::CloseTab(vec![ResourceId::local(0), ResourceId::local(1)]);
+    let asked = question(&two, false, &Build);
+    assert_eq!(asked.title, "Close 'build'?");
+    let body = asked.body.expect("what ends");
+    assert_eq!(body, "Running: cargo test. It ends when the tab closes.");
+    assert!(!body.contains("zsh"), "{body}");
+    let all = Pending::CloseTab((0..6).map(ResourceId::local).collect());
+    let body = question(&all, false, &Build).body.expect("what ends");
     assert_eq!(
-        question(&close(3), false, &bare).0,
-        "Close this tab and its 3 terminals? Anything running in them ends."
+        body,
+        "Running: cargo test, vim, htop +2 more. They end when the tab closes."
     );
 }
 
@@ -163,16 +199,16 @@ fn a_touch_confirmation_names_no_key() {
             Pending::CloseTab(vec![ResourceId::local(1), ResourceId::local(2)]),
             "Close",
         ),
-        (session, "End session"),
+        (session, "Close session"),
     ];
     for (pending, verb) in asks {
         // The word alone: a keyboard's key is its own keycap beside it.
-        assert_eq!(question(&pending, true, &bare).1, verb);
-        assert_eq!(question(&pending, false, &bare).1, verb);
+        assert_eq!(question(&pending, true, &bare).verb, verb);
+        assert_eq!(question(&pending, false, &bare).verb, verb);
         assert_eq!(super::confirm::keys(&pending), ("return", "escape"));
         assert_eq!(
-            question(&pending, true, &bare).0,
-            question(&pending, false, &bare).0
+            question(&pending, true, &bare),
+            question(&pending, false, &bare)
         );
     }
 }
@@ -388,17 +424,16 @@ fn a_missing_cli_is_installed_from_the_window_and_a_failure_says_why() {
 fn a_held_close_names_the_terminal() {
     let named = |id: &ResourceId| format!("build ({id})");
     let close = Pending::Close(ResourceId::local(4));
-    assert_eq!(
-        question(&close, false, &named).0,
-        "Close build (@4)? Anything running in it ends."
-    );
+    let asked = question(&close, false, &named);
+    assert_eq!(asked.title, "Close build (@4)?");
+    assert_eq!(asked.body.as_deref(), Some("Anything running in it ends."));
     let read = Pending::ClipboardRead(
         ResourceId::local(4),
         phux_client_core::engine::ClipboardSelection::Clipboard,
     );
     assert!(
         question(&read, true, &named)
-            .0
+            .title
             .starts_with("build (@4) wants")
     );
 }

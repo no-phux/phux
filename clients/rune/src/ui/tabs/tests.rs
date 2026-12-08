@@ -241,3 +241,45 @@ fn a_screen_reader_hears_each_tab_selected_with_its_close_and_rename() {
     rt.frame(5.0);
     assert!(rt.find("rename-field").is_some());
 }
+
+/// Save and Cancel draw their keys as keycaps beside the words, as the
+/// confirmation sheet does; nothing spells a key in parentheses. A tab
+/// with only an automatic name opens on an empty field whose placeholder
+/// is that name, with a caption saying an empty name gives it back.
+#[test]
+fn rename_buttons_show_keycaps_not_parenthesised_keys() {
+    let mut rt = laid_out(3, 1, (900.0, 600.0));
+    rt.update(|d, _| d.connection.tabs.list[1].name = "2".to_owned());
+    rt.update(|d, _| d.rename_tab(1));
+    rt.frame(5.0);
+    assert_eq!(rt.state.connection.tabs.rename_field.text, "", "automatic");
+    let texts: Vec<String> = (rt.elements().iter())
+        .filter_map(|e| e.text.clone())
+        .collect();
+    assert!(texts.iter().all(|t| !t.contains('(')), "{texts:?}");
+    for (word, cap) in [("Save", "↩"), ("Cancel", "⎋")] {
+        assert!(texts.iter().any(|t| t == word), "{texts:?}");
+        let cap = if cfg!(target_os = "macos") {
+            cap
+        } else if word == "Save" {
+            "Return"
+        } else {
+            "Esc"
+        };
+        assert!(texts.iter().any(|t| t == cap), "{cap}: {texts:?}");
+    }
+    assert!(rt.find("rename-caption").is_some());
+    // A tab with a name of its own opens on it, all of it selected.
+    rt.update(|d, _| d.cancel_rename());
+    rt.update(|d, _| d.rename_tab(0));
+    rt.frame(6.0);
+    let field = &rt.state.connection.tabs.rename_field;
+    assert_eq!(field.text, "a tab with a long name 0");
+    // A session always has a name: no caption.
+    rt.update(|d, _| d.cancel_rename());
+    let key = phux_protocol::ids::SessionKey::new([1; 16]).expect("a key");
+    rt.update(|d, _| d.rename_session(key, "work"));
+    rt.frame(7.0);
+    assert!(rt.find("rename-field").is_some());
+    assert!(rt.find("rename-caption").is_none());
+}

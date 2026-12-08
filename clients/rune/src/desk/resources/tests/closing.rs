@@ -202,3 +202,5 @@ fn the_last_tab_closes_at_once() {
     assert_eq!(journaled(&client), before + 1, "closed at once");
     assert!(!rt.state.recently_closed(&id(1)));
 }
+
+mod undo;

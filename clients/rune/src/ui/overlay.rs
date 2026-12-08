@@ -271,9 +271,15 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, open: bool, 
         .ground(Ground::Glass(Glass::Toast, ground))
         .edge(Edging::Sheen)
         .dress(toast, t);
+    // An offer a chord also reaches shows that chord's keycaps.
+    let chord = (notice.chord).and_then(|c| desk.features.keys.chords(c).into_iter().next());
     let toast = match notice.action {
         Some((label, _)) => toast.child(
-            Button::new(label)
+            chord
+                .map_or_else(
+                    || Button::new(label),
+                    |c| Button::new(label).shortcut(c).show_shortcut(),
+                )
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))

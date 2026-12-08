@@ -56,6 +56,9 @@ pub struct Notice {
     pub text: String,
     /// A word to press and what it does; the toast shows it as a button.
     pub action: Option<Offer>,
+    /// The command a chord also reaches the action by: the button shows
+    /// that chord, as the window's keymap has it.
+    pub chord: Option<crate::keys::Shortcut>,
 }
 
 /// What the toast region tells the stack. The stack reads the window's
@@ -143,13 +146,26 @@ fn key_of(notice: &Notice) -> String {
 impl Desk {
     /// Put a line in front of the user.
     pub fn say(&mut self, kind: NoticeKind, text: impl Into<String>) {
-        self.post(kind, text.into(), None);
+        self.post(kind, text.into(), None, None);
     }
 
     /// A tip with a way to act on it: `label` is the button, `action` what
     /// pressing it does. Pressing dismisses the tip.
     pub fn offer(&mut self, text: impl Into<String>, label: &'static str, action: fn(&mut Self)) {
-        self.post(NoticeKind::Tip, text.into(), Some((label, action)));
+        self.post(NoticeKind::Tip, text.into(), Some((label, action)), None);
+    }
+
+    /// [`Self::offer`] for an action `chord`'s command also runs: its button
+    /// shows that chord, so the toast teaches it.
+    pub(crate) fn offer_keyed(
+        &mut self,
+        text: impl Into<String>,
+        label: &'static str,
+        action: fn(&mut Self),
+        chord: crate::keys::Shortcut,
+    ) {
+        let offer = Some((label, action));
+        self.post(NoticeKind::Tip, text.into(), offer, Some(chord));
     }
 
     /// The window's toasts, for the toast region.
@@ -221,8 +237,19 @@ impl Desk {
         );
     }
 
-    fn post(&mut self, kind: NoticeKind, text: String, action: Option<Offer>) {
-        let options = Notice { kind, text, action };
+    fn post(
+        &mut self,
+        kind: NoticeKind,
+        text: String,
+        action: Option<Offer>,
+        chord: Option<crate::keys::Shortcut>,
+    ) {
+        let options = Notice {
+            kind,
+            text,
+            action,
+            chord,
+        };
         let effects = self.toasts.stack.step(ToastEvent::Shown {
             key: key_of(&options),
             options,
