@@ -388,6 +388,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read # reads ci.yml and rune-macos runs, as the plan job does
       contents: write # the API lists drafts only to a token that can push
       issues: read
       pull-requests: read

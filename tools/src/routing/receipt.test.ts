@@ -181,3 +181,13 @@ test.each<[string, () => void]>([
   change();
   expect(find()).toBeUndefined();
 });
+
+test("a failed receipt download is no proof, not a crash", () => {
+  const failing: Source = {
+    json: (path) => source.json(path),
+    download() {
+      throw new Error("HTTP 503: 503 Egress is over the account limit.");
+    },
+  };
+  expect(findValidation(expected, "owner/project", failing)).toBeUndefined();
+});

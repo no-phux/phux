@@ -11,6 +11,7 @@ import { gh, ghLines } from "../lib/github.ts";
 import { status } from "../lib/output.ts";
 import { repoPath } from "../lib/repo.ts";
 import { str, table, type Table } from "../lib/value.ts";
+import { scheduledDraftFates, type DraftFate } from "./publish-plan.ts";
 
 export interface Release {
   readonly tag: string;
@@ -29,6 +30,12 @@ export interface Snapshot {
   /** One per Release Please train. */
   readonly trains: readonly Train[];
   readonly stable: Table | string;
+  /**
+   * The release planner's view of each draft (`draftFates`). A draft the plan
+   * holds for ci.yml or rune-macos, or one superseded by a newer draft, is not
+   * stuck. A draft missing here is judged by age alone.
+   */
+  readonly draftFates: ReadonlyMap<string, DraftFate>;
 }
 
 /** A train's manifest, its config's `packages`, and when the manifest last moved. */
@@ -54,7 +61,8 @@ export function problems(state: Snapshot, graceMs: number, now = Date.now()): st
   const late = (time: string): boolean => now - Date.parse(time) > graceMs;
   const found: string[] = [];
   for (const release of releases) {
-    if (release.draft && late(release.created)) {
+    const fate = state.draftFates.get(release.tag);
+    if (release.draft && late(release.created) && fate !== "held" && fate !== "superseded") {
       const minutes = Math.round((now - Date.parse(release.created)) / 60_000);
       found.push(
         `${release.tag} has been a draft for ${minutes} minutes. ` +
@@ -133,6 +141,9 @@ function snapshot(repo: string): Snapshot {
       bumped: git(["log", "-1", "--format=%cI", "--", manifest]).trim(),
     })),
     stable: stableManifest(repo),
+    draftFates: releases.some((release) => release.draft)
+      ? scheduledDraftFates(repo)
+      : new Map<string, DraftFate>(),
   };
 }
 
