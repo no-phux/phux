@@ -173,7 +173,8 @@ session (or `--session NAME`). It never creates a session on its own.
   size before the server answers.
 - **Terminal.** The runtime's draw list: colours, bold and italic,
   underlines, box and block glyphs, wide characters, cursor (with blink) and
-  selection, on device-pixel cells. Each pane follows its own size. Programs
+  selection, on device-pixel cells, with contrast, padding colour, palette,
+  cursor and type in Settings. Each pane follows its own size. Programs
   that track the mouse get it; the wheel scrolls history, or sends arrows in
   full-screen programs that keep DEC 1007 on (a setting turns that off).
   Input methods compose at the cursor. Kitty images draw over their cells
@@ -225,12 +226,10 @@ session (or `--session NAME`). It never creates a session on its own.
   an edge with no hidden content stays opaque.
 - **Themes.** The palette switches themes by name (`nord`) and **Change
   Theme** lists them with each one shown live as the highlight moves:
-  Return keeps it, Escape puts the old one back. A Ghostty config on this machine (`theme`,
-  `config-file` includes, `palette`, `background`, `foreground`,
-  `cursor-color`) is read at launch and offered as the **Ghostty** theme.
-  On Omarchy, the **Omarchy** theme
-  takes the current Omarchy theme's colours and accent, repaints within
-  seconds when you switch Omarchy themes, and is the default until you pick
+  Return keeps it, Escape puts the old one back. Your Ghostty config is
+  **Ghostty** (and **Ghostty Light**); files in `~/.config/phux/themes/`
+  are themes too. On Omarchy, **Omarchy** takes its colours and accent,
+  follows a switch within seconds, and is the default until you pick
   another. `just rune-demo` films the themes into
   `clients/rune/demo/themes.mp4`.
 - **Sessions.** ⇧⌘S switches session by name, or creates one with the name
@@ -291,8 +290,9 @@ each line; the window asks first (Return pastes, Esc cancels).
   sheet and status draw neither. Plugin `[[panes]]` are not offered yet, and
   widget kinds other than `exec` and `text` (a clock, the tab list) stay the
   terminal UI's, since Rune draws its own.
-- The only custom themes are Ghostty's and Omarchy's. Find covers the history the
-  window has loaded, not the server's whole scrollback.
+- Custom themes come from Ghostty, iTerm and Omarchy files. A chosen cursor
+  shape beats the program's. Find covers the history the window has loaded,
+  not the server's whole scrollback.
 - A question raised through a hook before the window connected has no text
   to show (the server keeps only that one is pending); its card opens the
   terminal instead. Title-sentinel asks always show.

@@ -12,11 +12,15 @@ use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
 mod ergonomics;
+mod terminal;
 mod theme;
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
+};
+use terminal::{
+    CONTRAST, CURSOR, CURSOR_BLINK, DISPLAY_P3, EXTENDED_PALETTE, FONT_WEIGHT, LINE_HEIGHT, PADDING,
 };
 use theme::THEME;
 
@@ -194,15 +198,10 @@ const FONT_FEATURES: Spec = Spec {
     detail: |_| "OpenType features the terminal's font draws with, where it has them.",
     aliases: "opentype stylistic set slashed zero ss01 typography",
     shown: always,
-    managed: never,
+    managed: |d| d.file.font_features.is_some(),
     row: Row::Link {
         key: "settings-font-features",
-        value: |d| {
-            (crate::grid::FONT_FEATURES.iter())
-                .find(|(_, f)| *f == d.settings.font_features)
-                .map_or("Default", |(name, _)| name)
-                .to_owned()
-        },
+        value: terminal::font_features,
         press: Desk::next_font_features,
         opens: false,
     },
@@ -430,7 +429,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 28] = [
+static SPECS: [&Spec; 36] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -442,7 +441,15 @@ static SPECS: [&Spec; 28] = [
     &INTERFACE_SIZE,
     &TEXT_SIZE,
     &FONT,
+    &FONT_WEIGHT,
     &FONT_FEATURES,
+    &LINE_HEIGHT,
+    &CONTRAST,
+    &EXTENDED_PALETTE,
+    &PADDING,
+    &CURSOR,
+    &CURSOR_BLINK,
+    &DISPLAY_P3,
     &COPY_SELECT,
     &CONFIRM_CLOSE,
     &OPTION_META,

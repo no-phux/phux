@@ -83,7 +83,7 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
         settle_frames(&mut rt, 2, 1.0);
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         let mut visited = std::collections::HashSet::new();
-        for _ in 0..30 {
+        for _ in 0..60 {
             rt.key(crate::keys::plain(rune::Key::Tab));
             settle_frames(&mut rt, 2, 1.0);
             let focused = rt

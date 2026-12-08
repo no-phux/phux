@@ -93,7 +93,7 @@ pub(crate) use notice::{Notice, NoticeKind};
 pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
 pub(crate) use reorder::{Grab, Lift, Stance};
 pub(crate) use settings::Category as SettingsCategory;
-pub(crate) use settings::INTERFACE_SIZES;
+pub(crate) use settings::{FONT_WEIGHTS, INTERFACE_SIZES, display_p3_at_launch};
 pub(crate) use tabs::{Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
@@ -394,9 +394,11 @@ impl Desk {
     /// measured at the window's and carried into the zoom unchanged.
     pub fn metrics(&self) -> Metrics {
         let k = self.ui_zoom();
-        Metrics::new(self.settings.font_size, self.scale.get() / k)
-            .zoomed(k)
-            .features(self.settings.font_features)
+        let typography = self
+            .settings
+            .terminal
+            .typography(self.settings.font_features);
+        Metrics::set(self.settings.font_size, self.scale.get() / k, typography).zoomed(k)
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.

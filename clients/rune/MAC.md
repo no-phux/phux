@@ -33,6 +33,16 @@ bundle's `Info.plist`.
 - **Accent colour.** Settings → **Use the system accent colour**
   (`[rune] system-accent = true`) tints buttons, switches and focus rings
   with the accent picked in System Settings. Off by default.
+- **Display P3.** Settings → Terminal → **Display P3 colors**
+  (`[rune] display-p3 = true`) reads theme and program colours as Display
+  P3, as Ghostty's `window-colorspace = display-p3` does, on a wide-colour
+  window: on a P3 display the ANSI colours are more saturated. The window's
+  colour space is fixed as it opens, so it applies at the next launch. The
+  chrome keeps its sRGB tokens; a wide-colour window blends them in linear
+  light. Off by default.
+- **Increase Contrast.** With Accessibility → Display → Increase contrast
+  on, terminal text is held to 4.5:1 against its background
+  (`[rune] minimum-contrast` raises it further).
 
 ## Not yet
 

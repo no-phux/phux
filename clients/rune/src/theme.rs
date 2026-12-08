@@ -6,18 +6,24 @@
 //! "System" follows the OS: the house look in its appearance, and the
 //! house terminal palette (`phux`, `phux-light`) on the grid. A program's
 //! own OSC colours beat any theme. A Ghostty config on this machine adds
-//! one more theme, read at launch, and Omarchy another, which follows
-//! Omarchy's theme changes and is the default until the person picks one.
+//! its theme (both halves of a `dark:…,light:…` pair), read at launch;
+//! Omarchy another, which follows Omarchy's theme changes and is the
+//! default until the person picks one; and every Ghostty theme or iTerm
+//! `.itermcolors` file in `$XDG_CONFIG_HOME/phux/themes/` one each
+//! (`folder`).
 
 use phux_client_runtime::engine::TerminalTheme;
 use phux_client_runtime::publication::Rgb;
 use rune::Color;
 
 mod builtin;
+mod folder;
 mod ghostty;
+mod iterm;
 mod omarchy;
 mod portal;
 pub(crate) use builtin::themes;
+pub(crate) use folder::folder;
 pub(crate) use ghostty::ghostty;
 pub(crate) use omarchy::omarchy;
 pub(crate) use portal::system_dark;
@@ -42,6 +48,10 @@ pub struct Theme {
     pub selection: Option<u32>,
     /// Bold text in the default foreground, when the theme names a colour.
     pub bold: Option<u32>,
+    /// Selected text, when the theme names a colour for it.
+    pub selection_fg: Option<u32>,
+    /// The glyph under a solid block cursor, when the theme names a colour.
+    pub cursor_text: Option<u32>,
 }
 
 const fn bytes(hex: u32) -> [u8; 3] {
@@ -115,6 +125,7 @@ impl Theme {
     pub fn terminal(&self) -> TerminalTheme {
         TerminalTheme {
             ansi16: self.ansi.map(bytes),
+            extended: false,
             foreground: bytes(self.foreground),
             background: bytes(self.background),
             cursor: bytes(self.cursor),
@@ -123,9 +134,12 @@ impl Theme {
 }
 
 /// Every theme on offer, in picker order: Omarchy's, the Ghostty config's,
-/// then the built-ins.
+/// the themes folder's, then the built-ins.
 pub(crate) fn all() -> impl Iterator<Item = &'static Theme> {
-    omarchy().into_iter().chain(ghostty()).chain(themes())
+    (omarchy().into_iter())
+        .chain(ghostty())
+        .chain(folder())
+        .chain(themes())
 }
 
 /// A remembered id; `None` is System, and so is one no longer on offer.

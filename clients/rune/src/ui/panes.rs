@@ -305,10 +305,19 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let editing = question.as_ref().is_some_and(|card| card.editing);
     let grid_layer = terminal_layer(desk, id, &frame, focused, editing, ink);
     let ground = grid::background(&frame);
+    // A full-screen program's background runs on into the padding.
+    let padding = grid::padding(
+        &frame,
+        &desk.metrics(),
+        desk.grid_ink(t),
+        desk.settings.terminal.padding,
+        pad,
+    );
     let joining = id
         .local_id()
         .is_some_and(|n| desk.connection.reorder.target() == Some(Grab::Pane(n)));
     let host = terminal_input(host.fill(ground), desk, id)
+        .child(padding)
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
         .children(question.map(|card| card.content))
@@ -362,13 +371,7 @@ fn terminal_layer(
     let t = ink;
     let metrics = desk.metrics();
     let keyboard = focused && desk.focused;
-    let (selection, bold) = (
-        ink.selection(),
-        grid::Bold {
-            bright: desk.file.bold_is_bright == Some(true),
-            color: desk.theme().and_then(|theme| theme.bold),
-        },
-    );
+    let colors = desk.grid_ink(ink);
     // A trackpad part of a row into history: the grid drawn that far up,
     // the row below the viewport under it, following the fingers exactly.
     let rise = desk.glide_points(id);
@@ -378,19 +381,13 @@ fn terminal_layer(
             keyboard,
             desk.blink_on,
             &metrics,
-            (selection, bold),
+            colors,
             rise > 0.0,
         ))
         .children(overlay::link_underline(desk, id, &metrics, ink))
         .offset(0.0, -rise)
         .offset_motion(rune::Anim::INSTANT);
-    let caret = grid::caret(
-        frame,
-        keyboard,
-        &metrics,
-        (selection, bold),
-        desk.blink.glow(t),
-    );
+    let caret = grid::caret(frame, keyboard, &metrics, colors, desk.blink.glow(t));
     // The viewport's size: the fringe row runs past it, clipped.
     let mut layer = el()
         .size(

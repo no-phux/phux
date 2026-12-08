@@ -10,29 +10,34 @@
 //! keeps long runs aligned with the backgrounds beneath them; `glyphs` keeps
 //! the rest on the grid. The cursor is drawn over the grid (`caret`).
 
-use crate::num;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
 
 use phux_client_runtime::draw::{
-    BackgroundRun, BlockCell, Decoration, DecorationKind, DrawList, TextRun, Theme, Underline,
+    BackgroundRun, BlockCell, Decoration, DecorationKind, DrawList, TextRun, Underline,
 };
-use phux_client_runtime::publication::{GridFrame, Rgb};
-use rune::text::advance;
-use rune::{Color, El, Family, TextStyle, el, memo, text};
+use phux_client_runtime::publication::GridFrame;
+use rune::{Color, El, el, memo, text};
 
 use crate::perf;
 use crate::theme::Selection;
 
 pub(crate) use caret::{blink_phase, caret};
+pub(crate) use edges::padding;
 pub(crate) use features::{FONT_CHOICES, FONT_FEATURES, font_features};
+pub(crate) use ink::{Bold, INCREASED_CONTRAST, Ink, color, read_as_p3, srgb};
+pub(crate) use metrics::Metrics;
+pub(crate) use metrics::{DEFAULT_LINE_HEIGHT, LINE_HEIGHTS, Typography};
 
 mod caret;
+mod edges;
 mod features;
 mod fringe;
 mod glyphs;
 mod images;
+mod ink;
+mod metrics;
 mod missing;
 
 /// Inter, which replacing Rune's built-in fonts has to name again; a Nerd
@@ -78,147 +83,6 @@ pub(crate) fn mono_family(family: &str) -> String {
     format!("{}{}", named.concat(), FAMILIES.1)
 }
 
-/// One cell's size in points, snapped to whole device pixels.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Metrics {
-    pub font_size: f32,
-    pub scale: f32,
-    pub cell_w: f32,
-    pub cell_h: f32,
-    /// Added to the face's advance so it equals `cell_w`.
-    tracking: f32,
-    /// An underline's thickness: a device pixel per 13 points of text.
-    line: f32,
-    /// OpenType features the text is shaped with (`FONT_FEATURES`), as a
-    /// CSS `font-feature-settings` list; empty is the face's defaults.
-    features: &'static str,
-}
-
-impl Metrics {
-    pub fn new(font_size: f32, scale: f32) -> Self {
-        let scale = if scale > 0.0 { scale } else { 1.0 };
-        let face = TextStyle::new(font_size, 400.0).family(Family::Mono);
-        // Ten cells, so a fractional advance survives the measurement.
-        let natural = advance("MMMMMMMMMM", face) / 10.0;
-        let natural = if natural > 0.0 {
-            natural
-        } else {
-            font_size * 0.6
-        };
-        let snap = |points: f32| ((points * scale).round().max(1.0)) / scale;
-        let cell_w = snap(natural);
-        Self {
-            font_size,
-            scale,
-            cell_w,
-            cell_h: snap(font_size * 1.3),
-            tracking: cell_w - natural,
-            line: (font_size / 13.0).round().max(1.0) / scale,
-            features: "",
-        }
-    }
-
-    /// The same cells, their text shaped with `features` (`FONT_FEATURES`).
-    /// A feature never changes a monospace face's advance, so the cells stay.
-    pub const fn features(self, features: &'static str) -> Self {
-        Self { features, ..self }
-    }
-
-    /// The same cells in a view zoomed `k` times (`Cx::zoom`): the same
-    /// device pixels, in points `k` times smaller. Measuring at the zoomed
-    /// size instead would shape a smaller face and drift a pixel.
-    pub fn zoomed(self, k: f32) -> Self {
-        Self {
-            font_size: self.font_size / k,
-            scale: self.scale * k,
-            cell_w: self.cell_w / k,
-            cell_h: self.cell_h / k,
-            tracking: self.tracking / k,
-            line: self.line / k,
-            features: self.features,
-        }
-    }
-
-    /// The integer cell `RESIZE_TERMINAL` reports, in device pixels.
-    pub fn cell_px(&self) -> (u16, u16) {
-        let px = |points: f32| {
-            num::sat_u16(
-                (points * self.scale)
-                    .round()
-                    .clamp(1.0, f32::from(u16::MAX)),
-            )
-        };
-        (px(self.cell_w), px(self.cell_h))
-    }
-
-    /// Whole cells that fit in `size` points; at least one each way.
-    pub fn fit(&self, size: [f32; 2]) -> (u16, u16) {
-        let cells =
-            |points: f32, cell: f32| num::sat_u16((points / cell).floor().clamp(1.0, 500.0));
-        (cells(size[0], self.cell_w), cells(size[1], self.cell_h))
-    }
-
-    /// The cell under a point in the grid's own points, clamped to the grid.
-    pub fn cell_at(&self, x: f32, y: f32, cols: u16, rows: u16) -> (u16, u16) {
-        let clamp = |v: f32, cell: f32, n: u16| {
-            num::sat_u16(
-                (v / cell)
-                    .floor()
-                    .clamp(0.0, f32::from(n.saturating_sub(1))),
-            )
-        };
-        (clamp(x, self.cell_w, cols), clamp(y, self.cell_h, rows))
-    }
-
-    const fn style(&self, bold: bool, italic: bool) -> TextStyle {
-        let style = TextStyle::new(self.font_size, if bold { 700.0 } else { 400.0 })
-            .family(Family::Mono)
-            .lh(self.cell_h)
-            .tracking(self.tracking)
-            .features(self.features);
-        if italic { style.italic() } else { style }
-    }
-}
-
-pub(crate) fn color(rgb: Rgb) -> Color {
-    let channel = |v: u8| {
-        let c = f32::from(v) / 255.0;
-        if c <= 0.040_45 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    Color {
-        r: channel(rgb.r),
-        g: channel(rgb.g),
-        b: channel(rgb.b),
-        a: 1.0,
-    }
-}
-
-/// How bold text is coloured: `[rune] bold-is-bright`, and the theme's
-/// colour for bold text in the default foreground.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub(crate) struct Bold {
-    pub bright: bool,
-    pub color: Option<u32>,
-}
-
-pub(crate) fn theme(selection: Selection, bold: Bold) -> Theme<Color> {
-    Theme {
-        foreground: None,
-        background: None,
-        cursor: None,
-        ansi: None,
-        selection_foreground: selection.foreground,
-        selection_background: selection.background,
-        rgb: color,
-        bold_is_bright: bold.bright,
-        bold: bold.color.map(crate::theme::color),
-    }
-}
-
 fn faint(color: Color, faint: bool) -> Color {
     if faint {
         color.alpha(color.a * 0.5)
@@ -245,10 +109,7 @@ struct Row<'a> {
 impl Row<'_> {
     fn version(&self, list: &DrawList<Color>, metrics: &Metrics) -> u64 {
         let mut state = std::collections::hash_map::DefaultHasher::new();
-        metrics.cell_w.to_bits().hash(&mut state);
-        metrics.cell_h.to_bits().hash(&mut state);
-        metrics.font_size.to_bits().hash(&mut state);
-        metrics.features.hash(&mut state);
+        metrics.key().hash(&mut state);
         for run in &self.backgrounds {
             (run.start, run.end).hash(&mut state);
             hash_color(run.color, &mut state);
@@ -381,7 +242,7 @@ pub(crate) fn paint(
     focused: bool,
     blink_on: bool,
     metrics: &Metrics,
-    (selection, bold): (Selection, Bold),
+    ink: Ink,
     fringe: bool,
 ) -> El {
     let preparing = Instant::now();
@@ -396,14 +257,13 @@ pub(crate) fn paint(
         (frame.generation, frame.stream_id, frame.bootstrap_id),
         frame.last_seq,
         (blink_on, fringe),
-        (metrics.font_size.to_bits(), metrics.cell_w.to_bits()),
-        selection.key(),
-        bold,
+        metrics.key(),
+        ink.key(),
     );
     let mut built = false;
     let grid = memo(format!("grid-{}", frame.terminal_id), version, || {
         built = true;
-        build(frame, blink_on, metrics, (selection, bold), fringe)
+        build(frame, blink_on, metrics, ink, fringe)
     });
     if built {
         if focused {
@@ -417,19 +277,14 @@ pub(crate) fn paint(
     grid
 }
 
-fn build(
-    frame: &GridFrame,
-    blink_on: bool,
-    metrics: &Metrics,
-    (selection, bold): (Selection, Bold),
-    fringe: bool,
-) -> El {
+fn build(frame: &GridFrame, blink_on: bool, metrics: &Metrics, ink: Ink, fringe: bool) -> El {
     let visibility = phux_client_runtime::draw::Visibility {
         focused: true,
         cursor_visible: false,
         blink_visible: blink_on,
+        cursor_style: None,
     };
-    let theme = theme(selection, bold);
+    let theme = ink.theme();
     let list = DrawList::build(frame, &theme, visibility);
     // Rows are named by what they show, so a scrolled row keeps its subtree;
     // equal rows are told apart by their order.
@@ -535,11 +390,8 @@ fn text_cells(text: &str) -> u16 {
 
 /// The frame's own default background, for the area around the grid.
 pub(crate) fn background(frame: &GridFrame) -> Color {
-    let (_, background) = phux_client_runtime::draw::default_colors(
-        frame,
-        &theme(Selection::system(), Bold::default()),
-    );
-    background
+    let theme = Ink::plain(Selection::system()).theme();
+    phux_client_runtime::draw::default_colors(frame, &theme).1
 }
 
 #[cfg(test)]

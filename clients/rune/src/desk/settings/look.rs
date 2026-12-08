@@ -54,6 +54,9 @@ impl Desk {
     /// The next of `grid::FONT_FEATURES`, as Settings' Font features row
     /// steps. The grid's rows reshape with it; the cells keep their size.
     pub fn next_font_features(&mut self) {
+        if self.file_managed(self.file.font_features.is_some()) {
+            return;
+        }
         let all = grid::FONT_FEATURES;
         let at = all
             .iter()

@@ -54,8 +54,10 @@ mod levels;
 mod look;
 pub(super) mod pair;
 mod sidebar;
+mod terminal;
 
 pub(crate) use category::Category;
+pub(crate) use terminal::{FONT_WEIGHTS, Terminal, display_p3_at_launch};
 
 #[derive(Default, Debug)]
 pub struct SettingsUi {
@@ -117,8 +119,11 @@ pub struct Settings {
     /// How tightly the chrome draws: lists' rows and panes' title rows.
     /// A sidebar view set compact (`[sidebar.views] density`) stays so.
     pub density: Density,
-    /// The terminal text's OpenType features, one of `grid::FONT_FEATURES`.
+    /// The terminal text's OpenType features: one of `grid::FONT_FEATURES`,
+    /// or `[rune] font-features`.
     pub font_features: &'static str,
+    /// Contrast, padding, palette, cursor and typography of the cells.
+    pub terminal: Terminal,
     /// Phone keyboard tools and session chrome, remembered per installation.
     pub pin_arrows: bool,
     pub accessory_symbols: bool,
@@ -160,6 +165,7 @@ impl Settings {
             font_features: grid::font_features(
                 &prefs.get::<String>("font_features").unwrap_or_default(),
             ),
+            terminal: Terminal::load(prefs),
         }
     }
 
@@ -194,7 +200,9 @@ impl Settings {
             session_actions: self.session_actions,
             session_indicators: self.session_indicators,
             square_phone_corners: self.square_phone_corners,
-            font_features: self.font_features,
+            font_features: (file.font_features.as_deref())
+                .map_or(self.font_features, grid::font_features),
+            terminal: self.terminal.over(file),
         }
     }
 }
@@ -248,7 +256,7 @@ impl Desk {
     /// loads in an older phux, whose `[rune]` refuses keys it doesn't know.
     pub(super) fn config_table(&self) -> RuneCfg {
         let settings = &self.settings;
-        RuneCfg {
+        let mut table = RuneCfg {
             theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
             font_size: Some(settings.font_size),
             interface_size: Some(settings.interface_size),
@@ -263,8 +271,12 @@ impl Desk {
             tab_bar: Some(settings.tab_bar),
             title_bar: Some(settings.title_bar),
             system_accent: settings.system_accent.then_some(true),
+            font_features: (!settings.font_features.is_empty())
+                .then(|| settings.font_features.to_owned()),
             ..RuneCfg::default()
-        }
+        };
+        settings.terminal.table(&mut table);
+        table
     }
 
     /// Set the interface size; `None` is 100%. Like `zoom`, a file's
@@ -350,8 +362,13 @@ impl Desk {
 
     pub(crate) fn terminal_theme(&self) -> phux_client_runtime::engine::TerminalTheme {
         let dark = self.system_dark.get().unwrap_or(true);
-        self.theme()
-            .map_or_else(|| Theme::system_terminal(dark), Theme::terminal)
+        let theme = self
+            .theme()
+            .map_or_else(|| Theme::system_terminal(dark), Theme::terminal);
+        phux_client_runtime::engine::TerminalTheme {
+            extended: self.settings.terminal.extended_palette,
+            ..theme
+        }
     }
 
     /// The theme this window wears: the viewed machine's own, a satellite's
@@ -397,25 +414,6 @@ impl Desk {
         self.settings.theme = Some(fresh);
         self.apply_theme();
         true
-    }
-
-    /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
-    pub fn set_glass(&mut self, percent: u8) {
-        if self.file_managed(self.file.glass.is_some()) {
-            return;
-        }
-        self.settings.glass = percent.min(100);
-        let _ = self.prefs.set("glass", &self.settings.glass);
-    }
-
-    /// The glass fraction to draw: macOS only, where the window is
-    /// transparent and the system draws Liquid Glass behind it.
-    pub fn glass(&self) -> f32 {
-        if cfg!(target_os = "macos") {
-            f32::from(self.settings.glass) / 100.0
-        } else {
-            0.0
-        }
     }
 
     pub fn choose_theme(&mut self, theme: Option<&'static Theme>) {

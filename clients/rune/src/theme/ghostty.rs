@@ -1,7 +1,9 @@
 //! The theme in your Ghostty config, read the way Ghostty reads it: the
 //! `theme` file first, then the config and its `config-file` includes,
-//! later lines winning. Only the colours are taken. A slot the config leaves
-//! out comes from Catppuccin, so the terminal always has sixteen.
+//! later lines winning. Only the colours are taken, the selection's and the
+//! cursor text's among them. A slot the config leaves out comes from
+//! Catppuccin, so the terminal always has sixteen. A `dark:X,light:Y` pair
+//! is two themes, Ghostty and Ghostty Light.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -9,15 +11,18 @@ use std::sync::OnceLock;
 use super::builtin::required;
 use super::{Theme, color};
 
-/// The config's colours as a theme, read once per launch. `None` without a
-/// config, or one that names no background and foreground.
-pub(crate) fn ghostty() -> Option<&'static Theme> {
-    static THEME: OnceLock<Option<Theme>> = OnceLock::new();
-    THEME.get_or_init(read).as_ref()
+/// The config's colours as themes, read once per launch: none without a
+/// config, or with one that names no background and foreground; two for a
+/// light and dark pair.
+pub(crate) fn ghostty() -> &'static [Theme] {
+    static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
+    THEMES.get_or_init(read)
 }
 
-fn read() -> Option<Theme> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
+fn read() -> Vec<Theme> {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return Vec::new();
+    };
     let config_home = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty())
@@ -26,7 +31,7 @@ fn read() -> Option<Theme> {
 }
 
 /// `read` for an explicit home and XDG config directory.
-fn read_in(home: &Path, config_home: &Path) -> Option<Theme> {
+fn read_in(home: &Path, config_home: &Path) -> Vec<Theme> {
     let mac = home.join("Library/Application Support/com.mitchellh.ghostty");
     let main = [
         config_home.join("ghostty/config"),
@@ -35,19 +40,27 @@ fn read_in(home: &Path, config_home: &Path) -> Option<Theme> {
         mac.join("config.ghostty"),
     ]
     .into_iter()
-    .find(|path| path.is_file())?;
-    let own = super::read_config(&main)?;
+    .find(|path| path.is_file());
+    let Some((main, own)) = main.and_then(|main| super::read_config(&main).map(|own| (main, own)))
+    else {
+        return Vec::new();
+    };
     let mut texts = vec![own];
     texts.extend(includes(&main, &texts[0], home));
     let joined = texts.join("\n");
-    let themed = theme_file(&joined, config_home).and_then(|path| super::read_config(&path));
-    parse(
-        &themed
-            .into_iter()
-            .chain(texts)
-            .collect::<Vec<_>>()
-            .join("\n"),
-    )
+    // The config's own lines win over either theme file's.
+    let with = |file: Option<PathBuf>| {
+        let themed = file.and_then(|path| super::read_config(&path));
+        let all: Vec<String> = themed.into_iter().chain(texts.iter().cloned()).collect();
+        parse(&all.join("\n"))
+    };
+    let (first, light) = theme_files(&joined, config_home);
+    let light = light.and_then(|file| with(Some(file))).map(|theme| Theme {
+        id: "ghostty-light",
+        name: "Ghostty Light",
+        ..theme
+    });
+    with(first).into_iter().chain(light).collect()
 }
 
 /// `key = value` lines, comments and blanks skipped, values unquoted.
@@ -84,26 +97,24 @@ pub(super) fn hex(value: &str) -> Option<u32> {
 /// The colours in `text` as a theme. Later lines win; a line that isn't a
 /// colour leaves the earlier one standing.
 pub(super) fn parse(text: &str) -> Option<Theme> {
-    let (mut background, mut foreground, mut cursor, mut bold) = (None, None, None, None);
+    let mut named = [None; NAMED.len()];
     let mut palette = [None; 16];
     for (key, value) in lines(text) {
-        match key {
-            "background" => background = hex(value).or(background),
-            "foreground" => foreground = hex(value).or(foreground),
-            "cursor-color" => cursor = hex(value).or(cursor),
-            "bold-color" => bold = hex(value).or(bold),
-            "palette" => {
-                if let Some((slot, colour)) = value.split_once('=')
-                    && let Ok(slot) = slot.trim().parse::<usize>()
-                    && let Some(found) = palette.get_mut(slot)
-                    && let Some(colour) = hex(colour)
-                {
-                    *found = Some(colour);
-                }
-            }
-            _ => {}
+        if key == "palette" {
+            set_palette(&mut palette, value);
+        } else if let Some(at) = NAMED.iter().position(|name| *name == key) {
+            named[at] = hex(value).or(named[at]);
         }
     }
+    let [
+        background,
+        foreground,
+        cursor,
+        cursor_text,
+        bold,
+        selection,
+        selection_fg,
+    ] = named;
     let (background, foreground) = (background?, foreground?);
     let dark = color(background).luminance() < 0.4;
     let mut ansi = required(if dark {
@@ -127,9 +138,34 @@ pub(super) fn parse(text: &str) -> Option<Theme> {
         cursor: cursor.unwrap_or(foreground),
         // The blue slot: a cursor is often the foreground, which no wash reads on.
         accent: ansi[4],
-        selection: None,
+        selection,
         bold,
+        selection_fg,
+        cursor_text,
     })
+}
+
+/// The keys `parse` reads one colour from, in the order it unpacks them.
+const NAMED: [&str; 7] = [
+    "background",
+    "foreground",
+    "cursor-color",
+    "cursor-text",
+    "bold-color",
+    "selection-background",
+    "selection-foreground",
+];
+
+/// A `palette = N=#rrggbb` line's colour into slot `N`; anything else
+/// leaves the palette as it was.
+fn set_palette(palette: &mut [Option<u32>; 16], value: &str) {
+    if let Some((slot, colour)) = value.split_once('=')
+        && let Ok(slot) = slot.trim().parse::<usize>()
+        && let Some(found) = palette.get_mut(slot)
+        && let Some(colour) = hex(colour)
+    {
+        *found = Some(colour);
+    }
 }
 
 /// The texts of `config-file` includes, in order. Ghostty marks an optional
@@ -154,18 +190,28 @@ fn includes(main: &Path, text: &str, home: &Path) -> Vec<String> {
         .collect()
 }
 
-/// The file the last `theme` line names: the dark one of a `dark:X,light:Y`
-/// pair, by path or from the user's and Ghostty's own theme folders.
-fn theme_file(text: &str, config_home: &Path) -> Option<PathBuf> {
-    let value = lines(text).filter(|(key, _)| *key == "theme").last()?.1;
-    let name = if value.contains(':') {
-        value
-            .split(',')
-            .find_map(|part| part.trim().strip_prefix("dark:"))?
-    } else {
-        value
+/// The files the last `theme` line names: the one theme, or the dark and
+/// light of a `dark:X,light:Y` pair, by path or from the user's and
+/// Ghostty's own theme folders.
+fn theme_files(text: &str, config_home: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let Some((_, value)) = lines(text).filter(|(key, _)| *key == "theme").last() else {
+        return (None, None);
+    };
+    if !value.contains(':') {
+        return (theme_file(value, config_home), None);
     }
-    .trim();
+    let half = |mode: &str| {
+        let name = value
+            .split(',')
+            .find_map(|part| part.trim().strip_prefix(mode))?;
+        theme_file(name, config_home)
+    };
+    (half("dark:"), half("light:"))
+}
+
+/// The theme file `name` names, by path or in a theme folder.
+fn theme_file(name: &str, config_home: &Path) -> Option<PathBuf> {
+    let name = name.trim();
     if name.is_empty() {
         return None;
     }
@@ -244,16 +290,42 @@ font-size = 14
             "theme = dark:Mine,light:Other\nconfig-file = ?\"extra\"\nbackground = #222222",
         )
         .unwrap();
-        let theme = read_in(&dir, &config_home).expect("a theme");
+        std::fs::write(
+            config_home.join("ghostty/themes/Other"),
+            "background = #fdf6e3\nforeground = #586e75\npalette = 4=#268bd2",
+        )
+        .unwrap();
+        let themes = read_in(&dir, &config_home);
         std::fs::remove_dir_all(&dir).unwrap();
+        let [theme, light] = themes.as_slice() else {
+            panic!("a dark and a light theme: {themes:?}");
+        };
         assert_eq!(theme.background, 0x0022_2222);
         assert_eq!(theme.foreground, 0x00dd_dddd);
         assert_eq!(theme.accent, 0x0012_3456);
+        assert_eq!((theme.id, light.id), ("ghostty", "ghostty-light"));
+        assert_eq!(light.accent, 0x0026_8bd2, "the light half's own palette");
+        assert_eq!(
+            light.background, 0x0022_2222,
+            "the config's lines still win"
+        );
+    }
+
+    #[test]
+    fn selection_and_cursor_text_come_through() {
+        let theme = parse(
+            "background = #000\nforeground = #fff\nselection-background = #33467c\n\
+             selection-foreground = #c0caf5\ncursor-text = #1a1b26",
+        )
+        .expect("a theme");
+        assert_eq!(theme.selection, Some(0x0033_467c));
+        assert_eq!(theme.selection_fg, Some(0x00c0_caf5));
+        assert_eq!(theme.cursor_text, Some(0x001a_1b26));
     }
 
     #[test]
     fn no_config_is_no_theme() {
         let dir = std::env::temp_dir().join("phux-rune-ghostty-none");
-        assert_eq!(read_in(&dir, &dir), None);
+        assert!(read_in(&dir, &dir).is_empty());
     }
 }

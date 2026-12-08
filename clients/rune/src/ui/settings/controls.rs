@@ -110,6 +110,25 @@ pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
     )
 }
 
+pub(super) fn line_height(desk: &Desk, t: &Tokens) -> El {
+    let (low, high) = crate::grid::LINE_HEIGHTS;
+    stepper(
+        t,
+        &Stepper {
+            key: "line-height",
+            title: "Line height",
+            shown: format!("{:.2}", desk.settings.terminal.line_height),
+            value: f64::from(desk.settings.terminal.line_height),
+            range: (f64::from(low), f64::from(high)),
+            step: Desk::step_line_height,
+            limit: |d, max| {
+                let (low, high) = crate::grid::LINE_HEIGHTS;
+                d.set_line_height(if max { high } else { low });
+            },
+        },
+    )
+}
+
 pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
     let sizes = INTERFACE_SIZES;
     stepper(

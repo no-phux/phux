@@ -3544,6 +3544,7 @@ dependencies = [
  "phux-client-core",
  "phux-config-core",
  "phux-core",
+ "phux-design",
  "phux-dial",
  "phux-perf",
  "phux-protocol",
