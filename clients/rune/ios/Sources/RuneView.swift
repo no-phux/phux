@@ -73,13 +73,15 @@ final class RuneView: UIView {
             self?.bridge?.attach(file, request: request)
             self?.wake()
         }
-        // The text size and contrast are the view's own traits; the
-        // appearance is the scene's (see `systemDark`).
-        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self]) {
+        // The text size, contrast and Bold Text are the view's own traits;
+        // the appearance is the scene's (see `systemDark`).
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self, UITraitAccessibilityContrast.self,
+                                 UITraitLegibilityWeight.self]) {
             (view: RuneView, _:UITraitCollection) in view.refresh()
         }
         for name in [UIAccessibility.reduceMotionStatusDidChangeNotification,
-                     UIAccessibility.reduceTransparencyStatusDidChangeNotification] {
+                     UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+                     UIAccessibility.boldTextStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self,selector:#selector(preferencesChanged),name:name,object:nil)
         }
         tick.owner = self
@@ -119,6 +121,7 @@ final class RuneView: UIView {
             bridge?.traits(dark: systemDark, reducedMotion: UIAccessibility.isReduceMotionEnabled,
                            increasedContrast: traitCollection.accessibilityContrast == .high,
                            reduceTransparency: UIAccessibility.isReduceTransparencyEnabled,
+                           boldText: traitCollection.legibilityWeight == .bold || UIAccessibility.isBoldTextEnabled,
                            contentSize: traitCollection.preferredContentSizeCategory)
             drawFrame()
         } catch { fail(error) }

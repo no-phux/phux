@@ -487,6 +487,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
     reduced_motion: bool,
     increased_contrast: bool,
     reduce_transparency: bool,
+    bold_text: bool,
     content_size: *const c_char,
 ) {
     attempt(|| {
@@ -496,7 +497,7 @@ pub unsafe extern "C" fn phux_rune_ios_traits(
         rt.set_system_dark(dark);
         rt.set_system_reduced_motion(reduced_motion);
         rt.set_system_increased_contrast(increased_contrast);
-        mobile::set_accessibility(rt, reduce_transparency, content_size);
+        mobile::set_accessibility(rt, reduce_transparency, bold_text, content_size);
         Ok(())
     });
 }

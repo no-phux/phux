@@ -170,15 +170,18 @@ pub fn path_changed(rt: &mut rune::Runtime<State>) {
 }
 
 /// The system's accessibility settings Rune has no API for:
-/// Reduce Transparency and the text size, as a `UIContentSizeCategory`
-/// raw value. The phone's tokens read them; a change draws a frame.
+/// Reduce Transparency, Bold Text and the text size, as a
+/// `UIContentSizeCategory` raw value. The phone's tokens read them; a
+/// change draws a frame.
 pub fn set_accessibility(
     rt: &mut rune::Runtime<State>,
     reduce_transparency: bool,
+    bold_text: bool,
     content_size: &str,
 ) {
     rt.update_if(|state, tx| {
-        let changed = state.set_accessibility(reduce_transparency, content_size);
+        let changed = state.set_accessibility(reduce_transparency, content_size)
+            | state.set_bold_text(bold_text);
         if changed {
             tx.instant();
         }
