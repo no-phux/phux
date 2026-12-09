@@ -319,7 +319,7 @@ impl NewRemote {
                 Endpoint::Quic(_) | Endpoint::Ws(_) | Endpoint::Iroh(_) => Some(direct.to_owned()),
                 Endpoint::Ssh(_) => {
                     return Err(format!(
-                        "direct endpoint {direct} must be quic:// or wss://, not ssh://"
+                        "direct endpoint {direct} must be quic://, wss:// or iroh://, not ssh://"
                     ));
                 }
             },
