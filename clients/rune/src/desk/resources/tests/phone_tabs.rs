@@ -129,6 +129,20 @@ fn rename_to(rt: &mut Runtime<Desk>, name: &str) {
 }
 
 #[test]
+fn saving_a_tab_rename_unedited_leaves_its_pane_named() {
+    let (client, mut rt) = two_tabs();
+    rt.update(|d, tx| d.phone_action(Shortcut::RenameTab, tx));
+    let field = rt.state.connection.tabs.rename_field.text.clone();
+    rename_to(&mut rt, &field);
+    let commands = sent_commands(&client);
+    assert!(
+        renamed(&commands).is_empty(),
+        "no pane rename: {commands:?}"
+    );
+    assert!(group_names(&commands).is_empty(), "no arrangement write");
+}
+
+#[test]
 fn renaming_a_tab_of_one_terminal_names_that_terminal_and_empty_restores_it() {
     let (client, mut rt) = two_tabs();
     rename_to(&mut rt, "logs");

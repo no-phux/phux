@@ -91,6 +91,7 @@ impl Desk {
     pub fn submit_rename(&mut self, tx: &mut Tx) {
         let name = self.connection.tabs.rename_field.text.trim().to_owned();
         let target = self.connection.tabs.renaming.clone();
+        let from = self.connection.tabs.rename_from.trim().to_owned();
         self.cancel_rename();
         tx.blur();
         let (Some(target), Some(client)) = (target, self.connection.client.clone()) else {
@@ -104,8 +105,13 @@ impl Desk {
                     self.say(NoticeKind::Error, "Rename failed. Try again.");
                 }
             }
+            // Saved unedited, as Esc: nothing to change. A pane's own name
+            // is cleared only by emptying a name its tab gave it.
+            Renaming::Tab(_) if name == from => {}
             Renaming::Tab(id) => {
-                self.name_lone_terminal(&client, id, &name);
+                if !name.is_empty() || !from.is_empty() {
+                    self.name_lone_terminal(&client, id, &name);
+                }
                 if let Some((session, mut doc)) = self.arrangement(&client) {
                     if let Some(group) = doc.groups.iter_mut().find(|g| g.id == id) {
                         group.name = name;
