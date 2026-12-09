@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
 use phux_client::layout_ops::{LayoutOps, LayoutOpsError};
-use phux_protocol::ids::{ResourceId, SessionId};
+use phux_protocol::ids::ResourceId;
 
 const SESSION: &str = "work";
 const POLL: Duration = Duration::from_millis(50);
@@ -101,7 +101,8 @@ impl QuicServer {
             let mut conn = Connection::connect(&self.inner.socket)
                 .await
                 .expect("connect layout writer");
-            LayoutOps::new(&mut conn, SessionId::new(1), 1)
+            let session = common::session_id(&mut conn, SESSION).await;
+            LayoutOps::new(&mut conn, session, 1)
                 .write_and_confirm(workspace)
                 .await
                 .expect("write layout");
@@ -111,7 +112,8 @@ impl QuicServer {
     fn read_layout(&self) -> Result<ArrangementDoc, LayoutOpsError> {
         common::runtime().block_on(async {
             let mut conn = Connection::connect(&self.inner.socket).await?;
-            let result = LayoutOps::new(&mut conn, SessionId::new(1), 1).read().await;
+            let session = common::session_id(&mut conn, SESSION).await;
+            let result = LayoutOps::new(&mut conn, session, 1).read().await;
             drop(conn);
             result
         })

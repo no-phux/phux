@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
 use phux_client::layout_ops::{LayoutOps, LayoutOpsError};
-use phux_protocol::ids::{ResourceId, SessionId};
+use phux_protocol::ids::ResourceId;
 
 const SESSION: &str = "work";
 const POLL: Duration = Duration::from_millis(50);
@@ -67,7 +67,8 @@ impl IsolatedServer {
             let mut conn = Connection::connect(&self.socket)
                 .await
                 .expect("connect layout client");
-            LayoutOps::new(&mut conn, SessionId::new(1), 1)
+            let session = common::session_id(&mut conn, SESSION).await;
+            LayoutOps::new(&mut conn, session, 1)
                 .write_and_confirm(&ArrangementDoc::single(pane.clone()))
                 .await
                 .expect("seed layout");
@@ -82,16 +83,8 @@ impl IsolatedServer {
         let runtime = crate::common::runtime();
         runtime.block_on(async {
             let mut conn = Connection::connect(&self.socket).await?;
-            let snapshot = phux_client::state::get_state_on(&mut conn)
-                .await?
-                .into_parts()
-                .0;
-            let session = snapshot
-                .sessions
-                .iter()
-                .find(|session| session.name == session_name)
-                .unwrap_or_else(|| panic!("session {session_name:?} missing from snapshot"));
-            let result = LayoutOps::new(&mut conn, session.id, 1).read().await;
+            let session = common::session_id(&mut conn, session_name).await;
+            let result = LayoutOps::new(&mut conn, session, 1).read().await;
             drop(conn);
             result
         })
