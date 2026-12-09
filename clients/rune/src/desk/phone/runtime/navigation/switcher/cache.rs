@@ -197,3 +197,50 @@ fn a_reconnect_keeps_the_previewed_session_and_only_its_loss_dead_ends() {
     assert!(rt.state.switcher_selection().is_none());
     assert!(rt.find("phone-switcher-card").is_none());
 }
+
+/// A session left keeps its live frame, which holds a typed space as one;
+/// read back on the way to it again, the same screen leaves the cell
+/// empty. The kept picture stays: nothing crossfades into itself.
+#[test]
+fn a_session_left_and_read_back_unchanged_keeps_its_picture() {
+    let (client, mut rt, read) = opened_and_stepped();
+    let rows = ["$ cargo test", "test result: ok.  12 passed", "$ "];
+    let session = rt.state.switcher_selection().unwrap().0.clone();
+    let left = rt.state.read_screen(&rows, ResourceId::local(4));
+    let left = crate::desk::phone::previews::typed_spaces(left);
+    rt.update(|d, _| {
+        let key = d.preview_key(&session);
+        d.keep_preview(key, std::sync::Arc::clone(&left));
+    });
+    assert_eq!(shown(&rt).as_deref(), Some("$ cargo test"));
+    assert!(answer_read(&mut rt, &client, read, &rows));
+    let kept = rt.state.cached_session_preview(&session).expect("kept");
+    assert!(std::sync::Arc::ptr_eq(&kept.frame, &left), "held still");
+}
+
+/// Right after a resume the connection is ahead of the view: no read can
+/// go out yet. The card waits (its caption delayed) rather than saying
+/// there is no preview, and reads once the view catches up.
+#[test]
+fn a_read_the_connection_cannot_send_yet_waits_instead_of_failing() {
+    let (client, mut rt) = detailed();
+    rt.set_system_reduced_motion(true);
+    settle_ticks(&mut rt);
+    let _ = client.take_outbound();
+    // The view is behind the connection, as before a resume's topology.
+    rt.update(|d, _| d.connection.view_epoch += 1);
+    tap(&mut rt, "phone-place", 0.1);
+    tap(&mut rt, "phone-switcher-next", 0.3);
+    assert_eq!(reads(&client), [], "nothing sent on a stale view");
+    assert!(matches!(picture(&rt), Picture::Waiting));
+    assert!(rt.find("phone-switcher-missing").is_none());
+    // The view catches up: the switcher reads it then.
+    rt.update(|d, _| d.connection.view_epoch -= 1);
+    settle_ticks(&mut rt);
+    rt.update(|d, tx| {
+        d.settle_switcher(tx);
+    });
+    let read = read_request(&client, 4);
+    assert!(answer_read(&mut rt, &client, read, &["api ready"]));
+    assert_eq!(shown(&rt).as_deref(), Some("api ready"));
+}

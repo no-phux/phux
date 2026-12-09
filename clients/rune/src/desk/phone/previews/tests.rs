@@ -6,7 +6,7 @@ use phux_client_runtime::publication::FrameColors;
 use phux_protocol::ids::ResourceId;
 
 use super::screen::{colors, screen_frame};
-use super::{KEPT, Preview, PreviewKey, Previews};
+use super::{KEPT, Preview, PreviewKey, Previews, typed_spaces};
 
 fn theme() -> phux_client_runtime::engine::TerminalTheme {
     phux_client_runtime::engine::TerminalTheme {
@@ -125,4 +125,27 @@ fn only_the_most_recent_sessions_are_kept() {
             .get(&PreviewKey::of(2, &session(2, "s2")))
             .is_none()
     );
+}
+
+/// A live terminal keeps a typed space as one; the same screen read back
+/// leaves the cell empty. Both are the same picture: the same revision,
+/// anchored on the same row, so a return to a session left holds still.
+#[test]
+fn a_live_frame_and_its_read_back_are_the_same_picture() {
+    let json = serde_json::json!({
+        "cols": 12, "rows": 4,
+        "cursor": { "x": 0, "y": 0, "visible": false },
+        "lines": ["$ ls -la", "a  b", "", ""]
+    });
+    let live = Preview::new(typed_spaces(read(&json)));
+    let back = Preview::new(read(&json));
+    assert_eq!(live.frame.row_text(3), "", "a row of spaces says nothing");
+    assert_eq!(live.revision, back.revision);
+    assert_eq!(live.anchor, back.anchor);
+    assert_eq!(back.anchor, 1, "the last row with words");
+    let key = PreviewKey::of(1, &session(1, "work"));
+    let mut previews = Previews::default();
+    previews.put(key.clone(), live.clone());
+    previews.put(key.clone(), back);
+    assert!(Arc::ptr_eq(&previews.get(&key).unwrap().frame, &live.frame));
 }

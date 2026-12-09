@@ -236,8 +236,11 @@ impl Desk {
 /// prompt under its output and a full-screen program both anchor well.
 fn anchor(frame: &GridFrame) -> u16 {
     let cols = usize::from(frame.cols.max(1));
-    let worded = (frame.buffer.cells.chunks(cols))
-        .rposition(|row| row.iter().any(|cell| cell.utf8_len > 0))
+    let rows = frame.buffer.cells.len() / cols;
+    let worded = (0..rows)
+        .rposition(|row| {
+            (row * cols..(row + 1) * cols).any(|at| !blank(frame.buffer.cell_text(at)))
+        })
         .and_then(|row| u16::try_from(row).ok())
         .unwrap_or(0);
     let cursor = if frame.cursor.visible {
@@ -248,8 +251,14 @@ fn anchor(frame: &GridFrame) -> u16 {
     worded.max(cursor).min(frame.rows.saturating_sub(1))
 }
 
+/// A cell's text shows nothing: empty, or a space. A live terminal keeps a
+/// typed space as one; a screen read back leaves the cell empty.
+fn blank(text: &[u8]) -> bool {
+    text.iter().all(u8::is_ascii_whitespace)
+}
+
 /// The words and styles a frame shows, hashed: a live frame and the same
-/// screen read back hash alike.
+/// screen read back hash alike, a typed space and an empty cell the same.
 fn revision(frame: &GridFrame) -> u64 {
     const STYLE: u32 = CELL_BOLD
         | CELL_ITALIC
@@ -264,7 +273,8 @@ fn revision(frame: &GridFrame) -> u64 {
     let buffer = &frame.buffer;
     for (index, cell) in buffer.cells.iter().enumerate() {
         let meta = buffer.metadata.get(index).copied().unwrap_or_default();
-        buffer.cell_text(index).hash(&mut state);
+        let text = buffer.cell_text(index);
+        (if blank(text) { &[][..] } else { text }).hash(&mut state);
         (cell.flags & STYLE, cell.underline > 0).hash(&mut state);
         let fg = [cell.foreground_r, cell.foreground_g, cell.foreground_b];
         let bg = [cell.background_r, cell.background_g, cell.background_b];
@@ -282,6 +292,23 @@ const fn ink(kind: u8, index: u8, rgb: [u8; 3]) -> (u8, [u8; 3]) {
         COLOR_KIND_RGB => (COLOR_KIND_RGB, rgb),
         other => (other, [0; 3]),
     }
+}
+
+/// `frame` as a live terminal holds it: every empty cell a typed space,
+/// as a shell's prompt or a program that paints its whole screen leaves
+/// it.
+#[cfg(test)]
+pub(crate) fn typed_spaces(frame: Arc<GridFrame>) -> Arc<GridFrame> {
+    let mut frame = Arc::try_unwrap(frame).expect("a frame of its own");
+    let buffer = &mut frame.buffer;
+    for cell in &mut buffer.cells {
+        if cell.utf8_len == 0 && cell.wide != 2 {
+            cell.utf8_offset = u32::try_from(buffer.utf8.len()).unwrap_or(u32::MAX);
+            cell.utf8_len = 1;
+            buffer.utf8.push(b' ');
+        }
+    }
+    Arc::new(frame)
 }
 
 #[cfg(test)]

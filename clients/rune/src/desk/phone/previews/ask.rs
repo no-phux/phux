@@ -18,7 +18,8 @@ pub(crate) const LOADING_DELAY: f32 = 0.22;
 pub(crate) enum Picture {
     /// The terminal as it looks; `live` when it is the grid on screen.
     Shown { preview: Preview, live: bool },
-    /// Asked for, nothing kept yet.
+    /// On its way, nothing kept yet: asked for, or to be asked once the
+    /// connection allows.
     Waiting,
     /// Nothing to show: no terminal, or its read failed.
     Missing,
@@ -46,12 +47,16 @@ impl Desk {
                 live: false,
             };
         }
-        let key = self.preview_key(session);
-        let Some(phone) = self.phone.as_ref() else {
-            return Picture::Missing;
-        };
-        let unread = phone.switcher.as_ref().is_some_and(|page| page.unread);
-        if phone.previews.asking(&key) && !unread {
+        // Only a session with no terminal, or whose read failed, has
+        // nothing coming. A read not sent yet (a reconnect the view has not
+        // caught up with) is on its way, as `follow_reconnect` asks again.
+        let unread = (self.phone.as_ref())
+            .and_then(|phone| phone.switcher.as_ref())
+            .is_some_and(|page| page.unread);
+        let id = session.id;
+        let terminal =
+            (self.addressable().iter()).any(|r| r.session_id == id && r.kind.is_terminal());
+        if terminal && !unread {
             Picture::Waiting
         } else {
             Picture::Missing
@@ -163,9 +168,19 @@ impl Desk {
             return;
         }
         let terminal = phux_protocol::ids::ResourceId::local(session.id);
+        let frame = self.read_screen(rows, terminal);
+        self.keep_preview(key, frame);
+    }
+
+    /// `rows` on an 80 by 24 screen of `terminal`, as a read answers them.
+    #[cfg(test)]
+    pub(crate) fn read_screen(
+        &self,
+        rows: &[&str],
+        terminal: phux_protocol::ids::ResourceId,
+    ) -> std::sync::Arc<phux_client_runtime::publication::GridFrame> {
+        let json = serde_json::json!({ "cols": 80, "rows": 24, "lines": rows }).to_string();
         let colors = screen::colors(self.shown_frame().as_deref(), &self.terminal_theme());
-        if let Some(frame) = screen::screen_frame(&json, terminal, colors) {
-            self.keep_preview(key, frame);
-        }
+        screen::screen_frame(&json, terminal, colors).expect("a screen")
     }
 }
