@@ -184,11 +184,14 @@ phux agent answer --id deploy-7 --choice 1 --json @1
 
 `--text TEXT` must match a suggestion unless `--allow-unlisted`. phux checks
 the pane still asks that `id` right before typing the answer as one paste
-plus Enter. On refusal nothing is typed; branch on `error.code`:
+plus Enter, and that the asker has not gone: when the pane's own shell has
+its foreground again, the question is closed and withdrawn instead, so the
+answer never runs as a command. A delivered answer withdraws its question.
+On refusal nothing is typed; branch on `error.code`:
 
 | Code | Do |
 | --- | --- |
-| `ask_stale`, `no_active_ask` | The agent moved on. Read the pane again. |
+| `ask_stale`, `no_active_ask` | The agent moved on or left. Read the pane again. |
 | `unlisted_answer`, `choice_out_of_range`, `no_suggestions` | Pick from `suggestions`, or pass `--allow-unlisted`. |
 | `answer_refused` | Safe to retry. |
 | `answer_delivery_unknown` (exit 3) | Part may have arrived. Do not resend; read the pane. |

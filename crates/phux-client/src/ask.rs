@@ -144,8 +144,27 @@ pub async fn withdraw(
     }
 }
 
+/// Whether `pane`'s own shell has its foreground again, per the server's
+/// occupant record: whatever asked has gone, and a typed answer would run as
+/// a command. `false` when the record is absent or unreadable.
+///
+/// # Errors
+///
+/// Transport failure.
+pub async fn asker_gone(conn: &mut Connection, pane: &ResourceId) -> Result<bool, AttachError> {
+    use crate::agent_meta::{RESOURCE_PANE_OCCUPANT_KEY, parse_pane_occupant};
+    use crate::attach::connection::Answer;
+    use phux_protocol::wire::frame::Scope;
+    let scope = Scope::Resource(pane.clone());
+    let reply = (conn.request_metadata(1, scope, RESOURCE_PANE_OCCUPANT_KEY.to_owned())).await?;
+    Ok(match reply.into_parts().0 {
+        Answer::Ok(Some(bytes)) => parse_pane_occupant(&bytes).is_some_and(|o| o.is_pane_shell),
+        _ => false,
+    })
+}
+
 pub use phux_client_core::ask::{
-    AskMarker, MAX_ANSWER_BYTES, answer_text_refusal, parse_ask_title,
+    AskMarker, MAX_ANSWER_BYTES, QUESTION_CLOSED, answer_text_refusal, parse_ask_title,
 };
 
 /// The input batch that answers an ask with `text`: one trusted paste, then

@@ -88,6 +88,10 @@ pub fn parse_ask_title(title: &str) -> Option<AskMarker> {
 /// side's own ceiling); longer is prose, for `phux agent prompt`.
 pub const MAX_ANSWER_BYTES: usize = 4096;
 
+/// The refusal when the pane's own shell has its foreground again: whatever
+/// asked has gone, so an answer typed now would run as a shell command.
+pub const QUESTION_CLOSED: &str = "this question was closed; nothing is waiting for it";
+
 /// Why `text` cannot be typed as an answer. A line break becomes an extra
 /// submission on a pane without bracketed paste, which no client can
 /// observe, so it is refused outright.

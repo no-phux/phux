@@ -11,6 +11,19 @@ fn await_title(server: &ServerGuard, target: &str, prefix: &str) -> String {
     }
 }
 
+/// The detector's first occupant record for `target` (`@N`).
+fn await_occupant(server: &ServerGuard, target: &str) -> phux_client::agent_meta::PaneOccupantRecord {
+    let pane = phux_protocol::ids::ResourceId::local(target[1..].parse().expect("pane id"));
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("runtime");
+    crate::common::await_value(
+        "the pane's occupant record",
+        DETECT_DEADLINE,
+        || rt.block_on(phux_client::agent_meta::read_pane_occupant(&server.socket, &pane)),
+        Option::is_some,
+    )
+    .expect("an occupant record")
+}
+
 /// Wait until `file` holds `lines` lines and return it.
 fn await_lines(file: &std::path::Path, lines: usize) -> String {
     crate::common::await_value(
@@ -64,6 +77,10 @@ fn a_phux_ask_question_is_answered_once() {
     common::write_executable(&script, format!("#!/bin/sh\ncat > '{}'\n", out.display()));
     let server = ServerGuard::start("phux-ask");
     let target = format!("@{}", server.spawn_pane(&script));
+    // A `#!/bin/sh` script as the pane's own process is a program waiting
+    // on input, not the pane's shell: the answer still reaches it.
+    let occupant = await_occupant(&server, &target);
+    assert!(!occupant.is_pane_shell, "{occupant:?}");
     server.success(&[
         "ask", "--id", "q3", "--suggest", "Yes", "--suggest", "No", &target, "Deploy?",
     ]);
@@ -79,4 +96,20 @@ fn a_phux_ask_question_is_answered_once() {
     assert!(!questions().contains("\"q3\""), "{}", questions());
     assert_ne!(server.run(&choose).0, 0, "an answered question is closed");
     assert_eq!(await_lines(&out, 1), "No\n", "one answer, typed once");
+}
+
+#[test]
+#[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
+fn an_answer_to_a_shell_whose_asker_is_gone_is_never_typed() {
+    let server = ServerGuard::start("ask-gone");
+    let target = format!("@{}", server.spawn_pane(std::path::Path::new("/bin/sh")));
+    assert!(await_occupant(&server, &target).is_pane_shell, "an interactive sh");
+    server.success(&["ask", "--id", "q1", "--suggest", "Yes", &target, "Deploy?"]);
+    let (code, _, stderr) = server.run(&["agent", "answer", "--id", "q1", "--choice", "1", &target]);
+    assert_ne!(code, 0, "refused");
+    assert!(stderr.contains("question was closed"), "{stderr}");
+    let questions = server.run_with_env(&["agent", "questions", &target], &[]);
+    assert!(!questions.contains("\"q1\""), "the dead question is withdrawn: {questions}");
+    let shot = server.run_with_env(&["snapshot", &target], &[]);
+    assert!(!shot.contains("Yes"), "nothing typed: {shot}");
 }
