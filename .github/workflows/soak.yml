@@ -8,6 +8,12 @@
 # Nightly it soaks the newest stable release. Dispatch it with a tag first to
 # promote another one. The result is a status, not an artifact, so a newer
 # failing run on the same commit withdraws an older pass.
+#
+# Beside the gate, two jobs run the long multi-client release soak
+# (docs/development.md#release-soak) on the same candidate: an hour of it,
+# and half an hour each way against the previous release (its clients on the
+# candidate's server, the candidate's clients on its server). They fail the
+# run but set no status, so they do not gate promotion.
 name: soak
 
 on:
@@ -84,3 +90,137 @@ jobs:
           gh api "repos/${GITHUB_REPOSITORY}/statuses/$(git rev-parse HEAD)" \
             -f state="$STATE" -f context=soak -f description="soak of $REF: $STATE" \
             -f target_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+
+  long-soak:
+    name: release soak 1h ${{ inputs.ref || 'latest stable' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Choose the candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ -z $REF ]]; then REF="$(gh release view --json tagName --jq .tagName)"; fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate.outputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: test
+      - name: just soak-long 1h
+        run: nix develop -c just soak-long 1h --artifacts "$RUNNER_TEMP/release-soak"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: release-soak-1h
+          path: ${{ runner.temp }}/release-soak
+          if-no-files-found: ignore
+
+  peer-soak:
+    name: release soak vs previous release ${{ inputs.ref || 'latest stable' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - name: Choose the candidate
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [[ -z $REF ]]; then REF="$(gh release view --json tagName --jq .tagName)"; fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.candidate.outputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the previous release
+        id: previous
+        run: |
+          set -euo pipefail
+          prev="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD^)"
+          echo "tag=$prev" >> "$GITHUB_OUTPUT"
+          if git cat-file -e "$prev:crates/phux-server/examples/release_soak/main.rs" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/previous" "$prev"
+          else
+            echo "::notice::$prev predates the release soak harness; nothing to pair with"
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: ./.github/actions/setup-rust-lane
+        if: ${{ !steps.previous.outputs.skip }}
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: test
+      - name: Build both harnesses
+        if: ${{ !steps.previous.outputs.skip }}
+        env:
+          PREV: ${{ steps.previous.outputs.tag }}
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$PWD/target"
+          build() {
+            (cd "$1" && nix develop -c \
+              cargo build --release -p phux-server --example release_soak)
+            cp target/release/examples/release_soak "$RUNNER_TEMP/$2"
+          }
+          build "$RUNNER_TEMP/previous" soak-previous
+          build . soak-candidate
+          echo "candidate $(git describe --tags), previous $PREV"
+      # Each pairing runs a throwaway QUIC server from one release and the
+      # other release's eight clients against it. A wildcard bind makes
+      # `serve` mint the bearer `--connect` requires; clients dial loopback.
+      - name: Soak each way
+        if: ${{ !steps.previous.outputs.skip }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-soak"
+          pair() { # server-binary client-binary port name
+            local dir # short: the server's socket path must stay under 100 bytes
+            dir="$(mktemp -d /tmp/soak.XXXXXX)"
+            "$RUNNER_TEMP/$1" serve --dir "$dir" --quic "0.0.0.0:$3" > "$out-$4.serve.log" 2>&1 &
+            local server=$!
+            for _ in $(seq 120); do
+              [[ -s $dir/announce.json ]] || ! kill -0 $server 2>/dev/null && break
+              sleep 5
+            done
+            [[ -s $dir/announce.json ]] || {
+              echo "::error::$4: server never announced"; tail -20 "$out-$4.serve.log"
+              kill -INT $server 2>/dev/null; return 1
+            }
+            local status=0
+            "$RUNNER_TEMP/$2" --duration 30m --artifacts "$out/$4" \
+              --connect "quic://127.0.0.1:$3" \
+              --token "$(jq -r .token "$dir/announce.json")" \
+              --pin "$(jq -r .pin "$dir/announce.json")" || status=$?
+            kill -INT $server; wait $server || true
+            cp "$dir/server-rss.jsonl" "$out/$4/" 2>/dev/null || true
+            return $status
+          }
+          mkdir -p "$out"
+          pair soak-candidate soak-previous 7444 previous-clients & a=$!
+          pair soak-previous soak-candidate 7445 previous-server & b=$!
+          fail=0
+          wait $a || { echo "::error::previous-release clients on the candidate server failed"; fail=1; }
+          wait $b || { echo "::error::candidate clients on the previous-release server failed"; fail=1; }
+          exit $fail
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && !steps.previous.outputs.skip }}
+        with:
+          name: release-soak-previous-release
+          path: ${{ runner.temp }}/release-soak*
+          if-no-files-found: ignore

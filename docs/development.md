@@ -232,8 +232,9 @@ server.
 ## Release soak
 
 `just soak-long 24h` runs the long multi-client release soak; `just
-soak-long-smoke` runs it for 60 seconds. Both are local only and never run
-in CI. The harness is
+soak-long-smoke` runs it for 60 seconds. Nightly, the `soak` workflow runs
+it for an hour on Linux and for half an hour each way against the previous
+release; the 24-hour run stays local. The harness is
 `crates/phux-server/examples/release_soak/`. Extra flags pass through:
 `just soak-long 24h --clients 8 --rate 200`, and `--help` lists them.
 
