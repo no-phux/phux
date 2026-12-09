@@ -116,14 +116,20 @@ fn run_pair(
         return run_credential_action(&tokens, action, json);
     }
     if json && (secret_file.is_some() || qr) {
-        error!("pair: --json prints the bearer and cannot combine with --qr or --secret-file");
-        return ExitCode::from(2);
+        return crate::commands::json_err::emit(
+            json,
+            &crate::commands::json_err::CliError::new(
+                crate::commands::json_err::codes::USAGE_ERROR,
+                "pair: --json prints the bearer and cannot combine with --qr or --secret-file",
+                "",
+            ),
+            2,
+        );
     }
     if let Some(path) = secret_file.as_deref()
         && let Err(err) = prepare_secret_file(path)
     {
-        error!("pair: {err}");
-        return ExitCode::FAILURE;
+        return super::paired_mode::refuse(json, &err);
     }
     let expires_for = expires.map(|expiry| jiff::SignedDuration::from_secs(expiry.secs_i64()));
     let expires_label = expires.map(|expiry| expiry.to_string());
@@ -133,8 +139,7 @@ fn run_pair(
     // the store is touched. The store's own refusal comes first, in the
     // words a failed mint uses (a retired legacy store names its remedy).
     if let Err(err) = phux_server::auth::TokenStore::load(&tokens) {
-        error!("pair: failed to mint token: {err}");
-        return ExitCode::FAILURE;
+        return super::paired_mode::refuse(json, &format!("failed to mint token: {err}"));
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let expires_at = expires_for.map(|duration| jiff::Timestamp::now() + duration);
@@ -164,8 +169,9 @@ fn run_pair(
         ControlFlow::Break(code) => return code,
         ControlFlow::Continue(enroll) => enroll,
     };
-    let Some(live) = bound_remote_listener(&socket, enable, json) else {
-        return ExitCode::FAILURE;
+    let live = match bound_remote_listener(&socket, enable, json) {
+        Ok(live) => live,
+        Err(code) => return code,
     };
     let addresses = resolve_pair_addresses(host.as_deref(), live);
     // Both explicit camera QR and a QR shown by default must enroll a new
@@ -183,8 +189,7 @@ fn run_pair(
             .then(|| ENROLL_NEEDS_QUIC.to_owned())
     });
     if let Some(refusal) = refusal {
-        error!("pair: {refusal}");
-        return ExitCode::FAILURE;
+        return super::paired_mode::refuse(json, &refusal);
     }
     provision_pairing_certificate(&certificate, &addresses.advertised);
     // A device enrolls trusting the CA its link pins and never learns one,
@@ -196,8 +201,7 @@ fn run_pair(
             .flatten()
             .is_none()
     {
-        error!("pair: {ENROLL_NEEDS_AUTHORITY}");
-        return ExitCode::FAILURE;
+        return super::paired_mode::refuse(json, ENROLL_NEEDS_AUTHORITY);
     }
 
     let Some((minted, ticket)) =

@@ -131,10 +131,15 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
         .await
         {
             Ok(result) => result,
-            Err(err @ AttachError::Io(_)) => {
-                return json_err::report_no_server(json, &err, &socket_path, "wait");
-            }
             Err(err) => {
+                // The target resolved, so the server was up: it stopped under us.
+                let doing = format!("waiting on {selector}");
+                if let Some(stopped) = json_err::Refusal::server_stopped(&err, &doing) {
+                    return stopped.emit(json);
+                }
+                if matches!(err, AttachError::Io(_)) {
+                    return json_err::report_no_server(json, &err, &socket_path, "wait");
+                }
                 error!("wait failed: {err}");
                 return ExitCode::FAILURE;
             }

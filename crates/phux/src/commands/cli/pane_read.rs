@@ -190,8 +190,8 @@ pub(crate) struct WatchArgs {
     pub(crate) until: Vec<String>,
 
     /// Give up after this long (exit 124). A bare number is seconds.
-    /// Subscribing always gets at least 2s. Default: stream until EOF or
-    /// Ctrl-C.
+    /// Subscribing always gets at least 2s. Default: stream until Ctrl-C
+    /// (exit 0); a server that stops or restarts ends the watch with exit 1.
     #[usage(long, value_name = "DURATION")]
     pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
 
