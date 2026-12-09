@@ -177,7 +177,7 @@ fn a_malformed_target_is_a_usage_error_not_a_tty_error() {
         let (code, stderr) = run(&["--remote", target]);
         assert_eq!(code, 2, "target {target:?} must exit 2; stderr={stderr}");
         assert!(
-            !stderr.contains("requires both stdin and stdout to be terminals"),
+            !stderr.contains("needs a terminal to attach"),
             "target {target:?}: a usage error must precede the TTY preflight; got: {stderr}"
         );
         if let Some(needle) = needle {

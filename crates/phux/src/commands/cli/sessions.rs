@@ -136,7 +136,7 @@ pub(crate) struct NewArgs {
 )]
 pub(crate) struct KillArgs {
     /// What to kill (selector).
-    #[usage(complete = crate::commands::completers::targets, group = "kill_what", required_unless = "--server")]
+    #[usage(complete = crate::commands::completers::targets, group = "kill_what")]
     pub(crate) target: Option<String>,
     /// Stop the running server, ending every session it holds. The next
     /// `phux attach`/`new` starts a fresh one.

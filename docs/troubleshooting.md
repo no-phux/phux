@@ -76,7 +76,7 @@ the missing path in `extends`, run `phux config check`, and retry.
 
 ## Attaching
 
-**`interactive use requires both stdin and stdout to be terminals`.** Use
+**`phux needs a terminal to attach, and stdin or stdout isn't one`.** Use
 the headless commands in [Scripting](./scripting.md).
 
 **`refusing to attach from inside one of this server's own panes`.** Switch

@@ -48,6 +48,15 @@ pub(crate) fn run(
     if list {
         return run_list(&config_path, mode, json);
     }
+    if session.is_some() && mode == LaunchMode::Terminal {
+        return json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            "--session works only with --acp",
+            "to start it beside a pane instead: `phux launch INTEGRATION --target SESSION`",
+            crate::exit_codes::EXIT_USAGE,
+        )
+        .emit(json);
+    }
     let Some(integration) = integration else {
         return json_err::Refusal::new(
             json_err::codes::USAGE_ERROR,

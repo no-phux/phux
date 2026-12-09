@@ -101,10 +101,47 @@ fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
         outln!("{}", receipt.local_path.display());
     }
     if completed {
-        ExitCode::SUCCESS
-    } else {
+        return ExitCode::SUCCESS;
+    }
+    if json {
         warn!("download refused: {}", receipt.message);
-        ExitCode::FAILURE
+    } else {
+        let (what, next) = refusal_words(receipt);
+        error!("{what}");
+        hint!("{next}");
+    }
+    ExitCode::FAILURE
+}
+
+/// A refused download in words: what happened to which file, and what to
+/// do next. The server's own words stay for anything else.
+fn refusal_words(receipt: &DownloadReceipt) -> (String, &'static str) {
+    let path = crate::output::quoted(&receipt.remote_path);
+    let on = receipt
+        .host
+        .as_deref()
+        .map_or_else(String::new, |host| format!(" on {host}"));
+    let why = receipt.message.as_str();
+    if why.contains("does not exist") {
+        (
+            format!("{path} doesn't exist{on}"),
+            "check the path; it must be absolute",
+        )
+    } else if why.contains("not a regular file") {
+        (
+            format!("{path}{on} isn't a file"),
+            "name one file; a folder can't be downloaded",
+        )
+    } else if why.contains("not readable") {
+        (
+            format!("phux can't read {path}{on}"),
+            "the server runs as another user; make the file readable to it",
+        )
+    } else {
+        (
+            format!("{path} wasn't downloaded: {why}"),
+            "check the path and try again",
+        )
     }
 }
 

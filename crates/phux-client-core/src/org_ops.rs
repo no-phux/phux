@@ -465,9 +465,11 @@ pub fn refusal_sentence(refusal: &Refusal) -> String {
         Refusal::InvalidArgument { field, reason } => format!("invalid {field}: {reason}"),
         Refusal::NameTaken => "that name is taken".to_owned(),
         Refusal::ExecutionUncertain => {
-            "a lost execution may still be running; resolve it first".to_owned()
+            "it may still be running from before; close it, then try again".to_owned()
         }
-        Refusal::LeaseHeld { .. } => "another principal holds the input lease".to_owned(),
+        Refusal::LeaseHeld { .. } => {
+            "another client controls this pane; wait, or ask it to hand control back".to_owned()
+        }
         Refusal::DuplicateOperation => {
             "the operation id was already used for a different request".to_owned()
         }

@@ -6,9 +6,10 @@ use super::*;
 /// time, not a silent exit 1 from the dispatcher.
 #[test]
 fn kill_requires_a_target_or_server() {
-    let err = parse("phux kill").expect_err("bare `phux kill` must not parse");
-    assert!(err.contains("TARGET"), "{err}");
+    // A bare `phux kill` parses; `kill::run_request` refuses it in words
+    // that name what a target can be.
     assert_parses(&[
+        ("phux kill", true),
         ("phux kill work", true),
         ("phux kill --server", true),
         ("phux kill work --server", false),
