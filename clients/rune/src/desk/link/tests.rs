@@ -217,6 +217,17 @@ fn a_stale_window_says_when_it_has_stopped_trying() {
         };
         assert!(why.contains("no longer accepts"), "{why}");
     }
+    // A refused ssh sign-in waits for Retry: another try would prompt again.
+    desk.connection.error = Some(
+        "mini: the ssh sign-in to mini was cancelled or refused; connect again to retry\n\
+         me@mini: Permission denied (publickey)."
+            .to_owned(),
+    );
+    let Some(Banner::Stuck(Standing::Unreachable(why))) = desk.banner() else {
+        panic!("a refused ssh sign-in keeps retrying");
+    };
+    assert_eq!(why, "The ssh sign-in was refused or cancelled.");
+    assert!(desk.stuck());
 }
 
 #[test]

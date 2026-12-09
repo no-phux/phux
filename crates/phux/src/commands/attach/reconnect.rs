@@ -76,9 +76,12 @@ pub(super) enum ReconnectOutcome {
     Refused(AttachError),
     /// ssh refused the host's key; carries the fix. ssh lanes only.
     HostKey(String),
+    /// ssh refused the sign-in, or nobody gave the touch it waited for;
+    /// carries what ssh said. Another probe would only prompt again.
+    SignIn(String),
 }
 
-enum ProbeAttempt {
+pub(super) enum ProbeAttempt {
     Connectable(Option<Box<Connection>>),
     SocketGone,
     Unavailable,
@@ -87,6 +90,8 @@ enum ProbeAttempt {
     Refused(AttachError),
     /// ssh refused the host's key, with the fix: final, like a refusal.
     HostKey(String),
+    /// ssh refused the sign-in: final until the person tries again.
+    SignIn(String),
 }
 
 /// Clear the "lost the server connection" / "server is back" pair before
@@ -158,6 +163,11 @@ pub(super) fn reconnect_failure_lines(
             "ssh refused the host's key, so phux cannot log in again".to_owned(),
             remedy.clone(),
         ],
+        ReconnectOutcome::SignIn(said) => vec![
+            "the ssh sign-in was refused or cancelled, so phux stopped trying".to_owned(),
+            said.clone(),
+            "attach again to retry".to_owned(),
+        ],
     }
 }
 
@@ -191,8 +201,9 @@ pub(super) async fn wait_until_connectable(
 ) -> ReconnectOutcome {
     let end = tokio::time::Instant::now() + policy.deadline;
     let mut backoff = policy.ladder.floor;
+    let mut may_sign_in = true;
     loop {
-        match tokio::time::timeout_at(end, probe_connectability(dial)).await {
+        match tokio::time::timeout_at(end, probe_connectability(dial, &mut may_sign_in)).await {
             Ok(ProbeAttempt::Connectable(connection)) => {
                 return ReconnectOutcome::Connectable(connection);
             }
@@ -202,6 +213,7 @@ pub(super) async fn wait_until_connectable(
             // credentials: end here, with the reason they can act on.
             Ok(ProbeAttempt::Refused(err)) => return ReconnectOutcome::Refused(err),
             Ok(ProbeAttempt::HostKey(remedy)) => return ReconnectOutcome::HostKey(remedy),
+            Ok(ProbeAttempt::SignIn(said)) => return ReconnectOutcome::SignIn(said),
             Ok(ProbeAttempt::Unavailable) => {}
             Err(_) => return ReconnectOutcome::TimedOut,
         }
@@ -305,7 +317,8 @@ pub(crate) async fn attach_with_reconnect(
                     outcome @ (ReconnectOutcome::SocketGone
                     | ReconnectOutcome::TimedOut
                     | ReconnectOutcome::Refused(_)
-                    | ReconnectOutcome::HostKey(_)) => {
+                    | ReconnectOutcome::HostKey(_)
+                    | ReconnectOutcome::SignIn(_)) => {
                         // Fully reported here — the call sites map a
                         // `Disconnected` breaking out of this loop straight
                         // to the failure exit code without a second remedy
@@ -340,44 +353,70 @@ pub(crate) async fn attach_with_reconnect(
     outcome
 }
 
-async fn probe_connectability(dial: &Dial) -> ProbeAttempt {
-    // An ssh lane drops when phux's ssh master does, so the network took the
-    // login with it: log in again first, on the cooked terminal, or a
-    // password or 2FA host fails every `BatchMode` probe. Each probe tries,
-    // so a network still down when the lane dropped is waited out. A live
-    // master returns at once; a down network fails without a prompt.
-    if let Dial::Ssh { destination, .. } = dial {
-        crate::commands::enroll::login(destination);
+async fn probe_connectability(dial: &Dial, may_sign_in: &mut bool) -> ProbeAttempt {
+    let Dial::Uds(path) = dial else {
+        return probe_remote(dial, may_sign_in).await;
+    };
+    if !path.exists() {
+        return ProbeAttempt::SocketGone;
     }
-    match dial {
-        Dial::Uds(path) => {
-            if !path.exists() {
-                return ProbeAttempt::SocketGone;
-            }
-            if tokio::net::UnixStream::connect(path).await.is_ok() {
-                ProbeAttempt::Connectable(None)
+    if tokio::net::UnixStream::connect(path).await.is_ok() {
+        ProbeAttempt::Connectable(None)
+    } else {
+        ProbeAttempt::Unavailable
+    }
+}
+
+/// A remote probe. An ssh lane drops when phux's ssh master does, and its
+/// probe never prompts, so a password or 2FA host refuses it: then sign in
+/// once on the cooked terminal and probe again. Once per wait, so a refused
+/// or cancelled sign-in is not asked again, and never after the agent
+/// declined to sign, which was the prompt. A network that is down fails
+/// without a prompt and is waited out.
+async fn probe_remote(dial: &Dial, may_sign_in: &mut bool) -> ProbeAttempt {
+    let probe = probe_once(dial).await;
+    match (&probe, dial) {
+        (ProbeAttempt::SignIn(said), Dial::Ssh { destination, .. })
+            if !said.contains(phux_client_runtime::connection::SSH_AGENT_REFUSED)
+                && std::mem::take(may_sign_in) =>
+        {
+            crate::commands::enroll::login(destination);
+            probe_once(dial).await
+        }
+        _ => probe,
+    }
+}
+
+async fn probe_once(dial: &Dial) -> ProbeAttempt {
+    // The returned connection is reused by the TUI, so its HELLO must
+    // carry the same capabilities and client name as the initial attach.
+    match phux_tui::attach::connect_for_attach(dial).await {
+        Ok(conn) => ProbeAttempt::Connectable(Some(Box::new(conn))),
+        // ADR-0133: the runtime owns which refusals no retry can
+        // satisfy. A 401/403 on the upgrade or a refused QUIC preamble
+        // ends the wait; everything else — an unanswered dial, a 503, a
+        // half-open lane — may heal and walks the ladder.
+        Err(err) if err.is_fatal_refusal() => ProbeAttempt::Refused(err),
+        // A changed key or a refused sign-in does not heal by waiting, and
+        // saying "it may have crashed" after a minute would hide the one
+        // thing to do.
+        Err(err) => match dial {
+            Dial::Ssh { destination, .. } => ssh_probe_failure(&err.to_string(), destination),
+            _ => ProbeAttempt::Unavailable,
+        },
+    }
+}
+
+pub(super) fn ssh_probe_failure(said: &str, destination: &str) -> ProbeAttempt {
+    use phux_client_runtime::connection::{host_key_remedy, ssh_sign_in_refused};
+    host_key_remedy(said, destination).map_or_else(
+        || {
+            if ssh_sign_in_refused(said) {
+                ProbeAttempt::SignIn(said.to_owned())
             } else {
                 ProbeAttempt::Unavailable
             }
-        }
-        // The returned connection is reused by the TUI, so its HELLO must
-        // carry the same capabilities and client name as the initial attach.
-        _ => match phux_tui::attach::connect_for_attach(dial).await {
-            Ok(conn) => ProbeAttempt::Connectable(Some(Box::new(conn))),
-            // ADR-0133: the runtime owns which refusals no retry can
-            // satisfy. A 401/403 on the upgrade or a refused QUIC preamble
-            // ends the wait; everything else — an unanswered dial, a 503, a
-            // half-open lane — may heal and walks the ladder.
-            Err(err) if err.is_fatal_refusal() => ProbeAttempt::Refused(err),
-            // A changed key does not heal by waiting, and saying "it may have
-            // crashed" after a minute would hide the one thing to do.
-            Err(err) => match dial {
-                Dial::Ssh { destination, .. } => {
-                    phux_client_runtime::connection::host_key_remedy(&err.to_string(), destination)
-                        .map_or(ProbeAttempt::Unavailable, ProbeAttempt::HostKey)
-                }
-                _ => ProbeAttempt::Unavailable,
-            },
         },
-    }
+        ProbeAttempt::HostKey,
+    )
 }

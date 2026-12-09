@@ -29,7 +29,8 @@ pub(crate) enum DialFailure {
     /// The WSL stdio bridge could not be started.
     #[cfg(windows)]
     Wsl(std::io::Error),
-    /// The ssh stdio bridge could not be started.
+    /// The ssh stdio bridge could not be started; `PermissionDenied` when
+    /// ssh refused the sign-in or the host key.
     Ssh(std::io::Error),
     /// The remote dial failed (reachability, TLS, pin, or token).
     Remote(DialError),
@@ -40,7 +41,7 @@ pub(crate) enum DialFailure {
 impl DialFailure {
     /// How the reconnecting driver treats this failure: a refusal no retry
     /// can satisfy ends the session; everything else walks the ladder.
-    fn end(self, name: &str) -> ConnectionEnd {
+    pub(super) fn end(self, name: &str) -> ConnectionEnd {
         match self {
             Self::Uds { path, error } => ConnectionEnd::Dropped(Some(format!(
                 "{name}: could not connect to {}: {error}",
@@ -50,6 +51,10 @@ impl DialFailure {
             Self::Wsl(error) => ConnectionEnd::Dropped(Some(format!(
                 "{name}: could not start the WSL stdio bridge: {error}"
             ))),
+            // Only a person changes the answer: retrying would prompt again.
+            Self::Ssh(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                ConnectionEnd::Refused(format!("{name}: {error}"))
+            }
             Self::Ssh(error) => ConnectionEnd::Dropped(Some(format!(
                 "{name}: could not start the ssh stdio bridge: {error}"
             ))),

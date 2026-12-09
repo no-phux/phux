@@ -300,6 +300,14 @@ fn reconnect_failure_lines_are_distinct_and_name_doctor() {
         host_key[0].contains("host's key") && host_key[1].contains("ssh-keygen -R box"),
         "a refused host key names the fix, not a crash: {host_key:?}"
     );
+    let denied = "box: me@box: Permission denied (publickey).";
+    let sign_in = reconnect_failure_lines(&ReconnectOutcome::SignIn(denied.to_owned()), deadline);
+    assert!(
+        sign_in[0].contains("sign-in was refused")
+            && sign_in[1] == denied
+            && sign_in[2].contains("attach again"),
+        "a refused sign-in says so and how to retry, not a crash: {sign_in:?}"
+    );
     assert!(
         reconnect_failure_lines(&ReconnectOutcome::Connectable(None), deadline).is_empty(),
         "a successful reconnect has nothing to report"
@@ -348,5 +356,35 @@ fn remote_repair_is_limited_to_early_transport_failures() {
         (Ok(AttachEnd::Detached { reason: None }), Repair::None),
     ] {
         assert_eq!(remote_repair(&result), repair);
+    }
+}
+
+/// An ssh probe that failed on a refused sign-in or host key ends the wait;
+/// one that did not reach the host walks the ladder, so a network that is
+/// down heals by itself.
+#[test]
+fn an_ssh_probe_stops_on_a_refusal_and_waits_out_a_network() {
+    let denied = "me@box: Permission denied (publickey).";
+    assert!(
+        matches!(ssh_probe_failure(denied, "box"), ProbeAttempt::SignIn(said) if said == denied)
+    );
+    let declined = "sign_and_send_pubkey: signing failed for ED25519-SK \"me@mac\" from agent: \
+                    agent refused operation";
+    assert!(matches!(
+        ssh_probe_failure(declined, "box"),
+        ProbeAttempt::SignIn(_)
+    ));
+    assert!(matches!(
+        ssh_probe_failure("Host key verification failed.", "box"),
+        ProbeAttempt::HostKey(_)
+    ));
+    for down in [
+        "ssh: connect to host box port 22: No route to host",
+        "kex_exchange_identification: read: Connection reset by peer",
+    ] {
+        assert!(
+            matches!(ssh_probe_failure(down, "box"), ProbeAttempt::Unavailable),
+            "{down}"
+        );
     }
 }

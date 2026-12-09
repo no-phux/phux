@@ -3,7 +3,7 @@
 
 use std::process::Stdio;
 
-use super::{pre_auth_drop, program, shell_quote};
+use super::{AGENT_REFUSED, pre_auth_drop, program, shell_quote};
 
 /// What a failed ssh login to `destination` most likely means.
 ///
@@ -13,8 +13,24 @@ use super::{pre_auth_drop, program, shell_quote};
 /// a password or code.
 #[must_use]
 pub fn failure_hint(stderr: &str, destination: &str) -> Option<String> {
-    hint(stderr, destination, || batch_mode_configured(destination))
+    agent_refused_hint(stderr)
+        .or_else(|| hint(stderr, destination, || batch_mode_configured(destination)))
         .or_else(|| no_agent_hint(stderr, super::agent_known()))
+}
+
+/// The agent declined to sign, naming the key ssh asked it for: what a
+/// declined or missed touch or approval looks like.
+fn agent_refused_hint(stderr: &str) -> Option<String> {
+    let line = stderr.lines().find(|line| line.contains(AGENT_REFUSED))?;
+    // `sign_and_send_pubkey: signing failed for ED25519-SK "me@mac" from agent: ...`
+    let key = line
+        .split_once("signing failed for ")
+        .and_then(|(_, rest)| rest.split_once(" from agent"))
+        .map_or("the key", |(key, _)| key);
+    Some(format!(
+        "the SSH agent refused to sign with {key}, which is what a declined or missed touch or \
+         approval does; phux will not ask again until you retry"
+    ))
 }
 
 /// A key refused with no agent in reach: the usual cause in an app opened
@@ -220,6 +236,21 @@ mod tests {
         // Another method was on offer, so the key was not the only way in.
         let either = "me@box: Permission denied (publickey,password).";
         assert_eq!(no_agent_hint(either, false), None);
+    }
+
+    #[test]
+    fn an_agent_that_refused_to_sign_names_the_key() {
+        let declined = "sign_and_send_pubkey: signing failed for ED25519-SK \"me@mac\" from \
+                        agent: agent refused operation\nme@box: Permission denied (publickey).";
+        let said = failure_hint(declined, "box").expect("a hint");
+        assert!(said.contains(r#"ED25519-SK "me@mac""#), "{said}");
+        assert!(said.contains("touch"), "{said}");
+        let said = agent_refused_hint("agent refused operation").expect("a hint");
+        assert!(said.contains("with the key"), "{said}");
+        assert_eq!(
+            agent_refused_hint("me@box: Permission denied (publickey)."),
+            None
+        );
     }
 
     #[test]

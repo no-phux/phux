@@ -180,6 +180,51 @@ fn only_a_refused_token_ends_the_session_from_the_link() {
         link_end("mini", &host_key),
         ConnectionEnd::Refused(_)
     ));
+    // Nor a refused key, or an agent whose touch nobody gave: a redial
+    // would only prompt again.
+    for refused in [
+        "stdio bridge closed (exit status: 255): me@box: Permission denied (publickey).",
+        "stdio bridge closed (exit status: 255): sign_and_send_pubkey: signing failed for \
+         ED25519-SK \"me@mac\" from agent: agent refused operation",
+    ] {
+        let lane = LinkError::Read(std::io::Error::other(refused));
+        assert!(
+            matches!(link_end("mini", &lane), ConnectionEnd::Refused(_)),
+            "{refused}"
+        );
+    }
+}
+
+/// A sign-in that needs a person stops even an attached session, so it
+/// waits for Retry with no further attempts; a dropped link with a working
+/// key redials on its own.
+#[tokio::test(start_paused = true)]
+async fn a_refused_sign_in_waits_for_retry_and_a_drop_redials() {
+    let shared = diagnostics::inventory_attempt(AttemptTrace::connection(), true).await;
+    assert!(lock(&shared).attached_once());
+    let dropped = link_end(
+        "mini",
+        &LinkError::Read(std::io::ErrorKind::ConnectionReset.into()),
+    );
+    assert!(matches!(
+        finish_attempt(&shared, dropped, 9, 1),
+        Decision::RetryBackoff
+    ));
+    let refused = crate::connection::establish::DialFailure::Ssh(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "the ssh sign-in to box was cancelled or refused; connect again to retry\n\
+         me@box: Permission denied (publickey).",
+    ))
+    .end("mini");
+    assert!(matches!(
+        finish_attempt(&shared, refused, 10, 1),
+        Decision::Stop
+    ));
+    assert_eq!(lock(&shared).status(), Status::Failed);
+    let refused = lock(&shared)
+        .last_error()
+        .is_some_and(crate::connection::ssh_needs_person);
+    assert!(refused, "Retry is offered for this refusal");
 }
 
 #[tokio::test]
