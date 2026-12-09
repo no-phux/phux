@@ -287,6 +287,8 @@ impl Desk {
     }
 }
 
+// Off macOS `dock::play` is a const no-op.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::missing_const_for_fn))]
 fn refuse() {
     crate::dock::play(&crate::alerts::Sound::Alert);
 }
