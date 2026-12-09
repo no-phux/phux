@@ -18,7 +18,7 @@
 //! server host prints a JSON announce line; pass its address, token and pin
 //! to `release_soak --connect quic://HOST:7444 --token HEX --pin SHA256`.
 //!
-//! Artifacts land in `target/release-soak/<stamp>/`: `config.json`,
+//! Artifacts land in `~/phux-release-soak/<stamp>/`: `config.json`,
 //! `metrics.jsonl`, `checkpoint.json`, and `success.json` or `failure.json`
 //! (the first failure, never overwritten). See `docs/development.md#release-soak`.
 
@@ -37,7 +37,7 @@ mod serve;
 mod stream;
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -189,11 +189,12 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
         reconnect_every: reconnect_every
             .unwrap_or_else(|| (duration / 96).clamp(secs(10), secs(900))),
         sample_every,
+        // Not under target/: `cargo clean` or a build-cache GC (target/ can be
+        // a symlink into one) deletes it mid-run, success.json included.
         artifacts: artifacts.unwrap_or_else(|| {
-            let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2);
-            workspace
-                .unwrap_or_else(|| Path::new("."))
-                .join("target/release-soak")
+            std::env::home_dir()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("phux-release-soak")
                 .join(format!("{stamp}-{}", std::process::id()))
         }),
         connect,
