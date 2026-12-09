@@ -20,7 +20,9 @@ pub(crate) mod response;
 #[cfg(test)]
 mod tests;
 
-pub(crate) const SUBMITTING: &str = "Submitting response; waiting for ACP receipt…";
+/// An answer on its way: its button says so, and this line under the
+/// question only once the agent is slow to take it (`ui::delay::SLOW_AFTER`).
+pub(crate) const SUBMITTING: &str = "Sending your answer…";
 pub(crate) const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
 const UNSCHEDULED: &str = "Response not scheduled; your draft is preserved.";
 
@@ -155,6 +157,8 @@ pub struct Questions {
     pub pending: HashMap<u64, Owner>,
     /// How a submitted answer stands. While set, its controls are held.
     pub status: HashMap<Owner, String>,
+    /// The control each answer on its way was sent from, which says so.
+    pub sent_from: HashMap<Owner, String>,
     /// Why the last try sent nothing, or was refused. The draft stays.
     pub error: HashMap<Owner, String>,
     /// What a field edits once its question has gone.
@@ -194,6 +198,12 @@ impl Questions {
             && view.capabilities.questions.is_supported()
             && !self.status.contains_key(owner))
         .then_some(draft)
+    }
+
+    /// The control an answer on its way was sent from, while it is.
+    pub fn sending_from(&self, owner: &Owner) -> Option<&str> {
+        let on_its_way = self.status.get(owner).is_some_and(|s| s == SUBMITTING);
+        self.sent_from.get(owner).filter(|_| on_its_way).map(String::as_str)
     }
 
     /// Whether this captured owner's controls take no input now.
@@ -339,6 +349,7 @@ impl Questions {
             return false;
         };
         let message = response::receipt(disposition, detail);
+        self.sent_from.remove(&question);
         if self.draft(&question).is_some() {
             if disposition == NativeDisposition::Refused {
                 self.status.remove(&question);
@@ -413,7 +424,7 @@ pub(crate) fn admit<'a>(
         );
     }
     if !view.capabilities.questions.is_supported() {
-        return Err("This agent takes no answers over ACP. Nothing was sent.");
+        return Err("This agent can't take answers from here. Nothing was sent.");
     }
     if !view.questions.iter().any(|open| open == question) {
         return Err(CLOSED);
@@ -423,8 +434,17 @@ pub(crate) fn admit<'a>(
 
 impl Desk {
     /// Answer the captured owner's question: with `response` from its
-    /// button, or with what its draft holds.
+    /// button, or with what its draft holds, which its Submit sends.
     pub fn answer_question(&mut self, owner: &Owner, response: Option<Value>) {
+        let submit = response
+            .is_none()
+            .then(|| owner.widget(Widget::Action("submit")));
+        self.answer_from(owner, response, submit);
+    }
+
+    /// [`Self::answer_question`] from the control keyed `from`, which says
+    /// the answer is on its way until the agent takes it.
+    pub fn answer_from(&mut self, owner: &Owner, response: Option<Value>, from: Option<String>) {
         // Never resolve a delayed callback's terminal/id to a replacement owner.
         let result = self.schedule_answer(owner, response);
         let questions = &mut self.inbox.questions;
@@ -435,6 +455,10 @@ impl Desk {
                     .status
                     .insert(owner.clone(), SUBMITTING.to_owned());
                 questions.error.remove(owner);
+                match from {
+                    Some(from) => questions.sent_from.insert(owner.clone(), from),
+                    None => questions.sent_from.remove(owner),
+                };
             }
             Err(error) => {
                 questions.error.insert(owner.clone(), error);
