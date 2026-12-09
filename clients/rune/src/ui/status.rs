@@ -506,4 +506,6 @@ pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
 }
 
 #[cfg(test)]
+mod stage_tests;
+#[cfg(test)]
 mod tests;
