@@ -1,46 +1,119 @@
-//! One framed wire connection over UDS, QUIC or WebSocket.
+//! One framed wire connection over UDS, QUIC (direct or through the relay)
+//! or WebSocket, and the transports a run dials.
 //!
 //! UDS and QUIC carry the same length-prefixed frames as a byte stream;
 //! WebSocket carries one frame per binary message. Every error is returned,
 //! never panicked, so the harness can record it as the run's failure.
 
+use std::fs;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bytes::BytesMut;
 use futures_util::{SinkExt, StreamExt};
+use phux_dial::quic::{DialedStream, InnerTls};
+use phux_dial::ws::WsDial;
 use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
 use phux_protocol::caps::{
     BootstrapCapabilities, BootstrapProfile, ClientCapabilities, EngineCodec, EngineFeatureSet,
 };
 use phux_protocol::wire::frame::{FrameKind, MAX_FRAME_LEN};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpStream, UnixStream};
-use tokio_tungstenite::WebSocketStream;
+use tokio::net::UnixStream;
 use tokio_tungstenite::tungstenite::Message;
+
+use crate::RunConfig;
+use crate::serve::{self, Announce, ServerChild};
 
 /// Where a client dials.
 #[derive(Debug, Clone)]
 pub(crate) enum Transport {
     Uds(PathBuf),
-    Quic {
-        addr: SocketAddr,
-        token: Option<Vec<u8>>,
-        trust: CertTrust,
-    },
-    /// Plaintext loopback WebSocket; a routable `wss://` listener (TLS and
-    /// bearer) is not exercised.
-    Ws(SocketAddr),
+    /// Direct QUIC, or a relay route when the plan carries `inner`.
+    Quic(Box<QuicDial>),
+    /// `wss://`: TLS and a bearer on the upgrade.
+    Ws(WsDial),
 }
 
 impl Transport {
     pub(crate) const fn label(&self) -> &'static str {
         match self {
             Self::Uds(_) => "uds",
-            Self::Quic { .. } => "quic",
-            Self::Ws(_) => "ws",
+            Self::Quic(d) if d.inner.is_some() => "relay",
+            Self::Quic(_) => "quic",
+            Self::Ws(_) => "wss",
         }
     }
+}
+
+/// A QUIC plan that presents no client certificate and never reads
+/// `PHUX_WORKLOAD_*` from the environment.
+fn quic(addr: SocketAddr, name: &str, token: Vec<u8>, trust: CertTrust) -> QuicDial {
+    QuicDial {
+        addr,
+        alternates: Vec::new(),
+        server_name: name.to_owned(),
+        token: Some(token),
+        trust,
+        inner: None,
+        identity: Some(TlsClientIdentity::None),
+    }
+}
+
+/// Start the local server, or plan the dial to a remote one.
+pub(crate) fn reach_server(
+    cfg: &RunConfig,
+    runtime_dir: &Path,
+) -> Result<(Option<ServerChild>, Vec<Transport>), String> {
+    let Some(remote) = &cfg.connect else {
+        let dir = fs::canonicalize(runtime_dir).map_err(|e| e.to_string())?;
+        let log = cfg.artifacts.join("server.stderr.log");
+        let child = serve::spawn_local(&dir, cfg.rate, &log)?;
+        let transports = local(&child.announce)?;
+        return Ok((Some(child), transports));
+    };
+    let token =
+        phux_dial::quic::parse_token_hex(&remote.token).map_err(|e| format!("--token: {e}"))?;
+    let trust = remote
+        .pin
+        .clone()
+        .map_or(CertTrust::SkipVerify, CertTrust::Pinned);
+    let dial = quic(remote.addr, "localhost", token, trust);
+    Ok((None, vec![Transport::Quic(Box::new(dial))]))
+}
+
+/// Every transport the local server announced: UDS, QUIC, `wss://` and the
+/// relay route, each remote one with the bearer and a pinned certificate.
+/// A missing one fails setup rather than shrinking the run.
+fn local(a: &Announce) -> Result<Vec<Transport>, String> {
+    let missing = |what: &str| format!("the local server announced no {what}");
+    let hex = a.token.clone().ok_or_else(|| missing("bearer"))?;
+    let token = phux_dial::quic::parse_token_hex(&hex).map_err(|e| e.to_string())?;
+    let pin = CertTrust::Pinned(a.pin.clone());
+    let quic_addr = a.quic.ok_or_else(|| missing("QUIC listener"))?;
+    let ws = a.ws.ok_or_else(|| missing("wss listener"))?;
+    let relay = a.relay.as_ref().ok_or_else(|| missing("relay route"))?;
+    let relay_pin = CertTrust::Pinned(relay.pin.clone());
+    let mut routed = quic(relay.addr, serve::ROUTE, token.clone(), relay_pin);
+    // The relay terminates only the outer TLS; the session runs end to end
+    // with the server inside the relayed stream, pinning its certificate.
+    routed.inner = Some(InnerTls {
+        trust: pin.clone(),
+        identity: TlsClientIdentity::None,
+        server_name: serve::ROUTE.to_owned(),
+    });
+    Ok(vec![
+        Transport::Uds(a.socket.clone()),
+        Transport::Quic(Box::new(quic(quic_addr, "localhost", token, pin.clone()))),
+        Transport::Ws(WsDial {
+            url: format!("wss://{ws}/"),
+            token: Some(hex),
+            trust: pin,
+            tls_server_name: Some("localhost".to_owned()),
+            identity: Some(TlsClientIdentity::None),
+        }),
+        Transport::Quic(Box::new(routed)),
+    ])
 }
 
 trait Duplex: AsyncRead + AsyncWrite + Unpin {}
@@ -48,7 +121,7 @@ impl<T: AsyncRead + AsyncWrite + Unpin> Duplex for T {}
 
 enum Io {
     Stream(Box<dyn Duplex>),
-    Ws(Box<WebSocketStream<TcpStream>>),
+    Ws(Box<phux_dial::ws::Ws>),
 }
 
 /// A connected, framed link. [`Link::recv`] is cancellation safe, so it can
@@ -75,30 +148,20 @@ impl Link {
                     .map_err(|e| format!("connect {}: {e}", path.display()))?;
                 (Io::Stream(Box::new(stream)), None)
             }
-            Transport::Quic { addr, token, trust } => {
-                let dial = QuicDial {
-                    addr: *addr,
-                    alternates: Vec::new(),
-                    server_name: "localhost".to_owned(),
-                    token: token.clone(),
-                    trust: trust.clone(),
-                    inner: None,
-                    // Never read PHUX_WORKLOAD_* from the environment.
-                    identity: Some(TlsClientIdentity::None),
+            Transport::Quic(dial) => {
+                let (endpoint, conn, stream) = phux_dial::quic::dial_stream(dial)
+                    .await
+                    .map_err(|e| format!("QUIC dial {}: {e}", dial.addr))?;
+                let io: Box<dyn Duplex> = match stream {
+                    DialedStream::Plain { send, recv } => Box::new(tokio::io::join(recv, send)),
+                    DialedStream::Inner(stream) => stream,
                 };
-                let (endpoint, conn, send, recv) = phux_dial::quic::dial(&dial)
-                    .await
-                    .map_err(|e| format!("QUIC dial {addr}: {e}"))?;
-                let io = Io::Stream(Box::new(tokio::io::join(recv, send)));
-                (io, Some((endpoint, conn)))
+                (Io::Stream(io), Some((endpoint, conn)))
             }
-            Transport::Ws(addr) => {
-                let tcp = TcpStream::connect(addr)
+            Transport::Ws(dial) => {
+                let ws = phux_dial::ws::dial(dial)
                     .await
-                    .map_err(|e| format!("connect ws {addr}: {e}"))?;
-                let (ws, _) = tokio_tungstenite::client_async(format!("ws://{addr}/"), tcp)
-                    .await
-                    .map_err(|e| format!("ws upgrade {addr}: {e}"))?;
+                    .map_err(|e| format!("dial {}: {e}", dial.url))?;
                 (Io::Ws(Box::new(ws)), None)
             }
         };
