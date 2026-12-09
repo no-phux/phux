@@ -4,9 +4,11 @@
 //! A pane coming on screen is the opposite case: the stage it fills is
 //! already settled, so its size goes out in the poll that shows it, before
 //! its first layout (or the spring carrying a split to the stage) reports
-//! one. Until the server's grid at that size arrives, the pane shows its
-//! ground rather than the old grid clipped to the phone, so the first text
-//! seen is already the phone's width.
+//! one. Until the server's grid at that size arrives, the pane shows the
+//! grid it has, clipped to the phone and dimmed, then brightens into the
+//! grid at its own size. A terminal still on its way (a switch) has its
+//! size sent in the poll after its subscription, before any frame of it:
+//! its first frame comes back at the phone's width, one round trip, not two.
 
 use std::time::Duration;
 
@@ -24,11 +26,18 @@ const SETTLE: f64 = 0.12;
 /// keeps another client's size (a size lock) must not blank the pane.
 const HOLD: f64 = 0.4;
 
+/// How long a held grid takes to brighten into the grid that replaced it.
+const BRIGHTEN: f64 = 0.2;
+
 /// The pane last shown and, while its resize is out, the grid it waits on.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Open {
     shown: Option<ResourceId>,
     hold: Option<Hold>,
+    /// A hold let go: until when its pane brightens into its grid.
+    brighten: Option<(ResourceId, f64)>,
+    /// The terminal on its way whose stage size was sent ahead of it.
+    sent: Option<ResourceId>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,7 +101,8 @@ impl Desk {
         };
         let refit = phone.refit.as_ref().map(|refit| refit.after);
         let hold = phone.open.hold.as_ref().map(|hold| hold.until);
-        for at in refit.into_iter().chain(hold) {
+        let brighten = phone.open.brighten.as_ref().map(|(_, until)| *until);
+        for at in refit.into_iter().chain(hold).chain(brighten) {
             let left = at - self.clock;
             if left > 0.0 {
                 tx.wake_after(Duration::from_secs_f64(left));
@@ -105,6 +115,8 @@ impl Desk {
     /// and hold the old grid back while that size makes its round trip.
     /// True when what the pane draws changed: a hold let go.
     pub(in crate::desk) fn fit_opened_pane(&mut self, client: &Client) -> bool {
+        self.fit_wanted_pane(client);
+        let brightened = self.end_brighten();
         let Some(phone) = self.phone.as_ref() else {
             return false;
         };
@@ -118,18 +130,88 @@ impl Desk {
             // Before its first frame there is nothing to compare or resize:
             // the next poll tries again.
             let Some(live) = self.live_grid(client, terminal) else {
-                return self.release_hold(client);
+                return self.release_hold(client) | brightened;
             };
             self.open_fit(terminal, live, stage);
         }
         if let Some(phone) = self.phone.as_mut() {
             phone.open.shown = shown;
         }
-        self.release_hold(client)
+        self.release_hold(client) | brightened
+    }
+
+    /// A terminal asked for and not on screen yet: once its subscription
+    /// is out, send the stage's size after it, so the server's first frame
+    /// of it is already the phone's. Once per terminal; its opening
+    /// ([`Self::open_fit`]) keeps that size rather than sending it again.
+    pub(in crate::desk) fn fit_wanted_pane(&mut self, client: &Client) {
+        let Some(phone) = self.phone.as_ref() else {
+            return;
+        };
+        let stage = phone.stage;
+        let Some(terminal) = self.connection.wanted.as_ref().map(|(id, _)| id.clone()) else {
+            return;
+        };
+        let ahead = phone.open.sent.as_ref() == Some(&terminal);
+        if ahead
+            || stage[0] < 1.0
+            || stage[1] < 1.0
+            || self.shown_resource() == Some(&terminal)
+            || self.is_document(&terminal)
+        {
+            return;
+        }
+        let metrics = self.metrics();
+        let (size, cell) = (metrics.fit(stage), metrics.cell_px());
+        // The readiness gate of an ordinary resize waits for the first
+        // frame: the frame is what this one must come before. Behind the
+        // subscription on one ordered connection, the server has it first.
+        let sent = client.with_control(|control| {
+            if control.status() != phux_client_runtime::control::Status::Attached
+                || !control.terminal_is_admitted(&terminal)
+            {
+                return false;
+            }
+            control.set_local_cell_pixels(&terminal, cell.0, cell.1);
+            control.queue_frame(&phux_protocol::wire::frame::FrameKind::ResizeTerminal {
+                terminal_id: terminal.clone(),
+                cols: size.0,
+                rows: size.1,
+                cell_px: Some(cell),
+            });
+            true
+        });
+        if sent {
+            self.connection
+                .fitted
+                .insert(terminal.clone(), (size, cell));
+            if let Some(phone) = self.phone.as_mut() {
+                phone.open.sent = Some(terminal);
+            }
+        }
+    }
+
+    /// A brightening pane is done: it draws as any pane again. True when
+    /// one finished.
+    fn end_brighten(&mut self) -> bool {
+        let clock = self.clock;
+        let Some(phone) = self.phone.as_mut() else {
+            return false;
+        };
+        phone
+            .open
+            .brighten
+            .take_if(|(_, until)| clock >= *until)
+            .is_some()
     }
 
     fn open_fit(&mut self, terminal: &ResourceId, live: (u16, u16), stage: [f32; 2]) {
-        if self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
+        // A size sent ahead of the terminal stands: its frame may still be
+        // on the way behind the first.
+        let ahead = (self.phone.as_mut())
+            .and_then(|phone| phone.open.sent.take_if(|sent| sent == terminal))
+            .is_some();
+        if !ahead && self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
             self.connection.fitted.remove(terminal);
         }
         // The focused pane fills the stage, padding-free on a phone, so the
@@ -174,8 +256,10 @@ impl Desk {
         if !arrived && !left && !superseded && self.clock < hold.until {
             return false;
         }
+        let brighten = (!left).then(|| (hold.terminal.clone(), self.clock + BRIGHTEN));
         if let Some(phone) = self.phone.as_mut() {
             phone.open.hold = None;
+            phone.open.brighten = brighten;
         }
         true
     }
@@ -185,14 +269,24 @@ impl Desk {
         Some((frame.cols, frame.rows))
     }
 
-    /// Whether `terminal`'s grid of `size` waits off screen: its pane just
-    /// opened and the size it asked for has not come back yet.
+    /// Whether `terminal`'s grid of `size` is held back: its pane just
+    /// opened and the size it asked for has not come back yet, or it has,
+    /// and the pane is brightening into it ([`Self::phone_brightens`]).
     pub fn phone_holds_grid(&self, terminal: &ResourceId, size: (u16, u16)) -> bool {
+        let Some(phone) = self.phone.as_ref() else {
+            return false;
+        };
+        let held = phone.open.hold.as_ref().is_some_and(|hold| {
+            &hold.terminal == terminal && hold.size != size && self.clock < hold.until
+        });
+        held || self.phone_brightens(terminal)
+    }
+
+    /// Whether `terminal`'s pane, held, is brightening into its grid now.
+    pub fn phone_brightens(&self, terminal: &ResourceId) -> bool {
         self.phone
             .as_ref()
-            .and_then(|phone| phone.open.hold.as_ref())
-            .is_some_and(|hold| {
-                &hold.terminal == terminal && hold.size != size && self.clock < hold.until
-            })
+            .and_then(|phone| phone.open.brighten.as_ref())
+            .is_some_and(|(held, until)| held == terminal && self.clock < *until)
     }
 }

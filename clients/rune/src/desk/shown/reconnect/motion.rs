@@ -102,7 +102,9 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
     assert_eq!(client.selected_session(), None);
     for _ in 0..3 {
         poll_frame(&mut rt);
-        assert_ne!(rt.state.page_key(), page, "real presentation identity loss");
+        // The page is the terminal drawn, not the session selected: losing
+        // the selection does not remount it.
+        assert_eq!(rt.state.page_key(), page, "the page outlives the selection");
         assert_eq!(
             held_frame(&rt),
             held,

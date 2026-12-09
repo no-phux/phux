@@ -45,7 +45,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         .clip_rounded(0.0)
         .on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
         .children(peek(desk, phone, &page))
-        .child(pager(phone, &key, content, &page))
+        .child(pages(desk, phone, pager(phone, &key, content, &page), &page))
         .children(
             (phone.navigating() && !desk.pane_swipe_blocked())
                 .then(|| minimap(&all, &shown.resource, &page)),
@@ -158,8 +158,62 @@ fn pager(phone: &Phone, key: &str, content: El, p: &Look) -> El {
     }
     match swipe.arrival {
         Some(way) => page.transition(super::motion::page(way, p)),
-        None => page,
+        // Another terminal shown where this one was (a pick, a switch
+        // whose page waited): it fades in over the one going.
+        None => page.transition(super::motion::fade_on(p.motion.select, p)),
     }
+}
+
+/// The stage's page and, while a switch is on its way with the old
+/// terminal kept off the stage, what stands in its place: the session it
+/// goes to, on the terminal's ground, and after a while a quiet word that
+/// it is coming. The page that lands fades in over it, the two one
+/// picture as they cross ([`super::motion::turns`]).
+fn pages(desk: &Desk, phone: &Phone, page: El, p: &Look) -> El {
+    let pending = phone
+        .swipe
+        .switch
+        .covered
+        .as_ref()
+        .filter(|_| desk.switch_pending())
+        .map(|covered| {
+            // Under a page paged away, which uncovers it as it slides
+            // off, as the strip under a page shows where it goes; over
+            // one still there (a pick), which it replaces.
+            let over = phone.swipe.leaving.is_none();
+            let s = &p.space;
+            let cue = covered.cue.then(|| {
+                text("Opening…")
+                    .key("phone-switch-cue")
+                    .font(p.phone.caption)
+                    .color(p.roles.text.faint.paint())
+                    .transition(super::motion::fade_on(p.motion.select, p))
+                    .role("status")
+            });
+            col()
+                .key(format!("phone-switch-{}", covered.name))
+                .cover()
+                .fill(super::panes::bare_ground(desk, p))
+                .center()
+                .gap(s.s1)
+                .px(s.s4)
+                .paint_order(i16::from(over))
+                .transition(super::motion::fade_on(p.motion.select, p))
+                .inert()
+                .child(
+                    text(covered.name.clone())
+                        .font(p.phone.lead.semibold())
+                        .color(p.roles.text.dim.paint())
+                        .truncate(),
+                )
+                .children(cue)
+        });
+    super::motion::turns(
+        el().key("phone-stage-pages")
+            .cover()
+            .children(pending)
+            .child(page),
+    )
 }
 
 /// A page's own coming and going, whose springs a carried one keeps.
@@ -239,6 +293,9 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
         .h_full()
         .fill(p.roles.layer.sidebar.paint())
         .live_offset(&phone.follow.lane)
+        // Committed, the cue is spent: it is gone before the page coming
+        // in can cross it.
+        .transition(super::motion::fade_on(p.motion.press, p))
         .inert()
         .a11y_hidden();
     Some(lane.child(cue))
@@ -381,14 +438,23 @@ fn directions(pinned: bool, p: &Look) -> El {
 /// One pane to pick, lifted when it is the `current` one.
 fn pane_choice(desk: &Desk, id: &ResourceId, current: bool, p: &Look) -> El {
     let target = id.clone();
-    let name = pane_name(desk, id);
+    // Until its details load a pane is just that, said quietly: never
+    // its raw id twice over.
+    let named = pane_name(desk, id);
+    let faint = named.is_none();
+    let name = named.unwrap_or_else(|| "Pane".to_owned());
     let status = if current { " · current" } else { "" };
     let label = format!("{name} · {id}{status}");
     // Keep identity visible even when a long name needs an ellipsis.
     let words = format!("{id} · {name}{status}");
-    let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
-        d.phone_pick(&target);
-    })
+    let pick = picker_words(
+        &format!("phone-pick-{id}"),
+        &label,
+        &words,
+        faint,
+        p,
+        move |d| d.phone_pick(&target),
+    )
     .w_full();
     if current {
         super::lifted(pick, p)
@@ -397,7 +463,8 @@ fn pane_choice(desk: &Desk, id: &ResourceId, current: bool, p: &Look) -> El {
     }
 }
 
-fn pane_name(desk: &Desk, id: &ResourceId) -> String {
+/// The pane's name, once its details are in.
+fn pane_name(desk: &Desk, id: &ResourceId) -> Option<String> {
     desk.connection
         .topology
         .as_ref()
@@ -410,7 +477,6 @@ fn pane_name(desk: &Desk, id: &ResourceId) -> String {
                 .get(id)
                 .and_then(|d| d.record.name.clone())
         })
-        .unwrap_or_else(|| id.to_string())
 }
 
 /// Picker rows grow with their text, unlike the fixed-height toolbar.
@@ -424,6 +490,23 @@ fn picker_button(
     p: &Look,
     action: impl Fn(&mut Desk) + Clone + 'static,
 ) -> El {
+    picker_words(key, label, words, false, p, action)
+}
+
+/// [`picker_button`], its words in faint ink when `faint`.
+fn picker_words(
+    key: &str,
+    label: &str,
+    words: &str,
+    faint: bool,
+    p: &Look,
+    action: impl Fn(&mut Desk) + Clone + 'static,
+) -> El {
+    let ink = if faint {
+        p.roles.text.faint
+    } else {
+        p.roles.text.text
+    };
     let pressed = action.clone();
     let lines = if p.large_text() { 1 } else { 2 };
     touchable(
@@ -443,7 +526,7 @@ fn picker_button(
             .w_full()
             .min_w(0.0)
             .font(p.phone.label.medium())
-            .color(p.roles.text.text.paint())
+            .color(ink.paint())
             .align(rune::Align::Center)
             .wrap_anywhere()
             .max_lines(lines)

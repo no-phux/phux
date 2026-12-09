@@ -348,3 +348,23 @@ fn picker_keyboard_traversal_reveals_every_whole_row_and_activates_done() {
     assert_eq!(focus(&rt), id(1));
     no_input(&client);
 }
+
+/// A pane whose details have not come in says so quietly, as "Pane",
+/// beside its id: never its raw id twice over.
+#[test]
+fn a_pane_with_no_details_yet_is_called_a_pane_not_its_id_twice() {
+    let (client, mut rt) = fixture(true);
+    settle_springs(&mut rt);
+    open_picker(&mut rt);
+    rt.update(|d, _| {
+        let topology = d.connection.topology.as_mut().unwrap();
+        topology.panes.retain(|pane| pane.terminal_id != id(2));
+        if let Some(entry) = d.connection.resources.entries.get_mut(&id(2)) {
+            entry.record.name = None;
+        }
+    });
+    settle_springs(&mut rt);
+    let label = geometry(&rt, "phone-pick-@2").label.unwrap();
+    assert_eq!(label, "Pane · @2");
+    no_input(&client);
+}

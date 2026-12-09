@@ -32,7 +32,8 @@ pub(super) const FLICK_MIN: f32 = 32.0;
 const SETTLE: f64 = 0.1;
 /// Stage width when none is laid out yet.
 const FALLBACK_W: f32 = 390.0;
-/// How long a paged-away session waits off the stage for the next one.
+/// How long a paged-away session waits off the stage for the next one
+/// once nothing is on its way any more: a switch that fell through.
 const LANDING: f64 = 1.5;
 
 /// What the sideways gesture is, read by the stage and the drawer. Where
@@ -60,6 +61,9 @@ pub struct Swipe {
     /// until the next one shows, and when: a switch that never lands brings
     /// it back.
     pub leaving: Option<(String, f64)>,
+    /// A switch to another terminal on its way: what the stage shows
+    /// while the old one is kept off it.
+    pub switch: Switch,
 }
 
 /// Where a sideways drag goes.
@@ -235,13 +239,22 @@ impl Desk {
         true
     }
 
-    /// What the stage's page is: its session and tab, so a page to either
-    /// slides the old one off as the new one comes in.
+    /// What the stage's page is: the session and tab of the terminal it
+    /// shows, so a page to either slides the old one off as the new one
+    /// comes in. It follows what is drawn, not what was chosen: a session
+    /// is selected the moment it is asked for, while its terminal is still
+    /// on its way, and the page must not take its name before its grid.
     pub fn page_key(&self) -> String {
-        let session = self.selected_session_name().unwrap_or_default();
-        let tab = self.connection.tabs.list.iter().position(|t| t.active);
-        let tab = tab.map(|at| self.connection.tabs.list[at].id);
-        let tab: String = tab.map_or_else(String::new, |id| crate::num::hex(&id));
+        let shown = self.shown_resource();
+        let session = shown
+            .and_then(|id| self.session_of_terminal(id))
+            .or_else(|| self.selected_session_name())
+            .unwrap_or_default();
+        let tabs = &self.connection.tabs.list;
+        let tab = shown
+            .and_then(|id| tabs.iter().find(|t| t.resources.contains(id)))
+            .or_else(|| tabs.iter().find(|t| t.active));
+        let tab: String = tab.map_or_else(String::new, |tab| crate::num::hex(&tab.id));
         format!("{session}/{tab}")
     }
 
@@ -276,6 +289,7 @@ impl Desk {
         swipe.lit = past;
         swipe.arrival = None;
         swipe.leaving = None;
+        swipe.switch.covered = None;
         phone.follow.page_at(shown, w, share);
         if let Some(touch) = phone.touch.as_mut()
             && tick(&mut touch.across.past, past)
@@ -332,16 +346,25 @@ impl Desk {
             Beside::Tab(at) => self.select_tab(at),
             Beside::Session(name) => self.show_session(&name),
         }
-        // A tab shows at once, so the next page comes in beside the one
-        // going; another session waits on the server, parked off the stage.
-        let landed = self.page_key() != leaving;
+        // Its size goes out right behind its subscription.
+        if let Some(client) = self.connection.client.clone() {
+            self.fit_wanted_pane(&client);
+        }
+        // A tab already here shows at once, so the next page comes in
+        // beside the one going; a terminal still on its way from the server
+        // waits, the page parked off the stage and where it goes in its place.
+        let landed = self.page_key() != leaving && !self.switch_pending();
         let clock = self.clock;
+        let covered = (!landed).then(|| self.covering(clock));
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
         let way = dx.signum();
         phone.swipe.arrival = Some(way);
         phone.swipe.leaving = (!landed).then_some((leaving, clock));
+        if let Some(covered) = covered {
+            phone.swipe.switch.covered = covered;
+        }
         let beside = landed.then_some(shown - way * w);
         phone.follow.page_away(way * w, speed, beside);
     }
@@ -352,26 +375,35 @@ impl Desk {
     pub(in crate::desk) fn land_swipe(&mut self, tx: &mut rune::Tx) -> bool {
         let clock = self.clock;
         let selected = Some(self.page_key());
+        let pending = self.switch_pending();
+        let picked = self.settle_pick(pending, tx);
+        let switched = self.settle_switch(pending, tx) | picked;
         let Some(phone) = self.phone.as_mut() else {
-            return false;
+            return switched;
         };
-        let settled = phone.follow.settle_page();
+        let settled = phone.follow.settle_page() | switched;
         let Some((name, since)) = &phone.swipe.leaving else {
             return settled;
         };
-        if selected.as_ref() != Some(name) {
+        if selected.as_ref() != Some(name) && !pending {
+            // Where it went stood on the stage meanwhile: the page fades
+            // in over it where it is, rather than sliding in again.
             phone.swipe.leaving = None;
+            phone.swipe.arrival = None;
             phone.follow.page_landed();
             true
-        } else if clock - since >= LANDING {
+        } else if clock - since >= LANDING && !pending {
             phone.swipe.leaving = None;
             phone.swipe.arrival = None;
             phone.follow.page_home(0.0);
             true
         } else {
-            tx.wake_after(std::time::Duration::from_secs_f64(
-                LANDING - (clock - since),
-            ));
+            // While the terminal is on its way its frame wakes the poll.
+            if !pending {
+                tx.wake_after(std::time::Duration::from_secs_f64(
+                    (LANDING - (clock - since)).max(0.0),
+                ));
+            }
             settled
         }
     }
@@ -425,6 +457,11 @@ pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
     *past = now;
     crossed
 }
+
+mod switch;
+pub(crate) use switch::{PICK_HOLD, Switch};
+#[cfg(test)]
+pub(crate) use switch::{CUE, Covered};
 
 #[cfg(test)]
 mod tests;

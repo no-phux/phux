@@ -6,6 +6,7 @@ use rune::{Key, KeyEvent, Tx};
 
 use super::Desk;
 use super::haptics::Feedback;
+use super::swipe::PICK_HOLD;
 use crate::desk::Pending;
 use crate::desk::native_input::Field;
 
@@ -175,6 +176,9 @@ impl Desk {
     /// Close the page. Sessions keeps its filter and place for the next
     /// visit; only picking a row is done with them.
     pub fn close_phone_navigation(&mut self) {
+        if let Some(phone) = &mut self.phone {
+            phone.swipe.switch.picked = None;
+        }
         if self.phone_page().is_some() {
             self.retire_phone_dismissal();
         }
@@ -260,8 +264,76 @@ impl Desk {
     }
 
     pub fn phone_session(&mut self, name: &str) {
-        self.close_phone_sessions_picked();
         self.show_session(name);
+        self.hold_sessions_for_switch();
+    }
+
+    /// A Sessions row was picked: its pane is asked for at once, and the
+    /// page stays up over the old terminal until that pane can show
+    /// ([`Desk::settle_pick`]), so Sessions never clears onto the old
+    /// terminal under the new name.
+    pub fn phone_pick_pane(&mut self, id: &ResourceId, session: &str) {
+        self.show(id, session);
+        self.hold_sessions_for_switch();
+    }
+
+    fn hold_sessions_for_switch(&mut self) {
+        // Its size goes out right behind its subscription.
+        if let Some(client) = self.connection.client.clone() {
+            self.fit_wanted_pane(&client);
+        }
+        if !self.switch_pending() {
+            self.close_phone_sessions_picked();
+            return;
+        }
+        let clock = self.clock;
+        if let Some(phone) = &mut self.phone {
+            phone.swipe.switch.picked = Some(clock);
+        }
+    }
+
+    /// The pane a picked Sessions row asked for and is waiting on, while
+    /// the page stays up: its row stays pressed.
+    pub fn phone_picking(&self) -> Option<&ResourceId> {
+        let phone = self.phone.as_ref()?;
+        phone.swipe.switch.picked?;
+        self.connection.wanted.as_ref().map(|(id, _)| id)
+    }
+
+    /// Once a poll: Sessions held over a pick goes when its pane shows, or
+    /// after [`PICK_HOLD`] onto where that pane is on its way to, never
+    /// onto the old terminal. True when the page went.
+    pub(super) fn settle_pick(&mut self, pending: bool, tx: &mut Tx) -> bool {
+        let clock = self.clock;
+        let Some(since) = self.phone.as_ref().and_then(|p| p.swipe.switch.picked) else {
+            return false;
+        };
+        if pending && clock - since < PICK_HOLD {
+            tx.wake_after(std::time::Duration::from_secs_f64(
+                PICK_HOLD - (clock - since),
+            ));
+            return false;
+        }
+        let covered = if pending { self.covering(clock) } else { None };
+        if let Some(phone) = &mut self.phone {
+            phone.swipe.switch.picked = None;
+            phone.swipe.switch.covered = covered;
+        }
+        if self.phone_page() == Some(Page::Sessions) {
+            self.close_phone_sessions_picked();
+        }
+        tx.animated();
+        true
+    }
+
+    /// Let a held pick's moment pass now, as the poll would once it had.
+    #[cfg(test)]
+    pub(crate) fn pass_pick_hold(&mut self, tx: &mut Tx) {
+        if let Some(since) = self.phone.as_mut().and_then(|p| p.swipe.switch.picked.as_mut()) {
+            *since -= PICK_HOLD;
+        }
+        let pending = self.switch_pending();
+        self.settle_pick(pending, tx);
     }
 
     pub fn phone_create_session(&mut self) {
@@ -453,7 +525,10 @@ impl Desk {
             .and_then(|t| t.sessions.iter().find(|s| s.id == session))
             .map(|s| s.name.clone())
         {
-            self.phone_session(&name);
+            // Not held for the session's pane: the one it lands on is the
+            // pane about to be made.
+            self.close_phone_sessions_picked();
+            self.show_session(&name);
         }
         let initial_size = self.tab_spawn_size();
         if let Some(request) = self.spawn_request(

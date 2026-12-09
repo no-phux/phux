@@ -67,6 +67,9 @@ pub struct Phone {
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
     pub page_size: [f32; 2],
+    /// The top bar's laid-out height: what covers its slot (Settings)
+    /// takes as much, so the stage under it stands still.
+    pub top_bar_h: f32,
     navigation: Option<spatial::Axis>,
     /// The finger on the terminal, and the coast it left behind.
     touch: Option<touch::Touch>,
@@ -123,6 +126,7 @@ impl Default for Phone {
             dictation: None,
             menu: None,
             page_size: [0.0; 2],
+            top_bar_h: 0.0,
             navigation: None,
             touch: None,
             fling: None,

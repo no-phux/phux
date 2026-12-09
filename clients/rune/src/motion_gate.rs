@@ -32,6 +32,7 @@ mod history;
 mod overlays;
 mod panes;
 mod phone;
+mod phone_switch;
 mod sheets;
 mod sidebar;
 mod snappy;
@@ -260,6 +261,7 @@ fn motion_gate() {
         overlays::cells(),
         panes::cells(),
         phone::cells(),
+        phone_switch::cells(),
         sheets::cells(),
         sidebar::cells(),
         tabs::cells(),
@@ -280,6 +282,9 @@ fn motion_gate() {
         history::allow(),
         overlays::allow(),
         panes::allow(),
+        // Ahead of the phone's own, which would take the switch cells' rows
+        // past their caps.
+        phone_switch::allow(),
         phone::allow(),
         sheets::allow(),
         sidebar::allow(),

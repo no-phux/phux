@@ -13,18 +13,18 @@ use super::{Stage, cell};
 use crate::desk::Desk;
 
 /// Why a page's holder may mount whole.
-const HOLDER: &str = "a page's holder (its modal frame, its scrim's frame) arrives as \
+pub(super) const HOLDER: &str = "a page's holder (its modal frame, its scrim's frame) arrives as \
      nothing and leaves its entrance to the page in it (`ui/phone/motion.rs`, \
      `holding`); what mounts whole with it is its copy of the dock, where \
      the background's stands";
 
 /// Why the dock may hand over in one frame.
-const DOCK: &str = "the background's dock hands over to the top modal's copy of it, \
+pub(super) const DOCK: &str = "the background's dock hands over to the top modal's copy of it, \
      standing where it does with the same keys, in one frame \
      (`ui/phone.rs`, `dock`): nothing on screen changes";
 
 /// Why Sessions' frost may read as ink under its list.
-const FROST_INK: &str = "Sessions comes up on frost: the terminal and its bar blur in \
+pub(super) const FROST_INK: &str = "Sessions comes up on frost: the terminal and its bar blur in \
      place under the list (`navigation/layer.rs`, `frost`), which the gate \
      reads as ink; the list trails the frost in and leaves ahead of it";
 
@@ -78,9 +78,11 @@ pub(super) fn allow() -> Vec<AllowRow> {
              frame as the keyboard sets off, so the PTY refits once a show \
              or hide (`desk/phone/ride.rs`); where it gains room the \
              keyboard still covers it, and where it gives room up the \
-             keyboard is on its way over it, the key bar riding its edge",
+             keyboard is on its way over it, the key bar riding its edge; \
+             a pane held for its new size is drawn as the live one is, \
+             host and padding with it",
         )
-        .max(20),
+        .max(22),
         AllowRow::new(
             "",
             "phone-tab-strip",
@@ -137,7 +139,6 @@ fn crowded() -> Vec<AllowRow> {
         AllowRow::new("fade-snap", "phone/phone-dock", CELL, DOCK).max(2),
         AllowRow::new("pop-in", "phone-navigation-layer-modal", CELL, HOLDER).max(1),
         AllowRow::new("ink-overlap", "grid-@1/", CELL, FROST_INK).max(25),
-        AllowRow::new("ink-overlap", "phone-place-title", CELL, FROST_INK).max(1),
     ]
 }
 

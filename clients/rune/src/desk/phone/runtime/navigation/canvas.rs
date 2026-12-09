@@ -92,6 +92,8 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
         focus_by_tab(&mut rt, "phone-session-pane-@2");
         rt.key(crate::keys::plain(Key::Enter));
         settle_ticks(&mut rt);
+        rt.update(crate::desk::Desk::pass_pick_hold);
+        settle_ticks(&mut rt);
         assert!(rt.state.phone_page().is_none());
         // Inventory advertises @2 but has not attached its terminal replica.
         // The same request as a touch must wait for that real attachment.

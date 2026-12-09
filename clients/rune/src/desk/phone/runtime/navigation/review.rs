@@ -82,6 +82,8 @@ fn desktop_pointer_and_touch_select_the_same_resource_without_terminal_input() {
         } else {
             tap(&mut rt, key, 0.1);
         }
+        rt.update(crate::desk::Desk::pass_pick_hold);
+        settle_ticks(&mut rt);
         assert_eq!(
             rt.state.connection.wanted.as_ref().unwrap().0,
             ResourceId::local(2)

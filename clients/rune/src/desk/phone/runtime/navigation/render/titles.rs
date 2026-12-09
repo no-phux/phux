@@ -175,6 +175,8 @@ fn expanded_resource_names_keep_every_selection_route_and_terminal_input_owner()
             let topology = rt.state.connection.topology.clone();
             let _ = client.take_outbound();
             choose(&mut rt, route);
+            rt.update(crate::desk::Desk::pass_pick_hold);
+            settle_ticks(&mut rt);
             assert!(rt.state.phone_page().is_none(), "{route}");
             assert_eq!(
                 rt.state.connection.wanted.as_ref().unwrap().0,
