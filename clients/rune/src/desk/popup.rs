@@ -61,6 +61,14 @@ impl Popup {
         self.terminal.as_ref().map(|(id, _)| id)
     }
 
+    /// The view its terminal draws through, once the replica has one.
+    const fn view(&self) -> Option<ViewId> {
+        match &self.terminal {
+            Some((_, view)) => *view,
+            None => None,
+        }
+    }
+
     pub(super) fn view_of(&self, terminal: &ResourceId) -> Option<ViewId> {
         let (id, view) = self.terminal.as_ref()?;
         view.filter(|_| id == terminal)
@@ -157,6 +165,16 @@ impl Desk {
     }
 
     /// Ask for the command line, where a popup could start.
+    /// The box's terminal has drawn its first frame: until it has, the box
+    /// holds the pane's empty card, so the grid fades in where it stands.
+    pub fn popup_ready(&self) -> bool {
+        let generation = self.connection.popup.view().and_then(|view| {
+            let client = self.connection.client.as_ref()?;
+            client.view_generation(view)
+        });
+        generation.unwrap_or(0) > 0
+    }
+
     pub(super) fn ask_popup(&mut self) {
         match self.popup_refusal() {
             Some(why) => self.say(NoticeKind::Info, why),
@@ -428,3 +446,5 @@ mod tests;
 
 #[cfg(test)]
 mod source_admission;
+#[cfg(test)]
+mod opening_tests;
