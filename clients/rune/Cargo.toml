@@ -17,7 +17,7 @@ default-members = ["."]
 
 [dependencies]
 phux-client-core = { path = "../../crates/phux-client-core" }
-phux-client-runtime = { path = "../../crates/phux-client-runtime" }
+phux-client-runtime = { path = "../../crates/phux-client-runtime", features = ["iroh"] }
 # Shared first-run step (`onboarding-progress.json` in the server state dir).
 phux-config = { path = "../../crates/phux-config" }
 # The host palette and hash every client shares.
@@ -133,6 +133,9 @@ accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4f71f79468
 naga = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
 accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
 accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+# The root's: iroh's netwatch without noq-udp's `tracing-log` default, which
+# turns on `tracing/log` across the whole graph.
+netwatch = { git = "https://github.com/no-phux/net-tools", rev = "23db133e62ccf367e8670ede4c7e6d27c6311659" }
 
 [profile.release]
 lto = "thin"

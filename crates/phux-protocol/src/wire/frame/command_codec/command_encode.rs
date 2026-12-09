@@ -241,6 +241,9 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
         Command::Forward { op } => super::forward::encode_op(op, enc),
         Command::OpenUrl { terminal_id, op } => super::open_url::encode(terminal_id, op, enc),
         Command::Clipboard { terminal_id, op } => super::clipboard::encode(terminal_id, op, enc),
+        Command::HoldClose { .. } | Command::ReopenClosed { .. } => {
+            super::undo_close::encode(command, enc);
+        }
         Command::ReportAsked {
             terminal_id,
             id,

@@ -158,7 +158,7 @@ fn twins_with_an_agent_still_name_their_pane() {
             session: "rune-3",
             name: "Shopify inventory sync to Meta".to_owned(),
             place: place.map(str::to_owned),
-            plain: place == Some("Pane"),
+            plain: place.is_some_and(|p| p.starts_with("tab ")),
             room: 236,
             key: None,
             agent: Some("claude"),
@@ -180,8 +180,8 @@ fn twins_with_an_agent_still_name_their_pane() {
         .map(|(words, _)| words)
     };
     assert_eq!(
-        detail(Some("Pane")).as_deref(),
-        Some("claude · done · Pane")
+        detail(Some("tab 2")).as_deref(),
+        Some("claude · done · tab 2")
     );
     assert_eq!(detail(None).as_deref(), Some("claude · done"));
 }

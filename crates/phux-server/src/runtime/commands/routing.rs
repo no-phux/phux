@@ -23,6 +23,8 @@ pub(crate) const fn command_kind(command: &Command) -> &'static str {
         Command::OpenListener { .. } => "open_listener",
         Command::KillResources { .. } => "kill_terminals",
         Command::CloseTabResources { .. } => "close_tab_resources",
+        Command::HoldClose { .. } => "hold_close",
+        Command::ReopenClosed { .. } => "reopen_closed",
         Command::DetachClients { .. } => "detach_clients",
         Command::GetState { .. } => "get_state",
         Command::GetScreen { .. } => "get_screen",

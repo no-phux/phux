@@ -1,0 +1,288 @@
+//! Undo Close (`HOLD_CLOSE`, `REOPEN_CLOSED`): a closed pane, tab or session
+//! leaves its session's layout at once, but its processes and scrollback
+//! stay for a grace the client chooses, so any client can put it back where
+//! it stood. When the grace ends it closes for real through the ordinary
+//! close path, which ends the process and drops its buffers.
+//!
+//! ponytail: holds live in memory only. A hot upgrade inside a grace keeps
+//! the held panes running but out of the layout until their session closes;
+//! carry `Held` in the upgrade blob if that window starts to matter.
+
+use std::time::Duration;
+
+use phux_core::arrangement::{Arrangement, EntryRef, Group, LayoutNode, SplitDir};
+use phux_core::ids::ResourceId;
+use phux_core::{ArrangementOwner, Op, ResourceKey, SessionKey};
+use phux_protocol::ids::ResourceId as WireResourceId;
+use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
+
+use crate::state::{ServerState, SharedState};
+
+/// The longest grace a client may ask for.
+pub(crate) const MAX_GRACE: Duration = Duration::from_secs(600);
+
+/// One close waiting out its grace.
+#[derive(Debug)]
+pub(crate) struct HeldClose {
+    seq: u64,
+    /// The Terminals as the client named them, closed by these at expiry.
+    wire: Vec<WireResourceId>,
+    keys: Vec<ResourceKey>,
+    session: SessionKey,
+    /// The session's groups before the close, to put them back from.
+    before: Vec<Group>,
+    end_session: bool,
+}
+
+/// Every close still in its grace, newest last.
+#[derive(Debug, Default)]
+pub(crate) struct Held {
+    next: u64,
+    closes: Vec<HeldClose>,
+}
+
+fn invalid(message: impl Into<String>) -> CommandResult {
+    CommandResult::error(ErrorCode::InvalidCommand, message)
+}
+
+/// `HOLD_CLOSE`: take `ids` out of their layout now and close them after
+/// `grace_ms`; `0` closes them at once.
+pub(crate) fn handle_hold(
+    state: &SharedState,
+    ids: &[WireResourceId],
+    grace_ms: u32,
+    end_session: bool,
+) -> CommandResult {
+    if grace_ms == 0 {
+        return close_now(state, ids, end_session);
+    }
+    let seq = match state.with_mut(|s| hold(s, ids, end_session)) {
+        Ok(seq) => seq,
+        Err(refused) => return refused,
+    };
+    let grace = Duration::from_millis(u64::from(grace_ms)).min(MAX_GRACE);
+    let state = state.clone();
+    tokio::task::spawn_local(async move {
+        tokio::time::sleep(grace).await;
+        expire(&state, seq);
+    });
+    CommandResult::Ok
+}
+
+/// `REOPEN_CLOSED`: put the closes naming `ids` (none: the newest) back.
+pub(crate) fn handle_reopen(state: &SharedState, ids: &[WireResourceId]) -> CommandResult {
+    match state.with_mut(|s| reopen(s, ids)) {
+        Ok(shown) => CommandResult::OkWith(CommandValue::ResourceId(shown)),
+        Err(refused) => refused,
+    }
+}
+
+fn close_now(state: &SharedState, ids: &[WireResourceId], end_session: bool) -> CommandResult {
+    if end_session {
+        super::commands::kill::kill_session_panes(state, ids)
+    } else {
+        super::commands::kill::handle_close_tab_resources(state, ids)
+    }
+}
+
+/// Close a held close whose grace ran out, unless it was reopened.
+fn expire(state: &SharedState, seq: u64) {
+    let Some(held) = state.with_mut(|s| {
+        let closes = &mut s.held_closes_mut().closes;
+        let at = closes.iter().position(|c| c.seq == seq)?;
+        Some(closes.remove(at))
+    }) else {
+        return;
+    };
+    let _ = close_now(state, &held.wire, held.end_session);
+}
+
+fn hold(
+    s: &mut ServerState,
+    ids: &[WireResourceId],
+    end_session: bool,
+) -> Result<u64, CommandResult> {
+    let mut keys = Vec::with_capacity(ids.len());
+    let mut session = None;
+    for wire in ids {
+        let key = (s.idspace.resource_from_wire(wire))
+            .filter(|_| wire.local_id().is_some())
+            .and_then(|id: ResourceId| s.registry().resource_key(id))
+            .ok_or_else(|| super::commands::results::terminal_not_found(wire))?;
+        let owner = s.org().resource(&key).map(|r| r.session);
+        if session.is_some_and(|s| Some(s) != owner) {
+            return Err(invalid("held terminals must share one session"));
+        }
+        session = owner;
+        keys.push(key);
+    }
+    let Some(session) = session else {
+        return Err(invalid("nothing to close"));
+    };
+    let before = if end_session {
+        Vec::new()
+    } else {
+        let current = arrangement(s, session);
+        let before = current.as_ref().map_or_default(|a| a.groups.clone());
+        if let Some(mut pruned) = current {
+            let revision = pruned.revision;
+            if keys
+                .iter()
+                .fold(false, |changed, key| pruned.prune(*key) | changed)
+            {
+                replace(s, session, revision, pruned.groups)?;
+            }
+        }
+        before
+    };
+    let held = s.held_closes_mut();
+    for close in &mut held.closes {
+        close.keys.retain(|key| !keys.contains(key));
+    }
+    held.closes.retain(|close| !close.keys.is_empty());
+    held.next += 1;
+    let seq = held.next;
+    held.closes.push(HeldClose {
+        seq,
+        wire: ids.to_vec(),
+        keys,
+        session,
+        before,
+        end_session,
+    });
+    Ok(seq)
+}
+
+fn reopen(s: &mut ServerState, ids: &[WireResourceId]) -> Result<WireResourceId, CommandResult> {
+    let wanted: Vec<ResourceKey> = (ids.iter())
+        .filter_map(|wire| s.idspace.resource_from_wire(wire))
+        .filter_map(|id| s.registry().resource_key(id))
+        .collect();
+    let closes = &mut s.held_closes_mut().closes;
+    let mut picked = Vec::new();
+    if ids.is_empty() {
+        picked.extend(closes.pop());
+    } else {
+        let (hit, kept) = std::mem::take(closes)
+            .into_iter()
+            .partition(|c| c.keys.iter().any(|key| wanted.contains(key)));
+        *closes = kept;
+        picked = hit;
+    }
+    let mut shown = None;
+    // Newest first, so each puts back the layout the next one saw.
+    for close in picked.into_iter().rev() {
+        let members = (s.org().session(&close.session)).map_or_default(|r| r.members.clone());
+        let alive: Vec<_> = (close.keys.iter())
+            .filter(|key| members.contains(key))
+            .copied()
+            .collect();
+        if let Some(current) = arrangement(s, close.session)
+            && !close.before.is_empty()
+        {
+            let groups = restore(&current, &close.before, &alive);
+            if groups != current.groups {
+                replace(s, close.session, current.revision, groups)?;
+            }
+        }
+        shown = shown.or_else(|| {
+            let id = s.registry().resource_id(alive.first()?)?;
+            s.idspace.resource_wire(id).cloned()
+        });
+    }
+    shown.ok_or_else(|| CommandResult::error(ErrorCode::NotFound, "nothing to reopen"))
+}
+
+fn arrangement(s: &ServerState, session: SessionKey) -> Option<Arrangement> {
+    let key = s.org().session(&session)?.arrangement?;
+    s.org().arrangement(&key).cloned()
+}
+
+fn replace(
+    s: &mut ServerState,
+    session: SessionKey,
+    expected: phux_core::Revision,
+    groups: Vec<Group>,
+) -> Result<(), CommandResult> {
+    s.commit_system(Op::ArrangementReplace {
+        owner: ArrangementOwner::Session(session),
+        expected,
+        groups,
+        slot_tabs: true,
+    })
+    .map(drop)
+    .map_err(|refusal| invalid(format!("layout not changed: {refusal}")))
+}
+
+/// Every resource `group` shows, slot tabs included, sorted.
+fn shown(group: &Group) -> Vec<ResourceKey> {
+    let mut keys: Vec<_> = (group.tree.leaves().into_iter())
+        .flat_map(EntryRef::slot_entries)
+        .filter_map(EntryRef::resource)
+        .collect();
+    keys.sort();
+    keys
+}
+
+/// `groups` keeping only the resources `keep` allows.
+fn only(
+    template: &Arrangement,
+    groups: &[Group],
+    keep: impl Fn(&ResourceKey) -> bool,
+) -> Vec<Group> {
+    let mut kept = Arrangement {
+        groups: groups.to_vec(),
+        ..template.clone()
+    };
+    for key in kept.resources() {
+        if !keep(&key) {
+            kept.prune(key);
+        }
+    }
+    kept.groups
+}
+
+/// `current` with `back` put where it stood in `before`: a group whose other
+/// panes are unchanged gets its old split back, a group that changed takes
+/// them beside what it shows now, and a gone group returns at its old place.
+fn restore(current: &Arrangement, before: &[Group], back: &[ResourceKey]) -> Vec<Group> {
+    let placed = current.resources();
+    let wanted = only(current, before, |key| {
+        placed.contains(key) || back.contains(key)
+    });
+    let mut groups = current.groups.clone();
+    for (at, group) in wanted.iter().enumerate() {
+        let returning: Vec<_> = (shown(group).into_iter())
+            .filter(|key| back.contains(key))
+            .collect();
+        if returning.is_empty() {
+            continue;
+        }
+        let Some(same) = groups.iter_mut().find(|g| g.id == group.id) else {
+            groups.insert(at.min(groups.len()), group.clone());
+            continue;
+        };
+        let others: Vec<_> = (shown(group).into_iter())
+            .filter(|key| !returning.contains(key))
+            .collect();
+        if shown(same) == others {
+            same.tree = group.tree.clone();
+        } else if let Some(alone) = only(current, std::slice::from_ref(group), |key| {
+            returning.contains(key)
+        })
+        .pop()
+        {
+            same.tree = LayoutNode::Split {
+                dir: SplitDir::Horizontal,
+                ratio: 0.5,
+                left: Box::new(same.tree.clone()),
+                right: Box::new(alone.tree),
+            };
+        }
+    }
+    groups
+}
+
+#[cfg(test)]
+#[path = "undo_close_tests.rs"]
+mod tests;

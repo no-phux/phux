@@ -270,7 +270,7 @@ fn approval_card(approval: &Approval, phone: bool, t: &Tokens) -> El {
             t,
         ))
         .child(
-            text(format!("Held for {requester}"))
+            text(format!("Asked by {requester}"))
                 .font(t.ty.caption)
                 .color(r.text.dim.paint())
                 .truncate(),

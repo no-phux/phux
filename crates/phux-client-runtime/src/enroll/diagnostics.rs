@@ -33,18 +33,34 @@ impl EnrollmentTrace {
         request: &Request,
     ) -> Result<String, String> {
         let exchanged = enroll_observed(dial, request, |phase| self.record(dial_phase(phase)));
-        self.wait(name, exchanged).await
+        self.wait(name, crate::dial::DIAL_TIMEOUT, exchanged).await
+    }
+
+    /// The enrollment exchange over an iroh endpoint. Finding the server by
+    /// key, punching through, or falling back to a relay can take the iroh
+    /// dial's own bound; the exchange then gets the usual one.
+    #[cfg(feature = "iroh")]
+    pub(super) async fn exchange_iroh(
+        &self,
+        name: &str,
+        dial: &phux_dial::iroh::IrohDial,
+        request: &Request,
+    ) -> Result<String, String> {
+        self.record("enroll_connect");
+        let budget = dial.timeout + crate::dial::DIAL_TIMEOUT;
+        Box::pin(self.wait(name, budget, phux_dial::iroh::enroll(dial, request))).await
     }
 
     async fn wait(
         &self,
         name: &str,
+        budget: std::time::Duration,
         exchanged: impl std::future::Future<Output = Result<String, DialError>>,
     ) -> Result<String, String> {
-        match tokio::time::timeout(crate::dial::DIAL_TIMEOUT, exchanged).await {
+        match tokio::time::timeout(budget, exchanged).await {
             Err(_) => {
                 self.record("enroll_deadline");
-                Err(crate::dial::timed_out(name, crate::dial::DIAL_TIMEOUT))
+                Err(crate::dial::timed_out(name, budget))
             }
             Ok(Err(error)) => {
                 self.record(error_phase(&error));

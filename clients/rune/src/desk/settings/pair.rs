@@ -14,10 +14,12 @@ use super::super::{Desk, NoticeKind, SettingsCategory};
 use crate::pair::{self, Code, Device};
 
 const QUICK: Duration = Duration::from_secs(15);
-/// `--enable` writes paired mode and waits for the server to restart.
+/// `--enable` and `--iroh` write paired mode and wait for the server to
+/// restart.
 const SLOW: Duration = Duration::from_secs(60);
 /// How often the device list is read while a code is up, in seconds, so a
-/// phone that pairs shows up on its own.
+/// phone that pairs shows up on its own; also how often the machine policy
+/// is re-read while the panel shows.
 const WATCH_EVERY: f64 = 3.0;
 /// The QR's smallest side in pixels: crisp at its 2x display size.
 pub(crate) const QR_PIXELS: u32 = 440;
@@ -39,6 +41,10 @@ pub struct Pairing {
     /// The devices that can connect; `None` before they are listed.
     pub devices: Option<Result<Vec<Device>, String>>,
     pub copied: bool,
+    /// Why the machine policy keeps pairing off, re-read while the panel
+    /// shows; `None` when it allows pairing.
+    pub locked: Option<String>,
+    pub(crate) policy_at: f64,
     listed_at: f64,
     listing: bool,
     done: (Sender<Done>, Receiver<Done>),
@@ -52,6 +58,8 @@ impl Default for Pairing {
             minting: false,
             devices: None,
             copied: false,
+            locked: None,
+            policy_at: f64::NEG_INFINITY,
             listed_at: f64::NEG_INFINITY,
             listing: false,
             done: channel(),
@@ -86,25 +94,34 @@ impl Desk {
     /// A fresh code. Never opens the server to anything new: that takes
     /// [`Desk::allow_phones`].
     pub fn new_pair_code(&mut self) {
-        self.mint_pair_code(false);
+        self.mint_pair_code(None);
     }
 
     /// The explicit choice to let phones connect: paired mode, on the
     /// addresses the server binds for it (the tailnet), then a code.
     pub fn allow_phones(&mut self) {
-        self.mint_pair_code(true);
+        self.mint_pair_code(Some("--enable"));
     }
 
-    fn mint_pair_code(&mut self, enable: bool) {
-        if std::mem::replace(&mut self.settings_ui.pairing.minting, true) {
+    /// The explicit choice to pair without a tailnet: this computer's iroh
+    /// endpoint, which a phone finds by its key from any network, and paired
+    /// mode, then a code. Later codes keep using it: the CLI mints for the
+    /// iroh endpoint when it is the only door.
+    pub fn pair_directly(&mut self) {
+        self.mint_pair_code(Some("--iroh"));
+    }
+
+    fn mint_pair_code(&mut self, opt_in: Option<&'static str>) {
+        self.read_pair_policy();
+        if self.settings_ui.pairing.locked.is_some()
+            || std::mem::replace(&mut self.settings_ui.pairing.minting, true)
+        {
             return;
         }
         self.settings_ui.pairing.copied = false;
         let mut args = vec!["pair", "--json", "--enroll"];
-        if enable {
-            args.push("--enable");
-        }
-        let timeout = if enable { SLOW } else { QUICK };
+        args.extend(opt_in);
+        let timeout = if opt_in.is_some() { SLOW } else { QUICK };
         self.pair_ask(&args, true, timeout, |out| {
             Done::Code(out.and_then(|bytes| pair::parse_code(&bytes)))
         });
@@ -180,6 +197,15 @@ impl Desk {
         }
     }
 
+    /// Read this computer's machine policy (two small root-owned files).
+    /// True when whether pairing is locked changed.
+    fn read_pair_policy(&mut self) -> bool {
+        let pairing = &mut self.settings_ui.pairing;
+        pairing.policy_at = self.clock;
+        let locked = pair::locked(&phux_config::machine_policy::MachinePolicy::read());
+        std::mem::replace(&mut pairing.locked, locked) != pairing.locked
+    }
+
     const fn pairing_shown(&self) -> bool {
         self.settings_open || self.onboarding.open
     }
@@ -193,6 +219,10 @@ impl Desk {
             match done {
                 Done::Code(result) => {
                     self.settings_ui.pairing.minting = false;
+                    // The policy changed since it was read: say so instead.
+                    if matches!(&result, Err(error) if pair::policy_refused(error)) {
+                        self.read_pair_policy();
+                    }
                     self.settings_ui.pairing.qr = result.as_ref().ok().and_then(|code| {
                         let cache = self.connection.resources.images.as_ref()?;
                         let (side, rgba) = pair::qr_rgba(&code.link, QR_PIXELS)?;
@@ -240,6 +270,9 @@ impl Desk {
         }
         if !self.pairing_shown() {
             return changed;
+        }
+        if self.clock - self.settings_ui.pairing.policy_at >= WATCH_EVERY {
+            changed |= self.read_pair_policy();
         }
         let now = pair::now();
         let watching = self.settings_ui.pairing.live_code(now).is_some();

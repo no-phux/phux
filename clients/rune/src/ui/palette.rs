@@ -11,7 +11,7 @@ use std::ops::Range;
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::overlay::{EXTENTS, Glass, pop};
+use super::overlay::{EXTENTS, Glass};
 use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
 use super::{Rule, element_keys, empty_state, footer_hints, icons};
@@ -428,8 +428,8 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .key("palette-scrim")
         .cover()
         .on_layout(|d: &mut Desk, rect| d.pointer.window = [rect[2], rect[3]])
-        .transition(super::motion::modal(t))
         .modal(true, |d: &mut Desk| d.close_palette());
+    let scrim = super::motion::at_once(scrim);
     let (verb, _) = verb_and_glyph(mode);
     let panel = col()
         .key("palette")
@@ -440,7 +440,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .min_h(0.0)
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
-        .transition(pop(t))
         // Its height eases to what the results take (the query's commits
         // animate on a desktop, `header::field`), the footer with it.
         .token_motion(t.motion.select.enter)

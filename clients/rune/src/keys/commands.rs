@@ -28,6 +28,11 @@ pub(crate) struct Command {
     pub listed: bool,
 }
 
+/// Commands for people working on phux: offered only with developer mode on.
+pub(crate) const fn developer_only(action: Shortcut) -> bool {
+    matches!(action, Shortcut::CopyConfig | Shortcut::Galaxy)
+}
+
 impl Command {
     /// The command as the in-app lists (the palette, the phone's actions)
     /// say it: [`Self::title`] in sentence case.
@@ -161,15 +166,10 @@ pub(crate) const COMMANDS: &[Command] = &[
     ),
     row!(Shortcut::Inbox, "Open Inbox", [m('i')], [l('i')]),
     row!(Shortcut::Changes, "Show Changes", [], []),
-    row!(Shortcut::Popup, "Popup…", [], []),
+    row!(Shortcut::Popup, "Run Command in Popup…", [], []),
     row!(Shortcut::CopyConfig, "Copy Settings as TOML", [], []),
     row!(Shortcut::RestoreSessions, "Restore Sessions", [], []),
-    row!(
-        Shortcut::ReviewRawRelaunch,
-        "Relaunch Archived Command…",
-        [],
-        []
-    ),
+    row!(Shortcut::ReviewRawRelaunch, "Restart Stopped Pane…", [], []),
     row!(Shortcut::Galaxy, "Open Galaxy", [], []),
     row!(Shortcut::Settings, "Settings", [m(',')], [l(',')]),
     row!(Shortcut::ChangeTheme, "Change Theme", [], []),
@@ -203,7 +203,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::CheckForUpdates, "Check for Updates", [], []),
     row!(Shortcut::InstallUpdate, "Update Now", [], []),
     row!(Shortcut::Machines, "Switch or Add Host", [], []),
-    row!(Shortcut::WhatWorksHere, "What Works Here", [], []),
+    row!(Shortcut::WhatWorksHere, "Check This Computer", [], []),
     row!(Shortcut::PairPhone, "Pair a Phone", [], []),
     row!(Shortcut::RetryConnection, "Retry Connection", [], []),
     row!(Shortcut::CopyDiagnostics, "Copy Diagnostics", [], []),

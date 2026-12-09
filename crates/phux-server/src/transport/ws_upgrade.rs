@@ -56,6 +56,9 @@ pub(super) async fn ws_admit(
             reason = "tokio-tungstenite fixes the HTTP rejection response type for its handshake callback"
         )]
         let callback = move |req: &Request, resp| {
+            if let Some(refused) = origins.refuses_pinned(req) {
+                return Err(refused);
+            }
             let workload = workload
                 .as_deref()
                 .map(|registry| (registry, peer_leaf.as_deref()));

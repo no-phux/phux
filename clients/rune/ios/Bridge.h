@@ -93,6 +93,11 @@ void phux_rune_ios_active(void *host, bool active);
 void phux_rune_ios_traits(void *host, bool dark, bool reduced_motion, bool increased_contrast,
                           bool reduce_transparency, bool bold_text, const char *content_size,
                           bool assistive);
+// A pointer's secondary click at view point (x, y): true when Rune offers
+// Paste there (the next frame's `paste_menu`); false leaves it a touch.
+bool phux_rune_ios_secondary_click(void *host, double x, double y);
+// Whether a hardware keyboard is attached: the key bar stays down.
+void phux_rune_ios_hardware_keyboard(void *host, bool attached);
 // Qualification log: the probe observed input_ready and is about to type.
 void phux_rune_ios_trace_input_ready(void *host);
 char *phux_rune_ios_report(void *host, const char *marker);

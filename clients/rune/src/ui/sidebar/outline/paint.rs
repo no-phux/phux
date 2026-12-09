@@ -302,17 +302,22 @@ impl Painter<'_, '_> {
         motion::stance(slot, stance, false, ground, t)
     }
 
-    /// Whether another row of `leaf`'s session shares `item`'s name.
-    fn twin(&self, leaf: usize, item: &Item<'_>) -> bool {
+    /// When another row of `leaf`'s session shares `item`'s name, the row's
+    /// place among its session's rows (from 1), which tells them apart.
+    fn twin(&self, leaf: usize, item: &Item<'_>) -> Option<usize> {
         let name = item.name(self.desk);
         let named = |other: usize| match &self.model.units[other] {
             Unit::Local(other) => other.name(self.desk) == name,
             Unit::Satellite(_) => false,
         };
-        (self.siblings(self.model.leaves[leaf].session).into_iter())
-            .filter(|&other| named(other))
-            .count()
-            > 1
+        let siblings = self.siblings(self.model.leaves[leaf].session);
+        let twins = siblings.iter().filter(|&&other| named(other)).count() > 1;
+        twins.then(|| {
+            siblings
+                .iter()
+                .position(|&l| l == leaf)
+                .map_or(1, |at| at + 1)
+        })
     }
 
     /// Whether row `leaf` is a tab of more than one pane.

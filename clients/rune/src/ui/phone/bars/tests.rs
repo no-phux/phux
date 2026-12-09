@@ -1,3 +1,4 @@
+use super::words::session_position;
 use super::*;
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};

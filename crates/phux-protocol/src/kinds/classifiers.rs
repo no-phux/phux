@@ -123,6 +123,9 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::RouteInput { .. } | Command::ApplyInput { .. } => &C_INPUT,
         Command::KillResources { .. } => &C_KILL_RESOURCES,
         Command::CloseTabResources { .. } => &C_CLOSE_TAB_RESOURCES,
+        Command::HoldClose { .. } => &C_HOLD_CLOSE,
+        Command::ReopenClosed { ids } if ids.is_empty() => &C_REOPEN_NEWEST,
+        Command::ReopenClosed { .. } => &C_REOPEN_CLOSED,
         Command::GetState {
             scope: StateScope::Server,
         } => &C_GET_STATE,

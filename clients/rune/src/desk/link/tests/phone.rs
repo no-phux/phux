@@ -7,10 +7,12 @@ use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
 use rune::accesskit::Action;
 
-use super::super::standing::{UNPAIRED, plainly_on_phone, reach_hint};
+use super::super::standing::{UNPAIRED, plainly_on_phone, quiet_title, reach_hint};
 use super::{Banner, Desk, QUIC_REFUSED, Standing, embedded, stale};
 use crate::desk::{Pending, Shown};
 
+/// A QUIC dial whose host refused the TCP probe: up, with phux stopped.
+const STOPPED: &str = "mini is up, but phux isn't listening there (mini did not answer within 15s)";
 const UNANSWERED: &str = "100.79.155.27:8788 did not answer within 15s; check that it is up and its network is connected";
 
 /// The phone app, paired with a computer called `mini`.
@@ -276,6 +278,55 @@ fn the_phones_placeholder_offers_what_can_help() {
             slow.tend_stage(&mut tx);
             let [_, retry, machines] = keys(slow);
             assert!(retry.is_some() && machines.is_some_and(|h| h >= 44.0));
+        },
+    );
+}
+
+#[test]
+fn a_stopped_server_is_named_apart_from_an_unreachable_computer() {
+    let stopped = Some("phux on mini stopped".to_owned());
+    let unreachable = Some("Can't reach mini".to_owned());
+    assert_eq!(quiet_title(STOPPED, "mini"), stopped);
+    assert_eq!(
+        quiet_title("connect: Connection refused (os error 61)", "mini"),
+        stopped
+    );
+    assert_eq!(quiet_title(UNANSWERED, "mini"), unreachable);
+    assert_eq!(quiet_title("liveness probe timed out", "mini"), unreachable);
+    assert_eq!(
+        quiet_title("mini: mini.ts.net resolved to no addresses", "mini"),
+        unreachable
+    );
+    assert_eq!(
+        quiet_title("mini: the connection was lost: closed", "mini"),
+        None
+    );
+    assert_eq!(quiet_title(QUIC_REFUSED, "mini"), None);
+    let said = plainly_on_phone(STOPPED, "mini");
+    assert!(
+        !said.contains("Tailscale") && said.contains("phux"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
+    crate::test_support::isolated_preferences(
+        "desk::link::tests::phone::a_stopped_server_dims_the_terminal_and_says_so_over_it",
+        || {
+            let desk = failed(STOPPED);
+            assert!(desk.offline() && !desk.stuck());
+            let rt = drawn(desk, PHONE);
+            let tree = rt.accessibility_json().to_string();
+            assert!(tree.contains("phux on mini stopped"), "{tree}");
+            assert!(tree.contains("Reconnecting…"), "{tree}");
+            assert!(tree.contains("reconnecting"), "the header says it too");
+            assert!(!tree.contains("Tailscale"), "{tree}");
+            // With nothing on screen the stage names the same cause.
+            let mut unshown = failed(STOPPED);
+            unshown.connection.shown = None;
+            let tree = drawn(unshown, PHONE).accessibility_json().to_string();
+            assert!(tree.contains("phux on mini stopped"), "{tree}");
         },
     );
 }

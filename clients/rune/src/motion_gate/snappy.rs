@@ -18,11 +18,12 @@ pub(super) fn allow() -> Vec<AllowRow> {
             "jerk",
             "split-[]/pane-",
             "panes/",
-            "a pane resizing on the quicker list spring takes its first \
-             steps a few points longer than the house's; it lands on the \
-             frame count the spring sets, without overshoot",
+            "a pane resizing on the quicker stage spring (`motion::stage`) \
+             takes more of its steps past the jerk step than the house's \
+             already do; it lands on the frame count the spring sets, \
+             without overshoot",
         )
-        .max(6),
+        .max(53),
         AllowRow::new(
             "jerk",
             "/inbox",

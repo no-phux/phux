@@ -27,6 +27,7 @@ mod json_decode;
 mod mirror;
 mod open_url;
 mod result;
+mod undo_close;
 
 use command_bodies::{
     checkout_decode_error, decode_acquire_input_command, decode_checkout_command,

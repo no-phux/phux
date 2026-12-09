@@ -159,6 +159,9 @@ rule_table! {
     C_INPUT = verbs("`ROUTE_INPUT`, `APPLY_INPUT`", [Input], NamedTerminal);
     C_KILL_RESOURCES = verbs("`KILL_RESOURCES`", [Signal], EveryNamedTerminal);
     C_CLOSE_TAB_RESOURCES = verbs("`CLOSE_TAB_RESOURCES`", [Signal], EveryNamedTerminal);
+    C_HOLD_CLOSE = verbs("`HOLD_CLOSE`", [Signal], EveryNamedTerminal);
+    C_REOPEN_CLOSED = verbs("`REOPEN_CLOSED { ids: [..] }`", [Signal], EveryNamedTerminal);
+    C_REOPEN_NEWEST = verbs("`REOPEN_CLOSED { ids: [] }`", [Signal], Global);
     C_RESIZE_TERMINAL = deny("`RESIZE_TERMINAL` (unallocated)");
     C_GET_STATE = verbs("`GET_STATE { SERVER }`", [Inventory], InventoryMatches);
     C_RUN_HOOK = deny("`RUN_HOOK` (unallocated)");

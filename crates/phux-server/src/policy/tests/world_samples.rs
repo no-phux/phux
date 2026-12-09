@@ -262,6 +262,15 @@ fn samples(world: &mut World) -> Vec<FrameKind> {
         command(Command::CloseTabResources {
             ids: vec![t.clone()],
         }),
+        command(Command::HoldClose {
+            ids: vec![t.clone()],
+            grace_ms: 1_000,
+            end_session: false,
+        }),
+        command(Command::ReopenClosed {
+            ids: vec![t.clone()],
+        }),
+        command(Command::ReopenClosed { ids: vec![] }),
         share_ls(),
         command(Command::Checkout {
             terminal_id: t.clone(),

@@ -37,6 +37,7 @@ impl ServerState {
             forward_registry: crate::runtime::forward::registry::Registry::default(),
             open_urls: crate::runtime::open_url::OpenUrls::default(),
             clipboard_pastes: crate::runtime::clipboard::Pastes::default(),
+            held_closes: crate::runtime::undo_close::Held::default(),
             hook_dispatcher: None,
             plugin_startup: None,
             standing_mirrors: None,

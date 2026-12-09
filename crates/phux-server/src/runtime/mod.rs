@@ -47,6 +47,7 @@ pub(crate) mod session_attach;
 pub(crate) mod spawn;
 #[cfg(test)]
 pub(crate) use session_attach::prepare::prepare_attach;
+pub(crate) mod undo_close;
 pub(crate) mod upgrade;
 mod whoami;
 pub(crate) use whoami::route_for;

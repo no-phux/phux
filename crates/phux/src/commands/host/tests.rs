@@ -196,6 +196,32 @@ fn auth_display_classifies_transports() {
     assert_eq!(auth_display("inbound://", false, false), "cert");
 }
 
+/// An iroh host's pin is the server's CA, filed under its endpoint id, not a
+/// leaf fingerprint on the row.
+#[test]
+fn an_iroh_host_counts_its_ca_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("config.toml");
+    let id = "ab".repeat(32);
+    let mut row = HostRow::from_new_remote(
+        crate::commands::remote::NewRemote::new(
+            "far",
+            &format!("iroh://{id}"),
+            Some(std::path::Path::new("/dev/null")),
+            None,
+            None,
+        )
+        .unwrap(),
+    );
+    assert_eq!(row.auth_beside(&config), "token");
+    let store = phux_config::known_authorities::path_beside(&config);
+    let ca = format!("sha256:{}", "cd".repeat(32));
+    phux_config::known_authorities::record(&store, &id, None, &ca).unwrap();
+    assert_eq!(row.auth_beside(&config), "token+pin");
+    row.token_file = None;
+    assert_eq!(row.auth_beside(&config), "pin");
+}
+
 /// An inbound satellite's credential is bound to its name, so `rename`
 /// refuses it; dialed satellites and remotes still rename.
 #[test]

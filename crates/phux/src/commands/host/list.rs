@@ -105,6 +105,26 @@ impl HostRow {
 }
 
 impl HostRow {
+    /// [`auth_display`] for this row. An `iroh://` host has no leaf pin: its
+    /// pin is the server's CA, filed in known-authorities under its endpoint
+    /// id, and without it the dial is refused.
+    pub(super) fn auth(&self) -> &'static str {
+        self.auth_beside(&phux_config::loader::config_path())
+    }
+
+    /// [`Self::auth`] against the known-authorities beside `config`.
+    pub(super) fn auth_beside(&self, config: &std::path::Path) -> &'static str {
+        let pinned = crate::commands::remote::Endpoint::iroh_id(&self.endpoint).map_or_else(
+            || self.cert_fingerprint.is_some(),
+            |id| {
+                phux_client_runtime::target::AuthorityPin::from_store(config, Some(&id), None)
+                    .ca
+                    .is_some()
+            },
+        );
+        auth_display(&self.endpoint, self.token_file.is_some(), pinned)
+    }
+
     /// Where the client key is: `file` for a PEM key, `hardware` for one
     /// this machine's Secure Enclave holds, `None` with no key.
     pub(super) fn key_kind(&self) -> Option<&'static str> {
@@ -275,11 +295,7 @@ fn table_cells(row: &HostRow) -> [String; 6] {
         Some(false) if row.role == HostRole::Remote => "paused",
         Some(false) => "disabled",
     };
-    let auth = auth_display(
-        &row.endpoint,
-        row.token_file.is_some(),
-        row.cert_fingerprint.is_some(),
-    );
+    let auth = row.auth();
     [
         row.name.clone(),
         row.role.as_str().to_owned(),

@@ -37,6 +37,13 @@ impl QuicLink {
     }
 
     /// The connection's smoothed round-trip estimate.
+    #[cfg_attr(
+        not(feature = "iroh"),
+        expect(
+            clippy::unnecessary_wraps,
+            reason = "an iroh path may have no estimate yet"
+        )
+    )]
     pub(super) fn rtt(&self) -> Option<std::time::Duration> {
         match self {
             Self::Quinn { connection, .. } => Some(connection.rtt()),

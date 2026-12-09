@@ -364,6 +364,24 @@ macro_rules! supervisory_commands {
         /// The Terminals to terminate.
         ids: Vec<ResourceId>,
     },
+    /// Undo Close: take Terminals out of their session's layout but keep
+    /// them running for `grace_ms` (capped at ten minutes), then close them
+    /// as [`Self::CloseTabResources`] would; with `end_session`, their
+    /// session is killed then instead. Gated on `features_ext2.UNDO_CLOSE`.
+    HoldClose {
+        /// The Terminals, all in one session.
+        ids: Vec<ResourceId>,
+        /// How long they wait to be reopened; `0` closes them now.
+        grace_ms: u32,
+        /// They are a whole session, which closes with them.
+        end_session: bool,
+    },
+    /// Put held Terminals back where they stood and keep them; none names
+    /// the newest close. Answered `OkWith(ResourceId)` with one to show.
+    ReopenClosed {
+        /// The held Terminals, or none.
+        ids: Vec<ResourceId>,
+    },
         );
     };
 }

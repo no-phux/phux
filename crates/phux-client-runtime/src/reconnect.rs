@@ -95,6 +95,10 @@ pub(crate) const TOKEN_REFUSED: &str = "pairing token refused";
 /// [`is_fatal_refusal_detail`] reads it back.
 pub const AUTHORITY_CHANGED: &str = "certificate authority changed";
 
+/// What a QUIC drop says once a probe found its host up: UDP gets no
+/// refusal, so a stopped server otherwise reads as an unreachable host.
+pub const NOT_LISTENING: &str = "is up, but phux isn't listening there";
+
 /// How [`crate::dial::dial_message`] words [`DialError::AuthRefused`];
 /// [`is_fatal_refusal_detail`] reads it back.
 pub(crate) const HOST_REFUSED_TOKEN: &str = "refused the pairing token";

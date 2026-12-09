@@ -4,7 +4,18 @@ import Foundation
 /// after a fixed number of attempts or spin the display link at 120 Hz.
 struct FrameCadence {
     private var failures = 0
+    /// Unpaused, and not yet ticked.
+    private var unpausing = false
     mutating func reset() { failures = 0 }
+
+    mutating func unpaused() { unpausing = true }
+    mutating func ticked() { unpausing = false }
+
+    /// The runtime has news, a server's frame most often: draw it now unless
+    /// a ticking link draws it at its next vsync. An unpaused link's first
+    /// tick came 20-30 ms after the news on a 60 Hz simulator, a frame and a
+    /// half, and a ProMotion screen idling at a low rate may wait longer.
+    func drawsNow(linkPaused: Bool) -> Bool { linkPaused || unpausing }
 
     func acceptsWake(timerScheduled: Bool) -> Bool {
         failures == 0 || !timerScheduled

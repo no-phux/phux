@@ -42,6 +42,8 @@ allow-git = [
     # psychoscript, rune-psychoscript's engine, under the optional plugin-ui.
     "https://github.com/anomalyco/psychoscript",
     "https://github.com/no-phux/quictun",
+    # netwatch, under iroh (the root's patch).
+    "https://github.com/no-phux/net-tools",
     "https://github.com/phall1/libghostty-rs",
 ]
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]

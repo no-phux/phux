@@ -34,7 +34,7 @@ fn the_plan_says_shell_or_why_a_relaunch_is_refused() {
         .as_str()
         .unwrap();
     assert!(
-        refused.contains("no current trusted host template"),
+        refused.contains("won't run this saved command again until you approve it"),
         "{refused}"
     );
 }

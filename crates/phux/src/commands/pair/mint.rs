@@ -1,7 +1,8 @@
 //! The `phux pair` entry point and the mint it runs: settle the flags,
 //! check the door is open, then mint and present the credential.
 
-use std::path::PathBuf;
+use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_config::machine_policy::Feature;
@@ -104,7 +105,7 @@ fn run_pair(
     name: Option<String>,
     json: bool,
     replace_token: Option<String>,
-    door: Door,
+    door_kind: Door,
     enable: bool,
     lifetime: Lifetime,
 ) -> ExitCode {
@@ -137,7 +138,7 @@ fn run_pair(
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
     let expires_at = expires_for.map(|duration| jiff::Timestamp::now() + duration);
-    let first_use_by = lifetime.first_use_by(expires_at.is_some(), json, &door);
+    let first_use_by = lifetime.first_use_by(expires_at.is_some(), json, &door_kind);
     let output = LinkOutput {
         name: name.as_deref(),
         qr,
@@ -152,17 +153,16 @@ fn run_pair(
         first_use_by,
         no_enroll: lifetime.no_enroll,
     };
-    let replace = replace_token.as_deref();
-    let enroll = match door {
-        Door::Listener { enroll } => enroll,
-        Door::Relay { route, enroll } => {
-            let enroll = phone_enrollment_requested(enroll, output, true);
-            return mint_relay_link(&route, &socket, &tokens, output, replace, enroll);
-        }
-        Door::Iroh { enroll } => {
-            let enroll = phone_enrollment_requested(enroll, output, true);
-            return super::iroh_door::mint_iroh_link(&socket, &tokens, output, replace, enroll);
-        }
+    let at = MintAt {
+        socket: &socket,
+        tokens: &tokens,
+        host: host.as_deref(),
+        output,
+        replace: replace_token.as_deref(),
+    };
+    let enroll = match at.mint_elsewhere(door_kind) {
+        ControlFlow::Break(code) => return code,
+        ControlFlow::Continue(enroll) => enroll,
     };
     let Some(live) = bound_remote_listener(&socket, enable, json) else {
         return ExitCode::FAILURE;
@@ -213,4 +213,51 @@ fn run_pair(
         &addresses,
         output,
     )
+}
+
+/// Where a mint's credential is presented, settled before the door is.
+struct MintAt<'a> {
+    socket: &'a Path,
+    tokens: &'a Path,
+    host: Option<&'a str>,
+    output: LinkOutput<'a>,
+    replace: Option<&'a str>,
+}
+
+impl MintAt<'_> {
+    /// Mint through a relay route or the iroh endpoint and stop there, or go
+    /// on to a listener mint with whether it enrolls. A server whose only
+    /// door is its iroh endpoint mints for it.
+    fn mint_elsewhere(&self, door: Door) -> ControlFlow<ExitCode, bool> {
+        let Self {
+            socket,
+            tokens,
+            host,
+            output,
+            replace,
+        } = *self;
+        let door = match door {
+            Door::Listener { enroll }
+                if host.is_none() && super::iroh_door::only_iroh_bound(socket) =>
+            {
+                Door::Iroh { enroll }
+            }
+            door => door,
+        };
+        match door {
+            Door::Listener { enroll } => ControlFlow::Continue(enroll),
+            Door::Relay { route, enroll } => {
+                let enroll = phone_enrollment_requested(enroll, output, true);
+                ControlFlow::Break(mint_relay_link(
+                    &route, socket, tokens, output, replace, enroll,
+                ))
+            }
+            Door::Iroh { enroll } => {
+                let enroll = phone_enrollment_requested(enroll, output, true);
+                ControlFlow::Break(super::iroh_door::mint_iroh_link(
+                    socket, tokens, output, replace, enroll,
+                ))
+            }
+        }
+    }
 }

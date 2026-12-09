@@ -42,8 +42,8 @@ pub(super) fn layers(frame: &GridFrame, m: &Metrics) -> (Option<El>, Option<El>)
         f32::from(frame.rows) * m.cell_h,
     );
     TEXTURES.with_borrow_mut(|textures| {
-        textures.retain(|(terminal, id), _| {
-            *terminal != frame.terminal_id || frame.images.iter().any(|p| p.image_id == *id)
+        prune(textures, &frame.terminal_id, |id| {
+            frame.images.iter().any(|p| p.image_id == id)
         });
         let mut under = Vec::new();
         let mut over = Vec::new();
@@ -68,6 +68,20 @@ pub(super) fn layers(frame: &GridFrame, m: &Metrics) -> (Option<El>, Option<El>)
         };
         (layer(under), layer(over))
     })
+}
+
+/// Drop `terminal`'s textures for images it no longer places, and any
+/// texture whose pixels nothing holds any more: a closed pane never draws
+/// again, so its textures would otherwise live as long as the app. A dead
+/// content can never match a later image, so pruning it costs no upload.
+fn prune(
+    textures: &mut HashMap<(ResourceId, u32), Texture>,
+    terminal: &ResourceId,
+    placed: impl Fn(u32) -> bool,
+) {
+    textures.retain(|(owner, id), texture| {
+        texture.content.strong_count() > 0 && (owner != terminal || placed(*id))
+    });
 }
 
 /// `placement`'s texture, given its content when that changed.
@@ -154,6 +168,34 @@ mod tests {
         );
         let i = (at.1 * size.0 as usize + at.0) * 4;
         rgba[i..i + 4].try_into().unwrap()
+    }
+
+    /// A closed pane's textures go once nothing holds their pixels, while
+    /// another pane's live ones stay.
+    #[test]
+    fn a_closed_panes_textures_are_pruned() {
+        use super::{HashMap, ImageData, Texture, prune};
+        use std::sync::Arc;
+
+        let image = |live: &Arc<ImageData>| Texture {
+            content: Arc::downgrade(live),
+            pixels: rune::Pixels::new(),
+        };
+        let pixels = || {
+            Arc::new(ImageData {
+                width: 1,
+                height: 1,
+                rgba: Arc::from([0_u8; 4]),
+            })
+        };
+        let (shown, closed) = (pixels(), pixels());
+        let mut textures = HashMap::new();
+        textures.insert((ResourceId::local(1), 1), image(&shown));
+        textures.insert((ResourceId::local(2), 1), image(&closed));
+        drop(closed);
+        prune(&mut textures, &ResourceId::local(3), |_| false);
+        let left: Vec<_> = textures.keys().cloned().collect();
+        assert_eq!(left, vec![(ResourceId::local(1), 1)]);
     }
 
     fn red(pixel: [u8; 4]) -> bool {

@@ -94,24 +94,28 @@ impl<'a> Row<'a> {
     /// The row for `item`, a tab or a resource no tab holds, in `owner`'s
     /// session. Its lead names and keys it; its press shows the pane the
     /// tab last had the keyboard in. A `twin` shares its name with a
-    /// sibling, so it adds its id.
-    pub(super) fn for_item(desk: &'a Desk, item: &Item<'a>, owner: Owner<'_>, twin: bool) -> Self {
+    /// sibling, so it says which tab of the session it is.
+    pub(super) fn for_item(
+        desk: &'a Desk,
+        item: &Item<'a>,
+        owner: Owner<'_>,
+        twin: Option<usize>,
+    ) -> Self {
         let activities = &desk.activities;
         let lead = item.lead(activities);
         let id = &lead.id;
         let presentation = lead.presentation(desk);
-        let place = place(
-            desk,
-            cwd(desk, id).unwrap_or(presentation.detail),
-            owner.name,
-        );
-        // A twin shares its name with a sibling: its place tells them apart,
-        // or failing that the plain word, never a raw id.
-        let plain = twin && place.is_none();
-        let place = if plain {
-            Some("Pane".to_owned())
+        // A twin shares its name with a sibling: it says which tab of the
+        // session it is, quietly, never a raw id.
+        let plain = twin.is_some();
+        let place = if let Some(tab) = twin {
+            Some(format!("tab {tab}"))
         } else {
-            place
+            place(
+                desk,
+                cwd(desk, id).unwrap_or(presentation.detail),
+                owner.name,
+            )
         };
         let selected = desk.selection_target().is_some_and(|id| item.holds(id));
         let failed = item.members().iter().any(|m| desk.switch_failed_for(&m.id));
@@ -430,7 +434,9 @@ fn spoken_detail(pane: &Row<'_>, said: &str) -> String {
 fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     row.on_press_tx(move |d: &mut Desk, tx| {
+        let tab = d.shown_tab();
         d.show(&target.clone(), &session);
+        d.land_tab_change(tab, tx);
         return_from_sidebar(d, tx);
     })
 }

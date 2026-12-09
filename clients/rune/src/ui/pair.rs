@@ -26,6 +26,11 @@ const NO_ADDRESS: &str = "Phones reach this computer over Tailscale, and it isn'
      yet. Install Tailscale here and on your phone, and sign in to the same account on both. \
      The code appears when you come back.";
 
+/// The other way, said before the button that takes it.
+const DIRECT: &str = "Or pair without Tailscale: the phone finds this computer by its key \
+     from any network, directly or through a public relay that can't read the traffic. Only \
+     devices you pair can connect. The server restarts; your sessions keep running.";
+
 /// A button at the touch target: `Submit` for the step's one primary
 /// action, `Outline` for the rest.
 fn button(key: &'static str, label: &'static str, accent: bool, t: &Tokens) -> El {
@@ -115,6 +120,9 @@ fn making(desk: &Desk, t: &Tokens) -> El {
 fn code(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let pairing = &desk.settings_ui.pairing;
+    if let Some(locked) = &pairing.locked {
+        return words(locked.clone(), t).key("pair-locked");
+    }
     match &pairing.code {
         Some(Ok(code)) if pairing.minting && pairing.live_code(pair::now()).is_some() => {
             shown(desk, code, t)
@@ -144,6 +152,11 @@ fn code(desk: &Desk, t: &Tokens) -> El {
                         button("pair-recheck", "Check again", false, t)
                             .on_press(Desk::new_pair_code),
                     ),
+            )
+            .child(words(DIRECT, t).key("pair-direct-words"))
+            .child(
+                button("pair-direct", "Pair without Tailscale", false, t)
+                    .on_press(Desk::pair_directly),
             ),
         Some(Err(error)) => failed(error, pairing.copied, t),
         Some(Ok(code)) => shown(desk, code, t),

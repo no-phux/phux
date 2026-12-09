@@ -98,7 +98,7 @@ the digest the destination verified.
 | `paired` | The local socket, plus network connections with an enrolled client certificate and a token. |
 
 An administrator can lock remote access off for every user of a machine
-([machine policy](./security.md#machine-policy)).
+([machine policy](./machine-policy.md)).
 
 The certificate is issued by the server's own certificate authority, which
 the client pins at pairing and checks on every connection. A token alone
@@ -208,8 +208,11 @@ the post-quantum key exchange. The server's key lives owner-only at
 `iroh/secret.key` in its state directory. Delete it to change the endpoint,
 then re-pair every device.
 
-Rune on iOS and Android cannot dial `iroh://` hosts yet; it uses a QUIC
-listener or a relay.
+While the iroh endpoint is the server's only door, a plain `phux pair` mints
+iroh links too. The phux phone app pairs the same way: scan the QR `phux pair
+--iroh` prints. In Rune on a computer with no tailnet, Settings › Remote hosts
+› **Pair without Tailscale** does both steps. `phux host ls` shows an iroh
+host's CA pin as `pin`.
 
 ## Linking machines
 

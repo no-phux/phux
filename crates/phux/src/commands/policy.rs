@@ -4,7 +4,7 @@
 
 use std::process::ExitCode;
 
-use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY, Store};
+use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY, Source, Store};
 use serde_json::{Value, json};
 
 use crate::commands::json_err::{CliError, codes};
@@ -33,9 +33,9 @@ pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
             outln!("{line}");
         }
     }
-    // An install script can check its work: only a file that cannot be
+    // An install script can check its work: only a source that cannot be
     // trusted fails.
-    if matches!(policy.store, Store::Untrusted { .. }) {
+    if policy.untrusted() {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
@@ -43,62 +43,106 @@ pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
 }
 
 fn lines(policy: &MachinePolicy) -> Vec<String> {
-    let path = policy.path.display();
-    let mut lines = match &policy.store {
-        Store::Absent => vec![format!("machine policy: none ({path} does not exist)")],
-        Store::Valid(_) => vec![policy.managed_by().map_or_else(
-            || format!("machine policy: {path}"),
-            |who| format!("machine policy: {path}, managed by {who}"),
+    let mut lines = source_lines("machine policy", &policy.file);
+    if let Some(profile) = &policy.profile {
+        lines.extend(source_lines("configuration profile", profile));
+    }
+    for feature in Feature::ALL {
+        let state = policy.locking(feature).map_or_else(
+            || "allowed".to_owned(),
+            |(source, cause)| {
+                let from = if source.path == policy.file.path {
+                    ""
+                } else {
+                    " (configuration profile)"
+                };
+                format!("locked: {cause}{from}")
+            },
+        );
+        lines.push(format!("{:<15}{state}", feature.name()));
+    }
+    lines.push(match policy.websocket_origins() {
+        None => "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS".to_owned(),
+        Some(origins) if origins.is_empty() => "web pages      locked: none may connect".to_owned(),
+        Some(origins) => format!("web pages      only {}", origins.join(", ")),
+    });
+    lines
+}
+
+fn source_lines(label: &str, source: &Source) -> Vec<String> {
+    let path = source.path.display();
+    match &source.store {
+        Store::Absent => vec![format!("{label}: none ({path} does not exist)")],
+        Store::Valid(file) => vec![file.managed_by.as_deref().map_or_else(
+            || format!("{label}: {path}"),
+            |who| format!("{label}: {path}, managed by {who}"),
         )],
         Store::Untrusted { reason, fix } => {
             let mut lines = vec![
-                format!("machine policy: {path} cannot be trusted, so every feature is locked"),
+                format!("{label}: {path} cannot be trusted, so every feature is locked"),
                 format!("  {reason}"),
             ];
             lines.extend(fix.iter().map(|fix| format!("  to fix, run: {fix}")));
             lines
         }
-    };
-    for feature in Feature::ALL {
-        let state = policy
-            .lock(feature)
-            .map_or_else(|| "allowed".to_owned(), |cause| format!("locked: {cause}"));
-        lines.push(format!("{:<15}{state}", feature.name()));
     }
-    lines
 }
 
-/// `phux policy --json`.
-fn document(policy: &MachinePolicy) -> Value {
-    let (store, reason, fix) = match &policy.store {
+/// One source's state in `phux policy --json`.
+fn source_document(source: &Source) -> Value {
+    let (store, reason, fix) = match &source.store {
         Store::Absent => ("absent", None, None),
         Store::Valid(_) => ("valid", None, None),
         Store::Untrusted { reason, fix } => ("untrusted", Some(reason), fix.as_ref()),
     };
-    let min_version = match &policy.store {
-        Store::Valid(file) => file.min_version.as_deref(),
+    let managed_by = match &source.store {
+        Store::Valid(file) => file.managed_by.as_deref(),
         _ => None,
     };
+    json!({
+        "path": source.path,
+        "store": store,
+        "reason": reason,
+        "fix": fix,
+        "managed_by": managed_by,
+    })
+}
+
+/// `phux policy --json`. The top-level `path`/`store`/`reason`/`fix` are
+/// the file's; `profile` is the macOS configuration profile (null
+/// elsewhere).
+fn document(policy: &MachinePolicy) -> Value {
     let features: serde_json::Map<String, Value> = Feature::ALL
         .into_iter()
         .map(|feature| {
-            let cause = policy.lock(feature);
+            let locking = policy.locking(feature);
+            let source = locking.as_ref().map(|(source, _)| {
+                if source.path == policy.file.path {
+                    "file"
+                } else {
+                    "profile"
+                }
+            });
             let row = json!({
-                "allowed": cause.is_none(),
+                "allowed": locking.is_none(),
                 "key": feature.key(),
-                "cause": cause,
+                "cause": locking.as_ref().map(|(_, cause)| cause),
+                "source": source,
             });
             (feature.id().to_owned(), row)
         })
         .collect();
+    let file = source_document(&policy.file);
     json!({
         "schema_version": 1,
-        "path": policy.path,
-        "store": store,
-        "reason": reason,
-        "fix": fix,
+        "path": file["path"],
+        "store": file["store"],
+        "reason": file["reason"],
+        "fix": file["fix"],
+        "profile": policy.profile.as_ref().map(source_document),
         "managed_by": policy.managed_by(),
-        "min_version": min_version,
+        "min_version": policy.min_version(),
+        "websocket_origins": policy.websocket_origins(),
         "version": env!("CARGO_PKG_VERSION"),
         "features": features,
         "warnings": policy.warnings(),
@@ -121,7 +165,7 @@ mod tests {
         let owner = std::fs::metadata(&path).expect("stat").uid();
         let mut policy = MachinePolicy::read_from(&path, owner);
         // A stable path for the assertions below.
-        policy.path = "/etc/phux/policy.toml".into();
+        policy.file.path = "/etc/phux/policy.toml".into();
         policy
     }
 
@@ -135,7 +179,7 @@ mod tests {
         assert_eq!(doc["path"], "/etc/phux/policy.toml");
         assert_eq!(
             doc["features"]["relay"],
-            serde_json::json!({"allowed": false, "key": "allow-relay", "cause": "allow-relay is false"})
+            serde_json::json!({"allowed": false, "key": "allow-relay", "cause": "allow-relay is false", "source": "file"})
         );
         for allowed in ["remote", "pairing", "forwarding"] {
             assert_eq!(doc["features"][allowed]["allowed"], true, "{allowed}");
@@ -205,7 +249,59 @@ mod tests {
                 "pairing        locked: allow-remote is false",
                 "relaying       locked: allow-remote is false",
                 "forwarding     allowed",
+                "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS",
             ]
         );
+    }
+
+    #[test]
+    fn a_feature_the_profile_locks_names_the_profile() {
+        let mut policy = read("managed-by = \"Example IT\"\n", 0o644);
+        let mut file = phux_config::machine_policy::PolicyFile::default();
+        file.allow_relay = false;
+        policy.profile = Some(phux_config::machine_policy::Source {
+            path: "/Library/Managed Preferences/sh.phux.policy.plist".into(),
+            store: phux_config::machine_policy::Store::Valid(file),
+        });
+        let doc = document(&policy);
+        assert_eq!(doc["features"]["relay"]["source"], "profile");
+        assert_eq!(doc["features"]["remote"]["source"], serde_json::Value::Null);
+        assert_eq!(doc["profile"]["store"], "valid");
+        assert_eq!(doc["managed_by"], "Example IT");
+        assert_eq!(
+            lines(&policy),
+            [
+                "machine policy: /etc/phux/policy.toml, managed by Example IT",
+                "configuration profile: /Library/Managed Preferences/sh.phux.policy.plist",
+                "remote access  allowed",
+                "pairing        allowed",
+                "relaying       locked: allow-relay is false (configuration profile)",
+                "forwarding     allowed",
+                "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS",
+            ]
+        );
+        let err = refusal(&policy, Feature::Relay).expect("locked");
+        let doc = crate::commands::json_err::error_document(&err, 2);
+        assert_eq!(
+            doc["error"]["message"],
+            "relaying is turned off by the machine policy that Example IT manages on this \
+             machine: allow-relay is false in /Library/Managed Preferences/sh.phux.policy.plist"
+        );
+    }
+
+    #[test]
+    fn pinned_web_page_origins_show_in_text_and_json() {
+        let none = read("websocket-origins = []\n", 0o644);
+        assert_eq!(
+            lines(&none).last().map(String::as_str),
+            Some("web pages      locked: none may connect")
+        );
+        assert_eq!(document(&none)["websocket_origins"], serde_json::json!([]));
+        let some = read("websocket-origins = [\"https://a.example\"]\n", 0o644);
+        assert_eq!(
+            lines(&some).last().map(String::as_str),
+            Some("web pages      only https://a.example")
+        );
+        assert!(document(&read("", 0o644))["websocket_origins"].is_null());
     }
 }

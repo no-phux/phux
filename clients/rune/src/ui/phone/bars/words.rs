@@ -1,0 +1,126 @@
+//! What the top bar says: where you are, and what is on its way.
+
+use phux_design::State;
+
+use super::native_machine;
+use crate::desk::Desk;
+
+/// What the bar says: its title, the line under it, and whether that
+/// names a session.
+pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
+    if let Some(words) = standing_in(desk) {
+        return words;
+    }
+    // The session of the pane drawn, not the one just chosen: both lines
+    // change in the frame the terminal under them does.
+    let session = (desk.shown_resource())
+        .and_then(|id| desk.addressable_of(id))
+        .map(|r| r.session)
+        .or_else(|| desk.selected_session_name());
+    // With no terminal on screen the title names the computer instead.
+    let title = if desk.connection.shown.is_some() {
+        pane_title(desk)
+    } else {
+        desk.machines.label().to_owned()
+    };
+    // No session yet: no line about one, only whether the computer is
+    // still being reached.
+    let detail = session.as_ref().map_or_else(
+        || (desk.link_state() == State::Working).then(|| "Connecting…".to_owned()),
+        |session| Some(place_detail(desk, session)),
+    );
+    let detail = match (detail, native_machine(desk)) {
+        (Some(detail), Some(machine)) => Some(format!("{detail} · {machine}")),
+        (detail, _) => detail,
+    };
+    (title, detail, session.is_some())
+}
+
+/// While a switch stands in for the terminal on its way, the bar names
+/// where it goes, as the stage does, not the terminal hidden under it:
+/// that pane's name over its session, with no state or place of a pane
+/// not there yet.
+fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
+    if !desk.switch_covers() {
+        return None;
+    }
+    let session = desk.phone_current_session()?;
+    let pane = (desk.connection.wanted.as_ref())
+        .and_then(|(id, _)| desk.addressable_of(id))
+        .map(|r| r.label)
+        .filter(|label| !label.trim().is_empty());
+    let (title, detail) = match pane {
+        Some(pane) => (pane, session),
+        None => (session, "Opening…".to_owned()),
+    };
+    let detail = match native_machine(desk) {
+        Some(machine) => format!("{detail} · {machine}"),
+        None => detail,
+    };
+    Some((title, Some(detail), true))
+}
+
+/// The shown pane's own name, in the frame it shows: the window title
+/// only follows it a poll later, and names the pane's session after it.
+pub(in crate::ui::phone) fn pane_title(desk: &Desk) -> String {
+    let shown = desk.shown_resource();
+    if let Some(pane) = shown.and_then(|id| desk.addressable_of(id)) {
+        return pane.label;
+    }
+    let full = desk.window_title();
+    shown
+        .and_then(|id| desk.session_of_terminal(id))
+        .and_then(|session| full.strip_suffix(&format!(" — {session}")))
+        .unwrap_or(full)
+        .to_owned()
+}
+
+fn place_detail(desk: &Desk, session: &str) -> String {
+    let state = desk
+        .connection
+        .shown
+        .as_ref()
+        .map(|shown| desk.activities.mark(&shown.resource).word());
+    // Offline, its last state is stale: say what the app is doing instead.
+    let state = if desk.offline() {
+        Some("reconnecting")
+    } else {
+        state
+    };
+    let mut detail = state
+        .filter(|word| !word.is_empty())
+        .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
+    if desk.settings.session_indicators
+        && let Some(position) = session_position(desk, session)
+    {
+        detail = format!("{detail} · {position}");
+    }
+    // With the strip tucked away the title says which tab this is; a
+    // sideways swipe still pages between them.
+    if let Some((at, of)) = tucked_tab(desk) {
+        detail = format!("{detail} · tab {at} of {of}");
+    }
+    // A split tab shows one pane at a time: the title says which.
+    if let Some((at, of)) = desk.phone_pane_place() {
+        detail = format!("{detail} · pane {at} of {of}");
+    }
+    detail
+}
+
+pub(super) fn session_position(desk: &Desk, session: &str) -> Option<String> {
+    let sessions = desk.ordered_sessions();
+    let at = sessions.iter().position(|s| s.name == session)?;
+    Some(format!("{} / {}", at + 1, sessions.len()))
+}
+
+/// The tab strip steps aside while a keyboard is up: typing wants the
+/// rows, and a sideways swipe on the terminal pages tabs, naming where it
+/// lands. The active tab's place, counted from one, when it has.
+fn tucked_tab(desk: &Desk) -> Option<(usize, usize)> {
+    let tabs = &desk.connection.tabs.list;
+    if tabs.len() < 2 || !desk.phone_typing() {
+        return None;
+    }
+    let at = tabs.iter().position(|tab| tab.active)?;
+    Some((at + 1, tabs.len()))
+}

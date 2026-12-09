@@ -82,11 +82,13 @@ pub(in crate::actor) fn handle_hot_read(
         Gathered::Bytes { eof } => {
             *last = Instant::now();
             let chunk = bufs.batch.split().freeze();
+            let short = chunk.len() < PTY_READ_CHUNK;
             if send_pty_chunk(tx, chunk, *last).is_break() {
                 file.drain_to_eof(&mut bufs.scratch);
                 park.remove(id);
                 return AfterRead::Exit;
             }
+            settle(short);
             if eof {
                 finish_hot(park, id, tx, PtyEvent::Eof)
             } else {
@@ -242,10 +244,12 @@ pub(in crate::actor) fn dedicated_loop(file: &mut PtyMaster, tx: &mpsc::Sender<P
             }
             Gathered::Bytes { eof } => {
                 let chunk = bufs.batch.split().freeze();
+                let short = chunk.len() < PTY_READ_CHUNK;
                 if send_pty_chunk(tx, chunk, Instant::now()).is_break() {
                     file.drain_to_eof(&mut bufs.scratch);
                     break;
                 }
+                settle(short);
                 if eof {
                     let _ = tx.blocking_send(PtyEvent::Eof);
                     break;
@@ -275,5 +279,18 @@ pub(in crate::actor) fn drain_fd(fd: &OwnedFd) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
         }
+    }
+}
+
+/// Pause after a short read so the next one gathers more. The child writes
+/// a few bytes at a time (a line-buffered `seq` is 8), and an eager reader
+/// otherwise hands the actor ~30-byte chunks: two cores of per-chunk work at
+/// full speed. Only the chunk after this one waits, and only this long; a
+/// full read means more is queued, so it does not pause.
+const SETTLE_AFTER_SHORT_READ: Duration = Duration::from_micros(50);
+
+fn settle(short: bool) {
+    if short {
+        std::thread::sleep(SETTLE_AFTER_SHORT_READ);
     }
 }

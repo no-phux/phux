@@ -46,7 +46,7 @@ pub(in crate::runtime) async fn build_ws_listener(
     };
 
     if !secure_bind(addr, env) && workload.is_none() {
-        let origins = crate::transport::AllowedOrigins::parse(env.ws_allowed_origins.as_deref());
+        let origins = crate::transport::AllowedOrigins::for_env(env);
         return match crate::transport::WsListener::bind(addr, origins).await {
             Ok(ws) => {
                 let bound = ws.local_addr().map_or(addr_s, |a| a.to_string());
@@ -82,6 +82,7 @@ pub(in crate::runtime) async fn build_ws_listener(
         acceptor,
         std::sync::Arc::new(store),
         workload.map(|auth| auth.registry),
+        crate::transport::AllowedOrigins::for_env(env),
     )
     .await
     {

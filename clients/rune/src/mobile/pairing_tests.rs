@@ -190,3 +190,71 @@ fn pairing_rejects_malformed_input_without_echoing_secrets() {
         );
     }
 }
+
+fn iroh_invite() -> String {
+    format!(
+        "https://phux.sh/connect?iroh=iroh://{}&name=Studio%20mini&ca=sha256:{}#token={}&enroll={}",
+        "9f".repeat(32),
+        "cd".repeat(32),
+        "ef".repeat(32),
+        "12".repeat(32)
+    )
+}
+
+/// The imported iroh configuration, edited.
+fn iroh_configuration(edit: impl FnOnce(&mut serde_json::Value)) -> Configuration {
+    let mut value = parse_pairing_invite(&iroh_invite()).unwrap()["configuration"].clone();
+    edit(&mut value);
+    serde_json::from_value(value).unwrap()
+}
+
+/// `phux pair --iroh`: the phone dials the computer by its key, pins its CA,
+/// and enrolls over that endpoint. There is no leaf to pin.
+#[test]
+fn pairing_imports_an_iroh_link_and_enrolls_over_it() {
+    let imported = parse_pairing_invite(&iroh_invite()).unwrap();
+    let endpoint = format!("iroh://{}", "9f".repeat(32));
+    assert_eq!(imported["peer"], endpoint);
+    let value = &imported["configuration"];
+    assert_eq!(value["endpoint"], endpoint);
+    assert!(value.get("certificate_pin").is_none());
+    assert_eq!(value["authority_ca"], format!("sha256:{}", "cd".repeat(32)));
+    let configuration = iroh_configuration(|_| {});
+    let target = configuration.enrollment_target().unwrap();
+    assert_eq!(target.transport, Transport::Iroh("9f".repeat(32)));
+    assert_eq!(
+        target.authority.ca,
+        Some(format!("sha256:{}", "cd".repeat(32)))
+    );
+    // Connecting still needs the enrolled device certificate.
+    assert!(configuration.validate_connection().is_err());
+}
+
+#[test]
+fn an_iroh_endpoint_needs_its_ca_and_token_and_takes_no_relay_route() {
+    let unpinned = iroh_configuration(|value| value["authority_ca"] = serde_json::Value::Null);
+    assert!(
+        unpinned
+            .target()
+            .is_err_and(|error| error.contains("certificate authority"))
+    );
+    let routed = iroh_configuration(|value| value["tls_server_name"] = "route.example".into());
+    assert!(
+        routed
+            .target()
+            .is_err_and(|error| error.contains("relay route"))
+    );
+    let tokenless = iroh_configuration(|value| value["token"] = serde_json::Value::Null);
+    assert!(
+        tokenless
+            .target()
+            .is_err_and(|error| error == "A remote host needs its pairing token.")
+    );
+    for endpoint in [
+        "iroh://not-a-key".to_owned(),
+        format!("iroh://{}:8788", "9f".repeat(32)),
+    ] {
+        let bad = iroh_configuration(|value| value["endpoint"] = endpoint.clone().into());
+        assert!(bad.target().is_err(), "{endpoint}");
+    }
+}

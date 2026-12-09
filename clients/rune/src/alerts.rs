@@ -97,9 +97,9 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
             id: format!("approval:{}", approval.id),
             title: "Approval needed".to_owned(),
             body: format!(
-                "{} wants: {}",
-                inbox::approval_requester(approval),
-                inbox::approval_title(approval)
+                "{}, asked by {}",
+                inbox::approval_title(approval),
+                inbox::approval_requester(approval)
             ),
             target: Target::Inbox,
             status: Some(Status::Blocked),

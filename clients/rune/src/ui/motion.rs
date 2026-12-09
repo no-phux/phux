@@ -67,6 +67,13 @@ pub(crate) fn modal(t: &Tokens) -> Transition {
     gate(t, solid_soon(Transition::opacity().springs(t.motion.pop)))
 }
 
+/// What a key summons and sends away whole: the palette shows complete in
+/// the frame its key lands and is gone in the frame Escape does, nothing
+/// in it fading or growing in, as the menus it stands for open.
+pub(crate) fn at_once(e: El) -> El {
+    e.instant_entrances().transition(Transition::none())
+}
+
 /// What a person's typing replaces: it lands at once with each key, as a
 /// search's results and their count do (`El::instant_changes`), and says
 /// so to the motion checks, which read its steps, swaps and a row gone
@@ -139,14 +146,19 @@ pub(crate) fn tuck(t: &Tokens) -> Transition {
     )
 }
 
-/// The spring the stage moves on: a pane moving to its new place (a
-/// split, a close, zoom, a focus, a tab), the one a split brings growing
-/// in beside it, their rims and title rows. The drawer's, so a fold and a
-/// split move the panes alike: long enough that a pane crossing half the
-/// window eases off its place rather than leaping (the select spring's
-/// 0.16 s set off at 50 pt a frame), its bounce too small to pass a point.
+/// The springs the stage moves on: a pane moving to its new place (a
+/// split, a close, zoom, a focus), the one a split brings growing in
+/// beside it or a close takes, their rims and title rows. The press
+/// springs, about a tenth of a second with no bounce: a split or a close
+/// shows where things went and is done, rather than being watched. A
+/// switch to another tab moves nothing at all (`Desk::land_tab_change`).
+pub(crate) const fn stage_pair(t: &Tokens) -> SpringPair {
+    t.motion.press
+}
+
+/// [`stage_pair`]'s entrance: what a pane moving to its new place rides.
 pub(crate) const fn stage(t: &Tokens) -> rune::Spring {
-    t.motion.drawer.enter
+    stage_pair(t).enter
 }
 
 /// Grows in from the enter scale and shrinks back to it as it fades, on
@@ -155,7 +167,7 @@ pub(crate) const fn stage(t: &Tokens) -> rune::Spring {
 pub(crate) fn pane(t: &Tokens) -> Transition {
     gate(
         t,
-        Transition::scale(t.motion.enter_scale).springs(t.motion.drawer),
+        Transition::scale(t.motion.enter_scale).springs(stage_pair(t)),
     )
 }
 
@@ -174,6 +186,12 @@ pub(crate) fn focus_edge(t: &Tokens) -> Transition {
     fade_on(pair(stage(t), stage(t)), t)
 }
 
+/// A divider between panes, fading in and out with the split that brings
+/// or takes it, on the stage's springs.
+pub(crate) fn divider(t: &Tokens) -> Transition {
+    fade_on(stage_pair(t), t)
+}
+
 /// The visible bell's lit edge over a pane: on and off on the press
 /// springs, a blink you catch rather than watch.
 pub(crate) fn bell(t: &Tokens) -> Transition {
@@ -185,7 +203,7 @@ pub(crate) fn bell(t: &Tokens) -> Transition {
 /// a close or zoom takes fades on the stage's exit, as every removal
 /// does, with the pane still in it.
 pub(crate) fn split(t: &Tokens) -> Transition {
-    gate(t, Transition::identity().springs(t.motion.drawer))
+    gate(t, Transition::identity().springs(stage_pair(t)))
 }
 
 /// The spring a mouse wheel's notches and the page keys travel through a
@@ -422,6 +440,7 @@ mod tests {
             ("tuck", tuck(t)),
             ("pane", pane(t)),
             ("split", split(t)),
+            ("divider", divider(t)),
             ("page", page(1.0, t)),
             ("slide_fade", slide_fade(Edge::Top, m.pop, t)),
             ("holder", holder(m.pop, t)),
@@ -477,6 +496,24 @@ mod tests {
             rows(&moving).edge.clip,
             "a growing row never draws past itself"
         );
+    }
+
+    /// A split, a close and zoom move the stage on the press springs, done
+    /// in about a tenth of a second, its panes, dividers and rims alike.
+    #[test]
+    fn the_stage_moves_in_about_a_tenth_of_a_second() {
+        let t = tokens(false);
+        assert_eq!(stage_pair(&t), t.motion.press);
+        assert!(stage(&t).duration <= 0.12, "{:?}", stage(&t));
+        assert!(stage_pair(&t).exit.duration <= 0.12);
+        for (name, transition) in [
+            ("pane", pane(&t)),
+            ("split", split(&t)),
+            ("divider", divider(&t)),
+        ] {
+            assert_eq!(transition.springs, stage_pair(&t), "{name}");
+        }
+        assert_eq!(stage(&tokens(true)), rune::Spring::NONE);
     }
 
     #[test]

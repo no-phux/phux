@@ -229,7 +229,8 @@ fn an_opened_split_takes_the_stage_size_in_the_poll_that_shows_it() {
     let stage = rt.state.phone.as_ref().expect("a phone").stage;
     rt.state.focus_pane(&id(2));
     poll_now(&mut rt, 0.01);
-    let (cols, rows) = rt.state.metrics().fit(stage);
+    let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
+    let (cols, rows) = rt.state.metrics().fit(area);
     assert_eq!(
         resizes(&client),
         [(id(2), cols, rows)],

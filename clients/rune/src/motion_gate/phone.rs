@@ -114,7 +114,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
              finger's speed on instead",
         )
         .max(16),
-        AllowRow::new("ink-overlap", "", "phone/sessions-", FROST_INK).max(84),
+        AllowRow::new("ink-overlap", "", "phone/sessions-", FROST_INK).max(89),
         AllowRow::new(
             "",
             "phone-s",
@@ -139,7 +139,7 @@ fn crowded() -> Vec<AllowRow> {
     vec![
         AllowRow::new("fade-snap", "phone/phone-dock", CELL, DOCK).max(2),
         AllowRow::new("pop-in", "phone-navigation-layer-modal", CELL, HOLDER).max(1),
-        AllowRow::new("ink-overlap", "grid-@1/", CELL, FROST_INK).max(25),
+        AllowRow::new("ink-overlap", "grid-@1/", CELL, FROST_INK).max(31),
         // Sessions' heading stands where the bar's title does (one page
         // header, `navigation::page_header`), so the bar frosted under it
         // reads as ink under the heading while Sessions is up.

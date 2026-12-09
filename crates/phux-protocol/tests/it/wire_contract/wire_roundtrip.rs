@@ -62,6 +62,7 @@ mod resource_kinds;
 mod share;
 mod snapshots;
 mod strategies;
+mod undo_close;
 
 use events::{arb_actor, arb_agent_event, arb_event_stamp};
 use frame_strategies::{

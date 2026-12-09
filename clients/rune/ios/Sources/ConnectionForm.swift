@@ -188,7 +188,7 @@ final class ConnectionForm: UIViewController, UITextFieldDelegate {
         explanation.numberOfLines = 0; explanation.textColor = .secondaryLabel
         explanation.font = .preferredFont(forTextStyle:.body); explanation.adjustsFontForContentSizeCategory = true
         body.addArrangedSubview(explanation)
-        for (field,key,title,hint) in [(endpoint,"endpoint","Address","quic://host:8788 or wss://host"),
+        for (field,key,title,hint) in [(endpoint,"endpoint","Address","quic://host:8788, wss://host or iroh://key"),
                                         (pin,"certificate_pin","Certificate pin","SHA-256 fingerprint"),
                                         (authority,"authority_ca","Authority pin","sha256:…"),
                                         (token,"token","Pairing token","64 hex digits"),

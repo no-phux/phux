@@ -153,7 +153,7 @@ pub fn approve(socket: &Path, target: &str) -> Review {
     assert!(
         review
             .transcript
-            .contains("Exact archived execution proposal"),
+            .contains("This runs again on this computer:"),
         "the review must print the exact proposal first: {}",
         review.transcript
     );

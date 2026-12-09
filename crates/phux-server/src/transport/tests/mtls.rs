@@ -68,6 +68,7 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
         Some(Arc::new(
             ReloadingWorkloadRegistry::load(paths.registry.clone()).unwrap(),
         )),
+        super::super::AllowedOrigins::default(),
     )
     .await
     .unwrap();

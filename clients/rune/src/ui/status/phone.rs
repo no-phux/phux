@@ -35,10 +35,14 @@ pub(super) fn words(
     standing: &Standing,
     machine: &str,
     unpaired: bool,
+    quiet: Option<String>,
 ) -> Option<(String, String)> {
     Some(match standing {
         Standing::Unreachable(why) if unpaired => ("No longer paired".to_owned(), why.clone()),
-        Standing::Unreachable(why) => (format!("Can't reach {machine}"), why.clone()),
+        Standing::Unreachable(why) => (
+            quiet.unwrap_or_else(|| format!("Can't reach {machine}")),
+            why.clone(),
+        ),
         Standing::Connecting(why) => (format!("Connecting to {machine}…"), why.clone()),
         Standing::Incompatible(words) if server_behind(words) => (
             format!("Update phux on {machine}"),

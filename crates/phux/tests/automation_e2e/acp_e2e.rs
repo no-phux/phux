@@ -405,7 +405,7 @@ fn restore_refuses_untrusted_peer(dest: &common::ServerGuard, ledger: &Path) -> 
         "an untrusted ACP recipe must be refused: {stdout} {stderr}"
     );
     assert!(
-        stdout.contains("invalid archived_recipe: no current trusted native template"),
+        stdout.contains("refused: phux won't start this saved agent again until you approve it"),
         "{stdout}"
     );
     let calls = std::fs::read_to_string(ledger).unwrap();

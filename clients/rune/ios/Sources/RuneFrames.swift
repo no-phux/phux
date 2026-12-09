@@ -1,5 +1,6 @@
 import UIKit
 import QuartzCore
+import SafariServices
 
 /// The display link's target: each vsync draws the view's next frame.
 @MainActor
@@ -16,5 +17,20 @@ extension RuneView {
         guard let metal = layer as? CAMetalLayer else { return false }
         let (drawable, scale) = (metal.drawableSize, metal.contentsScale)
         return abs(drawable.width - bounds.width * scale) <= 1 && abs(drawable.height - bounds.height * scale) <= 1
+    }
+
+    /// A link Rune forwarded from the computer, in the app's own browser:
+    /// the system one would background the app, and iOS would then suspend
+    /// the forward serving the page. With nothing to present over, the
+    /// system browser still beats not opening it at all.
+    func browse(_ url: URL) {
+        guard var top = window?.rootViewController else {
+            UIApplication.shared.open(url)
+            return
+        }
+        while let next = top.presentedViewController { top = next }
+        let browser = SFSafariViewController(url: url)
+        browser.dismissButtonStyle = .done
+        top.present(browser, animated: true)
     }
 }

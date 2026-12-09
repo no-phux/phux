@@ -25,9 +25,13 @@ pub(in crate::ui) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
     let remote = desk.machines.current.is_some();
     let (lost, why) = match &banner {
         // Short, so a narrow window still shows the state.
-        Banner::Reconnecting(why) => (
-            format!("Reconnecting to {}…", mid_sentence(machine)),
-            why.clone(),
+        // A phone that knows why names it, and still says it's on it.
+        Banner::Reconnecting(why) => desk.quiet_title().map_or_else(
+            || {
+                let lost = format!("Reconnecting to {}…", mid_sentence(machine));
+                (lost, why.clone())
+            },
+            |title| (title, format!("Reconnecting… {why}")),
         ),
         Banner::Switching => (
             format!("Switching to {}…", mid_sentence(machine)),

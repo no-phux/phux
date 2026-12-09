@@ -83,8 +83,8 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let presence = state.take_presence();
     let attached = state.connection.status == phux_client_runtime::control::Status::Attached;
     let native = state.native.as_mut();
-    let (connection, paste, attach, attaching, in_app) =
-        native.map_or((false, false, false, None, Vec::new()), |native| {
+    let (connection, paste, attach, attaching, in_app, paste_menu) =
+        native.map_or((false, false, false, None, Vec::new(), None), |native| {
             let attaching = native.attaching.front().map(|asked| asked.id);
             (
                 std::mem::take(&mut native.connection_requested),
@@ -92,6 +92,7 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
                 std::mem::take(&mut native.attach_requested),
                 attaching,
                 std::mem::take(&mut native.in_app_urls),
+                native.paste_menu.take(),
             )
         });
     // Where the menu opens from: the paperclip, or a hardware key's nowhere.
@@ -104,7 +105,46 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
         "open_urls": urls, "open_in_app": in_app, "haptics": haptics, "presence": presence,
-        "attached": attached})
+        "attached": attached, "paste_menu": paste_menu})
+}
+
+/// A pointer's secondary click at (`x`, `y`) in view points: over the
+/// shown terminal it offers Paste there, in the next frame's `paste_menu`.
+/// False anywhere else, where the click stays the touch it was.
+pub fn secondary_click(rt: &mut rune::Runtime<State>, x: f32, y: f32) -> bool {
+    let over = rt
+        .presented("phone-stage")
+        .is_some_and(|([left, top, w, h], _)| {
+            (left..left + w).contains(&x) && (top..top + h).contains(&y)
+        });
+    let state = &mut rt.state;
+    if !over || state.phone_page().is_some() || state.modal().is_some() {
+        return false;
+    }
+    if state.shown_resource().is_none() {
+        return false;
+    }
+    let Some(native) = state.native.as_mut() else {
+        return false;
+    };
+    native.paste_menu = Some([x, y]);
+    true
+}
+
+/// Whether a hardware keyboard is attached: its keys stand in for the key
+/// bar, which gives its rows back to the terminal.
+pub fn set_hardware_keyboard(rt: &mut rune::Runtime<State>, attached: bool) {
+    rt.update_if(|state, tx| {
+        let Some(native) = state.native.as_mut() else {
+            return false;
+        };
+        let changed = native.hardware_keyboard != attached;
+        native.hardware_keyboard = attached;
+        if changed {
+            tx.instant();
+        }
+        changed
+    });
 }
 
 /// A tap on the phone's card, widget or Dynamic Island.
@@ -378,7 +418,7 @@ mod tests {
                 let quiet = json!({"connection": false, "paste": false, "attach": null,
             "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
             "open_urls": [], "open_in_app": [], "haptics": [], "presence": null,
-            "attached": false});
+            "attached": false, "paste_menu": null});
                 assert_eq!(take_requests(&mut rt), quiet);
                 rt.update(|state, tx| {
                     state.toggle_machines();
@@ -396,7 +436,7 @@ mod tests {
                 "open_urls": [], "open_in_app": ["http://localhost:5173/"],
                 "haptics": ["medium", "selection"],
                 "presence": null,
-                "attached": false})
+                "attached": false, "paste_menu": null})
                 );
                 assert_eq!(take_requests(&mut rt), quiet, "each request is served once");
             },

@@ -9,7 +9,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -35,6 +34,11 @@ pub struct Platform {
     pub paste_requested: bool,
     /// The paperclip asked for the host's attachment menu.
     pub attach_requested: bool,
+    /// Where to offer Paste over the terminal, in view points: a hold's
+    /// lift or a secondary click.
+    pub(crate) paste_menu: Option<[f32; 2]>,
+    /// A hardware keyboard is attached: the key bar stays down.
+    pub(crate) hardware_keyboard: bool,
     /// Forwarded links to show in the app's own browser: the system one
     /// would background the app, and iOS then suspends the forward.
     pub(crate) in_app_urls: Vec<String>,
@@ -137,6 +141,8 @@ impl Platform {
             connection_requested: false,
             paste_requested: false,
             attach_requested: false,
+            paste_menu: None,
+            hardware_keyboard: false,
             in_app_urls: Vec::new(),
             attaching: VecDeque::new(),
             attachments: 0,
@@ -221,7 +227,7 @@ impl Configuration {
         self.validate_credential_shapes()?;
         self.apply_relay_route(&mut target)?;
         Self::require_native_trust(&mut target, loopback)?;
-        self.require_phone_pairing(loopback)?;
+        self.require_phone_pairing(loopback, &target.transport)?;
         if let Some(name) = self.display_name() {
             name.clone_into(&mut target.name);
         }
@@ -238,6 +244,11 @@ impl Configuration {
         let Some(name) = &self.tls_server_name else {
             return Ok(());
         };
+        if matches!(target.transport, phux_client_runtime::Transport::Iroh(_)) {
+            return Err(
+                "An iroh:// endpoint is dialed by its key; it takes no relay route.".into(),
+            );
+        }
         let route = phux_client_runtime::target::validate_tls_server_name(name)
             .map_err(|_| "The relay route must be a DNS server name.")?;
         target.tls_server_name = Some(route.clone());
@@ -247,8 +258,11 @@ impl Configuration {
 
     pub fn enrollment_target(&self) -> Result<Target, String> {
         let target = self.target()?;
-        if !matches!(target.transport, phux_client_runtime::Transport::Quic(_)) {
-            return Err("Enrollment needs a quic:// endpoint.".into());
+        if !matches!(
+            target.transport,
+            phux_client_runtime::Transport::Quic(_) | phux_client_runtime::Transport::Iroh(_)
+        ) {
+            return Err("Enrollment needs a quic:// or iroh:// endpoint.".into());
         }
         if self.authority_ca.as_deref().is_none_or(str::is_empty) {
             return Err("Enrollment needs the certificate authority pin from pairing.".into());
@@ -299,13 +313,23 @@ impl Configuration {
     }
 
     /// Phone pairing additionally requires the original leaf and token even
-    /// for QUIC/CA-only trust. Enrollment and the held device key remain
+    /// for QUIC/CA-only trust. An iroh endpoint has no leaf: its key and the
+    /// pinned CA stand in. Enrollment and the held device key remain
     /// separate platform requirements, not native transport policy.
-    fn require_phone_pairing(&self, loopback: bool) -> Result<(), String> {
-        if !loopback
-            && (self.certificate_pin.as_deref().is_none_or(str::is_empty)
-                || self.token.as_deref().is_none_or(str::is_empty))
-        {
+    fn require_phone_pairing(
+        &self,
+        loopback: bool,
+        transport: &phux_client_runtime::Transport,
+    ) -> Result<(), String> {
+        if loopback {
+            return Ok(());
+        }
+        let leafless = matches!(transport, phux_client_runtime::Transport::Iroh(_));
+        let no_token = self.token.as_deref().is_none_or(str::is_empty);
+        if leafless && no_token {
+            return Err("A remote host needs its pairing token.".into());
+        }
+        if !leafless && (no_token || self.certificate_pin.as_deref().is_none_or(str::is_empty)) {
             return Err("A remote host needs its pairing certificate pin and token.".into());
         }
         Ok(())
@@ -333,7 +357,13 @@ impl Configuration {
                         target.token = token;
                     })
             }
-            _ => unreachable!("endpoint_target admits only native QUIC and WebSocket"),
+            phux_client_runtime::Transport::Iroh(_) => target
+                .authority
+                .ca
+                .as_ref()
+                .map(|_| ())
+                .ok_or(PlanRefusal::UnpinnedIroh),
+            _ => unreachable!("endpoint_target admits only native QUIC, WebSocket and iroh"),
         };
         verdict.map_err(|error| match error {
             PlanRefusal::Unpinned | PlanRefusal::NoToken => {
@@ -347,67 +377,14 @@ impl Configuration {
                 "A relay route needs the server's certificate authority pin from pairing.".into()
             }
             PlanRefusal::RelayRequiresQuic => "A relay route needs a quic:// endpoint.".into(),
-            PlanRefusal::UnpinnedIroh | PlanRefusal::BadEndpointId => {
-                "This phone can't dial iroh:// endpoints yet; use quic:// or a relay.".into()
+            PlanRefusal::UnpinnedIroh => {
+                "An iroh:// endpoint needs the server's certificate authority pin from pairing."
+                    .into()
+            }
+            PlanRefusal::BadEndpointId => {
+                "An iroh:// endpoint names the server's key: 64 hexadecimal digits.".into()
             }
         })
-    }
-}
-
-pub(super) fn is_hex_secret(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-fn validate_pin(pin: &str) -> Result<(), String> {
-    let hex = compact_pin(pin);
-    if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("A certificate pin must be a SHA-256 fingerprint (64 hex digits).".into());
-    }
-    Ok(())
-}
-
-fn compact_pin(pin: &str) -> String {
-    pin.replace(':', "")
-        .replace(char::is_whitespace, "")
-        .to_ascii_lowercase()
-}
-
-fn is_loopback(url: &url::Url) -> Result<bool, String> {
-    Ok(match url.host().ok_or("The endpoint needs a host.")? {
-        url::Host::Domain("localhost") => true,
-        // `quic://` is not a special URL scheme, so its IPv4 host parses
-        // as an opaque domain rather than an address.
-        url::Host::Domain(host) => host.parse().is_ok_and(|ip: Ipv4Addr| ip.is_loopback()),
-        url::Host::Ipv4(ip) => ip.is_loopback(),
-        url::Host::Ipv6(ip) => ip.is_loopback(),
-    })
-}
-
-fn parse_endpoint(raw: &str) -> Result<url::Url, String> {
-    let url = url::Url::parse(raw).map_err(|_| "Enter a quic:// or wss:// endpoint.")?;
-    if !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.query().is_some()
-    {
-        return Err(
-            "Credentials, query strings and fragments must not be embedded in the endpoint.".into(),
-        );
-    }
-    Ok(url)
-}
-
-fn endpoint_target(url: &url::Url) -> Result<Target, String> {
-    match url.scheme() {
-        "quic" if url.path().is_empty() || url.path() == "/" => {
-            let host = url.host().ok_or("The endpoint needs a host.")?;
-            Ok(Target::quic(format!(
-                "{host}:{}",
-                url.port().unwrap_or(8788)
-            )))
-        }
-        "wss" | "ws" => Ok(Target::ws(url.as_str())),
-        _ => Err("Use quic:// or wss://; plaintext ws:// is allowed only on loopback.".into()),
     }
 }
 
@@ -497,13 +474,16 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
 
 mod accessibility;
 mod composer_report;
+mod endpoint;
 mod host;
 mod invite;
 pub use accessibility::accessibility_action;
+use endpoint::is_hex_secret;
+use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, set_accessibility, set_active, set_assistive, set_live, take_requests, touch,
-    viewport_changed, wants_frames,
+    pinch, press, secondary_click, set_accessibility, set_active, set_assistive,
+    set_hardware_keyboard, set_live, take_requests, touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 

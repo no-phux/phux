@@ -4,7 +4,8 @@
 //! Starts its own throwaway server in a child process (temp state dir and
 //! socket, scrubbed environment), seeds one pane with a warm 50k-line
 //! history, a full-screen TUI and a sequence-numbered producer, then runs N
-//! wire clients over UDS, QUIC and loopback WebSocket. One client
+//! wire clients over UDS, QUIC, `wss://` (TLS and a bearer, the certificate
+//! pinned) and a route through an in-process QUIC relay. One client
 //! deliberately stalls its history cache. Every client checks raw output for
 //! gaps, duplicates and reordering (wire `seq` and line content), pages the
 //! whole history, reconnects on a schedule and at every bootstrap milestone,
@@ -21,6 +22,9 @@
 //! Artifacts land in `~/phux-release-soak/<stamp>/`: `config.json`,
 //! `metrics.jsonl`, `checkpoint.json`, and `success.json` or `failure.json`
 //! (the first failure, never overwritten). See `docs/development.md#release-soak`.
+//!
+//! Not covered: plaintext `ws://` (the server has one WebSocket listener),
+//! WebTransport, previous-release peers, and browser and native clients.
 
 #![allow(
     clippy::print_stdout,
@@ -108,7 +112,7 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
                     [--reconnect-every D] [--sample-every 10s] [--artifacts DIR]
                     [--resync-limit 15s] [--rss-growth-pct 50]
                     [--connect quic://HOST:PORT --token HEX [--pin SHA256]]
-       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--rate 200]
+       release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
 
 fn parse(args: &[String]) -> Result<RunConfig, String> {

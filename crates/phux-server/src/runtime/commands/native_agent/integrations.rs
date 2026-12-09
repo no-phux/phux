@@ -182,7 +182,7 @@ pub(super) fn admit_saved(saved: &SpawnNativeAgent) -> Result<SpawnNativeAgent, 
 fn admit_saved_at(config: &Path, saved: &SpawnNativeAgent) -> Result<SpawnNativeAgent, String> {
     if !saved.env.is_empty() {
         return Err(String::from(
-            "saved native environment requires exact local-owner raw recipe approval",
+            "this saved agent sets its own environment, so phux won't start it again until you approve it",
         ));
     }
     let cwd = saved
@@ -205,11 +205,12 @@ fn admit_saved_at(config: &Path, saved: &SpawnNativeAgent) -> Result<SpawnNative
         }
         if admitted.is_some() {
             return Err(String::from(
-                "saved native provider has ambiguous current templates; exact local-owner raw recipe approval is required",
+                "more than one installed agent matches this saved one; phux won't pick one until you approve it",
             ));
         }
         current.native_id.clone_from(&saved.native_id);
         admitted = Some(current);
     }
-    admitted.ok_or_else(|| String::from("no current trusted native template admits this saved intent; exact local-owner raw recipe approval is required"))
+    admitted
+        .ok_or_else(|| String::from("phux won't start this saved agent again until you approve it"))
 }

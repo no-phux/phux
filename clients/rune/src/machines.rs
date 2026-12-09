@@ -11,6 +11,9 @@ use serde_json::Value;
 
 use crate::launch::run_for;
 
+mod failure;
+pub(crate) use failure::add_failure;
+
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The most rows of one listing this keeps. The sidebar lays out every row it's

@@ -4,6 +4,7 @@
 //! history, the caret blinking.
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
+use phux_config_core::rune::MotionStyle;
 use phux_protocol::ids::ResourceId;
 use rune::motion_gate::{AllowRow, Job, Recording};
 use rune::{GesturePhase, Key, KeyEvent, Mods, WheelEvent};
@@ -31,6 +32,16 @@ pub(super) fn allow() -> Vec<AllowRow> {
     const GLIDE: &str = "panes/trackpad-history";
     const FLING: &str = "panes/trackpad-fling";
     vec![
+        AllowRow::new(
+            "jerk",
+            "split-[]/pane-@1",
+            "panes/split-arrives|panes/close-arrives|panes/zoom|panes/pinch-zoom",
+            "the stage moves on the press springs (`motion::stage`), done in \
+             about a tenth of a second: a pane growing or shrinking by half \
+             the window sets off and stops at up to 74 pt a frame, which no \
+             ease that short can do in steps of under 10 pt",
+        )
+        .max(42),
         AllowRow::new(
             "",
             "grid-@1/r",
@@ -328,4 +339,34 @@ fn blinking(s: &mut Stage, frames: u32) {
         });
         s.step();
     }
+}
+
+/// Under Reduce Motion (here the Off style, its pairs) a split lands in the
+/// frame it arrives, the new pane's rim too, which would otherwise fly on
+/// Rune's own springs (`ui::view`).
+#[test]
+fn a_split_lands_in_its_frame_under_reduce_motion() {
+    let mut s = Stage::with(true, |d| d.connection.layout = Some(one()));
+    s.run.rt.update(|d, _| d.settings.motion = MotionStyle::Off);
+    s.play(0.5);
+    s.arrive(|d| d.connection.layout = Some(two(0.5)), 1.0 / super::HZ);
+    let rim = |s: &Stage| {
+        let key = format!(
+            "{}/rim",
+            crate::ui::element_keys::pane_card(&ResourceId::local(2))
+        );
+        s.run.rt.presented(&key).expect("the new pane's rim")
+    };
+    let landed = rim(&s);
+    s.play(1.0);
+    let rested = rim(&s);
+    let moved = landed
+        .0
+        .iter()
+        .zip(rested.0)
+        .any(|(a, b)| (a - b).abs() > 0.5);
+    assert!(
+        !moved && (landed.1 - rested.1).abs() < 1e-3,
+        "{landed:?} then {rested:?}"
+    );
 }

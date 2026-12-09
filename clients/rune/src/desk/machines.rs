@@ -14,6 +14,7 @@ use super::Desk;
 use crate::machines::{self, Add, Glance, Host, Peer};
 
 pub(crate) mod checklist;
+mod setup;
 pub(crate) mod ssh;
 
 /// How often an expanded machine's sessions are listed again, in seconds.
@@ -45,6 +46,9 @@ pub struct Machines {
     pub error: Option<String>,
     /// How the last add ended; stays until the next one starts.
     pub outcome: Option<Result<String, String>>,
+    /// A failed add in the CLI's own words, folded under Details.
+    pub details: Option<String>,
+    pub details_shown: bool,
     /// The row asking whether to really remove its machine.
     pub removing: Option<String>,
     /// The row whose colour swatches are out; [`machines::LOCAL`] is this one.
@@ -106,6 +110,8 @@ impl Machines {
             adding: None,
             error: None,
             outcome: None,
+            details: None,
+            details_shown: false,
             removing: None,
             picking: None,
             wanted: HashSet::new(),
@@ -226,6 +232,7 @@ impl Machines {
         self.adding = Some(format!("{doing} {}…", request.target));
         self.error = None;
         self.outcome = None;
+        self.details = None;
         self.request = Some(request.clone());
         self.worker(move |send| {
             let result = machines::add(&phux, &request, &|step| send(Done::Step(step)));
@@ -354,74 +361,6 @@ impl Desk {
         self.machines.field.focused = false;
     }
 
-    /// The typed field can start setup; aliases need no guessed syntax check.
-    pub(crate) fn can_setup_machine(&self) -> bool {
-        self.machines.adding.is_none() && !self.machines.field.text.trim().is_empty()
-    }
-
-    /// `me@host` from the field, set up over the ssh trust you already have.
-    pub fn add_typed_machine(&mut self) {
-        // The button, drawn keys and target-bound UIKit Return share admission.
-        // A held action must not overwrite a previous outcome or error.
-        if !self.can_setup_machine() {
-            return;
-        }
-        let target = self.machines.field.text.trim().to_owned();
-        // The tailnet authenticates its peers' addresses, so typing one's
-        // full name is the same as pressing its row.
-        let peer = machines::peer_for(&self.machines.peers, &target);
-        let name = peer.map(|peer| peer.name.clone());
-        self.machines.add(Add {
-            tailnet: peer.is_some(),
-            target,
-            name,
-            code: None,
-        });
-    }
-
-    /// First press asks; the row's second answer removes. The window can't
-    /// stay on a machine it no longer knows, so that one goes home first.
-    pub fn ask_remove(&mut self, name: Option<String>) {
-        self.machines.removing = name;
-    }
-
-    /// Open `name`'s colour swatches, or close them.
-    pub fn pick_color(&mut self, name: Option<String>) {
-        self.machines.picking = name.filter(|name| self.machines.picking.as_ref() != Some(name));
-    }
-
-    pub fn recolor_machine(&mut self, name: String, id: &'static str) {
-        self.machines.picking = None;
-        self.machines.recolor(name, id);
-    }
-
-    /// Pause `name` or resume it. Like a removal, the window leaves a
-    /// machine it is about to stop dialing.
-    pub fn pause_machine(&mut self, name: String, paused: bool) {
-        if paused && self.machines.current.as_ref() == Some(&name) {
-            self.switch_machine(None);
-            self.machines.open = true;
-        }
-        self.machines.pause(name, paused);
-    }
-
-    pub fn remove_machine(&mut self, name: String) {
-        if self.machines.current.as_ref() == Some(&name) {
-            self.switch_machine(None);
-            self.machines.open = true;
-        }
-        self.machines.remove(name);
-    }
-
-    pub fn add_peer(&mut self, peer: &Peer) {
-        self.machines.add(Add {
-            target: peer.ssh_host.clone(),
-            name: Some(peer.name.clone()),
-            tailnet: true,
-            code: None,
-        });
-    }
-
     /// Move this window to `machine` and remember it for the next launch.
     /// Rebuilding drops the old connection and everything it knew. A machine
     /// that can't be dialed leaves the window where it is.
@@ -488,13 +427,16 @@ impl Desk {
                             self.machines.awaited = Some(self.machines.refresh());
                         }
                         Err(error) => {
-                            let request = self.machines.take_failed(&error);
-                            let paired = request.is_some_and(|request| request.code.is_some());
-                            self.machines.outcome = Some(Err(if paired {
+                            let request = self.machines.request.as_ref();
+                            let target = request.map_or("", |r| r.target.as_str());
+                            let said = if request.is_some_and(|r| r.code.is_some()) {
                                 pairing_failure(&error)
                             } else {
-                                error
-                            }));
+                                machines::add_failure(target, &error)
+                            };
+                            self.machines.take_failed(&said);
+                            self.machines.outcome = Some(Err(said));
+                            self.machines.details = Some(error);
                         }
                     }
                 }
@@ -527,15 +469,17 @@ impl Desk {
     }
 }
 
-/// Why pairing from a link failed, in the CLI's words after a sentence
-/// saying what failed; a CLI from before `host add --code` is told to update.
+/// Why pairing from a link failed, in a sentence (the CLI's words wait
+/// under Details); a CLI from before `host add --code` is told to update.
 fn pairing_failure(error: &str) -> String {
     if error.contains("'--code'") {
         return "Couldn't pair from that link: this phux is too old to pair from a link. \
                 Update it with `phux update`, then open the link again."
             .to_owned();
     }
-    format!("Couldn't pair from that link.\n{error}")
+    "Couldn't pair from that link. Make a new one with `phux pair` on that computer, \
+     then open it again."
+        .to_owned()
 }
 
 #[cfg(test)]

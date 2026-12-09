@@ -34,7 +34,7 @@ pub(super) fn resource(handle: El, id: &ResourceId, session: SessionKey) -> El {
     let grab = Grab::Resource(id, session);
     resource_target(
         handle
-            .help("Open resource · drag to another session, or onto a pane as a tab")
+            .help("Open · drag to another session, or onto a pane as a tab")
             .on_drag(move |d: &mut Desk, drag, tx| dragging(d, grab, drag, tx)),
         &ResourceId::local(id),
         session,
