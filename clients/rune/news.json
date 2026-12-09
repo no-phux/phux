@@ -1,402 +1,402 @@
 [
   {
-    "date": "2026-12-08",
-    "title": "Keep the terminal steady when its connection recovers",
-    "body": "In Rune 0.1.88: automatic connection feedback appears immediately and clears as soon as the terminal is usable, without shrinking the phone page or overlapping desktop titles."
+    "date": "2026-12-09",
+    "title": "Make session task names readable",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Keep machine health feedback readable at large text",
-    "body": "In Rune 0.1.88."
+    "date": "2026-12-09",
+    "title": "One empty and error state for every dead end",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Smooth workspace startup and reconnect feedback",
-    "body": "In Rune 0.1.88."
+    "date": "2026-12-09",
+    "title": "The haptics contract no longer crashes ios qualification",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Make phone checklist actions touch-safe",
-    "body": "In Rune 0.1.87."
+    "date": "2026-12-09",
+    "title": "Name controls with their chords and speak the palette's pick",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Take quictun v0.2.0's post-quantum relay hop",
-    "body": "In Rune 0.1.87."
+    "date": "2026-12-09",
+    "title": "A plain shell's question names a terminal, not its tab",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Keep the root clippy bans in rune's config",
-    "body": "In Rune 0.1.87."
+    "date": "2026-12-09",
+    "title": "A phone pane opens at the phone's size",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Offer post-quantum X25519MLKEM768 key exchange",
-    "body": "In Rune 0.1.87."
+    "date": "2026-12-09",
+    "title": "Build clean on linux and ios after the craft lanes",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-08",
-    "title": "Phone pages follow the thumb through every lift",
-    "body": "In Rune 0.1.87."
+    "date": "2026-12-09",
+    "title": "An unedited tab rename leaves its pane's name alone",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-07",
-    "title": "Make empty session searches directly recoverable",
-    "body": "In Rune 0.1.86."
+    "date": "2026-12-09",
+    "title": "Texture-pack themes and the dither plate",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-07",
-    "title": "Keep machine setup readable at large text sizes",
-    "body": "In Rune 0.1.85."
+    "date": "2026-12-09",
+    "title": "Say why a terminal wasn't restored",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Make appearance settings clear on each form",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Make phone tab close, rename and split land",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Scope desktop extension helpers out of native iOS",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Say pane in the merged lanes' copy",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Support current tree-wait replies and const native stubs",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Bring phone panes back on their own after a server restart",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Keep feature dialogs above terminal popup surfaces",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Add bypane companion Labs shortcut",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Retain persistent native birth reply correlations on retirement",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Restore every session when the server starts, by default",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Hand off window retirement through the existing feature registry",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Let the padding box move with its pane",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Wire captured native creation and late execution retirement",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Show the cursor blink the cursor keeps",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Retain immutable invocation births and durable courier owners",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "One theme per name and cap the files read",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Bound native qualification failure evidence",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Say what padding fill does and land it at once",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Commit captured portable resize to native private geometry",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Open live panes after their stream is cut anew",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Consume per-fold topology continuity for private geometry",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Phux clipboard copy and paste through the attached client",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Fence native divider captures and resize handoffs",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Reach a tailnet computer through an SSH jump host",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Retire stale divider gestures before release",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Forget the saved sidebar width over what the file holds now",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Keep divider geometry private to each window",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Keep sequences and plugin chords safe in settings keyboard",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Expose selectable shared extension health diagnostics",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Keep Debug text out of layout and dictation toasts",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Project shared health from actual native owners",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Rebind shortcuts in settings keyboard",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Expose native launch and worker registration evidence",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Let a stretched grid go when its finger is lost",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Settle typed creation outcomes once and retain uncertainty",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Keep a committed canvas swipe's speed through its focus change",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Never replay invocation-owned popup spawns",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Name a held action in plain words",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Own captured cancellable legacy action lifetimes",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Say pane and host, and never show Debug text",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Borrow classified script directory entries",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Key sequences, key modes and a which-key panel",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Exercise confined actions through native catalog admission",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Keep the history rail inert on the phone",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Support native dialogue sizing without confined plugin UI",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Teach the desktop app first, from its real keys",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Checkpoint captured reads and pinned presentation retirement",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Judge the motion frame budget on an optimized build",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-06",
-    "title": "Checkpoint portable extension adapter and native dialogue",
-    "body": "In Rune 0.1.84."
+    "date": "2026-12-09",
+    "title": "Land a phone swipe at once under animation off",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-05",
-    "title": "Bring back the terminal keyboard",
-    "body": "In Rune 0.1.83: Actions always offers Show keyboard for a live terminal, even after the system hides a keyboard the app still requested."
+    "date": "2026-12-09",
+    "title": "Keep the key bar in flow when the keyboard only gets shorter",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-05",
-    "title": "Line up wrapped phone Actions",
-    "body": "In Rune 0.1.83: icons and unread dots follow the first line of wrapped labels without changing the touch targets."
+    "date": "2026-12-09",
+    "title": "Send the pad's repeats a move comes due for",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-05",
-    "title": "Refresh Rune and OpenCode rendering",
-    "body": "In Rune 0.1.83: Rune and OpenCode rendering dependencies move together."
+    "date": "2026-12-09",
+    "title": "Bind the applescript check report on macos only",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Write to an opencode session from its timeline pane",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Ride the key bar and composer on the ios keyboard's edge",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Connect an opencode timeline through the server's endpoint",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Keep scheduled phone updates on native tools",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Keep plugin section helpers off the phone build's lint",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Lift sheet scrims with their swipe and parallax settings",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Draw opencode's session timeline in an agent pane",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Scrub history a part of a row at a time on the rail",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Build the x11 backend rune no longer enables by default",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Gate the crowded sessions cell's motion row by row",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Keep exit codes off row redraws",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Keep right-to-left text in the cells the terminal gave it",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Draw plugin sidebar sections and exec widgets",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Right-click menus for tabs, panes and sidebar sessions",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Expect shift+insert to paste into a focused field on linux",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Read open at login again when settings shows or focus returns",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-04",
-    "title": "Move to rune 6dbd757 with phone modals owning their dock",
-    "body": "In Rune 0.1.82."
+    "date": "2026-12-09",
+    "title": "Keep the app running while the menu bar icon is up",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-03",
-    "title": "Split panes across linked machines",
-    "body": "In Rune 0.1.81: use “Split on Another Host…” to start a shell on a reachable linked machine beside your current pane. Mixed-host panes show their machine names; a path from one machine is not reused on another."
+    "date": "2026-12-09",
+    "title": "Say a keyed tab or session move only when it was written",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-03",
-    "title": "Keep Find's case matching visible and focused",
-    "body": "In Rune 0.1.80: the case-sensitive option has a visible checkmark and keyboard focus ring. Clicking it keeps your selected query, so continued typing stays in Find rather than reaching the terminal."
+    "date": "2026-12-09",
+    "title": "Pinch, smart zoom and sidebar swipe trackpad gestures",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-03",
-    "title": "Wait for the server's text on the phone",
-    "body": "In Rune 0.1.79: predictive echo is off by default on native iOS, so local guesses do not look like confirmed terminal output. Existing explicit choices still win; Labs explains the phone default and shows legacy opt-ins correctly."
+    "date": "2026-12-09",
+    "title": "Ease wheel notches and page keys through history with a rail",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Keep new-terminal actions in the session you chose",
-    "body": "In Rune 0.1.78: opening a terminal from a session header keeps the titlebar and subsequent terminal actions in that session."
+    "date": "2026-12-09",
+    "title": "Take a dropped folder on a one-tab title bar",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Compact sidebar rows with recognisable app tiles",
-    "body": "In Rune 0.1.78: terminal and resource rows share one line, with app tiles and quiet session headings."
+    "date": "2026-12-09",
+    "title": "Keep the canvas's drag travel under a pinch's live offset",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Keep a folded section's chevron under the pointer, and offer rex's new terminal",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Carry phone pages on live values and stretch scrollback",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Normalize regional archives before qualification",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Post a note's system notification from the main window only",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Wait for an address before offering machine setup",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Run the updater in the main window only",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Remove the legacy layout-key path and the layout codec",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Name what a tab close ends, and offer it back",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Repair iOS platform lint paths",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Show the chord in every sidebar control's tooltip",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Clear strict Linux lint failures",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Gate launch to an interactive terminal on a budget",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Remove the reef, pitch, kitchen, pit lane and hive scenes",
-    "body": "In Rune 0.1.78."
+    "date": "2026-12-09",
+    "title": "Hold desktop motion-gate cells to a 120 hz frame budget",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Keep screenshot scratch folders apart when made at once",
-    "body": "In Rune 0.1.77."
+    "date": "2026-12-09",
+    "title": "Choose natural, snappy or off for the window's motion",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Emit ios type and spacing, and count panes, sessions, terminals",
-    "body": "In Rune 0.1.77."
+    "date": "2026-12-09",
+    "title": "Build the addressable list and palette ranking once per change",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Take every appearance setting through Settings::over",
-    "body": "In Rune 0.1.77."
+    "date": "2026-12-09",
+    "title": "Pick density, font, features and glass from pop-up menus",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Take the galaxy's state words from the status vocabulary",
-    "body": "In Rune 0.1.77."
+    "date": "2026-12-09",
+    "title": "Move palette picks with emacs, vim and page keys",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Sidebar reads as projects, sessions and rows at a glance",
-    "body": "In Rune 0.1.77."
+    "date": "2026-12-09",
+    "title": "Hold phone motion cells to a 120 hz frame budget",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "Clearer empty Find navigation",
-    "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when the search query is empty, while the search field keeps focus."
+    "date": "2026-12-09",
+    "title": "Let voiceover read and act on the phone's own pages",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-02",
-    "title": "iOS keyboard controls that match their state",
-    "body": "In Rune 0.1.76: the keyboard toggle points the right way, spacebar cursor movement is restored, and Labs shows predictive echo's effective phone state. Its default is unchanged."
+    "date": "2026-12-09",
+    "title": "Applescript sessions, actions and shortcuts on macos",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-01",
-    "title": "Make empty phone Find results actionable",
-    "body": "In Rune 0.1.75."
+    "date": "2026-12-09",
+    "title": "Terminal contrast, padding colour, themes folder and typography",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-01",
-    "title": "Recover stalled terminals and restore the last workspace",
-    "body": "In Rune 0.1.74."
+    "date": "2026-12-09",
+    "title": "Actionable alerts, menu bar icon and open at login",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-01",
-    "title": "One font-safe status ladder across tui, rune and sf symbols",
-    "body": "In Rune 0.1.74."
+    "date": "2026-12-09",
+    "title": "Follow a pinch live and step the text size once on the lift",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-12-01",
-    "title": "Give phone Find room to type",
-    "body": "In Rune 0.1.73."
+    "date": "2026-12-09",
+    "title": "Real undercurls, pixel-snapped blocks and runs of non-ascii text in the grid",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Config-driven sidebar views and first-class labs",
-    "body": "In Rune 0.1.72."
+    "date": "2026-12-09",
+    "title": "Honour ios bold text in the phone's chrome",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Keep phone actions readable at large text",
-    "body": "In Rune 0.1.71."
+    "date": "2026-12-09",
+    "title": "Add landmarks, focus next region and keyboard reordering",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Registry follow-ups: stale -R ids, announce race, bounded stop notices",
-    "body": "In Rune 0.1.70."
+    "date": "2026-12-09",
+    "title": "Coalesce terminal resizes during live resize and divider drags",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Keep phone machine recovery actions in reach",
-    "body": "In Rune 0.1.69."
+    "date": "2026-12-09",
+    "title": "Read terminals to screen readers with a caret and live speech",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Forward registry, reverse forwards, phux forward ls/close and @N",
-    "body": "In Rune 0.1.69."
+    "date": "2026-12-09",
+    "title": "Open a folder dropped on the tab strip or the sidebar",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-30",
-    "title": "Offer the other ports a forwarded page's pane serves",
-    "body": "In Rune 0.1.69."
+    "date": "2026-12-09",
+    "title": "Carry a dragged tab along the strip as its neighbours slide",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-29",
-    "title": "Report the tcp ports a pane listens on",
-    "body": "In Rune 0.1.68."
+    "date": "2026-12-09",
+    "title": "Resize the sidebar by dragging its edge",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-29",
-    "title": "Open a remote pane's localhost links through a forwarded port",
-    "body": "In Rune 0.1.68."
+    "date": "2026-12-09",
+    "title": "Open more than one window",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-29",
-    "title": "Keep long phone notices above your draft",
-    "body": "In Rune 0.1.67: long warnings and offers scroll above the composer and keyboard at your requested text size. Complete touch targets and keyboard focus outlines stay reachable. Each notice keeps its own reading position; drafts and delivery behavior are unchanged."
+    "date": "2026-12-09",
+    "title": "Play phone haptics through rune and accelerate the arrow pad",
+    "body": "In Rune 0.1.89."
   },
   {
-    "date": "2026-11-28",
-    "title": "Show when the phone composer is sending",
-    "body": "In Rune 0.1.66: a progress indicator marks pending delivery without hiding your draft or shrinking Send. Unconfirmed and refused deliveries keep the draft."
+    "date": "2026-12-09",
+    "title": "Time phone lifts by their touches and coast on vsync",
+    "body": "In Rune 0.1.89."
   }
 ]
