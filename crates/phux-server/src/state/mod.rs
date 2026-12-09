@@ -185,6 +185,8 @@ pub struct ServerState {
     open_urls: crate::runtime::open_url::OpenUrls,
     /// Pastes panes asked for, waiting on a client's answer.
     clipboard_pastes: crate::runtime::clipboard::Pastes,
+    /// Closes waiting out their Undo Close grace.
+    held_closes: crate::runtime::undo_close::Held,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
     /// is then a no-op).
     hook_dispatcher: Option<crate::hooks::HookDispatcher>,
@@ -306,6 +308,10 @@ impl ServerState {
     }
 
     /// The pastes waiting on a client's answer.
+    pub(crate) const fn held_closes_mut(&mut self) -> &mut crate::runtime::undo_close::Held {
+        &mut self.held_closes
+    }
+
     pub(crate) const fn clipboard_pastes_mut(&mut self) -> &mut crate::runtime::clipboard::Pastes {
         &mut self.clipboard_pastes
     }

@@ -54,7 +54,10 @@ pub(crate) fn batch_terminals(
 ) -> &[phux_protocol::ids::ResourceId] {
     use phux_protocol::wire::frame::Command;
     match command {
-        Command::KillResources { ids, .. } | Command::CloseTabResources { ids } => ids,
+        Command::KillResources { ids, .. }
+        | Command::CloseTabResources { ids }
+        | Command::HoldClose { ids, .. }
+        | Command::ReopenClosed { ids } => ids,
         _ => &[],
     }
 }

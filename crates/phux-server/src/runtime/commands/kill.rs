@@ -135,6 +135,19 @@ pub(crate) fn handle_close_tab_resources(
     CommandResult::Ok
 }
 
+/// The local close of a whole session's panes that, like an unkeyed
+/// `KILL_RESOURCES`, deletes the session they empty: an expired Undo Close
+/// of a session.
+pub(crate) fn kill_session_panes(
+    state: &SharedState,
+    ids: &[phux_protocol::ids::ResourceId],
+) -> CommandResult {
+    match kill_local_batch(state, ids, crate::state::CloseAttribution::default(), false) {
+        Ok(_) => CommandResult::Ok,
+        Err(refused) => refused,
+    }
+}
+
 /// A batch's satellite ids grouped by host, each kept as the caller wrote it.
 type KillPartitions = std::collections::BTreeMap<
     phux_protocol::ids::SatelliteHost,

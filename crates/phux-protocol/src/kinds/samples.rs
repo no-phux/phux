@@ -307,6 +307,7 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
         "KILL_RESOURCE_IF",
         "KILL_RESOURCES",
         "CLOSE_TAB_RESOURCES",
+        "HOLD_CLOSE",
         "CREDENTIALS",
         "SIGNAL_TERMINAL",
         "DETACH_CLIENTS",

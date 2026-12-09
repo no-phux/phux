@@ -3,6 +3,7 @@
 mod outbound;
 mod selection;
 mod spawn;
+mod undo_close;
 
 pub use spawn::WorkflowSubmission;
 

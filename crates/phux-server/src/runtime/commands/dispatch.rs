@@ -72,6 +72,12 @@ pub(super) async fn dispatch_local(
             handle_kill_terminals(state, client_id, &ids, operation_id).await
         }
         Command::CloseTabResources { ids } => handle_close_tab_resources(state, &ids),
+        Command::HoldClose {
+            ids,
+            grace_ms,
+            end_session,
+        } => crate::runtime::undo_close::handle_hold(state, &ids, grace_ms, end_session),
+        Command::ReopenClosed { ids } => crate::runtime::undo_close::handle_reopen(state, &ids),
         Command::DetachClients { session } => handle_detach_clients(state, session.as_deref()),
         Command::KillResource {
             terminal_id,

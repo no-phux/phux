@@ -32,6 +32,10 @@ pub enum ServerFeatureExt2 {
     /// `CLIPBOARD_REFUSE`: a pane reaches the clipboard of the person typing
     /// into it (`crate::clipboard`). A client MUST see the bit first.
     Clipboard = 0x0000_0040,
+    /// The server answers `HOLD_CLOSE` and `REOPEN_CLOSED`: a closed pane,
+    /// tab or session keeps running for a grace and can be put back. A
+    /// client MUST see the bit first.
+    UndoClose = 0x0000_0080,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -44,6 +48,7 @@ impl ServerFeatureExt2 {
             Self::Share,
             Self::AgentSessionEndpoint,
             Self::Clipboard,
+            Self::UndoClose,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -56,6 +61,7 @@ impl ServerFeatureExt2 {
             Self::Share => "SHARE",
             Self::AgentSessionEndpoint => "AGENT_SESSION_ENDPOINT",
             Self::Clipboard => "CLIPBOARD",
+            Self::UndoClose => "UNDO_CLOSE",
         }
     }
     /// The wire mask, not a bit index.
