@@ -242,3 +242,59 @@ fn the_pane_menu_offers_zoom_and_moves_in_its_groups() {
     assert_eq!(titles[at("Move Pane to New Tab") + 1], "-");
     assert_eq!(at("Close Pane"), at("Close Other Panes") + 1);
 }
+
+/// The pane menu's rows, each with whether it can be picked.
+fn pane_rows(rt: &Runtime<Desk>) -> Vec<(String, bool)> {
+    (rt.state.context_entries().into_iter())
+        .filter_map(|entry| match entry {
+            MenuEntry::Row(row) => Some((row.title, !row.disabled)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn offered(rt: &Runtime<Desk>, title: &str) -> bool {
+    (pane_rows(rt).into_iter())
+        .find(|(t, _)| t == title)
+        .unwrap_or_else(|| panic!("a {title} row"))
+        .1
+}
+
+fn command_title(action: crate::keys::Shortcut) -> &'static str {
+    crate::keys::command(action).expect("a command").title
+}
+
+#[test]
+fn the_pane_menu_greys_out_what_has_nothing_to_act_on() {
+    use crate::keys::Shortcut;
+    let (_client, mut rt) = three_tabs();
+    // In `[1|2]` the pane's arrangement can change.
+    let arrangement = [
+        Shortcut::CloseOtherPanes,
+        Shortcut::ZoomPane,
+        Shortcut::BreakPaneToTab,
+    ];
+    for action in arrangement {
+        assert!(offered(&rt, command_title(action)), "{action:?} in a split");
+    }
+    assert!(
+        !offered(&rt, command_title(Shortcut::Copy)),
+        "nothing is selected"
+    );
+    assert!(offered(&rt, command_title(Shortcut::Paste)));
+    assert!(offered(&rt, command_title(Shortcut::SplitRight)));
+    assert!(
+        !offered(&rt, command_title(Shortcut::SplitOnHost)),
+        "no other machine is linked"
+    );
+
+    // Alone in its tab, a pane has no others to close, zoom past or leave.
+    rt.update(|d, _| d.select_tab(1));
+    step(&mut rt);
+    assert_eq!(focus(&rt), Some(id(3)));
+    for action in arrangement {
+        let title = command_title(action);
+        assert!(!offered(&rt, title), "{action:?} with one pane");
+    }
+    assert!(offered(&rt, command_title(Shortcut::CloseTerminal)));
+}
