@@ -27,7 +27,7 @@ fn chmod(path: &Path, mode: u32) {
 }
 
 fn untrusted(policy: &MachinePolicy) -> (String, Option<String>) {
-    match &policy.file.store {
+    match &policy.store {
         Store::Untrusted { reason, fix } => (reason.clone(), fix.clone()),
         other => panic!("expected untrusted, got {other:?}"),
     }
@@ -42,7 +42,7 @@ fn no_directory_or_no_file_locks_nothing() {
         dir.path().join("policy.toml"),
     ] {
         let policy = MachinePolicy::read_from(&path, owner);
-        assert_eq!(policy.file.store, Store::Absent);
+        assert_eq!(policy.store, Store::Absent);
         assert!(Feature::ALL.iter().all(|&f| policy.lock(f).is_none()));
     }
 }
@@ -50,7 +50,7 @@ fn no_directory_or_no_file_locks_nothing() {
 #[test]
 fn an_empty_file_allows_everything() {
     let policy = read("");
-    assert!(matches!(policy.file.store, Store::Valid(_)));
+    assert!(matches!(policy.store, Store::Valid(_)));
     assert!(Feature::ALL.iter().all(|&f| policy.lock(f).is_none()));
 }
 
@@ -183,105 +183,4 @@ fn the_refusal_says_what_why_and_who() {
         ))
     );
     assert_eq!(policy.refusal(Feature::Remote), None);
-}
-
-/// A private profile directory holding `sh.phux.policy.plist` with `dict`,
-/// in binary or XML form.
-#[cfg(target_os = "macos")]
-fn profile(dict: plist::Dictionary, binary: bool) -> (tempfile::TempDir, super::Source) {
-    let dir = tempfile::tempdir().expect("tempdir");
-    chmod(dir.path(), 0o755);
-    let path = dir.path().join("sh.phux.policy.plist");
-    let value = plist::Value::Dictionary(dict);
-    if binary {
-        value.to_file_binary(&path).expect("write");
-    } else {
-        value.to_file_xml(&path).expect("write");
-    }
-    chmod(&path, 0o644);
-    let owner = std::fs::metadata(&path).expect("stat").uid();
-    let source = super::Source::read_profile(&path, owner);
-    (dir, source)
-}
-
-#[cfg(target_os = "macos")]
-fn dict(pairs: &[(&str, plist::Value)]) -> plist::Dictionary {
-    pairs
-        .iter()
-        .map(|(key, value)| ((*key).to_owned(), value.clone()))
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_profile_reads_the_same_keys_in_binary_or_xml_and_skips_payload_keys() {
-    for binary in [true, false] {
-        let (_dir, source) = profile(
-            dict(&[
-                ("allow-remote", false.into()),
-                ("managed-by", "Example IT".into()),
-                ("PayloadUUID", "9F1C-0000".into()),
-                ("PayloadVersion", 1.into()),
-            ]),
-            binary,
-        );
-        let policy = MachinePolicy {
-            file: super::Source {
-                path: "/etc/phux/policy.toml".into(),
-                store: Store::Absent,
-            },
-            profile: Some(source),
-        };
-        assert_eq!(
-            policy.lock(Feature::Remote).as_deref(),
-            Some("allow-remote is false")
-        );
-        assert_eq!(policy.lock(Feature::Forwarding), None);
-        assert_eq!(policy.managed_by(), Some("Example IT"));
-        assert_eq!(policy.warnings(), Vec::<String>::new(), "binary={binary}");
-    }
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn the_stricter_of_file_and_profile_wins_and_the_refusal_names_the_one_that_locked() {
-    let (_file_dir, file_path, owner) = policy_dir("allow-forwarding = false\n");
-    let (_profile_dir, profile) = profile(dict(&[("allow-relay", false.into())]), true);
-    let profile_path = profile.path.clone();
-    let policy = MachinePolicy {
-        file: super::Source::read_file(&file_path, owner),
-        profile: Some(profile),
-    };
-    let (source, _) = policy.locking(Feature::Forwarding).expect("file locks");
-    assert_eq!(source.path, file_path);
-    let refusal = policy.refusal(Feature::Relay).expect("profile locks");
-    assert!(
-        refusal.ends_with(&format!(
-            "allow-relay is false in {}",
-            profile_path.display()
-        )),
-        "{refusal}"
-    );
-    assert_eq!(policy.lock(Feature::Remote), None);
-    assert!(!policy.untrusted());
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn an_untrusted_profile_locks_everything() {
-    let (_dir, source) = profile(dict(&[]), true);
-    chmod(&source.path, 0o666);
-    let owner = std::fs::metadata(&source.path).expect("stat").uid();
-    let policy = MachinePolicy {
-        file: super::Source {
-            path: "/etc/phux/policy.toml".into(),
-            store: Store::Absent,
-        },
-        profile: Some(super::Source::read_profile(&source.path, owner)),
-    };
-    assert!(policy.untrusted());
-    assert!(Feature::ALL.iter().all(|&f| policy.lock(f).is_some()));
-
-    let (_dir, wrong_type) = profile(dict(&[("allow-remote", "no".into())]), false);
-    assert!(matches!(wrong_type.store, Store::Untrusted { .. }));
 }

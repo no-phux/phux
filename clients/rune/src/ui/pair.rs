@@ -81,9 +81,6 @@ fn qr(desk: &Desk, t: &Tokens) -> El {
 fn code(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let pairing = &desk.settings_ui.pairing;
-    if let Some(locked) = &pairing.locked {
-        return words(locked.clone(), t).key("pair-locked");
-    }
     if pairing.minting {
         return words("Making a code…", t).key("pair-minting");
     }

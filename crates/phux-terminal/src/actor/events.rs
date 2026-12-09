@@ -91,11 +91,12 @@ impl TerminalActor {
     }
 
     pub(super) fn observe_program_resume(&mut self, bytes: &[u8]) {
-        let trusted = self.process.reporter_trusted();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |duration| duration.as_secs());
-        self.program_resume.observe(bytes, now, trusted);
+        let process = &self.process;
+        self.program_resume
+            .observe(bytes, now, || process.reporter_trusted());
     }
 
     /// Subscribe to OSC 9 / OSC 777 notifications before starting this

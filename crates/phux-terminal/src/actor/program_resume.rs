@@ -111,19 +111,19 @@ impl ProgramResumeScan {
     }
 
     /// Scan `bytes`. `trusted` is the kernel's reporter answer; a test override wins.
-    pub(super) fn observe(&mut self, bytes: &[u8], now: u64, trusted: bool) {
+    pub(super) fn observe(&mut self, bytes: &[u8], now: u64, trusted: impl FnOnce() -> bool) {
         let Some(token) = self.token.clone() else {
             return;
         };
-        let trusted = self.trust_override.unwrap_or(trusted);
+        // The trust check queries the kernel: only an accepted report pays.
+        let trust_override = self.trust_override;
+        let trusted = std::cell::LazyCell::new(|| trust_override.unwrap_or_else(trusted));
         let mut last = std::mem::take(&mut self.last_time);
         let mut updates = Vec::new();
         self.osc.scan(bytes, |body| {
-            if let Some(update) = apply(
-                classify(body, token.as_bytes(), now, &last),
-                trusted,
-                &mut last,
-            ) {
+            let outcome = classify(body, token.as_bytes(), now, &last);
+            let accepted = matches!(outcome, Outcome::Accepted(_));
+            if let Some(update) = apply(outcome, accepted && *trusted, &mut last) {
                 updates.push(update);
             }
         });

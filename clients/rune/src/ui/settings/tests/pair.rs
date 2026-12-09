@@ -100,34 +100,6 @@ fn settings_pair_visual_review_frames() {
     }
 }
 
-/// The machine policy locks pairing: one line saying who, no button that
-/// can't work, and paired devices can still be revoked.
-#[test]
-fn a_policy_that_locks_pairing_shows_who_instead_of_a_code() {
-    let mut rt = runtime((1100.0, 720.0), false);
-    rt.update(|d, tx| {
-        tx.instant();
-        d.settings_category(Category::RemoteHosts);
-        d.pairing_fixture();
-        d.settings_ui.pairing.code = None;
-        // Never re-read the real machine's policy over this one.
-        d.settings_ui.pairing.policy_at = f64::INFINITY;
-        d.settings_ui.pairing.locked = Some(
-            "Pairing is turned off by Example IT's policy on this computer. Only an \
-             administrator can turn it on."
-                .to_owned(),
-        );
-    });
-    rt.frame(0.0);
-    assert!(rt.find("pair-locked").is_some());
-    for key in ["pair-show", "pair-allow", "pair-retry", "pair-qr"] {
-        assert!(rt.find(key).is_none(), "{key}");
-    }
-    assert!(rt.find("pair-revoke-1").is_some(), "revoking still works");
-    let tree = rt.accessibility_json().to_string();
-    assert!(tree.contains("Example IT's policy"), "{tree}");
-}
-
 #[test]
 fn search_finds_pairing_and_a_phone_never_offers_it() {
     let mut rt = runtime((1100.0, 720.0), false);

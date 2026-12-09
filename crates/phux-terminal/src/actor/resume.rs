@@ -66,7 +66,13 @@ impl Resume {
     /// Scan PTY output about to be written to the engine and publish the
     /// last change it asks for, when `job` says the foreground process may
     /// set a token. A failed check leaves the previous token in place.
-    fn observe(&mut self, bytes: &[u8], job: ResumeJob) {
+    /// `job` costs several kernel queries, so it runs only with an owner to
+    /// check or a report to judge, never for plain output.
+    fn observe(&mut self, bytes: &[u8], job: impl FnOnce(Option<Owner>) -> ResumeJob) {
+        // ponytail: an owner still costs the full query per write; split out
+        // the start-time check if token-holding programs stream heavily.
+        let owner = self.owner;
+        let job = std::cell::LazyCell::new(|| job(owner));
         if self.owner.is_some() && !job.owner_alive {
             self.owner = None;
             self.publish(None);
@@ -178,46 +184,44 @@ impl ResumeJob {
 impl super::TerminalActor {
     /// Scan `bytes` for `resume=` before they are written to the engine.
     pub(super) fn observe_resume(&mut self, bytes: &[u8]) {
-        let job = self.resume_job();
-        self.resume.observe(bytes, job);
-    }
-
-    fn resume_job(&self) -> ResumeJob {
         #[cfg(test)]
         if let Some(job) = self.resume.test_job {
-            return job;
+            self.resume.observe(bytes, |_| job);
+            return;
         }
-        self.live_resume_job()
-    }
-
-    /// Kernel answers for one observe. Unreadable argv, parent, or start
-    /// time accepts nothing.
-    fn live_resume_job(&self) -> ResumeJob {
-        let child = pane_child_pid(&self.process);
-        let fg = pane_master_fd(&self.process).and_then(phux_resource::proc_query::foreground_pgid);
-        let parent = fg.and_then(phux_resource::proc_query::process_parent);
-        let start_ms = fg.and_then(|pid| leader_start_ms(&self.process, child, pid));
-        let (shell_pid, direct_pid) = shell_and_direct(child);
-        let owner_alive = self.resume.owner.is_none_or(|owner| {
-            owner_still_alive(
-                owner,
-                child,
-                phux_resource::proc_query::process_start_ms(owner.pid),
-            )
-        });
-        ResumeJob {
-            fg_pgid: fg,
-            parent,
-            shell_pid,
-            direct_pid,
-            start_ms,
-            owner_alive,
-        }
+        let process = &self.process;
+        self.resume
+            .observe(bytes, |owner| live_resume_job(process, owner));
     }
 
     #[cfg(test)]
     const fn set_resume_job_for_test(&mut self, job: ResumeJob) {
         self.resume.test_job = Some(job);
+    }
+}
+
+/// Kernel answers for one observe. Unreadable argv, parent, or start
+/// time accepts nothing.
+fn live_resume_job(process: &super::process::TerminalProcess, owner: Option<Owner>) -> ResumeJob {
+    let child = pane_child_pid(process);
+    let fg = pane_master_fd(process).and_then(phux_resource::proc_query::foreground_pgid);
+    let parent = fg.and_then(phux_resource::proc_query::process_parent);
+    let start_ms = fg.and_then(|pid| leader_start_ms(process, child, pid));
+    let (shell_pid, direct_pid) = shell_and_direct(child);
+    let owner_alive = owner.is_none_or(|owner| {
+        owner_still_alive(
+            owner,
+            child,
+            phux_resource::proc_query::process_start_ms(owner.pid),
+        )
+    });
+    ResumeJob {
+        fg_pgid: fg,
+        parent,
+        shell_pid,
+        direct_pid,
+        start_ms,
+        owner_alive,
     }
 }
 
@@ -441,12 +445,14 @@ mod tests {
         let mut resume = Resume::default();
         let mut rx = resume.subscribe();
         assert!(!rx.has_changed().expect("open"));
-        resume.observe(b"no report here", super::job_under_shell(true));
+        // Plain output never pays for the kernel job queries.
+        resume.observe(b"no report here", |_| {
+            panic!("job queried for plain output")
+        });
         assert!(!rx.has_changed().expect("open"));
-        resume.observe(
-            b"\x1b]7501;state=working:app=a:resume=one\x07",
-            super::job_under_shell(true),
-        );
+        resume.observe(b"\x1b]7501;state=working:app=a:resume=one\x07", |_| {
+            super::job_under_shell(true)
+        });
         assert_eq!(*rx.borrow_and_update(), ResumeToken::new("a", "one"));
         resume.forget();
         assert!(rx.has_changed().expect("open"));

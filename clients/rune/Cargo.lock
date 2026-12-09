@@ -4687,7 +4687,6 @@ dependencies = [
  "nix",
  "phux-config-core",
  "phux-protocol",
- "plist",
  "schemars",
  "serde",
  "serde_json",
