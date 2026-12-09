@@ -1,5 +1,19 @@
 import UIKit
 
+// What `Haptics` plays on. The contract tests count calls with plain
+// doubles: a Swift subclass of a generator made by `init(view:)` (UIKit's
+// `+feedbackGeneratorForView:` factory) never runs its own stored-property
+// initialisers, so its first write faults.
+@MainActor protocol SelectionHaptic: AnyObject { func prepare(); func selectionChanged() }
+@MainActor protocol ImpactHaptic: AnyObject { func prepare(); func impactOccurred() }
+@MainActor protocol NotificationHaptic: AnyObject {
+    func prepare()
+    func notificationOccurred(_ type: UINotificationFeedbackGenerator.FeedbackType)
+}
+extension UISelectionFeedbackGenerator: SelectionHaptic {}
+extension UIImpactFeedbackGenerator: ImpactHaptic {}
+extension UINotificationFeedbackGenerator: NotificationHaptic {}
+
 /// The haptics a frame asked for (`requests.haptics`, oldest first, by
 /// name), played on generators bound to the surface. Each is prepared when
 /// a finger lands and again after it plays, so a tick lands with the frame
@@ -7,9 +21,9 @@ import UIKit
 /// System Haptics and Low Power Mode.
 @MainActor
 final class Haptics {
-    private let selection: UISelectionFeedbackGenerator
-    private let impacts: [String: UIImpactFeedbackGenerator]
-    private let notification: UINotificationFeedbackGenerator
+    private let selection: any SelectionHaptic
+    private let impacts: [String: any ImpactHaptic]
+    private let notification: any NotificationHaptic
 
     /// Rune's impact names and the styles they play as.
     static let styles: [String: UIImpactFeedbackGenerator.FeedbackStyle] =
@@ -21,8 +35,8 @@ final class Haptics {
                   notification: UINotificationFeedbackGenerator(view: view))
     }
 
-    init(selection: UISelectionFeedbackGenerator, impacts: [String: UIImpactFeedbackGenerator],
-         notification: UINotificationFeedbackGenerator) {
+    init(selection: any SelectionHaptic, impacts: [String: any ImpactHaptic],
+         notification: any NotificationHaptic) {
         self.selection = selection
         self.impacts = impacts
         self.notification = notification
@@ -67,22 +81,24 @@ enum HapticsContractTests {
         let description: String
     }
 
-    private final class Selection: UISelectionFeedbackGenerator {
+    private final class Selection: SelectionHaptic {
         var log: [String] = []
-        override func prepare() { log.append("prepare") }
-        override func selectionChanged() { log.append("selection") }
+        func prepare() { log.append("prepare") }
+        func selectionChanged() { log.append("selection") }
     }
 
-    private final class Impact: UIImpactFeedbackGenerator {
+    private final class Impact: ImpactHaptic {
         var log: [String] = []
-        override func prepare() { log.append("prepare") }
-        override func impactOccurred() { log.append("impact") }
+        func prepare() { log.append("prepare") }
+        func impactOccurred() { log.append("impact") }
     }
 
-    private final class Notification: UINotificationFeedbackGenerator {
+    private final class Notification: NotificationHaptic {
         var log: [String] = []
-        override func prepare() { log.append("prepare") }
-        override func notificationOccurred(_ type: FeedbackType) { log.append("notify-\(type.rawValue)") }
+        func prepare() { log.append("prepare") }
+        func notificationOccurred(_ type: UINotificationFeedbackGenerator.FeedbackType) {
+            log.append("notify-\(type.rawValue)")
+        }
     }
 
     private static func require(_ condition: @autoclosure () -> Bool, _ message: String) throws {
@@ -90,9 +106,8 @@ enum HapticsContractTests {
     }
 
     static func run() throws -> [String] {
-        let view = UIView()
-        let selection = Selection(view: view), notification = Notification(view: view)
-        let impacts = Haptics.styles.mapValues { Impact(style: $0, view: view) }
+        let selection = Selection(), notification = Notification()
+        let impacts = Haptics.styles.mapValues { _ in Impact() }
         let haptics = Haptics(selection: selection, impacts: impacts, notification: notification)
         haptics.prepare()
         try require(selection.log == ["prepare"] && notification.log == ["prepare"]

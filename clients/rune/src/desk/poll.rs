@@ -101,6 +101,7 @@ impl Desk {
         changed |= self.phone_touch_tick(tx);
         self.keep_find();
         self.keep_copy_mode();
+        changed |= self.fit_opened_pane(&client);
         // Also re-snaps cells after a display-scale change.
         self.fit();
         self.wake_fits(tx);

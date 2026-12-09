@@ -75,6 +75,8 @@ pub struct Phone {
     pub(crate) stamps: stamps::Stamps,
     /// The changed grid waiting for the keyboard or sheet layout to settle.
     refit: Option<refit::Refit>,
+    /// The pane a just-opened fit was proposed for, and the grid it waits on.
+    open: refit::Open,
     /// A sideways drag between sessions, or the edge-pulled drawer.
     pub swipe: swipe::Swipe,
     /// Where a finger has the page, the drawer and the canvas, as live values.
@@ -126,6 +128,7 @@ impl Default for Phone {
             fling: None,
             stamps: stamps::Stamps::default(),
             refit: None,
+            open: refit::Open::default(),
             swipe: swipe::Swipe::default(),
             follow: follow::Follow::default(),
             dismiss: dismiss::Dismiss::default(),

@@ -125,9 +125,9 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.bypane-companion",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Shortcut between bypane and its originating pane in Rune's phone layout",
-        detail: "Requires a phux-aware bypane build. Unset and false keep the shortcut \
-                 off; other clients ignore it.",
+        summary: "A Rune phone shortcut between bypane and the pane that opened it",
+        detail: "Only Rune's phone layout acts on it, and only with a phux-aware bypane \
+                 build. Unset and false show no shortcut; other clients ignore it.",
         applies: Applies::NextAttach,
     },
 ];

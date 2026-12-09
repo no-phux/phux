@@ -109,12 +109,17 @@ pub(crate) fn alert(item: &Item) -> Option<Alert> {
             urgent: true,
         }),
         Item::Terminal(waiting) => {
-            let who = waiting.agent.as_deref().unwrap_or(&waiting.label);
             // Who, then the status vocabulary's word: the same words the
-            // sidebar and every other client say.
+            // sidebar and every other client say. A plain pane's tab name
+            // is where, not who, so it goes in the body.
+            let who = waiting.agent.as_deref().unwrap_or("A terminal");
             let said = format!("{who} {}", waiting.mark.word());
+            let question = |ask: &crate::activity::Ask| match waiting.agent {
+                Some(_) => ask.text.clone(),
+                None => format!("{}: {}", waiting.label, ask.text),
+            };
             let (key, title, body) = match (waiting.mark, &waiting.ask) {
-                (Mark::Blocked, Some(ask)) => (format!("ask:{}", ask.id), said, ask.text.clone()),
+                (Mark::Blocked, Some(ask)) => (format!("ask:{}", ask.id), said, question(ask)),
                 (Mark::Blocked, None) => ("blocked".to_owned(), said, waiting.label.clone()),
                 (Mark::Done, _) => ("done".to_owned(), said, waiting.label.clone()),
                 (Mark::Failed, _) => ("failed".to_owned(), said, waiting.label.clone()),

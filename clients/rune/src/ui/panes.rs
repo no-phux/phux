@@ -17,6 +17,7 @@ use phux_design::tokens::SPACE;
 mod card;
 mod divider;
 mod header;
+mod held;
 mod name;
 pub(super) use card::{Lit, card};
 use card::{keyed, pane_card, phone_document_card, rim};
@@ -296,6 +297,9 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         let opening = headed(desk, id, several, focused, opening, t);
         return keyed(desk, id, framed(desk, id, opening, ground, lit, t), t);
     };
+    if desk.phone_holds_grid(id, (frame.cols, frame.rows)) {
+        return held::pane(desk, id, (several, focused, lit), host, &frame, t);
+    }
     if focused {
         // The exact frame this build paints, for the drawn receipt.
         desk.painting(view, &frame);
