@@ -294,6 +294,54 @@ async fn a_screen_detected_block_is_pushed_to_every_absent_device_once_per_episo
     assert_eq!(seen.lock().expect("lock").len(), 4);
 }
 
+/// A hook asks with the same text and no id every time it blocks. Its agent
+/// moving on answers that ask: the flag clears on `working`, the next block
+/// pushes again, and the same ask asked again is a new ask (#2949).
+#[tokio::test(flavor = "current_thread")]
+async fn a_hook_ask_is_answered_by_its_agent_moving_on() {
+    use phux_agent_session::asked::{AskedPayload, AskedSource, AskedTransition};
+    use phux_protocol::wire::frame::{RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY};
+    let (url, seen) = gateway().await;
+    let mut s = ServerState::new();
+    s.metadata_set(
+        &Scope::Global,
+        &format!("{PUSH_GRANT_KEY_PREFIX}phone"),
+        value(&url),
+    );
+    let (_, terminal) = s.seed_session("main");
+    let wire = s.idspace.intern_resource(terminal);
+    let pane = Scope::Resource(wire.clone());
+    let ask = |s: &mut ServerState| {
+        let payload = AskedPayload {
+            id: String::new(),
+            question: "Claude needs attention".to_owned(),
+            suggestions: Vec::new(),
+            elapsed_seconds: None,
+        };
+        let transition = s.report_agent_asked(terminal, AskedSource::Hook, payload);
+        crate::hub::metadata_mirror::publish_asked_flag(s, &wire, s.agent_is_asked(terminal));
+        transition
+    };
+
+    for round in 0..2 {
+        s.metadata_set(&pane, RESOURCE_AGENT_KEY, record("blocked"));
+        assert!(
+            matches!(ask(&mut s), AskedTransition::Entered(_)),
+            "round {round}: the ask is new"
+        );
+        assert!(s.metadata().contains(&pane, RESOURCE_ASKED_KEY));
+        s.metadata_set(&pane, RESOURCE_AGENT_KEY, record("working"));
+        assert!(!s.agent_is_asked(terminal), "round {round}");
+        assert!(!s.metadata().contains(&pane, RESOURCE_ASKED_KEY));
+        s.metadata_set(&pane, RESOURCE_AGENT_KEY, record("done"));
+    }
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let bodies = seen.lock().expect("lock").clone();
+    assert_eq!(bodies.len(), 2, "one block push per round: {bodies:?}");
+    assert!(bodies.iter().all(|body| body["action"] == "open"));
+}
+
 #[test]
 fn an_ask_notice_asks_for_a_reply() {
     assert_eq!(wire_notice(Notice::Ask("q1")), ("reply", Some("q1")));
