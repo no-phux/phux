@@ -30,7 +30,7 @@ use connections::view as connections;
 #[cfg(test)]
 use inventory::matches;
 use inventory::session_list;
-pub(in crate::ui) use layer::frost;
+pub(in crate::ui) use layer::{frost, page_header};
 use layer::{drawer, layer};
 pub(crate) use menu::native as native_menu;
 use resource::resource_row;
@@ -52,7 +52,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         Page::Actions => "Pane actions",
         Page::Switcher => unreachable!(),
     };
-    let header = header(desk, page, title, p);
+    let header = header(desk, title, p);
     let body = match page {
         Page::Sessions => sessions(desk, phone, p),
         Page::Actions => actions(desk, p),
@@ -106,81 +106,23 @@ fn modal(layer: El, page: Page, title: &'static str, open: bool, p: &Look) -> El
         .on_paste(|_: &mut Desk, _, _| {})
 }
 
-fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
-    if page == Page::Actions {
-        // Like the switcher and bottom sheets, the heading follows the
-        // shared bar-title cap. The actions themselves keep full Dynamic Type.
-        let close = super::close_button(desk, "phone-navigation-close", "Close", p)
-            .on_press(Desk::close_phone_navigation);
-        return super::sheet::header(
-            super::sheet::title(title, p).key("phone-navigation-heading"),
-            [close],
-            p,
-        )
-        .max_w(column_max());
-    }
-    let s = &p.space;
-    let heading = text(title)
-        .key("phone-navigation-heading")
-        .font(if p.large_text() {
-            p.phone.title.semibold()
-        } else {
-            p.phone.lead.semibold()
-        })
-        .color(p.roles.text.text.paint())
-        .role("heading")
-        .wrap()
-        .min_w(0.0)
-        .shrink();
-    let round = super::native_glass(desk, p);
-    let done = done(desk, p);
-    // The title starts on the cards' edge; the close ends on it, as a bar
-    // button does: the circle itself, or the accent word inside its touch
-    // box.
-    let margin = grid::margin();
-    let header = row()
-        .w_full()
-        .max_w(column_max())
-        .min_h(s.touch_min + s.s2)
-        .pl(margin)
-        .pr(if round { margin } else { margin - s.s3 })
-        .gap(s.s2);
-    // At the accessibility text sizes the title takes its own line under
-    // Done. Searching borrows that large title's room above the keyboard;
-    // the modal keeps its Sessions name and Done stays in reach.
-    let searching =
-        page == Page::Sessions && desk.phone.as_ref().is_some_and(|phone| phone.query.focused);
-    if p.large_text() {
-        header
-            .flex_wrap()
-            .child(el().grow(1.0))
-            .child(done)
-            .children((!searching).then(|| el().w_full().child(heading)))
-    } else {
-        header
-            .items_center()
-            .child(heading)
-            .child(el().grow(1.0))
-            .child(done)
-    }
-}
-
-/// Done closes the page: a glass checkmark like the top bar's buttons on
-/// the native host, inset as they are; Rune's accent word elsewhere.
-fn done(desk: &Desk, p: &Look) -> El {
-    let key = "phone-navigation-close";
-    let ink = p.roles.accent.accent_text.paint();
-    let done = control(key, "Done", p, |d, _| d.close_phone_navigation()).radius(p.radius.full);
-    if !super::native_glass(desk, p) {
-        return done.child(
-            text("Done")
-                .font(p.phone.label.medium())
-                .color(ink)
-                .a11y_hidden(),
-        );
-    }
-    let control = crate::mobile::Control::glass(key, "Done", "checkmark", p.dark(), ink);
-    super::hosted(desk, done.size(p.round(), p.round()).px(0.0), control)
+/// Sessions' and Pane actions' header, every page's ([`page_header`]): the
+/// title on the page margin and the round close where the terminal's ⋯
+/// stood. The title takes the bar's capped type, so at the largest text
+/// sizes it keeps beside its close and leaves the room to the list.
+fn header(desk: &Desk, title: &'static str, p: &Look) -> El {
+    // In the Tab order first, as Done was: opening Sessions focuses it,
+    // never the search field, which would bring the keyboard up.
+    let close = super::close_button(desk, "phone-navigation-close", "Close", p)
+        .focusable(true)
+        .on_press(Desk::close_phone_navigation);
+    page_header(
+        None,
+        super::sheet::title(title, p).key("phone-navigation-heading"),
+        close,
+        p,
+    )
+    .max_w(column_max())
 }
 
 /// The widest a phone column grows (an iPad's is centred).

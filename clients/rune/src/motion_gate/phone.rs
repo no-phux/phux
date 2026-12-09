@@ -44,6 +44,7 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("phone/settings-levels", settings_levels),
         cell("phone/settings-edge-back", settings_edge_back),
         cell("phone/inbox-tap", inbox_tap),
+        cell("phone/inbox-answered", inbox_answered),
         cell("phone/palette-swipe-down", palette_swipe_down),
         cell("phone/canvas-next-session", canvas_next_session),
         cell("phone/canvas-let-go-short", canvas_let_go_short),
@@ -387,6 +388,25 @@ fn inbox_tap() -> Recording {
     s.phone_do("open inbox", Desk::toggle_inbox, 0.8);
     s.touch_tap("inbox-close", 0.8);
     s.done()
+}
+
+/// Two agents wait in the open Inbox, rows of its one grouped card; the
+/// first is answered elsewhere and its row closes out, the one under it
+/// sliding up to fill the gap and the card's foot easing with them.
+fn inbox_answered() -> Recording {
+    let mut s = Stage::phone(false);
+    s.arrive(reports(6, "opencode", "blocked"), 0.6);
+    s.phone_do("open inbox", Desk::toggle_inbox, 1.0);
+    s.arrive(reports(3, "codex", "working"), 1.2);
+    s.done()
+}
+
+/// The agent in terminal `id` reports `state`.
+fn reports(id: u32, kind: &'static str, state: &'static str) -> impl FnOnce(&mut Desk) {
+    move |d| {
+        d.activities
+            .apply(&crate::test_support::server::agent(id, kind, state), &[]);
+    }
 }
 
 fn palette_swipe_down() -> Recording {

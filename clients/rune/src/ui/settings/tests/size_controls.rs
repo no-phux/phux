@@ -234,7 +234,9 @@ fn tab_reveals_phone_size_buttons_without_a_manual_scroll_request() {
             tx.instant();
         });
         rt.frame(1.0);
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+        // Search leads the page: reverse Tab from its first control wraps
+        // to the last setting.
+        assert!(rt.accessibility_action("settings-back", Action::Focus, None));
         rt.frame(1.0);
         for key in ["interface-bigger", "interface-smaller"] {
             rt.key(KeyEvent {

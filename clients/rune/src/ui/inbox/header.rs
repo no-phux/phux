@@ -57,11 +57,12 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
                 .truncate()
         });
     let leading = row()
+        .w_full()
         .min_w(0.0)
         .gap(s.s2)
         .items_center()
         .child(heading)
         .children(count)
         .children(receipt);
-    crate::ui::phone::sheet::header(leading, [close], t).key("inbox-header")
+    crate::ui::phone::navigation::page_header(None, leading, close, t).key("inbox-header")
 }

@@ -2,13 +2,13 @@
 //! frost from the left edge it is pulled from and swiped back to; a sheet
 //! rises from below and is swiped down. A finger swiping one moves it
 //! through the phone's live dismissal values.
-use rune::{El, el};
+use rune::{El, el, row};
 
 use super::{Desk, Look, Page};
 use crate::desk::phone::dismiss::Away;
 use crate::ui::Cover;
 use crate::ui::phone::motion;
-use crate::ui::tokens::GlassSurface;
+use crate::ui::tokens::{GlassSurface, Tokens};
 
 /// The page in the layer that comes and goes: it enters and leaves the way
 /// it is swiped away and follows a finger swiping it. Sessions drifts in
@@ -150,6 +150,45 @@ fn list_springs(p: &Look) -> rune::SpringPair {
 /// never shows crisp through a list still on screen.
 fn frost_springs(p: &Look) -> rune::SpringPair {
     crate::ui::motion::pair(p.motion.drawer.enter, p.motion.drawer.enter)
+}
+
+/// Every full phone page's header (Sessions, Pane actions, the Inbox,
+/// Settings): `leading` (Settings' back), its `title` on the page margin,
+/// and `close` last, a 44-point round ✕ standing
+/// exactly where the terminal's ⋯ stood, so the control that opened a page
+/// is the one that closes it. The row is the top bar's slot tall, so what
+/// follows starts where the terminal did. A title that wraps grows the row
+/// downward and never moves the close. A sheet's grabber is drawn by its
+/// layer, out of flow, over the row's middle.
+pub(in crate::ui) fn page_header(
+    leading: Option<El>,
+    title: El,
+    close: El,
+    p: &Tokens,
+) -> El {
+    let s = &p.space;
+    row()
+        .w_full()
+        .pl(crate::ui::tokens::phone::page_margin())
+        // The top bar's own trailing margin, which ⋯ ends on.
+        .pr(s.s3)
+        .pb(s.s1)
+        .gap(s.s2)
+        .items_start()
+        .children(leading)
+        .child(
+            // Keyed, so a leading control coming or going (Settings'
+            // back) leaves the title where it is to fade through, rather
+            // than mounting a second header beside the leaving one.
+            row()
+                .key("phone-page-title")
+                .grow(1.0)
+                .min_w(0.0)
+                .min_h(s.touch_min)
+                .items_center()
+                .child(title.min_w(0.0).shrink()),
+        )
+        .child(close)
 }
 
 fn glass(panel: El, p: &Look) -> El {

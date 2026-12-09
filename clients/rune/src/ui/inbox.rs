@@ -21,6 +21,7 @@ use crate::inbox::{self, Item, Waiting};
 
 mod header;
 mod inline;
+mod phone;
 use header::title;
 mod reply;
 pub(super) use inline::ask_card;
@@ -122,47 +123,29 @@ fn chips(terminal: &ResourceId, ask: &Ask, keyed: bool, busy: bool, phone: bool,
 
 /// A card's top line: the mark, who, and the state word with its age. A
 /// send in flight shows the kit spinner beside its word. On a phone the
-/// word drops under the name, so a long name keeps its width.
+/// word sits beside the name ([`phone::header`]).
 fn header(mark: Mark, title: String, detail: String, busy: bool, phone: bool, t: &Tokens) -> El {
     let r = &t.roles;
     let icon = mark_icon(mark, t);
-    let name = text(title)
-        .font(t.ty.label.medium())
-        .color(r.text.text.paint())
-        .truncate()
-        .min_w(0.0)
-        .shrink();
     let spinner = busy.then(|| {
         Spinner::new()
             .size(t.icon.size.sm)
             .color(r.text.dim.paint())
             .build(&t.kit)
     });
+    if phone {
+        return phone::header(icon, title, &detail, spinner, t);
+    }
+    let name = text(title)
+        .font(t.ty.label.medium())
+        .color(r.text.text.paint())
+        .truncate()
+        .min_w(0.0)
+        .shrink();
     let detail = text(detail)
         .font(t.ty.caption)
         .color(r.text.dim.paint())
         .min_w(0.0);
-    if phone {
-        return col()
-            .w_full()
-            .gap(t.space.s1)
-            .child(
-                row()
-                    .w_full()
-                    .gap(t.space.s2)
-                    .items_center()
-                    .child(icon)
-                    .child(name),
-            )
-            .child(
-                row()
-                    .w_full()
-                    .gap(t.space.s2)
-                    .items_center()
-                    .children(spinner)
-                    .child(detail.wrap()),
-            );
-    }
     row()
         .w_full()
         .gap(t.space.s2)
@@ -375,9 +358,14 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         // Whole when it comes: it glides open on the list spring.
         .arrives_whole()
         .w_full()
-        .px(t.space.s2)
-        .py(t.space.s3)
-        .radius(t.radius.md);
+        .py(t.space.s3);
+    // A phone's row is its card's, its content on the card's inset; a
+    // desktop's is a rounded row of the list.
+    let row = if desk.phone.is_some() {
+        row.px(t.space.s4)
+    } else {
+        row.px(t.space.s2).radius(t.radius.md)
+    };
     let row = if picked { lifted(row, t) } else { row };
     // One item of the list to a screen reader, named by who asks and what
     // state it is in; its buttons and chips stay reachable inside it.
@@ -416,6 +404,12 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
 /// sliding to fill the gap.
 fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> El {
     let s = &t.space;
+    if desk.phone.is_some() {
+        let rows = (items.iter().enumerate())
+            .map(|(index, item)| item_row(desk, item, index, Some(index) == picked, t))
+            .collect();
+        return phone::list(items, rows, t);
+    }
     let mut list = col()
         .key("inbox-list")
         .role("list")
@@ -434,8 +428,9 @@ fn item_list(desk: &Desk, items: &[Item], picked: Option<usize>, t: &Tokens) -> 
 }
 
 /// The drawer, on the trailing edge: it slides in on the drawer spring,
-/// fading up, and back out the same way. A phone's is a sheet that rises whole and lowers again.
-pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
+/// fading up, and back out the same way. A phone's is a sheet that rises
+/// whole and lowers again, its header `top` points down ([`phone::sheet`]).
+pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;
@@ -466,13 +461,6 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
         .max_w(EXTENTS.drawer_w)
         .h_full();
     let drawer = drawer
-        // A phone's Inbox is a sheet: it rises and lowers again, by its
-        // Close as by a swipe. A desktop's slides in from its edge.
-        .transition(if desk.phone.is_some() {
-            super::phone::motion::sheet(t)
-        } else {
-            super::motion::slide_fade(Edge::Trailing, t.motion.drawer, t)
-        })
         .child(title(desk, items.len(), t))
         .children((!phone).then(|| rule("inbox-header-rule".to_owned(), s.s4)))
         .child(if centred {
@@ -509,36 +497,19 @@ pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
                 .then(|| rule("inbox-footer-rule".to_owned(), s.s4)),
         )
         .children(reply)
-        .children(footer)
-        // Its grabber says it pulls down, while it does: never with a reply
-        // typed, which a swipe would discard. Last, out of flow, so it
-        // comes and goes without moving what the fields are known by.
-        .children(
-            desk.swipes(Away::Inbox)
-                .then(|| super::phone::sheet::grabber(0.0, t)),
-        );
-    // A phone's sheet is its own edge; a desktop's drawer is rimmed.
-    let edge = if phone { Edging::Shadow } else { Edging::Rim };
-    let drawer = Surface::new(Tier::Overlay)
-        .edge(edge)
-        .ground(Ground::glass(Glass::Overlay, r.layer.raised, phone))
-        .dress(drawer, t);
-    let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
-    // A phone's sheet rises whole over a scrim that fades in under it.
-    if desk.phone.is_some() {
-        let sheet = (super::phone::sheet::place(row()).w_full().h_full())
-            .child(el().grow(1.0))
-            .child(drawer);
-        let close = Desk::close_inbox;
-        return super::phone::sheet::holder(
-            "inbox-scrim",
-            "Inbox",
-            close,
-            Some((desk, Away::Inbox)),
-            t,
-            sheet,
-        );
+        .children(footer);
+    // A phone's Inbox is a sheet ([`phone::sheet`]).
+    if phone {
+        return phone::sheet(desk, drawer, top, t);
     }
+    // A desktop's slides in from its edge, rimmed.
+    let drawer = Surface::new(Tier::Overlay)
+        .edge(Edging::Rim)
+        .ground(Ground::glass(Glass::Overlay, r.layer.raised, false))
+        .dress(
+            drawer.transition(super::motion::slide_fade(Edge::Trailing, t.motion.drawer, t)),
+            t,
+        );
     // A desktop's drawer is the modal itself, pinned to the trailing edge,
     // with the dim behind it a sibling (`dim`): each comes and goes on its
     // own, the drawer sliding in and back out while the dim fades.

@@ -149,10 +149,10 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     let square = control(&rt, "phone-session-new");
     assert_eq!(square["square"], true);
     assert_eq!(square["rect"], dock["rect"]);
-    // Done is the page's glass checkmark, and closes it.
-    let done = control(&rt, "phone-navigation-close");
-    assert_eq!(done["label"], "Done");
-    assert_eq!(done["symbol"], "checkmark");
+    // Every page's glass ✕ closes it.
+    let close = control(&rt, "phone-navigation-close");
+    assert_eq!(close["label"], "Close");
+    assert_eq!(close["symbol"], "xmark");
     assert!(crate::mobile::press(&mut rt, "phone-navigation-close"));
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);

@@ -1,5 +1,5 @@
-//! The bottom action a navigation page keeps under the thumb: Sessions'
-//! New session, Pane actions' Close. Native Liquid Glass on the iOS
+//! The bottom action Sessions keeps under the thumb: New session, or
+//! Open or create while a search names one. Native Liquid Glass on the iOS
 //! host and an opaque raised capsule elsewhere; at large text sizes a
 //! wrapping card that scrolls with the list.
 
@@ -21,7 +21,6 @@ struct Dock {
     /// The SF Symbol the native glass control draws.
     symbol: &'static str,
     enabled: bool,
-    primary: bool,
 }
 
 /// New session, or Open or create `name` while a search names one; inert
@@ -40,31 +39,9 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         symbol: "plus",
         // Nothing can run it until a connection can.
         enabled: desk.connection.client.is_some(),
-        primary: true,
     };
     capsule(desk, &dock, ink, large_text, p, |d, _| {
         d.phone_create_session();
-    })
-}
-
-/// Back to the terminal, under the thumb on a page whose Done is at the
-/// top: the same dismissal as Done and a swipe down, whose way its chevron
-/// points. It names where it goes, never "Close" beside Close Pane.
-pub(super) fn close(desk: &Desk, p: &Look) -> El {
-    let dock = Dock {
-        key: "phone-navigation-dock-close",
-        label: "Back to terminal".to_owned(),
-        title: "Back to terminal",
-        icon: &icons::CHEVRON,
-        symbol: "chevron.down",
-        enabled: true,
-        primary: false,
-    };
-    let large_text = p.large_text();
-    let ink = p.roles.text.text.paint();
-    capsule(desk, &dock, ink, large_text, p, |d, tx| {
-        d.close_phone_navigation();
-        tx.blur();
     })
 }
 
@@ -106,7 +83,7 @@ fn capsule(
             capsule
         };
         let face = phone::surface(capsule.child(label), p);
-        if dock.primary && dock.enabled {
+        if dock.enabled {
             face.fill(Tokens::stack(p.roles.wash.current, p.roles.layer.raised))
         } else {
             face
