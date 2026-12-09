@@ -23,6 +23,7 @@ mod remote;
 mod remote_cert;
 mod render;
 mod server_health;
+mod state;
 mod supervision;
 
 #[cfg(test)]
@@ -35,6 +36,7 @@ use remote::{check_remote_listeners, check_remote_reachable, check_remote_replie
 use remote_cert::{check_remote_cert, check_remote_cert_chain};
 use render::count;
 use server_health::check_server_health;
+use state::check_state;
 use supervision::check_supervision;
 
 /// The outcome of one check.
@@ -116,6 +118,7 @@ pub(crate) fn run_doctor(json: bool, socket: Option<PathBuf>) -> ExitCode {
         check_config(),
         check_environment(&crate::environment::reserved::unknown()),
         check_instance(),
+        check_state(),
         check_socket_path(&socket_path),
         check_server(&socket_path),
     ];

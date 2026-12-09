@@ -18,8 +18,8 @@ use crate::runtime::services::{
 };
 use crate::runtime::startup::{
     adopt_or_bind_listener, install_hub_table, iroh_consumer_tokens,
-    load_connector_consumer_tokens, location_path, open_org_store, read_resume_blob,
-    resume_session_tree, seed_initial_session,
+    load_connector_consumer_tokens, location_path, lock_org_store, open_org_store,
+    read_resume_blob, resume_session_tree, seed_initial_session,
 };
 use crate::runtime::{delegation, revocation};
 use crate::state::{SharedState, StateConfig};
@@ -135,6 +135,7 @@ impl ServerRuntime {
             resume_blob.as_ref().map(|blob| blob.listener_fd),
         )
         .await?;
+        let _store_lock = lock_org_store(&self.cfg.org_store, resume_blob.is_some())?;
 
         // Remember which inode we bound so shutdown only unlinks our socket.
         let bound_socket: crate::runtime::connections::BoundSocket =

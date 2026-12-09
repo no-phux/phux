@@ -38,6 +38,9 @@ pub(super) fn log_startup(socket_path: &Path) {
     if let Some(message) = crate::environment::reserved::report(&unknown) {
         tracing::warn!("{message}");
     }
+    if let Some(note) = phux_config::instance::foreign_state_note() {
+        tracing::warn!("{note}");
+    }
 }
 
 pub(super) fn select_connectors(

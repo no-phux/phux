@@ -43,6 +43,8 @@ The state directory is `$XDG_STATE_HOME/<profile-dir>`, falling back to `~/.loca
 
 ```
 $XDG_STATE_HOME/<profile-dir>/
+├── machine-id          # the machine this directory belongs to
+├── machines/<id>/      # another machine's state, when this home is shared
 ├── server.log          # the ONE server log, both spawn paths
 ├── server.log.1..4     # older generations, rotated while live
 ├── server-starts.log   # one line per server start (crash-loop check)
@@ -73,6 +75,7 @@ $XDG_STATE_HOME/<profile-dir>/
 └── workspace.json      # `--restore` archive, kept current by `--autosave`
 ```
 
+- `machine-id` names the first machine to use the state directory: its host name and `/etc/machine-id` on Linux, its hardware UUID on macOS. Another machine sharing the home (a network home directory) keeps its whole state directory in `machines/<its id>/` instead, so two hosts never open one SQLite store; the server log and `phux doctor` say so. A directory without the file is adopted in place, and nothing is moved. A machine renamed after the fact is another machine: write its new id into `machine-id` to keep the shared directory. Each organization store also holds `org/<store>.lock` while a server runs, and a second server, even on another machine, refuses to start on it.
 - `server.log` is the canonical server log regardless of how the server was started: the auto-spawn path redirects the daemon's stderr here, and the service unit points its log capture at the same file. `phux logs` and `phux service logs` read it; `PHUX_LOG` tees the server's structured log to an additional file without moving this one. Whenever it exceeds 8 MiB it is rolled aside to `server.log.1` (older generations shifting to `.2`, `.3`, `.4`, oldest dropped), checked at server start and again periodically for as long as the server runs -- so one very long-lived server is bounded the same as many short-lived ones. Rotation truncates the live file in place rather than replacing it, so a `tail -f` or the OS-redirected stdio a service-managed server writes through keeps working across it.
 - `server-starts.log` records `<epoch> <pid> <version>` per server start. `phux doctor` counts recent entries to report a crash-loop, and compares the newest version against the running binary's to detect an upgrade the server has not picked up.
 - `client-<pid>.log` is where an interactive client writes its trace — the TUI owns the alt screen, so the client never logs to stderr. `PHUX_LOG` redirects it. Log files are created mode `0600`.

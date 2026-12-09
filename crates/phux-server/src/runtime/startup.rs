@@ -147,6 +147,34 @@ pub(in crate::runtime) async fn adopt_or_bind_listener(
     Ok((listener, Some(lock)))
 }
 
+/// Hold the organization store's lock for the server's lifetime: one server
+/// per store even across machines sharing a home, where each machine's
+/// socket lock is in its own runtime directory and cannot see the other's.
+/// A resumed server already owns its panes, so it only warns.
+pub(in crate::runtime) fn lock_org_store(
+    location: &crate::OrgStoreLocation,
+    resuming: bool,
+) -> Result<Option<SocketLock>, ServerError> {
+    let Some(path) = location_path(location) else {
+        return Ok(None);
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    match SocketLock::acquire(path) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock && !resuming => {
+            Err(crate::org_store::StoreError::InUse(path.clone()).into())
+        }
+        // A filesystem without locks (NFS without a lock daemon) runs as
+        // before rather than refusing to start.
+        Err(err) => {
+            warn!(path = %path.display(), error = %err, "organization store not locked");
+            Ok(None)
+        }
+    }
+}
+
 /// Open the organization store and install its records; a store that was
 /// never written leaves a fresh authority in memory for
 /// [`crate::state::ServerState::persist_first_start`] to write once any
@@ -300,5 +328,36 @@ mod tests {
             .await
             .expect("an unheld stale socket is reaped");
         assert!(lock.is_some());
+    }
+
+    /// A store another server holds (on another machine sharing this home,
+    /// where the socket locks cannot see each other) refuses a cold start
+    /// and is only warned about on a resume, which already owns its panes.
+    #[test]
+    fn a_held_store_refuses_a_cold_start() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = dir.path().join("org").join("v1.sqlite3");
+        let location = crate::OrgStoreLocation::Path(store.clone());
+        let holder = lock_org_store(&location, false)
+            .expect("first lock")
+            .expect("a path store is locked");
+
+        let refused = lock_org_store(&location, false);
+        assert!(
+            matches!(
+                refused,
+                Err(ServerError::OrgStore(crate::org_store::StoreError::InUse(ref path))) if *path == store
+            ),
+            "{:?}",
+            refused.err()
+        );
+        assert!(matches!(lock_org_store(&location, true), Ok(None)));
+
+        drop(holder);
+        assert!(matches!(lock_org_store(&location, false), Ok(Some(_))));
+        assert!(matches!(
+            lock_org_store(&crate::OrgStoreLocation::Memory, false),
+            Ok(None)
+        ));
     }
 }

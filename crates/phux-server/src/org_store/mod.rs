@@ -127,6 +127,14 @@ pub enum StoreError {
         .0.display()
     )]
     StaleWriter(PathBuf),
+    /// Another server holds the store, most likely on another machine
+    /// sharing this home with the same identity.
+    #[error(
+        "org store {} is held by another phux server; it may run on another \
+         machine sharing this home; refusing to share the store",
+        .0.display()
+    )]
+    InUse(PathBuf),
     /// A test asked the store to fail.
     #[error("org store write failed (injected)")]
     Injected,
