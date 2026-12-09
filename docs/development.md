@@ -244,7 +244,14 @@ production socket. The server seeds one pane with 50,000 warm history
 lines (the server keeps what the shipped 10 MiB history budget holds), a
 full-screen alternate screen, and a producer that writes
 `SQ<12 digits>.` tokens at 200 lines a second. Eight wire clients attach
-over UDS, QUIC and loopback WebSocket. The last client, on UDS, stops
+over UDS, QUIC, `wss://` and a relay route. Every remote route runs the
+routable posture even though it is dialed on loopback: TLS with the
+certificate pinned and a bearer minted into the server's temp store. The
+relay is an in-process production relay inside the server child, and the
+server's connector holds its route; relay clients run their session end to
+end with the server inside the relayed stream. The server has one
+WebSocket listener, so plaintext `ws://` is not dialed. The last client,
+on UDS, stops
 reading for the stall period with a history request outstanding. This
 laps the server's output ring, so it has to recover through a tombstone
 and a fresh generation.
@@ -276,7 +283,7 @@ between 10 s and 15 min). They alternate graceful `DETACH` with a dropped
 link, and each reconnect first cuts a throwaway attach at one of the six
 bootstrap milestones, from `HELLO_OK` to `ATTACH_READY`. Every reconnect
 walks the whole history again. At the end the run checks coverage: every
-client saw output and walked history, active clients reconnected, the
+transport carried output, every client saw output and walked history, active clients reconnected, the
 stalled client completed a stall cycle, and every milestone was cut.
 
 Artifacts go to `~/phux-release-soak/<stamp>/` (not `target/`, which a
@@ -295,8 +302,8 @@ and its certificate pin. On the client host, run
 client then uses QUIC. The server host logs its own RSS to
 `DIR/server-rss.jsonl`, and stopping it is up to you.
 
-It does not cover relay routes, routable `wss://` (TLS with a bearer),
-WebTransport, previous-release peers, or browser and native clients.
+It does not cover plaintext `ws://`, WebTransport, previous-release peers,
+or browser and native clients.
 
 ## Performance
 

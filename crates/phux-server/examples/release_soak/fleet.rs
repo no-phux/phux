@@ -11,7 +11,6 @@ use std::process::ExitCode;
 use std::rc::Rc;
 use std::time::Duration;
 
-use phux_dial::CertTrust;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -19,8 +18,8 @@ use tokio::time::Instant;
 
 use crate::client::{self, Plan};
 use crate::cut::MILESTONES;
-use crate::link::Transport;
-use crate::serve::{self, ServerChild, rss_kib};
+use crate::link::{self, Transport};
+use crate::serve::{ServerChild, rss_kib};
 use crate::{Limits, RunConfig};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -290,7 +289,9 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
         .prefix("phux-soak-")
         .tempdir()
         .map_err(|e| fail(e.to_string()))?;
-    let (mut server, transports) = reach_server(cfg, runtime_dir.path()).map_err(fail)?;
+    let (mut server, mut transports) = link::reach_server(cfg, runtime_dir.path()).map_err(fail)?;
+    // Only as many transports as active clients, so each one is dialed.
+    transports.truncate(cfg.clients - 1);
     let labels: Vec<_> = transports.iter().map(Transport::label).collect();
     out.write(
         "config.json",
@@ -344,7 +345,7 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
             Rc::clone(&fleet),
         )));
     }
-    let result = monitor(cfg, &fleet, server.as_mut(), &mut out).await;
+    let result = monitor(cfg, &fleet, server.as_mut(), &mut out, &labels).await;
     for task in tasks {
         task.abort();
     }
@@ -368,48 +369,12 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
     }
 }
 
-/// Start the local server, or plan the dial to a remote one.
-fn reach_server(
-    cfg: &RunConfig,
-    runtime_dir: &Path,
-) -> Result<(Option<ServerChild>, Vec<Transport>), String> {
-    Ok(match &cfg.connect {
-        None => {
-            let dir = fs::canonicalize(runtime_dir).map_err(|e| e.to_string())?;
-            let child =
-                serve::spawn_local(&dir, cfg.rate, &cfg.artifacts.join("server.stderr.log"))?;
-            let a = &child.announce;
-            let mut transports = vec![Transport::Uds(a.socket.clone())];
-            transports.extend(a.quic.map(|addr| Transport::Quic {
-                addr,
-                token: None,
-                trust: CertTrust::Pinned(a.pin.clone()),
-            }));
-            transports.extend(a.ws.map(Transport::Ws));
-            (Some(child), transports)
-        }
-        Some(remote) => {
-            let token = phux_dial::quic::parse_token_hex(&remote.token)
-                .map_err(|e| format!("--token: {e}"))?;
-            let trust = remote
-                .pin
-                .clone()
-                .map_or(CertTrust::SkipVerify, CertTrust::Pinned);
-            let quic = Transport::Quic {
-                addr: remote.addr,
-                token: Some(token),
-                trust,
-            };
-            (None, vec![quic])
-        }
-    })
-}
-
 async fn monitor(
     cfg: &RunConfig,
     fleet: &Fleet,
     mut server: Option<&mut ServerChild>,
     out: &mut Artifacts,
+    transports: &[&str],
 ) -> Result<Value, (String, Value)> {
     let started = Instant::now();
     let deadline = started + cfg.duration;
@@ -478,7 +443,7 @@ async fn monitor(
             let mut summary = fleet.snapshot();
             summary["elapsed_s"] = elapsed.into();
             summary["rss"] = rss(&server_rss, &client_rss);
-            return coverage(cfg, fleet)
+            return coverage(cfg, fleet, transports)
                 .map(|()| summary)
                 .map_err(|e| fail(e, &server_rss, &client_rss));
         }
@@ -526,9 +491,18 @@ fn check_progress(
 }
 
 /// The run exercised what it claims, given its length.
-fn coverage(cfg: &RunConfig, fleet: &Fleet) -> Result<(), String> {
+fn coverage(cfg: &RunConfig, fleet: &Fleet, transports: &[&str]) -> Result<(), String> {
     let long_enough = |d: Duration| cfg.duration >= d;
-    for (i, s) in fleet.clients.borrow().iter().enumerate() {
+    let clients = fleet.clients.borrow();
+    for t in transports {
+        if !clients
+            .iter()
+            .any(|s| s.transport == *t && s.output_bytes > 0)
+        {
+            return Err(format!("no client carried output over {t}"));
+        }
+    }
+    for (i, s) in clients.iter().enumerate() {
         if s.content_seq == 0 {
             return Err(format!("client {i} never saw live output"));
         }

@@ -7,6 +7,10 @@
 //! token store are explicit paths in `--dir`, and it refuses a socket that is
 //! a default or production one. The overlay auto-listener is off.
 //!
+//! Every remote listener demands TLS and the bearer it mints, loopback
+//! included. `--relay` also runs a production relay in this process, with a
+//! connector holding [`ROUTE`] on it.
+//!
 //! The pane prints 50k warm history lines, enters a full-screen alternate
 //! screen, then writes `SQ<12 digits>.` tokens at `--rate` lines per second,
 //! each at a cursor-addressed row with its own colour.
@@ -14,14 +18,18 @@
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
+use phux_config::ConnectorConfigEntry;
+use phux_dial::relay::RelayConfig;
 use phux_protocol::wire::RemoteListenerTransport;
 use phux_protocol::wire::listeners::RemoteListenersReport;
 use phux_server::{LaunchCommand, ServerConfig, ServerEnv};
+use phux_server_testkit::relay::RelayHarness;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SESSION: &str = "soak";
@@ -33,6 +41,8 @@ pub(crate) struct ServeConfig {
     dir: PathBuf,
     quic: Option<SocketAddr>,
     ws: Option<SocketAddr>,
+    /// An in-process relay to listen on, and a connector holding [`ROUTE`].
+    relay: Option<SocketAddr>,
     rate: u32,
     /// Stop when stdin closes (the local-mode parent holds it open).
     parent_stdin: bool,
@@ -45,9 +55,18 @@ pub(crate) struct Announce {
     pub(crate) socket: PathBuf,
     pub(crate) quic: Option<SocketAddr>,
     pub(crate) ws: Option<SocketAddr>,
-    /// Hex bearer for a routable QUIC listener; `None` on loopback.
+    pub(crate) relay: Option<RelayRoute>,
+    /// Hex bearer every remote route (QUIC, `wss://`, relay) requires.
     pub(crate) token: Option<String>,
-    /// SHA-256 of the listener's self-signed leaf.
+    /// SHA-256 of the server's self-signed leaf.
+    pub(crate) pin: String,
+}
+
+/// The in-process relay holding [`ROUTE`] for this server.
+#[derive(Debug, Serialize, Deserialize)]
+pub(crate) struct RelayRoute {
+    pub(crate) addr: SocketAddr,
+    /// SHA-256 of the relay's own leaf (the outer TLS).
     pub(crate) pin: String,
 }
 
@@ -56,6 +75,7 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
         dir: PathBuf::new(),
         quic: None,
         ws: None,
+        relay: None,
         rate: 200,
         parent_stdin: false,
     };
@@ -71,17 +91,13 @@ pub(crate) fn parse(args: &[String]) -> Result<ServeConfig, String> {
             "--dir" => cfg.dir = PathBuf::from(value),
             "--quic" => cfg.quic = Some(addr()?),
             "--ws" => cfg.ws = Some(addr()?),
+            "--relay" => cfg.relay = Some(addr()?),
             "--rate" => cfg.rate = value.parse().map_err(|_| "--rate wants a number")?,
             other => return Err(format!("unknown serve flag {other:?}")),
         }
     }
     if cfg.dir.as_os_str().is_empty() {
         return Err("serve needs --dir".to_owned());
-    }
-    if cfg.ws.is_some_and(|a| !a.ip().is_loopback()) {
-        return Err(
-            "--ws is plaintext loopback only; use --quic for a routable address".to_owned(),
-        );
     }
     Ok(cfg)
 }
@@ -114,11 +130,8 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
     );
     phux_server::transport::tls::ensure_self_signed(&cert, &key).map_err(|e| e.to_string())?;
     let pin = phux_server::transport::tls::cert_fingerprint(&cert).map_err(|e| e.to_string())?;
-    let token = cfg
-        .quic
-        .filter(|addr| !addr.ip().is_loopback())
-        .map(|_| phux_server::auth::mint_token(&tokens).map(|m| m.secret().to_owned()))
-        .transpose()
+    let token = phux_server::auth::mint_token(&tokens)
+        .map(|m| m.secret().to_owned())
         .map_err(|e| format!("mint bearer: {e}"))?;
 
     let warm = dir.join("warm.ready");
@@ -130,6 +143,9 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
             tls_cert: Some(cert),
             tls_key: Some(key),
             ws_tokens: Some(tokens),
+            // TLS and the bearer on every listener, loopback included: the
+            // routable posture, dialed locally.
+            ws_secure: true,
             no_auto_listen: true,
             ..ServerEnv::default()
         },
@@ -154,11 +170,21 @@ fn run(cfg: &ServeConfig) -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
+    // The relay binds and spawns on this runtime; it serves once it runs.
+    let _enter = runtime.enter();
+    let (_relay, relay) = match cfg.relay {
+        Some(listen) => {
+            let (harness, route, connector) = start_relay(listen, &creds)?;
+            server = server.connectors(vec![connector], None);
+            (Some(harness), Some(route))
+        }
+        None => (None, None),
+    };
     let parent_stdin = cfg.parent_stdin;
     let announce_dir = dir;
     tokio::task::LocalSet::new().block_on(&runtime, async move {
         tokio::task::spawn_local(async move {
-            let done = announce(rx, &warm, socket, token, pin, &announce_dir).await;
+            let done = announce(rx, &warm, socket, relay, Some(token), pin, &announce_dir).await;
             if let Err(error) = done {
                 eprintln!("release-soak serve: {error}");
                 std::process::exit(1);
@@ -208,6 +234,48 @@ fn reexec_isolated(dir: &Path, home: &Path) -> String {
     format!("re-exec: {}", cmd.exec())
 }
 
+/// The route the relay holds for this server, the consumer's outer SNI.
+pub(crate) const ROUTE: &str = "soak";
+
+/// Start a relay on `listen` with its files under `creds/relay`, and the
+/// connector entry that holds [`ROUTE`] on it. The tunnel token comes from
+/// its own store, so it is never a consumer bearer.
+fn start_relay(
+    listen: SocketAddr,
+    creds: &Path,
+) -> Result<(RelayHarness, RelayRoute, ConnectorConfigEntry), String> {
+    let dir = creds.join("relay");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tunnel = phux_server::auth::mint_token(&dir.join("tunnel-store"))
+        .map(|m| m.secret().to_owned())
+        .map_err(|e| format!("mint tunnel token: {e}"))?;
+    let token_file = dir.join("connector-token");
+    for (path, line) in [
+        (dir.join("relay-tokens"), format!("{tunnel} {ROUTE}\n")),
+        (token_file.clone(), format!("{tunnel}\n")),
+    ] {
+        fs::write(&path, line)
+            .and_then(|()| fs::set_permissions(&path, fs::Permissions::from_mode(0o600)))
+            .map_err(|e| format!("relay tokens: {e}"))?;
+    }
+    let harness = RelayHarness::start(RelayConfig {
+        max_conns: 64,
+        ..phux_dial::relay::config_in(listen, &dir)
+    });
+    let pin = phux_dial::relay::cert_fingerprint(&dir.join("relay-cert.pem"))
+        .map_err(|e| format!("relay pin: {e}"))?;
+    let connector = ConnectorConfigEntry {
+        relay: harness.addr.to_string(),
+        token_file: Some(token_file),
+        cert_fingerprint: Some(pin.clone()),
+    };
+    let route = RelayRoute {
+        addr: harness.addr,
+        pin,
+    };
+    Ok((harness, route, connector))
+}
+
 /// Refuse a socket any default resolution would pick, in this environment.
 pub(crate) fn refuse_production_socket(socket: &Path) -> Result<(), String> {
     use phux_config::socket::{
@@ -248,6 +316,7 @@ async fn announce(
     listeners: tokio::sync::oneshot::Receiver<RemoteListenersReport>,
     warm: &Path,
     socket: PathBuf,
+    relay: Option<RelayRoute>,
     token: Option<String>,
     pin: String,
     dir: &Path,
@@ -280,6 +349,7 @@ async fn announce(
         socket,
         quic,
         ws,
+        relay,
         token,
         pin,
     })
@@ -343,8 +413,8 @@ impl Drop for ServerChild {
     }
 }
 
-/// Start `serve` in `dir` with loopback QUIC and WebSocket listeners, and
-/// wait for its announce line.
+/// Start `serve` in `dir` with loopback QUIC, `wss://` and relay routes,
+/// and wait for its announce line.
 pub(crate) fn spawn_local(dir: &Path, rate: u32, stderr_log: &Path) -> Result<ServerChild, String> {
     refuse_production_socket(&dir.join("phux.sock"))?;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -357,6 +427,8 @@ pub(crate) fn spawn_local(dir: &Path, rate: u32, stderr_log: &Path) -> Result<Se
             "--quic",
             "127.0.0.1:0",
             "--ws",
+            "127.0.0.1:0",
+            "--relay",
             "127.0.0.1:0",
             "--parent-stdin",
         ])
