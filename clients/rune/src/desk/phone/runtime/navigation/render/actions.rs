@@ -2,6 +2,9 @@
 use super::*;
 
 mod behavior;
+mod casing;
+mod disclosure;
+mod page_header;
 
 const SIZES: [((u32, u32), bool); 6] = [
     ((320, 568), false),
@@ -93,7 +96,6 @@ fn action_frames(
         ("machine", Some("phone-action-Machines")),
         ("news", Some("phone-action-news")),
         ("close", Some("phone-action-CloseTerminal")),
-        ("back", Some("phone-navigation-dock-close")),
         ("bottom", None),
         ("disabled", None),
     ] {

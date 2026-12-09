@@ -29,11 +29,14 @@ pub(super) struct Heading<'a> {
 
 /// A session's header over `body`, the cards of its panes.
 pub(super) fn session_section(desk: &Desk, heading: &Heading<'_>, body: Vec<El>, p: &Look) -> El {
+    // Its panes listed (open, or every match of a search) or not: the
+    // disclosure says which, whatever the fold store holds.
+    let listed = !body.is_empty();
     col()
         .key(element_keys::phone_session_section(heading.id))
         .w_full()
         .gap(p.space.s1)
-        .child(session_header(desk, heading, p))
+        .child(session_header(desk, heading, listed, p))
         .children(body)
 }
 
@@ -61,7 +64,7 @@ fn summary(heading: &Heading<'_>, current: bool, panes: &str) -> String {
     summary.join(" · ")
 }
 
-fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
+fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) -> El {
     let s = &p.space;
     let id = heading.id;
     let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
@@ -82,15 +85,11 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
     );
     let title = heading_title(heading.name.to_owned(), p).key(format!("phone-session-title-{id}"));
     let (name, fold) = (heading.name.to_owned(), heading.fold.clone());
-    let header = control(
-        &element_keys::phone_session(id),
-        &label,
-        p,
-        move |d, _| match &fold {
-            Some((path, folded)) => d.toggle_fold(path, *folded),
-            None => d.phone_session(&name),
-        },
-    )
+    let press = move |d: &mut Desk, _: &mut rune::Tx| match &fold {
+        Some((path, folded)) => d.toggle_fold(path, *folded),
+        None => d.phone_session(&name),
+    };
+    let header = control(&element_keys::phone_session(id), &label, p, press.clone())
     .on_secondary_press_local(move |d: &mut Desk, event, tx| {
         let at = [event.window_x, event.window_y];
         d.open_phone_menu(Held::Session(id), element_keys::phone_session(id), at, tx);
@@ -105,14 +104,17 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
         Some(summary(heading, current, &panes)),
         p,
     );
-    // The ⋯ takes the trailing column the rows' checks share, so the
-    // header's own padding ends at it.
+    // The disclosure takes the trailing column every heading's does, with
+    // + and ⋯ before it, so the header's own padding ends at them.
     let header = with_count(heading_frame(header, p).pr(0.0), body, heading.waiting, p);
     let folded = heading.fold.as_ref().map(|(_, folded)| *folded);
     let header = match folded {
-        Some(folded) => header.expanded(!folded).child(chevron(folded, p)),
-        None => header.child(chevron(true, p)),
+        Some(folded) => header.expanded(!folded),
+        None => header,
     };
+    // Points down over listed panes (open, or a search's matches), right
+    // where a press opens the session instead.
+    let disclosure = disclosure(id, folded.unwrap_or(!listed), press, p);
     // Folded, the current session's header stands for its current pane.
     let header = if current && folded == Some(true) {
         super::resource::where_you_are(header)
@@ -131,6 +133,28 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
                 .then(|| new_pane(desk, id, heading.name, p)),
         )
         .child(more(id, heading.name, p))
+        .child(disclosure)
+}
+
+/// A session header's disclosure on the trailing column, centred there as
+/// every heading's is, in a touch target of its own that presses as the
+/// header does. The header is the one button a screen reader or the Tab
+/// key reaches; this is a larger place for the thumb.
+fn disclosure(
+    id: u32,
+    points_right: bool,
+    press: impl Fn(&mut Desk, &mut rune::Tx) + Clone + 'static,
+    p: &Look,
+) -> El {
+    let mark = crate::ui::rows::disclosure(points_right, grid::trail_mark(p), p)
+        .key(format!("phone-session-disclosure-mark-{id}"));
+    crate::ui::pressable(format!("phone-session-disclosure-{id}"), p)
+        .size(p.space.touch_min, p.space.touch_min)
+        .radius(p.radius.full)
+        .center()
+        .on_press_tx(press)
+        .child(mark)
+        .a11y_hidden()
 }
 
 /// Creation is a separate target: it neither folds the heading nor needs
@@ -164,7 +188,7 @@ fn new_pane(desk: &Desk, id: u32, name: &str, p: &Look) -> El {
 }
 
 /// The session's menu in plain sight: the verbs a hold on its header
-/// opens (Open, New Pane, Fold, Rename, Close Session), one tap away.
+/// opens (Open, New pane, Fold, Rename, Close session), one tap away.
 fn more(id: u32, name: &str, p: &Look) -> El {
     let key = format!("phone-session-more-{id}");
     let row = key.clone();

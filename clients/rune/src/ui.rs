@@ -402,7 +402,7 @@ fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Des
     match surface {
         Surface::RawRelaunch => archived_relaunch::view(desk, p),
         Surface::PhoneNavigation | Surface::PhonePull => phone::navigation::view(desk, top),
-        Surface::Inbox => Some(inbox::view(desk, p)),
+        Surface::Inbox => Some(inbox::view(desk, p, top)),
         Surface::Galaxy => {
             // A child of the view: the view is modal, so anything beside it is inert.
             let right = cx.chrome_insets().trailing;

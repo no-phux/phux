@@ -228,48 +228,35 @@ fn no_results(t: &Tokens) -> El {
     .key("settings-no-results")
 }
 
-/// Back leads only where there is a level to go back to; Close always ends
-/// the row, where every phone page keeps its close. A swipe in from the
-/// left edge goes back, or at the top level closes.
+/// Every phone page's header ([`super::phone::navigation::page_header`]):
+/// Back leads only where there is a level to go back to, the title starts
+/// beside it, and Close stands where the terminal's ⋯ did. A swipe in from
+/// the left edge goes back, or at the top level closes.
 fn phone_heading(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
     let category = desk.settings_ui.category;
     let close = super::phone::close_button(desk, "settings-close", "Close", t)
         .focusable(true)
         .on_press(Desk::close_settings);
-    row()
-        .w_full()
-        .min_h(s.touch_min + s.s1)
-        .px(super::tokens::phone::page_margin())
-        .gap(s.s2)
-        .items_center()
-        .child(if category.is_some() {
-            super::phone::inline_button(
-                desk,
-                "settings-back",
-                "Back to Settings",
-                &icons::CHEVRON_LEFT,
-                t,
-            )
-            .focusable(true)
-            .on_press(Desk::settings_back)
-        } else {
-            el().size(s.touch_min, s.touch_min)
-        })
-        // Every sheet's title type, capped as theirs is, so at the largest
-        // text sizes the close keeps its place on the trailing margin.
-        .child(
-            // The title fades through as a level goes in or out, the one
-            // leaving gone before the next shows, as a navigation bar's.
-            el().grow(1.0).min_w(0.0).center().child(
-                heading(Level::Title, category.map_or("Settings", Category::name), true, t)
-                    .key(format!("settings-title-{}", category.map_or("settings", Category::name)))
-                    .transition(super::motion::swap(t.motion.select, t))
-                    .min_w(0.0)
-                    .truncate(),
-            ),
+    let back = category.map(|_| {
+        super::phone::inline_button(
+            desk,
+            "settings-back",
+            "Back to Settings",
+            &icons::CHEVRON_LEFT,
+            t,
         )
-        .child(close)
+        .focusable(true)
+        .on_press(Desk::settings_back)
+    });
+    // The title fades through as a level goes in or out, the one leaving
+    // gone before the next shows, as a navigation bar's. Every sheet's
+    // title type, capped as theirs is, so at the largest text sizes the
+    // close keeps its place.
+    let title = heading(Level::Title, category.map_or("Settings", Category::name), true, t)
+        .key(format!("settings-title-{}", category.map_or("settings", Category::name)))
+        .transition(super::motion::swap(t.motion.select, t))
+        .truncate();
+    super::phone::navigation::page_header(back, title, close, t)
 }
 
 /// A quieter top edge below the heading, and a stronger cue toward more
@@ -364,16 +351,17 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                 .fill(ground)
                 .transition(super::phone::motion::level(true, t))
                 .child(phone_heading(desk, t).max_w(column).self_center())
-                .child(scroller(desk, t))
+                // Search under the header, as a system list's is: where
+                // the eye starts, the results filling in beneath it.
                 .child(
                     el().w_full()
                         .max_w(column)
                         .self_center()
                         .px(t.space.s4)
-                        .pt(t.space.s1)
-                        .pb(t.space.s2)
+                        .pb(t.space.s1)
                         .child(search(desk, t)),
-                ),
+                )
+                .child(scroller(desk, t)),
             t,
         ))
 }

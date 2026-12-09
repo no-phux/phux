@@ -45,25 +45,8 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         }
         list = list.child(card(rows, p));
     }
-    let close = super::dock::close(desk, p);
-    // As on Sessions, accessibility-sized controls scroll together instead
-    // of pinning a tall footer over a viewport smaller than one complete row.
-    // The shared header's Close remains outside the list.
-    let (list, foot) = if p.large_text() {
-        (list.child(close), None)
-    } else {
-        (
-            list,
-            Some(
-                row()
-                    .w_full()
-                    .px(grid::margin())
-                    .pt(s.s1)
-                    .center()
-                    .child(close),
-            ),
-        )
-    };
+    // The header's ✕, where ⋯ opened the page, and a swipe down are its
+    // ways back: no second close under the thumb beside Close pane.
     let scroller = col()
         .key("phone-actions-list")
         .w_full()
@@ -85,7 +68,6 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             scroller,
             crate::desk::phone::dismiss::Away::Sheet(crate::desk::phone::navigation::Page::Actions),
         ))
-        .children(foot)
 }
 
 /// Keep every canvas action reachable without leaving controls over the grid.
@@ -261,6 +243,8 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
     let Some(command) = keys::command(action) else {
         return el();
     };
+    // The palette's own name for it, in the chrome's sentence case.
+    let title = crate::palette::phone::title(command, desk.native.is_some());
     let destructive = action.destructive();
     let disabled = action_disabled(desk, action);
     let ink = match (disabled, destructive) {
@@ -281,7 +265,7 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         .items_start()
         .child(lead_icon(icon, glyph_ink, p))
         .child(
-            text(command.title.to_owned())
+            text(title.clone())
                 .grow(1.0)
                 .min_w(0.0)
                 .shrink()
@@ -292,7 +276,7 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
         );
     let row = control(
         &format!("phone-action-{action:?}"),
-        command.title,
+        &title,
         p,
         move |d, tx| d.phone_action(action, tx),
     )

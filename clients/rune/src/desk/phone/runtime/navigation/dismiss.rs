@@ -467,13 +467,16 @@ fn a_session_headers_more_opens_its_menu_in_one_tap() {
     let held = crate::desk::phone::haptics::Feedback::taken(&mut rt);
     assert_eq!(held, None, "a tap is not a hold");
     assert!(rt.find("phone-menu").is_some());
-    // The ⋯ sits on the column the rows' checks share.
+    // The disclosure sits on the column the rows' checks share, as every
+    // heading's does, with the ⋯ before it.
     let check = crate::ui::element(&rt, "phone-session-current-@1").rect;
+    let disclosure = crate::ui::element(&rt, "phone-session-disclosure-1").rect;
     let mid = |r: [f32; 4]| r[0] + r[2] / 2.0;
     assert!(
-        (mid(more.rect) - mid(check)).abs() <= 0.5,
-        "{more:?} {check:?}"
+        (mid(disclosure) - mid(check)).abs() <= 0.5,
+        "{disclosure:?} {check:?}"
     );
+    assert!(more.rect[0] + more.rect[2] <= disclosure[0] + 0.5);
 }
 
 #[test]

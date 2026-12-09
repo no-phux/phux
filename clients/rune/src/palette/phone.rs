@@ -39,16 +39,21 @@ const DESKTOP: [Shortcut; 11] = [
     Shortcut::PairPhone,
 ];
 
-/// A command's row with no chord beside it. A native phone pairs with one
-/// computer at a time, so its machines command says what it does there.
-fn action(command: &Command, native: bool, kind: &'static str) -> Item {
-    let title = if native && command.action == Shortcut::Machines {
+/// A command's name on a phone, in the palette and in Pane actions alike:
+/// its sentence-case label. A native phone pairs with one computer at a
+/// time, so its machines command says what it does there.
+pub(crate) fn title(command: &Command, native: bool) -> String {
+    if native && command.action == Shortcut::Machines {
         "Change computer".to_owned()
     } else {
         command.label()
-    };
+    }
+}
+
+/// A command's row with no chord beside it, named by [`title`].
+fn action(command: &Command, native: bool, kind: &'static str) -> Item {
     Item {
-        title,
+        title: title(command, native),
         detail: String::new(),
         kind,
         target: Target::Action(command.action),

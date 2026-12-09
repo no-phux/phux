@@ -132,7 +132,7 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
     let detail = phux_design::plural("count.panes", panes as u64).unwrap_or_default();
     let mut verbs: Verbs = vec![
         (Verb::Open, "Open".into(), &icons::WINDOW, "macwindow"),
-        (Verb::NewPane, "New Pane".into(), &icons::PLUS, "plus"),
+        (Verb::NewPane, "New pane".into(), &icons::PLUS, "plus"),
     ];
     // A search shows every match unfolded, so it offers no fold.
     let searching = !phone.query.text.trim().is_empty();
@@ -143,7 +143,7 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
         verbs.push(if folded {
             (
                 Verb::Fold,
-                "Show Panes".into(),
+                "Show panes".into(),
                 &icons::CHEVRON,
                 "chevron.down",
             )
@@ -158,7 +158,7 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
     }
     if session.key.is_some() {
         verbs.push((Verb::Rename, "Rename".into(), &icons::PENCIL, "pencil"));
-        verbs.push((Verb::Close, "Close Session".into(), &icons::CLOSE, "xmark"));
+        verbs.push((Verb::Close, "Close session".into(), &icons::CLOSE, "xmark"));
     }
     Some((session.name.clone(), detail, verbs))
 }
@@ -169,8 +169,8 @@ fn pane_menu(desk: &Desk, id: &ResourceId, session: &str) -> Option<(String, Str
     let mut verbs: Verbs = vec![(Verb::Open, "Open".into(), &icons::RESOURCE, "terminal")];
     // Another machine's pane is opened, not run from here.
     if id.host().is_none() {
-        verbs.push((Verb::NewPane, "New Pane Here".into(), &icons::PLUS, "plus"));
-        verbs.push((Verb::Close, "Close Pane".into(), &icons::CLOSE, "xmark"));
+        verbs.push((Verb::NewPane, "New pane here".into(), &icons::PLUS, "plus"));
+        verbs.push((Verb::Close, "Close pane".into(), &icons::CLOSE, "xmark"));
     }
     Some((name, session.to_owned(), verbs))
 }

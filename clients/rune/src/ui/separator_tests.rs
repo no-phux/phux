@@ -17,7 +17,7 @@ fn palette(desk: &Desk, cx: &mut Cx<Desk>) -> El {
 
 fn inbox(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let p = tokens_for(cx.system_dark(), desk.settings.theme);
-    super::inbox::view(desk, &p)
+    super::inbox::view(desk, &p, 0.0)
 }
 
 #[test]

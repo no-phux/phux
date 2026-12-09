@@ -115,12 +115,8 @@ fn phone_actions_reveal_whole_rows_and_rings_at_requested_text_sizes() {
                 for key in ACTIONS {
                     focus(&mut rt, key);
                     readable(&rt, "phone-navigation-close");
-                    if category == TEXT[0].1 {
-                        whole(&rt, "phone-navigation-dock-close");
-                    }
                 }
-                focus(&mut rt, "phone-navigation-dock-close");
-                readable(&rt, "phone-navigation-close");
+                assert!(rt.find("phone-navigation-dock-close").is_none());
                 assert_eq!(format!("{:?}", rt.state.connection.layout), layout);
                 assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
                 assert_eq!(rt.state.phone_page(), Some(Page::Actions));
@@ -147,7 +143,7 @@ fn phone_actions_long_names_wrap_at_the_full_requested_font_size() {
     let label = rt
         .elements()
         .into_iter()
-        .find(|e| e.text.as_deref() == Some("Find in Terminal"))
+        .find(|e| e.text.as_deref() == Some("Find in terminal"))
         .expect("the visible complete name");
     assert!(
         label.rect[3] >= 2.0 * line - 0.5,
@@ -222,8 +218,7 @@ fn phone_actions_cancel_and_disabled_rows_never_activate_or_type() {
     assert!(rt.state.connection.find.is_none());
     assert!(rt.state.pending.is_none());
     no_input(&client);
-    focus(&mut rt, "phone-navigation-dock-close");
-    tap(&mut rt, "phone-navigation-dock-close", 2.0);
+    tap(&mut rt, "phone-navigation-close", 2.0);
     settle_for_snapshot(&mut rt);
     assert!(rt.state.phone_page().is_none());
     no_input(&client);

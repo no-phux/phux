@@ -14,6 +14,7 @@ use crate::test_support::assert_no_typing;
 use crate::test_support::drive::{press, reveal, settle_layout};
 
 mod delivery;
+mod grid;
 mod scene;
 
 use scene::Scene;
