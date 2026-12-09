@@ -121,4 +121,13 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  capabilities it asks for. Unset and false run none; other clients ignore it.",
         applies: Applies::NextAttach,
     },
+    SettingSpec {
+        key: "labs.bypane-companion",
+        section: SettingSection::Labs,
+        kind: SettingKind::OptionalBool,
+        summary: "A Rune phone shortcut between bypane and the pane that opened it",
+        detail: "Only Rune's phone layout acts on it, and only with a phux-aware bypane \
+                 build. Unset and false show no shortcut; other clients ignore it.",
+        applies: Applies::NextAttach,
+    },
 ];
