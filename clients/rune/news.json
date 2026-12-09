@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-09",
+    "title": "Keep phone colour choices with their host",
+    "body": "In Rune 0.1.90."
+  },
+  {
+    "date": "2026-12-09",
     "title": "Make session task names readable",
     "body": "In Rune 0.1.89."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-09",
     "title": "Play phone haptics through rune and accelerate the arrow pad",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Time phone lifts by their touches and coast on vsync",
     "body": "In Rune 0.1.89."
   }
 ]
