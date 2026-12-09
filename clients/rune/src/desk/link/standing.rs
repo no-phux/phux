@@ -17,13 +17,19 @@ pub(super) fn plainly(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     incompatible(error).unwrap_or_else(|| {
         if is_fatal_refusal_detail(error) {
-            "This host no longer accepts this computer. Set it up again from Hosts.".to_owned()
+            "This host no longer accepts this computer.".to_owned()
         } else if lower.contains("refused") || lower.contains("no such file") {
             "The server isn't answering.".to_owned()
-        } else if lower.contains("no answer") || lower.contains("timed out") {
-            "No answer from the host.".to_owned()
+        } else if ["no answer", "did not answer", "timed out"]
+            .iter()
+            .any(|w| lower.contains(w))
+        {
+            "No answer from the host. Check that it's up and its network is connected.".to_owned()
+        } else if error.is_empty() {
+            String::new()
         } else {
-            error.to_owned()
+            // The transport's own words wait behind Details.
+            "phux didn't answer.".to_owned()
         }
     })
 }
@@ -56,18 +62,15 @@ pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
         "resolved to no addresses",
     ]) {
         format!("Can't find {name}. Check that Tailscale is on.")
-    } else if says(&[
-        "did not answer",
-        "no answer",
-        "timed out",
-        "stopped answering",
-        "connection was lost",
-    ]) {
+    } else if says(&["stopped answering", "connection was lost"]) {
+        // It was connected: the likeliest reason is phux restarting there.
+        format!("{name} stopped answering. phux may be restarting there; retrying.")
+    } else if says(&["did not answer", "no answer", "timed out"]) {
         reach_hint(name)
     } else if says(&["refused", "no such file"]) {
         format!("{name} is awake, but phux isn't answering on it.")
     } else {
-        "Connection problem.".to_owned()
+        format!("Check that {name} is awake and phux is running there.")
     }
 }
 
@@ -148,6 +151,20 @@ impl Desk {
                 Standing::Connecting(self.hinted(why(), self.link.is_down_for(BANNER_AFTER)))
             }
         }
+    }
+
+    /// The failure `standing` came from, in the transport's own words, for
+    /// Details: `None` where there is no failure or no words.
+    pub fn raw_failure(&self, standing: &Standing) -> Option<String> {
+        if !matches!(
+            standing,
+            Standing::Unreachable(_) | Standing::Connecting(_) | Standing::Closed(_)
+        ) {
+            return None;
+        }
+        let last = || self.connection.client.as_ref()?.last_error();
+        let raw = self.connection.error.clone().or_else(last)?;
+        (!raw.is_empty()).then_some(raw)
     }
 
     /// A failure in this window's words: a desktop's, or the phone app's.

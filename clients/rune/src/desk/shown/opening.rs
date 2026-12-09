@@ -8,7 +8,7 @@ use rune::Tx;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use super::super::{Desk, NoticeKind, link::Standing};
+use super::super::{Desk, link::Standing};
 
 const PATIENCE: f64 = 8.0;
 const SHOW_AFTER: f64 = 0.18;
@@ -122,9 +122,10 @@ impl Desk {
                     .is_some_and(|(wanted, _)| wanted == *id)
             })
         {
-            self.say(
-                NoticeKind::Error,
-                "That pane hasn't opened. Choose it again or open another.",
+            self.fail(
+                "That pane didn't load. Its picture never arrived.",
+                "Try again",
+                Self::refresh_terminal_streams,
             );
         }
         changed

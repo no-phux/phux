@@ -194,11 +194,20 @@ impl Desk {
         let Some(source) = self.connection.resources.producers.remove(id) else {
             return false;
         };
-        let status = exit.map_or_else(
-            || "disconnected or stopped".to_owned(),
-            |code| format!("exit {code}"),
+        // A clean exit was asked for; anything else may be a missing permission.
+        let why = if exit == Some(0) {
+            ""
+        } else {
+            source.prerequisites()
+        };
+        self.say(
+            NoticeKind::Error,
+            format!(
+                "The {} mirror stopped. {why} Start it again from the palette.",
+                source.verb()
+            )
+            .replace("  ", " "),
         );
-        self.say(NoticeKind::Error, format!("{} mirror producer ended ({status}). {} Start a new mirror from the palette when ready; it is never restarted automatically.", source.verb(), source.prerequisites()));
         true
     }
 }

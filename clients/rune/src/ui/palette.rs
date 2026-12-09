@@ -276,7 +276,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
                 desk.connection.resources.screens.empty_text()
             }
             _ if desk.palette_mode == Mode::SplitHosts => {
-                "No other linked host is reachable from this workspace."
+                "No other host is reachable. Add one in Settings → Remote hosts."
             }
             _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
             _ => "Nothing matches",

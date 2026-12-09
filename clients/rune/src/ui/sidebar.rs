@@ -25,6 +25,10 @@ use super::state_marks::{Counts, attention_dot, dot_size};
 use super::{Paint, Pressable, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
+
+/// What an open host's note says when its sessions can't be listed: phux
+/// lists it again on its own, so the words never wait on a press.
+pub(in crate::ui) const UNREACHABLE: &str = "Can't reach this host. phux keeps checking.";
 use crate::keys::Shortcut;
 
 mod actions;
@@ -208,7 +212,7 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     });
     // An empty session says so beside its name, where a row's detail sits.
     let heading = heading.children((session.count == 0 && !inline).then(|| {
-        text("empty")
+        text("no panes")
             .font(t.ty.caption)
             .color(t.roles.text.faint.paint())
             .a11y_hidden()

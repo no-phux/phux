@@ -4,7 +4,6 @@
 use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
-use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{El, col, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
@@ -19,6 +18,7 @@ use crate::keys::Shortcut;
 use crate::launch::INSTALL;
 
 mod confirm;
+mod dead_end;
 mod phone;
 pub(in crate::ui) use phone::empty as phone_empty;
 mod titlebar;
@@ -102,6 +102,10 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             format!("Waiting for phux on {machine} to respond."),
         ),
         Standing::Connecting(why) => ("Still connecting…", why.clone()),
+        Standing::Closed(why) if why.is_empty() => (
+            "Disconnected",
+            format!("The connection to {machine} ended. Retry to connect again."),
+        ),
         Standing::Closed(why) => ("Disconnected", why.clone()),
         Standing::NoSessions => (
             "No sessions",
@@ -112,12 +116,16 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             "This session is empty. Open a pane in it.".to_owned(),
         ),
         Standing::Ended(1) => (
-            "The server restarted",
-            "It ended this session's pane. Restore starts it again.".to_owned(),
+            "phux restarted",
+            format!(
+                "This session's pane stopped when phux restarted on {machine}. Restore starts it again."
+            ),
         ),
         Standing::Ended(n) => (
-            "The server restarted",
-            format!("It ended this session's {n} panes. Restore starts them again."),
+            "phux restarted",
+            format!(
+                "This session's {n} panes stopped when phux restarted on {machine}. Restore starts them again."
+            ),
         ),
         Standing::Restoring(1) => (
             "Restoring pane…",
@@ -129,8 +137,8 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
         ),
         Standing::Opening => ("Opening pane…", String::new()),
         Standing::OpeningStalled => (
-            "Pane hasn’t opened",
-            "Refresh the connection or choose a pane to open.".to_owned(),
+            "This pane didn't load",
+            format!("Its picture never arrived from {machine}. Try again to load it."),
         ),
     }
 }
@@ -243,7 +251,7 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
             Act::new("Try again", "placeholder-install", Desk::install_phux)
         }
         Standing::NoSessions => Act::new("New session", "placeholder-session", Desk::new_session),
-        Standing::OpeningStalled => choose_terminal(),
+        Standing::OpeningStalled => refresh_streams(),
         Standing::NoTerminals => Act::new("New pane", "placeholder-terminal", Desk::new_terminal),
         Standing::Ended(_) => Act::new("Restore", "placeholder-restore", Desk::restore_session),
         Standing::Incompatible(_) if updates => {
@@ -272,37 +280,10 @@ const fn choose_terminal() -> Act {
 
 const fn refresh_streams() -> Act {
     Act::new(
-        "Refresh connection",
+        "Try again",
         "placeholder-refresh",
         Desk::refresh_terminal_streams,
     )
-}
-
-/// A placeholder's title: a failure leads with its mark and reads in the
-/// failed tone (colour, word and mark together); anything else is
-/// quiet.
-fn title_line(title: String, failed: bool, t: &Tokens) -> El {
-    let font = t.ty.lead.semibold();
-    if !failed {
-        return text(title)
-            .font(font)
-            .color(t.roles.text.text.paint())
-            .align(rune::Align::Center)
-            .wrap()
-            .role("heading");
-    }
-    row()
-        .gap(t.space.icon_gap)
-        .items_center()
-        .role("heading")
-        .label(title.clone())
-        .child(badge::mark(t, State::Failed, t.icon.size.md))
-        .child(
-            text(title)
-                .font(font)
-                .color(t.roles.status.failed.paint())
-                .a11y_hidden(),
-        )
 }
 
 /// Before inventory and the first terminal arrive, launch has one face.
@@ -344,10 +325,10 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
         "Other hosts…"
     };
     repair
-        .then(|| phone::pair_again("placeholder-pair"))
+        .then(|| phone::pair_again(desk, "placeholder-pair"))
         .into_iter()
         .chain(remedy(standing, updates))
-        .chain((*standing == Standing::OpeningStalled).then(refresh_streams))
+        .chain((*standing == Standing::OpeningStalled).then(|| choose_terminal().secondary()))
         .chain(desk.can_review_raw_relaunch().then(|| {
             Act::new("Relaunch archived command…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
         }))
@@ -388,31 +369,15 @@ pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
         };
         return phone::stage(&said, &acts, extra, t);
     }
-    let s = &t.space;
-    let buttons = row()
-        .w_full()
-        .center()
-        .gap(s.s2)
-        .pt(s.icon_gap)
-        .children(Act::prioritized(&acts).map(|act| act.button(t)));
-    // Inset from the pane's edge whatever its width, heading and body both
-    // centred on one measure.
-    col()
-        .gap(s.icon_gap)
-        .items_center()
-        .w_full()
-        .max_w(STATUS.placeholder_w)
-        .px(s.sheet_pad)
-        .child(title_line(title, failed, t))
-        .children((!detail.is_empty()).then(|| {
-            text(detail)
-                .font(t.ty.label)
-                .color(t.roles.text.dim.paint())
-                .align(rune::Align::Center)
-                .wrap()
-        }))
-        .children(extra)
-        .child(buttons)
+    let details = desk.raw_failure(&standing).filter(|raw| *raw != detail);
+    let said = dead_end::Stage {
+        standing: &standing,
+        title,
+        detail,
+        failed,
+        details,
+    };
+    dead_end::desktop(desk, said, &acts, extra, t)
 }
 
 /// Feedback in one pane whose first frame has not arrived. Leave a new split
@@ -439,14 +404,18 @@ pub(super) fn opening(desk: &Desk, id: &ResourceId, p: &Tokens) -> Option<El> {
 
 fn stalled_pane(desk: &Desk, p: &Tokens) -> El {
     let standing = Standing::OpeningStalled;
-    let (title, detail) = words(&standing, "", false);
+    let remote = desk.machines.current.is_some();
+    let (title, detail) = words(&standing, desk.machines.label(), remote);
+    let actions = [refresh_streams(), choose_terminal().secondary()];
     if desk.phone.is_none() {
-        return col()
-            .center()
-            .gap(p.space.s2)
-            .child(text(title).font(p.ty.label))
-            .child(choose_terminal().button(p))
-            .child(refresh_streams().secondary().button(p));
+        let said = dead_end::Stage {
+            standing: &standing,
+            title: title.to_owned(),
+            detail,
+            failed: false,
+            details: None,
+        };
+        return dead_end::desktop(desk, said, &actions, None, p);
     }
     let said = phone::Said {
         standing: &standing,
@@ -454,7 +423,6 @@ fn stalled_pane(desk: &Desk, p: &Tokens) -> El {
         detail,
         failed: false,
     };
-    let actions = [choose_terminal(), refresh_streams().secondary()];
     phone::stage(&said, &actions, None, p)
 }
 
@@ -482,7 +450,7 @@ pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             })
         })
         .into_iter()
-        .chain(repair.then(|| phone::pair_again("banner-pair")))
+        .chain(repair.then(|| phone::pair_again(desk, "banner-pair")))
         .chain([Act::new("Retry", "banner-retry", Desk::reconnect)])
         .collect();
     if desk.phone.is_some() {

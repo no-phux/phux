@@ -93,7 +93,7 @@ impl Desk {
             .forwards
             .running
             .as_ref()
-            .ok_or_else(|| "Not connected to a server".to_owned())
+            .ok_or_else(|| super::notice::NOT_CONNECTED.to_owned())
     }
 
     fn start_forwards(&self) -> Result<LocalForwards, String> {
@@ -101,7 +101,7 @@ impl Desk {
             .connection
             .client
             .as_deref()
-            .ok_or("Not connected to a server")?
+            .ok_or(super::notice::NOT_CONNECTED)?
             .clone();
         let machine = self.machines.label().to_owned();
         let sender = self.connection.forwards.broken.0.clone();

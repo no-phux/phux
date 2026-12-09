@@ -51,10 +51,14 @@ fn the_phone_reads_failures_without_transport_text_or_commands() {
         "mini did not answer (timed out); check that it is up",
         "connect: no answer within the initial budget",
         "liveness probe timed out",
-        "mini: the connection was lost: closed",
     ] {
         assert_eq!(plainly_on_phone(unreachable, "mini"), hint, "{unreachable}");
     }
+    // Once connected, a silence is most likely phux restarting there.
+    assert_eq!(
+        plainly_on_phone("mini: the connection was lost: closed", "mini"),
+        "mini stopped answering. phux may be restarting there; retrying."
+    );
     for unresolved in [
         "mini: could not resolve mini.tail.ts.net: failed to lookup address information; is its \
          network connected?",
@@ -85,7 +89,7 @@ fn the_phone_reads_failures_without_transport_text_or_commands() {
     assert!(plainly_on_phone("connect: Connection refused (os error 61)", "mini").contains("phux"));
     assert_eq!(
         plainly_on_phone("quic: frame 7 was odd", "mini"),
-        "Connection problem."
+        "Check that mini is awake and phux is running there."
     );
     assert_eq!(plainly_on_phone("", "mini"), "");
     let version = "server error VersionIncompatible: server speaks 12";
@@ -118,14 +122,17 @@ fn the_phone_says_what_to_check_once_a_dial_runs_long() {
             desk.connection.status = Status::Failed;
             desk.connection.error = Some(UNANSWERED.to_owned());
             assert_eq!(desk.standing(), Standing::Unreachable(hint));
-            // A desktop keeps the transport's words, and waits without any.
+            // A desktop says it in words too; the transport's wait behind Details.
             let mut desktop = stale(embedded());
             assert_eq!(desktop.standing(), Standing::Connecting(String::new()));
             desktop.connection.status = Status::Failed;
             desktop.connection.error = Some(UNANSWERED.to_owned());
             assert_eq!(
                 desktop.standing(),
-                Standing::Unreachable(UNANSWERED.to_owned())
+                Standing::Unreachable(
+                    "No answer from the host. Check that it's up and its network is connected."
+                        .to_owned()
+                )
             );
         },
     );
@@ -180,12 +187,13 @@ fn a_refused_phone_is_offered_pairing_from_the_banner() {
 }
 
 #[test]
-fn a_desktops_stuck_banner_is_unchanged() {
+fn a_refused_desktop_is_offered_to_add_the_host_again() {
     let mut desk = stale(embedded());
     desk.connection.status = Status::Failed;
     desk.connection.error = Some(QUIC_REFUSED.to_owned());
     let rt = drawn(desk, (1100.0, 720.0));
-    assert!(rt.find("banner-pair").is_none());
+    assert!(rt.find("banner-pair").is_some(), "a way back to Hosts");
+    assert!(rt.accessibility_json().to_string().contains("Add it again"));
 }
 
 #[test]

@@ -11,6 +11,7 @@ use super::super::{Header, hosts, session_header};
 use super::model::{Listing, Model, Source, Unit};
 use crate::desk::{Desk, Grab, Lift, Stance};
 use crate::ui::item::Item;
+use crate::ui::sidebar::UNREACHABLE;
 use crate::ui::state_marks::attention_count;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{Pressable, element_keys, motion};
@@ -87,8 +88,8 @@ impl Painter<'_, '_> {
     fn host_note(&self, group: &Group) -> Option<El> {
         let words = match group.host.map(|h| &self.model.listings[h])? {
             Listing::Listed(Ok(_)) => "No sessions".to_owned(),
-            Listing::Listed(Err(error)) => error.clone(),
-            Listing::Unlisted => "Listing…".to_owned(),
+            Listing::Listed(Err(_)) => UNREACHABLE.to_owned(),
+            Listing::Unlisted => "Loading…".to_owned(),
             Listing::Here | Listing::Live => return None,
         };
         let (s, t) = (&self.t.space, self.t);

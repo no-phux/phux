@@ -80,7 +80,7 @@ impl Desk {
     /// Switch the server's keep-awake mode until it restarts.
     pub(super) fn set_keep_awake(&mut self, mode: KeepAwake) {
         let Some(client) = self.connection.client.clone() else {
-            self.say(NoticeKind::Error, "Not connected to a server");
+            self.say_not_connected();
             return;
         };
         let value = serde_json::to_vec(&mode).unwrap_or_default();

@@ -82,7 +82,7 @@ fn an_unavailable_terminal_close_is_visible_and_sends_nothing() {
     desk.close_now(&ResourceId::local(1));
 
     assert!(sent(&client).is_empty());
-    assert!(crate::test_support::notice(&desk).contains("Close unavailable"));
+    assert!(crate::test_support::notice(&desk).contains("Couldn't close that pane"));
 }
 
 #[test]

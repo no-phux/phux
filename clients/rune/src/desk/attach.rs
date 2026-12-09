@@ -199,10 +199,7 @@ impl Desk {
                         );
                     }
                 }
-                _ => self.say(
-                    NoticeKind::Error,
-                    format!("Upload not sent: {}", receipt.message),
-                ),
+                _ => self.say(NoticeKind::Error, not_sent(&receipt.message)),
             }
         }
         finished
@@ -214,6 +211,21 @@ impl Desk {
             self.dismiss_notices(|notice| notice.kind == NoticeKind::Info);
         }
     }
+}
+
+/// Why an image didn't land, in words a person acts on; the server's own
+/// when nothing plainer fits.
+fn not_sent(why: &str) -> String {
+    let plain = if why.contains("quota exhausted") {
+        "the upload folder on the host is full. Remove old uploads there and try again."
+    } else if why.contains("does not support file upload") {
+        "phux on this host is too old to take images. Update phux there."
+    } else if why.contains("connection ended") {
+        "the connection dropped. Paste it again."
+    } else {
+        return format!("Image not sent: {why}");
+    };
+    format!("Image not sent: {plain}")
 }
 
 #[cfg(test)]
@@ -317,7 +329,7 @@ mod tests {
     #[test]
     fn a_success_leaves_a_failure_showing() {
         let mut desk = desk();
-        desk.say(NoticeKind::Error, "Image not sent: full");
+        desk.say(NoticeKind::Error, not_sent("file upload quota exhausted"));
         desk.end_uploading_notice();
         assert!(desk.notice.is_some());
     }

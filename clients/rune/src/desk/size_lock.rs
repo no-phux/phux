@@ -31,7 +31,7 @@ impl Desk {
     /// Claim or release the view size lock.
     pub(super) fn set_size_lock(&mut self, locked: bool) {
         if self.connection.client.is_none() {
-            self.say(NoticeKind::Error, "Not connected to a server");
+            self.say_not_connected();
             return;
         }
         self.connection.size_locked = locked;
