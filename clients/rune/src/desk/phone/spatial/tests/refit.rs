@@ -212,3 +212,77 @@ fn using_the_desktop_takes_back_a_pane_another_client_resized() {
     desk.reclaim_fits();
     assert!(resizes(&client).contains(&(id(1), cols, rows)));
 }
+
+fn poll_now(rt: &mut rune::Runtime<Desk>, dt: f64) {
+    rt.update(|d, tx| {
+        let clock = d.clock + dt;
+        d.poll(clock, tx);
+    });
+}
+
+#[test]
+fn an_opened_split_takes_the_stage_size_in_the_poll_that_shows_it() {
+    let (client, mut rt) = fixture(true);
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    resizes(&client);
+    let stage = rt.state.phone.as_ref().expect("a phone").stage;
+    rt.state.focus_pane(&id(2));
+    poll_now(&mut rt, 0.01);
+    let (cols, rows) = rt.state.metrics().fit(stage);
+    assert_eq!(
+        resizes(&client),
+        [(id(2), cols, rows)],
+        "sent before the pane's first layout or the spring to the stage"
+    );
+    // The spring carrying the split to the stage lays it out on the way:
+    // none of those sizes reaches the PTY.
+    for _ in 0..90 {
+        rt.frame(1.0 / 60.0);
+    }
+    assert!(resizes(&client).is_empty());
+    assert_eq!(rt.state.connection.fitted[&id(2)].0, (cols, rows));
+}
+
+#[test]
+fn reopening_a_pane_another_client_resized_proposes_its_size_again() {
+    let (client, mut rt) = fixture(true);
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    // The fixture's server grid stays 80x24: some other client's size.
+    let size = rt.state.connection.fitted[&id(1)].0;
+    assert_ne!(size, (80, 24));
+    rt.state.focus_pane(&id(2));
+    settle_springs(&mut rt);
+    resizes(&client);
+    rt.state.focus_pane(&id(1));
+    rt.frame(0.01);
+    assert_eq!(
+        resizes(&client),
+        [(id(1), size.0, size.1)],
+        "a remembered fit the live grid no longer shows is sent again"
+    );
+}
+
+#[test]
+fn an_opened_pane_hides_the_old_grid_until_its_size_arrives_or_a_moment_passes() {
+    let (client, mut rt) = fixture(true);
+    rt.poll = Some(Desk::poll);
+    rt.frame(0.01);
+    rt.state.focus_pane(&id(2));
+    rt.frame(0.01);
+    let asked = rt.state.connection.fitted[&id(2)].0;
+    resizes(&client);
+    assert!(rt.state.phone_holds_grid(&id(2), (80, 24)), "the old grid");
+    assert!(
+        !rt.state.phone_holds_grid(&id(2), asked),
+        "the grid it asked for"
+    );
+    assert!(!rt.state.phone_holds_grid(&id(1), (80, 24)));
+    let deadline = rt.wake_deadline().expect("a wake to let the hold go");
+    assert!(deadline <= rt.state.clock + 0.4 + 1e-6);
+    // The server here never answers: past the hold the old grid shows.
+    rt.frame(0.41);
+    assert!(!rt.state.phone_holds_grid(&id(2), (80, 24)));
+    assert!(resizes(&client).is_empty(), "and nothing is sent again");
+}
