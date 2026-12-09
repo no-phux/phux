@@ -65,12 +65,16 @@ fn restore_names_the_review_for_an_untrusted_recipe() {
     let key = ResourceKey::new([4; 16]).expect("non-zero");
     let untrusted = OrgError::Refused(Refusal::InvalidArgument {
         field: "archived_recipe".into(),
-        reason: "no current trusted host template admits this recipe".into(),
+        reason: "phux won't run this saved command again until you approve it".into(),
     });
     let names = KeyNames::new([*key.as_bytes()]);
     let shown = names.display(*key.as_bytes());
     let lines = restore_lines(&names, &[(key, Err(untrusted))], None, false);
     assert_eq!(lines[0], "relaunched 0 of 1 pane");
+    assert_eq!(
+        lines[1],
+        format!("  {shown}  refused: phux won't run this saved command again until you approve it")
+    );
     assert_eq!(
         lines[2],
         format!("  {shown}  review and approve it: phux relaunch {shown} --approve-raw")

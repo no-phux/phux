@@ -193,6 +193,11 @@ impl Desk {
                     &shown,
                     self.connection.reorder.order(),
                 ));
+                if !self.developer_mode {
+                    items.retain(|item| {
+                        !matches!(item.target, Target::Action(a) if crate::keys::developer_only(a))
+                    });
+                }
                 let server = self.connection.client.as_ref().and_then(|c| c.server());
                 items = self.effective_key_hints(items);
                 for item in &mut items {

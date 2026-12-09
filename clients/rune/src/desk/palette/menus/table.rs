@@ -51,6 +51,9 @@ pub(super) const MENUS: &[Menu] = &[
             Do(S::CloseSession),
             Do(S::ReopenClosedTab),
             Line,
+            Do(S::RestoreSessions),
+            Do(S::ReviewRawRelaunch),
+            Line,
             Do(S::LockTab),
         ],
     },
@@ -125,10 +128,9 @@ pub(super) const MENUS: &[Menu] = &[
             Line,
             Do(S::KeyboardShortcuts),
             Do(S::EssentialShortcuts),
+            // Developer mode only (`keys::developer_only`).
             Line,
             Do(S::CopyConfig),
-            Do(S::RestoreSessions),
-            Do(S::ReviewRawRelaunch),
         ],
     },
 ];

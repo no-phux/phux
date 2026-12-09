@@ -350,11 +350,11 @@ fn a_refused_restore_says_why_and_a_race_is_silent() {
     use phux_protocol::wire::frame::Refusal;
     let why = restore::refusal_words(&Refusal::InvalidArgument {
         field: "archived_recipe".into(),
-        reason: "no current trusted host template admits this recipe".into(),
+        reason: "phux won't run this saved command again until you approve it".into(),
     });
     assert_eq!(
         why.as_deref(),
-        Some("no current trusted host template admits this recipe")
+        Some("phux won't run this saved command again until you approve it")
     );
     assert_eq!(
         restore::refusal_words(&Refusal::Conflict {

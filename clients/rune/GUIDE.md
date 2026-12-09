@@ -102,7 +102,7 @@ session (or `--session NAME`). It never creates a session on its own.
   untracked file, and the picked file's diff. ↑ and ↓ pick a file, `r` or
   **Refresh** reads again, Escape closes. It only reads; nothing is staged
   from here. A diff over 2,000 lines shows its start and says so.
-- **Popup.** **Popup…** in the palette runs a command you type in a floating
+- **Popup.** **Run command in popup…** in the palette runs a command you type in a floating
   terminal, in the focused terminal's folder, until it exits or you press ⌘W.
 - **Quick terminal.** Turn it on in Settings › Terminal (or set
   `quick-terminal = "ctrl+backquote"`, any chord, in `[rune]`), and that

@@ -105,8 +105,18 @@ fn raw_recipe_review_owns_pointer_and_keyboard_without_becoming_a_blanket_confir
     rt.update(|desk, _| {
         desk.raw_relaunch.document =
             Some("{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"untrusted\"]}}".into());
+        desk.raw_relaunch.summary = vec!["command: untrusted".into()];
     });
     rt.frame(0.0);
+    // Plain lines first; the complete proposal waits behind Details.
+    let shows = |rt: &rune::Runtime<Desk>, words: &str| {
+        (rt.elements().iter()).any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
+    };
+    assert!(shows(&rt, "command: untrusted"));
+    assert!(!shows(&rt, "\"operation\""));
+    rt.update(|desk, _| desk.raw_relaunch.details_shown = true);
+    rt.frame(0.05);
+    assert!(shows(&rt, "\"operation\""));
     assert_eq!(rt.state.modal(), Some(Modal::RawRelaunch));
     assert!(Modal::RawRelaunch.takes_pointer());
     assert!(!Modal::RawRelaunch.allows(Shortcut::Paste));

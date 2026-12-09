@@ -330,7 +330,7 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
         .chain(remedy(standing, updates))
         .chain((*standing == Standing::OpeningStalled).then(|| choose_terminal().secondary()))
         .chain(desk.can_review_raw_relaunch().then(|| {
-            Act::new("Relaunch archived command…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
+            Act::new("Restart stopped pane…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
         }))
         // A server updated from elsewhere never says so.
         .chain(updates.then(retry))

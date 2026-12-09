@@ -186,10 +186,11 @@ fn a_link_pairs_only_once_accepted() {
 #[test]
 fn a_failed_pairing_says_what_failed() {
     let failure = pairing_failure("phux: error: --code: could not enroll");
-    assert_eq!(
-        failure,
-        "Couldn't pair from that link.\nphux: error: --code: could not enroll"
+    assert!(
+        failure.starts_with("Couldn't pair from that link."),
+        "{failure}"
     );
+    assert!(!failure.contains("phux: error"), "{failure}");
     let old = pairing_failure("phux: error: unexpected argument '--code' found");
     assert!(old.contains("phux update"), "{old}");
 }

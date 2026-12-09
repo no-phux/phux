@@ -80,14 +80,19 @@ impl<'a> Row<'a> {
     /// The row for `item`, a tab or a resource no tab holds, in `owner`'s
     /// session. Its lead names and keys it; its press shows the pane the
     /// tab last had the keyboard in. A `twin` shares its name with a
-    /// sibling, so it adds its id.
-    pub(super) fn for_item(desk: &'a Desk, item: &Item<'a>, owner: Owner<'_>, twin: bool) -> Self {
+    /// sibling, so it says which tab of the session it is.
+    pub(super) fn for_item(
+        desk: &'a Desk,
+        item: &Item<'a>,
+        owner: Owner<'_>,
+        twin: Option<usize>,
+    ) -> Self {
         let activities = &desk.activities;
         let lead = item.lead(activities);
         let id = &lead.id;
         let presentation = lead.presentation(desk);
-        let place = if twin {
-            Some(id.to_string())
+        let place = if let Some(tab) = twin {
+            Some(format!("tab {tab}"))
         } else {
             place(
                 desk,

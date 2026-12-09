@@ -175,7 +175,10 @@ fn twins_with_an_agent_still_name_their_pane() {
         .detail(&ink)
         .map(|(words, _)| words)
     };
-    assert_eq!(detail(Some("@90")).as_deref(), Some("claude · done · @90"));
+    assert_eq!(
+        detail(Some("tab 2")).as_deref(),
+        Some("claude · done · tab 2")
+    );
     assert_eq!(detail(None).as_deref(), Some("claude · done"));
 }
 

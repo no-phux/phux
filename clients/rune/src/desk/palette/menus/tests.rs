@@ -136,8 +136,12 @@ fn menus_are_grouped_and_each_command_is_filed_once() {
             .count();
         assert!(lines > 0, "{menu} has groups");
     }
+    let developer = MenuState {
+        developer: true,
+        ..MenuState::default()
+    };
     let mut seen = std::collections::BTreeSet::new();
-    for (_, entry) in flat(&keys, MenuState::default()) {
+    for (_, entry) in flat(&keys, developer) {
         if let Entry::Item { action, .. } = entry {
             assert!(keys::command(action).is_some(), "{action:?} is a command");
             assert!(
@@ -148,7 +152,6 @@ fn menus_are_grouped_and_each_command_is_filed_once() {
     }
     // Every command the bar has offered stays reachable from it.
     for action in [
-        Shortcut::CopyConfig,
         Shortcut::RestoreSessions,
         Shortcut::ReviewRawRelaunch,
         Shortcut::KeyboardShortcuts,
@@ -158,6 +161,16 @@ fn menus_are_grouped_and_each_command_is_filed_once() {
         Shortcut::CheckForUpdates,
     ] {
         let _ = find(&keys, MenuState::default(), action);
+    }
+    // Developer commands wait for developer mode.
+    for action in [Shortcut::CopyConfig, Shortcut::Galaxy] {
+        let offered = |state| {
+            flat(&keys, state)
+                .into_iter()
+                .any(|(_, e)| matches!(e, Entry::Item { action: a, .. } if a == action))
+        };
+        assert!(!offered(MenuState::default()), "{action:?} hidden");
+        assert!(offered(developer), "{action:?} with developer mode");
     }
 }
 
@@ -173,7 +186,11 @@ fn find_lives_in_the_edit_menu_and_settings_out_of_view() {
     assert_eq!(place.after, Some("selectAll:"));
     let (place, _) = find(&keys, MenuState::default(), Shortcut::FindNext);
     assert_eq!(place.menu, Some("Edit"));
-    let (place, _) = find(&keys, MenuState::default(), Shortcut::CopyConfig);
+    let developer = MenuState {
+        developer: true,
+        ..MenuState::default()
+    };
+    let (place, _) = find(&keys, developer, Shortcut::CopyConfig);
     assert_ne!(place.menu, Some("View"));
     let (place, _) = find(&keys, MenuState::default(), Shortcut::NextTab);
     assert_eq!(
@@ -211,4 +228,21 @@ fn a_bar_the_app_has_not_taken_yet_is_offered_again() {
     };
     assert!(desk.window_placed(full), "full screen changes the bar");
     assert!(desk.menu_state().full_screen);
+}
+
+#[test]
+fn the_palette_offers_developer_commands_only_in_developer_mode() {
+    let mut desk = crate::test_support::window();
+    desk.palette_query = rune::TextEdit::new("toml");
+    let offered = |desk: &Desk| {
+        (desk.palette_hits().iter()).any(|hit| {
+            matches!(
+                hit.item.target,
+                crate::palette::Target::Action(Shortcut::CopyConfig)
+            )
+        })
+    };
+    assert!(!offered(&desk), "hidden by default");
+    desk.developer_mode = true;
+    assert!(offered(&desk), "offered with developer mode");
 }

@@ -1,4 +1,5 @@
-//! A distinct local-owner review, never an implicit restore or a permission bool.
+//! Restarting a stopped pane: an explicit review of exactly what runs, never
+//! an implicit restore or a permission bool.
 use super::{Desk, NoticeKind};
 use phux_client_runtime::{Target, archived_relaunch::RelaunchReview};
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
@@ -7,6 +8,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 #[derive(Default, Debug)]
 pub struct Review {
     pub document: Option<String>,
+    /// The command, folder and environment in plain lines.
+    pub summary: Vec<String>,
+    /// The complete proposal is unfolded under Details.
+    pub details_shown: bool,
     ready: Option<RelaunchReview>,
     preparing: Option<Receiver<Result<RelaunchReview, String>>>,
     approving: Option<Receiver<Result<CommandResult, String>>>,
@@ -55,7 +60,7 @@ impl Desk {
         if !self.can_review_raw_relaunch() {
             return self.say(
                 NoticeKind::Error,
-                "Relaunching an archived command needs it stopped, on this computer's own server.",
+                "Only a stopped pane on this computer can be restarted here.",
             );
         }
         let Some((resource, expected)) = self.raw_relaunch_target() else {
@@ -83,7 +88,7 @@ impl Desk {
 
     pub fn cancel_raw_relaunch(&mut self) {
         if self.raw_relaunch.approving.is_some() {
-            return self.say(NoticeKind::Info, "The relaunch was already sent and can't be cancelled now. Waiting to hear how it went.");
+            return self.say(NoticeKind::Info, "The restart was already sent and can't be cancelled now. Waiting to hear how it went.");
         }
         self.raw_relaunch = Review::default();
     }
@@ -91,7 +96,7 @@ impl Desk {
         if self.raw_relaunch.document.as_deref() != Some(reviewed_document) {
             return self.say(
                 NoticeKind::Error,
-                "The displayed recipe changed; no stale approval was submitted.",
+                "The saved command changed while you were reading it. Nothing was started.",
             );
         }
         if self.native.is_some()
@@ -101,7 +106,7 @@ impl Desk {
             self.cancel_raw_relaunch();
             return self.say(
                 NoticeKind::Error,
-                "Executing host changed; raw recipe approval was cancelled.",
+                "This window moved to another computer, so the restart was cancelled.",
             );
         }
         let Some(review) = self.raw_relaunch.ready.take() else {
@@ -122,6 +127,7 @@ impl Desk {
             match receiver.try_recv() {
                 Ok(Ok(review)) => {
                     self.raw_relaunch.document = Some(review.document().to_owned());
+                    self.raw_relaunch.summary = review.summary();
                     self.raw_relaunch.ready = Some(review);
                     self.raw_relaunch.preparing = None;
                     return true;
@@ -135,7 +141,7 @@ impl Desk {
                     self.cancel_raw_relaunch();
                     self.say(
                         NoticeKind::Error,
-                        "Raw recipe preparation ended without a proposal; nothing was approved.",
+                        "phux couldn't read the saved command. Nothing was started.",
                     );
                     return true;
                 }
@@ -150,14 +156,11 @@ impl Desk {
                         Ok(
                             CommandResult::Accepted { .. }
                             | CommandResult::OkWith(CommandValue::Committed(_)),
-                        ) => self.say(
-                            NoticeKind::Info,
-                            "Relaunch sent. The server hasn't confirmed the command started yet.",
-                        ),
+                        ) => self.say(NoticeKind::Info, "Restarting the pane…"),
                         Ok(other) => self.say(
                             NoticeKind::Error,
                             format!(
-                                "The relaunch didn't start: {}.",
+                                "The pane didn't restart: {}.",
                                 crate::desk::outcome::result_words(&other)
                             ),
                         ),
@@ -169,7 +172,7 @@ impl Desk {
                     self.raw_relaunch = Review::default();
                     self.say(
                         NoticeKind::Error,
-                        "Raw relaunch outcome is unknown; reconcile before retrying.",
+                        "phux lost track of the restart, so it may have started. Check the pane before trying again.",
                     );
                     return true;
                 }

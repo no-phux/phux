@@ -28,6 +28,8 @@ pub(crate) struct MenuState {
     pub tab: bool,
     pub locked: bool,
     pub session: bool,
+    /// Developer mode is on: its commands are offered too.
+    pub developer: bool,
 }
 
 impl Default for MenuState {
@@ -41,6 +43,7 @@ impl Default for MenuState {
             tab: false,
             locked: false,
             session: false,
+            developer: false,
         }
     }
 }
@@ -132,6 +135,9 @@ const fn checked(action: Shortcut, state: MenuState) -> bool {
 }
 
 fn item(keys: &Keymap, action: Shortcut, state: MenuState) -> Option<Entry> {
+    if keys::developer_only(action) && !state.developer {
+        return None;
+    }
     Some(Entry::Item {
         action,
         title: title(action, state)?,
@@ -244,6 +250,7 @@ impl Desk {
             tab: tab.is_some(),
             locked: tab.is_some_and(|tab| tab.locked),
             session: self.selected_key().is_some(),
+            developer: self.developer_mode,
         }
     }
 

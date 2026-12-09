@@ -138,8 +138,9 @@ undoes. A value set in an extended file names that file instead.
 ## Rune
 
 The Rune desktop app reads `[rune]` at launch. A key set here wins over the
-choice Rune saved; a key left out stays Rune's. **Copy Settings as TOML** in
-Rune's palette copies your current choices as this table. Key names and
+choice Rune saved; a key left out stays Rune's. With Settings › Developer ›
+Developer mode on, **Copy Settings as TOML** in Rune's palette copies your
+current choices as this table. Key names and
 values are in the [config schema](./spec/config.schema.json) (`RuneCfg`).
 
 ```toml

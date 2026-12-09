@@ -28,6 +28,7 @@ fn gallery_sheets_visual_review_frames() {
             d.raw_relaunch.document = Some(
                 "{\"operation\":\"exact\",\"recipe\":{\"argv\":[\"claude\",\"--resume\"]}}".into(),
             );
+            d.raw_relaunch.summary = vec!["command: claude --resume".into(), "folder: ~/w5".into()];
         }),
     ];
     for look in [Look::HouseDark, Look::HouseLight] {

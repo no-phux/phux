@@ -24,6 +24,42 @@ pub struct RelaunchApproval {
     pub execution: serde_json::Value,
 }
 
+impl RelaunchApproval {
+    /// What a person approves, in plain lines: the command, its folder and
+    /// the environment the saved recipe sets. Untrusted text is escaped; the
+    /// complete proposal stays in the JSON document.
+    #[must_use]
+    pub fn summary(&self) -> Vec<String> {
+        let terminal =
+            |value: &serde_json::Value| value.get("terminal").cloned().unwrap_or_default();
+        let (execution, recipe) = (terminal(&self.execution), terminal(&self.recipe));
+        let text = |value: &serde_json::Value| value.as_str().map(|s| s.escape_debug().to_string());
+        let argv: Vec<String> = (execution["argv"].as_array().into_iter().flatten())
+            .filter_map(text)
+            .map(|arg| {
+                if arg.contains(' ') {
+                    format!("'{arg}'")
+                } else {
+                    arg
+                }
+            })
+            .collect();
+        let command = if argv.is_empty() {
+            "your login shell".to_owned()
+        } else {
+            argv.join(" ")
+        };
+        let mut lines = vec![format!("command: {command}")];
+        lines.extend(text(&execution["cwd"]).map(|cwd| format!("folder: {cwd}")));
+        for pair in recipe["env"].as_array().into_iter().flatten() {
+            if let (Some(key), Some(value)) = (text(&pair[0]), text(&pair[1])) {
+                lines.push(format!("environment: {key}={value}"));
+            }
+        }
+        lines
+    }
+}
+
 /// The native JSON projection deliberately does not define global ID serde.
 pub(super) mod operation_hex {
     use crate::ids::{Hex16, OperationId, parse_hex16};
@@ -105,6 +141,24 @@ mod tests {
         let request = json!({"type": "approve_relaunch", "approval": proposal});
         let decoded = NativeRequestPayload::decode(&serde_json::to_vec(&request).unwrap()).unwrap();
         assert_eq!(serde_json::to_value(decoded.request()).unwrap(), request);
+    }
+
+    #[test]
+    fn the_summary_names_command_folder_and_saved_environment_escaped() {
+        let mut proposal = approval_json();
+        proposal["recipe"] =
+            json!({"terminal": {"argv": ["opencode"], "env": [["LANG", "C\u{1b}[2J"]]}});
+        proposal["execution"] =
+            json!({"terminal": {"argv": ["/bin/sh", "-lc", "opencode run"], "cwd": "/w5"}});
+        let approval: RelaunchApproval = serde_json::from_value(proposal).unwrap();
+        assert_eq!(
+            approval.summary(),
+            [
+                "command: /bin/sh -lc 'opencode run'",
+                "folder: /w5",
+                "environment: LANG=C\\u{1b}[2J",
+            ]
+        );
     }
 
     #[test]
