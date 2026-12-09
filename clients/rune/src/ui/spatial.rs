@@ -34,12 +34,8 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     } else {
         content
     };
-    // At once both ways: a held terminal never fades in on recovery.
-    let content = if desk.offline() {
-        content.live_opacity(&rune::Live::new(super::tokens::OFFLINE_OPACITY))
-    } else {
-        content
-    };
+    // Offline, the stage dims it with every other picture
+    // (`link::stage`), never twice.
     let key = desk.page_key();
     // The pane map floats above the viewport without changing the PTY size.
     let viewport = el()

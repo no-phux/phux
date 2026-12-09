@@ -46,6 +46,9 @@ pub(super) fn allow() -> Vec<AllowRow> {
                         titlebar's caption in the frame the new session's \
                         grid lands, as a terminal's tab does: no grid or \
                         name scales or crossfades into another";
+    const AT_ONCE: &str = "the palette shows whole in the frame its key lands and \
+                           goes whole in the frame its pick does \
+                           (`motion::at_once`, `chrome::allow`)";
     vec![
         AllowRow::new(
             "pop-in",
@@ -75,15 +78,8 @@ pub(super) fn allow() -> Vec<AllowRow> {
             SWAP,
         )
         .max(17),
-        AllowRow::new(
-            "ink-overlap",
-            "grid-@",
-            "switch/palette",
-            "the palette is solid a frame into its fade in and two into its \
-             fade out (`chrome::allow`); the terminal's lines under its rows \
-             read through then",
-        )
-        .max(24),
+        AllowRow::new("pop-in", "/palette-scrim", "switch/palette", AT_ONCE).max(2),
+        AllowRow::new("pop-out", "/palette-scrim", "switch/palette", AT_ONCE).max(2),
         AllowRow::new(
             "fade-snap",
             "session-",

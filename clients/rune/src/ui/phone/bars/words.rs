@@ -24,9 +24,9 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         desk.machines.label().to_owned()
     };
     // No session yet: no line about one, only whether the computer is
-    // still being reached.
+    // still being reached, or reached again under a stale terminal.
     let detail = session.as_ref().map_or_else(
-        || (desk.link_state() == State::Working).then(|| "Connecting…".to_owned()),
+        || reaching(desk).map(str::to_owned),
         |session| Some(place_detail(desk, session)),
     );
     let detail = match (detail, native_machine(desk)) {
@@ -34,6 +34,18 @@ pub(super) fn words(desk: &Desk) -> (String, Option<String>, bool) {
         (detail, _) => detail,
     };
     (title, detail, session.is_some())
+}
+
+/// What the bar says of the link with no session to name: a terminal
+/// offline is being reconnected, as `place_detail` says beside a session.
+fn reaching(desk: &Desk) -> Option<&'static str> {
+    if desk.offline() {
+        Some("Reconnecting…")
+    } else if desk.link_state() == State::Working {
+        Some("Connecting…")
+    } else {
+        None
+    }
 }
 
 /// While a switch stands in for the terminal on its way, the bar names

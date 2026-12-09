@@ -30,12 +30,15 @@ pub(super) fn allow() -> Vec<AllowRow> {
          under a new key";
     const SWITCH: &str = "another tab shows whole in the frame its key lands \
          (`Desk::land_tab_change`): the sidebar's selection is on the tab's \
-         row at once, as its panes are, rather than sliding there";
+         row at once and the titlebar names its pane, as its panes are, rather \
+         than sliding or crossfading there";
     vec![
         AllowRow::new("pop-in", "tab-slot-", "tabs/drag-reorder", FACE).max(2),
         AllowRow::new("pop-out", "tab-slot-", "tabs/drag-reorder", FACE).max(2),
         AllowRow::new("pop-in", "/sidebar-selection", "tabs/switch", SWITCH).max(2),
         AllowRow::new("pop-out", "/sidebar-selection", "tabs/switch", SWITCH).max(2),
+        AllowRow::new("pop-in", "titlebar-title/title-", "tabs/switch", SWITCH).max(1),
+        AllowRow::new("pop-out", "titlebar-title/title-", "tabs/switch", SWITCH).max(1),
     ]
 }
 

@@ -320,7 +320,12 @@ fn a_stopped_server_dims_the_terminal_and_says_so_over_it() {
             let tree = rt.accessibility_json().to_string();
             assert!(tree.contains("phux on mini stopped"), "{tree}");
             assert!(tree.contains("Reconnecting…"), "{tree}");
-            assert!(tree.contains("reconnecting"), "the header says it too");
+            let header = rt.elements().into_iter().any(|e| {
+                (e.key.as_deref()).is_some_and(|key| key.starts_with("phone-place-"))
+                    && e.text
+                        .is_some_and(|t| t.to_lowercase().contains("reconnecting"))
+            });
+            assert!(header, "the header says it too: {tree}");
             assert!(!tree.contains("Tailscale"), "{tree}");
             // With nothing on screen the stage names the same cause.
             let mut unshown = failed(STOPPED);

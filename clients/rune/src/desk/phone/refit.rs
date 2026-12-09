@@ -152,28 +152,28 @@ impl Desk {
     }
 
     /// A terminal asked for and not on screen yet: once its subscription
-    /// is out, send the stage's size after it, so the server's first frame
-    /// of it is already the phone's. Once per terminal; its opening
+    /// is out, send its size on the stage ([`pane_area`]) after it, so the
+    /// server's first frame of it is already the phone's. Once per terminal; its opening
     /// ([`Self::open_fit`]) keeps that size rather than sending it again.
     pub(in crate::desk) fn fit_wanted_pane(&mut self, client: &Client) {
         let Some(phone) = self.phone.as_ref() else {
             return;
         };
-        let stage = phone.stage;
+        let area = pane_area(phone.stage);
         let Some(terminal) = self.connection.wanted.as_ref().map(|(id, _)| id.clone()) else {
             return;
         };
         let ahead = phone.open.sent.as_ref() == Some(&terminal);
         if ahead
-            || stage[0] < 1.0
-            || stage[1] < 1.0
+            || area[0] < 1.0
+            || area[1] < 1.0
             || self.shown_resource() == Some(&terminal)
             || self.is_document(&terminal)
         {
             return;
         }
         let metrics = self.metrics();
-        let (size, cell) = (metrics.fit(stage), metrics.cell_px());
+        let (size, cell) = (metrics.fit(area), metrics.cell_px());
         // The readiness gate of an ordinary resize waits for the first
         // frame: the frame is what this one must come before. Behind the
         // subscription on one ordered connection, the server has it first.
@@ -225,9 +225,9 @@ impl Desk {
         if !ahead && self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
             self.connection.fitted.remove(terminal);
         }
-        // The focused pane fills the stage, so the stage inside its margins
-        // is its area before any layout of the pane says so.
-        let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
+        // The focused pane fills the stage: its area before any layout of
+        // the pane says so.
+        let area = pane_area(stage);
         if area[0] >= 1.0 && area[1] >= 1.0 {
             self.connection.areas.insert(terminal.clone(), area);
         }
@@ -320,4 +320,11 @@ impl Desk {
                 .as_ref()
                 .is_some_and(|hold| hold.terminal == shown.resource && self.clock < hold.until)
     }
+}
+
+/// A pane filling the phone's `stage`: the stage inside the grid's margins
+/// (`ui::PHONE_PAD`). A size sent ahead of a pane and the one its opening
+/// fits agree, so the pane arrives at its final size.
+pub(crate) fn pane_area(stage: [f32; 2]) -> [f32; 2] {
+    stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD)
 }

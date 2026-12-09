@@ -33,8 +33,9 @@ const PANE_WAIT_LEAST: f64 = 0.3;
 pub(super) const FADING: f64 = 0.3;
 /// What a picture held from the last connection dims to.
 const HELD: f32 = 0.55;
-/// What a picture the connection has stopped updating dims to.
-const STALE: f32 = 0.6;
+/// What a picture the connection has stopped updating dims to: the same
+/// as the controls that need its server (`Desk::offline`).
+const STALE: f32 = crate::ui::tokens::OFFLINE_OPACITY;
 
 /// How far a wait with nothing to show has come.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]

@@ -106,14 +106,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
              paged off and the one paged on read as one caption remounted",
         )
         .max(3),
-        AllowRow::new(
-            "text-swap",
-            "phone-switcher-open",
-            SWITCHER,
-            "the switcher's Open names the session paged to, as its own cells \
-             have it",
-        )
-        .max(3),
     ]
 }
 

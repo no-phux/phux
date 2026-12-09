@@ -12,7 +12,18 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
-    Vec::new()
+    vec![
+        AllowRow::new(
+            "jerk",
+            "split-[]/pane-@1",
+            "panes/title-arrives",
+            "the split that brings the stand-in moves the stage on the press \
+             springs (`motion::stage`), as `panes/split-arrives` does \
+             (`panes::allow`): the pane halving sets off faster than the jerk \
+             step allows",
+        )
+        .max(5),
+    ]
 }
 
 /// A split arrives before its new pane is described, as a pane the server

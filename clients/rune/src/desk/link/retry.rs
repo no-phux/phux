@@ -175,7 +175,8 @@ mod tests {
                 let steady = |rt: &rune::Runtime<Desk>| {
                     let (rect, opacity) = rt.presented(&key).expect("the terminal");
                     assert_eq!(rect, pane, "phone={phone}, reduced={reduced}");
-                    assert!(opacity > 0.5, "dimmed, never gone: {opacity}");
+                    let least = crate::ui::tokens::OFFLINE_OPACITY - 1e-3;
+                    assert!(opacity >= least, "dimmed, never gone: {opacity}");
                 };
                 rt.update(|d, tx| {
                     d.connection.status = Status::Connecting;

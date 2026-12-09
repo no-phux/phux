@@ -125,8 +125,13 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
         assert_header_separated(&rt);
     }
 
+    // Dimmed once, as the controls that need the server are: never twice.
     let dimmed = opacity(&rt);
-    assert!(dimmed < 1.0 && dimmed > 0.5, "stale looks stale: {dimmed}");
+    let offline = crate::ui::tokens::OFFLINE_OPACITY;
+    assert!(
+        (dimmed - offline).abs() < 1e-3,
+        "stale looks stale: {dimmed}"
+    );
 
     greet(&client);
     poll_frame(&mut rt);
