@@ -12,7 +12,7 @@ use super::super::satellite as satellite_registry;
 
 use super::add::{registry_failure, reject_entry};
 use super::hub::{HubReload, add_hub_reload, reload_local_hub};
-use super::list::{HostRow, auth_display, row_json, share_colors};
+use super::list::{HostRow, row_json, share_colors};
 use super::{HostRole, inbound};
 use crate::output::quoted;
 
@@ -138,14 +138,7 @@ pub(super) fn run_show(name: &str, role: Option<HostRole>, json: bool) -> ExitCo
     if let Some(enabled) = row.enabled {
         outln!("  State: {}", if enabled { "enabled" } else { "disabled" });
     }
-    outln!(
-        "  Auth: {}",
-        auth_display(
-            &row.endpoint,
-            row.token_file.is_some(),
-            row.cert_fingerprint.is_some()
-        )
-    );
+    outln!("  Auth: {}", row.auth());
     if let Some(path) = row.token_file {
         outln!("  Token file: {}", path.display());
     }

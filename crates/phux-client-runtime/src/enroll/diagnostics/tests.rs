@@ -124,7 +124,11 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
     trace.record("enroll_read");
     let start = tokio::time::Instant::now();
     let result = trace
-        .wait("private-host-sentinel", std::future::pending())
+        .wait(
+            "private-host-sentinel",
+            crate::dial::DIAL_TIMEOUT,
+            std::future::pending(),
+        )
         .await;
     assert_eq!(
         tokio::time::Instant::now() - start,
@@ -185,7 +189,11 @@ async fn typed_exchange_errors_remain_distinct_before_redaction() {
         let trace = EnrollmentTrace::new();
         assert!(
             trace
-                .wait("private-host-sentinel", std::future::ready(Err(error)))
+                .wait(
+                    "private-host-sentinel",
+                    crate::dial::DIAL_TIMEOUT,
+                    std::future::ready(Err(error)),
+                )
                 .await
                 .is_err()
         );

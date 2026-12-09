@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport};
+use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
 use super::card::Fact;
 use super::{
@@ -164,6 +164,36 @@ fn iroh_slot(
     }))
 }
 
+/// Whether the server's iroh endpoint is its only door a device can dial:
+/// the endpoint bound and no listener. A plain `phux pair` then mints for it
+/// instead of refusing for want of an address, so a computer paired once
+/// with `--iroh` keeps handing out iroh links.
+pub(super) fn only_iroh_bound(socket: &Path) -> bool {
+    let Ok(runtime) = crate::commands::build_cli_runtime() else {
+        return false;
+    };
+    runtime
+        .block_on(phux_client::state::get_state(socket))
+        .ok()
+        .and_then(|view| view.snapshot().listeners().map(iroh_is_the_only_door))
+        .unwrap_or(false)
+}
+
+/// [`only_iroh_bound`] for one listener report. A relay connector is not a
+/// door here: a link through it needs `--relay-route`.
+fn iroh_is_the_only_door(report: &RemoteListenersReport) -> bool {
+    let bound = report.listeners.iter().filter(|slot| slot.bound);
+    let mut iroh = false;
+    for slot in bound {
+        match slot.transport {
+            RemoteListenerTransport::Iroh => iroh = true,
+            RemoteListenerTransport::Relay => {}
+            _ => return false,
+        }
+    }
+    iroh
+}
+
 /// A bound row's `iroh://ID`, or the reason it is not bound.
 fn bound_endpoint(slot: &RemoteListenerSlot) -> Result<String, String> {
     match (&slot.addr, slot.bound) {
@@ -208,7 +238,38 @@ fn enable_iroh(config: &Path) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ServerPins, build_iroh_connect_link, enable_iroh};
+    use super::{ServerPins, build_iroh_connect_link, enable_iroh, iroh_is_the_only_door};
+    use phux_protocol::wire::{
+        ListenerDisabledReason, RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport,
+    };
+
+    #[test]
+    fn a_plain_pair_falls_back_to_iroh_only_when_nothing_else_is_bound() {
+        let report = |slots: Vec<RemoteListenerSlot>| {
+            let mut report = RemoteListenersReport::new();
+            report.listeners = slots;
+            report
+        };
+        let iroh = || RemoteListenerSlot::bound(RemoteListenerTransport::Iroh, "iroh://ab");
+        let unbound_quic = || {
+            RemoteListenerSlot::disabled(
+                RemoteListenerTransport::Quic,
+                None,
+                ListenerDisabledReason::PolicyModeRefused,
+            )
+        };
+        assert!(iroh_is_the_only_door(&report(vec![iroh(), unbound_quic()])));
+        assert!(iroh_is_the_only_door(&report(vec![
+            iroh(),
+            RemoteListenerSlot::bound(RemoteListenerTransport::Relay, "relay:1"),
+        ])));
+        assert!(!iroh_is_the_only_door(&report(vec![
+            iroh(),
+            RemoteListenerSlot::bound(RemoteListenerTransport::Quic, "100.64.0.2:8788"),
+        ])));
+        assert!(!iroh_is_the_only_door(&report(vec![unbound_quic()])));
+        assert!(!iroh_is_the_only_door(&report(Vec::new())));
+    }
 
     #[test]
     fn an_iroh_link_round_trips_through_the_parser() {

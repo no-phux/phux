@@ -63,14 +63,77 @@ pub fn held_identity(
     })
 }
 
-/// Enroll the device key with `ticket_hex` over `target`'s QUIC endpoint,
-/// trusting the server as a dial to `target` would, and check the reply
-/// before returning it (`docs/remote.md#adding-a-machine`).
+/// How an enrollment reaches the server, with the CA pinned at pairing.
+enum EnrollRoute {
+    /// The enrollment ALPN on a QUIC listener, or through a relay route.
+    Quic(EnrollDial),
+    /// The enrollment ALPN on the server's iroh endpoint.
+    #[cfg(feature = "iroh")]
+    Iroh(phux_dial::iroh::IrohDial),
+}
+
+/// Plan `target`'s enrollment route and name the CA its reply must chain to.
+/// The CA is pinned at pairing (the link's `ca`); enrollment never learns it
+/// from the reply.
+async fn enroll_route(target: &Target) -> Result<(EnrollRoute, String), String> {
+    let name = target.name.as_str();
+    let unpinned = || {
+        format!(
+            "{name}: enrollment needs the server's certificate authority pinned (the link's \
+             `ca`); pair again with a link `phux pair --enroll` printed"
+        )
+    };
+    match &target.transport {
+        Transport::Quic(authority) => {
+            let resolved = target
+                .resolved()
+                .ok_or_else(|| format!("{name}: not a remote target"))?;
+            let plan = crate::dial::plan_quic_with_token(&resolved, authority, None).await?;
+            // The server's trust: inside the relayed session when there is one.
+            let server_trust = plan
+                .inner
+                .as_ref()
+                .map_or(&plan.trust, |inner| &inner.trust);
+            let CertTrust::Authority { ca: pinned } = server_trust else {
+                return Err(unpinned());
+            };
+            let pinned = pinned.clone();
+            let dial = EnrollDial {
+                addr: plan.addr,
+                alternates: plan.alternates,
+                server_name: plan.server_name,
+                trust: plan.trust,
+                inner: plan.inner,
+            };
+            Ok((EnrollRoute::Quic(dial), pinned))
+        }
+        #[cfg(feature = "iroh")]
+        Transport::Iroh(id) => {
+            let pinned = target.authority.ca.clone().ok_or_else(unpinned)?;
+            // Enrollment presents no identity: the device has none yet.
+            let dial = phux_dial::iroh::IrohDial::plan(
+                id,
+                None,
+                Some(&pinned),
+                phux_dial::TlsClientIdentity::None,
+            )
+            .map_err(|refusal| format!("{name}: {refusal}"))?;
+            Ok((EnrollRoute::Iroh(dial), pinned))
+        }
+        _ => Err(format!(
+            "{name}: enrollment needs a quic:// or iroh:// endpoint"
+        )),
+    }
+}
+
+/// Enroll the device key with `ticket_hex` over `target`'s QUIC or iroh
+/// endpoint, trusting the server as a dial to `target` would, and check the
+/// reply before returning it (`docs/remote.md#adding-a-machine`).
 ///
 /// # Errors
 ///
-/// A target that is not QUIC, a refused ticket, or a reply that fails a
-/// check; the wording names the failure, never the ticket.
+/// A target that is neither QUIC nor iroh, a refused ticket, or a reply that
+/// fails a check; the wording names the failure, never the ticket.
 async fn enroll_target(
     target: &Target,
     ticket_hex: &str,
@@ -79,41 +142,19 @@ async fn enroll_target(
 ) -> Result<EnrolledDevice, String> {
     let name = target.name.as_str();
     trace.record("enroll_validate");
-    let Transport::Quic(authority) = &target.transport else {
-        return Err(format!("{name}: enrollment needs a quic:// endpoint"));
-    };
     let ticket = parse_ticket(ticket_hex)?;
-    let resolved = target
-        .resolved()
-        .ok_or_else(|| format!("{name}: not a remote target"))?;
     trace.record("enroll_plan");
-    let plan = crate::dial::plan_quic_with_token(&resolved, authority, None).await?;
-    // The server's trust: inside the relayed session when there is one.
-    let server_trust = plan
-        .inner
-        .as_ref()
-        .map_or(&plan.trust, |inner| &inner.trust);
-    // The CA is pinned at pairing (the link's `ca`); enrollment never learns
-    // it from the reply.
-    let CertTrust::Authority { ca: pinned } = server_trust else {
-        return Err(format!(
-            "{name}: enrollment needs the server's certificate authority pinned (the link's \
-             `ca`); pair again with a link `phux pair --enroll` printed"
-        ));
-    };
+    let (route, pinned) = enroll_route(target).await?;
     trace.record("enroll_public_key");
     let key = DeviceKeyData::of(signer.as_ref())?;
     trace.record("enroll_csr");
     let csr = device_csr(&key, Arc::clone(&signer))?;
     let request = Request { ticket, csr };
-    let dial = EnrollDial {
-        addr: plan.addr,
-        alternates: plan.alternates.clone(),
-        server_name: plan.server_name.clone(),
-        trust: plan.trust.clone(),
-        inner: plan.inner.clone(),
+    let chain_pem = match &route {
+        EnrollRoute::Quic(dial) => trace.exchange(name, dial, &request).await?,
+        #[cfg(feature = "iroh")]
+        EnrollRoute::Iroh(dial) => Box::pin(trace.exchange_iroh(name, dial, &request)).await?,
     };
-    let chain_pem = trace.exchange(name, &dial, &request).await?;
     trace.record("enroll_chain");
     let spki = rcgen::PublicKeyData::subject_public_key_info(&key);
     let chain = check_issued_chain(&chain_pem, &spki, Some(pinned.as_str()))
@@ -370,5 +411,31 @@ mod tests {
         assert!(parse_ticket("abc").is_err());
         assert!(parse_ticket(&"zz".repeat(32)).is_err());
         assert!(DeviceKeyData::of(&Compressed).is_err());
+    }
+
+    /// An iroh target enrolls over its endpoint against the CA pinned at
+    /// pairing, and only with one; a plaintext lane never enrolls.
+    #[cfg(feature = "iroh")]
+    #[tokio::test]
+    async fn an_iroh_target_enrolls_by_its_endpoint_against_the_pinned_ca() {
+        let key = iroh::SecretKey::generate().public();
+        let id = key.to_string();
+        let ca = format!("sha256:{}", "cd".repeat(32));
+        let (route, pinned) = enroll_route(&Target::iroh(id.clone(), Some(ca.clone())))
+            .await
+            .expect("planned");
+        assert_eq!(pinned, ca);
+        let EnrollRoute::Iroh(dial) = route else {
+            panic!("an iroh target enrolls over iroh");
+        };
+        assert_eq!(dial.endpoint_id, key);
+
+        let unpinned = enroll_route(&Target::iroh(id, None)).await;
+        assert!(
+            unpinned.is_err_and(|error| error.contains("certificate authority pinned")),
+            "enrollment never learns the CA from the reply"
+        );
+        let ws = enroll_route(&Target::ws("wss://mini:8787")).await;
+        assert!(ws.is_err_and(|error| error.contains("quic:// or iroh://")));
     }
 }
