@@ -1,7 +1,6 @@
 import UIKit
 import QuartzCore
 import Network
-import SafariServices
 
 @MainActor
 final class RuneView: UIView {
@@ -306,21 +305,6 @@ final class RuneView: UIView {
         attached = requests["attached"] as? Bool ?? false
         if qualification == nil { AgentCard.shared.update(requests["presence"]) }
         if requests["connection"] as? Bool == true { connectionRequested?() }
-    }
-
-    /// A link Rune forwarded from the computer, in the app's own browser:
-    /// the system one would background the app, and iOS would then suspend
-    /// the forward serving the page. With nothing to present over, the
-    /// system browser still beats not opening it at all.
-    private func browse(_ url: URL) {
-        guard var top = window?.rootViewController else {
-            UIApplication.shared.open(url)
-            return
-        }
-        while let next = top.presentedViewController { top = next }
-        let browser = SFSafariViewController(url: url)
-        browser.dismissButtonStyle = .done
-        top.present(browser, animated: true)
     }
 
     /// The pasteboard's text, or its image as an attachment to `request`.
