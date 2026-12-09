@@ -43,17 +43,19 @@ impl Desk {
     /// The pointer came onto session `name` (`over`) or left it. Resting
     /// there is the intent to open it ([`Self::prefetch_session`]).
     pub fn hover_session(&mut self, name: &str, over: bool, tx: &mut Tx) {
-        tx.live_only();
         let ahead = &mut self.connection.opening.switch.ahead;
         if over {
+            // Coming on only starts the dwell: nothing drawn changes.
+            tx.live_only();
             ahead.hover = Some((name.to_owned(), self.clock));
             tx.wake_after(Duration::from_secs_f64(DWELL));
-        } else if ahead.hover.as_ref().is_some_and(|(at, _)| at == name) {
+            return;
+        }
+        if ahead.hover.as_ref().is_some_and(|(at, _)| at == name) {
             ahead.hover = None;
         }
-        if !over {
-            self.let_prefetch_go();
-        }
+        // Leaving may let a prefetched stream go, which the stage reads.
+        self.let_prefetch_go();
     }
 
     /// A person is about to pick session `name`: ask for the stream of the

@@ -169,7 +169,17 @@ fn row(after: u32) -> Recording {
 
 fn key_next(after: u32) -> Recording {
     let mut s = stage(after);
-    s.press(Shortcut::NextSession, f64::from(after) / HZ + 1.0);
+    let secs = f64::from(after) / HZ + 1.0;
+    // Linux binds no chord to Next Session; there the palette's command
+    // runs the same step.
+    let chorded =
+        crate::keys::command(Shortcut::NextSession).is_some_and(|c| !c.chords().is_empty());
+    if chorded {
+        s.press(Shortcut::NextSession, secs);
+    } else {
+        s.act("NextSession", |rt| rt.update(|d, _| d.step_session(1)));
+        s.play(secs);
+    }
     shows(&s, 2);
     s.done()
 }
