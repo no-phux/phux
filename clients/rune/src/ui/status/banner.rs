@@ -72,7 +72,14 @@ pub(in crate::ui) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
 /// The desktop's banner: the machine's dot, what happened and why, the
 /// buttons. Under the title bar, or at the foot of the window when the
 /// focused terminal's cursor is in its top third, so it never covers it.
-fn desktop_banner(desk: &Desk, lost: String, why: String, update: bool, actions: &[Act], t: &Tokens) -> El {
+fn desktop_banner(
+    desk: &Desk,
+    lost: String,
+    why: String,
+    update: bool,
+    actions: &[Act],
+    t: &Tokens,
+) -> El {
     let s = &t.space;
     let machine = desk.machines.label();
     let fill = t.roles.layer.overlay.paint();
@@ -122,5 +129,3 @@ fn desktop_banner(desk: &Desk, lost: String, why: String, update: bool, actions:
         .items_center()
         .child(Surface::new(Tier::Raised).dress(surface, t))
 }
-
-

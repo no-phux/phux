@@ -130,4 +130,3 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
         }
     }
 }
-

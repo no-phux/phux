@@ -476,14 +476,11 @@ fn transport_errors_read_as_words() {
         plainly("connect: Connection refused (os error 61)", None),
         "The server isn't answering."
     );
-    // A silent server here is started again; one elsewhere is named.
+    // A silent server here promises nothing; one elsewhere is named.
     let silent = "connect: no answer within the initial budget";
     assert_eq!(
         plainly(silent, None),
-        format!(
-            "phux on {} stopped answering; it's being restarted.",
-            super::here()
-        )
+        format!("phux on {} isn't answering.", super::here())
     );
     assert_eq!(
         plainly(silent, Some("devbox")),

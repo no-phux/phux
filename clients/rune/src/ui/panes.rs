@@ -61,7 +61,11 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
         }
         _ => el(),
     };
-    let Some(tree) = layout.or_else(|| held.map(|held| &held.layout)).cloned() else {
+    // A switch's held picture stands in as it was laid out, over the new
+    // host's layout until that one has drawn every pane.
+    let switching = desk.held_switch();
+    let tree = (switching.map(|held| &held.layout)).or(layout);
+    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)).cloned() else {
         if desk.phone.is_some() {
             return area.child(waiting()).children(wait());
         }
@@ -69,7 +73,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     };
     if let Some(phone) = &desk.phone {
         let shown = desk.connection.shown.is_some() && layout.is_some();
-        let area = match held.filter(|_| !shown) {
+        let area = match held.filter(|_| !shown || switching.is_some()) {
             Some(held) => area.child(pane(desk, &held.focus, false, ink).inert()),
             // A phone shows one pane at a time: with none chosen yet, the
             // stage says what is coming instead of standing blank.
@@ -82,7 +86,8 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let several = matches!(tree, LayoutNode::Split { .. });
     let floor = pane_floor(desk, &tree);
     let root = root(desk, &tree, several, floor, ink);
-    let root = if layout.is_none() { root.inert() } else { root };
+    let stands_in = layout.is_none() || switching.is_some();
+    let root = if stands_in { root.inert() } else { root };
     let root = super::motion::dimmed(root, &desk.link.stage.picture, t.motion.control, t);
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
@@ -293,14 +298,18 @@ pub(super) fn bare_ground(desk: &Desk, t: &Tokens) -> Color {
 
 fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
     let t = ink;
-    let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
+    // Under a switch's held picture, an id names the last host's terminal,
+    // not the new host's view or keyboard of the same number.
+    let switching = desk.held_switch().is_some();
+    let keyboard = desk.keyboard().filter(|_| !switching);
+    let focused = keyboard.is_some_and(|(has, _)| has == id);
     // A held picture looks as it was drawn: its focused pane lit, its
     // cursor solid, so the new connection's own frame changes nothing.
     let looks = focused
-        || (desk.keyboard().is_none()
+        || (keyboard.is_none()
             && (desk.link.stage.held.as_ref()).is_some_and(|held| &held.focus == id));
     let lit = Lit::of(desk, several, looks);
-    let view = desk.view_of(id);
+    let view = desk.view_of(id).filter(|_| !switching);
     perf::RENDERS.incr();
     let acquiring = Instant::now();
     let own = desk
@@ -370,7 +379,11 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .local_id()
         .is_some_and(|n| desk.connection.reorder.target() == Some(Grab::Pane(n)));
     let host = host.fill(ground);
-    let host = if held { host.inert() } else { terminal_input(host, desk, id) };
+    let host = if held {
+        host.inert()
+    } else {
+        terminal_input(host, desk, id)
+    };
     let host = host
         .child(padding)
         .child(grid_layer)

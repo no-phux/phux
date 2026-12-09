@@ -26,6 +26,7 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("launch/cold-fast", cold_fast),
         cell("launch/cold-slow", cold_slow),
         cell("link/retry", retry),
+        cell("link/retry-fails", retry_fails),
         cell("machines/switch", switch),
     ]
 }
@@ -221,7 +222,10 @@ fn retry() -> Recording {
         rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
     polled(&mut s, 0.5, &mut never_blank);
-    assert!(s.run.rt.presented("reconnect-feedback").is_some(), "it says so");
+    assert!(
+        s.run.rt.presented("reconnect-feedback").is_some(),
+        "it says so"
+    );
     let new = dialed();
     s.act("Retry", |rt| {
         rt.update(|d, _| d.retry_undialed(Arc::clone(&new)));
@@ -234,9 +238,39 @@ fn retry() -> Recording {
     s.done()
 }
 
+/// Retry onto a server that is still down: the new dial fails, and the
+/// terminal stays on screen, dimmed under the one banner that says so,
+/// with no dead end drawn under it.
+fn retry_fails() -> Recording {
+    let old = dialed();
+    let mut s = connected(&old);
+    s.act("the connection drops", |rt| {
+        old.with_control(|control| control.connection_lost(None));
+        rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
+    });
+    polled(&mut s, 0.5, &mut never_blank);
+    let new = dialed();
+    s.act("Retry", |rt| {
+        rt.update(|d, _| d.retry_undialed(Arc::clone(&new)));
+    });
+    polled(&mut s, 0.3, &mut never_blank);
+    s.act("the server is still down", |_| {
+        new.with_control(|control| control.fail("connect: no answer within the initial budget"));
+    });
+    polled(&mut s, 1.5, &mut never_blank);
+    let d = &s.run.rt.state;
+    assert!(d.link.stage.held.is_some(), "the picture stays through it");
+    assert!(
+        s.run.rt.presented("reconnect-feedback").is_some(),
+        "the banner says so"
+    );
+    s.done()
+}
+
 /// A move to another host: the last host's picture stays, dimmed and
-/// saying where the window is going, until the new host answers; its
-/// sessions are its own, so the stage goes plain until its picture lands.
+/// saying where the window is going, through the new host's answer and
+/// layout, until its own picture is drawn; then that one takes its place
+/// as the dimming lifts. No frame is blank or says it is waiting.
 fn switch() -> Recording {
     let old = dialed();
     let mut s = connected(&old);
@@ -246,13 +280,26 @@ fn switch() -> Recording {
     });
     polled(&mut s, 0.6, &mut never_blank);
     let said = s.run.rt.accessibility_json().to_string();
-    assert!(said.contains("Switching to devbox"), "it says where it goes");
+    assert!(
+        said.contains("Switching to devbox"),
+        "it says where it goes"
+    );
     greet(&new, 2);
-    polled(&mut s, 0.4, &mut |_| {});
+    polled(&mut s, 0.4, &mut never_blank);
     let d = &s.run.rt.state;
-    assert!(d.link.stage.held.is_none(), "another host's sessions: let go");
+    assert!(d.link.stage.held.is_some(), "held until its own picture");
     stream(&new, 1, "\x1b[2J\x1b[Hdevbox$ ");
-    polled(&mut s, 1.0, &mut |_| {});
-    assert!(s.run.rt.presented(GRID).is_some(), "the new host's terminal");
+    polled(&mut s, 1.0, &mut never_blank);
+    let d = &s.run.rt.state;
+    assert!(
+        d.link.stage.held.is_none(),
+        "its own picture took its place"
+    );
+    let (_, opacity) = s.run.rt.presented(GRID).expect("the new host's terminal");
+    assert!((opacity - 1.0).abs() < 1e-3, "the dimming lifted");
+    assert!(
+        s.run.rt.presented("reconnect-feedback").is_none(),
+        "the banner went"
+    );
     s.done()
 }

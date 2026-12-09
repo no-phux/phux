@@ -40,9 +40,10 @@ pub(super) fn plainly(error: &str, host: Option<&str>) -> String {
             .iter()
             .any(|w| lower.contains(w))
         {
-            // This computer's server is started again on its own.
+            // Nothing here promises a restart: a pinned or embedded server
+            // is never started again, and one that hangs is kept.
             host.map_or_else(
-                || format!("phux on {} stopped answering; it's being restarted.", here()),
+                || format!("phux on {} isn't answering.", here()),
                 |host| format!("No answer from {host}. Check that it's awake and on the network."),
             )
         } else if error.is_empty() {
@@ -298,7 +299,9 @@ impl Desk {
         };
         let why = why.filter(|why| !why.is_empty());
         // Nothing has failed yet: lead with what is kept.
-        Some(Banner::Reconnecting(why.unwrap_or_else(|| KEEPS.to_owned())))
+        Some(Banner::Reconnecting(
+            why.unwrap_or_else(|| KEEPS.to_owned()),
+        ))
     }
 
     /// The machine refused this window's credential: pairing again is the

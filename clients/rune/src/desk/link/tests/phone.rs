@@ -128,8 +128,8 @@ fn the_phone_says_what_to_check_once_a_dial_runs_long() {
             desktop.connection.status = Status::Failed;
             desktop.connection.error = Some(UNANSWERED.to_owned());
             let here = super::super::here();
-            let restarting = format!("phux on {here} stopped answering; it's being restarted.");
-            assert_eq!(desktop.standing(), Standing::Unreachable(restarting));
+            let silent = format!("phux on {here} isn't answering.");
+            assert_eq!(desktop.standing(), Standing::Unreachable(silent));
         },
     );
 }

@@ -132,11 +132,7 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
     assert_eq!(client.selected_session(), Some(1));
     let (mut seen, mut banner) = (dimmed, 1.0_f32);
     for _ in 0..60 {
-        assert_eq!(
-            held_frame(&rt),
-            held,
-            "no recovery scale or exiting copy"
-        );
+        assert_eq!(held_frame(&rt), held, "no recovery scale or exiting copy");
         assert_eq!(header(&rt), title, "no overlapping outgoing header");
         assert_header_separated(&rt);
         let now = opacity(&rt);

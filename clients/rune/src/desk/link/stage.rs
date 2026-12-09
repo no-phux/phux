@@ -237,7 +237,10 @@ impl Desk {
         }
         let held = self.holding().is_some();
         let stage = &mut self.link.stage;
-        stage.visible = pending && !held && waits(&standing) && stage.step > WaitStep::Quiet;
+        // Never over a held picture, nor while it fades out: one message
+        // at a time, the banner's until the picture has gone.
+        let covered = stage.held.is_some();
+        stage.visible = pending && !covered && waits(&standing) && stage.step > WaitStep::Quiet;
         if stage.step != before {
             stage.fade = Fade::appear();
         }
@@ -266,6 +269,11 @@ impl Desk {
     /// A desktop without a layout stands on the ground: it fades in when
     /// the layout goes and out when one comes, never cut under a picture.
     fn tend_ground(&mut self, now: f64, tx: &mut Tx) -> bool {
+        // Under a held picture it stays as it was: the picture is dimmed,
+        // and a ground coming or going would show through it.
+        if self.holding().is_some() {
+            return false;
+        }
         let want = self.phone.is_none() && self.connection.layout.is_none();
         let ground = &mut self.link.stage.ground;
         let drawn = matches!(ground, Some((None, _)));
@@ -284,6 +292,11 @@ impl Desk {
     /// Each pane's own wait and first frame: a wait shown stays a moment,
     /// and a grid that arrives where the ground showed fades in over it.
     fn tend_panes(&mut self, now: f64, tx: &mut Tx) -> bool {
+        // The new host's panes wait unseen under the last one's picture:
+        // none shows a wait, nor fades in, as that picture gives way.
+        if self.held_switch().is_some() {
+            return false;
+        }
         let leaves = self.stage_leaves();
         let mut changed = false;
         for id in &leaves {
@@ -311,7 +324,9 @@ impl Desk {
             if framed {
                 let waited = fades.waits.remove(id).is_some();
                 if fades.bare.remove(id) || waited {
-                    fades.reveals.insert(id.clone(), (now + FADING, Fade::appear()));
+                    fades
+                        .reveals
+                        .insert(id.clone(), (now + FADING, Fade::appear()));
                     tx.wake_after(Duration::from_secs_f64(FADING));
                     changed = true;
                 }
@@ -328,7 +343,8 @@ impl Desk {
     /// A pane whose wait showed a moment ago keeps it on the stage, even
     /// with its first frame here: a wait never blinks.
     pub(crate) fn pane_wait_holds(&self, id: &ResourceId) -> bool {
-        (self.link.stage.panes.waits.get(id)).is_some_and(|(at, _)| self.clock < at + PANE_WAIT_LEAST)
+        (self.link.stage.panes.waits.get(id))
+            .is_some_and(|(at, _)| self.clock < at + PANE_WAIT_LEAST)
     }
 
     fn tend_banner(&mut self, now: f64, tx: &mut Tx) -> bool {
@@ -361,10 +377,14 @@ impl Desk {
         if self.phone.is_some() {
             return None;
         }
-        let keyboard = self.keyboard();
+        // Under a switch's held picture, the new host's focus isn't drawn.
+        let keyboard = self.keyboard().filter(|_| self.held_switch().is_none());
         let held = self.link.stage.held.as_ref();
-        let own = keyboard.and_then(|(_, view)| self.connection.client.as_ref()?.acquire_view(view?));
-        let focus = keyboard.map(|(id, _)| id).or_else(|| held.map(|held| &held.focus))?;
+        let own =
+            keyboard.and_then(|(_, view)| self.connection.client.as_ref()?.acquire_view(view?));
+        let focus = keyboard
+            .map(|(id, _)| id)
+            .or_else(|| held.map(|held| &held.focus))?;
         let frame = own.or_else(|| self.held_frame(focus))?;
         if !frame.cursor.visible || frame.cursor.row >= frame.rows / 3 {
             return None;
@@ -410,7 +430,13 @@ impl Desk {
             stage.ground.as_ref().and_then(|(until, _)| *until),
             self.link.stage.held.as_ref().and_then(|held| held.leaving),
         ];
-        let panes = self.link.stage.panes.reveals.values().map(|(until, _)| *until);
+        let panes = self
+            .link
+            .stage
+            .panes
+            .reveals
+            .values()
+            .map(|(until, _)| *until);
         ends.into_iter().flatten().chain(panes).reduce(f64::min)
     }
 }

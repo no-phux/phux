@@ -59,7 +59,11 @@ impl Fade {
         if t.motion.reduced || self.landed {
             return Duration::ZERO;
         }
-        let spring = if self.out { springs.exit } else { springs.enter };
+        let spring = if self.out {
+            springs.exit
+        } else {
+            springs.enter
+        };
         Duration::from_secs_f32(spring.duration.max(0.0))
     }
 
