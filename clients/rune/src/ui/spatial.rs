@@ -36,7 +36,7 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     };
     // At once both ways: a held terminal never fades in on recovery.
     let content = if desk.offline() {
-        content.live_opacity(&rune::Live::new(super::phone::OFFLINE))
+        content.live_opacity(&rune::Live::new(super::tokens::OFFLINE_OPACITY))
     } else {
         content
     };

@@ -104,7 +104,11 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
     let dimmed: Vec<_> = held
         .iter()
         .map(|&(rect, opacity, scale, exiting)| {
-            let opacity = if phone { crate::ui::OFFLINE } else { opacity };
+            let opacity = if phone {
+                crate::ui::tokens::OFFLINE_OPACITY
+            } else {
+                opacity
+            };
             (rect, opacity, scale, exiting)
         })
         .collect();

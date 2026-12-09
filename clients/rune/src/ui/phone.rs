@@ -72,10 +72,6 @@ pub(super) fn top_bar_slot() -> f32 {
     s.touch_min + s.s1
 }
 
-/// How much of the terminal, and of what needs its server, shows while the
-/// link is down ([`Desk::offline`]): there, but plainly not live.
-pub(crate) const OFFLINE: f32 = 0.45;
-
 /// The top bar's capsule and the gap under it: where a banner starts.
 pub(super) fn top_bar_height() -> f32 {
     top_bar_slot() + phux_design::tokens::SPACE.s2

@@ -40,8 +40,6 @@ mod palette;
 mod pane_marks;
 mod panes;
 mod phone;
-#[cfg(test)]
-pub(crate) use phone::OFFLINE;
 pub(crate) use phone::edge_color as phone_edge_color;
 pub(crate) use phone::navigation::native_menu as phone_menu;
 mod playground;

@@ -77,6 +77,10 @@ impl Paint for Rgb8 {
 /// Space between the terminal area's edge and its grid: the terminal's
 /// own inset, not chrome spacing.
 pub(crate) const TERMINAL_PAD: f32 = 10.0;
+
+/// How much of a terminal, and of the controls that need its server, shows
+/// while the link is down (`Desk::offline`): there, but plainly not live.
+pub(crate) const OFFLINE_OPACITY: f32 = 0.45;
 pub(crate) use layout::{SHEET, SheetWidth};
 /// The chrome's mono face (bundled in `grid::FONTS`).
 pub(crate) const MONO: Family = Family::Named("Paper Mono");
