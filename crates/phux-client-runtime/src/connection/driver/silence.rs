@@ -66,7 +66,7 @@ mod tests {
             .and_then(|l| l.local_addr())
             .expect("free port")
             .port();
-        let mut target = Target::quic(&format!("127.0.0.1:{port}"));
+        let mut target = Target::quic(format!("127.0.0.1:{port}"));
         target.name = "mini".to_owned();
         let why = said(explain(&target, silence(&target)).await);
         assert!(why.starts_with(&format!("mini {NOT_LISTENING}")), "{why}");
