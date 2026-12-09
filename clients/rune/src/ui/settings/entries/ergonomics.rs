@@ -18,7 +18,7 @@ pub(super) const SQUARE_CORNERS: Spec = Spec {
 pub(super) const GLASS: Spec = Spec {
     category: Category::Appearance,
     title: "Liquid Glass",
-    detail: |_| "Glass behind the window chrome. Accessibility contrast settings take priority.",
+    detail: |_| "Glass behind the window chrome. Reduce Transparency and Increase Contrast take priority.",
     aliases: "glass transparency material native macos blur",
     shown: |d| cfg!(target_os = "macos") && desktop_only(d),
     managed: |d| d.file.glass.is_some(),
@@ -28,7 +28,7 @@ pub(super) const GLASS: Spec = Spec {
 pub(super) const MOTION: Spec = Spec {
     category: Category::Appearance,
     title: "Animation",
-    detail: |_| "Snappy is a little faster. Reduce Motion in System Settings always turns motion off.",
+    detail: |_| "Snappy is a little faster. The system's Reduce Motion setting always turns motion off.",
     aliases: "motion animation speed snappy natural off springs reduce fast slow",
     shown: always,
     managed: |d| d.file.motion.is_some(),
