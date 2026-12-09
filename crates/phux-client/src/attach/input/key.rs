@@ -31,6 +31,12 @@ pub(super) fn c0_or_ascii_to_key(b: u8) -> Option<KeyEvent> {
         // Legacy Ctrl-] (the native-client detach chord). Kitty hosts send
         // CSI 93;5u, but ordinary VT hosts send this C0 byte.
         0x1D => Some(make_named_key(PhysicalKey::BracketRight, ModSet::CTRL)),
+        // The other legacy Ctrl punctuation: Ctrl-Space (NUL), Ctrl-\,
+        // Ctrl-^ and Ctrl-/ (also Ctrl-_).
+        0x00 => Some(make_named_key(PhysicalKey::Space, ModSet::CTRL)),
+        0x1C => Some(make_named_key(PhysicalKey::Backslash, ModSet::CTRL)),
+        0x1E => Some(make_named_key(PhysicalKey::Digit6, ModSet::CTRL)),
+        0x1F => Some(make_named_key(PhysicalKey::Slash, ModSet::CTRL)),
         // Ctrl-A..Ctrl-Z (skipping the dedicated mappings above and ESC). LF
         // (0x0A) lands here as Ctrl+J → letter 'J'.
         0x01..=0x1A if b != 0x08 && b != 0x09 && b != 0x0D => {

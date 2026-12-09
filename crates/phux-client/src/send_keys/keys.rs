@@ -91,7 +91,7 @@ fn parse_spec(arg: &str) -> Result<Spec, String> {
     let mut chars = key.chars();
     match (chars.next(), chars.next()) {
         (None, _) => Err(format!("`{arg}` names no key after its modifier")),
-        (Some(c), None) if c.is_ascii() => Ok(Spec::Bytes(modified_char(c, &mods))),
+        (Some(c), None) if c.is_ascii() => modified_char(c, &mods).map(Spec::Bytes),
         (Some(_), None) => Err("a modifier takes one ASCII character or a key name".to_owned()),
         _ => key_name(key).map_or_else(
             || Err(mistyped_key(key).unwrap_or_else(|| format!("`{key}` is not a key name"))),
@@ -115,18 +115,29 @@ fn split_modifiers(arg: &str) -> (String, &str) {
 
 /// The bytes for one ASCII character under `mods`: Shift upper-cases, Ctrl
 /// makes a control byte, Meta prefixes ESC.
-fn modified_char(c: char, mods: &str) -> Vec<u8> {
+fn modified_char(c: char, mods: &str) -> Result<Vec<u8>, String> {
     let mut byte = c as u8;
     if mods.contains('S') {
         byte = byte.to_ascii_uppercase();
     }
     if mods.contains('C') {
-        byte = byte.to_ascii_uppercase() & 0x1f;
+        byte = ctrl_byte(byte).ok_or_else(|| format!("Ctrl has no control byte for `{c}`"))?;
     }
-    if mods.contains('M') {
+    Ok(if mods.contains('M') {
         vec![0x1b, byte]
     } else {
         vec![byte]
+    })
+}
+
+/// The control byte a terminal sends for Ctrl plus `byte`: `@`, letters and
+/// `[ \ ] ^ _` drop to C0, `/` is `_` and `?` is DEL.
+const fn ctrl_byte(byte: u8) -> Option<u8> {
+    match byte.to_ascii_uppercase() {
+        b @ b'@'..=b'_' => Some(b & 0x1f),
+        b'/' => Some(0x1f),
+        b'?' => Some(0x7f),
+        _ => None,
     }
 }
 
@@ -266,6 +277,9 @@ mod tests {
             ("c-a", b"\x01"),
             ("M-x", b"\x1bx"),
             ("C-M-a", b"\x1b\x01"),
+            ("C-\\", b"\x1c"),
+            ("C-/", b"\x1f"),
+            ("C-?", b"\x7f"),
         ] {
             let mut parser = StdinParser::default();
             let mut expected = parser.feed(bytes);
@@ -346,6 +360,8 @@ mod tests {
             "M-hello",
             "S-PageUpp",
             "C-\u{e9}",
+            "C-1",
+            "C-;",
         ] {
             let err = check_keys(&args(&["ok", spec])).expect_err(spec);
             assert_eq!((err.index, err.spec.as_str()), (1, spec));
@@ -377,6 +393,34 @@ mod tests {
                     .all(|event| matches!(event, InputEvent::Key(key) if key.text.is_some())),
                 "{word} must be typed as text"
             );
+        }
+    }
+
+    /// What a legacy pane's program reads for each Ctrl punctuation chord,
+    /// through the server's key encoder.
+    #[test]
+    fn ctrl_punctuation_reaches_a_legacy_pane_as_its_control_byte() {
+        let terminal = libghostty_vt::Terminal::new(80, 24).expect("terminal");
+        let mut encoder = phux_terminal::input::PerTerminalKeyEncoder::new().expect("encoder");
+        for (spec, byte) in [
+            ("C-[", 0x1b),
+            ("C-\\", 0x1c),
+            ("C-]", 0x1d),
+            ("C-^", 0x1e),
+            ("C-_", 0x1f),
+            ("C-/", 0x1f),
+            ("C-@", 0x00),
+        ] {
+            let bytes: Vec<u8> = one(spec)
+                .iter()
+                .flat_map(|event| match event {
+                    InputEvent::Key(key) => {
+                        encoder.encode(key, &terminal).expect("encode").to_vec()
+                    }
+                    other => panic!("{spec}: {other:?}"),
+                })
+                .collect();
+            assert_eq!(bytes, [byte], "{spec}");
         }
     }
 
