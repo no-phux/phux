@@ -59,15 +59,23 @@ impl ServerState {
         self.report_agent_asked(terminal, AskedSource::Stream, payload)
     }
 
-    /// Retract `source`'s question for `terminal` (only its own).
+    /// Retract `source`'s question for `terminal` (only its own). A phone
+    /// is pushed the next ask on the pane even if it reuses the id.
     pub(crate) fn retract_agent_asked(
         &mut self,
         terminal: ResourceId,
         source: AskedSource,
     ) -> Option<AskedPayload> {
-        self.app_slot_mut::<AgentState>()
+        let retracted = self
+            .app_slot_mut::<AgentState>()
             .asked
-            .retract(terminal, source)
+            .retract(terminal, source);
+        if retracted.is_some()
+            && let Some(pane) = self.idspace.resource_wire(terminal).cloned()
+        {
+            self.push_grants_mut().forget_pane(&pane);
+        }
+        retracted
     }
 
     /// The pane's agent record moves from `before` to `after` (`None`: the

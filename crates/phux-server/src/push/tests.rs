@@ -30,32 +30,33 @@ fn only_absent_devices_are_pushed_and_only_once_per_ask() {
     let mut s = ServerState::new();
     let key = format!("{PUSH_GRANT_KEY_PREFIX}phone-1");
     s.metadata_set(&Scope::Global, &key, value("https://push.example/v1/push"));
+    let pane = WireResourceId::local(1);
     assert!(s.push_grants_mut().register(&key, ClientId(7)));
     s.set_client_connection_cancellation(ClientId(7), tokio_util::sync::CancellationToken::new());
     assert!(
-        targets(&mut s, Notice::Ask("q1")).is_empty(),
+        targets(&mut s, Notice::Ask(&pane, "q1")).is_empty(),
         "a live setter is not pushed"
     );
 
     s.forget_connection(ClientId(7));
     assert_eq!(
-        targets(&mut s, Notice::Ask("q1")).len(),
+        targets(&mut s, Notice::Ask(&pane, "q1")).len(),
         1,
         "an absent setter is pushed"
     );
     assert!(
-        targets(&mut s, Notice::Ask("q1")).is_empty(),
+        targets(&mut s, Notice::Ask(&pane, "q1")).is_empty(),
         "the same ask is not pushed twice"
     );
     assert_eq!(
-        targets(&mut s, Notice::Ask("q2")).len(),
+        targets(&mut s, Notice::Ask(&pane, "q2")).len(),
         1,
         "a new ask pushes again"
     );
 
     s.push_grants_mut().forget(&key);
     s.metadata_delete(&Scope::Global, &key);
-    assert!(targets(&mut s, Notice::Ask("q3")).is_empty());
+    assert!(targets(&mut s, Notice::Ask(&pane, "q3")).is_empty());
 }
 
 #[test]
@@ -217,7 +218,7 @@ async fn a_finished_agent_is_pushed_once_per_run_to_absent_devices_that_opted_in
     }
     s.metadata_delete(&pane, key);
     assert_eq!(
-        targets(&mut s, Notice::Ask("q1")).len(),
+        targets(&mut s, Notice::Ask(&WireResourceId::local(7), "q1")).len(),
         2,
         "asks are untouched"
     );
@@ -342,9 +343,74 @@ async fn a_hook_ask_is_answered_by_its_agent_moving_on() {
     assert!(bodies.iter().all(|body| body["action"] == "open"));
 }
 
+/// A hook's asks all carry the empty id. Re-reported while still pending,
+/// the ask is pushed once; retracted (its agent reports `working`), the same
+/// ask asked again is pushed again (#3321).
+#[tokio::test(flavor = "current_thread")]
+async fn a_retracted_ask_asked_again_is_pushed_again() {
+    use phux_agent_session::asked::{AskedPayload, AskedSource};
+    use phux_protocol::wire::frame::RESOURCE_AGENT_KEY;
+    let (url, seen) = gateway().await;
+    let state = SharedState::new();
+    let (terminal, wire) = state.with_mut(|s| {
+        s.metadata_set(
+            &Scope::Global,
+            &format!("{PUSH_GRANT_KEY_PREFIX}phone"),
+            value(&url),
+        );
+        let (_, terminal) = s.seed_session("main");
+        (terminal, s.idspace.intern_resource(terminal))
+    });
+    let pane = Scope::Resource(wire.clone());
+    let set_record = |state_name| {
+        state.with_mut(|s| s.metadata_set(&pane, RESOURCE_AGENT_KEY, record(state_name)));
+    };
+    let ask = |elapsed_seconds| {
+        let payload = AskedPayload {
+            id: String::new(),
+            question: "Claude needs attention".to_owned(),
+            suggestions: Vec::new(),
+            elapsed_seconds,
+        };
+        let transition =
+            state.with_mut(|s| s.report_agent_asked(terminal, AskedSource::Hook, payload));
+        if let Some(payload) = transition.emit_payload() {
+            crate::runtime::connections::broadcast_event(
+                &state,
+                Some(&wire),
+                &payload.into_event(),
+            );
+        }
+    };
+    let replies = || {
+        seen.lock()
+            .expect("lock")
+            .iter()
+            .filter(|body| body["action"] == "reply")
+            .count()
+    };
+
+    set_record("blocked");
+    ask(None);
+    // Still pending: the same ask again, and an update under the same id.
+    ask(None);
+    ask(Some(5));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(replies(), 1, "a pending ask is pushed once");
+
+    set_record("working");
+    set_record("blocked");
+    ask(None);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(replies(), 2, "the ask asked again is pushed again");
+}
+
 #[test]
 fn an_ask_notice_asks_for_a_reply() {
-    assert_eq!(wire_notice(Notice::Ask("q1")), ("reply", Some("q1")));
+    assert_eq!(
+        wire_notice(Notice::Ask(&WireResourceId::local(1), "q1")),
+        ("reply", Some("q1"))
+    );
 }
 
 /// A hold reaches every absent device as `approve` with its approval id,

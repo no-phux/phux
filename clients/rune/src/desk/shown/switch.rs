@@ -287,6 +287,14 @@ impl Desk {
     }
 }
 
+/// The alert sound for input a switch can't take.
+#[cfg_attr(
+    all(not(target_os = "macos"), not(test)),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "only the Mac plays a sound; elsewhere `dock::play` is const"
+    )
+)]
 fn refuse() {
     crate::dock::play(&crate::alerts::Sound::Alert);
 }
