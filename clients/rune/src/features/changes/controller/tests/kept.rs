@@ -2,6 +2,10 @@
 //! files and the sheet's size, a pick keeps the last diff until the next
 //! one lands, and the first read already stands at the sheet's full size.
 //! Each says it is waiting only once that takes long enough to notice.
+//! The diff on screen keeps its own file's name over it, and the next
+//! file's starts at its top.
+
+use std::fmt::Write as _;
 
 use super::*;
 use crate::ui::delay::SHOW_AFTER;
@@ -73,7 +77,10 @@ fn a_refresh_keeps_the_files_and_says_so_only_once_it_is_slow() {
     assert!(rt.find("changes-diff").is_some(), "the diff stays");
     assert!(!crate::ui::shows(&rt, "Reading"), "no loading words");
     assert_eq!(seen(&rt, "changes-refreshing"), Some(0.0), "quiet at first");
-    assert!((sheet_h(&rt) - before).abs() <= 0.5, "the sheet keeps its size");
+    assert!(
+        (sheet_h(&rt) - before).abs() <= 0.5,
+        "the sheet keeps its size"
+    );
     play(&mut rt, 0.5);
     assert!(
         seen(&rt, "changes-refreshing").is_some_and(|o| o > 0.9),
@@ -104,7 +111,10 @@ fn a_pick_keeps_the_last_diff_until_the_next_lands() {
     assert!(rt.state.connection.changes.diff_stale());
     play(&mut rt, SHOW_AFTER - 0.05);
     assert!(!crate::ui::shows(&rt, "Reading file diff"));
-    assert!(rt.find(crate::desk::DIFF_SELECTION).is_some(), "the last diff");
+    assert!(
+        rt.find(crate::desk::DIFF_SELECTION).is_some(),
+        "the last diff"
+    );
     assert_eq!(seen(&rt, "changes-diff-stale"), Some(0.0));
     play(&mut rt, 0.5);
     assert!(seen(&rt, "changes-diff-stale").is_some_and(|o| o > 0.9));
@@ -113,4 +123,85 @@ fn a_pick_keeps_the_last_diff_until_the_next_lands() {
     play(&mut rt, 0.5);
     assert!(!rt.state.connection.changes.diff_stale());
     assert_eq!(seen(&rt, "changes-diff-stale"), None);
+}
+
+/// A long diff of `path`: more lines than the pane shows.
+fn long_diff(path: &str) -> CheckoutAnswer {
+    let lines: String = (0..80).fold(String::new(), |mut out, i| {
+        let _ = writeln!(out, "+{path}-line-{i:02}");
+        out
+    });
+    CheckoutAnswer::Diff(CheckoutDiff {
+        path: path.to_owned(),
+        area: CheckoutArea::Unstaged,
+        text: format!("@@ -0,0 +1,80 @@\n{lines}"),
+        truncated: false,
+        binary: false,
+    })
+}
+
+/// The name over the diff on screen.
+fn diff_title(rt: &Runtime<Desk>) -> String {
+    let title = crate::ui::element(rt, "changes-diff-title");
+    title.text.unwrap_or_default()
+}
+
+/// How far the diff pane is read down: zero at its top.
+fn read_down(rt: &Runtime<Desk>) -> f32 {
+    let pane = crate::ui::element(rt, crate::desk::DIFF_PANE).rect[1];
+    pane - crate::ui::element(rt, "changes-diff-title").rect[1]
+}
+
+/// Answer the status read out with files `a` and `b`, then the diff of
+/// `file` it asks for with a long one.
+fn answer(client: &Client, rt: &mut Runtime<Desk>, file: &str) {
+    use CheckoutArea::Unstaged;
+    let id = request(client, &CheckoutRequest::Status);
+    reply(
+        client,
+        id,
+        status(vec![entry("a", Unstaged), entry("b", Unstaged)]),
+    );
+    poll(rt);
+    let id = diff_request(client, file, Unstaged);
+    reply(client, id, long_diff(file));
+    poll(rt);
+    play(rt, 0.5);
+}
+
+fn read_to(rt: &mut Runtime<Desk>, y: f32) {
+    rt.update(|_, tx| tx.scroll_to_instant(crate::desk::DIFF_PANE, 0.0, y));
+    rt.frame(0.0);
+}
+
+#[test]
+fn a_pick_keeps_the_last_files_name_over_its_lines_and_starts_the_next_at_its_top() {
+    let (client, mut rt) = fixture(true);
+    open(&mut rt);
+    answer(&client, &mut rt, "a");
+    let top = read_down(&rt);
+    read_to(&mut rt, 100_000.0);
+    assert!(read_down(&rt) - top > 100.0, "a is read well down");
+    press(&mut rt, Key::Down);
+    let id = diff_request(&client, "b", CheckoutArea::Unstaged);
+    play(&mut rt, SHOW_AFTER - 0.05);
+    assert_eq!(rt.state.connection.changes.picked, 1, "b is picked at once");
+    assert_eq!(diff_title(&rt), "a", "a's lines stay under a's name");
+    reply(&client, id, long_diff("b"));
+    poll(&mut rt);
+    play(&mut rt, 0.5);
+    assert_eq!(diff_title(&rt), "b");
+    let down = read_down(&rt);
+    assert!((down - top).abs() < 0.5, "b starts at its top: {down}");
+    // A refresh of the same file keeps where it is read to.
+    read_to(&mut rt, 200.0);
+    let kept = read_down(&rt);
+    assert!(kept - top > 100.0);
+    press(&mut rt, Key::Text("r".into()));
+    answer(&client, &mut rt, "b");
+    let down = read_down(&rt);
+    assert!(
+        (down - kept).abs() < 0.5,
+        "a refresh keeps its place: {down}"
+    );
 }

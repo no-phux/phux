@@ -26,7 +26,17 @@ pub struct Changes {
     /// The picked file's diff, or why there is none. `None` until the
     /// first one; a pick or refresh keeps it, stale, until the next.
     pub diff: Option<Result<Diff, String>>,
+    /// The file [`Self::diff`] is of, which a pick moves ahead of.
+    diff_of: Option<File>,
+    /// The file the diff request out is for.
+    asked: Option<File>,
+    /// The diff on screen became another file's since the window last
+    /// looked, so its pane starts again at the top.
+    moved: bool,
 }
+
+/// A file in the checkout: its path, and which side of the index.
+type File = (String, CheckoutArea);
 
 impl Changes {
     pub fn open(&mut self, terminal: ResourceId) {
@@ -59,6 +69,25 @@ impl Changes {
         self.diff.is_some() && (self.diff_request != 0 || self.status_request != 0)
     }
 
+    /// The listed file the diff on screen is of: until a pick's diff
+    /// lands, the one picked before, so its name stays over its lines.
+    pub fn diff_row(&self) -> Option<&Row> {
+        let (path, area) = self.diff_of.as_ref()?;
+        (self.rows().iter()).find(|row| &row.path == path && row.area == *area)
+    }
+
+    /// Whether the diff on screen became another file's since the last
+    /// call: its pane then starts at the top.
+    pub const fn take_moved(&mut self) -> bool {
+        std::mem::replace(&mut self.moved, false)
+    }
+
+    /// The diff on screen is now `file`'s.
+    fn diff_is_of(&mut self, file: Option<File>) {
+        self.moved |= file.is_some() && file != self.diff_of;
+        self.diff_of = file;
+    }
+
     /// Read once; the diff follows the status answer, never a timer. What
     /// is on screen stays there until the answer replaces it.
     pub fn refresh(&mut self, client: Option<&Client>, connected: bool) {
@@ -67,10 +96,12 @@ impl Changes {
             .get(self.picked)
             .map(|row| (row.path.clone(), row.area));
         self.diff_request = 0;
+        self.asked = None;
         self.status_request = self.ask(client, CheckoutRequest::Status);
         if self.status_request == 0 {
             self.listing = Some(Err(presentation::unsent(connected).to_owned()));
             self.diff = None;
+            self.diff_is_of(None);
         }
     }
 
@@ -86,19 +117,26 @@ impl Changes {
     fn ask_diff(&mut self, client: Option<&Client>, connected: bool) {
         let Some(row) = self.rows().get(self.picked) else {
             self.diff_request = 0;
+            self.asked = None;
             self.diff = None;
+            self.diff_is_of(None);
             return;
         };
         let (path, area) = (row.path.clone(), row.area);
+        let file = Some((path.clone(), area));
         self.diff_request = self.ask(client, CheckoutRequest::Diff { path, area });
         // A request out keeps the last diff on screen, stale, until it answers.
-        match (self.diff_request, area) {
-            (0, CheckoutArea::Unknown) => {
-                self.diff = Some(Err("This version can't show that kind of change.".into()));
+        let unsent = match (self.diff_request, area) {
+            (0, CheckoutArea::Unknown) => "This version can't show that kind of change.",
+            (0, _) => presentation::unsent(connected),
+            _ => {
+                self.asked = file;
+                return;
             }
-            (0, _) => self.diff = Some(Err(presentation::unsent(connected).to_owned())),
-            _ => {}
-        }
+        };
+        self.asked = None;
+        self.diff = Some(Err(unsent.to_owned()));
+        self.diff_is_of(file);
     }
 
     /// Drain the runtime's replies; stale or closed-panel requests don't count.
@@ -124,6 +162,8 @@ impl Changes {
         } else if answer.request_id == self.diff_request {
             self.diff_request = 0;
             self.diff = Some(presentation::diff_of(&answer.outcome));
+            let file = self.asked.take();
+            self.diff_is_of(file);
         } else {
             return false;
         }

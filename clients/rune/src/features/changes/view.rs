@@ -225,9 +225,12 @@ fn run(kind: Line, lines: &str, t: &Tokens) -> El {
     )
 }
 
-fn diff_pane(file: &Row, changes: &Changes, waits: &Waits, t: &Tokens) -> El {
+/// The diff on screen under its own file's name: `picked`'s once it
+/// lands, the file picked before's until then.
+fn diff_pane(picked: &Row, changes: &Changes, waits: &Waits, t: &Tokens) -> El {
     let diff = changes.diff.as_ref();
-    let pane = scrolls("changes-diff")
+    let file = changes.diff_row().unwrap_or(picked);
+    let pane = scrolls(crate::desk::DIFF_PANE)
         .grow(1.0)
         .min_w(0.0)
         .pb(t.space.s2)
