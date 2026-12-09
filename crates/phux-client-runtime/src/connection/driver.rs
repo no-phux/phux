@@ -18,6 +18,7 @@ use crate::control::{ControlError, Status};
 
 pub(crate) mod frames;
 mod ping;
+mod silence;
 
 /// How long an attached session may sit with no inbound bytes before a probe.
 /// A busy session never reaches it: any inbound frame pushes the deadline out.
@@ -102,7 +103,8 @@ pub async fn run_session(
             backoff = options.ladder.floor;
         }
         trace.record(end_phase(&tried.end));
-        match finish_attempt(&shared, tried.end, attempts, options.initial_attempts) {
+        let end = silence::explain(&target, tried.end).await;
+        match finish_attempt(&shared, end, attempts, options.initial_attempts) {
             Decision::Stop => {
                 trace.record("session_ended");
                 wake();
@@ -295,8 +297,7 @@ async fn run_connection(
     let name = target.name.as_str();
     let started = std::time::Instant::now();
     trace::phase("dial_started");
-    // Debug, not info: a redial ladder repeats both lines every attempt, and
-    // a client reports the outcome through its status.
+    // Debug: a redial repeats both lines; the status reports the outcome.
     tracing::debug!(host = name, transport = target.transport.label(), "dialing");
     // A dial runs to `dial_timeout` against a host that accepts and then says
     // nothing. Racing the close signal is what keeps teardown bounded by the

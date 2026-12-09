@@ -3,7 +3,7 @@
 
 use phux_client_runtime::connection::ssh_sign_in_refused;
 use phux_client_runtime::control::Status;
-use phux_client_runtime::reconnect::{AUTHORITY_CHANGED, is_fatal_refusal_detail};
+use phux_client_runtime::reconnect::{AUTHORITY_CHANGED, NOT_LISTENING, is_fatal_refusal_detail};
 
 use super::{BANNER_AFTER, Desk, Instant, incompatible};
 
@@ -17,7 +17,9 @@ pub(super) const UNPAIRED: &str = "This computer no longer accepts this phone. P
 pub(super) fn plainly(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     incompatible(error).unwrap_or_else(|| {
-        if is_fatal_refusal_detail(error) {
+        if error.contains(NOT_LISTENING) {
+            "The host is up, but phux isn't running there.".to_owned()
+        } else if is_fatal_refusal_detail(error) {
             "This host no longer accepts this computer.".to_owned()
         } else if ssh_sign_in_refused(error) {
             "The ssh sign-in was refused or cancelled.".to_owned()
@@ -42,6 +44,25 @@ pub(super) fn reach_hint(name: &str) -> String {
     format!("Check that Tailscale is on and {name} is awake.")
 }
 
+/// What to do once phux on the phone's computer has stopped: the computer
+/// answered, its server didn't.
+fn stopped_hint() -> String {
+    "Start phux there again, or wait for it to restart.".to_owned()
+}
+
+/// The phone's heading for a silent computer, `name`: phux stopped there,
+/// or the computer itself is out of reach. `None` when the words don't say.
+pub(super) fn quiet_title(error: &str, name: &str) -> Option<String> {
+    let words = plainly_on_phone(error, name);
+    if words == stopped_hint() {
+        Some(format!("phux on {name} stopped"))
+    } else if words == reach_hint(name) || words.starts_with("Can't find") {
+        Some(format!("Can't reach {name}"))
+    } else {
+        None
+    }
+}
+
 /// The same failure for the phone app, which has no CLI to send anyone to
 /// and knows its computer as `name`. Transport text never reaches the
 /// screen: what isn't recognised is only a connection problem.
@@ -59,6 +80,9 @@ pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
         )
     } else if is_fatal_refusal_detail(error) {
         UNPAIRED.to_owned()
+    } else if error.contains(NOT_LISTENING) {
+        // Before the silences: its probe's words keep the dial's.
+        stopped_hint()
     } else if says(&[
         "could not resolve",
         "failed to lookup address",
@@ -71,7 +95,7 @@ pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
     } else if says(&["did not answer", "no answer", "timed out"]) {
         reach_hint(name)
     } else if says(&["refused", "no such file"]) {
-        format!("{name} is awake, but phux isn't answering on it.")
+        stopped_hint()
     } else {
         format!("Check that {name} is awake and phux is running there.")
     }
@@ -248,13 +272,28 @@ impl Desk {
         })
     }
 
+    /// The phone's heading for its silent computer ([`quiet_title`]), from
+    /// the failure `standing` and `banner` word. Never over the server's
+    /// own parting words.
+    pub fn quiet_title(&self) -> Option<String> {
+        if self.native.is_none() || self.link.ended.is_some() {
+            return None;
+        }
+        let last = || self.connection.client.as_ref()?.last_error();
+        let error = self.connection.error.clone().or_else(last)?;
+        quiet_title(&error, self.machines.label())
+    }
+
+    /// Panes on screen have stopped updating: the banner is up, the
+    /// terminal dims and what needs the server waits.
+    pub fn offline(&self) -> bool {
+        self.connection.shown.is_some() && !self.link_is_up() && self.link.is_down_for(BANNER_AFTER)
+    }
+
     /// What to say over panes that have stopped updating. Silent for the
     /// first moment of any drop.
     pub fn banner(&self) -> Option<Banner> {
-        if self.connection.shown.is_none()
-            || self.link_is_up()
-            || !self.link.is_down_for(BANNER_AFTER)
-        {
+        if !self.offline() {
             return None;
         }
         if self.stuck() {

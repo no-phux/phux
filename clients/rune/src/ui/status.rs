@@ -230,7 +230,7 @@ fn said(desk: &Desk, standing: &Standing) -> (String, String) {
     let on_phone = desk
         .native
         .as_ref()
-        .and_then(|_| phone::words(standing, machine, desk.unpaired()));
+        .and_then(|_| phone::words(standing, machine, desk.unpaired(), desk.quiet_title()));
     on_phone.unwrap_or_else(|| {
         let (title, detail) = words(standing, machine, desk.machines.current.is_some());
         (title.to_owned(), detail)
@@ -436,7 +436,11 @@ pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
     let remote = desk.machines.current.is_some();
     let (lost, why) = match &banner {
         // Short, so a narrow window still shows the state.
-        Banner::Reconnecting(why) => (format!("Reconnecting to {machine}…"), why.clone()),
+        // A phone that knows why names it, and still says it's on it.
+        Banner::Reconnecting(why) => desk.quiet_title().map_or_else(
+            || (format!("Reconnecting to {machine}…"), why.clone()),
+            |title| (title, format!("Reconnecting… {why}")),
+        ),
         Banner::Stuck(standing) => said(desk, standing),
     };
     // The phone app has no updater to check with.
