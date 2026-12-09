@@ -6,6 +6,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
+mod kept;
 mod retirement;
 
 fn crc(bytes: &[u8]) -> u32 {

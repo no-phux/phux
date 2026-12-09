@@ -81,10 +81,10 @@ impl Desk {
             return false;
         };
         document.subscription = Subscription::Unrequested;
-        document.invalidate_surface();
         document.viewer = None;
         document.seq = None;
-        document.body = Body::Pending;
+        // A picture already drawn stays, veiled, until the reattach's next.
+        document.detach_surface();
         true
     }
 

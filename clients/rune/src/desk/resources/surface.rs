@@ -54,6 +54,9 @@ impl Resources {
 pub(super) struct Surface {
     pub(super) flight: Option<Decode>,
     pub(super) pending: Option<Vec<u8>>,
+    /// The picture on screen is from before a detach: it stays, veiled,
+    /// until the producer's next one lands.
+    stale: bool,
     #[cfg(test)]
     pub(super) started: usize,
 }
@@ -71,6 +74,24 @@ fn complete(image: &rune::Image) -> bool {
 }
 
 impl Document {
+    /// The picture shown is the last one from before a detach.
+    pub(crate) const fn surface_stale(&self) -> bool {
+        self.surface.stale
+    }
+
+    /// The producer went away. A picture it already drew stays on screen,
+    /// stale, until a reattach brings the next; anything less waits again.
+    pub(super) fn detach_surface(&mut self) {
+        self.invalidate_surface();
+        let drawn = matches!(&self.body, Body::Surface(image)
+            if complete(image) && image.error().is_none());
+        if drawn {
+            self.surface.stale = true;
+        } else {
+            self.body = Body::Pending;
+        }
+    }
+
     /// Bytes that start with a PNG, JPEG, GIF or WebP signature matching
     /// their content type (`document_view::raster_type`: PNG or JPEG for a
     /// surface, the declared type for a typed document). The cache would
@@ -85,11 +106,13 @@ impl Document {
     ) {
         if bytes.is_empty() {
             self.invalidate_surface();
+            self.surface.stale = false;
             self.body = Body::Empty;
             return;
         }
         let Some(cache) = images else {
             self.invalidate_surface();
+            self.surface.stale = false;
             self.body = Body::Invalid("Image decoder unavailable; reopen this window.".to_owned());
             return;
         };
@@ -141,6 +164,7 @@ impl Document {
         let job = self.surface.flight.take().filter(|job| job.present);
         let mut changed = job.is_some();
         if let Some(job) = job {
+            self.surface.stale = false;
             self.body = match job.image.error() {
                 Some(error) if self.detail.is_some() => {
                     Body::Invalid(format!("Invalid image: {error}"))
