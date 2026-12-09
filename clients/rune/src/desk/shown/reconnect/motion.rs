@@ -100,12 +100,20 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
     // A status-only fixture cannot reproduce this remount.
     client.with_control(ControlPlane::connection_opened);
     assert_eq!(client.selected_session(), None);
+    // The same picture, which a phone dims at once while it's offline.
+    let dimmed: Vec<_> = held
+        .iter()
+        .map(|&(rect, opacity, scale, exiting)| {
+            let opacity = if phone { crate::ui::OFFLINE } else { opacity };
+            (rect, opacity, scale, exiting)
+        })
+        .collect();
     for _ in 0..3 {
         poll_frame(&mut rt);
         assert_ne!(rt.state.page_key(), page, "real presentation identity loss");
         assert_eq!(
             held_frame(&rt),
-            held,
+            dimmed,
             "held picture during missing metadata"
         );
         assert_header_separated(&rt);

@@ -251,7 +251,7 @@ fn focused_tone(desk: &Desk, p: &Look) -> Color {
         .as_ref()
         .map(|shown| desk.activities.mark(&shown.resource));
     match mark {
-        Some(mark) if mark != crate::activity::Mark::None => face(mark, p).ink,
+        Some(mark) if mark != crate::activity::Mark::None && !desk.offline() => face(mark, p).ink,
         _ => p.roles.text.dim.paint(),
     }
 }
@@ -262,6 +262,12 @@ fn place_detail(desk: &Desk, session: &str) -> String {
         .shown
         .as_ref()
         .map(|shown| desk.activities.mark(&shown.resource).word());
+    // Offline, its last state is stale: say what the app is doing instead.
+    let state = if desk.offline() {
+        Some("reconnecting")
+    } else {
+        state
+    };
     let mut detail = state
         .filter(|word| !word.is_empty())
         .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
@@ -350,7 +356,8 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
             )),
         p,
     );
-    let new = hosted(desk, new, crate::mobile::Control::painted(key, label, true));
+    let control = crate::mobile::Control::painted(key, label, !desk.offline());
+    let new = hosted(desk, new, control);
     // One touch target tall: the strip spends no rows the terminal could.
     let strip = row()
         .key("phone-tab-strip")
@@ -360,8 +367,11 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         .center()
         .children(several.then_some(pills))
         .child(new);
-    // A modal owns the current group until it closes.
-    Some(if desk.modal().is_some() {
+    // A modal owns the current group until it closes; with the link down
+    // nothing here can reach the server.
+    Some(if desk.offline() {
+        strip.inert().opacity(super::OFFLINE)
+    } else if desk.modal().is_some() {
         strip.inert()
     } else {
         strip
@@ -431,9 +441,11 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
     let strip = strip.child(hosted(
         desk,
         new,
-        crate::mobile::Control::painted(key, label, true),
+        crate::mobile::Control::painted(key, label, !desk.offline()),
     ));
-    Some(if desk.modal().is_some() {
+    Some(if desk.offline() {
+        strip.inert().opacity(super::OFFLINE)
+    } else if desk.modal().is_some() {
         strip.inert()
     } else {
         strip
