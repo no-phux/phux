@@ -61,6 +61,11 @@ fn lines(policy: &MachinePolicy) -> Vec<String> {
         );
         lines.push(format!("{:<15}{state}", feature.name()));
     }
+    lines.push(match policy.websocket_origins() {
+        None => "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS".to_owned(),
+        Some(origins) if origins.is_empty() => "web pages      locked: none may connect".to_owned(),
+        Some(origins) => format!("web pages      only {}", origins.join(", ")),
+    });
     lines
 }
 
@@ -137,6 +142,7 @@ fn document(policy: &MachinePolicy) -> Value {
         "profile": policy.profile.as_ref().map(source_document),
         "managed_by": policy.managed_by(),
         "min_version": policy.min_version(),
+        "websocket_origins": policy.websocket_origins(),
         "version": env!("CARGO_PKG_VERSION"),
         "features": features,
         "warnings": policy.warnings(),
@@ -243,6 +249,7 @@ mod tests {
                 "pairing        locked: allow-remote is false",
                 "relaying       locked: allow-remote is false",
                 "forwarding     allowed",
+                "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS",
             ]
         );
     }
@@ -270,6 +277,7 @@ mod tests {
                 "pairing        allowed",
                 "relaying       locked: allow-relay is false (configuration profile)",
                 "forwarding     allowed",
+                "web pages      loopback pages and PHUX_WS_ALLOWED_ORIGINS",
             ]
         );
         let err = refusal(&policy, Feature::Relay).expect("locked");
@@ -279,5 +287,21 @@ mod tests {
             "relaying is turned off by the machine policy that Example IT manages on this \
              machine: allow-relay is false in /Library/Managed Preferences/sh.phux.policy.plist"
         );
+    }
+
+    #[test]
+    fn pinned_web_page_origins_show_in_text_and_json() {
+        let none = read("websocket-origins = []\n", 0o644);
+        assert_eq!(
+            lines(&none).last().map(String::as_str),
+            Some("web pages      locked: none may connect")
+        );
+        assert_eq!(document(&none)["websocket_origins"], serde_json::json!([]));
+        let some = read("websocket-origins = [\"https://a.example\"]\n", 0o644);
+        assert_eq!(
+            lines(&some).last().map(String::as_str),
+            Some("web pages      only https://a.example")
+        );
+        assert!(document(&read("", 0o644))["websocket_origins"].is_null());
     }
 }

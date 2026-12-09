@@ -26,6 +26,10 @@ pub struct ServerEnv {
     /// WebSocket listener admits beyond loopback ones (comma-separated, or
     /// `*`).
     pub ws_allowed_origins: Option<String>,
+    /// Not from the environment: the machine policy's `websocket-origins`,
+    /// which replaces loopback pages and [`Self::ws_allowed_origins`] on
+    /// every WebSocket listener (`docs/machine-policy.md#web-pages`).
+    pub ws_origins_pinned: Option<Vec<String>>,
     /// `PHUX_WS_TOKENS`: the bearer-token store, instead of the default.
     pub ws_tokens: Option<PathBuf>,
     /// `PHUX_WS_TLS_CERT`: the operator's certificate, instead of the
@@ -82,6 +86,7 @@ impl ServerEnv {
             ws_secure: non_empty("PHUX_WS_SECURE").is_some(),
             ws_allowed_origins: non_empty("PHUX_WS_ALLOWED_ORIGINS")
                 .map(|value| value.to_string_lossy().into_owned()),
+            ws_origins_pinned: None,
             ws_tokens: path("PHUX_WS_TOKENS"),
             tls_cert,
             tls_key,

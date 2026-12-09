@@ -102,6 +102,9 @@ pub struct PolicyFile {
     pub managed_by: Option<String>,
     /// Below this phux version every feature is locked.
     pub min_version: Option<String>,
+    /// The only browser origins a WebSocket listener admits, replacing
+    /// loopback pages and `PHUX_WS_ALLOWED_ORIGINS`; `[]` admits no web page.
+    pub websocket_origins: Option<Vec<String>>,
     /// Keys this version does not know: warned about, never fatal, so a
     /// policy written for a newer phux still applies what it can.
     #[serde(flatten)]
@@ -117,6 +120,7 @@ impl Default for PolicyFile {
             allow_forwarding: true,
             managed_by: None,
             min_version: None,
+            websocket_origins: None,
             unknown: BTreeMap::new(),
         }
     }
@@ -187,19 +191,25 @@ impl Source {
         }
     }
 
+    /// The browser origins this source pins: its list, or none at all when
+    /// it locks everything (untrusted, or a newer min-version).
+    fn websocket_origins(&self) -> Option<Vec<String>> {
+        match &self.store {
+            Store::Absent => None,
+            Store::Untrusted { .. } => Some(Vec::new()),
+            Store::Valid(file) if too_old(file).is_some() => Some(Vec::new()),
+            Store::Valid(file) => file.websocket_origins.clone(),
+        }
+    }
+
     fn lock(&self, feature: Feature) -> Option<String> {
         let file = match &self.store {
             Store::Absent => return None,
             Store::Untrusted { .. } => return Some("the policy file cannot be trusted".to_owned()),
             Store::Valid(file) => file,
         };
-        if let Some(min) = &file.min_version
-            && parse_version(min) > parse_version(CURRENT_PHUX_VERSION)
-        {
-            return Some(format!(
-                "min-version is {min}, newer than this phux ({CURRENT_PHUX_VERSION}); upgrade \
-                 phux to turn it on"
-            ));
+        if let Some(cause) = too_old(file) {
+            return Some(cause);
         }
         let parent = matches!(feature, Feature::Pairing | Feature::Relay) && !file.allow_remote;
         if parent {
@@ -207,6 +217,17 @@ impl Source {
         }
         (!file.allows(feature)).then(|| format!("{} is false", feature.key()))
     }
+}
+
+/// Why every feature is locked when `file` names a newer phux than this one.
+fn too_old(file: &PolicyFile) -> Option<String> {
+    let min = file.min_version.as_ref()?;
+    (parse_version(min) > parse_version(CURRENT_PHUX_VERSION)).then(|| {
+        format!(
+            "min-version is {min}, newer than this phux ({CURRENT_PHUX_VERSION}); upgrade phux \
+             to turn it on"
+        )
+    })
 }
 
 /// The machine policy: the file at [`PATH`] and, on macOS, the
@@ -266,6 +287,16 @@ impl MachinePolicy {
     pub fn min_version(&self) -> Option<&str> {
         self.sources()
             .find_map(|source| source.valid()?.min_version.as_deref())
+    }
+
+    /// The only browser origins a WebSocket listener may admit, or `None`
+    /// when no source pins them. Two sources that both pin keep only the
+    /// origins both name, so the stricter wins.
+    #[must_use]
+    pub fn websocket_origins(&self) -> Option<Vec<String>> {
+        self.sources()
+            .filter_map(Source::websocket_origins)
+            .reduce(|kept, next| kept.into_iter().filter(|o| next.contains(o)).collect())
     }
 
     /// Keys a source set that this version ignores, one warning each.

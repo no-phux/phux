@@ -233,10 +233,15 @@ pub(super) fn anonymous_ws_upgrade(
 /// `PHUX_WS_ALLOWED_ORIGINS` names: a comma-separated list of exact origins,
 /// or `*` for a listener fronted by a proxy that checks origins itself.
 /// `null` (sandboxed frames, `file:` pages) is never loopback.
+///
+/// A machine policy's `websocket-origins` pins the list instead: only those
+/// origins, no loopback pages and no `PHUX_WS_ALLOWED_ORIGINS`, enforced on
+/// token-gated listeners too.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AllowedOrigins {
     any: bool,
     exact: Vec<String>,
+    pinned: bool,
 }
 
 impl AllowedOrigins {
@@ -256,6 +261,24 @@ impl AllowedOrigins {
         origins
     }
 
+    /// Exactly `origins`, as a machine policy pins them; `[]` admits no page.
+    #[must_use]
+    pub(crate) fn pinned(origins: &[String]) -> Self {
+        let mut pinned = Self::parse(Some(&origins.join(",")));
+        pinned.any = false;
+        pinned.pinned = true;
+        pinned
+    }
+
+    /// The origins the server's environment and machine policy admit.
+    #[must_use]
+    pub(crate) fn for_env(env: &crate::ServerEnv) -> Self {
+        env.ws_origins_pinned.as_deref().map_or_else(
+            || Self::parse(env.ws_allowed_origins.as_deref()),
+            Self::pinned,
+        )
+    }
+
     fn admits_request(&self, req: &Request) -> bool {
         let mut values = req.headers().get_all("origin").iter();
         let Some(value) = values.next() else {
@@ -269,7 +292,13 @@ impl AllowedOrigins {
 
     pub(super) fn admits(&self, origin: &str) -> bool {
         let origin = origin.trim().to_ascii_lowercase();
-        self.any || self.exact.contains(&origin) || is_loopback_origin(&origin)
+        self.exact.contains(&origin) || (!self.pinned && (self.any || is_loopback_origin(&origin)))
+    }
+
+    /// A token-gated listener refuses a page outside a pinned list; without
+    /// a pin it leaves browsers to the token.
+    pub(super) fn refuses_pinned(&self, req: &Request) -> Option<ErrorResponse> {
+        (self.pinned && !self.admits_request(req)).then(forbidden_origin_response)
     }
 }
 

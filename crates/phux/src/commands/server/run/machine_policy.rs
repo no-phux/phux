@@ -67,8 +67,19 @@ pub(super) fn apply(
     (listeners, connect)
 }
 
-/// Clear the listener addresses the server would read from `PHUX_*_ADDR`.
+/// Pin the browser origins the policy names, and clear the listener
+/// addresses the server would read from `PHUX_*_ADDR` when remote access is
+/// locked.
 pub(super) fn apply_env(policy: &MachinePolicy, env: &mut phux_server::ServerEnv) {
+    env.ws_origins_pinned = policy.websocket_origins();
+    if env.ws_origins_pinned.is_some()
+        && let Some(extra) = env.ws_allowed_origins.take()
+    {
+        tracing::warn!(
+            "server: ignoring PHUX_WS_ALLOWED_ORIGINS={extra}: the machine policy pins \
+             websocket-origins; run `phux policy` to see it"
+        );
+    }
     if policy.lock(Feature::Remote).is_none() {
         return;
     }
@@ -228,5 +239,24 @@ client-key = "/k.pem"
         let (listeners, connect) = run(&none, &mut config);
         assert_eq!(config, paired_config());
         assert!(listeners.iter().all(Option::is_some) && connect.is_some());
+    }
+
+    #[test]
+    fn pinned_origins_replace_the_environment_list() {
+        let mut env = phux_server::ServerEnv {
+            ws_allowed_origins: Some("*".to_owned()),
+            ..phux_server::ServerEnv::default()
+        };
+        apply_env(&policy("websocket-origins = []\n"), &mut env);
+        assert_eq!(env.ws_origins_pinned, Some(Vec::new()));
+        assert_eq!(env.ws_allowed_origins, None, "the policy can't be widened");
+
+        let mut env = phux_server::ServerEnv {
+            ws_allowed_origins: Some("https://a.example".to_owned()),
+            ..phux_server::ServerEnv::default()
+        };
+        apply_env(&policy(""), &mut env);
+        assert_eq!(env.ws_origins_pinned, None);
+        assert_eq!(env.ws_allowed_origins.as_deref(), Some("https://a.example"));
     }
 }

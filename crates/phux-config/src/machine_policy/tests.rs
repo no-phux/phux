@@ -285,3 +285,35 @@ fn an_untrusted_profile_locks_everything() {
     let (_dir, wrong_type) = profile(dict(&[("allow-remote", "no".into())]), false);
     assert!(matches!(wrong_type.store, Store::Untrusted { .. }));
 }
+
+#[test]
+fn websocket_origins_pin_only_when_set_and_two_sources_keep_what_both_name() {
+    assert_eq!(read("").websocket_origins(), None);
+    assert_eq!(
+        read("websocket-origins = []\n").websocket_origins(),
+        Some(Vec::new())
+    );
+    let (_dir_a, file_path, owner) =
+        policy_dir("websocket-origins = [\"https://a.example\", \"https://b.example\"]\n");
+    let (_dir_b, second_path, _) = policy_dir("websocket-origins = [\"https://b.example\"]\n");
+    let policy = MachinePolicy {
+        file: super::Source::read_file(&file_path, owner),
+        profile: Some(super::Source::read_file(&second_path, owner)),
+    };
+    assert_eq!(
+        policy.websocket_origins(),
+        Some(vec!["https://b.example".to_owned()])
+    );
+}
+
+#[test]
+fn an_untrusted_or_too_new_policy_admits_no_web_page() {
+    let (_dir, path, owner) = policy_dir("");
+    chmod(&path, 0o666);
+    assert_eq!(
+        MachinePolicy::read_from(&path, owner).websocket_origins(),
+        Some(Vec::new())
+    );
+    let newer = read("min-version = \"9999.0.0\"\nwebsocket-origins = [\"https://a.example\"]\n");
+    assert_eq!(newer.websocket_origins(), Some(Vec::new()));
+}
