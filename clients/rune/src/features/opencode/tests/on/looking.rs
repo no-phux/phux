@@ -26,10 +26,17 @@ fn looking_is_quiet_until_it_takes_long_enough_to_notice() {
     };
     step(&mut rt);
     for frame in 0..crate::num::sat_u32(((LIST_AFTER - 0.05) * 60.0).ceil()) {
-        assert_eq!(seen(&rt, &key), Some(0.0), "the ground alone, frame {frame}");
+        assert_eq!(
+            seen(&rt, &key),
+            Some(0.0),
+            "the ground alone, frame {frame}"
+        );
         step(&mut rt);
     }
-    assert!(rt.find(&format!("opencode-{}", agent())).is_some(), "the ground");
+    assert!(
+        rt.find(&format!("opencode-{}", agent())).is_some(),
+        "the ground"
+    );
     for _ in 0..60 {
         step(&mut rt);
     }

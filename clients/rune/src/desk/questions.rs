@@ -203,7 +203,10 @@ impl Questions {
     /// The control an answer on its way was sent from, while it is.
     pub fn sending_from(&self, owner: &Owner) -> Option<&str> {
         let on_its_way = self.status.get(owner).is_some_and(|s| s == SUBMITTING);
-        self.sent_from.get(owner).filter(|_| on_its_way).map(String::as_str)
+        self.sent_from
+            .get(owner)
+            .filter(|_| on_its_way)
+            .map(String::as_str)
     }
 
     /// Whether this captured owner's controls take no input now.

@@ -52,8 +52,14 @@ fn a_check_from_settings_holds_its_place_and_answers_there() {
     let check = crate::ui::element(&rt, "update-check");
     assert_eq!(check.label.as_deref(), Some("Checking…"));
     assert!(!check.focusable, "held while it checks");
-    assert!(crate::ui::shows(&rt, "Not checked yet"), "the last answer stays");
-    assert!((top(&rt, "set-update-auto") - below).abs() < 0.5, "nothing moves");
+    assert!(
+        crate::ui::shows(&rt, "Not checked yet"),
+        "the last answer stays"
+    );
+    assert!(
+        (top(&rt, "set-update-auto") - below).abs() < 0.5,
+        "nothing moves"
+    );
     assert_eq!(seen(&rt, "update-checking"), Some(0.0), "quiet at first");
     play(&mut rt, 0.5);
     assert!(seen(&rt, "update-checking").is_some_and(|o| o > 0.9));
@@ -75,5 +81,8 @@ fn only_a_check_asked_for_elsewhere_opens_the_corner_card() {
     desk.updater.check_in_place();
     assert!(!desk.updater.card_open(), "Settings answers in place");
     desk.updater.check_now();
-    assert!(desk.updater.card_open(), "the palette's check answers in the corner");
+    assert!(
+        desk.updater.card_open(),
+        "the palette's check answers in the corner"
+    );
 }

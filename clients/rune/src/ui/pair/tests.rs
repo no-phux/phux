@@ -49,7 +49,10 @@ fn a_new_code_keeps_the_last_in_place_until_it_lands() {
     rt.update(|d, _| d.settings_ui.pairing.minting = true);
     play(&mut rt, SHOW_AFTER - 0.05);
     assert!(rt.find("pair-qr").is_some(), "the last code stays");
-    assert!((top(&rt, "pair-devices") - devices).abs() < 0.5, "nothing moves");
+    assert!(
+        (top(&rt, "pair-devices") - devices).abs() < 0.5,
+        "nothing moves"
+    );
     assert_eq!(seen(&rt, "pair-qr-spinner"), Some(0.0), "quiet at first");
     play(&mut rt, 0.5);
     assert!(seen(&rt, "pair-qr-spinner").is_some_and(|o| o > 0.9));
@@ -72,8 +75,14 @@ fn a_first_code_stands_on_its_plate_at_full_size() {
     play(&mut rt, SHOW_AFTER - 0.05);
     let plate = crate::ui::element(&rt, "pair-minting").rect;
     assert!((plate[3] - GEOMETRY.qr).abs() < 0.5, "the code's own size");
-    assert!(!crate::ui::shows(&rt, "Making") || quiet(&rt), "quiet at first");
-    assert!((top(&rt, "pair-devices") - devices).abs() < 0.5, "nothing moves");
+    assert!(
+        !crate::ui::shows(&rt, "Making") || quiet(&rt),
+        "quiet at first"
+    );
+    assert!(
+        (top(&rt, "pair-devices") - devices).abs() < 0.5,
+        "nothing moves"
+    );
     play(&mut rt, 0.5);
     assert!(crate::ui::shows(&rt, "Making a code…"));
 }

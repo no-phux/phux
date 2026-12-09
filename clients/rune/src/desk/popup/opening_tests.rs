@@ -32,7 +32,10 @@ fn the_box_opens_on_the_panes_card_and_its_grid_fades_in() {
     rt.frame(0.0);
     rt.update(|d, _| d.open_popup("lazygit"));
     play(&mut rt, SHOW_AFTER - 0.05);
-    assert!(rt.find("popup-opening").is_some(), "the empty card, at once");
+    assert!(
+        rt.find("popup-opening").is_some(),
+        "the empty card, at once"
+    );
     assert_eq!(seen(&rt, "popup-opening-words"), Some(0.0), "no words yet");
     let card = crate::ui::element(&rt, "popup-opening").rect;
     play(&mut rt, 0.5);
@@ -63,6 +66,9 @@ fn the_box_opens_on_the_panes_card_and_its_grid_fades_in() {
     assert!(rt.find("popup-opening").is_none());
     let grid = crate::ui::element(&rt, &key).rect;
     for (was, is) in card.iter().zip(grid) {
-        assert!((was - is).abs() < 1.0, "the grid stands where the card stood: {card:?} {grid:?}");
+        assert!(
+            (was - is).abs() < 1.0,
+            "the grid stands where the card stood: {card:?} {grid:?}"
+        );
     }
 }

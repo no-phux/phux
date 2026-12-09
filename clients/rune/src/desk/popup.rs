@@ -445,6 +445,6 @@ impl Desk {
 mod tests;
 
 #[cfg(test)]
-mod source_admission;
-#[cfg(test)]
 mod opening_tests;
+#[cfg(test)]
+mod source_admission;

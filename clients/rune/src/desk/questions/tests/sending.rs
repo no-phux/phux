@@ -43,7 +43,13 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         rune::Env::new(true, crate::test_support::SCALE),
     );
     run(&mut rt, 0.5);
-    let owner = rt.state.inbox.questions.owner(&shown, &ask_id()).unwrap().clone();
+    let owner = rt
+        .state
+        .inbox
+        .questions
+        .owner(&shown, &ask_id())
+        .unwrap()
+        .clone();
     let yes = owner.widget(Widget::Action("yes"));
     let no = owner.widget(Widget::Action("no"));
     let before = width(&rt, &yes);
@@ -62,17 +68,28 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         crate::ui::element(&rt, &yes).label.as_deref(),
         Some("Sending…")
     );
-    assert!(
-        (width(&rt, &yes) - before).abs() < 0.5,
-        "held at its width"
+    assert!((width(&rt, &yes) - before).abs() < 0.5, "held at its width");
+    assert_ne!(
+        crate::ui::element(&rt, &no).label.as_deref(),
+        Some("Sending…")
     );
-    assert_ne!(crate::ui::element(&rt, &no).label.as_deref(), Some("Sending…"));
     let spinner = format!("{yes}-sending");
-    assert_eq!(opacity(&rt, &spinner), Some(0.0), "no spinner for a quick answer");
+    assert_eq!(
+        opacity(&rt, &spinner),
+        Some(0.0),
+        "no spinner for a quick answer"
+    );
     assert_eq!(opacity(&rt, "question-sending-slow"), Some(0.0));
     run(&mut rt, SHOW_AFTER + 0.3);
-    assert!(opacity(&rt, &spinner).is_some_and(|o| o > 0.9), "then the spinner");
-    assert_eq!(opacity(&rt, "question-sending-slow"), Some(0.0), "no line yet");
+    assert!(
+        opacity(&rt, &spinner).is_some_and(|o| o > 0.9),
+        "then the spinner"
+    );
+    assert_eq!(
+        opacity(&rt, "question-sending-slow"),
+        Some(0.0),
+        "no line yet"
+    );
     run(&mut rt, SLOW_AFTER);
     assert!(
         opacity(&rt, "question-sending-slow").is_some_and(|o| o > 0.9),

@@ -535,6 +535,6 @@ fn pairing_failure(error: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod resume_tests;
+#[cfg(test)]
+mod tests;

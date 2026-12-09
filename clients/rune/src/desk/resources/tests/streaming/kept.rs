@@ -24,7 +24,10 @@ fn a_detach_keeps_the_last_picture_veiled_until_the_next_lands() {
     rt.frame(0.05);
     assert_eq!(ready(&rt), Some(old), "the last picture stays");
     assert!(rt.state.connection.resources.entries[&id(1)].surface_stale());
-    assert!(!crate::ui::shows(&rt, "Waiting"), "no waiting words over it");
+    assert!(
+        !crate::ui::shows(&rt, "Waiting"),
+        "no waiting words over it"
+    );
     assert_eq!(veil(&rt), Some(0.0), "unveiled while short");
     rt.frame(0.5);
     rt.frame(0.5);
