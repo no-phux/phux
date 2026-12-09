@@ -95,6 +95,10 @@ fn identity() -> Option<String> {
 /// The host name with the machine id: cloned machines can share
 /// `/etc/machine-id`, and the host name tells them apart.
 #[cfg(target_os = "linux")]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "one signature for every platform; macOS can find none"
+)]
 fn detect() -> Option<String> {
     let host = super::local_host_name();
     let id = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
@@ -124,6 +128,10 @@ fn detect() -> Option<String> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "one signature for every platform; macOS can find none"
+)]
 fn detect() -> Option<String> {
     Some(segment(&super::local_host_name()))
 }
