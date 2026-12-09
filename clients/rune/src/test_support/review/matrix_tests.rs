@@ -12,7 +12,12 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 17] = [
+    let matrices: [(&str, usize, &str); 18] = [
+        (
+            "navigation/titles-",
+            72,
+            "phone_resource_titles_visual_review_frames",
+        ),
         (
             "navigation/actions-",
             216,

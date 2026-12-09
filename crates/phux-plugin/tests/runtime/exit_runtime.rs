@@ -28,6 +28,24 @@ fn assert_recorded_processes_stopped(directory: &tempfile::TempDir) {
     }
 }
 
+fn assert_recorded_leader_reaped(directory: &tempfile::TempDir) {
+    let pid = std::fs::read_to_string(directory.path().join("owned.pids"))
+        .expect("recorded leader")
+        .trim()
+        .parse::<u32>()
+        .expect("one numeric PID");
+    let output = std::process::Command::new("ps")
+        .args(["-p", &pid.to_string(), "-o", "stat="])
+        .output()
+        .expect("inspect only recorded leader");
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "leader still exists: {output:?}"
+    );
+    assert!(output.stdout.is_empty(), "leader still exists: {output:?}");
+}
+
 #[tokio::test]
 async fn child_death_with_inherited_pipes_retires_promptly() {
     let (directory, config) = fixture(
@@ -105,18 +123,25 @@ async fn buffered_complete_and_exit_zero_races_still_complete() {
 
 #[tokio::test]
 async fn direct_exit_does_not_hide_buffered_trailing_protocol_failure() {
-    let (_directory, config) = fixture(
-        "read hello; printf '%s\\n' '{\"type\":\"complete\"}' '{\"type\":\"complete\"}'; exit 0",
+    let (directory, config) = fixture(
+        "read hello; printf '%s\\n' \"$$\" > owned.pids; \
+         printf '%s\\n' '{\"type\":\"complete\"}' '{\"type\":\"complete\"}'; exit 0",
     );
     let mut session = start_action_session(&config, &request(), &[]).expect("start");
     let output = finish_promptly(&mut session).await;
     assert_eq!(output.outcome, SessionOutcome::Failed, "{output:?}");
-    assert_eq!(output.exit_code, Some(0));
+    // Rejecting the trailing frame may kill the child before its `exit 0`.
+    // Both schedules must preserve the failure and reap the recorded process.
+    // The exit-first branch has its own retirement-gated supervision test.
+    assert!(matches!(output.exit_code, None | Some(0)), "{output:?}");
     assert!(
         output
             .diagnostics
-            .contains("unexpected frame after complete")
+            .contains("unexpected frame after complete"),
+        "{output:?}"
     );
+    assert!(session.is_retired());
+    assert_recorded_leader_reaped(&directory);
 }
 
 #[tokio::test]
