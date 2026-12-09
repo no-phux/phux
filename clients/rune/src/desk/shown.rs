@@ -390,6 +390,7 @@ impl Desk {
         self.select_wanted_session(client, &target);
         // The old focus stays on screen if the layout still shows it.
         if let Some(old) = self.connection.shown.take() {
+            self.remember_leaving(&old, &target);
             self.leaving(&old.resource, &target);
             self.connection.others.insert(old.resource, old.view);
             self.connection.painted.replace(None);

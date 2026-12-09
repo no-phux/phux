@@ -19,6 +19,7 @@ pub(crate) mod navigation;
 mod overscroll;
 mod pad;
 pub(crate) mod pinch;
+pub(crate) mod previews;
 mod refit;
 pub(crate) mod ride;
 pub(crate) mod spatial;
@@ -59,6 +60,8 @@ pub struct Phone {
     pub picker: bool,
     pub page: Option<navigation::Page>,
     pub(crate) switcher: Option<switcher::Switcher>,
+    /// Each session's last picture, kept while the switcher is closed.
+    pub(crate) previews: previews::Previews,
     pub query: rune::TextEdit,
     pub composer: composer::Composer,
     /// Words heard for a session, waiting for it to show.
@@ -121,6 +124,7 @@ impl Default for Phone {
             picker: false,
             page: None,
             switcher: None,
+            previews: previews::Previews::default(),
             query: rune::TextEdit::new(""),
             composer: composer::Composer::default(),
             dictation: None,

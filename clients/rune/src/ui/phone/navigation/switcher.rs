@@ -1,11 +1,25 @@
 //! A horizontal, read-only session preview, separate from the searchable list.
-use rune::{El, col, el, row, text};
+//!
+//! The card is the session's terminal in miniature, drawn by the grid's own
+//! renderer: the live grid for the session on screen, else its last picture
+//! (`desk/phone/previews.rs`), which a fresh read replaces in place with a
+//! crossfade only when it changed. A session never seen shows an empty
+//! card of the terminal's ground; only a read slower than a glance earns a
+//! dim caption, which fades in. The card and its caption are one page,
+//! keyed by session, that a finger or an arrow brings in from the side its
+//! session lies on, while the one it replaces fades where it is.
+use std::sync::Arc;
+
+use phux_client_runtime::control::SessionDescriptor;
+use rune::{El, col, el, memo, row, text};
 
 use super::{Desk, Look, Paint, Voice, icons};
-use crate::ui::Cover;
+use crate::desk::phone::previews::{LOADING_DELAY, Picture, Preview};
+use crate::grid;
 use crate::ui::phone::{
     close_button, glyph, hosted, inline_button, round_target, sheet, surface, touchable,
 };
+use crate::ui::{Cover, motion};
 
 pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
     let s = &p.space;
@@ -32,12 +46,14 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
             .min_h(0.0)
             .w_full()
             .gap(s.s3)
-            .child(card(
-                desk,
-                p,
-                desk.phone_current_session().as_deref() == Some(session.name.as_str()),
+            .child(motion::turns(
+                col()
+                    .w_full()
+                    .grow(1.0)
+                    .min_h(0.0)
+                    .child(card(desk, session, p)),
             ))
-            .child(pager(desk, &session.name, index, count, p)),
+            .child(pager(desk, session, index, count, p)),
         None => col().grow(1.0).center().child(
             text("Sessions changed. Open All sessions to browse again.")
                 .font(p.phone.body)
@@ -57,17 +73,48 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
         .child(body.px(super::grid::margin()).max_w(super::column_max()))
 }
 
-fn card(desk: &Desk, p: &Look, current: bool) -> El {
+/// The previewed session's page: its card and caption, keyed by session
+/// and carried together by the slide.
+fn card(desk: &Desk, session: &SessionDescriptor, p: &Look) -> El {
     let Some(page) = desk.phone.as_ref().and_then(|p| p.switcher.as_ref()) else {
         return el();
     };
     let s = &p.space;
     let r = &p.roles;
-    let (content, preview) = match page.preview.as_deref() {
-        Some("") => ("Nothing on screen yet", false),
-        Some(preview) => (preview, true),
-        None if desk.switcher_loading() => ("Loading terminal preview…", false),
-        None => ("No terminal preview", false),
+    let current = desk.phone_current_session().as_deref() == Some(session.name.as_str());
+    let ink = desk.grid_ink(p);
+    let picture = desk.switcher_picture();
+    let ground = match &picture {
+        Picture::Shown { preview, .. } => {
+            phux_client_runtime::draw::default_colors(&preview.frame, &ink.theme()).1
+        }
+        Picture::Waiting | Picture::Missing => crate::ui::phone::terminal_ground(desk),
+    };
+    let content = match picture {
+        Picture::Shown { preview, live } => {
+            let name = if live {
+                "live".to_owned()
+            } else {
+                format!("{:x}", preview.revision)
+            };
+            let mini = mini(desk, &preview, inner_width(desk, p), ink);
+            motion::turn(mini.key(format!("phone-switcher-preview-{name}")), p)
+        }
+        // Nothing until a read is slower than a glance, then a dim word
+        // fading in where the terminal's words will be.
+        Picture::Waiting => text("Loading preview…")
+            .key("phone-switcher-loading")
+            .font(p.phone.mono)
+            .color(r.text.dim.paint())
+            .transition(motion::fade(p))
+            .enter_delay(LOADING_DELAY),
+        Picture::Missing => motion::turn(
+            text("No terminal preview")
+                .key("phone-switcher-missing")
+                .font(p.phone.mono)
+                .color(r.text.dim.paint()),
+            p,
+        ),
     };
     let radius = p.radius.xl;
     let card = col()
@@ -75,66 +122,137 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .padding(s.s4)
+        .padding(s.s3)
         .radius(radius)
         .clip_rounded(radius)
         .continuous_corners()
-        // Follows a finger one to one, and settles on the page spring.
-        .live_offset(page.slide.shift.smooth(p.motion.page.enter))
         .label("Open previewed session")
         .on_press(Desk::confirm_phone_switcher)
-        .on_drag(|d: &mut Desk, drag, tx| d.switcher_drag(drag, tx));
+        .on_drag(|d: &mut Desk, drag, tx| d.switcher_drag(drag, tx))
+        .child(motion::turns(
+            col()
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .clip_rounded(0.0)
+                .child(content),
+        ));
     let card = if current {
         card.description("Current session")
     } else {
         card
     };
-    let ink = if preview { r.text.text } else { r.text.dim };
-    col()
+    let card = touchable(surface(card, p).fill(ground), p);
+    let caption = row()
+        .min_h(s.s5)
+        .px(s.s2)
+        .gap(s.s2)
+        .items_center()
+        .child(glyph(&icons::PROMPT, p.icon.size.md, r.text.dim.paint()))
+        .child(
+            text(page.caption.clone())
+                .font(p.phone.caption)
+                .truncate()
+                .color(r.text.dim.paint())
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        // Where you are belongs with the caption, not on a bright
+        // outline around the whole terminal preview.
+        .children(current.then(|| {
+            glyph(&icons::CHECK, p.icon.size.md, r.accent.accent_text.paint()).a11y_hidden()
+        }));
+    let page_el = col()
+        .key(format!("phone-switcher-page-{}", session.id))
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(s.s2)
-        .child(
-            touchable(surface(card, p), p).child(
-                text(content.to_owned())
-                    .min_w(0.0)
-                    .w_full()
-                    .font(if preview { p.phone.mono } else { p.phone.body })
-                    .color(ink.paint()),
-            ),
-        )
-        .child(
-            row()
-                .min_h(s.s5)
-                .px(s.s2)
-                .gap(s.s2)
-                .items_center()
-                .child(glyph(
-                    &icons::PROMPT,
-                    p.icon.size.md,
-                    p.roles.text.dim.paint(),
-                ))
-                .child(
-                    text(page.caption.clone())
-                        .font(p.phone.caption)
-                        .truncate()
-                        .color(p.roles.text.dim.paint())
-                        .grow(1.0)
-                        .min_w(0.0),
-                )
-                // Where you are belongs with the caption, not on a bright
-                // outline around the whole terminal preview.
-                .children(current.then(|| {
-                    glyph(&icons::CHECK, p.icon.size.md, r.accent.accent_text.paint())
-                        .a11y_hidden()
-                })),
-        )
+        // Follows a finger one to one, and settles on the page spring.
+        .live_offset(page.slide.shift.smooth(p.motion.page.enter))
+        .child(card)
+        .child(caption);
+    motion::turn(page_el, p)
 }
 
-fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
+/// The card's room for the picture: the column less the page's margins,
+/// the card's padding and its hairline.
+fn inner_width(desk: &Desk, p: &Look) -> f32 {
+    let page = desk.phone.as_ref().map_or(0.0, |phone| {
+        if phone.page_size[0] > 1.0 {
+            phone.page_size[0]
+        } else {
+            phone.stage[0]
+        }
+    });
+    let column = page.min(super::column_max()) - 2.0 * super::grid::margin();
+    column - 2.0 * (p.space.s3 + p.space.hairline)
+}
+
+/// `preview` as a terminal in miniature: the grid's own cells at the
+/// terminal's metrics, scaled down to `width`, anchored on its cursor row
+/// (its last rows when they don't all fit, its first when they do).
+fn mini(desk: &Desk, preview: &Preview, width: f32, ink: grid::Ink) -> El {
+    let frame = &preview.frame;
+    let metrics = desk.metrics();
+    let full = [
+        f32::from(frame.cols) * metrics.cell_w,
+        f32::from(frame.rows) * metrics.cell_h,
+    ];
+    let k = if width > 0.0 && full[0] > 0.0 {
+        (width / full[0]).min(1.0)
+    } else {
+        1.0
+    };
+    let tall = f32::from(preview.anchor + 1) * metrics.cell_h * k;
+    let version = (
+        Arc::as_ptr(frame) as usize,
+        (frame.generation, frame.last_seq),
+        [
+            metrics.font_size,
+            metrics.cell_w,
+            metrics.cell_h,
+            metrics.scale,
+        ]
+        .map(f32::to_bits),
+        ink.key(),
+    );
+    // Named apart from the stage's grid of the same terminal.
+    let cells = memo("phone-switcher-grid", version, || {
+        el().child(grid::paint(
+            frame,
+            (false, false),
+            &metrics,
+            ink,
+            false,
+            grid::Reader::Off,
+        ))
+    });
+    let scaled = el()
+        .absolute(0.0, 0.0)
+        .size(full[0], full[1])
+        .origin(0.0, 0.0)
+        .scale(k)
+        .child(cells);
+    let picture = el()
+        .w(full[0] * k)
+        .h(tall)
+        .clip_rounded(0.0)
+        .a11y_hidden()
+        .child(scaled);
+    col()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .justify_end()
+        .child(picture)
+        .child(el().grow(1.0))
+}
+
+fn pager(desk: &Desk, session: &SessionDescriptor, index: usize, count: usize, p: &Look) -> El {
     let r = &p.roles;
     let s = &p.space;
+    let name = session.name.as_str();
     let dots = if count <= 7 {
         row().gap(s.s2).center().children((0..count).map(|at| {
             let fill = if at == index {
@@ -150,6 +268,14 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
             .color(r.text.dim.paint())
     };
     let label = format!("Open {name}, session {} of {count}", index + 1);
+    // The name is the session's own, crossfading with the card it names
+    // rather than changing under it.
+    let title = text(name.to_owned())
+        .key(format!("phone-switcher-name-{}", session.id))
+        .font(p.phone.body.semibold())
+        .truncate()
+        .min_w(0.0)
+        .color(r.text.text.paint());
     let open = row()
         .key("phone-switcher-open")
         .grow(1.0)
@@ -160,16 +286,10 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
         .px(s.s2)
         .label(&label)
         .on_press(Desk::confirm_phone_switcher)
-        .child(
-            text(name.to_owned())
-                .font(p.phone.body.semibold())
-                .truncate()
-                .min_w(0.0)
-                .color(r.text.text.paint()),
-        );
+        .child(motion::turn(title, p));
     let open = hosted(
         desk,
-        touchable(open, p),
+        touchable(motion::turns(open), p),
         crate::mobile::Control::painted("phone-switcher-open", &label, true),
     );
     let previous = step(

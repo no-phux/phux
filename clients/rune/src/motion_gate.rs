@@ -38,6 +38,7 @@ mod sheets;
 mod sidebar;
 mod snappy;
 mod switch;
+mod switcher;
 mod tabs;
 mod times;
 mod window;
@@ -265,6 +266,7 @@ fn motion_gate() {
         panes::cells(),
         phone::cells(),
         phone_switch::cells(),
+        switcher::cells(),
         sheets::cells(),
         sidebar::cells(),
         switch::cells(),
@@ -281,6 +283,7 @@ fn motion_gate() {
     };
     let allow: Vec<_> = [
         snappy,
+        switcher::allow(),
         chrome::allow(),
         gestures::allow(),
         history::allow(),

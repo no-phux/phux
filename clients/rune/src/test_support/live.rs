@@ -27,8 +27,9 @@ pub(crate) fn live(desk: Desk, size: (f32, f32), env: Env) -> Runtime<Desk> {
             // The which-key panel's delay is the window's own timer too.
             let gone = desk.expire_notice(tx) | desk.which_key_due(clock);
             desk.animate_arrivals(gone, false, tx);
-            // A wheel's travel through history is the window's own motion.
-            gone | desk.tick_wheel(tx)
+            // A wheel's travel through history is the window's own motion,
+            // as is a paged switcher card settling in from the side.
+            gone | desk.tick_wheel(tx) | desk.settle_switcher(tx)
         }),
         ..crate::app_spec(size, size)
     };
