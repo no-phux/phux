@@ -128,6 +128,18 @@ impl RemoteClient {
         self.with_terminal(&terminal_id, Client::is_alt_screen)
             .unwrap_or(false)
     }
+
+    /// Whether the program in the pane asked for mouse reports, so a tap is
+    /// a click for it (`send_mouse`) rather than a cue to open the keyboard.
+    pub fn projection_wants_mouse(&self, terminal_id: String) -> bool {
+        self.with_terminal(&terminal_id, |client, id| {
+            client
+                .engine()
+                .and_then(|engine| engine.mouse_mode(id).ok())
+                .is_some_and(|mode| mode != phux_client_runtime::engine::MouseMode::None)
+        })
+        .unwrap_or(false)
+    }
 }
 
 #[cfg(test)]
