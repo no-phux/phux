@@ -60,13 +60,7 @@ fn subscribe_enforces_the_per_client_cap() {
     for n in 0..MAX_SUBSCRIPTIONS_PER_CLIENT {
         assert!(store.subscribe(hog, Scope::Resource(terminal.clone()), key(n)));
     }
-    let held = |store: &MetadataStore| {
-        store
-            .subscriptions
-            .iter()
-            .filter(|(c, _, _)| *c == hog)
-            .count()
-    };
+    let held = |store: &MetadataStore| store.subscriptions_held(hog);
     assert!(
         !store.subscribe(hog, Scope::Global, key(0)),
         "the cap+1'th key"

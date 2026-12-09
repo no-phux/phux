@@ -19,6 +19,7 @@ use tokio::time::Instant;
 use crate::client::{self, Plan};
 use crate::cut::MILESTONES;
 use crate::link::{self, Transport};
+use crate::participant::{self, Participant};
 use crate::serve::{ServerChild, rss_kib};
 use crate::{Limits, RunConfig};
 
@@ -145,7 +146,7 @@ impl Fleet {
 
 /// Trailing-median RSS bound after warm-up; see `Limits`.
 #[derive(Debug, Default, Serialize)]
-struct RssTrack {
+pub(crate) struct RssTrack {
     baseline_kib: Option<u64>,
     max_kib: u64,
     last_kib: u64,
@@ -159,7 +160,7 @@ struct RssTrack {
 const WINDOW: usize = 6;
 
 impl RssTrack {
-    fn push(
+    pub(crate) fn push(
         &mut self,
         who: &str,
         kib: u64,
@@ -290,6 +291,8 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
         .tempdir()
         .map_err(|e| fail(e.to_string()))?;
     let (mut server, mut transports) = link::reach_server(cfg, runtime_dir.path()).map_err(fail)?;
+    let mut participants =
+        participant::launch(cfg, server.as_ref(), runtime_dir.path()).map_err(fail)?;
     // Only as many transports as active clients, so each one is dialed.
     transports.truncate(cfg.clients - 1);
     let labels: Vec<_> = transports.iter().map(Transport::label).collect();
@@ -307,6 +310,7 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
             "connect": cfg.connect.as_ref().map(|r| r.addr.to_string()),
             "server_pid": server.as_ref().map(|s| s.announce.pid),
             "server_dir": runtime_dir.path(),
+            "participants": {"rune": cfg.rune, "rune_phone": cfg.rune_phone, "browser": cfg.browser},
             "limits": cfg.limits,
         }),
     )
@@ -345,10 +349,19 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
             Rc::clone(&fleet),
         )));
     }
-    let result = monitor(cfg, &fleet, server.as_mut(), &mut out, &labels).await;
+    let result = monitor(
+        cfg,
+        &fleet,
+        server.as_mut(),
+        &mut participants,
+        &mut out,
+        &labels,
+    )
+    .await;
     for task in tasks {
         task.abort();
     }
+    let participants: Vec<_> = participants.iter().map(Participant::snapshot).collect();
     match result {
         Ok(summary) => {
             drop(server);
@@ -364,6 +377,7 @@ async fn run(cfg: &RunConfig) -> Result<Value, Value> {
                 "server_dir": kept,
                 "rss": rss,
                 "fleet": fleet.snapshot(),
+                "participants": participants,
             }))
         }
     }
@@ -373,6 +387,7 @@ async fn monitor(
     cfg: &RunConfig,
     fleet: &Fleet,
     mut server: Option<&mut ServerChild>,
+    participants: &mut [Participant],
     out: &mut Artifacts,
     transports: &[&str],
 ) -> Result<Value, (String, Value)> {
@@ -423,27 +438,40 @@ async fn monitor(
                     .map(|()| k)
             })
             .map_err(|e| fail(e, &server_rss, &client_rss))?;
-        check_progress(fleet, &mut fronts, now, l)
+        let target = check_progress(fleet, &mut fronts, now, l)
             .map_err(|e| fail(e, &server_rss, &client_rss))?;
+        for p in participants.iter_mut() {
+            p.check(now, target, warmed, l)
+                .map_err(|e| fail(e, &server_rss, &client_rss))?;
+        }
+        let shown: Vec<_> = participants.iter().map(Participant::snapshot).collect();
         let elapsed = (now - started).as_secs_f64();
         let _ = out.metric(&json!({
             "elapsed_s": elapsed,
             "server_rss_kib": server_kib,
             "client_rss_kib": client_kib,
             "front_seq": fleet.front(),
+            "participants": shown,
         }));
+        let snapshot = || {
+            let mut s = fleet.snapshot();
+            s["elapsed_s"] = elapsed.into();
+            s["rss"] = rss(&server_rss, &client_rss);
+            s["participants"] = shown.clone().into();
+            s
+        };
         if now >= next_checkpoint || now >= deadline {
             next_checkpoint = now + checkpoint_every;
-            let mut checkpoint = fleet.snapshot();
-            checkpoint["elapsed_s"] = elapsed.into();
-            checkpoint["rss"] = rss(&server_rss, &client_rss);
-            let _ = out.write("checkpoint.json", &checkpoint);
+            let _ = out.write("checkpoint.json", &snapshot());
         }
         if now >= deadline {
-            let mut summary = fleet.snapshot();
-            summary["elapsed_s"] = elapsed.into();
-            summary["rss"] = rss(&server_rss, &client_rss);
+            let summary = snapshot();
             return coverage(cfg, fleet, transports)
+                .and_then(|()| {
+                    participants
+                        .iter()
+                        .try_for_each(Participant::ever_showed_output)
+                })
                 .map(|()| summary)
                 .map_err(|e| fail(e, &server_rss, &client_rss));
         }
@@ -451,12 +479,13 @@ async fn monitor(
 }
 
 /// Live, caught-up clients must keep advancing and stay near the front.
+/// Returns the front a convergence period ago, once there is one.
 fn check_progress(
     fleet: &Fleet,
     fronts: &mut VecDeque<(Instant, u64)>,
     now: Instant,
     l: &Limits,
-) -> Result<(), String> {
+) -> Result<Option<u64>, String> {
     let convergence = Duration::from_millis(u64::try_from(l.convergence_ms).unwrap_or(u64::MAX));
     let idle = Duration::from_millis(u64::try_from(l.idle_ms).unwrap_or(u64::MAX));
     fronts.push_back((now, fleet.front()));
@@ -487,7 +516,7 @@ fn check_progress(
             ));
         }
     }
-    Ok(())
+    Ok(target)
 }
 
 /// The run exercised what it claims, given its length.

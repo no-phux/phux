@@ -78,7 +78,8 @@ unretried `POST` to `gateway` and `Authorization: Bearer <grant>`:
 `pane` is `local:<id>` or `satellite:<host>:<id>`. Nothing else leaves the
 host.
 
-- `reply`: once per question id, on an `asked` event.
+- `reply`: on an `asked` event, once per question id per pane until that
+  question is retracted.
 - `open`: when the agent record enters `blocked` with no ask pending.
   `blocked` is not a question id; an answer to it is refused.
 - `finished`: to `finished` grants only, when the agent record goes from
