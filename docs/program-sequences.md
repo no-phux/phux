@@ -41,8 +41,9 @@ phux raises an `asked` event and notifies. `phux agent answer --id
 deploy-7 --choice 1 @7` pastes the answer plus Enter; it refuses a question
 without an id. A program SHOULD use a new id per question. `phux ask` raises
 the same question without a title, outranks it, and lasts until `phux agent
-answer` answers it or the pane closes, so a program that can set its title
-SHOULD prefer the title.
+answer` answers it, the pane's agent record moves on to `working`, `done` or
+`unknown` or is cleared, or the pane closes, so a program that can set its
+title SHOULD prefer the title.
 
 ## Shell integration (OSC 133)
 

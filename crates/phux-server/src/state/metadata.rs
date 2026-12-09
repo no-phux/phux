@@ -333,6 +333,7 @@ impl ServerState {
         {
             crate::push::on_agent_record(self, pane, prev.as_deref(), &value);
             self.mark_unseen_finish(pane, prev.as_deref(), &value);
+            self.retract_hook_ask_on_record(pane, prev.as_deref(), Some(&value));
         }
         let delivered = self.broadcast_metadata_change(scope, key, Some(&value), writer);
         let _ = self.metadata.set(scope, key, value);
@@ -357,6 +358,12 @@ impl ServerState {
         key: &str,
         writer: Option<ClientId>,
     ) -> Vec<ClientId> {
+        if let Scope::Resource(pane) = scope
+            && key == phux_protocol::wire::frame::RESOURCE_AGENT_KEY
+        {
+            let prev = self.metadata.get(scope, key);
+            self.retract_hook_ask_on_record(pane, prev.as_deref(), None);
+        }
         let existed = self.metadata.delete(scope, key);
         if !existed {
             return Vec::new();

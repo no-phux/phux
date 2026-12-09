@@ -70,6 +70,37 @@ impl ServerState {
             .retract(terminal, source)
     }
 
+    /// The pane's agent record moves from `before` to `after` (`None`: the
+    /// record is cleared). A hook's question has no retraction of its own (an
+    /// integration may ask with fixed text and no id), so its agent moving on
+    /// to `working`, `done` or `unknown`, or its record clearing, answers it:
+    /// the asked flag clears and the same question asked again is a new ask.
+    pub(crate) fn retract_hook_ask_on_record(
+        &mut self,
+        pane: &WireResourceId,
+        before: Option<&[u8]>,
+        after: Option<&[u8]>,
+    ) {
+        use phux_agent_session::state::stored_state;
+        let to = after.and_then(|after| stored_state(Some(after)));
+        if to == stored_state(before) || matches!(to.as_deref(), Some("blocked" | "idle")) {
+            return;
+        }
+        let Some(terminal) = self.idspace.resource_from_wire(pane) else {
+            return;
+        };
+        if self
+            .retract_agent_asked(terminal, AskedSource::Hook)
+            .is_some()
+        {
+            crate::hub::metadata_mirror::publish_asked_flag(
+                self,
+                pane,
+                self.agent_is_asked(terminal),
+            );
+        }
+    }
+
     /// The question `terminal`'s agent is currently waiting on, if any.
     #[cfg(test)]
     pub(crate) fn current_agent_asked(&self, terminal: ResourceId) -> Option<&AskedPayload> {
