@@ -112,6 +112,7 @@ pub(super) fn remove(ids: &[&str]) {
 /// raises nothing (Omarchy's skips its own focus then), so ask Hyprland,
 /// in its Lua dialect, then its older one. Elsewhere a click only switches
 /// what the window shows.
+#[cfg(not(test))]
 pub(super) fn bring_to_front() {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
         return;

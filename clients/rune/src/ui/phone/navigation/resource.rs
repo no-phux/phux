@@ -1,6 +1,6 @@
 //! One screen-addressable resource: identity, useful detail and its state
 //! as the status ladder draws it (colour, mark and word together).
-use rune::{El, col, text};
+use rune::{El, col, row, text};
 
 use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
@@ -84,11 +84,21 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         p,
     )
     .key(format!("{}-glyph-{}", place.key(), resource.id));
-    let title = if current {
-        p.phone.body.semibold()
-    } else {
-        p.phone.body
-    };
+    let title = resource_title(presentation.name, current, p).key(format!(
+        "{}-title-{}",
+        place.key(),
+        resource.id
+    ));
+    let mark =
+        grid::lead_slot(identity, line, p).key(format!("{}-mark-{}", place.key(), resource.id));
+    let detail = (!detail.is_empty()).then(|| {
+        text(detail)
+            .font(p.phone.caption)
+            .color(p.roles.text.dim.paint())
+            .wrap()
+            .a11y_hidden()
+    });
+    let content = resource_content(mark, title, grid::trail_slot(check, line, p), detail, p);
     let row = control(&row_key, &label, p, move |d, _| {
         d.close_phone_sessions_picked();
         d.show(&id.clone(), &session);
@@ -104,35 +114,59 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     })
     // The mark stays on the title's line when the detail wraps under it.
     .items_start()
-    .child(grid::lead_slot(identity, line, p).key(format!("{}-mark-{}", place.key(), resource.id)))
-    .child(
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(s.s0_5)
-            .child(
-                text(presentation.name)
-                    .key(format!("{}-title-{}", place.key(), resource.id))
-                    .font(title)
-                    .color(p.roles.text.text.paint())
-                    .truncate()
-                    .a11y_hidden(),
-            )
-            // The detail carries the status word: it wraps, never cut, at
-            // the largest text sizes (audit row 25).
-            .children((!detail.is_empty()).then(|| {
-                text(detail)
-                    .font(p.phone.caption)
-                    .color(p.roles.text.dim.paint())
-                    .wrap()
-                    .a11y_hidden()
-            })),
-    )
-    .child(grid::trail_slot(check, line, p));
+    .child(content);
     if current && place == Place::Session {
         where_you_are(row)
     } else {
         row
+    }
+}
+
+/// At accessibility sizes status gets the full measure below the title,
+/// not the narrow space between two scaled marks. Keep every word without
+/// making a typical row taller than the keyboard-reduced viewport.
+fn resource_content(mark: El, title: El, check: El, detail: Option<El>, p: &Look) -> El {
+    let line = row().w_full().min_w(0.0).gap(p.space.s2).items_start();
+    if p.large_text() {
+        return col()
+            .w_full()
+            .gap(p.space.s0_5)
+            .child(
+                line.child(mark)
+                    .child(title.grow(1.0).min_w(0.0))
+                    .child(check),
+            )
+            .children(detail);
+    }
+    line.child(mark)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(p.space.s0_5)
+                .child(title)
+                .children(detail),
+        )
+        .child(check)
+}
+
+/// Give task names a second line, as the pane picker does. Accessibility
+/// sizes keep one line so a whole target can still be revealed above the
+/// keyboard; the row's accessible name always retains the full identity.
+fn resource_title(name: String, current: bool, p: &Look) -> El {
+    let font = if current {
+        p.phone.body.semibold()
+    } else {
+        p.phone.body
+    };
+    let title = text(name)
+        .font(font)
+        .color(p.roles.text.text.paint())
+        .a11y_hidden();
+    if p.large_text() {
+        title.truncate()
+    } else {
+        title.wrap_anywhere().max_lines(2)
     }
 }
 

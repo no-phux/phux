@@ -15,6 +15,7 @@ mod reconnect;
 mod search;
 mod states;
 mod swipe;
+mod titles;
 
 /// Session browser renders realistic dark light and search states.
 #[test]

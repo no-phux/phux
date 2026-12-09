@@ -81,6 +81,7 @@ pub(crate) fn inventory() -> Inventory {
     connections(&mut put);
     sheets(&mut put);
     terminal_case(&mut put);
+    resource_titles(&mut put);
     for state in ["connections", "query-top", "query-bottom", "empty"] {
         for theme in THEMES {
             for (w, h, keyboard) in [(320, 478, 340), (393, 759, 480)] {
@@ -130,6 +131,24 @@ pub(crate) fn inventory() -> Inventory {
         cases.extend(motion);
     }
     cases
+}
+
+fn resource_titles(put: &mut impl FnMut(String, Geometry)) {
+    for (w, h, s, native) in PHONES {
+        for theme in THEMES {
+            for text in ["standard", "xxxl", "ax5"] {
+                for stage in ["attention", "current", "next"] {
+                    put(
+                        format!(
+                            "titles-{text}-{theme}-native-{native}-{stage}-{s}x-{}",
+                            w * s
+                        ),
+                        g(w, h, s),
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn connections(put: &mut impl FnMut(String, Geometry)) {
@@ -428,6 +447,7 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         return "phone_actions_visual_review_frames";
     }
     let prefixes = [
+        ("titles-", "phone_resource_titles_visual_review_frames"),
         ("terminal-case-", "terminal_case_visual_review_frames"),
         ("terminal-find-", "terminal_find_visual_review_frames"),
         ("native-", "phone_native_inventory_visual_review_frames"),

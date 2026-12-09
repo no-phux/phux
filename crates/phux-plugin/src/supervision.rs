@@ -11,6 +11,8 @@ use tokio::process::{ChildStdin, ChildStdout, Command};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod native_exit;
 mod owner;
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+mod tests;
 use owner::OwnedProcess;
 pub(crate) use owner::{OwnedGroup, group_supported};
 use tokio::sync::watch;
