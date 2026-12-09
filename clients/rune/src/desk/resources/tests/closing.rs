@@ -173,7 +173,7 @@ fn a_closed_tab_hides_until_cmd_shift_t_brings_it_back() {
     assert_eq!(focus(&rt), Some(id(3)), "and shown");
 
     rt.update(|d, tx| d.shortcut(crate::keys::Shortcut::ReopenClosedTab, tx));
-    assert!(crate::test_support::notice(&rt.state).contains("No recently closed tab"));
+    assert!(crate::test_support::notice(&rt.state).contains("Nothing to reopen"));
 }
 
 #[test]

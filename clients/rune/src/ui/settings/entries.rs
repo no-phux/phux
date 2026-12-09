@@ -11,6 +11,7 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
 mod choice;
+mod closing;
 mod developer;
 mod ergonomics;
 mod keyboard;
@@ -20,6 +21,7 @@ mod reading;
 mod terminal;
 mod theme;
 use choice::{Choice, DENSITY, FONT, FONT_FEATURES};
+use closing::{LAST_TAB, UNDO_CLOSE};
 use developer::{diagnostics, lab_detail, lab_toggle};
 use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
@@ -370,7 +372,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 43] = [
+static SPECS: [&Spec; 45] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -394,6 +396,8 @@ static SPECS: [&Spec; 43] = [
     &DISPLAY_P3,
     &COPY_SELECT,
     &CONFIRM_CLOSE,
+    &UNDO_CLOSE,
+    &LAST_TAB,
     &OPTION_META,
     &WHEEL_ARROWS,
     &SMOOTH_SCROLL,

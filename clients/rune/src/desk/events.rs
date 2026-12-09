@@ -60,6 +60,7 @@ impl Desk {
                 self.activities.marked(&pane.terminal_id, pane.unseen);
             }
             self.connection.topology = Some(topology);
+            self.hide_held_sessions();
             changed = true;
         }
         if self.connection.server.is_none() {
@@ -375,7 +376,8 @@ impl Desk {
                 answered
             }
             Event::CommandResult { request_id, result } => {
-                self.session_preview_result(request_id, &result)
+                self.reopen_result(request_id, &result)
+                    || self.session_preview_result(request_id, &result)
                     || self.document_input_result(request_id, &result)
                     || self.document_subscription_result(client, request_id, result)
             }

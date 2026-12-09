@@ -36,7 +36,8 @@ impl Desk {
         let base = name.or_else(|| folder?.file_name()?.to_str());
         let name = self.fresh_session_name(base);
         let cwd = folder.map_or_else(|| self.focused_cwd(), |f| Some(f.display().to_string()));
-        self.create_session_with_lifetime(name.clone(), None, SessionLifetime::Persistent, cwd);
+        let lifetime = self.new_session_lifetime();
+        self.create_session_with_lifetime(name.clone(), None, lifetime, cwd);
         Some(name)
     }
 
@@ -86,9 +87,12 @@ impl Desk {
         }
     }
 
-    /// Create a new durable session; a name collision is a host refusal.
+    /// Create a new session, durable unless Closing last tab closes it; a
+    /// name collision is a host refusal.
     pub(in crate::desk) fn create_session(&mut self, name: String) {
-        self.create_persistent_session_running(name, None);
+        let cwd = self.focused_cwd();
+        let lifetime = self.new_session_lifetime();
+        self.create_session_with_lifetime(name, None, lifetime, cwd);
     }
 
     /// As [`Self::create_session`], its seed pane running `command` rather

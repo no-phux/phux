@@ -140,7 +140,7 @@ impl Desk {
         if others.iter().any(|id| self.asks_to_close(id)) {
             self.pending = Some(Pending::ClosePanes(others));
         } else {
-            self.request_terminal_close(others);
+            self.retire_terminals(others);
         }
     }
 

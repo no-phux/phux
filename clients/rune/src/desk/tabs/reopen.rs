@@ -1,6 +1,8 @@
-//! Recently closed tabs: a closed tab leaves the layout at once, but its
-//! terminals keep running for [`GRACE`] seconds, so Cmd+Shift+T can put the
-//! tab back as it was. Past that they are closed for real.
+//! Recently closed panes, tabs and sessions: one leaves the layout at once,
+//! but its terminals keep running, so Cmd+Shift+T can put it back as it
+//! was. A server with Undo Close keeps them for the time limit (`hold`);
+//! with an older one this window hides a closed tab itself for [`GRACE`]
+//! seconds. Past that they are closed for real.
 
 use std::time::Duration;
 
@@ -16,23 +18,32 @@ use crate::keys::Shortcut;
 /// long as the toast that offers it back ([`NoticeKind::Tip`]) stays.
 pub(crate) const GRACE: f64 = 30.0;
 
-/// The reopen toast's button.
-const REOPEN: &str = "Reopen";
-
-/// What the phone says once a tab closes, and how long it offers Undo.
+/// What the phone says once a pane, tab or session closes, and how long it
+/// offers Undo.
 pub(crate) const TAB_CLOSED: &str = "Tab closed";
+const PANE_CLOSED: &str = "Pane closed";
+const SESSION_CLOSED: &str = "Session closed";
 const UNDO: &str = "Undo";
 const UNDO_SECS: f64 = 4.0;
 
-/// A closed tab waiting out its grace.
+/// What a close took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
+    Pane,
+    Tab,
+    Session,
+}
+
+/// A close waiting out its grace.
 #[derive(Debug, Clone)]
 pub(super) struct Closed {
-    session: SessionKey,
-    group: Group,
-    /// Where the tab stood, to put it back there.
-    index: usize,
-    terminals: Vec<ResourceId>,
-    /// The window clock past which its terminals are closed.
+    pub(super) session: SessionKey,
+    /// The tab and where it stood, for one this window hid itself; `None`
+    /// for one the server holds, which puts it back.
+    group: Option<(Group, usize)>,
+    pub(super) kind: Kind,
+    pub(super) terminals: Vec<ResourceId>,
+    /// The window clock past which it can't come back.
     until: f64,
 }
 
@@ -40,13 +51,32 @@ impl Closed {
     pub(crate) fn holds(&self, id: &ResourceId) -> bool {
         self.terminals.contains(id)
     }
+
+    /// A close the server holds.
+    pub(super) const fn held(
+        session: SessionKey,
+        kind: Kind,
+        terminals: Vec<ResourceId>,
+        until: f64,
+    ) -> Self {
+        Self {
+            session,
+            group: None,
+            kind,
+            terminals,
+            until,
+        }
+    }
 }
 
 impl Desk {
     /// Close terminals a person asked to close. When they are a whole tab
     /// and another tab remains, the tab is only hidden until its grace ends.
     pub(in crate::desk) fn retire_terminals(&mut self, ids: Vec<ResourceId>) -> bool {
-        if self.hide_closed_tabs(std::slice::from_ref(&ids)) {
+        let ids: Vec<_> = ids.into_iter().filter(|id| !self.is_document(id)).collect();
+        if self.hold_closes(std::slice::from_ref(&ids))
+            || self.hide_closed_tabs(std::slice::from_ref(&ids))
+        {
             return true;
         }
         self.request_terminal_close(ids)
@@ -60,7 +90,7 @@ impl Desk {
             .map(|tab| tab.into_iter().filter(|id| !self.is_document(id)).collect())
             .filter(|tab: &Vec<_>| !tab.is_empty())
             .collect();
-        if tabs.is_empty() || self.hide_closed_tabs(&tabs) {
+        if tabs.is_empty() || self.hold_closes(&tabs) || self.hide_closed_tabs(&tabs) {
             return;
         }
         self.request_terminal_close(tabs.concat());
@@ -72,7 +102,11 @@ impl Desk {
     }
 
     /// Where the group that holds exactly `ids` (documents aside) stands.
-    fn whole_tab_index(&self, doc: &ArrangementDoc, ids: &[ResourceId]) -> Option<usize> {
+    pub(super) fn whole_tab_index(
+        &self,
+        doc: &ArrangementDoc,
+        ids: &[ResourceId],
+    ) -> Option<usize> {
         let mut closing = ids.to_vec();
         closing.sort();
         doc.groups.iter().position(|group: &Group| {
@@ -114,6 +148,7 @@ impl Desk {
         if found.len() != tabs.len() || doc.groups.len() <= found.len() || stacked {
             return false;
         }
+        let found_len = found.len();
         let mut closed = Vec::with_capacity(found.len());
         for (index, terminals) in found {
             let group = doc.groups.remove(index);
@@ -122,8 +157,8 @@ impl Desk {
             }
             closed.push(Closed {
                 session,
-                group,
-                index,
+                group: Some((group, index)),
+                kind: Kind::Tab,
                 terminals,
                 until: self.clock + GRACE,
             });
@@ -134,11 +169,15 @@ impl Desk {
         let shown = self.shown_resource().is_some_and(|s| ids.contains(s));
         let next = shown.then(|| self.after_closing(&ids)).flatten();
         // The toast names the tab when it is the only one waiting.
-        let name = closed.first().map_or_else(String::new, |c| {
-            (self.connection.tabs.list.iter())
-                .find(|tab| tab.id == c.group.id)
-                .map_or_else(|| c.group.name.clone(), |tab| self.tab_label(tab))
-        });
+        let name =
+            closed
+                .first()
+                .and_then(|c| c.group.as_ref())
+                .map_or_else(String::new, |(g, _)| {
+                    (self.connection.tabs.list.iter())
+                        .find(|tab| tab.id == g.id)
+                        .map_or_else(|| g.name.clone(), |tab| self.tab_label(tab))
+                });
         let tabs = &mut self.connection.tabs;
         tabs.recent.retain(|id| !ids.contains(id));
         tabs.closed.extend(closed);
@@ -149,28 +188,30 @@ impl Desk {
             }
         }
         self.refresh_layout(&client);
-        // A phone has no Cmd+Shift+T: the undo is a pill for a moment.
-        if self.phone.is_some() {
-            self.retract_reopen();
-            self.offer_for(UNDO_SECS, TAB_CLOSED, UNDO, Self::reopen_closed_tab);
-        } else {
-            self.offer_reopen(&name);
-        }
+        let text = match found_len {
+            1 => format!("Closed {}", phux_protocol::text::quoted(&name)),
+            n => format!("Closed {n} tabs"),
+        };
+        self.offer_undo(&text);
         true
     }
 
-    /// Say a tab closed and offer it back for as long as it can come back:
-    /// one toast however many tabs wait, its button the newest one's
-    /// Cmd+Shift+T.
-    fn offer_reopen(&mut self, name: &str) {
+    /// Say what closed and offer it back for as long as it can come back,
+    /// its button the newest close's Cmd+Shift+T. A phone has no
+    /// Cmd+Shift+T: there the undo is a pill for a moment.
+    pub(super) fn offer_undo(&mut self, text: &str) {
         self.retract_reopen();
-        let text = match self.connection.tabs.closed.len() {
-            1 => format!("Closed {}", phux_protocol::text::quoted(name)),
-            n => format!("Closed {n} tabs"),
-        };
+        if self.phone.is_some() {
+            let said = match self.connection.tabs.closed.last().map(|c| c.kind) {
+                Some(Kind::Pane) => PANE_CLOSED,
+                Some(Kind::Session) => SESSION_CLOSED,
+                _ => TAB_CLOSED,
+            };
+            return self.offer_for(UNDO_SECS, said, UNDO, Self::reopen_closed_tab);
+        }
         self.offer_keyed(
-            text,
-            REOPEN,
+            text.to_owned(),
+            UNDO,
             Self::reopen_closed_tab,
             Shortcut::ReopenClosedTab,
         );
@@ -179,18 +220,20 @@ impl Desk {
     /// Take the reopen toast down: nothing is left to reopen, or the tab
     /// already came back.
     fn retract_reopen(&mut self) {
-        let offers_it = |label: &str| label == REOPEN || label == UNDO;
-        self.dismiss_notices(|notice| notice.action.is_some_and(|(label, _)| offers_it(label)));
+        self.dismiss_notices(|notice| notice.action.is_some_and(|(label, _)| label == UNDO));
     }
 
-    /// Cmd+Shift+T: the newest closed tab still in its grace, back where it
-    /// stood and shown.
+    /// Cmd+Shift+T: the newest close still in its grace, back where it
+    /// stood and shown; with none here, the server's newest.
     pub fn reopen_closed_tab(&mut self) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         self.retract_reopen();
         while let Some(closed) = self.connection.tabs.closed.pop() {
+            let Some((group, index)) = closed.group.clone() else {
+                return self.reopen_held(&closed);
+            };
             let alive: Vec<_> = (closed.terminals.iter())
                 .filter(|id| self.lists(id))
                 .cloned()
@@ -202,13 +245,13 @@ impl Desk {
             let Some((_, _, mut doc, _)) = org.arrangement_document(&closed.session) else {
                 continue;
             };
-            let mut group = closed.group;
+            let mut group = group;
             group.state.tree = (closed.terminals.iter())
                 .filter(|id| !alive.contains(id))
                 .fold(group.state.tree, |tree, gone| {
                     tree.and_then(|t| kill_pane(&t, gone).ok().flatten())
                 });
-            let at = closed.index.min(doc.groups.len());
+            let at = index.min(doc.groups.len());
             let focus = (self.connection.tabs.focus.get(&group.id))
                 .filter(|id| alive.contains(id))
                 .cloned()
@@ -229,7 +272,9 @@ impl Desk {
             self.refresh_layout(&client);
             return;
         }
-        self.say(NoticeKind::Info, "No recently closed tab to reopen.");
+        if !self.reopen_newest() {
+            self.say(NoticeKind::Info, super::hold::NOTHING);
+        }
     }
 
     /// Close the terminals of every closed tab whose grace is over, and wake
@@ -264,8 +309,10 @@ impl Desk {
         self.close_hidden(all);
     }
 
+    /// Close what this window hid itself; the server frees what it holds.
     fn close_hidden(&mut self, closed: Vec<Closed>) {
         let ids: Vec<_> = (closed.into_iter())
+            .filter(|c| c.group.is_some())
             .flat_map(|c| c.terminals)
             .filter(|id| self.lists(id))
             .collect();
