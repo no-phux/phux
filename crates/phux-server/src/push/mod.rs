@@ -144,12 +144,12 @@ impl Gateway {
 }
 
 /// Which connection wrote each grant key, and the last ask each key was
-/// pushed for. The grant values themselves live in the metadata store, so a
-/// device lists, reads, and deletes its own key as ordinary L3.
+/// pushed for on each pane. The grant values themselves live in the metadata
+/// store, so a device lists, reads, and deletes its own key as ordinary L3.
 #[derive(Debug, Default)]
 pub(crate) struct PushGrants {
     setters: HashMap<String, ClientId>,
-    last_ask: HashMap<String, String>,
+    last_ask: HashMap<(String, WireResourceId), String>,
     /// What each Live Activity grant's card was last sent.
     synced: HashMap<String, live::Counts>,
 }
@@ -168,25 +168,33 @@ impl PushGrants {
     /// The key was deleted.
     pub(crate) fn forget(&mut self, key: &str) {
         self.setters.remove(key);
-        self.last_ask.remove(key);
+        self.last_ask.retain(|(grant, _), _| grant != key);
         self.synced.remove(key);
     }
 
-    /// Whether `ask_id` on `key` has not been pushed yet; records it.
-    fn claim(&mut self, key: &str, ask_id: &str) -> bool {
-        if self.last_ask.get(key).is_some_and(|last| last == ask_id) {
+    /// Whether `ask_id` on `pane` has not been pushed to `key` yet; records it.
+    fn claim(&mut self, key: &str, pane: &WireResourceId, ask_id: &str) -> bool {
+        let slot = (key.to_owned(), pane.clone());
+        if self.last_ask.get(&slot).is_some_and(|last| last == ask_id) {
             return false;
         }
-        self.last_ask.insert(key.to_owned(), ask_id.to_owned());
+        self.last_ask.insert(slot, ask_id.to_owned());
         true
+    }
+
+    /// The ask on `pane` was retracted or the pane is gone: the same ask id
+    /// asked again there is a new ask (an integration may reuse one, or none).
+    pub(crate) fn forget_pane(&mut self, pane: &WireResourceId) {
+        self.last_ask.retain(|(_, asked), _| asked != pane);
     }
 }
 
 /// What a notice is about. The wire spelling is in [`send`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Notice<'a> {
-    /// A structured ask, pushed once per ask id per device.
-    Ask(&'a str),
+    /// A structured ask on a pane, pushed once per ask id per pane per
+    /// device until it is retracted.
+    Ask(&'a WireResourceId, &'a str),
     /// The agent is blocked on the person with no structured ask behind it
     /// (a screen rule matched a prompt). Every device hears it; once per
     /// episode, because only the edge into `blocked` sends it.
@@ -235,7 +243,7 @@ pub(crate) fn targets(s: &mut ServerState, notice: Notice<'_>) -> Vec<GrantValue
             continue;
         }
         let wanted = match notice {
-            Notice::Ask(ask_id) => s.push_grants_mut().claim(&key, ask_id),
+            Notice::Ask(pane, ask_id) => s.push_grants_mut().claim(&key, pane, ask_id),
             Notice::Blocked | Notice::Approve(_) => true,
             Notice::Finished => grant.finished,
         };
@@ -248,8 +256,9 @@ pub(crate) fn targets(s: &mut ServerState, notice: Notice<'_>) -> Vec<GrantValue
 
 /// An ask was broadcast for `pane`: post it to every absent device.
 pub(crate) fn on_asked(state: &SharedState, pane: &WireResourceId, ask_id: &str) {
-    let targets = state.with_mut(|s| targets(s, Notice::Ask(ask_id)));
-    post(targets, &encode_pane(pane), Notice::Ask(ask_id));
+    let notice = Notice::Ask(pane, ask_id);
+    let targets = state.with_mut(|s| targets(s, notice));
+    post(targets, &encode_pane(pane), notice);
 }
 
 pub(crate) fn on_approval(s: &mut ServerState, pane: Option<&WireResourceId>, id: &str) {
@@ -330,7 +339,7 @@ fn post(targets: Vec<GrantValue>, pane: &str, notice: Notice<'_>) {
 /// reply; a block opens the pane; a finish names no question at all.
 const fn wire_notice(notice: Notice<'_>) -> (&'static str, Option<&str>) {
     match notice {
-        Notice::Ask(ask_id) => ("reply", Some(ask_id)),
+        Notice::Ask(_, ask_id) => ("reply", Some(ask_id)),
         Notice::Blocked => ("open", Some(BLOCKED_QUESTION)),
         Notice::Finished => ("finished", None),
         Notice::Approve(id) => ("approve", Some(id)),
