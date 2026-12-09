@@ -278,9 +278,11 @@ fn a_plain_shell_pane_never_gets_an_agent_record() {
             .await
             .flatten()
             .expect("a plain shell publishes a pane-occupant record");
+        // `sh -c` runs a script, not commands typed at it: the pane's
+        // program, not its interactive shell.
         assert_eq!(
             (&occupant["foreground"], &occupant["is_pane_shell"]),
-            (&"sh".into(), &true.into())
+            (&"sh".into(), &false.into())
         );
 
         pane.subscribe(RESOURCE_AGENT_KEY).await;
