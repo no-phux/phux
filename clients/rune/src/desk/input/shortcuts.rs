@@ -23,6 +23,7 @@ impl Desk {
         if self.refuse_too_old(action) {
             return;
         }
+        let tab = self.shown_tab();
         match action {
             Shortcut::Copy => self.copy(tx),
             Shortcut::SelectAll => self.select_all(tx),
@@ -124,6 +125,7 @@ impl Desk {
             | Shortcut::MoveSessionUp
             | Shortcut::MoveSessionDown => self.step_shortcut(action, tx),
         }
+        self.land_tab_change(tab, tx);
     }
 
     /// A shortcut that moves the keyboard, a tab or a session a step along.

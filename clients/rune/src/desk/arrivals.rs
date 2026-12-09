@@ -37,6 +37,7 @@ impl Desk {
         {
             tx.animated();
         }
+        self.land_drawn_tab(tx);
     }
 
     /// The app's clock moved, and nothing else: a test window's poll.

@@ -234,7 +234,9 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
                     d.move_session_by(key, 1, tx);
                 })
                 .on_press_tx(move |d: &mut Desk, tx| {
+                    let tab = d.shown_tab();
                     d.show_session(&name);
+                    d.land_tab_change(tab, tx);
                     return_from_sidebar(d, tx);
                 })
                 // Left folds the session and Right opens it; either is

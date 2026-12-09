@@ -18,21 +18,18 @@ pub(super) fn cells() -> Vec<(String, Job)> {
 pub(super) fn allow() -> Vec<AllowRow> {
     // A panel's fade can't skip its middle without blinking: the frames
     // where it is between 15% and 85% opaque show the terminal's text
-    // through its words. The modal entry and its scrim
-    // (`motion::solid_soon`) keep that to one or two frames (8 to 17 ms at
-    // 120 Hz) each way, no step over a third of its opacity a frame. Each
-    // row counts the pairs of lines those frames hold, open and close, in
-    // every cell that opens it: the palette's 13 a time, Settings' 3 in
-    // and 6 out.
+    // through its words. Settings' entry and its scrim
+    // (`motion::solid_soon`) keep that to two frames (17 ms at 120 Hz)
+    // each way: its 3 pairs of lines in and 6 out. The palette has no fade
+    // to read through (`motion::at_once`).
+    const AT_ONCE: &str = "the palette shows whole in the frame its key lands and \
+                           goes whole in the frame it is sent away (`motion::at_once`), \
+                           as a menu does: a palette and the sheets it opens are used \
+                           at a key's pace, not watched";
+    const PALETTE: &str = "palette/|popup/|rename/|machines/|help/";
     vec![
-        AllowRow::new(
-            "ink-overlap",
-            "grid-@",
-            "palette/open-close|palette/query|palette/arrows",
-            "the palette is solid a frame into its fade in and two into its \
-             fade out; the terminal's lines under its rows read through then",
-        )
-        .max(39),
+        AllowRow::new("pop-in", "/palette-scrim", PALETTE, AT_ONCE).max(7),
+        AllowRow::new("pop-out", "/palette-scrim", PALETTE, AT_ONCE).max(7),
         AllowRow::new(
             "ink-overlap",
             "grid-@",
@@ -68,4 +65,29 @@ fn tabs() -> Recording {
         .press(Shortcut::NextTab, 0.8)
         .press(Shortcut::PreviousTab, 0.8);
     s.done()
+}
+
+/// The palette shows whole in the frame its key lands and is gone in the
+/// frame Escape lands: nothing in it fades or grows in or out.
+#[test]
+fn the_palette_opens_and_closes_in_one_frame() {
+    let mut s = Stage::new(false);
+    s.press(Shortcut::Palette, 0.0);
+    let rt = &s.run.rt;
+    assert!(
+        rt.presented("palette")
+            .is_some_and(|(_, o)| (o - 1.0).abs() < 1e-3)
+    );
+    let moving: Vec<_> = (rt.elements().into_iter())
+        .filter(|e| e.path.contains("palette-scrim"))
+        .filter(|e| (e.scale - 1.0).abs() > 1e-3 || e.exiting || e.flying)
+        .map(|e| e.path)
+        .collect();
+    assert!(moving.is_empty(), "in flight: {moving:?}");
+    let escape = rune::KeyEvent {
+        key: rune::Key::Escape,
+        mods: rune::Mods::default(),
+    };
+    s.act("Escape", |rt| rt.key(escape));
+    assert!(s.run.rt.presented("palette-scrim").is_none());
 }

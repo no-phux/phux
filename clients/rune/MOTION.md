@@ -84,7 +84,16 @@ until its baseline has held for a week.
 Settings' Animation row (`[rune] motion`) picks Natural (the house
 springs), Snappy (every spring and curve at 0.8 of its length, the same
 bounce) or Off (Reduce Motion's pairs). `MotionPairs::for_style` is the one
-switch. `MOTION_GATE_STYLE=snappy just rune-motion` runs every cell on
+switch. Under Off or Reduce Motion the window's root also lands every
+change in its frame (`ui::view`), what rides Rune's own default springs
+included.
+
+What a key summons or switches to shows whole: the palette
+(`motion::at_once`) and another tab (`Desk::land_tab_change`) land in the
+frame their key does. A split, a close and zoom keep a short move on the
+press springs (`motion::stage`), about a tenth of a second.
+
+`MOTION_GATE_STYLE=snappy just rune-motion` runs every cell on
 Snappy's springs: nothing may overshoot, cut a fade short or never settle.
 Its quicker steps past the house's jerk and fade-snap pace are allowed in
 `src/motion_gate/snappy.rs`, read only on that run.

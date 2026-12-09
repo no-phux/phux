@@ -68,6 +68,9 @@ pub struct Tabs {
     pub recent: Vec<ResourceId>,
     /// The tab the keyboard left last (`last-tab`).
     pub left_tab: Option<[u8; 16]>,
+    /// The tab the stage drew when news last arrived: news that draws
+    /// another lands whole (`Desk::animate_arrivals`).
+    pub(super) drawn: Option<[u8; 16]>,
     pub renaming: Option<Renaming>,
     pub rename_field: TextEdit,
     /// The name the rename sheet opened with: an edit away from it is not
@@ -211,6 +214,50 @@ impl Desk {
         if let (Some(target), Some(session)) = (target, session) {
             self.connection.zoomed = None;
             self.show(&target, &session);
+        }
+    }
+
+    /// The tab holding the pane on screen, as soon as a switch picks it,
+    /// before the session's arrangement says so.
+    pub(crate) fn shown_tab(&self) -> Option<[u8; 16]> {
+        let shown = self.shown_resource()?;
+        let list = &self.connection.tabs.list;
+        list.iter()
+            .find(|t| t.resources.contains(shown))
+            .map(|t| t.id)
+    }
+
+    /// The tab whose panes the stage draws: a split's new pane or a closed
+    /// one leaves it the same tab.
+    fn drawn_tab(&self) -> Option<[u8; 16]> {
+        let drawn = leaves(self.connection.layout.as_ref()?);
+        let list = &self.connection.tabs.list;
+        let tab = list
+            .iter()
+            .find(|t| t.resources.iter().any(|r| drawn.contains(r)));
+        tab.map(|t| t.id)
+    }
+
+    /// Land this poll's commit in its frame when the stage now draws
+    /// another tab than it did at the last: a new tab, or the panes of a
+    /// tab a key or another client switched to, show whole.
+    pub(crate) fn land_drawn_tab(&mut self, tx: &mut rune::Tx) {
+        let drawn = self.drawn_tab();
+        let before = std::mem::replace(&mut self.connection.tabs.drawn, drawn);
+        if before != drawn && self.phone.is_none() {
+            tx.instant();
+        }
+    }
+
+    /// Land this commit in its frame when it put another tab on screen
+    /// than `before`: a switch, a new tab or another session's tab shows
+    /// whole, its panes, rims, pill and sidebar row already in place, while
+    /// a split or a close within the tab keeps its short motion
+    /// (`ui::motion::stage`). A phone pages between tabs on its own
+    /// springs instead.
+    pub(crate) fn land_tab_change(&self, before: Option<[u8; 16]>, tx: &mut rune::Tx) {
+        if self.phone.is_none() && self.shown_tab() != before {
+            tx.instant();
         }
     }
 

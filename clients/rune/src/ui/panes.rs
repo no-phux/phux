@@ -182,7 +182,7 @@ fn node(
     };
     container(&here, horizontal, ink)
         .child(share(first, ratio, left))
-        .child(divider(here, horizontal, ratio, ink).transition(super::motion::fade(ink)))
+        .child(divider(here, horizontal, ratio, ink).transition(super::motion::divider(ink)))
         .child(share(second, 1.0 - ratio, right))
 }
 /// A pane: what a feature draws (`features::pane`), a document mirror, or
