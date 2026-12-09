@@ -227,6 +227,7 @@ pub(crate) fn paint(
         build(frame, blink_on, metrics, ink, (fringe, reader))
     });
     if built {
+        perf::soak::painted(frame);
         if focused {
             perf::built(frame.last_seq);
         }
