@@ -12,11 +12,17 @@ use crate::ui::tokens::{Paint, Voice};
 /// `rows`, one per item of `items`, as one grouped card on the page margin:
 /// the first and last rows take its corners, so a picked row's wash fills
 /// to its edge, and a hairline inset as a row's content is runs between.
+/// The card itself is the list whose rows grow in and close out (Rune
+/// eases only a growth column's own children), so its foot eases with them.
 pub(super) fn list(items: &[Item], rows: Vec<El>, t: &Tokens) -> El {
     let s = &t.space;
     let r = t.radius.lg;
     let last = rows.len().saturating_sub(1);
     let mut card = col()
+        .key("inbox-list")
+        .role("list")
+        .label("Inbox")
+        .growth(crate::ui::motion::rows(t))
         .w_full()
         .radius(r)
         .continuous_corners()
@@ -31,13 +37,9 @@ pub(super) fn list(items: &[Item], rows: Vec<El>, t: &Tokens) -> El {
         card = card.child(row.corners([top, top, bottom, bottom]).continuous_corners());
     }
     col()
-        .key("inbox-list")
-        .role("list")
-        .label("Inbox")
         .w_full()
         .px(crate::ui::tokens::phone::page_margin())
         .py(s.s2)
-        .growth(crate::ui::motion::rows(t))
         .child(card)
 }
 

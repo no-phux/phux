@@ -4,8 +4,10 @@ use super::*;
 fn initial_action_names(rt: &Runtime<Desk>) {
     let scroll = crate::ui::element(rt, "inbox-scroll");
     let list = crate::ui::element(rt, "inbox-list");
+    // The grouped card stands its page's top padding under the scroll's top.
+    let pad = crate::ui::tokens_for(true, None).space.s2;
     assert!(
-        (list.rect[1] - scroll.rect[1]).abs() < 0.5,
+        (list.rect[1] - scroll.rect[1] - pad).abs() < 0.5,
         "initial discovery must not be manufactured by scrolling"
     );
     assert!(!crate::ui::element(rt, &key(rt, NOTE_KEY)).focused);
