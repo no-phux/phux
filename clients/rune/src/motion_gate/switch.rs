@@ -25,7 +25,7 @@ thread_local! {
 }
 
 pub(super) fn cells() -> Vec<(String, Job)> {
-    vec![
+    let mut cells = vec![
         cell("switch/header@4", || header(4)),
         // Just past the wait that shows a row's spinner: it must hold, not blink.
         cell("switch/header@24", || header(24)),
@@ -38,7 +38,13 @@ pub(super) fn cells() -> Vec<(String, Job)> {
         cell("switch/palette@48", || palette(48)),
         cell("switch/back-and-forth@4", || back_and_forth(4)),
         cell("switch/back-and-forth@48", || back_and_forth(48)),
-    ]
+    ];
+    // Next Session has a chord only on macOS (Super+arrows belong to the
+    // window manager elsewhere), so only there can a person press it.
+    if !cfg!(target_os = "macos") {
+        cells.retain(|(name, _)| !name.starts_with("switch/key-next"));
+    }
+    cells
 }
 
 pub(super) fn allow() -> Vec<AllowRow> {
