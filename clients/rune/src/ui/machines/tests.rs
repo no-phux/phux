@@ -64,6 +64,7 @@ fn machines_sheet_visual_review_frames() {
 
 mod behavior;
 mod checklist;
+mod grouping;
 mod retry;
 mod setup;
 

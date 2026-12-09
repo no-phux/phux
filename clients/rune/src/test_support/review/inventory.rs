@@ -262,6 +262,7 @@ pub(crate) fn settings() -> Inventory {
         }
     }
     cases.extend(machine_colour());
+    cases.extend(machine_picker_host());
     cases.extend(machine_retry());
     cases.extend(machine_setup());
     cases.extend(machine_checklist());
@@ -340,6 +341,33 @@ pub(crate) fn machine_colour() -> Inventory {
                     let name =
                         format!("settings/machine-colour-{form}-{state}-{theme}-{s}x{focus}.png");
                     cases.insert(name, g(w, h, s));
+                }
+            }
+        }
+    }
+    cases
+}
+
+pub(crate) fn machine_picker_host() -> Inventory {
+    let forms = [
+        ("desktop", 1100, 720, 1),
+        ("phone", 393, 852, 1),
+        ("small", 320, 568, 1),
+        ("phone", 393, 852, 2),
+        ("native", 393, 480, 2),
+        ("native-small", 320, 340, 2),
+    ];
+    let mut cases = Inventory::new();
+    for (form, w, h, scale) in forms {
+        for theme in THEMES {
+            for large in [false, true] {
+                for focus in ["", "-focused"] {
+                    cases.insert(
+                        format!(
+                            "settings/machine-picker-host-{form}-{theme}-large-{large}-{scale}x{focus}.png"
+                        ),
+                        g(w, h, scale),
+                    );
                 }
             }
         }
@@ -442,6 +470,10 @@ fn settings_exporter(stem: &str) -> &'static str {
         ),
         ("machine-setup-", "machine_setup_visual_review_frames"),
         ("machine-colour-", "machine_colour_visual_review_frames"),
+        (
+            "machine-picker-host-",
+            "machine_picker_host_visual_review_frames",
+        ),
         ("machine-retry-", "machine_retry_visual_review_frames"),
         ("size-", "settings_size_visual_review_frames"),
         ("theme-", "settings_theme_visual_review_frames"),
