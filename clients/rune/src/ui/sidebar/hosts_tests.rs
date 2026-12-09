@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use phux_client_runtime::control::{SatelliteSession, Status};
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, SatelliteHost};
 use rune::Runtime;
 
 use crate::desk::Desk;
@@ -33,6 +33,9 @@ fn relaying() -> Runtime<Desk> {
             name: "work".to_owned(),
             members: vec![remote],
         });
+        topology
+            .reachable_satellites
+            .push(SatelliteHost::new("box"));
     });
     rt.frame(1.0);
     rt
@@ -79,4 +82,32 @@ fn a_machine_heading_shows_how_its_link_stands() {
 
     rt.update(|d, _| d.connection.status = Status::Attached);
     assert_eq!(heading(&mut rt).1, None, "back up, the ring goes");
+}
+
+#[test]
+fn a_machine_the_hub_lost_shows_offline_while_the_hub_is_up() {
+    let mut rt = relaying();
+    // The hub drops `box`: its inventory row turns unreachable and lists
+    // no sessions, but its panes are still listed, so its heading stays.
+    rt.update(|d, _| {
+        let topology = d.connection.topology.as_mut().expect("a topology");
+        topology.satellite_sessions.clear();
+        topology.reachable_satellites.clear();
+        topology
+            .unreachable_satellites
+            .push(SatelliteHost::new("box"));
+    });
+    assert_eq!(rt.state.link_state(), phux_design::State::Done);
+    let (label, ring) = heading(&mut rt);
+    assert_eq!(label, "box, offline");
+    assert_eq!(ring.as_deref(), Some("host-ring-box-offline"));
+
+    rt.update(|d, _| {
+        let topology = d.connection.topology.as_mut().expect("a topology");
+        topology.unreachable_satellites.clear();
+        topology
+            .reachable_satellites
+            .push(SatelliteHost::new("box"));
+    });
+    assert_eq!(heading(&mut rt), ("box".to_owned(), None), "back: no ring");
 }

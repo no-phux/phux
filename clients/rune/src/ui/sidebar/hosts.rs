@@ -24,10 +24,16 @@ pub(super) struct Health {
 }
 
 impl Health {
-    /// A machine the hub relays live: as the link to the hub stands. A
-    /// link coming up says nothing until it has been down past the
-    /// banner's delay, so a resync never flickers the ring.
-    pub(super) fn relayed(desk: &Desk) -> Option<Self> {
+    /// A machine the hub relays live: down once the hub says it cannot
+    /// reach `host`, else as this window's link to the hub stands. A link
+    /// coming up says nothing until it has been down past the banner's
+    /// delay, so a resync never flickers the ring.
+    pub(super) fn relayed(desk: &Desk, host: &str) -> Option<Self> {
+        let lost = (desk.connection.topology.as_ref())
+            .is_some_and(|t| t.unreachable_satellites.iter().any(|h| h.as_str() == host));
+        if lost {
+            return Some(Self::OFFLINE);
+        }
         match desk.link_state() {
             State::Working if desk.connection_wait_is_slow() => Some(Self {
                 state: State::Working,

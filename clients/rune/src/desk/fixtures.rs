@@ -15,6 +15,7 @@ pub(crate) fn topology(
         documents: Vec::new(),
         satellite_sessions: Vec::new(),
         reachable_satellites: Vec::new(),
+        unreachable_satellites: Vec::new(),
         focused_session: 0,
         focused_pane: ResourceId::local(0),
         authority: None,
