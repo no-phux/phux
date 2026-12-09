@@ -9,7 +9,7 @@ use rune_kit::ButtonVariant;
 
 use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
-use super::{Level, ListRow, Rhythm, Size, empty_state, form_type, heading};
+use super::{Cover, Level, ListRow, Rhythm, Size, delay, empty_state, form_type, heading};
 use crate::desk::Desk;
 use crate::pair::{self, Code, countdown, last_seen, needs_enable, no_address, trouble};
 
@@ -49,37 +49,77 @@ fn words(words: impl Into<String>, t: &Tokens) -> El {
         .wrap()
 }
 
-/// The code on its plate: white by requirement, so any camera reads it in
-/// either mode.
-fn qr(desk: &Desk, t: &Tokens) -> El {
-    let frame = el()
-        .key("pair-qr")
+/// The plate a code is drawn on: white by requirement, so any camera reads
+/// it in either mode.
+fn plate(key: &'static str, t: &Tokens) -> El {
+    el().key(key)
         .size(GEOMETRY.qr, GEOMETRY.qr)
         .radius(t.radius.sm)
         .clip_rounded(t.radius.sm)
         .fill(rune::Color::WHITE)
         .border(t.space.hairline, t.roles.border.base.paint())
-        .role("image")
-        .label("Pairing QR code");
-    match &desk.settings_ui.pairing.qr {
-        Some(image) => frame.pixels(image.pixels()),
-        None => frame.center().child(
-            text("Copy the link instead")
-                .font(t.ty.caption)
-                .color(rune::Color::BLACK)
-                .a11y_hidden(),
-        ),
-    }
 }
 
-/// The code and what to do with it, or how to get one.
+/// Words on the plate, in the ink a white plate takes in either mode.
+fn plate_words(words: &'static str, t: &Tokens) -> El {
+    text(words)
+        .font(t.ty.caption)
+        .color(rune::Color::BLACK)
+        .a11y_hidden()
+}
+
+/// The code on its plate. Its picture fades in as each new code arrives;
+/// while the next one is made the last stays, veiled, under a spinner
+/// once that takes long enough to notice.
+fn qr(desk: &Desk, code: &Code, t: &Tokens) -> El {
+    let pairing = &desk.settings_ui.pairing;
+    let frame = plate("pair-qr", t)
+        .role("image")
+        .label("Pairing QR code");
+    let frame = match &pairing.qr {
+        Some(image) => frame.child(delay::fade_in(
+            el().key(format!("pair-qr-{}", code.credential))
+                .cover()
+                .pixels(image.pixels()),
+            t,
+        )),
+        None => frame
+            .center()
+            .child(plate_words("Copy the link instead", t)),
+    };
+    if !pairing.minting {
+        return frame;
+    }
+    frame.child(delay::veil("pair-qr-veil", t)).child(
+        el().cover()
+            .center()
+            .child(delay::spinner("pair-qr-spinner", t.icon.size.lg, t)),
+    )
+}
+
+/// No code to keep while one is made: its plate, at the size the code
+/// will have, saying so once that takes long enough to notice.
+fn making(t: &Tokens) -> El {
+    let caption = delay::shown(plate_words("Making a code…", t), t);
+    row().w_full().child(
+        plate("pair-minting", t)
+            .center()
+            .role("status")
+            .label("Making a code")
+            .child(caption),
+    )
+}
+
+/// The code and what to do with it, or how to get one. A code being made
+/// takes the place the code will have, so nothing under it moves.
 fn code(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let pairing = &desk.settings_ui.pairing;
-    if pairing.minting {
-        return words("Making a code…", t).key("pair-minting");
-    }
     match &pairing.code {
+        Some(Ok(code)) if pairing.minting && pairing.live_code(pair::now()).is_some() => {
+            shown(desk, code, t)
+        }
+        _ if pairing.minting => making(t),
         None => button("pair-show", "Show code", false, t).on_press(Desk::new_pair_code),
         Some(Err(error)) if needs_enable(error) => {
             col().w_full().gap(s.s3).child(words(ENABLE, t)).child(
@@ -180,7 +220,7 @@ fn shown(desk: &Desk, code: &Code, t: &Tokens) -> El {
         .gap(s.s4)
         .flex_wrap()
         .items_start()
-        .children((!expired).then(|| qr(desk, t)))
+        .children((!expired).then(|| qr(desk, code, t)))
         .child(side)
 }
 
@@ -253,3 +293,6 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, with_devices: bool) -> El {
         .child(code(desk, t))
         .children(with_devices.then(|| devices(desk, t)).flatten())
 }
+
+#[cfg(test)]
+mod tests;
