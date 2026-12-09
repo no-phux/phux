@@ -29,3 +29,4 @@ mod restore_launched;
 mod retain_on_exit;
 mod server_lifecycle;
 mod spawn_terminal;
+mod undo_close;

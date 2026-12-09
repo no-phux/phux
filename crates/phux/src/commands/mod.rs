@@ -118,6 +118,7 @@ pub(crate) mod relay;
 pub(crate) mod remote;
 pub(crate) mod remote_target;
 pub(crate) mod rename;
+pub(crate) mod reopen;
 pub(crate) mod report;
 pub(crate) mod resize;
 pub(crate) mod resource;

@@ -67,10 +67,12 @@ const fn command_variant(command: &Command) -> usize {
         Command::Share { .. } => 62,
         Command::AgentSessionEndpoint { .. } => 63,
         Command::Clipboard { .. } => 64,
+        Command::HoldClose { .. } => 65,
+        Command::ReopenClosed { .. } => 66,
     }
 }
 
-const COMMAND_VARIANTS: usize = 65;
+const COMMAND_VARIANTS: usize = 67;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -574,6 +576,21 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
             },
             &C_CLOSE_TAB_RESOURCES,
         ),
+        (
+            Command::HoldClose {
+                ids: vec![terminal()],
+                grace_ms: 60_000,
+                end_session: false,
+            },
+            &C_HOLD_CLOSE,
+        ),
+        (
+            Command::ReopenClosed {
+                ids: vec![terminal()],
+            },
+            &C_REOPEN_CLOSED,
+        ),
+        (Command::ReopenClosed { ids: vec![] }, &C_REOPEN_NEWEST),
     ])
     .chain(org_command_samples())
     .chain(forward_samples())

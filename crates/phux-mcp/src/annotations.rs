@@ -209,7 +209,7 @@ mod tests {
     }
 
     /// The dangerous methods, pinned by name (ADR-0128).
-    const DANGEROUS: [&str; 16] = [
+    const DANGEROUS: [&str; 17] = [
         "CREDENTIALS",
         "KILL_RESOURCE",
         "KILL_RESOURCE_IF",
@@ -219,6 +219,7 @@ mod tests {
         "SESSION_DELETE",
         "SESSION_KILL",
         "CLOSE_TAB_RESOURCES",
+        "HOLD_CLOSE",
         "SIGNAL_TERMINAL",
         "DETACH_CLIENTS",
         "SHUTDOWN",
@@ -243,7 +244,7 @@ mod tests {
     ];
 
     /// The dangerous methods no CLI verb asks before, and why.
-    const CLI_UNGATED: [(&str, &str); 6] = [
+    const CLI_UNGATED: [(&str, &str); 7] = [
         (
             "CREDENTIALS",
             "every request is held by the server for separate, exact approval; no MCP tool requests or provides values",
@@ -251,6 +252,10 @@ mod tests {
         (
             "CLOSE_TAB_RESOURCES",
             "no CLI verb or MCP tool sends it; a native client's explicit Close Tab is the act",
+        ),
+        (
+            "HOLD_CLOSE",
+            "no CLI verb or MCP tool sends it; a native client's explicit close is the act",
         ),
         (
             "SHUTDOWN",

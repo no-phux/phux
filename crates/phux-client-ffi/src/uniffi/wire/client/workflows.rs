@@ -88,9 +88,44 @@ impl RemoteClient {
             .with_control(|control| control.close_terminals(ids))
             .unwrap_or(0)
     }
+
+    /// Whether the server keeps closed terminals for Undo Close.
+    pub fn undo_close_supported(&self) -> bool {
+        self.runtime_client()
+            .is_some_and(|client| client.with_control(|c| c.undo_close_supported()))
+    }
+
+    /// Undo Close: take one session's terminals out of its layout, keep them
+    /// running for `grace_ms`, then close them (with `end_session`, the
+    /// session too). Zero means nothing was queued: close them as before.
+    pub fn hold_close(&self, terminal_ids: Vec<String>, grace_ms: u32, end_session: bool) -> u32 {
+        let grace = std::time::Duration::from_millis(u64::from(grace_ms));
+        self.with_ids(terminal_ids, |c, ids| c.hold_close(ids, grace, end_session))
+    }
+
+    /// Put held terminals back where they stood; none names the newest
+    /// close. Zero means nothing was queued.
+    pub fn reopen_closed(&self, terminal_ids: Vec<String>) -> u32 {
+        self.with_ids(terminal_ids, ControlPlane::reopen_closed)
+    }
 }
 
 impl RemoteClient {
+    fn with_ids(
+        &self,
+        terminal_ids: Vec<String>,
+        send: impl FnOnce(&mut ControlPlane, Vec<phux_protocol::ids::ResourceId>) -> Option<u32>,
+    ) -> u32 {
+        let ids = terminal_ids
+            .iter()
+            .map(|id| id::parse(id))
+            .collect::<Option<Vec<_>>>();
+        match (self.runtime_client(), ids) {
+            (Some(client), Some(ids)) => client.with_control(|c| send(c, ids)).unwrap_or(0),
+            _ => 0,
+        }
+    }
+
     fn submit_spawn(&self, request: SpawnRequest) -> WireWorkflowSubmission {
         self.runtime_client().map_or_else(
             || WireWorkflowSubmission::NotQueued {

@@ -6936,6 +6936,29 @@ Examples:
     $ phux rename @7 server
 ```
 
+## `phux reopen`
+
+```text
+Bring back the pane, tab or session closed last
+
+A close from an app that offers Undo Close keeps the program running, with its
+scrollback, for that app's time limit. Until then this puts it back where it
+stood and prints a pane it brought back. Exits 1 when nothing is left to reopen.
+
+Usage: phux reopen [--json]
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+
+Examples:
+    $ phux reopen
+```
+
 ## `phux report`
 
 ```text

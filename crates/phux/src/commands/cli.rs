@@ -16,6 +16,7 @@ mod pane_read;
 mod panes;
 mod project;
 mod recording;
+mod reopen;
 mod server;
 mod sessions;
 mod settings;
@@ -37,6 +38,7 @@ pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
 pub(crate) use self::project::*;
 pub(crate) use self::recording::*;
+pub(crate) use self::reopen::*;
 pub(crate) use self::server::*;
 pub(crate) use self::sessions::*;
 pub(crate) use self::settings::*;
@@ -214,6 +216,13 @@ pub(crate) enum Command {
 
     #[usage(help_heading = "Sessions", display_order = 17)]
     Restore(RestoreArgs),
+
+    #[usage(
+        help_heading = "Tabs and panes",
+        display_order = 52,
+        surface = "extended"
+    )]
+    Reopen(ReopenArgs),
 
     #[usage(help_heading = "Sessions", display_order = 21, surface = "extended")]
     Organize(OrganizeArgs),

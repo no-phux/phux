@@ -52,6 +52,7 @@ pub(crate) fn dispatch(
         Some(Command::Slot(args)) => commands::spatial::slot(args, socket),
         Some(Command::OpenUrl(args)) => commands::open_url::run(&args, socket),
         Some(Command::Clipboard(args)) => commands::clipboard::run(&args, socket),
+        Some(Command::Reopen(args)) => commands::reopen::run(args.json, socket),
         Some(Command::Resize(args)) => commands::resize::run(args, socket),
         Some(Command::Take(args)) => commands::supervise::take(args, socket),
         Some(Command::Give(args)) => commands::supervise::give(args, socket),

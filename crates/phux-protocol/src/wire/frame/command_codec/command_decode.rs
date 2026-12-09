@@ -123,6 +123,8 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
         COMMAND_TAG_CLIPBOARD_COPY | COMMAND_TAG_CLIPBOARD_PASTE | COMMAND_TAG_CLIPBOARD_REFUSE => {
             super::clipboard::decode(tag, dec)
         }
+        crate::wire::frame::COMMAND_TAG_HOLD_CLOSE
+        | crate::wire::frame::COMMAND_TAG_REOPEN_CLOSED => super::undo_close::decode(tag, dec),
         crate::wire::frame::COMMAND_TAG_SHARE => super::json_decode::decode_share_command(dec),
         crate::wire::frame::COMMAND_TAG_AGENT_SESSION_ENDPOINT => {
             Ok(Command::AgentSessionEndpoint {

@@ -152,6 +152,10 @@ pub(crate) const COMMAND_TAG_CLIPBOARD_COPY: u8 = 0x5b;
 pub(crate) const COMMAND_TAG_CLIPBOARD_PASTE: u8 = 0x5c;
 /// Wire tag for [`Command::Clipboard`] carrying `ClipboardOp::Refuse`.
 pub(crate) const COMMAND_TAG_CLIPBOARD_REFUSE: u8 = 0x5d;
+/// Wire tag for [`Command::HoldClose`], gated on `features_ext2.UNDO_CLOSE`.
+pub(crate) const COMMAND_TAG_HOLD_CLOSE: u8 = 0x5e;
+/// Wire tag for [`Command::ReopenClosed`], gated on `features_ext2.UNDO_CLOSE`.
+pub(crate) const COMMAND_TAG_REOPEN_CLOSED: u8 = 0x5f;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.
