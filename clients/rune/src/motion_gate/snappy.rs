@@ -43,7 +43,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
         .max(8),
         AllowRow::new(
             "jerk",
-            "palette-scrim/#0/palette",
+            "palette-scrim/#1/palette",
             "machines/",
             "the palette's height eases to the rows each key leaves; on the \
              quicker select spring the next key retargets it further along",

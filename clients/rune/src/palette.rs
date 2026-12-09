@@ -44,6 +44,8 @@ pub enum Target {
     NewWorktree(String),
     /// A command line to run in a popup.
     Popup(String),
+    /// A command line to run in a new tab, which stays on its shell after.
+    RunInTab(String),
     /// An absolute path on the pane's host, to insert at its prompt.
     Path(String),
     /// Switch the server's keep-awake mode.

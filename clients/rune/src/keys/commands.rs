@@ -71,6 +71,28 @@ impl Command {
             .first()
             .map_or_else(String::new, |c| c.label())
     }
+
+    /// The family it belongs to, when it is one of a set that differs
+    /// only by a way (`Resize Pane` Left, Right, Up and Down) or by
+    /// Next and Previous (`Pane`, `Tab`): what a search lists together,
+    /// in the table's order.
+    pub(crate) fn family(&self) -> Option<&'static str> {
+        const WAYS: [&str; 4] = [" Left", " Right", " Up", " Down"];
+        const STEPS: [&str; 2] = ["Next ", "Previous "];
+        let title = self.title;
+        WAYS.iter()
+            .find_map(|way| title.strip_suffix(way))
+            .or_else(|| STEPS.iter().find_map(|step| title.strip_prefix(step)))
+            .filter(|family| !family.is_empty())
+    }
+
+    /// Where it sits in [`COMMANDS`]: the order a family is listed in.
+    pub(crate) fn place(&self) -> usize {
+        COMMANDS
+            .iter()
+            .position(|c| c.action == self.action)
+            .unwrap_or(usize::MAX)
+    }
 }
 
 const fn m(c: char) -> Chord {

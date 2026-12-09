@@ -331,19 +331,33 @@ pub(super) fn stage_find(desk: &Desk, t: &Tokens) -> Option<El> {
     let [w, h] = desk.pane_area(id).unwrap_or_default();
     let s = &t.space;
     if w < EXTENTS.find_min_w + s.s2 || h < s.s16 {
-        return Some(find_panel(desk, id, EXTENTS.find_inline_w, t)?.pin(
-            None,
-            Some(s.s2),
-            Some(s.s2),
-            None,
-        ));
+        // The same anchor as a roomy pane's, so the field is never
+        // remounted (losing its focus) as the pane crosses this width.
+        let bar = find_panel(desk, id, EXTENTS.find_inline_w, t)?;
+        let anchor = el()
+            .key("find-anchor")
+            .pin(None, Some(s.s2), Some(s.s2), None)
+            .w(EXTENTS.find_inline_w);
+        return Some(anchor.child(bar.pin(None, Some(0.0), Some(0.0), None)));
     }
     let [x, y] = *desk.connection.origins.get(id)?;
     let [stage_x, stage_y] = desk.connection.pane_stage_origin;
     let width = EXTENTS.find_w.min(w - s.s2);
-    let left = x - stage_x + w - width - s.s1;
     let top = y - stage_y + s.s1;
-    Some(find_panel(desk, id, width, t)?.absolute(left, top))
+    // Held to the pane's trailing edge, the bar grows leftward with its
+    // query: an anchor as wide as the pane, with no height to take a press.
+    let anchor = el()
+        .key("find-anchor")
+        .absolute(x - stage_x, top)
+        .w(w - s.s1);
+    let bar = find_panel(desk, id, width, t)?.pin(None, Some(0.0), Some(0.0), None);
+    Some(anchor.child(bar))
+}
+
+/// The widest the find bar grows to with a long query in a pane `pane_w`
+/// wide: two fifths of it, and never narrower than its usual `width`.
+fn find_reach(width: f32, pane_w: f32, t: &Tokens) -> f32 {
+    (pane_w * 2.0 / 5.0).min(pane_w - t.space.s2).max(width)
 }
 
 /// A field, match count, case toggle and traversal buttons. A query that
@@ -362,12 +376,22 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
     } else {
         (t.ty.readout, r.text.dim)
     };
+    // What the query and its count ask for: the bar hugs it (below).
+    let measure = |words: &str, font| rune::text::measure(words, &[], font, None).0;
+    // An empty or short query still gets a field worth typing into.
+    let field_w = (measure(query, t.ty.body) + s.s2 + s.s2 + s.s1).max(s.s16 + s.s16);
+    let status_w = if status.is_empty() {
+        0.0
+    } else {
+        measure(&status, font) + s.s1
+    };
     // Let the status shrink before the editor, even when a split is narrow.
     let search = row()
+        .w(field_w + status_w)
         .min_w(0.0)
         .gap(s.s1)
         .items_center()
-        .child(find_input(desk, miss, t).min_w(s.s16))
+        .child(find_input(desk, miss, field_w, t))
         .children((!status.is_empty()).then(|| {
             text(status)
                 .font(font)
@@ -388,12 +412,20 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
             .min_h(s.row_h + s.s2)
             .gap(s.s1)
             .items_center()
-            .child(super::motion::typed(search.grow(1.0)))
+            .justify_between()
+            .child(super::motion::typed(search.shrink()))
             .child(tools)
     };
-    let bar = body
+    // A roomy bar hugs its query from its usual width up to its reach;
+    // past that the field scrolls (`find_input`).
+    let bar = if width < EXTENTS.find_inline_w {
+        body.w(width)
+    } else {
+        let pane_w = desk.pane_area(id).map_or(width, |[w, _]| w);
+        body.min_w(width).max_w(find_reach(width, pane_w, t))
+    };
+    let bar = bar
         .key("find-bar")
-        .w(width)
         .on_drag(keep_from_pane)
         // Keyboard help makes the toolbar's buttons a natural stop. Escape
         // belongs to Find there too, never to the terminal underneath it.
@@ -459,15 +491,26 @@ pub(super) fn find_editor(desk: &Desk, miss: bool, font: TextStyle, t: &Tokens) 
         .on_input_change(|d: &mut Desk, _| d.run_search())
 }
 
-fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
+/// The find field: as wide as its query asks (`basis`), giving way when
+/// the bar reaches its widest, where the query scrolls under a short fade
+/// at the leading edge rather than cutting a glyph in half.
+fn find_input(desk: &Desk, miss: bool, basis: f32, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let field = find_editor(desk, miss, t.ty.body, t)
+    let editor = find_editor(desk, miss, t.ty.body, t)
         .px(s.s2)
         .py(s.s1)
+        .clip_fade(s.s2, 0.0, 0.0, 0.0);
+    let field = row()
+        .key("find-field")
+        .w(basis)
+        .min_w(s.s16)
+        .grow(1.0)
+        .items_center()
         .radius(t.radius.sm)
         .fill(r.layer.ground.paint())
-        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint());
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
+        .child(editor);
     if t.increased_contrast {
         field.border(s.hairline, r.border.control.paint())
     } else {

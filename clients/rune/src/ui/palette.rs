@@ -270,7 +270,9 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
     }
     if hits.is_empty() {
         let empty = match search {
-            Some(s) if s.searching() => "Searching…",
+            Some(s) if s.says_searching() => "Searching…",
+            // A fast answer lands without a note flashing before it.
+            Some(s) if s.searching() => return results,
             Some(s) if s.note.is_some() => s.note.as_deref().unwrap_or_default(),
             _ if desk.palette_mode == Mode::Screens => {
                 desk.connection.resources.screens.empty_text()
@@ -398,9 +400,17 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let mode = desk.palette_mode;
     let g = Grid::new(t, phone);
     let hits = desk.palette_hits();
-    // Counted before the list is cut to its rows.
-    let found = hits.len();
-    let hits = &hits[..found.min(crate::palette::ROWS)];
+    // Counted before the list is cut to its rows. What a search that
+    // found nothing offers to create are no results.
+    let offers = |hit: &Hit| {
+        crate::palette::sections::section(&hit.item) == crate::palette::sections::CREATE
+    };
+    let found = if mode == Mode::All && hits.iter().all(offers) {
+        0
+    } else {
+        hits.len()
+    };
+    let hits = &hits[..hits.len().min(crate::palette::ROWS)];
     let headings = desk.palette_headings(hits);
     let bare = mode == Mode::Themes || !headings.is_empty();
     let rows = rows(desk, t, &g, hits, bare);
@@ -456,7 +466,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     {
         return scrim.child(at_cursor(desk, panel, x, y, t));
     }
-    scrim.fill(r.layer.scrim.paint()).child(
+    scrim.child(glance_wash(t)).child(
         col()
             .w_full()
             .h_full()
@@ -466,6 +476,18 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
             .items_center()
             .child(panel),
     )
+}
+
+/// The palette is a glance, not a sheet: the window stays in sight under
+/// it, behind a third of the modal scrim (`layer.scrim`, which the
+/// blocking sheets keep), fading in on the fade curve as the panel pops.
+fn glance_wash(t: &Tokens) -> El {
+    let scrim = t.roles.layer.scrim.paint();
+    el().key("palette-wash")
+        .cover()
+        .fill(t.alpha(scrim, scrim.a / 3.0))
+        .inert()
+        .transition(super::motion::fade(t))
 }
 
 /// The keys the foot teaches: with nothing to move to or open, only

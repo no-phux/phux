@@ -13,6 +13,7 @@ use crate::theme::Theme;
 
 use crate::test_support::SCALE;
 mod find;
+mod glance;
 mod help;
 mod motion;
 mod rail;
@@ -139,8 +140,22 @@ const LOOKS: [(&str, bool, Option<&str>, bool); 4] = [
 /// atlas, which a runtime that already shaped its text would not refill.
 type Open = fn(&mut Desk);
 
-const SURFACES: [(&str, Open); 9] = [
+const SURFACES: [(&str, Open); 13] = [
     ("palette", |d| d.toggle_palette()),
+    ("palette-sessions", |d| {
+        d.toggle_palette();
+        d.palette_mode = crate::palette::Mode::Sessions;
+    }),
+    ("palette-no-match", |d| {
+        d.toggle_palette();
+        d.palette_query.replace_text("htop -d 5");
+        d.palette_edited();
+    }),
+    ("palette-resize", |d| {
+        d.toggle_palette();
+        d.palette_query.replace_text("resize");
+        d.palette_edited();
+    }),
     ("palette-matches", |d| {
         d.toggle_palette();
         d.palette_query.replace_text("re");
@@ -152,6 +167,12 @@ const SURFACES: [(&str, Open); 9] = [
     ("find", |d| {
         d.open_find();
         d.connection.find_query.replace_text("cargo");
+        d.run_search();
+    }),
+    ("find-long", |d| {
+        d.open_find();
+        let long = "thread 'main' panicked at src/ui/overlay.rs: called unwrap on None";
+        d.connection.find_query.replace_text(long);
         d.run_search();
     }),
     ("find-miss", |d| {

@@ -212,3 +212,32 @@ fn the_search_field_names_the_picked_row_for_a_screen_reader() {
     rt.frame(0.0);
     assert_eq!(active(&rt).as_deref(), Some("palette-row-1"));
 }
+
+/// A phone has no keys to press, so its rows carry no Mac chords: a
+/// command with one is a single line, as tall as one without.
+#[test]
+fn phone_rows_draw_no_chords() {
+    let mut rt = palette(true, true);
+    rt.update(|d, _| {
+        d.palette_query.replace_text("new tab");
+        d.palette_edited();
+    });
+    rt.frame(0.0);
+    let hits = rt.state.palette_hits();
+    let at = (hits.iter())
+        .position(|h| {
+            h.item.target == crate::palette::Target::Action(crate::keys::Shortcut::NewTerminal)
+        })
+        .expect("New tab is listed");
+    assert!(super::details_keys(&hits[at].item), "it has a chord");
+    let chord = hits[at].item.detail.clone();
+    assert!(
+        !rt.elements()
+            .iter()
+            .any(|e| e.text.as_deref().is_some_and(|t| t.contains(&chord))),
+        "{chord} is drawn"
+    );
+    let row = crate::ui::element(&rt, &crate::ui::element_keys::palette_row(at)).rect;
+    let line = phux_design::tokens::SPACE.touch_min;
+    assert!(row[3] <= line + 0.5, "one line: {row:?}");
+}

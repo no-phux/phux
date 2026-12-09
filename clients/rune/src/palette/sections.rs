@@ -8,6 +8,10 @@
 
 use super::{Hit, Item, Target};
 
+mod families;
+mod recent;
+pub(crate) use recent::{recent_first, visited};
+
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 pub(crate) const TOP_HIT: &str = "Top hit";
 pub(crate) const SUGGESTED: &str = "Suggested";
@@ -26,7 +30,7 @@ pub(crate) const SUGGESTED_KIND: &str = "suggested";
 pub(crate) fn section(item: &Item) -> &'static str {
     match (&item.target, item.kind) {
         (_, SUGGESTED_KIND) => SUGGESTED,
-        (Target::NewSession(_) | Target::NewWorktree(_), _) => CREATE,
+        (Target::NewSession(_) | Target::NewWorktree(_) | Target::RunInTab(_), _) => CREATE,
         (Target::Theme(_), _) => THEMES,
         (Target::Session(_), _) => SESSIONS,
         (Target::Path(_), _) => FILES,
@@ -40,7 +44,34 @@ pub(crate) fn section(item: &Item) -> &'static str {
 /// query, something else to group, and it is not a tab's heading, whose
 /// terminals follow it.
 fn leads(hits: &[Hit], typed: bool) -> bool {
-    typed && hits.len() > 1 && hits[0].item.kind != "tab"
+    typed && hits.len() > 1 && hits[0].item.kind != "tab" && section(&hits[0].item) != CREATE
+}
+
+/// What a search that found nothing offers instead: the query as a new
+/// session's name, and as a command line to run in a new tab. Return
+/// takes the first.
+fn no_match(query: &str) -> Vec<Hit> {
+    let line = query.trim();
+    let session = Item {
+        title: format!("New session \u{201c}{line}\u{201d}"),
+        detail: "create".to_owned(),
+        kind: "action",
+        target: Target::NewSession(line.to_owned()),
+    };
+    let run = Item {
+        title: format!("Run \u{201c}{line}\u{201d} in a new tab"),
+        detail: "shell".to_owned(),
+        kind: "action",
+        target: Target::RunInTab(line.to_owned()),
+    };
+    [session, run]
+        .into_iter()
+        .map(|item| Hit {
+            item,
+            score: 0,
+            matched: Vec::new(),
+        })
+        .collect()
 }
 
 /// The section a hit is listed under: a terminal asking for you leads an
@@ -59,6 +90,9 @@ fn label(hit: &Hit, typed: bool, urgent: &impl Fn(&Item) -> bool) -> &'static st
 /// you.
 pub(crate) fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
     let typed = !query.trim().is_empty();
+    if typed && hits.is_empty() {
+        return no_match(query);
+    }
     // Choose the visible candidate set by rank, before grouping it. Keep
     // overflow for the result count, never in place of a stronger match.
     // An empty query still brings every urgent item to the front.
@@ -83,7 +117,8 @@ pub(crate) fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) ->
     let mut rest: Vec<_> = rest.into_iter().map(|hit| (rank(&hit), hit)).collect();
     // Stable: each group keeps its rows in their ranked order.
     rest.sort_by_key(|(rank, _)| *rank);
-    hits.extend(rest.into_iter().map(|(_, hit)| hit));
+    let rest = rest.into_iter().map(|(_, hit)| hit).collect();
+    hits.extend(if typed { families::gather(rest) } else { rest });
     hits.extend(overflow);
     hits
 }

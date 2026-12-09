@@ -114,6 +114,7 @@ impl Desk {
             Target::NewSession(name) => self.create_session(name),
             Target::NewWorktree(branch) => self.new_worktree(&branch),
             Target::Popup(line) => self.open_popup(&line),
+            Target::RunInTab(line) => self.run_in_new_tab(&line, None),
             Target::KeepAwake(mode) => self.set_keep_awake(mode),
             Target::SidebarView(name) => self.pick_sidebar_view(&name),
             Target::SizeLock(locked) => self.set_size_lock(locked),

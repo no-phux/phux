@@ -84,7 +84,7 @@ impl Desk {
         }
         changed |= self.finish_uploads(&client);
         changed |= self.pump_agent(&client);
-        changed |= self.take_paths(&client) | self.take_screens();
+        changed |= self.take_paths(&client, tx) | self.take_screens();
         changed |= self.take_changes(&client);
         let alerts = self.sync_alerts();
         self.speak(tx);
