@@ -32,7 +32,7 @@ impl Desk {
             | self.follow_accessibility()
             | self.follow_reader(tx)
             | self.phone_return(tx)
-            | self.settle_switcher()
+            | self.settle_switcher(tx)
             | self.settle_landings(tx);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         let updated = updated | self.pump_plugins(tx);

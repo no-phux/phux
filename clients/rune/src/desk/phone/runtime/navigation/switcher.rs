@@ -1,8 +1,12 @@
 use super::*;
 use phux_protocol::wire::frame::Command;
 
-fn read_request(client: &Client, pane: u32) -> u32 {
-    let mut read = None;
+mod cache;
+
+/// The screen reads the switcher sent since the last look, by pane; any
+/// attach or input fails.
+fn reads(client: &Client) -> Vec<(u32, u32)> {
+    let mut reads = Vec::new();
     for frame in client.take_outbound() {
         match FrameKind::decode(&frame).unwrap().0 {
             FrameKind::Command {
@@ -11,12 +15,12 @@ fn read_request(client: &Client, pane: u32) -> u32 {
                     Command::GetScreen {
                         terminal_id,
                         request_scrollback: None,
-                        cells: false,
+                        cells,
                         format: 0,
                     },
             } => {
-                assert_eq!(terminal_id, ResourceId::local(pane));
-                assert!(read.replace(request_id).is_none());
+                assert!(cells, "a preview reads the cells' colours");
+                reads.push((terminal_id.local_id().unwrap(), request_id));
             }
             FrameKind::Attach { .. }
             | FrameKind::InputKey { .. }
@@ -24,10 +28,35 @@ fn read_request(client: &Client, pane: u32) -> u32 {
             _ => {}
         }
     }
-    read.expect("one read-only screen request")
+    reads
 }
 
-/// Swiping previews without attaching and only the current read can paint.
+fn read_request(client: &Client, pane: u32) -> u32 {
+    match reads(client)[..] {
+        [(read, id)] if read == pane => id,
+        ref other => panic!("one read-only screen request of {pane}, not {other:?}"),
+    }
+}
+
+/// The server answers read `id` with `rows`, as `poll` hands it over.
+fn answer_read(rt: &mut Runtime<Desk>, client: &Client, id: u32, rows: &[&str]) -> bool {
+    let json = serde_json::json!({ "cols": 80, "rows": 24, "lines": rows }).to_string();
+    let mut applied = false;
+    rt.update(|d, tx| {
+        applied = d.apply(
+            client,
+            phux_client_runtime::control::Event::CommandResult {
+                request_id: id,
+                result: CommandResult::OkWith(CommandValue::Json(json)),
+            },
+            tx,
+        );
+    });
+    applied
+}
+
+/// Swiping previews without attaching. The session on screen needs no
+/// read (its live grid is the preview); another's read is kept for it.
 #[test]
 fn switcher_preview_visual_review_frames() {
     let (client, mut rt) = detailed();
@@ -38,7 +67,8 @@ fn switcher_preview_visual_review_frames() {
     tap(&mut rt, "phone-place", 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Switcher));
     let before = rt.state.selected_session_name();
-    let first = read_request(&client, 1);
+    assert!(rt.state.shown_frame().is_some());
+    assert_eq!(reads(&client), [], "the live grid is the preview");
     let (x, y) = rt.find("phone-switcher-card").unwrap();
     // Past a third of the stage, as the terminal's swipe pages.
     for (phase, dx, at) in [
@@ -56,38 +86,14 @@ fn switcher_preview_visual_review_frames() {
     );
     assert_eq!(rt.state.selected_session_name(), before);
     let second = read_request(&client, 4);
-    let result = |text: &str| {
-        CommandResult::OkWith(CommandValue::Json(
-            serde_json::json!({
-                "lines": ["", text, "  ❯ ", ""]
-            })
-            .to_string(),
-        ))
-    };
-    rt.update(|d, tx| {
-        assert!(!d.apply(
-            &client,
-            phux_client_runtime::control::Event::CommandResult {
-                request_id: first,
-                result: result("stale screen"),
-            },
-            tx
-        ));
-        assert!(d.apply(
-            &client,
-            phux_client_runtime::control::Event::CommandResult {
-                request_id: second,
-                result: result("Pinned to the previewed session"),
-            },
-            tx
-        ));
-    });
+    assert!(!answer_read(&mut rt, &client, second + 100, &["not ours"]));
+    let rows = ["", "Pinned to the previewed session", "  ❯ ", ""];
+    assert!(answer_read(&mut rt, &client, second, &rows));
     settle_ticks(&mut rt);
-    let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
-    assert_eq!(
-        page.preview.as_deref(),
-        Some("\nPinned to the previewed session\n  ❯ ")
-    );
+    let (session, ..) = rt.state.switcher_selection().unwrap();
+    let preview = rt.state.cached_session_preview(session).expect("kept");
+    assert_eq!(preview.frame.row_text(1), "Pinned to the previewed session");
+    assert_eq!(preview.anchor, 2, "anchored on its last words");
     if crate::test_support::snap::dir("composer").is_some() {
         run_frames(&mut rt, 90);
         let size = (786, 1704);
