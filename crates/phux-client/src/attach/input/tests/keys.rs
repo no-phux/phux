@@ -261,15 +261,24 @@ fn kitty_event_types_and_associated_text() {
 }
 
 #[test]
-fn legacy_ctrl_bracket_right_is_not_dropped() {
-    let key = one_key(b"\x1d");
-    assert_eq!(key.key, PhysicalKey::BracketRight);
-    assert_eq!(key.mods, ModSet::CTRL);
-    assert_eq!(key.action, KeyAction::Press);
-    assert_eq!(
-        encode(&key, libghostty_vt::key::KittyKeyFlags::DISABLED),
-        b"\x1d"
-    );
+fn legacy_ctrl_punctuation_is_not_dropped() {
+    for (byte, physical) in [
+        (0x00, PhysicalKey::Space),
+        (0x1c, PhysicalKey::Backslash),
+        (0x1d, PhysicalKey::BracketRight),
+        (0x1e, PhysicalKey::Digit6),
+        (0x1f, PhysicalKey::Slash),
+    ] {
+        let key = one_key(&[byte]);
+        assert_eq!(key.key, physical, "{byte:#04x}");
+        assert_eq!(key.mods, ModSet::CTRL);
+        assert_eq!(key.action, KeyAction::Press);
+        assert_eq!(
+            encode(&key, libghostty_vt::key::KittyKeyFlags::DISABLED),
+            [byte],
+            "{byte:#04x}"
+        );
+    }
 }
 
 /// On a non-Latin layout the key reports its own codepoint (Russian `с`,

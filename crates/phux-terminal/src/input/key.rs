@@ -68,15 +68,19 @@ impl PerTerminalKeyEncoder {
     /// A legacy printable press or repeat is copied straight from `text`.
     /// That subset is byte-identical to libghostty and skips allocating a
     /// key event. Releases, modifiers, keypad keys, and any protocol that
-    /// rewrites the byte (kitty, modifyOtherKeys) stay on libghostty.
+    /// rewrites the byte (kitty, modifyOtherKeys) stay on libghostty, except
+    /// the legacy Ctrl+[, Ctrl+I and Ctrl+M, which become ESC, HT and CR.
     pub fn encode_with_options(
         &mut self,
         event: &KeyEvent,
         options: EncoderOptions,
     ) -> Result<&[u8], Error> {
-        if let Some(text) = legacy_printable(event, options) {
+        if let Some(bytes) = legacy_printable(event, options)
+            .map(str::as_bytes)
+            .or_else(|| legacy_ctrl_c0(event, options))
+        {
             self.buf.clear();
-            self.buf.extend_from_slice(text.as_bytes());
+            self.buf.extend_from_slice(bytes);
             return Ok(&self.buf);
         }
         let lg_event = key_event_to_libghostty(event)?;
@@ -125,6 +129,37 @@ pub fn legacy_printable(event: &KeyEvent, options: EncoderOptions) -> Option<&st
         return None;
     }
     Some(text)
+}
+
+/// ESC, HT or CR for a legacy Ctrl+[, Ctrl+I or Ctrl+M press or repeat.
+///
+/// libghostty leaves `[`, `i` and `m` out of its Ctrl table so a protocol
+/// can tell them from Escape, Tab and Enter, which with no protocol on
+/// drops the key (no text) or writes a CSI u the program cannot read.
+fn legacy_ctrl_c0(event: &KeyEvent, options: EncoderOptions) -> Option<&'static [u8]> {
+    if event.composing
+        || !matches!(event.action, KeyAction::Press | KeyAction::Repeat)
+        || options.kitty_flags != KittyKeyFlags::DISABLED
+        || options.modify_other_keys_state_2
+        || event.mods.difference(LOCK_MODS) != ModSet::CTRL
+    {
+        return None;
+    }
+    let base = event
+        .unshifted_codepoint
+        .and_then(char::from_u32)
+        .or(match event.key {
+            PhysicalKey::BracketLeft => Some('['),
+            PhysicalKey::I => Some('i'),
+            PhysicalKey::M => Some('m'),
+            _ => None,
+        })?;
+    match base {
+        '[' => Some(b"\x1b"),
+        'i' => Some(b"\t"),
+        'm' => Some(b"\r"),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -271,5 +306,50 @@ mod tests {
             unshifted_codepoint: Some(u32::from('j')),
         };
         assert_eq!(enc.encode(&ev, &terminal).expect("encode"), b"\n");
+    }
+
+    /// With no keyboard protocol, Ctrl+[, Ctrl+I and Ctrl+M reach the PTY
+    /// as ESC, HT and CR whether or not the client sent text; kitty and
+    /// modifyOtherKeys keep libghostty's CSI u.
+    #[test]
+    fn legacy_ctrl_bracket_i_m_encode_to_c0() {
+        for (key, ch, byte) in [
+            (PhysicalKey::BracketLeft, '[', b"\x1b"),
+            (PhysicalKey::I, 'i', b"\t"),
+            (PhysicalKey::M, 'm', b"\r"),
+        ] {
+            for text in [None, Some(ch.to_string())] {
+                let event = KeyEvent {
+                    action: KeyAction::Press,
+                    key,
+                    mods: ModSet::CTRL,
+                    consumed_mods: ModSet::empty(),
+                    composing: false,
+                    text,
+                    unshifted_codepoint: Some(u32::from(ch)),
+                };
+                let mut enc = PerTerminalKeyEncoder::new().expect("encoder");
+                assert_eq!(
+                    enc.encode_with_options(&event, default_options())
+                        .expect("encode"),
+                    byte,
+                    "{ch} {:?}",
+                    event.text
+                );
+                let mut kitty = default_options();
+                kitty.kitty_flags = KittyKeyFlags::DISAMBIGUATE;
+                let mut modify = default_options();
+                modify.modify_other_keys_state_2 = true;
+                for options in [kitty, modify] {
+                    assert_eq!(
+                        enc.encode_with_options(&event, options)
+                            .expect("encode")
+                            .to_vec(),
+                        libghostty_bytes(&event, options),
+                        "{ch}"
+                    );
+                }
+            }
+        }
     }
 }
