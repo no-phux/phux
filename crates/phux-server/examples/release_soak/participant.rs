@@ -195,9 +195,9 @@ fn browser(cfg: &RunConfig, a: &Announce, dir: &Path) -> Result<Participant, Str
     // The WebTransport attempt goes to the QUIC listener, which speaks no
     // HTTP/3, so it fails and the page falls back to `wss://`.
     cmd.args(["--locked", "--test", "e2e_soak", "--", "--nocapture"])
-        .env("PHUX_SOAK_WSS_URL", format!("wss://{ws}/"))
+        .env("PHUX_TEST_SOAK_WSS_URL", format!("wss://{ws}/"))
         .env(
-            "PHUX_SOAK_WT_URL",
+            "PHUX_TEST_SOAK_WT_URL",
             format!("https://127.0.0.1:{}/?token={token}", quic.port()),
         )
         .env("WASM_BINDGEN_TEST_TIMEOUT", lifetime(cfg).to_string())

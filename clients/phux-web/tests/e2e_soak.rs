@@ -9,7 +9,7 @@
 //! memory, and stops Chrome at the end. A dropped connection fails it, as it fails
 //! a wire client.
 //!
-//! Without `PHUX_SOAK_WSS_URL` at build time it returns at once, so it
+//! Without `PHUX_TEST_SOAK_WSS_URL` at build time it returns at once, so it
 //! never runs in the browser suites.
 
 use std::time::Duration;
@@ -23,9 +23,9 @@ wasm_bindgen_test_configure!(run_in_browser);
 #[path = "browser_support/page.rs"]
 mod page;
 
-const WSS_URL: Option<&str> = option_env!("PHUX_SOAK_WSS_URL");
+const WSS_URL: Option<&str> = option_env!("PHUX_TEST_SOAK_WSS_URL");
 /// An `https://` URL with `?token=<hex>` that has no WebTransport behind it.
-const WT_URL: &str = match option_env!("PHUX_SOAK_WT_URL") {
+const WT_URL: &str = match option_env!("PHUX_TEST_SOAK_WT_URL") {
     Some(url) => url,
     None => "",
 };
