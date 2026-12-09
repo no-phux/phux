@@ -434,7 +434,9 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
 /// No transcript to draw: say what the connection waits on, and offer the
 /// session's terminal.
 fn quiet(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
-    ground(id).fill(t.roles.layer.ground.paint()).child(said(desk, id, words, t))
+    ground(id)
+        .fill(t.roles.layer.ground.paint())
+        .child(said(desk, id, words, t))
 }
 
 /// The pane before its server is found: the timeline's ground, and the
@@ -445,7 +447,7 @@ fn looking(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
     let said = said(desk, id, words, t).key(format!("opencode-{id}-looking"));
     ground(id)
         .fill(t.roles.layer.ground.paint())
-        .child(delay::after(said, delay::LIST_AFTER, t))
+        .child(delay::after(said, delay::LIST_AFTER, &desk.waits, t))
 }
 
 fn ground(id: &ResourceId) -> El {

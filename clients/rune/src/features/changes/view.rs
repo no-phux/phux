@@ -11,6 +11,7 @@ use rune_kit::ButtonVariant;
 use super::controller::Changes;
 use super::presentation::{Line, Listing, Row};
 use crate::desk::Desk;
+use crate::ui::delay::Waits;
 use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::CHANGES as EXTENTS;
@@ -44,7 +45,7 @@ fn message(title: &'static str, detail: &str, t: &Tokens) -> El {
 
 /// Said only once the read takes long enough to notice; until then the
 /// place it fills is blank, at its size.
-fn loading(title: &'static str, t: &Tokens) -> El {
+fn loading(title: &'static str, waits: &Waits, t: &Tokens) -> El {
     let said = row()
         .key("changes-loading")
         .w_full()
@@ -54,6 +55,7 @@ fn loading(title: &'static str, t: &Tokens) -> El {
         .child(delay::spinner(
             "changes-loading-spinner",
             t.icon.size.sm,
+            waits,
             t,
         ))
         .child(
@@ -65,7 +67,7 @@ fn loading(title: &'static str, t: &Tokens) -> El {
                 .color(t.roles.text.dim.paint())
                 .role("status"),
         );
-    delay::shown(said, t)
+    delay::shown(said, waits, t)
 }
 
 fn scrolls(key: &'static str) -> El {
@@ -223,7 +225,7 @@ fn run(kind: Line, lines: &str, t: &Tokens) -> El {
     )
 }
 
-fn diff_pane(file: &Row, changes: &Changes, t: &Tokens) -> El {
+fn diff_pane(file: &Row, changes: &Changes, waits: &Waits, t: &Tokens) -> El {
     let diff = changes.diff.as_ref();
     let pane = scrolls("changes-diff")
         .grow(1.0)
@@ -232,7 +234,7 @@ fn diff_pane(file: &Row, changes: &Changes, t: &Tokens) -> El {
         .child(diff_title(file, t))
         .child(rune::rule(t.space.hairline, t.roles.border.base.paint()).w_full());
     match diff {
-        None => pane.child(loading("Reading file diff…", t)),
+        None => pane.child(loading("Reading file diff…", waits, t)),
         Some(Err(words)) => pane.child(
             message("Diff unavailable", words, t)
                 .role("status")
@@ -259,7 +261,7 @@ fn diff_pane(file: &Row, changes: &Changes, t: &Tokens) -> El {
                     .children(
                         changes
                             .diff_stale()
-                            .then(|| delay::veil("changes-diff-stale", t)),
+                            .then(|| delay::veil("changes-diff-stale", waits, t)),
                     ),
             ),
     }
@@ -323,16 +325,16 @@ fn framed(summary: El, body: El, t: &Tokens) -> El {
 
 /// Before the first answer: the sheet at the size its answer will most
 /// likely have, its columns empty, so the files arrive into place.
-fn first_read(t: &Tokens) -> El {
+fn first_read(waits: &Waits, t: &Tokens) -> El {
     let right = col()
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .child(loading("Reading checkout…", t));
+        .child(loading("Reading checkout…", waits, t));
     framed(summary(None, t), columns(Vec::new(), right, t), t)
 }
 
-fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
+fn review(listing: &Listing, changes: &Changes, waits: &Waits, t: &Tokens) -> El {
     let result = listing.rows.get(changes.picked).map_or_else(
         || {
             message(
@@ -346,7 +348,7 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
             let files = (listing.rows.iter().enumerate())
                 .map(|(i, file)| file_row(file, i, i == changes.picked, t))
                 .collect();
-            columns(files, diff_pane(file, changes, t), t)
+            columns(files, diff_pane(file, changes, waits, t), t)
         },
     );
     framed(summary(Some(&listing.summary), t), result, t)
@@ -355,7 +357,7 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
 /// Refresh, and beside it, once a refresh takes long enough to notice, the
 /// spinner that says it is under way. Its place is kept either way, so the
 /// button never moves.
-fn refresh(changes: &Changes, t: &Tokens) -> El {
+fn refresh(changes: &Changes, waits: &Waits, t: &Tokens) -> El {
     let press = button(
         "changes-refresh",
         "Refresh",
@@ -368,7 +370,7 @@ fn refresh(changes: &Changes, t: &Tokens) -> El {
     let slot = el().size(size, size).center().children(
         changes
             .refreshing()
-            .then(|| delay::spinner("changes-refreshing", size, t)),
+            .then(|| delay::spinner("changes-refreshing", size, waits, t)),
     );
     row()
         .items_center()
@@ -379,17 +381,18 @@ fn refresh(changes: &Changes, t: &Tokens) -> El {
 
 pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
     let changes = &desk.connection.changes;
+    let waits = &desk.waits;
     let body = match &changes.listing {
-        None => first_read(t),
+        None => first_read(waits, t),
         Some(Err(words)) => message("Couldn’t read checkout", words, t).role("alert"),
-        Some(Ok(listing)) => review(listing, changes, t),
+        Some(Ok(listing)) => review(listing, changes, waits, t),
     };
     let picks = (!changes.rows().is_empty()).then_some(("↑↓", "pick file"));
     let hints = picks
         .into_iter()
         .chain([("r", "refresh"), ("esc", "close")]);
     Sheet::new("changes", "Changes", SheetWidth::Split, Desk::close_changes)
-        .aside(refresh(changes, t))
+        .aside(refresh(changes, waits, t))
         .flush()
         .hints(hints.collect())
         .build(desk, body, t)

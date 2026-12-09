@@ -12,7 +12,7 @@ pub(crate) mod rust;
 use rust::{fields, production, tokens};
 
 /// Fields of `Desk` (src/desk.rs), `cfg`-gated ones included.
-const DESK_FIELDS: usize = 63;
+const DESK_FIELDS: usize = 62;
 
 /// Fields of `Connection` (src/desk/connection.rs), `cfg`-gated ones included.
 const CONNECTION_FIELDS: usize = 65;

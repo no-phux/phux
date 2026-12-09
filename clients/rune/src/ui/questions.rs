@@ -10,6 +10,7 @@ use rune::{El, TextEdit, TextStyle, col, row, text, text_input};
 use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
 use serde_json::{Value, json};
 
+use super::delay::Waits;
 use super::tokens::{Paint, Tokens};
 use super::{Button, Field, Pressable, Size, error_line};
 use crate::activity::Ask;
@@ -30,6 +31,8 @@ struct At<'a> {
     phone: bool,
     /// The control an answer on its way was sent from.
     sending: Option<&'a str>,
+    /// The window's waits, which time what says it is sending.
+    waits: &'a Waits,
 }
 
 pub(super) const INBOX_FOCUS: &str = "inbox-question-focus";
@@ -89,6 +92,7 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
         held: questions.held(owner),
         phone: desk.phone.is_some(),
         sending: questions.sending_from(owner),
+        waits: &desk.waits,
     };
     let mut panel = col()
         .w_full()
@@ -151,7 +155,7 @@ fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, 
     // a line here too.
     match questions.status.get(at.owner) {
         Some(status) if status == SUBMITTING => {
-            panel = panel.child(sending::slow(status, at.font(t.ty.caption, t), t));
+            panel = panel.child(sending::slow(status, at.font(t.ty.caption, t), at.waits, t));
         }
         Some(status) => {
             panel = panel.child(say(status, at.font(t.ty.caption, t), t).role("status"));
@@ -326,7 +330,7 @@ fn action(
         return touch_row(at, key, label, on, press, t).role("button");
     }
     if sent_here {
-        return sending::button(key, label, variant, t);
+        return sending::button(key, label, variant, at.waits, t);
     }
     let button = Button::new(key, label, variant, Size::LARGE)
         .disabled(at.held)

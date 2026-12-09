@@ -15,6 +15,15 @@ use super::{Desk, Painted};
 /// How long the title bar shows the terminal's size after it changes.
 const SIZE_GLANCE: f64 = 1.2;
 
+/// The shown terminal's grid size as last seen, until when (app clock)
+/// the title bar shows it after a window resize, and whether it did.
+#[derive(Debug, Default)]
+pub(super) struct SizeGlance {
+    seen: Option<(u16, u16)>,
+    until: f64,
+    shown: bool,
+}
+
 /// A blinking cursor's phase and the opacity it draws at.
 #[derive(Debug)]
 pub(crate) struct Blink {
@@ -107,34 +116,34 @@ impl Desk {
             .as_ref()
             .and_then(|shown| client.acquire_view(shown.view?))
             .map(|frame| (frame.cols, frame.rows));
-        let changed = size.is_some() && size != self.size_seen;
+        let changed = size.is_some() && size != self.size.seen;
         if size.is_some() {
-            self.size_seen = size;
+            self.size.seen = size;
         }
         if self.size_glance().is_some() {
             tx.wake_after(Duration::from_secs_f64(
-                (self.size_until - self.clock).max(0.01),
+                (self.size.until - self.clock).max(0.01),
             ));
         }
         let shown = self.size_glance().is_some();
-        let flipped = shown != self.size_was_shown;
-        self.size_was_shown = shown;
+        let flipped = shown != self.size.shown;
+        self.size.shown = shown;
         (changed && shown) || flipped
     }
 
     /// The window changed size: show the terminal's size for a moment.
     pub(crate) fn glance_resize(&mut self) {
-        self.size_until = self.clock + SIZE_GLANCE;
+        self.size.until = self.clock + SIZE_GLANCE;
     }
 
     /// The grid size to show in the title bar, while a resize is fresh.
     pub fn size_glance(&self) -> Option<(u16, u16)> {
-        self.size_seen.filter(|_| self.clock < self.size_until)
+        self.size.seen.filter(|_| self.clock < self.size.until)
     }
 
     /// The shown terminal's grid size as last seen.
     pub const fn last_size(&self) -> Option<(u16, u16)> {
-        self.size_seen
+        self.size.seen
     }
 
     /// Typing shows the cursor and restarts its blink.

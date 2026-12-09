@@ -73,9 +73,7 @@ fn plate_words(words: &'static str, t: &Tokens) -> El {
 /// once that takes long enough to notice.
 fn qr(desk: &Desk, code: &Code, t: &Tokens) -> El {
     let pairing = &desk.settings_ui.pairing;
-    let frame = plate("pair-qr", t)
-        .role("image")
-        .label("Pairing QR code");
+    let frame = plate("pair-qr", t).role("image").label("Pairing QR code");
     let frame = match &pairing.qr {
         Some(image) => frame.child(delay::fade_in(
             el().key(format!("pair-qr-{}", code.credential))
@@ -90,17 +88,19 @@ fn qr(desk: &Desk, code: &Code, t: &Tokens) -> El {
     if !pairing.minting {
         return frame;
     }
-    frame.child(delay::veil("pair-qr-veil", t)).child(
+    let waits = &desk.waits;
+    frame.child(delay::veil("pair-qr-veil", waits, t)).child(
         el().cover()
             .center()
-            .child(delay::spinner("pair-qr-spinner", t.icon.size.lg, t)),
+            .child(delay::spinner("pair-qr-spinner", t.icon.size.lg, waits, t)),
     )
 }
 
 /// No code to keep while one is made: its plate, at the size the code
 /// will have, saying so once that takes long enough to notice.
-fn making(t: &Tokens) -> El {
-    let caption = delay::shown(plate_words("Making a code…", t), t);
+fn making(desk: &Desk, t: &Tokens) -> El {
+    let words = plate_words("Making a code…", t).key("pair-minting-words");
+    let caption = delay::shown(words, &desk.waits, t);
     row().w_full().child(
         plate("pair-minting", t)
             .center()
@@ -119,7 +119,7 @@ fn code(desk: &Desk, t: &Tokens) -> El {
         Some(Ok(code)) if pairing.minting && pairing.live_code(pair::now()).is_some() => {
             shown(desk, code, t)
         }
-        _ if pairing.minting => making(t),
+        _ if pairing.minting => making(desk, t),
         None => button("pair-show", "Show code", false, t).on_press(Desk::new_pair_code),
         Some(Err(error)) if needs_enable(error) => {
             col().w_full().gap(s.s3).child(words(ENABLE, t)).child(

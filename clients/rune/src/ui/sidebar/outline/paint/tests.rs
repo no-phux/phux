@@ -37,7 +37,9 @@ fn a_paused_machine_says_so_and_how_to_list_it() {
             terminals: 1,
             running: 0,
         };
-        d.machines.glances.insert(Some("mini".to_owned()), Ok(vec![build]));
+        d.machines
+            .glances
+            .insert(Some("mini".to_owned()), Ok(vec![build]));
         d.toggle_fold("host:mini", true);
     });
     play(&mut rt, 2.0);
@@ -61,4 +63,29 @@ fn a_first_listing_is_quiet_until_it_takes_long_enough_to_notice() {
     play(&mut rt, 0.5);
     assert!(seen(&rt, note).is_some_and(|o| o > 0.9), "then it says so");
     assert!(crate::ui::shows(&rt, "Loading…"));
+}
+
+/// Under Reduce Motion Rune lands a delayed entrance at once when a poll
+/// mounts it, as a machine's arrival does: the window times it instead.
+#[test]
+fn under_reduce_motion_a_first_listing_is_quiet_as_long() {
+    let mut rt = listed(true);
+    rt.set_system_reduced_motion(true);
+    rt.frame(0.0);
+    rt.update(|d, tx| {
+        d.machines.hosts = vec![host("mini", false)];
+        d.toggle_fold("host:mini", true);
+        tx.instant();
+    });
+    let note = "host-note-host:mini";
+    let mut clock = 0.0;
+    let mut most = 0.0_f32;
+    for _ in 0..crate::num::sat_u32(((LIST_AFTER - 0.05) * 60.0).ceil()) {
+        clock = crate::test_support::play_polled(&mut rt, clock, 1.0 / 60.0);
+        most = most.max(seen(&rt, note).unwrap_or(0.0));
+    }
+    assert_eq!(most, 0.0, "its place is kept, blank, while short");
+    assert!(seen(&rt, note).is_some(), "in its place");
+    crate::test_support::play_polled(&mut rt, clock, 0.5);
+    assert_eq!(seen(&rt, note), Some(1.0), "then it says so");
 }

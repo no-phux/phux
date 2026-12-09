@@ -230,12 +230,11 @@ pub struct Desk {
     /// The blink phase a blinking cursor shows now, and its fade.
     pub blink_on: bool,
     pub(crate) blink: frame::Blink,
-    /// The shown terminal's grid size as last seen, until when (app clock)
-    /// the title bar shows it after a window resize, and whether it did.
-    size_seen: Option<(u16, u16)>,
-    size_until: f64,
-    size_was_shown: bool,
+    /// The shown terminal's grid size, as the title bar glances it.
+    size: frame::SizeGlance,
     clock: f64,
+    /// The waits this window times itself under Reduce Motion (`ui::delay`).
+    pub(crate) waits: crate::ui::delay::Waits,
     /// Bumped by every frame change of the shown terminal, so the view runs.
     pub generation: u64,
     /// Which control has the keyboard instead of the terminal.
@@ -363,10 +362,9 @@ impl Desk {
             activities: crate::activity::Activities::default(),
             blink_on: true,
             blink: frame::Blink::default(),
-            size_seen: None,
-            size_until: 0.0,
-            size_was_shown: false,
+            size: frame::SizeGlance::default(),
             clock: 0.0,
+            waits: crate::ui::delay::Waits::default(),
             generation: 0,
             focus: input::focus::Focus::default(),
             font: settings::FontFit::new(font_due),

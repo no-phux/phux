@@ -39,7 +39,7 @@ fn opening(desk: &Desk, t: &Tokens) -> El {
         .on_layout(move |d: &mut Desk, [_, _, w, h]| {
             d.popup_laid_out([w - 2.0 * pad, h - 2.0 * pad]);
         })
-        .child(delay::shown(said, t));
+        .child(delay::shown(said, &desk.waits, t));
     panes::card(body, ground, lit, t)
 }
 

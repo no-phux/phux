@@ -165,7 +165,8 @@ pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
 /// Check now, always in its place: held while any update work runs, and
 /// while a check runs it says so, its spinner beside it once that takes
 /// long enough to notice. It answers in Settings, never in the corner.
-fn check_button(updater: &Updater, t: &Tokens) -> [El; 2] {
+fn check_button(desk: &Desk, t: &Tokens) -> [El; 2] {
+    let updater = &desk.updater;
     let checking = updater.work == Work::Checking;
     let label = if checking { "Checking…" } else { "Check now" };
     let held = updater.busy();
@@ -186,7 +187,7 @@ fn check_button(updater: &Updater, t: &Tokens) -> [El; 2] {
     let spinner = rune::el()
         .size(size, size)
         .self_center()
-        .children(checking.then(|| delay::spinner("update-checking", size, t)));
+        .children(checking.then(|| delay::spinner("update-checking", size, &desk.waits, t)));
     [check, spinner]
 }
 
@@ -240,7 +241,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         }
         buttons = buttons.child(act);
     }
-    buttons = buttons.children(check_button(updater, t));
+    buttons = buttons.children(check_button(desk, t));
     let installed = updater
         .cli
         .as_ref()

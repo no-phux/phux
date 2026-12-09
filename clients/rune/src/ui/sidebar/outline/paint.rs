@@ -110,7 +110,7 @@ impl Painter<'_, '_> {
                     .truncate(),
             );
         Some(match listing {
-            Listing::Unlisted => delay::after(note, delay::LIST_AFTER, t),
+            Listing::Unlisted => delay::after(note, delay::LIST_AFTER, &self.desk.waits, t),
             _ => note,
         })
     }
