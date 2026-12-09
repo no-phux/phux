@@ -177,7 +177,7 @@ impl Desk {
 
     fn pane_name(&self, terminal: &ResourceId) -> String {
         self.pane_called(terminal)
-            .unwrap_or_else(|| terminal.to_string())
+            .unwrap_or_else(|| self.unnamed_pane(terminal))
     }
 }
 

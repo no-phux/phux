@@ -35,8 +35,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
     let s = &t.space;
     let presentation = desk.addressable_of(id).map(|a| a.presentation(desk));
     let known = presentation.is_some();
-    let name =
-        (presentation.as_ref()).map_or_else(|| super::name::fallback(desk, id), |p| p.name.clone());
+    let name = (presentation.as_ref()).map_or_else(|| desk.unnamed_pane(id), |p| p.name.clone());
     let wash = if focused {
         t.roles.wash.current.paint()
     } else {

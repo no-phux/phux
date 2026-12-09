@@ -410,7 +410,7 @@ fn pane_name(desk: &Desk, id: &ResourceId) -> String {
                 .get(id)
                 .and_then(|d| d.record.name.clone())
         })
-        .unwrap_or_else(|| id.to_string())
+        .unwrap_or_else(|| desk.unnamed_pane(id))
 }
 
 /// Picker rows grow with their text, unlike the fixed-height toolbar.
@@ -459,4 +459,15 @@ fn picker_button(
             false
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use phux_protocol::ids::ResourceId;
+
+    #[test]
+    fn an_undescribed_pane_is_picked_by_a_name_not_its_raw_id() {
+        let desk = crate::test_support::window();
+        assert_eq!(super::pane_name(&desk, &ResourceId::local(9)), "Pane");
+    }
 }
