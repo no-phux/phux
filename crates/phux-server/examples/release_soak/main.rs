@@ -23,8 +23,12 @@
 //! `metrics.jsonl`, `checkpoint.json`, and `success.json` or `failure.json`
 //! (the first failure, never overwritten). See `docs/development.md#release-soak`.
 //!
+//! `--with-rune BIN` (and `--with-rune-phone`) and `--with-browser` add
+//! rendering clients: a headless Phux Rune window and headless Chrome
+//! running the web client, judged by what they show (`participant.rs`).
+//!
 //! Not covered: plaintext `ws://` (the server has one WebSocket listener),
-//! WebTransport, previous-release peers, and browser and native clients.
+//! WebTransport, and previous-release peers.
 
 #![allow(
     clippy::print_stdout,
@@ -37,11 +41,12 @@ mod client;
 mod cut;
 mod fleet;
 mod link;
+mod participant;
 mod serve;
 mod stream;
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -59,6 +64,12 @@ pub(crate) struct RunConfig {
     /// `None` starts a local server; `Some` dials an external `serve`.
     pub(crate) connect: Option<Remote>,
     pub(crate) limits: Limits,
+    /// A `phux-rune` binary to run headless beside the fleet.
+    pub(crate) rune: Option<PathBuf>,
+    /// A second Rune window in the phone form.
+    pub(crate) rune_phone: bool,
+    /// Headless Chrome running the web client.
+    pub(crate) browser: bool,
 }
 
 /// An external `release_soak serve` reached over QUIC.
@@ -82,10 +93,28 @@ pub(crate) struct Limits {
     pub(crate) history_page_ms: u128,
     pub(crate) server_rss_mib: u64,
     pub(crate) client_rss_mib: u64,
+    /// A rendering participant's RSS (Rune) or page memory (browser).
+    pub(crate) participant_rss_mib: u64,
     /// Allowed post-warm-up growth of the trailing RSS median: the larger of
     /// this percentage of the baseline and `rss_growth_floor_mib`.
     pub(crate) rss_growth_pct: u64,
     pub(crate) rss_growth_floor_mib: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            resync_ms: 15_000,
+            convergence_ms: 10_000,
+            idle_ms: 10_000,
+            history_page_ms: 10_000,
+            server_rss_mib: 768,
+            client_rss_mib: 512,
+            participant_rss_mib: 1024,
+            rss_growth_pct: 50,
+            rss_growth_floor_mib: 64,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -112,36 +141,43 @@ usage: release_soak [--duration 24h] [--clients 8] [--rate 200] [--stall D]
                     [--reconnect-every D] [--sample-every 10s] [--artifacts DIR]
                     [--resync-limit 15s] [--rss-growth-pct 50]
                     [--connect quic://HOST:PORT --token HEX [--pin SHA256]]
+                    [--with-rune BIN [--with-rune-phone]] [--with-browser]
        release_soak serve --dir DIR [--quic ADDR] [--ws ADDR] [--relay ADDR] [--rate 200]
 durations: 1500ms, 60s, 90m, 24h, or bare seconds";
 
+/// Native viewers one pane serves (`MAX_NATIVE_HISTORY_CLIENTS`).
+const NATIVE_VIEWERS: usize = 8;
+
 fn parse(args: &[String]) -> Result<RunConfig, String> {
     let mut duration = Duration::from_hours(24);
-    let mut clients = 8_usize;
+    let mut clients = None;
     let mut rate = 200_u32;
     let (mut stall, mut reconnect_every, mut artifacts) = (None, None, None);
     let mut sample_every = Duration::from_secs(10);
     let (mut connect, mut token, mut pin) = (None, None, None);
-    let mut limits = Limits {
-        resync_ms: 15_000,
-        convergence_ms: 10_000,
-        idle_ms: 10_000,
-        history_page_ms: 10_000,
-        server_rss_mib: 768,
-        client_rss_mib: 512,
-        rss_growth_pct: 50,
-        rss_growth_floor_mib: 64,
-    };
+    let mut limits = Limits::default();
+    let (mut rune, mut rune_phone, mut browser) = (None, false, false);
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if matches!(flag.as_str(), "-h" | "--help") {
-            println!("{USAGE}");
-            std::process::exit(0);
+        match flag.as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                std::process::exit(0);
+            }
+            "--with-rune-phone" => {
+                rune_phone = true;
+                continue;
+            }
+            "--with-browser" => {
+                browser = true;
+                continue;
+            }
+            _ => {}
         }
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--duration" => duration = parse_duration(value)?,
-            "--clients" => clients = parse_num(flag, value)?,
+            "--clients" => clients = Some(parse_num(flag, value)?),
             "--rate" => rate = parse_num(flag, value)?,
             "--stall" => stall = Some(parse_duration(value)?),
             "--reconnect-every" => reconnect_every = Some(parse_duration(value)?),
@@ -152,12 +188,21 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
             "--connect" => connect = Some(value.clone()),
             "--token" => token = Some(value.clone()),
             "--pin" => pin = Some(value.clone()),
+            "--with-rune" => {
+                let bin = std::fs::canonicalize(value)
+                    .map_err(|e| format!("--with-rune {value}: {e}"))?;
+                rune = Some(bin);
+            }
             other => return Err(format!("unknown flag {other:?}")),
         }
     }
-    if clients < 2 {
-        return Err("--clients must be at least 2 (one active, one stalled)".to_owned());
-    }
+    let clients = wire_clients(
+        clients,
+        rune.as_deref(),
+        rune_phone,
+        browser,
+        connect.is_some(),
+    )?;
     if rate == 0 || sample_every.is_zero() || duration.is_zero() {
         return Err("--rate, --sample-every and --duration must be positive".to_owned());
     }
@@ -203,7 +248,35 @@ fn parse(args: &[String]) -> Result<RunConfig, String> {
         }),
         connect,
         limits,
+        rune,
+        rune_phone,
+        browser,
     })
+}
+
+/// How many wire clients run beside the rendering ones. A pane keeps at
+/// most eight native history cuts (the release contract) and each
+/// rendering client holds one, so by default they take wire clients'
+/// places; `--clients` can still overfill the pane.
+fn wire_clients(
+    clients: Option<usize>,
+    rune: Option<&Path>,
+    rune_phone: bool,
+    browser: bool,
+    remote: bool,
+) -> Result<usize, String> {
+    if rune_phone && rune.is_none() {
+        return Err("--with-rune-phone needs --with-rune BIN".to_owned());
+    }
+    if remote && (rune.is_some() || browser) {
+        return Err("--with-rune and --with-browser need the local server".to_owned());
+    }
+    let rendering = usize::from(rune.is_some()) + usize::from(rune_phone) + usize::from(browser);
+    let clients = clients.unwrap_or(NATIVE_VIEWERS - rendering);
+    if clients < 2 {
+        return Err("--clients must be at least 2 (one active, one stalled)".to_owned());
+    }
+    Ok(clients)
 }
 
 const fn secs(n: u64) -> Duration {

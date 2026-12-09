@@ -303,8 +303,42 @@ and its certificate pin. On the client host, run
 client then uses QUIC. The server host logs its own RSS to
 `DIR/server-rss.jsonl`, and stopping it is up to you.
 
-It does not cover plaintext `ws://`, WebTransport, previous-release peers,
-or browser and native clients.
+Rendering clients join with flags. `--with-rune BIN` runs a `phux-rune`
+binary headless (`--realtime`, a 1100x720 window) on the server's socket,
+with its own home and preferences and no `PHUX_*`. `--with-rune-phone` adds
+a second window in the phone form at 393x852, which is the core the iOS app
+shares. On Linux a software Vulkan works: set `VK_DRIVER_FILES` to
+lavapipe's ICD. The windows draw at 20 fps and scale 1, which still shows
+every producer write; on lavapipe they take about 1 and 0.35 cores. A
+pane keeps at most eight native history cuts, and each rendering client
+holds one, so by default each takes a wire client's place (three
+participants leave five wire clients, still one per transport plus the
+stalled one). `--clients` can overfill the pane. `--with-browser` runs `clients/phux-web/tests/e2e_soak.rs`
+in headless Chrome through `wasm-pack test` (`CHROME` and `CHROMEDRIVER`
+choose the binaries, as in `nix develop .#browser`). The page attaches the
+way the shipped one does: a WebTransport attempt that fails, then `wss://`
+with the bearer offered as a subprotocol. Chrome trusts only the server's
+key (`--ignore-certificate-errors-spki-list`), and the wire fleet's routes
+are unchanged. Both attach to the soak session and stay attached. The
+browser takes the fleet's 200x60. Rune's windows are smaller, so under the
+default `smallest` policy the pane shrinks to theirs. The producer's
+cursor-addressed rows then clamp to the last row, and the wire fleet,
+which reads bytes, is unaffected.
+
+A rendering client cannot see byte gaps, so it reports what it shows:
+the newest `SQ` token on screen and when it last grew. Rune writes this to
+`RUNE_SOAK_JSON` every second, and the browser prints a `phux-soak` line.
+A participant fails the run when it exits, when it shows nothing within
+10 minutes (a cold browser compiles its test first), or when the token on
+screen goes backwards. It also fails when the token stalls for 10 s, lags
+the fleet's front of 10 s earlier, or the report stops changing. Memory
+fails over 1 GiB or on the RSS trend above: Rune's RSS, and for the
+browser its wasm memory plus JS heap. Each participant's output and
+reports land in the artifacts (`rune.log`, `rune.json`, `browser.log`),
+and `metrics.jsonl` and `checkpoint.json` carry their state.
+
+It does not cover plaintext `ws://`, WebTransport, or previous-release
+peers.
 
 ## Performance
 
