@@ -195,3 +195,20 @@ fn typing_in_general_palette_never_changes_theme() {
     });
     assert_eq!(rt.state.settings.theme, before, "typing again puts it back");
 }
+
+/// The field keeps the keys, so a reader hears each row ↑/↓ picks through
+/// the field's active descendant: it follows the pick.
+#[test]
+fn the_search_field_names_the_picked_row_for_a_screen_reader() {
+    let mut rt = palette(true, false);
+    let active = |rt: &Runtime<Desk>| {
+        let tree = rt.accessibility_json();
+        let field = crate::ui::keyed(&tree, "palette-query").expect("the field");
+        assert!(!field["controls"].is_null(), "{field}");
+        field["activeDescendant"].as_str().map(str::to_owned)
+    };
+    assert_eq!(active(&rt).as_deref(), Some("palette-row-0"));
+    rt.key(crate::keys::plain(rune::Key::Down));
+    rt.frame(0.0);
+    assert_eq!(active(&rt).as_deref(), Some("palette-row-1"));
+}

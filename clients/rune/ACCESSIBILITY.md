@@ -17,6 +17,11 @@ takes the keyboard, and the pointer still selects in the terminal.
   the lines the focused terminal finishes printing, never the command you
   typed, a full-screen program or scrollback.
 - The sidebar ("Sessions") and the terminals ("Terminals") are landmarks.
+- A control with a chord says it as its help after its name ("New Pane
+  (⌘T)"), the band over the terminal is the "Toolbar", and the Sidebar
+  button is a toggle that says whether the sidebar is shown.
+- ↑/↓ in the palette say each row they pick: the search field keeps the
+  keys and names the picked row as its active descendant.
 - A tab offers Move tab left/right and a session's heading Move session
   up/down in the actions menu; each move says where it landed, or that
   it did not move when nothing was written (offline, say).
@@ -44,3 +49,7 @@ Transparency are followed too.
 - A terminal's selection and scrollback are not offered to a reader.
 - On a phone VoiceOver reaches only the native controls
   ([MOBILE_GAPS.md](MOBILE_GAPS.md)).
+- On a Mac the sidebar's rows carry no index, level or open state, and no
+  button says it is expanded: Rune's AccessKit adapter for macOS does not
+  answer `AXIndex`, `AXDisclosureLevel`, `AXDisclosing`, `AXExpanded` or
+  `AXVisibleRows` yet. The rows are all in the outline's `AXRows`.

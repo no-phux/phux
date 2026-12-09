@@ -187,18 +187,28 @@ pub(crate) fn keycaps(keys: &[String], p: &Tokens) -> El {
 }
 
 /// A tooltip for `el`: what pressing it does, and the chord that does the
-/// same from the keyboard.
+/// same from the keyboard. A screen reader hears the same as the control's
+/// help ("New Tab (⌘T)"): Rune drops a tooltip that starts with the name.
 pub(crate) fn tip(
     map: &crate::keys::Keymap,
     el: El,
     words: impl Into<String>,
     action: crate::keys::Shortcut,
 ) -> El {
-    let keys = map.keycaps(action);
-    el.help(words).help_keys(keys)
+    let words = words.into();
+    let el = match map.hint(action) {
+        hint if hint.is_empty() => el,
+        hint => el
+            .description(format!("{words} ({hint})"))
+            .shortcut_hint(hint),
+    };
+    el.help(words).help_keys(map.keycaps(action))
 }
 
 /// `on_drag` for a surface floating over panes. Taking the press stops it,
 /// and the wheel with it, reaching the pane underneath, without calling the
 /// surface a button as `on_press` would.
 pub(crate) const fn keep_from_pane(_: &mut Desk, _: &mut rune::Drag, _: &mut rune::Tx) {}
+
+#[cfg(test)]
+mod tests;
