@@ -3,7 +3,7 @@
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
 
-use crate::desk::{Desk, NoticeKind};
+use crate::desk::Desk;
 
 impl Desk {
     pub(in crate::desk) fn request_terminal_close(&mut self, ids: Vec<ResourceId>) -> bool {
@@ -39,9 +39,11 @@ impl Desk {
         if request.is_some() {
             return true;
         }
-        self.say(
-            NoticeKind::Error,
-            "Close unavailable on this connection. Check the pane before trying again.",
+        self.fail(
+            "Couldn't close that pane: the connection to phux isn't ready for it. Reconnect, \
+             then try again.",
+            "Retry",
+            Self::reconnect,
         );
         false
     }

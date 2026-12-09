@@ -138,7 +138,7 @@ impl Desk {
         let Some(asked) = asked else {
             return self.say(
                 NoticeKind::Error,
-                "Not attached: too much was asked for since.",
+                "Not attached: too many files at once. Attach fewer and try again.",
             );
         };
         if asked.server != self.link.server {

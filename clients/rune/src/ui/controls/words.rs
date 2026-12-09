@@ -76,6 +76,24 @@ pub(crate) fn empty_state(
     ty: &Type,
     t: &Tokens,
 ) -> El {
+    let symbol = icon.map(|icon| {
+        rune::icon(icon, t.icon.size.xl)
+            .color(t.roles.text.faint.paint())
+            .a11y_hidden()
+    });
+    marked_state(symbol, title, detail, ty, t).role("status")
+}
+
+/// [`empty_state`] under a symbol of the caller's: a failure's mark where
+/// something stopped. Every empty, stopped and failed place is this one
+/// face: a symbol, a short title, one sentence, then what to do about it.
+pub(crate) fn marked_state(
+    symbol: Option<El>,
+    title: impl Into<String>,
+    detail: Option<String>,
+    ty: &Type,
+    t: &Tokens,
+) -> El {
     let s = &t.space;
     let r = &t.roles;
     let centred = |words: String, font: TextStyle, ink: rune::Color| {
@@ -88,17 +106,12 @@ pub(crate) fn empty_state(
             .max_w(crate::ui::tokens::layout::OVERLAY.ask_w)
     };
     col()
-        .role("status")
         .w_full()
         .px(s.s6)
         .py(s.s8)
         .gap(s.s2)
         .items_center()
-        .children(icon.map(|icon| {
-            rune::icon(icon, t.icon.size.xl)
-                .color(r.text.faint.paint())
-                .a11y_hidden()
-        }))
+        .children(symbol)
         .child(centred(
             title.into(),
             ty.lead.semibold(),

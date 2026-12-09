@@ -215,7 +215,7 @@ fn a_stale_window_says_when_it_has_stopped_trying() {
         let Some(Banner::Stuck(Standing::Unreachable(why))) = desk.banner() else {
             panic!("{refusal} keeps retrying");
         };
-        assert!(why.contains("Set it up again"), "{why}");
+        assert!(why.contains("no longer accepts"), "{why}");
     }
 }
 
@@ -467,11 +467,12 @@ fn transport_errors_read_as_words() {
     );
     assert_eq!(
         plainly("connect: no answer within the initial budget"),
-        "No answer from the host."
+        "No answer from the host. Check that it's up and its network is connected."
     );
-    assert!(plainly("websocket: 401 pairing token refused").contains("Set it up again"));
-    assert!(plainly(QUIC_REFUSED).contains("Set it up again"));
-    assert_eq!(plainly("something new"), "something new");
+    assert!(plainly("websocket: 401 pairing token refused").contains("no longer accepts"));
+    assert!(plainly(QUIC_REFUSED).contains("no longer accepts"));
+    // Words nothing recognises wait behind Details.
+    assert_eq!(plainly("something new"), "phux didn't answer.");
 }
 
 #[test]

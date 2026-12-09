@@ -70,7 +70,7 @@ fn redirected_interactive_invocations_do_not_spawn_or_emit_terminal_bytes() {
         assert_eq!(out.stdout, b"", "redirected {args:?} emitted stdout bytes");
         assert!(
             String::from_utf8_lossy(&out.stderr)
-                .contains("interactive use requires both stdin and stdout to be terminals"),
+                .contains("phux needs a terminal to attach, and stdin or stdout isn't one"),
             "redirected {args:?} did not explain the TTY requirement: {:?}",
             String::from_utf8_lossy(&out.stderr)
         );
@@ -103,7 +103,7 @@ fn redirected_worktree_attach_refuses_before_git_mutation() {
     assert!(!out.status.success());
     assert!(
         String::from_utf8_lossy(&out.stderr)
-            .contains("interactive use requires both stdin and stdout to be terminals")
+            .contains("phux needs a terminal to attach, and stdin or stdout isn't one")
     );
     assert!(!worktree.exists(), "TTY refusal came after git mutation");
 }
@@ -126,7 +126,7 @@ fn redirected_remote_attaches_refuse_before_dialing() {
         assert_eq!(out.stdout, b"");
         assert_eq!(
             String::from_utf8_lossy(&out.stderr),
-            "phux: error: interactive use requires both stdin and stdout to be terminals\n"
+            "phux: error: phux needs a terminal to attach, and stdin or stdout isn't one\n  hint: from a script, create a session with `phux new -s NAME --json` and drive it with `phux send-keys` and `phux snapshot`.\n"
         );
         assert!(!state.exists(), "remote attach initialized client state");
     }

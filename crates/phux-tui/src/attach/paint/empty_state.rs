@@ -43,7 +43,7 @@ pub(in crate::attach) fn unarranged_lines(
     reopen_chord: Option<&str>,
 ) -> [String; 3] {
     let hint = reopen_chord.map_or_else(
-        || "Run reopen-views from the command palette.".to_owned(),
+        || "Choose Reopen hidden terminals from the command palette.".to_owned(),
         |chord| format!("{chord}  reopen views"),
     );
     [

@@ -244,7 +244,7 @@ fn a_pane_menu_opens_it_or_closes_it_by_the_close_rules() {
         .state
         .notice
         .as_ref()
-        .is_some_and(|n| n.text.starts_with("Close unavailable"));
+        .is_some_and(|n| n.text.starts_with("Couldn't close that pane"));
     assert!(killed || refused, "the idle pane's close was submitted");
     assert!(!frames.iter().any(|frame| matches!(
         frame,

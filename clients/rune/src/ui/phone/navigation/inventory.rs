@@ -454,8 +454,8 @@ fn listing_summary(listing: &Listing) -> Option<String> {
 fn listing_note(listing: &Listing) -> Option<String> {
     match listing {
         Listing::Listed(Ok(_)) => Some("No sessions".to_owned()),
-        Listing::Listed(Err(error)) => Some(error.clone()),
-        Listing::Unlisted => Some("Listing…".to_owned()),
+        Listing::Listed(Err(_)) => Some(crate::ui::sidebar::UNREACHABLE.to_owned()),
+        Listing::Unlisted => Some("Loading…".to_owned()),
         Listing::Here | Listing::Live => None,
     }
 }

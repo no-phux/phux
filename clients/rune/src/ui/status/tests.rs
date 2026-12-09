@@ -392,7 +392,7 @@ fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
 fn a_session_a_restart_ended_offers_to_restore_it() {
     assert_eq!(
         words(&Standing::Ended(1), "here", false).1,
-        "It ended this session's pane. Restore starts it again."
+        "This session's pane stopped when phux restarted on here. Restore starts it again."
     );
     assert!(
         words(&Standing::Ended(3), "here", false)

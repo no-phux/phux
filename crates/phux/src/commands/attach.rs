@@ -28,7 +28,11 @@ pub(crate) fn interactive_tty_preflight() -> Result<(), ExitCode> {
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
         return Ok(());
     }
-    error!("interactive use requires both stdin and stdout to be terminals");
+    error!("phux needs a terminal to attach, and stdin or stdout isn't one");
+    hint!(
+        "from a script, create a session with `phux new -s NAME --json` and drive it with \
+         `phux send-keys` and `phux snapshot`."
+    );
     Err(ExitCode::FAILURE)
 }
 

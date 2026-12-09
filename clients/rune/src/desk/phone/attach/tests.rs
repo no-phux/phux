@@ -98,7 +98,7 @@ fn what_cannot_be_sent_says_why_and_uploads_nothing() {
     desk.attach_from_host(id, "jpg", None);
     assert!(notice(&desk).contains("couldn't be read"));
     desk.attach_from_host(id + 1, "jpg", Some(vec![1]));
-    assert!(notice(&desk).contains("too much"));
+    assert!(notice(&desk).contains("too many files"));
     desk.left_server();
     desk.attach_from_host(id, "jpg", Some(vec![1]));
     assert!(notice(&desk).contains("another computer"));

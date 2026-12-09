@@ -192,7 +192,9 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
     Some(match &shown.answer {
         None => body.child(note(format!("Asking {here}…"))),
         Some(Err(why)) => body.child(note(why.clone()).key("check-failure")),
-        Some(Ok(items)) if items.is_empty() => body.child(note("Nothing to report.".to_owned())),
+        Some(Ok(items)) if items.is_empty() => {
+            body.child(note(format!("Everything works on {here}.")))
+        }
         Some(Ok(items)) => items.iter().fold(body, |body, it| {
             let copied = shown.copied.as_deref() == Some(it.id.as_str());
             body.child(item(it, here, copied, desk.phone.is_some(), t))

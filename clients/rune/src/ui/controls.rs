@@ -23,7 +23,7 @@ pub(crate) use close::{CloseAt, close_button, row_action};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
 pub(crate) use surface::{Edging, Ground, Surface};
-pub(crate) use words::{Level, empty_state, error_line, form_type, heading};
+pub(crate) use words::{Level, empty_state, error_line, form_type, heading, marked_state};
 
 /// The one scrim every modal sits on (`layer.scrim`): `base` over the
 /// whole window, fading in and out, trapping focus as a modal named

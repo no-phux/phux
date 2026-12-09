@@ -112,6 +112,8 @@ pub struct Link {
     pub(super) restore_ops: std::collections::HashSet<phux_protocol::ids::OperationId>,
     /// Until when (app clock) a new connection's picture lands as it is.
     pub(super) settling_until: f64,
+    /// A failed stage shows the failure's raw words under Details.
+    pub details_shown: bool,
 }
 
 impl Default for Link {
@@ -149,6 +151,7 @@ impl Default for Link {
             hurried: None,
             restoring: None,
             restore_ops: std::collections::HashSet::new(),
+            details_shown: false,
         }
     }
 }

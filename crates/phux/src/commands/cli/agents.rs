@@ -20,7 +20,7 @@ use usage::Args;
 )]
 pub(crate) struct LaunchArgs {
     /// Integration id to launch (from `phux launch --list`).
-    #[usage(value_name = "INTEGRATION", required_unless("--list"))]
+    #[usage(value_name = "INTEGRATION")]
     pub(crate) integration: Option<String>,
 
     /// List launchable integrations from enabled plugins and exit.
@@ -36,7 +36,7 @@ pub(crate) struct LaunchArgs {
     pub(crate) acp: bool,
 
     /// Existing session that owns a native agent and its guardian.
-    #[usage(long, value_name = "SESSION", requires("--acp"))]
+    #[usage(long, value_name = "SESSION")]
     pub(crate) session: Option<String>,
 
     #[usage(flatten)]

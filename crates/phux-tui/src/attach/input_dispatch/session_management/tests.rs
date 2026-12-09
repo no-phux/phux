@@ -346,7 +346,7 @@ async fn session_management_refusal_does_not_claim_success_or_retry_members() {
         panic!("result")
     };
     assert!(lines[0].contains("Kill not confirmed"), "{lines:?}");
-    assert!(lines[0].contains("lost execution"), "{lines:?}");
+    assert!(lines[0].contains("may still be running"), "{lines:?}");
     drop(conn);
     assert!(matches!(
         edits(&server.await.unwrap()).as_slice(),

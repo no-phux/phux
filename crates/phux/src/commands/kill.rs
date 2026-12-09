@@ -33,12 +33,17 @@ pub(crate) fn run_request(
     if stop_server {
         return run_kill_server_spec(server);
     }
-    // No target and no `--server` is unreachable: TARGET is
-    // `required_unless = "--server"`, so the parser refuses it first.
-    target.map_or(ExitCode::FAILURE, |target| {
-        run_kill_reporting(&target, key, json, server, |action| {
-            confirm::confirmed_for(json, yes, action)
-        })
+    let Some(target) = target else {
+        return crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::USAGE_ERROR,
+            "kill needs a target: a session name, a pane like @3, or --server",
+            "`phux ls` lists the sessions and panes",
+            crate::exit_codes::EXIT_USAGE,
+        )
+        .emit(json);
+    };
+    run_kill_reporting(&target, key, json, server, |action| {
+        confirm::confirmed_for(json, yes, action)
     })
 }
 

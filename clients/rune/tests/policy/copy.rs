@@ -30,6 +30,7 @@ const CALLS: &[&str] = &[
     "say",
     "offer",
     "offer_keyed",
+    "fail",
     "label",
     "help",
     "placeholder",

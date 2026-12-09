@@ -491,7 +491,7 @@ fn run_journey(harness: &mut Harness) {
     );
     assert_eq!(
         String::from_utf8(redirected.stderr).expect("redirected stderr is UTF-8"),
-        "phux: error: interactive use requires both stdin and stdout to be terminals\n"
+        "phux: error: phux needs a terminal to attach, and stdin or stdout isn't one\n  hint: from a script, create a session with `phux new -s NAME --json` and drive it with `phux send-keys` and `phux snapshot`.\n"
     );
     assert!(
         !redirected_socket.exists(),

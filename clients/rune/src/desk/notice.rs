@@ -46,6 +46,9 @@ impl NoticeKind {
     }
 }
 
+/// What an action that needs the connection says without one.
+pub(crate) const NOT_CONNECTED: &str = "Not connected to phux. Reconnect, then try again.";
+
 /// A word to press on a tip, and what pressing it does.
 pub(crate) type Offer = (&'static str, fn(&mut Desk));
 
@@ -153,6 +156,22 @@ impl Desk {
     /// pressing it does. Pressing dismisses the tip.
     pub fn offer(&mut self, text: impl Into<String>, label: &'static str, action: fn(&mut Self)) {
         self.post(NoticeKind::Tip, text.into(), Some((label, action)), None);
+    }
+
+    /// A failure with the one thing to do about it: `label` is the button,
+    /// `action` what pressing it does.
+    pub(crate) fn fail(
+        &mut self,
+        text: impl Into<String>,
+        label: &'static str,
+        action: fn(&mut Self),
+    ) {
+        self.post(NoticeKind::Error, text.into(), Some((label, action)), None);
+    }
+
+    /// Something needed the connection, and there isn't one.
+    pub(crate) fn say_not_connected(&mut self) {
+        self.fail(NOT_CONNECTED, "Retry", Self::reconnect);
     }
 
     /// [`Self::offer`] for an action `chord`'s command also runs: its button

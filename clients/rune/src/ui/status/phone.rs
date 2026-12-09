@@ -8,7 +8,7 @@ use rune::{El, ScrollSpec, col, el, text};
 
 use super::super::phone::top_bar_height;
 use super::super::tokens::layout::STATUS;
-use super::super::{Paint, icons, pressable};
+use super::super::{Paint, pressable};
 use super::{Act, Tokens, Voice, server_behind};
 use crate::desk::Desk;
 use crate::desk::link::Standing;
@@ -51,15 +51,21 @@ pub(super) fn words(
     })
 }
 
-/// Whether pairing again is what `standing` needs: the phone app's computer
-/// refused its credential, which no retry changes.
+/// Whether pairing again is what `standing` needs: the host refused this
+/// window's credential, which no retry changes.
 pub(super) fn repairs(desk: &Desk, standing: &Standing) -> bool {
-    desk.native.is_some() && desk.unpaired() && matches!(standing, Standing::Unreachable(_))
+    desk.unpaired() && matches!(standing, Standing::Unreachable(_))
 }
 
-/// Back to the host's pairing, which is where the phone's computers are.
-pub(super) const fn pair_again(key: &'static str) -> Act {
-    Act::new("Pair again", key, Desk::toggle_machines)
+/// Back to where the host was added: the phone app's pairing, or a
+/// desktop's Hosts.
+pub(super) const fn pair_again(desk: &Desk, key: &'static str) -> Act {
+    let label = if desk.native.is_some() {
+        "Pair again"
+    } else {
+        "Add it again"
+    };
+    Act::new(label, key, Desk::toggle_machines)
 }
 
 /// What the stage says in place of a terminal.
@@ -68,23 +74,6 @@ pub(super) struct Said<'a> {
     pub(super) title: String,
     pub(super) detail: String,
     pub(super) failed: bool,
-}
-
-/// The symbol over the words: what the wait or the failure is about.
-fn glyph(standing: &Standing) -> &'static rune::Icon {
-    match standing {
-        Standing::Connecting(_) | Standing::Closed(_) | Standing::Unreachable(_) => {
-            &icons::MACHINES
-        }
-        Standing::Incompatible(_) | Standing::NoCli(_) | Standing::Installing => &icons::BOLT,
-        Standing::Starting
-        | Standing::NoSessions
-        | Standing::NoTerminals
-        | Standing::Ended(_)
-        | Standing::Restoring(_)
-        | Standing::Opening
-        | Standing::OpeningStalled => &icons::PROMPT,
-    }
 }
 
 /// A round tile holding a symbol: a quiet raised disc, hidden from the
@@ -115,7 +104,12 @@ fn tile(said: &Said<'_>, t: &Tokens) -> El {
     if !said.failed {
         // On the stage's ground, the disc rises a tier.
         let fill = t.roles.layer.raised.paint();
-        return disc("placeholder", glyph(said.standing), fill, t);
+        return disc(
+            "placeholder",
+            super::dead_end::glyph(said.standing),
+            fill,
+            t,
+        );
     }
     let ink = t.status.state(State::Failed);
     round("placeholder", t)
