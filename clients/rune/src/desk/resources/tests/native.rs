@@ -202,7 +202,7 @@ fn native_document_labels_distinguish_pending_empty_invalid_and_unavailable() {
     assert!(
         rt.accessibility_json()
             .to_string()
-            .contains("Waiting for the producer")
+            .contains("Waiting for the first document")
     );
     for (seq, bytes, label) in [
         (0, b"".as_slice(), "Empty document"),

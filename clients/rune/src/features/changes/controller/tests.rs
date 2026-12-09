@@ -18,6 +18,7 @@ use crate::desk::Desk;
 use crate::features::changes::presentation::Line;
 use crate::keys::Shortcut;
 
+mod kept;
 mod settle;
 mod wheel;
 
@@ -266,10 +267,12 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
     let current = request(&client, &CheckoutRequest::Status);
     reply(&client, old_diff, diff("a", Unstaged));
     poll(&mut rt);
-    assert!(
-        rt.state.connection.changes.listing.is_none(),
-        "still loading"
+    assert_eq!(
+        rt.state.connection.changes.rows().len(),
+        3,
+        "the files stay on screen while they are read again"
     );
+    assert!(rt.state.connection.changes.refreshing());
     assert!(
         rt.state.connection.changes.diff.is_none(),
         "old diff ignored during refresh"
@@ -292,8 +295,9 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
     reply(&client, old, diff("a", Unstaged));
     reply(&client, superseded, status(vec![]));
     poll(&mut rt);
-    assert!(
-        rt.state.connection.changes.listing.is_none(),
+    assert_eq!(
+        rt.state.connection.changes.rows().len(),
+        2,
         "stale status ignored"
     );
     assert!(

@@ -122,6 +122,6 @@ fn ask_hint(busy: bool, typed: bool, phone: bool) -> String {
         (true, _, _) => "sending…".to_owned(),
         (false, true, true) => "Reply in Inbox".to_owned(),
         (false, true, false) => format!("{MOD}I to reply"),
-        (false, false, _) => "ACP".to_owned(),
+        (false, false, _) => "Answer below".to_owned(),
     }
 }

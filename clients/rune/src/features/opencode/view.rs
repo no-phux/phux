@@ -23,7 +23,7 @@ use super::theme;
 use super::why::Why;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Size, button, empty_state};
+use crate::ui::{Size, button, delay, empty_state};
 
 /// OpenCode's id for the session the resource `id` is, when this window
 /// draws it as a timeline: the lab is on, the window is not a phone, and
@@ -242,7 +242,7 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
     Some(match seen {
         Seen::Open(_) => timeline(desk, id, native, seen, t),
         Seen::Looking | Seen::Stopped(_) if held => timeline(desk, id, native, seen, t),
-        Seen::Looking => quiet(desk, id, "Looking for this session's OpenCode server.", t),
+        Seen::Looking => looking(desk, id, t),
         Seen::Stopped(why) => quiet(desk, id, &why.sentence(desk.machines.label()), t),
     })
 }
@@ -434,13 +434,35 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
 /// No transcript to draw: say what the connection waits on, and offer the
 /// session's terminal.
 fn quiet(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
+    ground(id)
+        .fill(t.roles.layer.ground.paint())
+        .child(said(desk, id, words, t))
+}
+
+/// The pane before its server is found: the timeline's ground, and the
+/// search said only once it takes long enough to notice. Most finds land
+/// first, and the transcript then draws on the ground already there.
+fn looking(desk: &Desk, id: &ResourceId, t: &Tokens) -> El {
+    let words = "Looking for this session's OpenCode server.";
+    let said = said(desk, id, words, t).key(format!("opencode-{id}-looking"));
+    ground(id)
+        .fill(t.roles.layer.ground.paint())
+        .child(delay::after(said, delay::LIST_AFTER, &desk.waits, t))
+}
+
+fn ground(id: &ResourceId) -> El {
     col()
         .key(format!("opencode-{id}"))
         .w_full()
         .h_full()
         .items_center()
         .justify_center()
-        .fill(t.roles.layer.ground.paint())
+}
+
+fn said(desk: &Desk, id: &ResourceId, words: &str, t: &Tokens) -> El {
+    col()
+        .w_full()
+        .items_center()
         .child(empty_state(
             None,
             "OpenCode session",

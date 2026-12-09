@@ -8,6 +8,8 @@ use super::{Desk, NoticeKind};
 use crate::keys::Shortcut;
 
 pub(crate) const DIFF_SELECTION: &str = "changes-diff-patch";
+/// The scroller the picked file's diff reads in.
+pub(crate) const DIFF_PANE: &str = "changes-diff";
 
 impl Desk {
     pub(super) fn open_changes(&mut self) {
@@ -32,10 +34,21 @@ impl Desk {
         );
     }
 
-    pub(super) fn take_changes(&mut self, client: &Client) -> bool {
-        self.connection
+    pub(super) fn take_changes(&mut self, client: &Client, tx: &mut Tx) -> bool {
+        let changed = self
+            .connection
             .changes
-            .take_answers(client, self.connection.status == Status::Attached)
+            .take_answers(client, self.connection.status == Status::Attached);
+        self.top_of_new_diff(tx);
+        changed
+    }
+
+    /// Another file's diff starts at its top, never where the last one
+    /// was read to.
+    fn top_of_new_diff(&mut self, tx: &mut Tx) {
+        if self.connection.changes.take_moved() {
+            tx.scroll_to_instant(DIFF_PANE, 0.0, 0.0);
+        }
     }
 
     pub fn pick_change(&mut self, index: usize, tx: &mut Tx) {
@@ -44,6 +57,7 @@ impl Desk {
             self.connection.client.as_deref(),
             self.connection.status == Status::Attached,
         );
+        self.top_of_new_diff(tx);
         tx.scroll_into_view(format!("changes-row-{index}"));
     }
 

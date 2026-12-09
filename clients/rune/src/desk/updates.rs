@@ -174,10 +174,17 @@ impl Updater {
         self.work != Work::Idle
     }
 
-    /// A check someone asked for, from Settings or the palette.
+    /// A check someone asked for from the palette or a menu: the corner
+    /// card answers it, even when the answer is "up to date".
     pub fn check_now(&mut self) {
         self.asked = true;
         self.dismissed = None;
+        self.check();
+    }
+
+    /// A check asked for from Settings' own button, which answers it in
+    /// place: the corner card stays as it was.
+    pub fn check_in_place(&mut self) {
         self.check();
     }
 
@@ -189,8 +196,9 @@ impl Updater {
             self.message = Some(reason.to_owned());
             return;
         }
+        // The last failure stays said until this check answers it, so the
+        // lines under it hold still while it runs.
         self.work = Work::Checking;
-        self.message = None;
         let cli = self.managed().map(|(phux, _)| phux);
         let channel = self.phux_channel;
         self.worker(move |send| {

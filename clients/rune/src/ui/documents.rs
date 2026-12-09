@@ -1,12 +1,16 @@
 //! Native read-only document presentation, never a browser or terminal grid.
+//! Waiting for a producer shows the pane's ground, and says so only once
+//! that takes long enough to notice; a picture fades in where it stands, and
+//! the last one stays, veiled, while a reattach brings the next.
 
-use phux_protocol::ids::ResourceId;
+use phux_protocol::ids::{ResourceId, ResourceKind};
 use rune::{El, col, el, row, text};
 
 use super::PAD;
+use super::delay::{self, Waits};
 use super::tokens::{Paint, Tokens};
 use crate::desk::Desk;
-use crate::desk::resources::Body;
+use crate::desk::resources::{Body, Document};
 
 pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
     let ink = p;
@@ -22,7 +26,7 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
         _ => None,
     };
     let content = shown.map_or_else(
-        || body(&document.body, area, ink, id),
+        || body(document, area, &desk.waits, ink, id),
         |words| source_text(words, ink, id),
     );
     let interactive = desk.document_input_frame(id).is_some();
@@ -156,15 +160,34 @@ fn message(words: impl Into<String>, ink: &Tokens) -> El {
     )
 }
 
-fn body(body: &Body, area: [f32; 2], ink: &Tokens, id: &ResourceId) -> El {
-    match body {
-        Body::Pending => message("Waiting for the producer’s first document…", ink),
-        Body::Decoding => message("Decoding image…", ink),
+fn body(document: &Document, area: [f32; 2], waits: &Waits, ink: &Tokens, id: &ResourceId) -> El {
+    match &document.body {
+        Body::Pending => waiting(document.record.kind, waits, ink),
+        // A decode takes a frame or two: the ground until its picture.
+        Body::Decoding => blank(),
         Body::Empty => message("Empty document · waiting for its next update", ink),
         Body::Invalid(error) => message(error.clone(), ink),
         Body::Tree(json) => source_text(json, ink, id),
-        Body::Surface(image) => surface(image, area, ink),
+        Body::Surface(image) => {
+            let stale = document.surface_stale();
+            surface(image, stale, area, waits, ink, id)
+        }
     }
+}
+
+fn blank() -> El {
+    el().w_full().h_full()
+}
+
+/// The producer has sent nothing yet: the ground, then, once that takes
+/// long enough to notice, a dim line saying what is awaited.
+fn waiting(kind: ResourceKind, waits: &Waits, ink: &Tokens) -> El {
+    let words = if kind == ResourceKind::PixelSurface {
+        "Waiting for the first picture…"
+    } else {
+        "Waiting for the first document…"
+    };
+    delay::shown(message(words, ink).key("document-waiting"), waits, ink)
 }
 
 fn source_text(words: &str, ink: &Tokens, id: &ResourceId) -> El {
@@ -188,18 +211,33 @@ fn source_text(words: &str, ink: &Tokens, id: &ResourceId) -> El {
         )
 }
 
-fn surface(image: &rune::Image, area: [f32; 2], ink: &Tokens) -> El {
+/// The picture, contain-fit, fading in the first time it is drawn; a
+/// `stale` one, from before a detach, under a veil until the next lands.
+fn surface(
+    image: &rune::Image,
+    stale: bool,
+    area: [f32; 2],
+    waits: &Waits,
+    ink: &Tokens,
+    id: &ResourceId,
+) -> El {
     if let Some(error) = image.error() {
         return message(format!("Invalid image: {error}"), ink);
     }
     let Some(size) = image.size() else {
-        return message("Decoding image…", ink);
+        return blank();
     };
     let [w, h] = letterbox(size, area);
+    let picture = el()
+        .key(format!("document-surface-{id}"))
+        .w(w)
+        .h(h)
+        .pixels(image.pixels())
+        .children(stale.then(|| delay::veil(format!("document-stale-{id}"), waits, ink)));
     el().w_full()
         .h_full()
         .center()
-        .child(el().w(w).h(h).pixels(image.pixels()))
+        .child(delay::fade_in(picture, ink))
 }
 
 pub(super) fn letterbox([w, h]: [u32; 2], [aw, ah]: [f32; 2]) -> [f32; 2] {

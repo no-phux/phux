@@ -21,6 +21,7 @@ pub(crate) use controls::{
     keep_from_pane, keycap, keycaps, lifted, marked_state, pressable, row_action, tip,
     under_pointer, until_pointer,
 };
+pub(crate) mod delay;
 mod documents;
 pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art

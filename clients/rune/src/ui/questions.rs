@@ -10,14 +10,17 @@ use rune::{El, TextEdit, TextStyle, col, row, text, text_input};
 use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
 use serde_json::{Value, json};
 
+use super::delay::Waits;
 use super::tokens::{Paint, Tokens};
 use super::{Button, Field, Pressable, Size, error_line};
 use crate::activity::Ask;
 use crate::desk::Desk;
-use crate::desk::questions::{CLOSED, Draft, Owner, Questions, Widget, response};
+use crate::desk::questions::{CLOSED, Draft, Owner, Questions, SUBMITTING, Widget, response};
+
+mod sending;
 
 /// The agent session's view isn't here: only a streamed pane brings it.
-const UNLOADED: &str = "Show its pane to load this ACP question.";
+const UNLOADED: &str = "Show its pane to load this question.";
 const UNSUPPORTED: &str = "This agent asked for something phux can't show yet. Nothing was approved, and nothing was typed into a pane instead.";
 
 /// Where a control's press goes.
@@ -26,6 +29,10 @@ struct At<'a> {
     retire_to: String,
     held: bool,
     phone: bool,
+    /// The control an answer on its way was sent from.
+    sending: Option<&'a str>,
+    /// The window's waits, which time what says it is sending.
+    waits: &'a Waits,
 }
 
 pub(super) const INBOX_FOCUS: &str = "inbox-question-focus";
@@ -84,6 +91,8 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
         },
         held: questions.held(owner),
         phone: desk.phone.is_some(),
+        sending: questions.sending_from(owner),
+        waits: &desk.waits,
     };
     let mut panel = col()
         .w_full()
@@ -140,10 +149,18 @@ fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, 
     if !view.connected {
         panel = panel.child(note("The agent is disconnected. Nothing can be sent.", t));
     } else if !view.capabilities.questions.is_supported() {
-        panel = panel.child(note("This agent takes no answers over ACP.", t));
+        panel = panel.child(note("This agent can't take answers from here.", t));
     }
-    if let Some(status) = questions.status.get(at.owner) {
-        panel = panel.child(say(status, at.font(t.ty.caption, t), t).role("status"));
+    // On its way, the button that sent it says so; only a slow agent earns
+    // a line here too.
+    match questions.status.get(at.owner) {
+        Some(status) if status == SUBMITTING => {
+            panel = panel.child(sending::slow(status, at.font(t.ty.caption, t), at.waits, t));
+        }
+        Some(status) => {
+            panel = panel.child(say(status, at.font(t.ty.caption, t), t).role("status"));
+        }
+        None => {}
     }
     if let Some(error) = questions.error.get(at.owner) {
         panel = panel.child(error_line(error.clone(), at.font(t.ty.caption, t), t));
@@ -303,11 +320,17 @@ fn action(
     t: &Tokens,
 ) -> El {
     let owner = at.owner.clone();
-    let press = move |d: &mut Desk| d.answer_question(&owner, answer.clone());
     let key = at.owner.widget(widget);
+    let from = key.clone();
+    let press = move |d: &mut Desk| d.answer_from(&owner, answer.clone(), Some(from.clone()));
+    let sent_here = at.sending == Some(key.as_str());
     if at.phone {
         let on = matches!(variant, ButtonVariant::Submit);
+        let label = if sent_here { sending::SENDING } else { label };
         return touch_row(at, key, label, on, press, t).role("button");
+    }
+    if sent_here {
+        return sending::button(key, label, variant, at.waits, t);
     }
     let button = Button::new(key, label, variant, Size::LARGE)
         .disabled(at.held)

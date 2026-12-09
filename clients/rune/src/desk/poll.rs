@@ -7,13 +7,21 @@ use rune::Tx;
 use super::Desk;
 
 impl Desk {
+    /// A wait the view just mounted under Reduce Motion: it is due `wait`
+    /// seconds from now, when the poll that finds it so shows it
+    /// (`ui::delay::after`).
+    pub(crate) fn begin_wait(&mut self, key: String, wait: f64) {
+        self.waits.begin(key, self.clock + wait);
+    }
+
     /// Drain the runtime once. True when anything on screen may have changed.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.clock = clock;
         self.follow_font(tx);
         self.machines.tick_glances(clock, tx);
         self.follow_path(tx);
-        let updated = self.tick_views(tx)
+        let updated = self.waits.tend(clock)
+            | self.tick_views(tx)
             | self.return_keyboard(tx)
             | self.pump_updates(tx)
             | self.finish_document_images()
@@ -85,7 +93,7 @@ impl Desk {
         changed |= self.finish_uploads(&client);
         changed |= self.pump_agent(&client);
         changed |= self.take_paths(&client) | self.take_screens();
-        changed |= self.take_changes(&client);
+        changed |= self.take_changes(&client, tx);
         let alerts = self.sync_alerts();
         self.speak(tx);
         changed |= alerts | self.tick_inbox(tx);

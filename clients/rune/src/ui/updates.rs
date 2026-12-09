@@ -4,6 +4,9 @@
 
 mod phux;
 
+#[cfg(test)]
+mod checking_tests;
+
 use super::tokens::layout::UPDATES as GEOMETRY;
 use crate::ui::controls::{Ground, Surface};
 use crate::ui::tokens::Voice;
@@ -12,7 +15,7 @@ use rune_kit::{ButtonVariant, Progress};
 
 use super::settings::{Toggle, primary, secondary, toggle};
 use super::tokens::{Paint, Tier, Tokens};
-use super::{Level, Size, button, heading};
+use super::{Button, Level, Size, button, delay, heading};
 use crate::desk::Desk;
 use crate::desk::updates::{Action, Updater, Work};
 use crate::updates::VERSION;
@@ -32,7 +35,9 @@ fn progress(percent: u8, t: &Tokens) -> El {
         .label("Download progress")
 }
 
-fn headline(updater: &Updater) -> String {
+/// What the updater says now. `in_place` is Settings' own line, whose
+/// button says it is checking: the line keeps its last answer meanwhile.
+fn headline(updater: &Updater, in_place: bool) -> String {
     let incoming = updater.staged.as_ref().or_else(|| {
         updater
             .release
@@ -44,7 +49,7 @@ fn headline(updater: &Updater) -> String {
         (Work::Downloading(percent), ..) => format!("Downloading… {percent}%"),
         (Work::Verifying, ..) => "Verifying…".to_owned(),
         (Work::Server, ..) => "Updating phux and handing the server off…".to_owned(),
-        (Work::Checking, ..) => "Checking…".to_owned(),
+        (Work::Checking, ..) if !in_place => "Checking…".to_owned(),
         (_, Some(Action::UpdateServer { .. }), _) => "A phux update is ready".to_owned(),
         // Never "up to date" over an error: the lines below say what failed.
         (_, None, _) if updater.message.is_some() => "Couldn't check for updates".to_owned(),
@@ -120,7 +125,7 @@ pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
                 .gap(s.s2)
                 .items_start()
                 .child(
-                    text(headline(updater))
+                    text(headline(updater, false))
                         .font(t.ty.label.semibold())
                         .color(t.roles.text.text.paint())
                         .wrap()
@@ -155,6 +160,35 @@ pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
                     .dress(body, t),
             ),
     )
+}
+
+/// Check now, always in its place: held while any update work runs, and
+/// while a check runs it says so, its spinner beside it once that takes
+/// long enough to notice. It answers in Settings, never in the corner.
+fn check_button(desk: &Desk, t: &Tokens) -> [El; 2] {
+    let updater = &desk.updater;
+    let checking = updater.work == Work::Checking;
+    let label = if checking { "Checking…" } else { "Check now" };
+    let held = updater.busy();
+    let check = Button::new(
+        "update-check",
+        label,
+        ButtonVariant::Outline,
+        Size::LARGE.touch(true),
+    )
+    .disabled(held)
+    .build(t);
+    let check = if held {
+        check
+    } else {
+        check.on_press(|d: &mut Desk| d.updater.check_in_place())
+    };
+    let size = t.icon.size.sm;
+    let spinner = rune::el()
+        .size(size, size)
+        .self_center()
+        .children(checking.then(|| delay::spinner("update-checking", size, &desk.waits, t)));
+    [check, spinner]
 }
 
 /// Reopens a closed card, so closing it never loses the update.
@@ -207,18 +241,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
         }
         buttons = buttons.child(act);
     }
-    if !updater.busy() {
-        buttons = buttons.child(
-            button(
-                "update-check",
-                "Check now",
-                ButtonVariant::Outline,
-                Size::LARGE.touch(true),
-                t,
-            )
-            .on_press(|d: &mut Desk| d.updater.check_now()),
-        );
-    }
+    buttons = buttons.children(check_button(desk, t));
     let installed = updater
         .cli
         .as_ref()
@@ -232,7 +255,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                 .w_full()
                 .gap(s.s0_5)
                 .child(
-                    text(headline(updater))
+                    text(headline(updater, true))
                         .font(primary(t).medium())
                         .color(t.roles.text.text.paint())
                         .wrap(),
