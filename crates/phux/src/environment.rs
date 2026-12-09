@@ -129,7 +129,8 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
         lines: &[
             "Browser origins a plaintext loopback --listen address admits",
             "beyond loopback pages: comma-separated exact origins, or `*`",
-            "behind a proxy that checks origins itself.",
+            "behind a proxy that checks origins itself. A machine",
+            "policy's websocket-origins replaces it.",
         ],
     },
     EnvVarSpec {

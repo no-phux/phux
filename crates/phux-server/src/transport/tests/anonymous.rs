@@ -142,6 +142,63 @@ async fn anonymous_listener_refuses_foreign_browser_origins() {
     exchange(&fronted, addr, with_origin(addr, "https://phux.sh"), &[]).await;
 }
 
+/// A machine policy's `websocket-origins = []`: no web page connects, not
+/// even a loopback one or one `PHUX_WS_ALLOWED_ORIGINS` names, on the
+/// anonymous listener or a token-gated one. Native clients still connect.
+#[tokio::test]
+async fn a_pinned_empty_origin_list_refuses_every_web_page_but_not_native_clients() {
+    let with_origin = |mut req: Request, origin: &str| {
+        req.headers_mut().insert("origin", origin.parse().unwrap());
+        req
+    };
+    let forbidden = |error: WebSocketError| {
+        let WebSocketError::Http(response) = error else {
+            panic!("expected an HTTP refusal");
+        };
+        assert_eq!(
+            response.status(),
+            tokio_tungstenite::tungstenite::http::StatusCode::FORBIDDEN
+        );
+    };
+    let env = crate::ServerEnv {
+        ws_allowed_origins: Some("https://phux.sh".to_owned()),
+        ws_origins_pinned: Some(Vec::new()),
+        ..crate::ServerEnv::default()
+    };
+    let listener = WsListener::bind(
+        "127.0.0.1:0".parse().unwrap(),
+        AllowedOrigins::for_env(&env),
+    )
+    .await
+    .unwrap();
+    let addr = listener.local_addr().unwrap();
+    for origin in ["http://localhost:8080", "https://phux.sh"] {
+        let (_, error) =
+            refused_handshake(&listener, addr, with_origin(request(addr), origin)).await;
+        forbidden(error);
+    }
+    exchange(&listener, addr, request(addr), &[]).await;
+
+    let (listener, addr, token, _store) = token_listener().await;
+    let listener =
+        listener.with_origins(AllowedOrigins::pinned(&["https://ok.example".to_owned()]));
+    let (_, error) = refused_handshake(
+        &listener,
+        addr,
+        with_origin(bearer_request(addr, &token), "http://localhost"),
+    )
+    .await;
+    forbidden(error);
+    exchange(
+        &listener,
+        addr,
+        with_origin(bearer_request(addr, &token), "https://ok.example"),
+        &[],
+    )
+    .await;
+    exchange(&listener, addr, bearer_request(addr, &token), &[]).await;
+}
+
 #[test]
 fn origin_policy_parses_lists_wildcards_and_loopback_forms() {
     let policy = AllowedOrigins::parse(Some(" https://a.example/ , https://B.example"));

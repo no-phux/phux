@@ -39,7 +39,8 @@ pub(crate) struct WsListener {
     workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
     rejection_warnings: RefusalWarnings,
     admissions: Admissions<WsAccepted>,
-    /// Browser origins the anonymous listener admits; unused with tokens.
+    /// Browser origins the anonymous listener admits; with tokens, only a
+    /// machine policy's pinned list is enforced.
     origins: std::sync::Arc<AllowedOrigins>,
     /// Live-connection cap: [`ANONYMOUS_MAX_CONNECTIONS`] for the anonymous
     /// listener, none with tokens.
@@ -74,6 +75,13 @@ impl WsListener {
         self
     }
 
+    /// This listener admitting browser pages only from `origins` (tests).
+    #[cfg(test)]
+    pub(crate) fn with_origins(mut self, origins: AllowedOrigins) -> Self {
+        self.origins = std::sync::Arc::new(origins);
+        self
+    }
+
     /// A plaintext loopback listener that still demands a pairing token, for
     /// tests that drive the bearer path without TLS.
     #[cfg(test)]
@@ -102,13 +110,16 @@ impl WsListener {
         tls: tokio_rustls::TlsAcceptor,
         tokens: std::sync::Arc<crate::auth::ReloadingTokenStore>,
         workload: Option<std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>>,
+        origins: AllowedOrigins,
     ) -> io::Result<Self> {
-        Ok(Self::from_parts(
+        let mut listener = Self::from_parts(
             TcpListener::bind(addr).await?,
             Some(tls),
             Some(tokens),
             workload,
-        ))
+        );
+        listener.origins = std::sync::Arc::new(origins);
+        Ok(listener)
     }
 
     pub(crate) fn local_addr(&self) -> io::Result<SocketAddr> {

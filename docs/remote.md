@@ -98,7 +98,7 @@ the digest the destination verified.
 | `paired` | The local socket, plus network connections with an enrolled client certificate and a token. |
 
 An administrator can lock remote access off for every user of a machine
-([machine policy](./security.md#machine-policy)).
+([machine policy](./machine-policy.md)).
 
 The certificate is issued by the server's own certificate authority, which
 the client pins at pairing and checks on every connection. A token alone
