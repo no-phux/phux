@@ -284,14 +284,19 @@ impl Desk {
         }
     }
 
+    /// Open the session previewed. Like a Sessions pick, the switcher
+    /// stays up a moment for its terminal, then goes onto it or onto the
+    /// session standing in for it, never back onto the old terminal.
     pub(crate) fn confirm_phone_switcher(&mut self) {
-        if let Some((session, ..)) = self.switcher_selection() {
-            let name = session.name.clone();
-            self.close_phone_navigation();
-            if self.selected_session_name().as_deref() != Some(name.as_str()) {
-                self.show_session(&name);
-            }
+        let Some((session, ..)) = self.switcher_selection() else {
+            return;
+        };
+        let name = session.name.clone();
+        if self.selected_session_name().as_deref() == Some(name.as_str()) {
+            return self.close_phone_navigation();
         }
+        self.show_session(&name);
+        self.hold_page_for_switch();
     }
 
     /// A finger on the previewed card, as the terminal's sideways swipe

@@ -170,6 +170,10 @@ fn a_tap_through_the_swipe_path_still_opens_a_row() {
     finger(&mut rt, Started, row, 4.0);
     finger(&mut rt, Ended, row, 4.05);
     settle_ticks(&mut rt);
+    // Its pane is on its way: Sessions waits on it a moment.
+    assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
+    rt.update(crate::desk::Desk::pass_pick_hold);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
     assert!(
         rt.state.phone.as_ref().unwrap().query.text.is_empty(),
@@ -407,6 +411,8 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
     let (x, y) = rt.find("phone-session-pane-@5").unwrap();
     rt.touch(1, Started, x, y, 2.0);
     rt.touch(1, Ended, x, y, 2.05);
+    settle_ticks(&mut rt);
+    rt.update(crate::desk::Desk::pass_pick_hold);
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
     assert!(rt.state.phone.as_ref().unwrap().query.text.is_empty());

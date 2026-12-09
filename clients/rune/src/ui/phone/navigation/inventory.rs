@@ -314,7 +314,7 @@ impl Layout<'_, '_> {
                 .filter(|_| !self.searching && !members.is_empty())
                 .map(|g| (g.path.clone(), g.folded)),
         };
-        let current = desk.selected_session_name().as_deref() == Some(descriptor.name.as_str());
+        let current = desk.phone_current_session().as_deref() == Some(descriptor.name.as_str());
         if !self.searching && !current && self.quiet(index) {
             let section = self
                 .quiet_shown

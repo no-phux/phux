@@ -26,6 +26,9 @@ pub(super) use modal::Modal;
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
 pub(super) const INPUT_PAUSED: &str = "Not connected; input isn't reaching the pane.";
+/// What the phone says to keys typed while a switch stands in for the
+/// terminal on its way: the one under it is not where they were meant.
+pub(crate) const INPUT_OPENING: &str = "Still opening; input isn't reaching a pane yet.";
 
 /// Whether a view's frame shows a highlight.
 fn has_selection(frame: &GridFrame) -> bool {
@@ -257,6 +260,9 @@ impl Desk {
     ) {
         self.stop_coast();
         self.leave_copy_mode(false);
+        if self.switch_covers() {
+            return self.say(NoticeKind::Info, INPUT_OPENING);
+        }
         let (Some(client), Some((terminal, Some(view)))) =
             (self.connection.client.clone(), self.keyboard())
         else {

@@ -10,13 +10,7 @@ use crate::desk::mouse::Press;
 
 /// Only terminal cards install terminal mouse, drop, and history handlers.
 pub(super) fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
-    if desk.phone.is_some()
-        && desk
-            .connection
-            .shown
-            .as_ref()
-            .is_none_or(|s| &s.resource != id)
-    {
+    if desk.phone.is_some() && !desk.phone_touches(id) {
         return host.inert();
     }
     let (wheel, press, moved, left, dropped, menu) = (

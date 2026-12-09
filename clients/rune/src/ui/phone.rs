@@ -107,7 +107,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // Settings covers the bar's slot rather than taking it, so the stage
     // and the terminal leaving or coming back in it stand still.
     let top_bar = if desk.settings_open {
-        el().key("phone-top-slot").w_full().h(top_bar_slot())
+        el().key("phone-top-slot")
+            .w_full()
+            .h(top_bar_slot().max(phone.top_bar_h))
     } else {
         returning(top_bar(desk, controls), desk)
     };

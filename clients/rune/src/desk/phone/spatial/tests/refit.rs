@@ -281,8 +281,12 @@ fn an_opened_pane_hides_the_old_grid_until_its_size_arrives_or_a_moment_passes()
     assert!(!rt.state.phone_holds_grid(&id(1), (80, 24)));
     let deadline = rt.wake_deadline().expect("a wake to let the hold go");
     assert!(deadline <= rt.state.clock + 0.4 + 1e-6);
-    // The server here never answers: past the hold the old grid shows.
+    // The server here never answers: past the hold the old grid shows,
+    // fading in onto the ground it was held on.
     rt.frame(0.41);
     assert!(!rt.state.phone_holds_grid(&id(2), (80, 24)));
+    assert!(rt.state.phone_brightens(&id(2)), "fading in");
+    rt.frame(0.21);
+    assert!(!rt.state.phone_brightens(&id(2)));
     assert!(resizes(&client).is_empty(), "and nothing is sent again");
 }

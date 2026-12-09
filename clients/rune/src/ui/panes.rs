@@ -363,7 +363,9 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .flatten();
     let editing = question.as_ref().is_some_and(|card| card.editing);
     let grid_layer = terminal_layer(desk, id, &frame, looks, editing, ink);
-    // A first frame where the ground showed fades in over it.
+    // A phone's switched-to pane brightens in; a first frame where the
+    // ground showed fades in over it.
+    let grid_layer = held::fade_in(desk, id, grid_layer, t);
     let grid_layer = match desk.link.stage.panes.reveals.get(id) {
         Some((_, fade)) => super::motion::faded(grid_layer, fade, t.motion.press, t),
         None => grid_layer,
@@ -398,7 +400,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let host = headed(desk, id, several, looks, host, t);
     let frame = framed(desk, id, host, ground, lit, t);
     let frame = super::motion::pinched(frame, desk.pinch(id), t).children(joining.then(|| {
-        // Draw over the pane's rim so focus never hides the drop target.
+        // Over the rim, so focus never hides the drop target.
         let radius = if desk.phone.is_some() {
             0.0
         } else {

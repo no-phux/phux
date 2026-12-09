@@ -65,7 +65,7 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
     let s = &p.space;
     let id = heading.id;
     let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
-    let current = desk.selected_session_name().as_deref() == Some(heading.name);
+    let current = desk.phone_current_session().as_deref() == Some(heading.name);
     let attention =
         phux_design::plural("count.needs_you", heading.waiting as u64).unwrap_or_default();
     let label = format!(

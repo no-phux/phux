@@ -99,9 +99,10 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
             .a11y_hidden()
     });
     let content = resource_content(mark, title, grid::trail_slot(check, line, p), detail, p);
+    // Picked, it stays pressed while Sessions waits on its pane.
+    let picking = desk.phone_picking() == Some(&resource.id);
     let row = control(&row_key, &label, p, move |d, _| {
-        d.close_phone_sessions_picked();
-        d.show(&id.clone(), &session);
+        d.phone_pick_pane(&id.clone(), &session);
     })
     .w_full()
     .gap(s.s2)
@@ -115,6 +116,11 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     // The mark stays on the title's line when the detail wraps under it.
     .items_start()
     .child(content);
+    let row = if picking {
+        row.fill(p.roles.wash.press.paint())
+    } else {
+        row
+    };
     if current && place == Place::Session {
         where_you_are(row)
     } else {

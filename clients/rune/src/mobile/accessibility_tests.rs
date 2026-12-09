@@ -86,6 +86,9 @@ fn a_reader_opens_a_sessions_row_that_no_native_press_reaches() {
         "press serves only native controls"
     );
     assert!(act(&mut rt, row, "click"));
+    // Once its pane has had a moment to come.
+    rt.update(crate::desk::Desk::pass_pick_hold);
+    rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.phone_page(), None, "picking a row closes the page");
     assert_eq!(
         asked(&rt),

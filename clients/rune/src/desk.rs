@@ -41,6 +41,8 @@ mod gestures;
 mod home;
 mod inbox;
 mod input;
+#[cfg(test)]
+pub(crate) use input::INPUT_OPENING;
 pub(crate) mod keep_awake;
 mod layout;
 pub(crate) mod link;

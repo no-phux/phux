@@ -17,22 +17,8 @@ mod companion;
 
 pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     let s = &p.space;
-    let session = desk
-        .selected_session_name()
-        .unwrap_or_else(|| "phux".to_owned());
-    // With no terminal on screen the window title is only the app's name:
-    // the title names the computer instead.
-    let title = if desk.connection.shown.is_some() {
-        pane_title(desk)
-    } else {
-        desk.machines.label().to_owned()
-    };
-    let detail = place_detail(desk, &session);
-    let detail = match native_machine(desk) {
-        Some(machine) => format!("{detail} · {machine}"),
-        None => detail,
-    };
-    let place = place(desk, title, detail, p);
+    let (title, detail, session) = words(desk);
+    let place = place(desk, title, detail, session, p);
     // What's new lives behind ⋯ (Pane actions); its unread dot rides
     // on ⋯.
     let unread = desk.news.unread.then(|| news::unread_tone(p));
@@ -52,6 +38,11 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
     .on_press(Desk::open_phone_actions);
     row()
         .key("phone-top")
+        .on_layout(|d: &mut Desk, r| {
+            if let Some(phone) = d.phone.as_mut() {
+                phone.top_bar_h = r[3];
+            }
+        })
         .w_full()
         .px(s.s3)
         .pb(s.s1)
@@ -102,23 +93,26 @@ fn waiting_elsewhere(desk: &Desk) -> usize {
 /// state and computer, plain on the terminal's ground rather than boxed.
 /// One touch target tall; a tap opens the session switcher (Connections
 /// with no pane on screen).
-fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
+fn place(desk: &Desk, title: String, detail: Option<String>, session: bool, p: &Look) -> El {
     let s = &p.space;
-    let name = if desk.connection.shown.is_some() {
+    // A session to switch from: until one exists the place opens
+    // Connections, as it does with nothing on screen.
+    let switches = session && desk.connection.shown.is_some();
+    let name = if switches {
         "Switch session"
     } else {
         "Connections"
     };
     let tone = focused_tone(desk, p);
     // A pane with no title of its own leads with the line below it.
-    let (title, detail) = if title.trim().is_empty() {
-        (detail, None)
-    } else {
-        (title, Some(detail))
+    let (title, detail) = match detail {
+        Some(detail) if title.trim().is_empty() => (detail, None),
+        detail => (title, detail),
     };
-    // A focus or a state moving on fades each line through, the one
-    // leaving gone before the next shows, as a navigation title's.
-    let lines = col()
+    // A focus or a state moving on crosses each line over: the one
+    // arriving fades in as the one leaving fades out, so the bar is never
+    // empty between them. Under Reduce Motion they change at once.
+    let lines = crate::ui::motion::turns(col())
         .min_w(0.0)
         .shrink()
         .child(
@@ -130,12 +124,12 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                 .child(
                     text(title.clone())
                         .key(format!("phone-place-title-{title}"))
-                        .transition(crate::ui::motion::swap(p.motion.select, p))
                         .min_w(0.0)
                         .shrink()
                         .font(p.phone.lead.semibold())
                         .color(p.roles.text.text.paint())
-                        .truncate(),
+                        .truncate()
+                        .transition(crate::ui::motion::fade_on(p.motion.select, p)),
                 )
                 .children(detail.is_none().then(|| chevron(p))),
         )
@@ -148,12 +142,12 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                 .child(
                     text(detail.clone())
                         .key(format!("phone-place-detail-{detail}"))
-                        .transition(crate::ui::motion::swap(p.motion.select, p))
                         .min_w(0.0)
                         .shrink()
                         .font(p.phone.caption)
                         .color(tone)
-                        .truncate(),
+                        .truncate()
+                        .transition(crate::ui::motion::fade_on(p.motion.select, p)),
                 )
                 .child(chevron(p))
         }));
@@ -167,8 +161,8 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
         .continuous_corners()
         .items_center()
         .label(name)
-        .on_press(|d: &mut Desk| {
-            if d.connection.shown.is_some() {
+        .on_press(move |d: &mut Desk| {
+            if switches {
                 d.open_phone_switcher();
             } else {
                 d.toggle_machines();
@@ -183,9 +177,71 @@ fn chevron(p: &Look) -> El {
     crate::ui::rows::disclosure(false, p.icon.size.sm, p)
 }
 
+/// What the bar says: its title, the line under it, and whether that
+/// names a session.
+fn words(desk: &Desk) -> (String, Option<String>, bool) {
+    if let Some(words) = standing_in(desk) {
+        return words;
+    }
+    // The session of the pane drawn, not the one just chosen: both lines
+    // change in the frame the terminal under them does.
+    let session = (desk.shown_resource())
+        .and_then(|id| desk.addressable_of(id))
+        .map(|r| r.session)
+        .or_else(|| desk.selected_session_name());
+    // With no terminal on screen the title names the computer instead.
+    let title = if desk.connection.shown.is_some() {
+        pane_title(desk)
+    } else {
+        desk.machines.label().to_owned()
+    };
+    // No session yet: no line about one, only whether the computer is
+    // still being reached.
+    let detail = session.as_ref().map_or_else(
+        || (desk.link_state() == State::Working).then(|| "Connecting…".to_owned()),
+        |session| Some(place_detail(desk, session)),
+    );
+    let detail = match (detail, native_machine(desk)) {
+        (Some(detail), Some(machine)) => Some(format!("{detail} · {machine}")),
+        (detail, _) => detail,
+    };
+    (title, detail, session.is_some())
+}
+
+/// While a switch stands in for the terminal on its way, the bar names
+/// where it goes, as the stage does, not the terminal hidden under it:
+/// that pane's name over its session, with no state or place of a pane
+/// not there yet.
+fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
+    if !desk.switch_covers() {
+        return None;
+    }
+    let session = desk.phone_current_session()?;
+    let pane = (desk.connection.wanted.as_ref())
+        .and_then(|(id, _)| desk.addressable_of(id))
+        .map(|r| r.label)
+        .filter(|label| !label.trim().is_empty());
+    let (title, detail) = match pane {
+        Some(pane) => (pane, session),
+        None => (session, "Opening…".to_owned()),
+    };
+    let detail = match native_machine(desk) {
+        Some(machine) => format!("{detail} · {machine}"),
+        None => detail,
+    };
+    Some((title, Some(detail), true))
+}
+
+/// The shown pane's own name, in the frame it shows: the window title
+/// only follows it a poll later, and names the pane's session after it.
 pub(super) fn pane_title(desk: &Desk) -> String {
+    let shown = desk.shown_resource();
+    if let Some(pane) = shown.and_then(|id| desk.addressable_of(id)) {
+        return pane.label;
+    }
     let full = desk.window_title();
-    desk.selected_session_name()
+    shown
+        .and_then(|id| desk.session_of_terminal(id))
         .and_then(|session| full.strip_suffix(&format!(" — {session}")))
         .unwrap_or(full)
         .to_owned()
@@ -509,24 +565,4 @@ fn tab_pill(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-    use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
-
-    #[test]
-    fn ergonomics_session_position_uses_visible_session_order() {
-        let mut desk = crate::test_support::window();
-        let snapshot =
-            SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
-                .with_sessions(vec![
-                    SessionInfo::new(SessionId::new(1), "work"),
-                    SessionInfo::new(SessionId::new(2), "quick"),
-                ]);
-        desk.connection.topology = Some(phux_client_runtime::control::Topology::from_snapshot(
-            &snapshot,
-        ));
-        assert_eq!(session_position(&desk, "work"), Some("1 / 1".to_owned()));
-        assert_eq!(session_position(&desk, "quick"), None);
-    }
-}
+mod tests;
