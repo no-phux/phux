@@ -45,6 +45,9 @@ pub struct Machines {
     pub error: Option<String>,
     /// How the last add ended; stays until the next one starts.
     pub outcome: Option<Result<String, String>>,
+    /// A failed add in the CLI's own words, folded under Details.
+    pub details: Option<String>,
+    pub details_shown: bool,
     /// The row asking whether to really remove its machine.
     pub removing: Option<String>,
     /// The row whose colour swatches are out; [`machines::LOCAL`] is this one.
@@ -103,6 +106,8 @@ impl Machines {
             adding: None,
             error: None,
             outcome: None,
+            details: None,
+            details_shown: false,
             removing: None,
             picking: None,
             wanted: HashSet::new(),
@@ -220,6 +225,7 @@ impl Machines {
         self.adding = Some(format!("{doing} {}…", request.target));
         self.error = None;
         self.outcome = None;
+        self.details = None;
         self.request = Some(request.clone());
         self.worker(move |send| {
             let result = machines::add(&phux, &request, &|step| send(Done::Step(step)));
@@ -482,13 +488,16 @@ impl Desk {
                             self.machines.awaited = Some(self.machines.refresh());
                         }
                         Err(error) => {
-                            let request = self.machines.take_failed(&error);
-                            let paired = request.is_some_and(|request| request.code.is_some());
-                            self.machines.outcome = Some(Err(if paired {
+                            let request = self.machines.request.as_ref();
+                            let target = request.map_or("", |r| r.target.as_str());
+                            let said = if request.is_some_and(|r| r.code.is_some()) {
                                 pairing_failure(&error)
                             } else {
-                                error
-                            }));
+                                machines::add_failure(target, &error)
+                            };
+                            self.machines.take_failed(&said);
+                            self.machines.outcome = Some(Err(said));
+                            self.machines.details = Some(error);
                         }
                     }
                 }
@@ -521,15 +530,17 @@ impl Desk {
     }
 }
 
-/// Why pairing from a link failed, in the CLI's words after a sentence
-/// saying what failed; a CLI from before `host add --code` is told to update.
+/// Why pairing from a link failed, in a sentence (the CLI's words wait
+/// under Details); a CLI from before `host add --code` is told to update.
 fn pairing_failure(error: &str) -> String {
     if error.contains("'--code'") {
         return "Couldn't pair from that link: this phux is too old to pair from a link. \
                 Update it with `phux update`, then open the link again."
             .to_owned();
     }
-    format!("Couldn't pair from that link.\n{error}")
+    "Couldn't pair from that link. Make a new one with `phux pair` on that computer, \
+     then open it again."
+        .to_owned()
 }
 
 #[cfg(test)]

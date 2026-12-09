@@ -164,13 +164,14 @@ pub(crate) fn approval_title(approval: &Approval) -> String {
     phux_client_runtime::approvals::held_words(approval).line()
 }
 
-/// Who wants it: the name the connection announced, else its client id.
+/// Who wants it: the name the connection announced, else "a program"
+/// (its client id stays in the credential details, for support).
 pub(crate) fn approval_requester(approval: &Approval) -> String {
     approval
         .requester
         .client_name
         .clone()
-        .unwrap_or_else(|| format!("client {}", approval.requester.client))
+        .unwrap_or_else(|| "a program".to_owned())
 }
 
 /// Nonsecret security context, kept separate from the exact references.
@@ -244,7 +245,7 @@ mod tests {
         let mut held = approval("SIGNAL_TERMINAL", Some("TERM"), None);
         held.subjects = vec!["terminal:4".to_owned()];
         assert_eq!(approval_title(&held), "Send TERM to pane @4");
-        assert_eq!(approval_requester(&held), "client 7");
+        assert_eq!(approval_requester(&held), "a program");
         let mut named = approval("KILL_RESOURCE", None, Some("claude"));
         named.subjects = vec!["terminal:4".to_owned()];
         assert_eq!(approval_title(&named), "Close pane @4");

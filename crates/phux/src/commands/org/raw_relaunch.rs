@@ -31,7 +31,7 @@ pub(super) fn refusal(verb: &str, target: &str, err: &OrgError) -> Refusal {
         err.code(),
         format!("{verb}: {err}"),
         format!(
-            "review its exact recipe and approve it at a terminal: `{}`",
+            "see what it runs and approve it at a terminal: `{}`",
             review_command(target)
         ),
         2,
@@ -62,8 +62,8 @@ pub(super) async fn run(
     if !std::io::stdin().is_terminal() {
         return Err(Refusal::new(
             codes::CONFIRMATION_REQUIRED,
-            "relaunch --approve-raw: an exact raw recipe needs a typed yes at a terminal",
-            "nothing was prepared or sent; run it from an interactive terminal (there is no --yes)",
+            "relaunch --approve-raw: running a saved command again needs a typed yes",
+            "nothing was started; run it from an interactive terminal (there is no --yes)",
             crate::commands::confirm::NOT_CONFIRMED,
         ));
     }
@@ -71,18 +71,20 @@ pub(super) async fn run(
     let approval = org::prepare_relaunch(conn, operation, record.key, record.revision)
         .await
         .map_err(|error| Refusal::org("relaunch", &error))?;
-    let displayed = serde_json::to_string_pretty(&approval)
-        .map_err(|error| Refusal::org("relaunch", &OrgError::Unexpected(error.to_string())))?;
-    // JSON quoting escapes control characters in untrusted recipe content.
-    eprintln!("Exact archived execution proposal (untrusted content):\n{displayed}");
-    if let Err(code) = crate::commands::confirm::confirmed_for(
-        json,
-        false,
-        &format!(
-            "execute this exact raw recipe for {target}, operation {}",
-            operation.to_hex()
-        ),
-    ) {
+    // The summary escapes control characters in untrusted recipe content;
+    // `--json` shows the complete proposal, where JSON quoting does.
+    eprintln!("This runs again on this computer:");
+    for line in approval.summary() {
+        eprintln!("  {line}");
+    }
+    if json {
+        let displayed = serde_json::to_string_pretty(&approval)
+            .map_err(|error| Refusal::org("relaunch", &OrgError::Unexpected(error.to_string())))?;
+        eprintln!("Complete proposal (untrusted content):\n{displayed}");
+    }
+    if let Err(code) =
+        crate::commands::confirm::confirmed_for(json, false, &format!("run {target} again"))
+    {
         return Ok(code);
     }
     match org::approve_relaunch(conn, approval).await {
@@ -92,17 +94,14 @@ pub(super) async fn run(
             target,
             &record.key.to_string(),
             Ok(*receipt),
-            "raw relaunch committed; execution outcome follows separately",
+            &format!("restarting {target}"),
         ),
         Ok(OrgOutcome::Accepted) if json => Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1, "verb": "relaunch", "operation": operation.to_hex(),
             "admission": "accepted", "execution": "unconfirmed",
         }))),
         Ok(OrgOutcome::Accepted) => {
-            outln!(
-                "raw relaunch accepted; execution is not yet confirmed ({})",
-                operation.to_hex()
-            );
+            outln!("restarting {target}; phux hasn't confirmed it started yet");
             Ok(ExitCode::SUCCESS)
         }
         Ok(other) => Err(Refusal::org(

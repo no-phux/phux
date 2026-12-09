@@ -19,10 +19,10 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Jump to what needs you | `jump-to-attention` | <kbd>⌘J</kbd> <kbd>⇧⌘A</kbd> | <kbd>Ctrl+Shift+J</kbd> |
 | Open inbox | `inbox` | <kbd>⌘I</kbd> | <kbd>Ctrl+Shift+I</kbd> |
 | Show changes | `changes` | — | — |
-| Popup… | `popup` | — | — |
+| Run command in popup… | `popup` | — | — |
 | Copy settings as TOML | `copy-config` | — | — |
 | Restore sessions | `restore-sessions` | — | — |
-| Relaunch archived command… | `review-raw-relaunch` | — | — |
+| Restart stopped pane… | `review-raw-relaunch` | — | — |
 | Open Galaxy | `galaxy` | — | — |
 | Settings | `settings` | <kbd>⌘,</kbd> | <kbd>Ctrl+Shift+,</kbd> |
 | Change theme | `change-theme` | — | — |
@@ -36,7 +36,7 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Check for updates | `check-for-updates` | — | — |
 | Update now | `install-update` | — | — |
 | Switch or add host | `machines` | — | — |
-| What works here | `what-works-here` | — | — |
+| Check this computer | `what-works-here` | — | — |
 | Pair a phone | `pair-phone` | — | — |
 | Retry connection | `retry-connection` | — | — |
 | Copy diagnostics | `copy-diagnostics` | — | — |

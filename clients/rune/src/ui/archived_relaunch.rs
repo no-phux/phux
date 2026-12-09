@@ -1,4 +1,5 @@
-//! Complete raw intent is a scrollable review, never an abbreviated toast.
+//! Restarting a stopped pane: what runs in plain lines, the complete
+//! proposal under Details, never an abbreviated toast.
 use super::{
     Sheet, Size, button,
     tokens::{Paint, SheetWidth, Tokens},
@@ -8,19 +9,52 @@ use rune::{El, col, row, text};
 use rune_kit::ButtonVariant;
 
 pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
-    if !desk.raw_relaunch.open() {
+    let review = &desk.raw_relaunch;
+    if !review.open() {
         return None;
     }
-    let ready = desk.raw_relaunch.can_approve();
-    let detail = desk
-        .raw_relaunch
-        .document
-        .as_deref()
-        .unwrap_or("Reading the executing host's exact proposal. Nothing has been approved.");
-    let body = col().w_full().gap(t.space.s2)
-        .child(text("Untrusted archived executable content. Approval applies only to the exact host, target, revision and operation below; it grants no provider permissions.")
-            .font(t.ty.label).color(t.roles.text.text.paint()).wrap())
-        .child(text(detail).font(t.ty.mono).color(t.roles.text.text.paint()).wrap().selectable(true));
+    let ready = review.can_approve();
+    let document = review.document.as_deref().unwrap_or_default();
+    let ink = t.roles.text.text.paint();
+    let lead = if review.document.is_some() {
+        "phux will run this again on this computer. Only approve it if you recognize it."
+    } else {
+        "Reading the saved command. Nothing runs until you approve it."
+    };
+    let open = review.details_shown;
+    let toggle = review.document.is_some().then(|| {
+        button(
+            "raw-relaunch-details",
+            if open { "Hide details" } else { "Details" },
+            ButtonVariant::GhostMuted,
+            Size::SMALL,
+            t,
+        )
+        .grow(0.0)
+        .expanded(open)
+        .on_press(|d: &mut Desk| d.raw_relaunch.details_shown = !d.raw_relaunch.details_shown)
+    });
+    // The complete proposal, as the server will check it, for support.
+    let details = (open && !document.is_empty()).then(|| {
+        text(document.to_owned())
+            .font(t.ty.mono_caption)
+            .color(t.roles.text.dim.paint())
+            .wrap()
+            .selectable(true)
+    });
+    let body = col()
+        .w_full()
+        .gap(t.space.s2)
+        .child(text(lead).font(t.ty.label).color(ink).wrap())
+        .children(review.summary.iter().map(|line| {
+            text(line.clone())
+                .font(t.ty.mono)
+                .color(ink)
+                .wrap()
+                .selectable(true)
+        }))
+        .children(toggle)
+        .children(details);
     let cancel = button(
         "raw-relaunch-cancel",
         "Cancel",
@@ -30,10 +64,10 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     )
     .on_press(Desk::cancel_raw_relaunch);
     let approve = ready.then(|| {
-        let reviewed_document = detail.to_owned();
+        let reviewed_document = document.to_owned();
         button(
             "raw-relaunch-approve",
-            "Relaunch this exact command",
+            "Run it again",
             ButtonVariant::Danger,
             Size::LARGE,
             t,
@@ -47,7 +81,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .children(approve);
     let sheet = Sheet::new(
         "raw-relaunch-review",
-        "Relaunch an archived command",
+        "Restart a stopped pane",
         SheetWidth::Wide,
         Desk::cancel_raw_relaunch,
     )

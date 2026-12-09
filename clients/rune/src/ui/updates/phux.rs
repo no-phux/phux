@@ -110,7 +110,7 @@ pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
                 .color(t.roles.text.text.paint()),
         )
         .child(channel_picker(desk, t))
-        .child(note("Stable: numbered releases. Next: the latest green main build. Follow installed keeps the CLI's existing choice. Changing this checks for updates; it does not install anything. Phux Rune itself uses a separate app feed.".to_owned()));
+        .child(note("Stable: tested releases. Next: the newest version that passed its checks, often daily. Follow installed keeps what phux in the terminal already uses. Changing this checks for updates; it doesn't install anything. This app has its own updates.".to_owned()));
     if updater.staged.is_some() || updater.pending_handoff {
         body = body.child(note(
             "Finish the pending update or server handoff before changing channels.".to_owned(),

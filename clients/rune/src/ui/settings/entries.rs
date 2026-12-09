@@ -294,8 +294,9 @@ const DEVELOPER_MODE: Spec = Spec {
     category: Category::Developer,
     title: "Developer mode",
     detail: |_| {
-        "Observability for working on phux: draws the performance overlay over the \
-         panes. Saved to config.toml, so the terminal UI and phux config labs see it too."
+        "Tools for people working on phux: a performance overlay over the panes, \
+         and Copy Settings as TOML and Galaxy in the menus. Also applies to phux in \
+         the terminal."
     },
     aliases: "debug performance overlay perf observability advanced",
     shown: always,

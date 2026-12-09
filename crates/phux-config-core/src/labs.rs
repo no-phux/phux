@@ -76,37 +76,34 @@ pub const LABS: &[Lab] = &[
     Lab {
         id: PREDICTIVE_ECHO,
         title: "Predictive echo",
-        detail: "Draws your typing before the server echoes it, so a slow link feels \
-                 local. Unset turns it on over a remote dial only; true or false applies \
-                 everywhere.",
+        detail: "Shows your typing before the computer confirms it, so a slow \
+                 connection feels quick. On by default for remote computers.",
         scope: LabScope::Client,
         default: None,
     },
     Lab {
         id: OPENCODE_TIMELINE,
         title: "OpenCode timeline",
-        detail: "In a Rune desktop build with the opencode-view feature, an OpenCode \
-                 agent session opens as OpenCode's own timeline beside its terminal, \
-                 with its composer when you may type into the session. Unset is off; \
-                 other builds and clients ignore it.",
+        detail: "Opens an OpenCode session as OpenCode's own timeline beside its pane, \
+                 with a box to type into it. Needs a phux desktop app built with this \
+                 preview; others ignore it. Off by default.",
         scope: LabScope::Client,
         default: Some(false),
     },
     Lab {
         id: PLUGIN_UI,
         title: "Plugin UI",
-        detail: "In a Rune desktop build with the plugin-ui feature, a plugin's [ui] \
-                 scripts can draw sidebar sections, title bar items and palette \
-                 commands, once you allow what each one asks for. Unset is off; \
-                 other builds and clients ignore it.",
+        detail: "Lets plugins add sidebar sections, title bar items and commands, \
+                 once you allow what each one asks for. Needs a phux desktop app built \
+                 with this preview; others ignore it. Off by default.",
         scope: LabScope::Client,
         default: Some(false),
     },
     Lab {
         id: BYPANE_COMPANION,
         title: "bypane companion",
-        detail: "In Rune's phone layout, adds a shortcut between bypane and the pane that \
-                 opened it. Requires a phux-aware bypane build. Off by default.",
+        detail: "On a phone, adds a shortcut between bypane and the pane that opened \
+                 it. Needs a bypane version that knows phux. Off by default.",
         scope: LabScope::Client,
         default: Some(false),
     },

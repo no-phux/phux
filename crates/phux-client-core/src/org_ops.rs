@@ -462,6 +462,8 @@ pub fn refusal_sentence(refusal: &Refusal) -> String {
         Refusal::Stale { .. } => "that execution is no longer current".to_owned(),
         Refusal::NotEmpty { members } => format!("the session still has {members} member(s)"),
         Refusal::Unsupported { capability } => format!("the server does not support {capability}"),
+        // A saved command phux won't rerun on its own: the reason is the sentence.
+        Refusal::InvalidArgument { field, reason } if field == "archived_recipe" => reason.clone(),
         Refusal::InvalidArgument { field, reason } => format!("invalid {field}: {reason}"),
         Refusal::NameTaken => "that name is taken".to_owned(),
         Refusal::ExecutionUncertain => {

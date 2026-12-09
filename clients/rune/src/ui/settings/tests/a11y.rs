@@ -31,7 +31,7 @@ fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
         assert_eq!(switch["role"], "switch");
         let detail = switch["description"].as_str().unwrap();
         assert!(detail.contains("Off by default on this phone"));
-        assert!(detail.contains("even when a program hides its input"));
+        assert!(detail.contains("show text a program hides"));
         assert!(
             switch["states"]
                 .as_array()

@@ -36,10 +36,7 @@ impl RelaunchReview {
         expected: Revision,
     ) -> Result<Self, String> {
         if !matches!(target.transport, Transport::Uds(_)) {
-            return Err(
-                "raw archived execution approval is supported only on the local owner Unix socket"
-                    .into(),
-            );
+            return Err("A stopped pane can be restarted only from this computer.".into());
         }
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -63,11 +60,11 @@ impl RelaunchReview {
                 session.request(1, Command::NativeAgent { request }),
             )
             .await
-            .map_err(|_| "raw recipe preparation timed out; nothing was approved".to_owned())?
+            .map_err(|_| "phux took too long to read the saved command. Nothing was started.".to_owned())?
             .map_err(|error| error.to_string())?
             .into_parts();
             let CommandResult::OkWith(CommandValue::Json(json)) = reply else {
-                return Err(format!("raw recipe review refused: {reply:?}"));
+                return Err(format!("phux couldn't read the saved command: {}.", reply_words(&reply)));
             };
             let approval: RelaunchApproval =
                 serde_json::from_str(&json).map_err(|error| error.to_string())?;
@@ -75,7 +72,7 @@ impl RelaunchReview {
                 || approval.resource != resource
                 || approval.expected != expected
             {
-                return Err("executing host returned a proposal for a different operation".into());
+                return Err("phux read a different saved command than the one asked for. Nothing was started.".into());
             }
             Ok::<_, String>((session, approval))
         })?;
@@ -87,6 +84,12 @@ impl RelaunchReview {
             approval,
             document,
         })
+    }
+
+    /// What the person approves, in plain lines ([`RelaunchApproval::summary`]).
+    #[must_use]
+    pub fn summary(&self) -> Vec<String> {
+        self.approval.summary()
     }
 
     /// The complete escaped JSON document the owner must review, without clipping.
@@ -103,22 +106,34 @@ impl RelaunchReview {
     /// carrying the original operation, never permission to replay fresh intent.
     pub fn approve(mut self, reviewed_document: &str) -> Result<CommandResult, String> {
         if reviewed_document != self.document {
-            return Err("reviewed raw recipe differs from the host proposal".into());
+            return Err("The saved command changed. Nothing was started.".into());
         }
         let operation = self.approval.operation;
         let request = NativeRequestPayload::new(NativeRequest::ApproveRelaunch {
             approval: self.approval,
         })?;
         self.runtime.block_on(async {
+            // The operation id stays in the words for support; a retry
+            // without checking could start the command twice.
+            let unknown = |why: &str| format!("phux lost track of the restart ({why}), so it may have started. Check the pane before trying again. Operation {}.", operation.to_hex());
             let reply = tokio::time::timeout(std::time::Duration::from_secs(30),
                 self.session.request(2, Command::NativeAgent { request })).await
-                .map_err(|_| format!("raw relaunch outcome unknown for operation {}: deadline expired; reconcile before retry", operation.to_hex()))?
-                .map_err(|error| format!("raw relaunch outcome unknown for operation {}: {error}; reconcile before retry", operation.to_hex()))?.into_parts().0;
+                .map_err(|_| unknown("no answer in 30 seconds"))?
+                .map_err(|error| unknown(&error.to_string()))?.into_parts().0;
             if matches!(&reply, CommandResult::Accepted { operation: acknowledged } if *acknowledged != operation)
                 || matches!(&reply, CommandResult::OkWith(CommandValue::Committed(receipt)) if receipt.operation != operation) {
-                return Err(format!("raw relaunch outcome unknown for operation {}: mismatched host receipt", operation.to_hex()));
+                return Err(unknown("the server answered for another request"));
             }
             Ok(reply)
         })
+    }
+}
+
+/// A reply that isn't a proposal, as the reason it isn't.
+fn reply_words(reply: &CommandResult) -> String {
+    match reply {
+        CommandResult::Refused(refusal) => phux_client_core::org_ops::refusal_sentence(refusal),
+        CommandResult::Error { message, .. } => message.clone(),
+        _ => "the server's answer wasn't one phux understands".to_owned(),
     }
 }

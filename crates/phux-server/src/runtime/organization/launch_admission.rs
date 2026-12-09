@@ -303,9 +303,9 @@ fn terminal_recipe(
     s: &ServerState,
     launch: &phux_core::TerminalLaunch,
 ) -> Result<LaunchSpec, Refusal> {
-    let deny = || {
-        Refusal::InvalidArgument { field: "archived_recipe", reason:
-        "no current trusted host template admits this recipe; inspect and explicitly approve its exact content on the local owner socket".into() }
+    let deny = || Refusal::InvalidArgument {
+        field: "archived_recipe",
+        reason: "phux won't run this saved command again until you approve it".into(),
     };
     let uid = rustix::process::geteuid().as_raw();
     let mut admitted = launch.clone();

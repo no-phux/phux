@@ -14,7 +14,8 @@ fn restore_refuses_untrusted(socket: &str, name: &str, xdg: Option<&Path>) -> St
     );
     assert!(
         stdout.contains(&format!("relaunched 0 of 1 pane in {name}"))
-            && stdout.contains("no current trusted host template admits this recipe"),
+            && stdout
+                .contains("refused: phux won't run this saved command again until you approve it"),
         "restore must report the host's refusal: {stdout}"
     );
     assert!(live_terminals(socket, name).is_empty());

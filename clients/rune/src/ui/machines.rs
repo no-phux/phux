@@ -449,6 +449,32 @@ fn outcome(words: String, tone: phux_design::Tone, t: &Tokens) -> El {
         .wrap()
 }
 
+/// A failed add's own words, folded until asked for, for support.
+fn details(raw: &str, open: bool, t: &Tokens) -> El {
+    let toggle = button(
+        "machine-add-details",
+        if open { "Hide details" } else { "Details" },
+        ButtonVariant::GhostMuted,
+        Size::SMALL,
+        t,
+    )
+    .grow(0.0)
+    .expanded(open)
+    .on_press(|d: &mut Desk| d.machines.details_shown = !d.machines.details_shown);
+    col()
+        .w_full()
+        .gap(t.space.s1)
+        .child(toggle)
+        .children(open.then(|| {
+            text(raw.to_owned())
+                .key("machine-add-details-text")
+                .font(t.ty.mono_caption)
+                .color(t.roles.text.dim.paint())
+                .wrap()
+                .selectable(true)
+        }))
+}
+
 /// Keep an expanded phone palette with the host it changes. The boundary is
 /// decorative: the row and its controls retain their own input and semantics.
 fn host_group(name: Option<&str>, host: El, desk: &Desk, t: &Tokens) -> El {
@@ -526,7 +552,15 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     match &list.outcome {
         Some(Ok(done)) => body = body.child(outcome(done.clone(), phux_design::Tone::Done, t)),
-        Some(Err(why)) => body = body.child(outcome(why.clone(), phux_design::Tone::Failed, t)),
+        Some(Err(why)) => {
+            body = body
+                .child(outcome(why.clone(), phux_design::Tone::Failed, t))
+                .children(
+                    list.details
+                        .as_deref()
+                        .map(|raw| details(raw, list.details_shown, t)),
+                );
+        }
         None => {}
     }
     // A phone's rests on the bottom edge, its field above the keyboard.

@@ -12,9 +12,9 @@ use crate::ui::tokens::Tokens;
 /// Display and search must explain the same platform-specific default.
 pub(super) fn lab_detail(lab: &'static Lab, desk: &Desk) -> &'static str {
     if lab.id == PREDICTIVE_ECHO && desk.native.is_some() {
-        "Draws your typing before the server echoes it. Off by default on this phone. \
-         Turn on to try faster feedback on slow links; guesses can briefly show text \
-         even when a program hides its input."
+        "Shows your typing before the computer confirms it. Off by default on this \
+         phone. Turn on for quicker feedback on a slow connection; it can briefly \
+         show text a program hides, such as a password."
     } else {
         lab.detail
     }
