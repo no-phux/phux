@@ -8,7 +8,7 @@ use phux_client_runtime::control::MirrorError;
 use phux_protocol::wire::frame::{ErrorCode, MirrorOp};
 use phux_protocol::{ResourceId, ids::SatelliteHost};
 
-use super::super::RemoteClient;
+use super::RemoteClient;
 use crate::projection::id;
 
 /// One display or window a host can mirror.

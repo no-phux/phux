@@ -5,7 +5,7 @@
 
 use phux_client_runtime::control::ChecklistError;
 
-use super::super::RemoteClient;
+use super::RemoteClient;
 
 /// One item: a capability of the host, whether it works, why, and the fix.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
