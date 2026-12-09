@@ -46,6 +46,7 @@ impl ControlPlane {
             subscriptions: super::subscriptions::Subscriptions::default(),
             attached_session: None,
             selected_session: None,
+            warm_sessions: Vec::new(),
             preserve_terminal_geometry: HashSet::new(),
             terminal_roles: HashMap::new(),
             geometry_bootstrapped: HashSet::new(),
@@ -390,6 +391,7 @@ impl ControlPlane {
         self.subscriptions.clear(Origin::SessionAttach);
         self.attached_session = None;
         self.selected_session = None;
+        self.warm_sessions.clear();
         self.input_replay.connection_lost();
         self.org_connection_lost();
         self.approvals_connection_ended();
@@ -460,6 +462,7 @@ impl ControlPlane {
         self.subscriptions.clear(Origin::SessionAttach);
         self.attached_session = None;
         self.selected_session = None;
+        self.warm_sessions.clear();
         self.subscriptions.clear(Origin::AttachResource);
         self.terminal_roles.clear();
         self.subscriptions.clear(Origin::AgentDeclared);

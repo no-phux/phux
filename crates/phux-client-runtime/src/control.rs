@@ -234,6 +234,9 @@ pub struct ControlPlane {
     /// The session the consumer is currently viewing. This may differ from
     /// `attached_session` after a live, per-terminal session switch.
     selected_session: Option<u32>,
+    /// Foreign sessions viewed lately, newest first, whose streams stay up
+    /// so going back to one shows it at once.
+    warm_sessions: Vec<u32>,
     /// Opt-in subscription intent retained across transport reconnects.
     preserve_terminal_geometry: HashSet<ResourceId>,
     /// Roles declared by manual per-terminal attaches, overriding the session role.

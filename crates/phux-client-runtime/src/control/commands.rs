@@ -18,6 +18,9 @@ use super::{
     AttachTarget, Command, ControlPlane, Event, FrameKind, Observation, Pending, ResourceId, Status,
 };
 
+/// Foreign sessions whose streams stay up after a switch away from them.
+const WARM_SESSIONS: usize = 2;
+
 impl ControlPlane {
     // ----- frames out and events out --------------------------------------
 
@@ -154,11 +157,15 @@ impl ControlPlane {
     }
 
     fn switch_live_session(&mut self, session_id: u32) {
+        self.warm(session_id);
         let target = self.session_terminals(session_id);
-        let home = self
+        let mut kept = self
             .attached_session
             .map_or_default(|id| self.session_terminals(id));
-        let leftovers = self.foreign_subscriptions_outside(&target, &home);
+        for id in &self.warm_sessions {
+            kept.extend(self.session_terminals(*id));
+        }
+        let leftovers = self.foreign_subscriptions_outside(&target, &kept);
         let additions = self.new_foreign_subscriptions(session_id, target);
         self.selected_session = Some(session_id);
         for id in leftovers {
@@ -167,6 +174,21 @@ impl ControlPlane {
         for id in additions {
             self.attach_terminal(&id);
         }
+    }
+
+    /// The session being left joins the warm ones, newest first; the
+    /// oldest past [`WARM_SESSIONS`] falls out, and its streams with it.
+    /// The home session's streams ride the attach and never count.
+    fn warm(&mut self, next: u32) {
+        let leaving = self
+            .selected_session
+            .filter(|id| Some(*id) != self.attached_session && *id != next);
+        self.warm_sessions
+            .retain(|id| *id != next && Some(*id) != leaving);
+        if let Some(leaving) = leaving {
+            self.warm_sessions.insert(0, leaving);
+        }
+        self.warm_sessions.truncate(WARM_SESSIONS);
     }
 
     fn session_terminals(&self, session_id: u32) -> HashSet<ResourceId> {

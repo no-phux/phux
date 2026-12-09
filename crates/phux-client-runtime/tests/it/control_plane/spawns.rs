@@ -28,15 +28,76 @@ fn live_session_switch_uses_the_same_socket_and_preserves_home_pumps() {
 
     assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
     assert_eq!(plane.selected_session(), Some(1));
-    let home = outbound(&mut plane);
-    assert_eq!(home.len(), 1, "home already rides the session pumps");
-    assert!(matches!(
-        &home[0],
-        FrameKind::Command {
-            command: Command::DetachResource { terminal_id },
-            ..
-        } if *terminal_id == ResourceId::local(8)
-    ));
+    assert!(
+        outbound(&mut plane).is_empty(),
+        "home already rides the session pumps, and beta stays warm"
+    );
+
+    assert!(!plane.attach_session(AttachTarget::ByName("beta".to_owned())));
+    assert_eq!(plane.selected_session(), Some(2));
+    assert!(
+        outbound(&mut plane).is_empty(),
+        "going back to a warm session asks for nothing"
+    );
+}
+
+/// `main` (the home terminal) and three foreign sessions, one terminal each:
+/// `s2` holds terminal 2, `s3` terminal 3, `s4` terminal 4.
+fn four_sessions() -> SessionSnapshot {
+    let sessions = (1..=4).map(|n| {
+        let name = if n == 1 {
+            "main".to_owned()
+        } else {
+            format!("s{n}")
+        };
+        SessionInfo::new(SessionId::new(n), name)
+    });
+    let windows = (1..=4).map(|n| WindowInfo::new(WindowId::new(n), SessionId::new(n), "shell"));
+    let id = |n| {
+        if n == 1 {
+            terminal()
+        } else {
+            ResourceId::local(n)
+        }
+    };
+    let resources = (1..=4).map(|n| ResourceInfo::new(id(n), WindowId::new(n), 20, 4));
+    SessionSnapshot::new(SessionId::new(1), WindowId::new(1), terminal())
+        .with_sessions(sessions.collect())
+        .with_windows(windows.collect())
+        .with_resources(resources.collect())
+}
+
+fn detached(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::DetachResource { terminal_id },
+                ..
+            } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_two_foreign_sessions_viewed_last_stay_streamed() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    for name in ["s2", "s3", "s4"] {
+        assert!(!plane.attach_session(AttachTarget::ByName(name.to_owned())));
+        assert!(
+            detached(&outbound(&mut plane)).is_empty(),
+            "{name}: the two left last stay warm"
+        );
+    }
+    assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
+    assert_eq!(
+        detached(&outbound(&mut plane)),
+        vec![ResourceId::local(2)],
+        "the oldest falls out of the warm two"
+    );
 }
 
 #[test]
