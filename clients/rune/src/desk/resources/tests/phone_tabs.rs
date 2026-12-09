@@ -150,6 +150,11 @@ fn renaming_a_tab_of_one_terminal_names_that_terminal_and_empty_restores_it() {
     // The header, Sessions and the palette list panes by their name.
     assert_eq!(renamed(&commands), [Some("logs".to_owned())]);
     assert!(group_names(&commands).contains(&Some("logs".to_owned())));
+    // The server's arrangement comes back with the tab named.
+    let tabs = &mut rt.state.connection.tabs.list;
+    if let Some(tab) = tabs.iter_mut().find(|t| t.active) {
+        tab.name = "logs".to_owned();
+    }
 
     rename_to(&mut rt, "  ");
     let commands = sent_commands(&client);

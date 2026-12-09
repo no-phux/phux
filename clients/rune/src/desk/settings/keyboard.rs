@@ -148,6 +148,10 @@ impl Desk {
 
     /// A plugin action's palette title, or its id and plugin while the
     /// plugin is not loaded.
+    #[cfg_attr(
+        not(any(target_os = "linux", target_os = "macos")),
+        allow(clippy::unused_self, reason = "plugins load on the desktop only")
+    )]
     fn plugin_action_title(&self, plugin: &str, action: &str) -> String {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(found) = (self.plugins.actions.catalog.iter())

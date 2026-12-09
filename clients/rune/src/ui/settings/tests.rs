@@ -12,6 +12,7 @@ mod choices;
 mod descriptions;
 mod editing;
 mod keyboard;
+#[cfg(target_os = "macos")]
 mod mac;
 mod modes;
 mod motion;
