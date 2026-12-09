@@ -96,6 +96,5 @@ fn a_tap_on_a_cell_reaches_the_server_as_that_cells_pixels() {
         })
         .expect("a mouse frame");
     assert_eq!(sent, (26.5 * 8.0, 12.5 * 16.0));
-    let cell = (sent.0 as u32 / 8, sent.1 as u32 / 16);
-    assert_eq!(cell, (26, 12));
+    assert_eq!(((sent.0 / 8.0).floor(), (sent.1 / 16.0).floor()), (26.0, 12.0));
 }
