@@ -9,14 +9,17 @@ const esc = (s: string) =>
     .replaceAll("'", "\\'")
     .replaceAll('"', '\\"');
 
-/** `{count, plural, one {# x} other {# y}}` -> [["one", "%d x"], ["other", "%d y"]]. */
+/**
+ * `{count, plural, one {# x} other {# y}}` -> [["one", "%d x"], ["other", "%d y"]]. An exact
+ * case (`=0 {none}`) is dropped: Android plurals and string catalogs know only the CLDR
+ * categories, so `other` says the count.
+ */
 export function icuForms(message: string, placeholder: string): [string, string][] {
   const m = /^\{count, plural, (.*)\}$/.exec(message);
   if (!m) throw Error(`not an ICU plural: ${message}`);
-  return [...m[1]!.matchAll(/(\w+) \{([^}]*)\}/g)].map((x) => [
-    x[1]!,
-    x[2]!.replaceAll("#", placeholder),
-  ]);
+  return [...m[1]!.matchAll(/(=?\w+) \{([^}]*)\}/g)]
+    .filter((x) => !x[1]!.startsWith("="))
+    .map((x) => [x[1]!, x[2]!.replaceAll("#", placeholder)]);
 }
 
 export const resourceName = (key: string) => `phux_${key.replaceAll(".", "_")}`;

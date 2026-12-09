@@ -462,6 +462,17 @@ describe("generated exports", () => {
     expect(plural(S.vocabulary.plurals["count.needs_you"], 0)).toBe("0 need you");
     expect(plural(S.vocabulary.plurals["count.needs_you"], 2)).toBe("2 need you");
   });
+  test("an exact plural case stays out of the platform plurals", () => {
+    const ex = Object.fromEntries(tokenExports(R, S).map((e) => [e.path, e.bytes]));
+    const android = ex["android/values/phux_plurals.xml"]!;
+    expect(android).not.toMatch(/quantity="[^a-z"]/);
+    expect(android).toContain('<item quantity="other">%d panes</item>');
+    const xc = JSON.parse(ex["swift/Localizable.xcstrings"]!);
+    expect(Object.keys(xc.strings["count.panes"].localizations.en.variations.plural)).toEqual([
+      "one",
+      "other",
+    ]);
+  });
 });
 
 describe("status", () => {
