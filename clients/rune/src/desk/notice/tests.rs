@@ -33,6 +33,21 @@ fn a_note_toasts_naming_its_pane_and_an_error_reads_as_one() {
 }
 
 #[test]
+fn a_note_from_an_undescribed_pane_never_names_its_raw_id() {
+    let mut desk = desk();
+    desk.settings.notifications = false;
+    let note = Note {
+        level: NoteLevel::Info,
+        title: "Build finished".to_owned(),
+        body: None,
+        at: 1,
+    };
+    assert!(desk.note_posted(&ResourceId::local(9), &note));
+    let notice = desk.notice.as_ref().expect("a toast");
+    assert_eq!(notice.text, "Pane: Build finished");
+}
+
+#[test]
 fn only_the_main_window_posts_a_notes_system_notification() {
     let pane = ResourceId::local(3);
     let mut main = desk();

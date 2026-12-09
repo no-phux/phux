@@ -1,5 +1,5 @@
-//! Rows that pick one of a few values: Density, Font, Font features and
-//! Liquid Glass. A press opens the platform's pop-up menu with the current
+//! Rows that pick one of a few values: Density, Font, Font features,
+//! Liquid Glass and Animation. A press opens the platform's pop-up menu with the current
 //! value checked over the row, as a native settings pane's pop-up button
 //! does; where there is none (Linux, the phone) the kit's menu opens at the
 //! row instead. Before this each press stepped to the next value.
@@ -232,3 +232,32 @@ pub(super) const GLASS_CHOICE: Choice = Choice {
         }
     },
 };
+
+/// Animation's styles, in the order the menu lists them; each id is the
+/// title the row shows.
+const MOTIONS: [&str; 3] = ["Natural", "Snappy", "Off"];
+
+pub(super) const MOTION_CHOICE: Choice = Choice {
+    key: "settings-motion",
+    value: Desk::motion_label,
+    options: |_| {
+        (MOTIONS.iter())
+            .map(|m| ((*m).to_owned(), (*m).to_owned()))
+            .collect()
+    },
+    current: Desk::motion_label,
+    // The desk steps the styles in this order and saves each; a pick
+    // steps to it. A style the config file sets stays put.
+    pick: |d, id| {
+        for _ in MOTIONS {
+            if d.motion_label() == id {
+                return;
+            }
+            d.next_motion();
+        }
+    },
+};
+
+#[cfg(test)]
+#[path = "choice_tests.rs"]
+mod tests;

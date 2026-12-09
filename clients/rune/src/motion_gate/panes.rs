@@ -98,7 +98,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
     ]
 }
 
-fn one() -> LayoutNode {
+pub(super) fn one() -> LayoutNode {
     LayoutNode::Leaf(ResourceId::local(1))
 }
 

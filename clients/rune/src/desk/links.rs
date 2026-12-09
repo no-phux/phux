@@ -41,6 +41,9 @@ pub struct Pointer {
     pub menu_for: super::MenuFor,
     /// The open menu's submenu (a tab's Move to Session) is open.
     pub submenu: bool,
+    /// The pane menu's Copy has a selection to take, as read when the menu
+    /// opened: reading it copies the selection out, too much for a frame.
+    pub selection: bool,
     /// The window's size in points, as the open menu last measured it.
     pub window: [f32; 2],
     /// The Quick Look preview ⌘Y opened, while it may still be up.

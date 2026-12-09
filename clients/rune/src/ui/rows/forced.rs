@@ -45,7 +45,10 @@ impl State {
 /// hover or press wash over its selection (lifted already), then the
 /// invalid edge, which a selection never masks. `Rest` is the live look,
 /// so it adds nothing. Focus draws Rune's own ring, never one painted
-/// here: the states page shows it under `Cx::force_focus_rings`.
+/// here: the states page shows it under `Cx::force_focus_rings`. Disabled
+/// takes the press away here; its look (faint title, dimmed mark, lines
+/// and selection) is the live row's own, since `ListRow::state` marks the
+/// row disabled.
 pub(super) fn held(e: El, selected: bool, state: State, t: &Tokens) -> El {
     let r = &t.roles;
     let wash = match state {

@@ -302,6 +302,7 @@ fn closing_an_agents_terminal_asks_until_the_setting_is_chosen() {
         documents: Vec::new(),
         satellite_sessions: Vec::new(),
         reachable_satellites: Vec::new(),
+        unreachable_satellites: Vec::new(),
         focused_session: 0,
         focused_pane: shell.clone(),
         authority: None,

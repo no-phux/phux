@@ -8,11 +8,11 @@
 use phux_client_core::layout::SplitDir;
 use phux_config_core::rune::TitleBar;
 use phux_protocol::ids::ResourceId;
-use rune::{Color, El, row, text};
+use rune::{Color, El, el, row, text};
 use rune_kit::{IconButton, IconButtonVariant};
 
 use super::super::controls::return_to_terminal_on_click;
-use super::super::{Paint, Tokens, element_keys, icons, tile, tip, under_pointer};
+use super::super::{Paint, Tokens, element_keys, icons, motion, tile, tip, under_pointer};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 use crate::ui::tokens::Voice;
@@ -34,26 +34,35 @@ pub(super) fn floats(desk: &Desk) -> bool {
 pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> El {
     let s = &t.space;
     let presentation = desk.addressable_of(id).map(|a| a.presentation(desk));
-    let name = (presentation.as_ref()).map_or_else(|| id.to_string(), |p| p.name.clone());
+    let known = presentation.is_some();
+    let name = (presentation.as_ref()).map_or_else(|| desk.unnamed_pane(id), |p| p.name.clone());
     let wash = if focused {
         t.roles.wash.current.paint()
     } else {
         Color::TRANSPARENT
     };
     let ground = t.roles.layer.ground.paint();
+    // The glyph's place stands before its details arrive, so the name
+    // beside it never shifts; the glyph fades in there with the name.
     let glyph = presentation.map(|p| {
-        tile::mark(
+        let mark = tile::mark(
             &p.identity,
             desk.activities.mark(id),
             ground,
             t.icon.size.sm,
             t,
-        )
+        );
+        motion::turn(mark.key("pane-glyph"), t)
     });
-    let ink = if focused {
-        t.roles.text.text
-    } else {
-        t.roles.text.dim
+    let glyph = el()
+        .size(t.icon.size.sm, t.icon.size.sm)
+        .a11y_hidden()
+        .children(glyph);
+    let ink = match (known, focused) {
+        // A stand-in until the pane's details arrive: quieter than a name.
+        (false, _) => t.roles.text.faint,
+        (true, true) => t.roles.text.text,
+        (true, false) => t.roles.text.dim,
     };
     let zoomed = desk.connection.zoomed.is_some();
     let (zoom_icon, zoom_name) = if zoomed {
@@ -107,15 +116,8 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
         .gap(s.icon_gap)
         .items_center()
         .fill(wash)
-        .children(glyph)
-        .child(
-            text(name)
-                .font(t.ty.caption.medium())
-                .color(ink.paint())
-                .truncate()
-                .grow(1.0)
-                .min_w(0.0),
-        )
+        .child(glyph)
+        .child(title(name, known, ink.paint(), t))
         .child(actions);
     if floats(desk) {
         // Over the pane's first row, on the pane's own ground so the row's
@@ -129,6 +131,32 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, focused: bool, t: &Tokens) -> E
     } else {
         header
     }
+}
+
+/// The header's name, in one place one line high: the stand-in a pane
+/// has before its details arrive and the name that replaces it are keyed
+/// apart, so the name crossfades in over it ([`motion::turn`]) rather
+/// than popping, and the row never moves.
+fn title(name: String, known: bool, ink: Color, t: &Tokens) -> El {
+    let key = if known {
+        "pane-title"
+    } else {
+        "pane-title-pending"
+    };
+    let words = text(name)
+        .key(key)
+        .font(t.ty.caption.medium())
+        .color(ink)
+        .truncate()
+        .w_full()
+        .min_w(0.0);
+    motion::turns(
+        el().grow(1.0)
+            .min_w(0.0)
+            .h(t.ty.caption.line_px())
+            .items_center()
+            .child(motion::turn(words, t)),
+    )
 }
 
 /// One of the header's muted controls: the kit's ghost icon button, which

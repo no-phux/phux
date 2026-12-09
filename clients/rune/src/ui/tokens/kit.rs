@@ -155,6 +155,10 @@ const GLYPHS: Glyphs = Glyphs {
     ..rune_kit::glyphs::DEFAULT
 };
 
+/// How strongly a disabled checkbox's tick shows its accent: the share of
+/// it macOS leaves a disabled checked box.
+const DISABLED_TICK: f32 = 0.4;
+
 /// The kit the chrome's selection controls build with (kit `Switch`,
 /// `Checkbox`, `Progress`): `kit` with each control's boundary drawn in
 /// `border.control`, opaque and at least 3:1 on every surface
@@ -168,10 +172,19 @@ pub(super) fn controls(kit: &Kit, roles: &Roles, disabled: bool) -> Kit {
     // The off checkbox's outline, the progress track's edge, the standard
     // switch's off track.
     k.c.border_weak = control;
-    // A checked box: the accent, its edge and an `on_accent` tick.
+    // A checked box: the accent, its edge and an `on_accent` tick. Set as
+    // the kit's own checkbox colours too, so a checked box keeps its fill
+    // under the pointer (the hover wash goes over it) rather than dropping
+    // to the unchecked hover look.
+    let on_accent = roles.accent.on_accent.paint();
     k.c.surface_weak = accent;
     k.c.std_border = accent;
-    k.c.std_icon = roles.accent.on_accent.paint();
+    k.c.std_icon = on_accent;
+    k.metrics.checkbox = Some(rune_kit::CheckboxColors {
+        fill: accent,
+        border: accent,
+        mark: on_accent,
+    });
     // The off switch track: a hairline ring of the control boundary over
     // its own fill, so the track reads on paper as on ink.
     k.elevation.switch_off = vec![rune::Shadow {
@@ -184,6 +197,11 @@ pub(super) fn controls(kit: &Kit, roles: &Roles, disabled: bool) -> Kit {
     }];
     if disabled {
         k.c.std_text = roles.text.faint.paint();
+        // A disabled box draws on the disabled ground whether checked or
+        // not, so its tick carries the state: the accent at the
+        // disabled-control strength, which reads as checked and as out of
+        // reach, never as an empty box.
+        k.c.std_icon = kit.alpha(accent, DISABLED_TICK);
     }
     k
 }
@@ -242,3 +260,7 @@ pub(super) fn build(
     kit.invalid_text = false;
     kit
 }
+
+#[cfg(test)]
+#[path = "kit_tests.rs"]
+mod tests;

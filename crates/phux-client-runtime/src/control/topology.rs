@@ -167,6 +167,9 @@ pub struct Topology {
     pub satellite_sessions: Vec<SatelliteSession>,
     /// Reachable satellites, including hosts with no sessions yet.
     pub reachable_satellites: Vec<phux_protocol::ids::SatelliteHost>,
+    /// Satellites the hub lists but cannot reach right now: shown as
+    /// degraded, not missing.
+    pub unreachable_satellites: Vec<phux_protocol::ids::SatelliteHost>,
     /// The focused session.
     pub focused_session: u32,
     /// The focused terminal.
@@ -277,6 +280,12 @@ impl Topology {
                 .hosts()
                 .iter()
                 .filter(|host| host.is_reachable())
+                .map(|host| host.host.clone())
+                .collect(),
+            unreachable_satellites: snapshot
+                .hosts()
+                .iter()
+                .filter(|host| !host.is_reachable())
                 .map(|host| host.host.clone())
                 .collect(),
             focused_session: snapshot.focused_session.get(),

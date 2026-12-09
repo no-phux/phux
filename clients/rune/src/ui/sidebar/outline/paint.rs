@@ -74,11 +74,18 @@ impl Painter<'_, '_> {
             _ if group.leaves > 0 => Some(group.leaves.to_string()),
             _ => None,
         };
+        let health = match (listing, group.host) {
+            (Some(Listing::Listed(Err(_))), _) => Some(hosts::Health::OFFLINE),
+            (Some(Listing::Live), Some(h)) => {
+                hosts::Health::relayed(self.desk, &self.model.hosts[h].name)
+            }
+            _ => None,
+        };
         let (path, folded) = (group.path.clone(), group.folded);
         hosts::host_header(
             &group.label,
             !folded,
-            count,
+            (count, health),
             group.needs_you,
             self.t,
             move |d: &mut Desk| d.toggle_fold(&path, folded),

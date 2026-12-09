@@ -15,7 +15,7 @@ use crate::ui::state_marks::spoken;
 pub(super) fn name(desk: &Desk, id: &ResourceId, t: &Tokens) -> String {
     let title = desk
         .addressable_of(id)
-        .map_or_else(|| id.to_string(), |a| a.presentation(desk).name);
+        .map_or_else(|| desk.unnamed_pane(id), |a| a.presentation(desk).name);
     let name = spoken(&title, desk.activities.mark(id), t);
     match place(desk, id) {
         Some((at, of)) => format!("{name}, pane {at} of {of}"),
@@ -44,3 +44,7 @@ pub(super) fn named(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
         card
     }
 }
+
+#[cfg(test)]
+#[path = "name_tests.rs"]
+mod tests;

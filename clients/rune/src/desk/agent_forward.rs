@@ -196,6 +196,18 @@ impl Desk {
         false
     }
 
+    /// What a pane is called before anything names it: the folder it is
+    /// in once the server has said, else just "Pane". Never its raw id
+    /// (`@9`), which means nothing to a person.
+    pub(crate) fn unnamed_pane(&self, id: &ResourceId) -> String {
+        let topology = self.connection.topology.as_ref();
+        let cwd = topology.and_then(|t| t.pane(id)?.cwd.as_deref());
+        cwd.filter(|cwd| !cwd.is_empty()).map_or_else(
+            || "Pane".to_owned(),
+            |cwd| phux_client_core::pane_label::folder(cwd).to_owned(),
+        )
+    }
+
     /// What the person calls a pane, when anything names it.
     pub(crate) fn pane_called(&self, id: &ResourceId) -> Option<String> {
         let pane = self.connection.topology.as_ref()?.pane(id)?;

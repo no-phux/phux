@@ -247,9 +247,7 @@ impl Desk {
             ) = held;
             return;
         }
-        self.pointer.menu_for = super::MenuFor::Pane;
-        self.pointer.submenu = false;
-        self.pointer.menu = Some(window);
+        self.open_pane_menu(window);
     }
 
     /// The pointer moved with nothing pressed: `MouseMode::Any` programs hear

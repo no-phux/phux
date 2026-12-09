@@ -108,33 +108,69 @@ fn typed_char(c: char, ctrl: bool) -> String {
     held.chain([name.as_str()]).collect()
 }
 
+/// Each shifted symbol and the US key it sits on.
+const SHIFTED: [(char, char); 21] = [
+    ('!', '1'),
+    ('@', '2'),
+    ('#', '3'),
+    ('$', '4'),
+    ('%', '5'),
+    ('^', '6'),
+    ('&', '7'),
+    ('*', '8'),
+    ('(', '9'),
+    (')', '0'),
+    ('_', '-'),
+    ('+', '='),
+    ('{', '['),
+    ('}', ']'),
+    ('|', '\\'),
+    (':', ';'),
+    ('"', '\''),
+    ('<', ','),
+    ('>', '.'),
+    ('?', '/'),
+    ('~', '`'),
+];
+
 /// The US key a shifted symbol sits on.
-const fn shifted_symbol(c: char) -> Option<char> {
-    let key = match c {
-        '!' => '1',
-        '@' => '2',
-        '#' => '3',
-        '$' => '4',
-        '%' => '5',
-        '^' => '6',
-        '&' => '7',
-        '*' => '8',
-        '(' => '9',
-        ')' => '0',
-        '_' => '-',
-        '+' => '=',
-        '{' => '[',
-        '}' => ']',
-        '|' => '\\',
-        ':' => ';',
-        '"' => '\'',
-        '<' => ',',
-        '>' => '.',
-        '?' => '/',
-        '~' => '`',
-        _ => return None,
+fn shifted_symbol(c: char) -> Option<char> {
+    SHIFTED
+        .iter()
+        .find(|(symbol, _)| *symbol == c)
+        .map(|(_, key)| *key)
+}
+
+/// A step as a person reads it: a printable key as the character it
+/// types (`v`, `V`, `%`), a chord or a named key by its keycaps (`⌃B`).
+/// Modifier glyphs are for chords; `shift+5` is just `%`.
+pub(crate) fn key_label(step: &str) -> String {
+    typed_by(step).map_or_else(|| super::display(step), String::from)
+}
+
+/// The character `step` types, where it is a printable key alone or with
+/// Shift.
+fn typed_by(step: &str) -> Option<char> {
+    let (shift, key) = step
+        .strip_prefix("shift+")
+        .map_or((false, step), |key| (true, key));
+    let mut chars = key.chars();
+    let (Some(c), None) = (chars.next(), chars.next()) else {
+        return None;
     };
-    Some(key)
+    if !c.is_ascii_graphic() {
+        return None;
+    }
+    if !shift {
+        return Some(c);
+    }
+    if c.is_ascii_lowercase() {
+        return Some(c.to_ascii_uppercase());
+    }
+    SHIFTED
+        .iter()
+        .find(|(_, k)| *k == c)
+        .map(|(symbol, _)| *symbol)
 }
 
 /// The step a key press spells, chord or plain typing alike; `None` for a
@@ -293,6 +329,14 @@ impl Sequences {
             }
         }
         next
+    }
+
+    /// What every sequence that runs on past `typed` ends in: what the
+    /// keys after it lead to, a nested group's whole content.
+    pub(crate) fn under<'a>(&'a self, typed: &'a [String]) -> impl Iterator<Item = &'a Target> {
+        (self.binds.iter())
+            .filter(move |(keys, _)| keys.len() > typed.len() && keys.starts_with(typed))
+            .map(|(_, target)| target)
     }
 
     /// The keys mode `name` binds, if there is such a mode.

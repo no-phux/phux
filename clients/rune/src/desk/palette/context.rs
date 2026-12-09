@@ -2,7 +2,7 @@
 //! each offers, in order, and what a pick does. `ui/palette/menu.rs` draws
 //! them with the kit's `context_menu`.
 
-use phux_protocol::ids::SessionKey;
+use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::Tx;
 
 use crate::desk::Desk;
@@ -139,6 +139,18 @@ impl Desk {
         self.pointer.menu = None;
         self.pointer.menu_for = MenuFor::Pane;
         self.pointer.submenu = false;
+        self.pointer.selection = false;
+    }
+
+    /// The right-click menu over the shown pane. Whether there is a
+    /// selection for its Copy is read once, here: the menu draws every
+    /// frame it is open, and the read copies the whole selection out.
+    pub fn open_pane_menu(&mut self, at: rune::PointerPress) {
+        use crate::desk::input::selection::Selected;
+        self.pointer.selection = !matches!(self.selected(), Selected::Nothing);
+        self.pointer.menu_for = MenuFor::Pane;
+        self.pointer.submenu = false;
+        self.pointer.menu = Some(at);
     }
 
     /// The right-click menu of the tab at `index`. It acts on that tab
@@ -178,11 +190,78 @@ impl Desk {
             }
             last = Some(group(action));
             let mut row = MenuRow::new(title(action), Pick::Command(action))
-                .hint(self.features.keys.hint(action));
+                .hint(self.features.keys.hint(action))
+                .disabled(!self.pane_offers(action));
             row.danger = action.destructive();
             entries.push(MenuEntry::Row(row));
         }
         entries
+    }
+
+    /// Whether the pane menu's `action` has anything to act on, so a row
+    /// that would do nothing reads as such before the press: Copy with
+    /// nothing selected, a pane's arrangement with one pane in its tab, a
+    /// split elsewhere with nowhere else to split to.
+    fn pane_offers(&self, action: Shortcut) -> bool {
+        let Some(shown) = self.shown_resource() else {
+            // As the menu bar has it: nothing on screen, no pane commands.
+            return matches!(action, Shortcut::Paste);
+        };
+        match action {
+            Shortcut::Copy => self.copies(shown),
+            Shortcut::CloseOtherPanes | Shortcut::ZoomPane | Shortcut::BreakPaneToTab => {
+                // Zoomed, the way back is always there.
+                self.connection.zoomed.is_some() || self.shares_its_tab(shown)
+            }
+            Shortcut::SplitOnHost => self.another_host_reachable(shown),
+            _ => true,
+        }
+    }
+
+    /// Whether Copy takes something: a document or host surface copies
+    /// itself; a terminal copies its selection, as the menu found it.
+    fn copies(&self, shown: &ResourceId) -> bool {
+        self.document_text_key().is_some()
+            || self.document_input_frame(shown).is_some()
+            || self.pointer.selection
+    }
+
+    /// Whether `pane`'s tab holds another pane beside it.
+    fn shares_its_tab(&self, pane: &ResourceId) -> bool {
+        (self.connection.tabs.list.iter())
+            .find(|tab| tab.resources.contains(pane))
+            .is_some_and(|tab| tab.resources.len() > 1)
+    }
+
+    /// Whether a machine other than `pane`'s own is linked, as the split
+    /// picker lists them (`split_host_items`).
+    fn another_host_reachable(&self, pane: &ResourceId) -> bool {
+        let Some(topology) = self.connection.topology.as_ref() else {
+            return false;
+        };
+        let here = pane.host();
+        here.is_some()
+            || topology
+                .reachable_satellites
+                .iter()
+                .any(|h| Some(h) != here)
+    }
+
+    /// The menu bar's menu that files `action` (`"Window"`): the family a
+    /// group of its commands goes by.
+    pub(crate) fn command_family(&self, action: Shortcut) -> Option<&'static str> {
+        use super::menus::{Entry, MenuState, spec};
+        let holds = |entry: &Entry| match entry {
+            Entry::Item { action: a, .. } => *a == action,
+            Entry::Submenu { items, .. } => items
+                .iter()
+                .any(|i| matches!(i, Entry::Item { action: a, .. } if *a == action)),
+            Entry::Line => false,
+        };
+        spec(&self.features.keys, MenuState::default())
+            .into_iter()
+            .find(|(_, entry)| holds(entry))
+            .and_then(|(place, _)| place.menu)
     }
 
     fn tab_entries(&self, id: [u8; 16]) -> Vec<MenuEntry> {
@@ -333,3 +412,7 @@ impl MenuEntry {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "context_tests.rs"]
+mod tests;

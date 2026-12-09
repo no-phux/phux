@@ -489,6 +489,7 @@ mod tests {
             documents: Vec::new(),
             satellite_sessions: Vec::new(),
             reachable_satellites: Vec::new(),
+            unreachable_satellites: Vec::new(),
             focused_session: 1,
             focused_pane: ResourceId::local(7),
             authority: None,
