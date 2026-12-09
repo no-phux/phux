@@ -5,7 +5,9 @@ use phux_client_runtime::approvals::Decision;
 use phux_protocol::ids::ResourceId;
 use rune_notify::Click;
 
-use super::{Alert, Target};
+#[cfg(not(target_os = "linux"))]
+use super::Alert;
+use super::Target;
 
 /// The buttons' and the text box's ids.
 const APPROVE: &str = "approve";

@@ -89,6 +89,10 @@ fn front_index(windows: &[Entry]) -> Option<usize> {
 }
 
 /// The window in front, which what the system hands the app goes to.
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(dead_code, reason = "only the Mac hands the app scripts and services")
+)]
 pub(crate) fn front() -> Option<AppHandle<Desk>> {
     WINDOWS.with_borrow(|windows| Some(windows[front_index(windows)?].app.clone()))
 }
