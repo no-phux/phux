@@ -8,6 +8,8 @@ use rune::{Color, El, TextStyle, el};
 use super::tokens::{Paint, Tokens, Voice};
 
 #[cfg(test)]
+mod disabled_tests;
+#[cfg(test)]
 pub(crate) mod forced;
 mod list_row;
 
@@ -17,6 +19,29 @@ pub(crate) use list_row::{ListRow, Rhythm};
 /// draws a leading mark, which remains visible when forced colours drop fills.
 pub(crate) fn lifted(e: El, t: &Tokens) -> El {
     contrast_cue(e.fill(t.roles.wash.selected.paint()), t)
+}
+
+/// A row, mark or line out of reach: dimmed as the kit dims a disabled
+/// control, so it still reads (its selection, its mark, its words) but
+/// plainly takes no press. A disabled row's title is already in the faint
+/// ink; what sits beside and behind it follows here.
+pub(crate) fn out_of_reach(e: El, off: bool, t: &Tokens) -> El {
+    t.kit.disabled_dim(e, off)
+}
+
+/// A disabled row's selection: the selected fill as a layer of its own,
+/// so it dims with the row ([`out_of_reach`]) while the words over it
+/// keep their own ink.
+pub(crate) fn held_selection(radius: f32, t: &Tokens) -> El {
+    let fill = lifted(el(), t)
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .radius(radius)
+        .continuous_corners()
+        .inert()
+        .a11y_hidden();
+    out_of_reach(fill, true, t)
 }
 
 /// The selection's fill as an element of its own, laid first in the row or

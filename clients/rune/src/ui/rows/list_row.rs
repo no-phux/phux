@@ -5,7 +5,7 @@
 
 use rune::{El, Span, TextStyle, col, el, rich, row, text};
 
-use super::{inset_ring, label_font, lifted};
+use super::{inset_ring, label_font, lifted, out_of_reach};
 use crate::desk::Desk;
 use crate::ui::controls::Pressable;
 use crate::ui::tokens::{Paint, Tokens, Voice};
@@ -355,16 +355,21 @@ impl ListRow {
     #[cfg(test)]
     pub(crate) const fn state(mut self, state: super::forced::State) -> Self {
         self.state = state;
+        // Held disabled, it draws as a disabled row does.
+        self.disabled |= matches!(state, super::forced::State::Disabled);
         self
     }
 
     pub(crate) fn build(mut self, t: &Tokens) -> El {
         let m = self.rhythm.metrics(t);
         let base = self.shell(&m);
+        let off = self.disabled;
         let base = match (self.selected, self.slides) {
             (selected, Some(list)) => {
-                base.child(super::selection_slot(selected, list, m.radius, t))
+                let slot = super::selection_slot(selected, list, m.radius, t);
+                base.child(out_of_reach(slot, off, t))
             }
+            (true, None) if off => base.child(super::held_selection(m.radius, t)),
             (true, None) => lifted(base, t),
             (false, None) => base,
         };
@@ -372,8 +377,8 @@ impl ListRow {
         // a one-line row centres it.
         let top = m.lead_top.filter(|_| !self.lines.is_empty());
         let lead = (self.leading.take()).map(|mark| match top {
-            Some(top) => mark.self_start().mt(top),
-            None => mark,
+            Some(top) => out_of_reach(mark, off, t).self_start().mt(top),
+            None => out_of_reach(mark, off, t),
         });
         // A phone's form keeps its chevron on the title's line, so its help
         // runs the row's whole width; elsewhere it closes the row.
@@ -421,9 +426,11 @@ impl ListRow {
         } else {
             col().grow(1.0).min_w(0.0)
         };
+        let off = self.disabled;
+        let lines = std::mem::take(&mut self.lines).into_iter();
         body.gap(m.lines_gap)
             .child(line)
-            .children(std::mem::take(&mut self.lines))
+            .children(lines.map(|line| out_of_reach(line, off, t)))
     }
 
     /// What the row answers to: nothing while disabled, else its press, the
