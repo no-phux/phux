@@ -18,7 +18,7 @@ pub(super) const SQUARE_CORNERS: Spec = Spec {
 pub(super) const GLASS: Spec = Spec {
     category: Category::Appearance,
     title: "Liquid Glass",
-    detail: |_| "Native macOS glass behind the chrome. Choose Solid, 40%, 70% or 100%; accessibility contrast and transparency settings take priority. iPhone controls follow the system automatically.",
+    detail: |_| "Glass behind the window chrome. Accessibility contrast settings take priority.",
     aliases: "glass transparency material native macos blur",
     shown: |d| cfg!(target_os = "macos") && desktop_only(d),
     managed: |d| d.file.glass.is_some(),
@@ -28,17 +28,11 @@ pub(super) const GLASS: Spec = Spec {
 pub(super) const MOTION: Spec = Spec {
     category: Category::Appearance,
     title: "Animation",
-    detail: |_| "How panes, the sidebar, the palette and sheets move. Natural is the house motion, Snappy is a fifth quicker, and Off lands every change at once. The system's Reduce Motion turns motion off whatever you pick.",
+    detail: |_| "Snappy is a little faster. Reduce Motion in System Settings always turns motion off.",
     aliases: "motion animation speed snappy natural off springs reduce fast slow",
     shown: always,
     managed: |d| d.file.motion.is_some(),
-    // Animation cycles in place, so it has nowhere to point.
-    row: Row::Link {
-        key: "settings-motion",
-        value: Desk::motion_label,
-        press: Desk::next_motion,
-        opens: false,
-    },
+    row: Row::Choice(super::choice::MOTION_CHOICE),
 };
 
 pub(super) const PIN_ARROWS: Spec = Spec {
