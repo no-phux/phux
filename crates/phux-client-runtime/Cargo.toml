@@ -24,7 +24,7 @@ engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-co
 # state without a network, the way phux-dial's `testing` feature exposes its fixtures.
 testing = []
 # Direct device-to-device connections dialed by iroh endpoint id
-# (`iroh://ID` hosts). Off in mobile builds until their platforms are proven.
+# (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]
 
 [dependencies]
