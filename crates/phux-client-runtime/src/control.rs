@@ -41,6 +41,7 @@ use crate::publication::Publication;
 mod agent_delivery;
 mod agent_endpoint;
 mod agents;
+mod answer;
 mod approvals;
 mod calls;
 mod checklist;
@@ -259,6 +260,12 @@ pub struct ControlPlane {
     /// The fallback [`ControlPlane::apply_answer`] guards with when the
     /// pane's title carries no ADR-0035 sentinel (a hook-reported ask).
     live_asks: HashMap<ResourceId, String>,
+    /// Panes whose occupant record says their own shell has the foreground:
+    /// nothing else reads the pty, so [`ControlPlane::apply_answer`] refuses.
+    pane_shells: HashSet<ResourceId>,
+    /// Answers awaiting their receipt: the question each one withdraws once
+    /// delivered, so the card clears (as `phux agent answer` does).
+    answers: HashMap<u64, (ResourceId, String)>,
     /// Each terminal's command state as this connection's shell events
     /// report it: `true` after a start (OSC 133 C), `false` after a finish
     /// (OSC 133 D) or the shell's exit. Absent means no event yet, so the

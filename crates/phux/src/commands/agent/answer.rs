@@ -3,8 +3,9 @@
 //!
 //! The bytes typed are always a string the asking agent published in its
 //! ask, unless `--allow-unlisted` is passed. Refusals: no live ask
-//! (`no_active_ask`), a different question than `--id` named (`ask_stale`),
-//! and an ask with no id (`ask_unidentified`). The live ask is the pane's
+//! (`no_active_ask`, also when the pane's own shell has the foreground
+//! again, so the asker is gone), a different question than `--id` named
+//! (`ask_stale`), and an ask with no id (`ask_unidentified`). The live ask is the pane's
 //! title when that is one, else the question `phux ask` reported.
 //!
 //! Delivery is one acknowledged `APPLY_INPUT` batch of trusted paste + Enter
@@ -16,7 +17,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::agent_prompt::ApplyVerdict;
-use phux_client::ask::{AskMarker, MAX_ANSWER_BYTES, deliver_answer, parse_ask_title, withdraw};
+use phux_client::ask::{
+    AskMarker, MAX_ANSWER_BYTES, QUESTION_CLOSED, asker_gone, deliver_answer, parse_ask_title,
+    withdraw,
+};
 use phux_client::attach::connection::Connection;
 use phux_client::read::Verb;
 use phux_config::socket::default_socket_path;
@@ -353,6 +357,13 @@ pub(super) fn run_agent_answer(
             Err(refusal) => return refusal.emit(json),
         };
 
+        match asker_gone(&mut conn, &pane).await {
+            Ok(false) => {}
+            Ok(true) => return closed(&mut conn, &pane, &marker, &label).await.emit(json),
+            Err(err) => {
+                return json_err::report_no_server(json, &err, &socket_path, "agent answer");
+            }
+        }
         let uuid = uuid::Uuid::new_v4();
         let Some(operation_id) = InputOperationId::new(uuid.into_bytes()) else {
             return Refusal::new(
@@ -380,6 +391,23 @@ pub(super) fn run_agent_answer(
             Err(err) => json_err::report_no_server(json, &err, &socket_path, "agent answer"),
         }
     })
+}
+
+/// The asker is gone (its shell has the foreground again): withdraw the
+/// question so no client keeps offering it, and refuse.
+async fn closed(
+    conn: &mut Connection,
+    pane: &phux_protocol::ResourceId,
+    marker: &AskMarker,
+    label: &str,
+) -> Refusal {
+    let _ = withdraw(conn, pane.clone(), marker.id.clone()).await;
+    Refusal::new(
+        codes::NO_ACTIVE_ASK,
+        format!("{label}: {QUESTION_CLOSED} (its shell is back at the prompt)"),
+        "nothing was typed: the answer would have run as a shell command",
+        crate::exit_codes::EXIT_USAGE,
+    )
 }
 
 /// Report a delivered answer.

@@ -232,6 +232,12 @@ impl ControlPlane {
                 continue;
             };
             self.input_deadlines.remove(&report.operation_id);
+            let answered = self.answers.remove(&delivery_id);
+            if let (Some((terminal, question)), ReplayDisposition::Delivered) =
+                (answered, report.disposition)
+            {
+                self.withdraw_ask(&terminal, &question);
+            }
             let outcome = match report.disposition {
                 ReplayDisposition::Delivered => DeliveryOutcome::Delivered,
                 ReplayDisposition::Refused => DeliveryOutcome::Refused,

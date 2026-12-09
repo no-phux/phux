@@ -142,11 +142,23 @@ fn pane_occupant(pgid: i32, pane_child_pid: Option<i32>, argv: &[String]) -> Pan
     let foreground = argv.first().map_or("", String::as_str);
     let foreground = basename(foreground).trim_start_matches('-').to_owned();
     PaneOccupant {
-        is_pane_shell: pane_child_pid == Some(pgid) && PANE_SHELLS.contains(&foreground.as_str()),
+        is_pane_shell: pane_child_pid == Some(pgid)
+            && PANE_SHELLS.contains(&foreground.as_str())
+            && argv.iter().skip(1).all(|arg| interactive_flag(arg)),
         foreground,
         background: false,
         icon: None,
     }
+}
+
+/// Whether a shell argument leaves it interactive: a flag, but not `-c` (in
+/// any short cluster) or `--command`. A script operand (`sh deploy.sh`) or a
+/// command string is a program the shell runs, waiting on its own input.
+fn interactive_flag(arg: &str) -> bool {
+    arg.strip_prefix("--").map_or_else(
+        || arg.starts_with('-') && !arg.contains('c'),
+        |long| !long.starts_with("command"),
+    )
 }
 
 /// The pure rule-matching core of [`foreground_occupancy`].

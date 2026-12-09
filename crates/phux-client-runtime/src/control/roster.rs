@@ -352,6 +352,11 @@ impl ControlPlane {
                     .and_then(serde_json::Value::as_str)
                     .filter(|name| !name.is_empty() && !name.chars().any(char::is_control))
                     .map(str::to_owned);
+                if field("is_pane_shell").and_then(serde_json::Value::as_bool) == Some(true) {
+                    self.pane_shells.insert(terminal_id.clone());
+                } else {
+                    self.pane_shells.remove(&terminal_id);
+                }
                 let icon = field("icon")
                     .and_then(serde_json::Value::as_str)
                     .filter(|icon| phux_config_core::pane_icon::is_icon(icon))

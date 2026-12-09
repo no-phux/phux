@@ -58,6 +58,8 @@ impl ControlPlane {
             delivery_fences: HashMap::new(),
             input_delivery_ids: HashMap::new(),
             live_asks: HashMap::new(),
+            pane_shells: HashSet::new(),
+            answers: HashMap::new(),
             command_states: HashMap::new(),
             input_deadlines: HashMap::new(),
             input_delivery_seq: 1,

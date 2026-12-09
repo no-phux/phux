@@ -146,46 +146,6 @@ impl ControlPlane {
         self.begin_acknowledged_input(terminal_id, events)
     }
 
-    /// Answer the ask `question_id` names on `terminal_id`: [`Self::apply_line`]
-    /// behind the staleness gate `phux agent answer` applies. The live ask is
-    /// the pane's ADR-0035 title sentinel when it carries one, else the id the
-    /// event stream last announced (a hook-reported ask sets no title).
-    /// Nothing is typed when the pane is not asking, is asking something
-    /// else, or the text is unsafe to type as one line; the refusal names
-    /// which, as the acknowledged receipt.
-    pub fn apply_answer(&mut self, terminal_id: &ResourceId, question_id: &str, text: &str) -> u64 {
-        if let Some(reason) = phux_client_core::ask::answer_text_refusal(text) {
-            return self.refuse_acknowledged_input(&reason);
-        }
-        let live = self
-            .topology
-            .as_ref()
-            .and_then(|topology| topology.pane(terminal_id))
-            .and_then(|pane| pane.title.as_deref())
-            .and_then(phux_client_core::ask::parse_ask_title)
-            .map_or_else(
-                || self.live_asks.get(terminal_id).cloned(),
-                |marker| Some(marker.id),
-            );
-        match live.as_deref() {
-            None => {
-                return self.refuse_acknowledged_input("the pane is not asking anything");
-            }
-            Some("") => {
-                return self.refuse_acknowledged_input(
-                    "the pane's ask carries no id, so an answer cannot be correlated to it",
-                );
-            }
-            Some(id) if id != question_id => {
-                return self.refuse_acknowledged_input(
-                    "the pane has moved on to another question; re-read the live ask",
-                );
-            }
-            Some(_) => {}
-        }
-        self.apply_line(terminal_id, text)
-    }
-
     /// Atomically deliver one untrusted paste through the acknowledged
     /// path, surfacing the server's safety-policy refusal.
     pub fn apply_paste(&mut self, terminal_id: &ResourceId, text: &str) -> u64 {

@@ -22,6 +22,12 @@ fn pane_shell_requires_the_child_pgid_and_a_known_shell() {
 
     assert!(!pane_occupant(43, Some(42), &["zsh".to_owned()]).is_pane_shell);
     assert!(!pane_occupant(42, Some(42), &["vim".to_owned()]).is_pane_shell);
+
+    // A shell started as a program, not to read commands, is that program.
+    assert!(pane_occupant(42, Some(42), &argv(&["zsh", "-l", "--login"])).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["/bin/sh", "/tmp/ask.sh"])).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["bash", "-lc", "read a"])).is_pane_shell);
+    assert!(!pane_occupant(42, Some(42), &argv(&["fish", "--command=read"])).is_pane_shell);
 }
 
 fn argv(parts: &[&str]) -> Vec<String> {
