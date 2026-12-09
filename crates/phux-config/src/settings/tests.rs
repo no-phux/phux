@@ -14,6 +14,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "labs.predictive-echo",
     "labs.opencode-timeline",
     "labs.plugin-ui",
+    "labs.bypane-companion",
     "voice.transcriber",
     "voice.timeout-secs",
     "organize.jev-key-command",
