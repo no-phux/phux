@@ -279,7 +279,8 @@ walks the whole history again. At the end the run checks coverage: every
 client saw output and walked history, active clients reconnected, the
 stalled client completed a stall cycle, and every milestone was cut.
 
-Artifacts go to `target/release-soak/<stamp>/`: `config.json`,
+Artifacts go to `~/phux-release-soak/<stamp>/` (not `target/`, which a
+`cargo clean` or build-cache GC can delete mid-run): `config.json`,
 `metrics.jsonl` (RSS and front per sample), `checkpoint.json` (rewritten
 every minute), `server.stderr.log`, then `success.json` or
 `failure.json`. `failure.json` holds the first failure, the fleet's state
