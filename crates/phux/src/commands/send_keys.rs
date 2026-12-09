@@ -18,7 +18,9 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, keys, json) = (args.target, args.keys, args.json.json);
     ctx::run_local(socket, json, |ctx| {
-        phux_client::send_keys::check_keys(&keys).map_err(|err| key_spec_refusal(&err))?;
+        trailing_flag(&keys)
+            .map_or_else(|| phux_client::send_keys::check_keys(&keys), Err)
+            .map_err(|err| key_spec_refusal(&err))?;
         let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             // Keys reach a Terminal only; a document's input is typed intents.
@@ -37,6 +39,23 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
             }
             Ok(report_receipt(json, &panes, events))
         })
+    })
+}
+
+/// A key spelled like a long flag (`--json`, `--yes`). Flags are read only
+/// before TARGET, so it would be typed into the pane: refuse it instead.
+fn trailing_flag(keys: &[String]) -> Option<phux_client::send_keys::KeySpecError> {
+    let (index, spec) = keys.iter().enumerate().find(|(_, key)| {
+        !key.contains(char::is_whitespace)
+            && key
+                .strip_prefix("--")
+                .is_some_and(|name| name.starts_with(|c: char| c.is_ascii_alphabetic()))
+    })?;
+    Some(phux_client::send_keys::KeySpecError {
+        index,
+        spec: spec.clone(),
+        reason: "it is a flag, and flags go before TARGET (`phux send-keys --json TARGET KEYS...`)"
+            .to_owned(),
     })
 }
 
@@ -140,6 +159,26 @@ mod tests {
                 doc["error"]["recovery"]["effect_certainty"],
                 serde_json::json!(certainty),
                 "{delivered} {err:?}",
+            );
+        }
+    }
+
+    /// A flag after TARGET would be typed into the pane, so it is refused;
+    /// text that merely starts with dashes is still typed.
+    #[test]
+    fn a_flag_after_the_keys_is_refused() {
+        let keys = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
+        for (words, refused) in [
+            (&["x", "Enter", "--json"][..], Some(2)),
+            (&["--yes"], Some(0)),
+            (&["x", "--socket=/tmp/s"], Some(1)),
+            (&["git commit --amend", "Enter"], None),
+            (&["--", "-x", "--1", "x"], None),
+        ] {
+            assert_eq!(
+                trailing_flag(&keys(words)).map(|err| err.index),
+                refused,
+                "{words:?}"
             );
         }
     }

@@ -21,7 +21,9 @@ use usage::Args;
             client's input can split. The pane is neither attached nor \
             resized.\n\n\
             Flags (`--json`, `--socket`) MUST precede TARGET: anything after \
-            TARGET is taken as a key to send.\n\n\
+            TARGET is taken as a key to send, and a word spelled like a flag \
+            there (`--json`) is refused with exit 2. Type such text with \
+            `phux paste`.\n\n\
             A failure partway carries `error.recovery` in `--json`: part of the \
             keys reached the pane, so read it before sending again.\n\n\
 ",
