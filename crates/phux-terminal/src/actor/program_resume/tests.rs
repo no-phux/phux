@@ -198,7 +198,7 @@ fn a_wrong_mac_does_not_remove_a_record_and_a_replay_inside_the_window_is_one_re
     scan.set_trust_override(Some(true));
     let mut rx = scan.subscribe();
     let good = framed(&with_mac(&format!("pid=74877:time={NOW}:argv=bnZpbQ==")));
-    scan.observe(&good, NOW, true);
+    scan.observe(&good, NOW, || true);
     let Update::Put(first) = rx.try_recv().expect("record") else {
         panic!("put");
     };
@@ -208,15 +208,15 @@ fn a_wrong_mac_does_not_remove_a_record_and_a_replay_inside_the_window_is_one_re
         "pid=74877:time={NOW}:argv=bnZpbQ==:mac={}",
         "0".repeat(64)
     ));
-    scan.observe(&forged, NOW, true);
+    scan.observe(&forged, NOW, || true);
     assert!(rx.try_recv().is_err(), "a wrong mac publishes nothing");
-    scan.observe(&good, NOW, true);
+    scan.observe(&good, NOW, || true);
     let Update::Put(second) = rx.try_recv().expect("replay") else {
         panic!("put");
     };
     assert_eq!(second.argv, first.argv);
     assert_eq!(second.time, first.time);
-    scan.observe(&good, NOW + 61, true);
+    scan.observe(&good, NOW + 61, || true);
     assert!(rx.try_recv().is_err(), "outside the window");
 }
 
@@ -228,7 +228,7 @@ fn resets_and_the_alt_screen_do_not_clear_and_clear_or_a_bad_command_does() {
     scan.observe(
         &framed(&with_mac(&format!("pid=7:time={NOW}:argv=bnZpbQ=="))),
         NOW,
-        true,
+        || true,
     );
     assert!(matches!(rx.try_recv(), Ok(Update::Put(_))));
     for noise in [
@@ -238,13 +238,14 @@ fn resets_and_the_alt_screen_do_not_clear_and_clear_or_a_bad_command_does() {
         b"\x1b[?1049h",
         b"\x1b[?1049l",
     ] {
-        scan.observe(noise, NOW, true);
+        // Output with no report never pays for the kernel trust query.
+        scan.observe(noise, NOW, || panic!("trust queried for {noise:?}"));
         assert!(rx.try_recv().is_err(), "{noise:?}");
     }
     scan.observe(
         &framed(&with_mac(&format!("pid=7:time={NOW}:argv=Li9ydW4uc2g="))),
         NOW,
-        true,
+        || true,
     );
     assert!(
         matches!(rx.try_recv(), Ok(Update::Clear { pid: 7 })),
@@ -253,13 +254,13 @@ fn resets_and_the_alt_screen_do_not_clear_and_clear_or_a_bad_command_does() {
     scan.observe(
         &framed(&with_mac(&format!("pid=7:time={NOW}:argv=bnZpbQ=="))),
         NOW,
-        true,
+        || true,
     );
     assert!(matches!(rx.try_recv(), Ok(Update::Put(_))));
     scan.observe(
         &framed(&with_mac(&format!("pid=7:time={}:clear=1", NOW + 1))),
         NOW,
-        true,
+        || true,
     );
     assert!(matches!(rx.try_recv(), Ok(Update::Clear { pid: 7 })));
 }
@@ -277,7 +278,7 @@ fn a_non_shell_parent_is_untrusted_and_no_token_stores_nothing() {
     scan.observe(
         &framed(&with_mac(&format!("pid=7:time={NOW}:argv=bnZpbQ=="))),
         NOW,
-        true,
+        || true,
     );
     let Update::Put(record) = rx.try_recv().expect("stored") else {
         panic!("put");
@@ -288,7 +289,7 @@ fn a_non_shell_parent_is_untrusted_and_no_token_stores_nothing() {
     off.observe(
         &framed(&with_mac(&format!("pid=7:time={NOW}:argv=bnZpbQ=="))),
         NOW,
-        true,
+        || true,
     );
     assert!(quiet.try_recv().is_err());
 }

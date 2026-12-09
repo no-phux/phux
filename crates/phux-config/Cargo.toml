@@ -33,11 +33,6 @@ url = "2"
 # Nonblocking/no-follow descriptor reads, matching the config-core source idiom.
 nix = { version = "0.31", default-features = false, features = ["fs"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# The machine policy's configuration profile (binary or XML plist). Already in
-# the macOS build through iroh's netdev, so no new crate.
-plist = "1.10"
-
 [dev-dependencies]
 insta.workspace = true
 tempfile.workspace = true

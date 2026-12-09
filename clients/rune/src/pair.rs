@@ -7,9 +7,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-mod policy;
-pub(crate) use policy::{locked, policy_refused};
-
 /// A code a phone can scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {

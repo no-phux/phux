@@ -4049,7 +4049,6 @@ dependencies = [
  "nix 0.31.3",
  "phux-config-core",
  "phux-protocol",
- "plist",
  "schemars 1.2.3",
  "serde",
  "serde_json",
