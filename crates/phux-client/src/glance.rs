@@ -52,6 +52,8 @@ pub struct MemberGlance {
     /// The live selector (`@N`), or `None` for a record with no live
     /// execution here.
     pub live: Option<ResourceId>,
+    /// The former handle of a stopped record on this server instance.
+    pub finished: Option<ResourceId>,
     /// The organization key, when the server keeps records.
     pub key: Option<ResourceKey>,
     /// Where it is.
@@ -70,12 +72,16 @@ pub struct MemberGlance {
 }
 
 impl MemberGlance {
-    /// The address a person types: the live selector, else nothing.
+    /// The address a person types: the live or finished selector.
     #[must_use]
     pub fn selector(&self) -> String {
-        self.live
-            .as_ref()
-            .map_or_else(|| "-".to_owned(), format_terminal_id)
+        self.id().map_or_else(|| "-".to_owned(), format_terminal_id)
+    }
+
+    /// Wire id of the pane, including a stopped record on this server.
+    #[must_use]
+    pub fn id(&self) -> Option<&ResourceId> {
+        self.live.as_ref().or(self.finished.as_ref())
     }
 }
 
@@ -273,6 +279,7 @@ fn from_record(
     );
     let mut member = MemberGlance {
         live: record.live.clone(),
+        finished: record.finished.clone(),
         key: Some(record.key),
         condition,
         status,
@@ -302,6 +309,7 @@ fn from_snapshot(sources: Sources<'_>, info: &ResourceInfo) -> MemberGlance {
     };
     let mut member = MemberGlance {
         live: Some(info.id.clone()),
+        finished: None,
         key: None,
         condition,
         status,

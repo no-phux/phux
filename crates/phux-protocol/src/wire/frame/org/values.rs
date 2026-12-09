@@ -58,6 +58,11 @@ pub(super) fn encode_resource_record(record: &ResourceRecord, enc: &mut Encoder<
     if let Some(live) = &record.live {
         enc.write_field_with(field::org::LIVE_RESOURCE, |e| encode_terminal_id(live, e));
     }
+    if let Some(finished) = &record.finished {
+        enc.write_field_with(field::org::FINISHED_RESOURCE, |e| {
+            encode_terminal_id(finished, e);
+        });
+    }
     if let Some(activation) = &record.activation {
         enc.write_u8_field(field::org::STATE, activation.state.to_u8());
         if let Some(outcome) = activation.outcome {
@@ -108,6 +113,7 @@ pub(super) fn decode_resource_record(value: &[u8]) -> Result<ResourceRecord, Dec
         activation,
         revision: req(f.revision)?,
         live: f.live_resource,
+        finished: f.finished_resource,
     })
 }
 

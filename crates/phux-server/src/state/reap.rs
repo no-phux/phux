@@ -69,7 +69,13 @@ impl ServerState {
         if preserve_record && let Some(activation) = self.activation_token(pane) {
             self.activation_ended(activation, outcome, false);
         }
+        let finished = preserve_record
+            .then(|| self.idspace.resource_wire(pane).cloned())
+            .flatten();
         let token = self.forget_resource_bookkeeping(pane);
+        if let Some(wire) = finished {
+            self.idspace.remember_finished(pane, wire);
+        }
         if !preserve_record {
             self.retire_record(pane, outcome);
         }

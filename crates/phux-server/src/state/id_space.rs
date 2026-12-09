@@ -36,6 +36,8 @@ pub struct IdSpace {
     /// Pane ids a start set aside for the panes that last had them,
     /// taken by each pane's first intern ([`Self::reserve_terminals`]).
     reserved: std::collections::HashMap<ResourceId, u32>,
+    /// Handles of stopped panes whose organization records survived reaping.
+    finished: std::collections::HashMap<ResourceId, WireResourceId>,
 }
 
 /// Mint a random instance token from the OS CSPRNG.
@@ -65,6 +67,7 @@ impl IdSpace {
             windows: IdBridge::new(),
             instance: fresh_instance(),
             reserved: std::collections::HashMap::new(),
+            finished: std::collections::HashMap::new(),
         }
     }
 
@@ -128,6 +131,7 @@ impl IdSpace {
     /// Wire terminal id, allocating if needed; idempotent (callers rely on
     /// re-interning).
     pub(crate) fn intern_resource(&mut self, terminal: ResourceId) -> WireResourceId {
+        self.finished.remove(&terminal);
         if self.terminals.wire(terminal).is_none()
             && let Some(raw) = self.reserved.remove(&terminal)
         {
@@ -178,7 +182,17 @@ impl IdSpace {
     /// Drop `terminal`'s mapping and return the retired wire id (the
     /// metadata scope and arbiter are keyed by it). Not reused.
     pub(super) fn retire_terminal(&mut self, terminal: ResourceId) -> Option<WireResourceId> {
+        self.finished.remove(&terminal);
         self.terminals.forget(terminal)
+    }
+
+    /// Keep the old handle for organization lookups after its live route was removed.
+    pub(super) fn remember_finished(&mut self, terminal: ResourceId, wire: WireResourceId) {
+        self.finished.insert(terminal, wire);
+    }
+
+    pub(crate) fn finished_wire(&self, terminal: ResourceId) -> Option<&WireResourceId> {
+        self.finished.get(&terminal)
     }
 
     /// The next pane wire id this space would allocate.

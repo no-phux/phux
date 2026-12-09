@@ -140,6 +140,8 @@ pub struct ResourceRecord {
     pub revision: Revision,
     /// Its live handle on this server instance, while it executes here.
     pub live: Option<ResourceId>,
+    /// Its former handle on this server instance, after its engine was reaped.
+    pub finished: Option<ResourceId>,
 }
 
 impl ResourceRecord {
@@ -155,6 +157,7 @@ impl ResourceRecord {
             activation: None,
             revision,
             live: None,
+            finished: None,
         }
     }
 
@@ -177,6 +180,7 @@ impl ResourceRecord {
         const fn with_on_exit(on_exit: ExitPolicy) => on_exit;
         const fn with_activation(activation: Option<ActivationInfo>) => activation;
         fn with_live(live: Option<ResourceId>) => live;
+        fn with_finished(finished: Option<ResourceId>) => finished;
     }
 }
 

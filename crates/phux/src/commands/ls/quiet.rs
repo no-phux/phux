@@ -6,8 +6,8 @@
 
 use std::process::ExitCode;
 
-use phux_client::resource;
 use phux_client::selector::format_terminal_id;
+use phux_client::{org::OrgInventory, resource};
 use phux_core::host_list::HostListJson;
 use phux_protocol::wire::info::SessionSnapshot;
 
@@ -17,6 +17,7 @@ use crate::commands::json_err::{self, codes};
 /// that does not exist.
 pub(super) fn quiet_lines(
     snapshot: &SessionSnapshot,
+    organization: Option<&OrgInventory>,
     session: Option<&str>,
 ) -> Result<Vec<String>, ExitCode> {
     let Some(name) = session else {
@@ -34,8 +35,20 @@ pub(super) fn quiet_lines(
         )
         .emit(false));
     };
+    let finished = organization
+        .and_then(|inventory| {
+            inventory
+                .session_by_live(session.id)
+                .map(|record| (inventory, record))
+        })
+        .into_iter()
+        .flat_map(|(inventory, record)| inventory.members(&record.key))
+        .filter(|record| record.kind.is_terminal())
+        .filter_map(|record| record.finished.as_ref());
     Ok(resource::terminals_in(snapshot, session.id)
-        .map(|pane| format_terminal_id(&pane.id))
+        .map(|pane| &pane.id)
+        .chain(finished)
+        .map(format_terminal_id)
         .collect())
 }
 

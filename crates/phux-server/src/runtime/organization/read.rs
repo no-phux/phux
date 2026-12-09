@@ -284,6 +284,7 @@ fn resource_record(s: &mut ServerState, id: phux_core::ids::ResourceId) -> Optio
         .with_kind(crate::id_bridge::wire_kind(record.kind))
         .with_on_exit(ow::exit_policy(record.on_exit))
         .with_activation(activation)
-        .with_live(live),
+        .with_live(live)
+        .with_finished(s.idspace.finished_wire(id).cloned()),
     )
 }

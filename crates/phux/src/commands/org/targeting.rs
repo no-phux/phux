@@ -52,6 +52,14 @@ pub(crate) async fn resolve(
             1,
         )
     })?;
+    if let Some(id) = parsed.explicit_id()
+        && let Some(record) = inventory
+            .resources
+            .iter()
+            .find(|record| record.finished.as_ref() == Some(&id))
+    {
+        return Ok(Target::Resource(record.clone()));
+    }
     match &parsed {
         Selector::Key(prefix) => {
             return match inventory.resolve_key_prefix(prefix) {

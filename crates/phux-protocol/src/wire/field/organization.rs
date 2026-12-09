@@ -123,6 +123,8 @@ pub mod org {
     pub const LAUNCH_INTERRUPTED: u32 = 52;
     /// Exact ensure result (`bool`); absent for other operations.
     pub const ENSURED_CREATED: u32 = 53;
+    /// Finished resource's former handle on the serving instance (tagged `ResourceId`).
+    pub const FINISHED_RESOURCE: u32 = 54;
 }
 
 /// Fields of a `LaunchSpec` value (`docs/organization.md`).

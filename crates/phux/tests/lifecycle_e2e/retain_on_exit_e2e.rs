@@ -28,6 +28,53 @@ fn start_server() -> common::ServerGuard {
         .start()
 }
 
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn finished_pane_keeps_its_id_and_can_be_removed_individually() {
+    let server = start_server();
+    let listing = server.json(&["ls", "--json"]);
+    let session = listing["sessions"][0]["key"].as_str().expect("session key");
+    let sibling = listing["terminals"][0].as_str().expect("seed pane");
+    let request = serde_json::json!({
+        "session": session,
+        "idempotency_key": "00000000000000000000000000000041",
+        "argv": ["/bin/sh", "-c", "read _; exit 0"],
+    });
+    let created = server.json(&["terminal", "create", "--request-json", &request.to_string()]);
+    let id = created["terminal_id"].as_u64().expect("terminal id");
+    let pane = format!("@{id}");
+    server.success(&["send-keys", &pane, "Enter"]);
+    let finished = common::await_value(
+        "pane to finish and its engine to be reaped",
+        DEADLINE,
+        || server.success(&["ls", "work"]),
+        |output| {
+            output
+                .lines()
+                .any(|line| line.split_whitespace().nth(1) == Some("done"))
+        },
+    );
+    assert!(
+        finished.lines().any(|line| {
+            let mut cells = line.split_whitespace();
+            cells.next() == Some(&pane) && cells.next() == Some("done")
+        }),
+        "{finished}"
+    );
+    assert!(
+        server
+            .success(&["ls", "-q", "work"])
+            .lines()
+            .any(|line| line == pane)
+    );
+    let removed = server.json(&["rm", &pane, "--yes", "--json"]);
+    assert_eq!(removed["target"], pane);
+    let remaining = server.success(&["ls", "work"]);
+    assert!(remaining.contains(&format!("{sibling} ")), "{remaining}");
+    assert!(!remaining.contains(&format!("{pane} ")), "{remaining}");
+    assert_eq!(server.json(&["ls", "--json"])["sessions"][0]["members"], 1);
+}
+
 /// Pseudoterminal descriptors `pid` holds, or `None` where `lsof` cannot
 /// say.
 fn pty_fds(pid: u32) -> Option<usize> {

@@ -52,6 +52,7 @@ pub(super) struct Fields {
     pub(super) revision: Option<Revision>,
     pub(super) live_session: Option<SessionId>,
     pub(super) live_resource: Option<ResourceId>,
+    pub(super) finished_resource: Option<ResourceId>,
     pub(super) state: Option<u8>,
     pub(super) outcome: Option<Outcome>,
     pub(super) diagnostic: Option<crate::api::LaunchDiagnostic>,
@@ -147,6 +148,9 @@ impl Fields {
             field::org::LIVE_SESSION => out.live_session = Some(SessionId::new(u32_value(value)?)),
             field::org::LIVE_RESOURCE => {
                 out.live_resource = Some(decode_terminal_id(&mut Decoder::new(value))?);
+            }
+            field::org::FINISHED_RESOURCE => {
+                out.finished_resource = Some(decode_terminal_id(&mut Decoder::new(value))?);
             }
             field::org::STATE => out.state = Some(u8_value(value)?),
             field::org::OUTCOME => out.outcome = Some(decode_outcome(value)?),

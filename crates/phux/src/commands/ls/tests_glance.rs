@@ -483,12 +483,12 @@ fn a_pipe_gets_every_session_uncollapsed() {
 fn quiet_lists_bare_names() {
     let snapshot = federated_snapshot();
     assert_eq!(
-        super::quiet::quiet_lines(&snapshot, None).ok(),
+        super::quiet::quiet_lines(&snapshot, None, None).ok(),
         Some(vec!["work".to_owned()])
     );
     assert_eq!(
-        super::quiet::quiet_lines(&snapshot, Some("work")).ok(),
+        super::quiet::quiet_lines(&snapshot, None, Some("work")).ok(),
         Some(vec!["@7".to_owned()])
     );
-    assert!(super::quiet::quiet_lines(&snapshot, Some("nope")).is_err());
+    assert!(super::quiet::quiet_lines(&snapshot, None, Some("nope")).is_err());
 }

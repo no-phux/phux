@@ -101,7 +101,7 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
         Ok::<_, phux_client::attach::AttachError>((view, agents, resumes))
     });
     match listing {
-        Ok((view, _, _)) if quiet => print_quiet(view, depth.session.as_deref()),
+        Ok((view, _, _)) if quiet => print_quiet(&view, depth.session.as_deref()),
         Ok((view, agents, resumes)) => render_listing(json, depth, view, &agents, &resumes),
         Err(err) => target.report_unreachable(json, &err, "ls"),
     }
@@ -109,13 +109,12 @@ pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathB
 
 /// `phux ls -q [SESSION]`: names only; a partial view still warns on
 /// stderr.
-fn print_quiet(view: phux_client::state::StateView, session: Option<&str>) -> ExitCode {
-    let (snapshot, degradation) = view.into_parts();
-    let code = match quiet::quiet_lines(&snapshot, session) {
+fn print_quiet(view: &phux_client::state::StateView, session: Option<&str>) -> ExitCode {
+    let code = match quiet::quiet_lines(view.snapshot(), view.organization(), session) {
         Ok(lines) => quiet::print(&lines),
         Err(code) => code,
     };
-    crate::commands::partial::warn_partial_view("ls", &degradation);
+    crate::commands::partial::warn_partial_view("ls", view.degradation());
     code
 }
 

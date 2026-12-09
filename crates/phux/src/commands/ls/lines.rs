@@ -196,7 +196,7 @@ fn pane_rows(
 ) -> Vec<Row> {
     let mut rows = Vec::new();
     for pane in glance::members(sources, session) {
-        let address = match (&pane.live, pane.key.zip(names)) {
+        let address = match (pane.id(), pane.key.zip(names)) {
             (Some(id), _) => format_terminal_id(id),
             (None, Some((key, names))) => names.display(*key.as_bytes()),
             (None, None) => pane.selector(),
@@ -319,7 +319,7 @@ pub(super) fn print_sessions_json(view: &StateView, depth: &super::Depth) -> Exi
                     glance::members(sources, session)
                         .into_iter()
                         .map(|pane| PaneJson {
-                            id: pane.live.as_ref().map(format_terminal_id),
+                            id: pane.id().map(format_terminal_id),
                             key: pane.key.map(|key| key.to_string()),
                             status: pane.status,
                             title: pane.title,
