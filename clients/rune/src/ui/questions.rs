@@ -231,10 +231,7 @@ fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
 fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     let Some(properties) = question.fields.get("properties").and_then(Value::as_object) else {
-        return panel.child(note(
-            "Unsupported provider form schema; no response submitted.",
-            t,
-        ));
+        return panel.child(note(UNSUPPORTED, t));
     };
     // The panel already leaves s2 before its actions; this margin makes that
     // action separation s4, without changing the question's heading or message.
