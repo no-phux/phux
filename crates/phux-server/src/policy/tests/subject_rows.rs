@@ -575,5 +575,6 @@ fn rows(world: &mut World) -> Vec<Row> {
     rows.extend(credential_rows());
     rows.extend(same_gate_rows(&rows));
     rows.extend(question_rows(world));
+    rows.extend(undo_close_rows(world));
     rows
 }
