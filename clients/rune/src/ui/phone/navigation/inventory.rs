@@ -446,6 +446,7 @@ fn listing_summary(listing: &Listing) -> Option<String> {
     match listing {
         Listing::Listed(Ok(n)) => phux_design::plural("count.sessions", *n as u64),
         Listing::Listed(Err(_)) => Some("offline".to_owned()),
+        Listing::Paused => Some("paused".to_owned()),
         Listing::Here | Listing::Live | Listing::Unlisted => None,
     }
 }
@@ -456,6 +457,7 @@ fn listing_note(listing: &Listing) -> Option<String> {
         Listing::Listed(Ok(_)) => Some("No sessions".to_owned()),
         Listing::Listed(Err(_)) => Some(crate::ui::sidebar::UNREACHABLE.to_owned()),
         Listing::Unlisted => Some("Loading…".to_owned()),
+        Listing::Paused => Some("Resume to list its sessions".to_owned()),
         Listing::Here | Listing::Live => None,
     }
 }

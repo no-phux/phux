@@ -168,11 +168,13 @@ impl Machines {
         });
     }
 
-    /// List the machines a view shows that were not yet: `wanted` replaces
-    /// what the view wanted before.
+    /// List the machines a view shows that have no listing yet: `wanted`
+    /// replaces what the view wanted before. One wanted all along but
+    /// paused until now is listed as soon as it resumes, not at the next
+    /// relisting.
     pub(super) fn want(&mut self, wanted: HashSet<Option<String>>, clock: f64) {
         let unseen: Vec<_> = wanted
-            .difference(&self.wanted)
+            .iter()
             .filter(|host| !self.glances.contains_key(*host))
             .cloned()
             .collect();
@@ -534,3 +536,5 @@ fn pairing_failure(error: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod resume_tests;

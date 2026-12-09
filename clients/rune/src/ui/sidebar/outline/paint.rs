@@ -14,7 +14,7 @@ use crate::ui::item::Item;
 use crate::ui::sidebar::UNREACHABLE;
 use crate::ui::state_marks::attention_count;
 use crate::ui::tokens::{Paint, Tokens, Voice};
-use crate::ui::{Pressable, element_keys, motion};
+use crate::ui::{Pressable, delay, element_keys, motion};
 
 /// Draws the outline.
 pub(in crate::ui::sidebar) struct Painter<'a, 'm> {
@@ -70,6 +70,7 @@ impl Painter<'_, '_> {
         let count = match listing {
             Some(Listing::Listed(Ok(n))) => Some(n.to_string()),
             Some(Listing::Listed(Err(_))) => Some("offline".to_owned()),
+            Some(Listing::Paused) => Some("paused".to_owned()),
             _ if group.leaves > 0 => Some(group.leaves.to_string()),
             _ => None,
         };
@@ -84,28 +85,34 @@ impl Painter<'_, '_> {
         )
     }
 
-    /// Why an open machine shows no sessions.
+    /// Why an open machine shows no sessions. Its first listing says
+    /// nothing until it takes long enough to notice: most come back first.
     fn host_note(&self, group: &Group) -> Option<El> {
-        let words = match group.host.map(|h| &self.model.listings[h])? {
-            Listing::Listed(Ok(_)) => "No sessions".to_owned(),
-            Listing::Listed(Err(_)) => UNREACHABLE.to_owned(),
-            Listing::Unlisted => "Loading…".to_owned(),
+        let listing = group.host.map(|h| &self.model.listings[h])?;
+        let words = match listing {
+            Listing::Listed(Ok(_)) => "No sessions",
+            Listing::Listed(Err(_)) => UNREACHABLE,
+            Listing::Unlisted => "Loading…",
+            Listing::Paused => "Resume to list its sessions",
             Listing::Here | Listing::Live => return None,
         };
         let (s, t) = (&self.t.space, self.t);
-        Some(
-            el().key(format!("host-note-{}", group.path))
-                .w_full()
-                .pl(crate::ui::tile::word_column(t))
-                .pr(s.s2)
-                .py(s.s0_5)
-                .child(
-                    text(words)
-                        .font(t.ty.caption)
-                        .color(t.roles.text.dim.paint())
-                        .truncate(),
-                ),
-        )
+        let note = el()
+            .key(format!("host-note-{}", group.path))
+            .w_full()
+            .pl(crate::ui::tile::word_column(t))
+            .pr(s.s2)
+            .py(s.s0_5)
+            .child(
+                text(words)
+                    .font(t.ty.caption)
+                    .color(t.roles.text.dim.paint())
+                    .truncate(),
+            );
+        Some(match listing {
+            Listing::Unlisted => delay::after(note, delay::LIST_AFTER, t),
+            _ => note,
+        })
     }
 
     /// A project, state or kind heading: its name, what needs you under it,
@@ -327,3 +334,6 @@ impl Painter<'_, '_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

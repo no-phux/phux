@@ -77,7 +77,10 @@ pub(in crate::ui) enum Listing {
     Here,
     Live,
     Listed(Result<usize, String>),
+    /// Its first listing is out.
     Unlisted,
+    /// Paused in the machines sheet: never listed until it is resumed.
+    Paused,
 }
 
 /// The window's work as flat facts, and what each fact stands for.
@@ -216,7 +219,7 @@ impl<'a> Model<'a> {
                 .map(|id| {
                     let label = topology
                         .pane(id)
-                        .map_or_else(|| id.to_string(), crate::palette::pane_label);
+                        .map_or_else(|| "Pane".to_owned(), crate::palette::pane_label);
                     (id, label, ResourceKind::Terminal)
                 });
             let mirrors = (topology.documents.iter())
@@ -306,7 +309,7 @@ impl<'a> Model<'a> {
         }
         let machines = &desk.machines;
         let current = machines.current.as_ref();
-        let this = current.is_some().then_some((None, LOCAL, true));
+        let this = current.is_some().then_some((None, LOCAL, true, false));
         let others = (machines.hosts.iter())
             .filter(|h| Some(&h.name) != current)
             .map(|h| {
@@ -314,19 +317,24 @@ impl<'a> Model<'a> {
                     Some(h.name.clone()),
                     h.name.as_str(),
                     !h.ssh_only && !h.paused,
+                    h.paused,
                 )
             });
-        for (machine, label, dial) in this.into_iter().chain(others) {
+        for (machine, label, dial, paused) in this.into_iter().chain(others) {
             if self.hosts.iter().any(|h| h.name == label) {
                 continue;
             }
-            let listing = match machines.glances.get(&machine) {
+            // A paused machine is never listed (`Machines::peek`): it says
+            // so, and a listing from before the pause is out of date.
+            let glance = machines.glances.get(&machine).filter(|_| !paused);
+            let listing = match glance {
+                _ if paused => Listing::Paused,
                 Some(Ok(sessions)) => Listing::Listed(Ok(sessions.len())),
                 Some(Err(error)) => Listing::Listed(Err(error.clone())),
                 None => Listing::Unlisted,
             };
             let host = self.host(label, false, listing);
-            let Some(Ok(sessions)) = machines.glances.get(&machine) else {
+            let Some(Ok(sessions)) = glance else {
                 continue;
             };
             for glance in sessions {
