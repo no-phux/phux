@@ -130,7 +130,7 @@ fn the_full_matrix_packages_every_family_with_hashes_and_honest_status() {
     .unwrap();
     let manifest = fixture.produce(&required).unwrap();
     let cases = manifest["cases"].as_array().unwrap();
-    assert_eq!(cases.len(), 4099);
+    assert_eq!(cases.len(), 4147);
     let per_family: Vec<usize> = FAMILIES
         .iter()
         .map(|family| {
@@ -140,7 +140,7 @@ fn the_full_matrix_packages_every_family_with_hashes_and_honest_status() {
                 .count()
         })
         .collect();
-    assert_eq!(per_family, [404, 590, 2906, 120, 1, 78]);
+    assert_eq!(per_family, [404, 638, 2906, 120, 1, 78]);
     let case = cases.iter().find(|case| case["png"] == SUBJECT).unwrap();
     assert_eq!(case["physical"], json!([320, 568]));
     assert_eq!(case["scenario"], "exporter-owned scenario");

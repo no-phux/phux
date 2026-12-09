@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(unix)]
+mod colour;
+
 #[test]
 fn a_listing_moves_the_window_only_after_an_add() {
     let host = |name: &str| Host {

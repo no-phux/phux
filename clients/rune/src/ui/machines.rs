@@ -182,13 +182,19 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
     let mut group = row()
         .key(format!("machine-swatches-{name}"))
         .w_full()
-        .pl(GEOMETRY.nested)
         .pb(s.s1)
         .gap(s.icon_gap)
         .items_center()
         .flex_wrap()
         .role("radiogroup")
         .label(format!("Colour for {name}"));
+    group = if desk.phone.is_some() {
+        // Align the choices' touch targets with the host's colour control,
+        // not the desktop's nested text column.
+        group.px(Rhythm::list(true).metrics(t).pl)
+    } else {
+        group.pl(GEOMETRY.nested)
+    };
     // A scaled swatch must fit inside its own touch target, not its neighbours'.
     let side = if desk.phone.is_some() {
         grown(t.ty.caption, s.icon_gap)
@@ -443,6 +449,28 @@ fn outcome(words: String, tone: phux_design::Tone, t: &Tokens) -> El {
         .wrap()
 }
 
+/// Keep an expanded phone palette with the host it changes. The boundary is
+/// decorative: the row and its controls retain their own input and semantics.
+fn host_group(name: Option<&str>, host: El, desk: &Desk, t: &Tokens) -> El {
+    let here = name.unwrap_or(LOCAL);
+    let group = col()
+        .key(format!("machine-group-{here}"))
+        .w_full()
+        .min_w(0.0)
+        .gap(t.space.s1)
+        .child(host)
+        .children(picker(here, desk, t))
+        .children(checklist::checklist(name, desk, t));
+    if desk.phone.is_some() && desk.machines.picking.as_deref() == Some(here) {
+        group
+            .radius(t.radius.sm)
+            .border(t.space.hairline, t.roles.border.base.paint())
+            .pb(t.space.s1)
+    } else {
+        group
+    }
+}
+
 pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
@@ -454,14 +482,14 @@ pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
         .w_full()
         .gap(s.s1)
         .children(offer(desk, t))
-        .child(local_machine(desk, t))
-        .children(picker(LOCAL, desk, t))
-        .children(checklist::checklist(None, desk, t));
+        .child(host_group(None, local_machine(desk, t), desk, t));
     for host in &list.hosts {
-        body = body
-            .child(machine(host, desk, t))
-            .children(picker(&host.name, desk, t))
-            .children(checklist::checklist(Some(&host.name), desk, t));
+        body = body.child(host_group(
+            Some(&host.name),
+            machine(host, desk, t),
+            desk,
+            t,
+        ));
     }
     let phone = desk.phone.is_some();
     let head = |title| {
