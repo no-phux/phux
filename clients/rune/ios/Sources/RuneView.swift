@@ -1,7 +1,6 @@
 import UIKit
 import QuartzCore
 import Network
-import SafariServices
 
 @MainActor
 final class RuneView: UIView {
@@ -164,8 +163,17 @@ final class RuneView: UIView {
         resumeDrawing()
     }
 
+    /// A wake from the runtime (`WakeBox`): its news draws now when the
+    /// display link is idle (`FrameCadence.drawsNow`).
+    func runtimeWake() {
+        guard cadence.acceptsWake(timerScheduled: timer != nil) else { return }
+        if bridge != nil, cadence.drawsNow(linkPaused: displayLink?.isPaused != false) { drawFrame() }
+        else { resumeDrawing() }
+    }
+
     private func resumeDrawing() {
         guard active else { return }
+        if displayLink?.isPaused == true { cadence.unpaused() }
         displayLink?.isPaused = false
         if bridge == nil { setNeedsLayout() }
     }
@@ -209,6 +217,7 @@ final class RuneView: UIView {
             return
         }
         drawing = true
+        cadence.ticked()
         defer { drawing = false }
         do {
             // A cold tap from the card waits for the computer.
@@ -296,21 +305,6 @@ final class RuneView: UIView {
         attached = requests["attached"] as? Bool ?? false
         if qualification == nil { AgentCard.shared.update(requests["presence"]) }
         if requests["connection"] as? Bool == true { connectionRequested?() }
-    }
-
-    /// A link Rune forwarded from the computer, in the app's own browser:
-    /// the system one would background the app, and iOS would then suspend
-    /// the forward serving the page. With nothing to present over, the
-    /// system browser still beats not opening it at all.
-    private func browse(_ url: URL) {
-        guard var top = window?.rootViewController else {
-            UIApplication.shared.open(url)
-            return
-        }
-        while let next = top.presentedViewController { top = next }
-        let browser = SFSafariViewController(url: url)
-        browser.dismissButtonStyle = .done
-        top.present(browser, animated: true)
     }
 
     /// The pasteboard's text, or its image as an attachment to `request`.

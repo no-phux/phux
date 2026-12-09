@@ -19,6 +19,14 @@ precondition(cadence.nextWake(drew: false, after: .infinity) == 0.05)
 precondition(cadence.nextWake(drew: true, after: .nan) == nil)
 precondition(cadence.nextWake(drew: true, after: -1) == 0.001)
 precondition(cadence.nextWake(drew: true, after: 2) == 2)
+// Runtime news draws at once on an idle link, and on one unpaused that has
+// not ticked yet; a ticking link draws it at its next vsync.
+precondition(cadence.drawsNow(linkPaused: true))
+precondition(!cadence.drawsNow(linkPaused: false))
+cadence.unpaused()
+precondition(cadence.drawsNow(linkPaused: false))
+cadence.ticked()
+precondition(!cadence.drawsNow(linkPaused: false))
 
 let marker = "RUNE_IOS_INPUT_OK"
 let witness = "[[" + marker + "]]"
