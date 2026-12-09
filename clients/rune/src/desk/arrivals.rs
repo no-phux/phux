@@ -27,6 +27,9 @@ impl Desk {
             self.link.settling_until = self.clock + SETTLING;
         }
         let settling = self.clock < self.link.settling_until;
+        // The stage's waits and first picture fade on the window's clock,
+        // settling or not: they never ask the commit for motion.
+        self.tend_stage(tx);
         if arrived {
             self.note_row_order();
         }

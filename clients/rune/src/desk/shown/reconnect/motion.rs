@@ -23,16 +23,28 @@ fn header(rt: &rune::Runtime<Desk>) -> Vec<(String, [f32; 4], f32, f32, bool)> {
         .collect()
 }
 
-fn held_frame(rt: &rune::Runtime<Desk>) -> Vec<([f32; 4], f32, f32, bool)> {
-    rt.elements()
-        .into_iter()
-        .filter(|e| {
-            e.key
-                .as_deref()
-                .is_some_and(|key| key == "pane-@1" || key == "pane-host-@1" || key == "grid-@1")
-        })
-        .map(|e| (e.rect, e.opacity, e.scale, e.exiting))
+/// The held terminal's place, scale and whether it is leaving: what a
+/// recovery must never touch. Its opacity only dims while it can't update
+/// (`opacity`), and comes back.
+fn held_frame(rt: &rune::Runtime<Desk>) -> Vec<([f32; 4], f32, bool)> {
+    held_elements(rt)
+        .map(|e| (e.rect, e.scale, e.exiting))
         .collect()
+}
+
+fn held_elements(rt: &rune::Runtime<Desk>) -> impl Iterator<Item = rune::ElementInfo> {
+    rt.elements().into_iter().filter(|e| {
+        e.key
+            .as_deref()
+            .is_some_and(|key| key == "pane-@1" || key == "pane-host-@1" || key == "grid-@1")
+    })
+}
+
+/// The held terminal's grid's opacity as presented.
+fn opacity(rt: &rune::Runtime<Desk>) -> f32 {
+    held_elements(rt)
+        .find(|e| e.key.as_deref() == Some("grid-@1"))
+        .map_or(0.0, |e| e.opacity)
 }
 
 fn assert_header_separated(rt: &rune::Runtime<Desk>) {
@@ -111,22 +123,31 @@ fn steady_recovery(phone: bool, size: (f32, f32), reduced: bool, dark: bool) {
         assert_header_separated(&rt);
     }
 
+    let dimmed = opacity(&rt);
+    assert!(dimmed < 1.0 && dimmed > 0.5, "stale looks stale: {dimmed}");
+
     greet(&client);
     poll_frame(&mut rt);
     assert_eq!(rt.state.connection.status, Status::Attached);
     assert_eq!(client.selected_session(), Some(1));
+    let (mut seen, mut banner) = (dimmed, 1.0_f32);
     for _ in 0..60 {
         assert_eq!(
             held_frame(&rt),
             held,
-            "no recovery scale/fade or exiting copy"
+            "no recovery scale or exiting copy"
         );
         assert_eq!(header(&rt), title, "no overlapping outgoing header");
         assert_header_separated(&rt);
-        assert!(
-            rt.presented("reconnect-banner").is_none(),
-            "ready means clear now"
-        );
+        let now = opacity(&rt);
+        assert!(now >= seen - 1e-4, "it only brightens: {seen} then {now}");
+        seen = now;
+        // Ready, the banner fades out where it is, never coming back.
+        let going = rt.presented("reconnect-feedback").map_or(0.0, |(_, o)| o);
+        assert!(going <= banner + 1e-4, "{banner} then {going}");
+        banner = going;
         poll_frame(&mut rt);
     }
+    assert!((seen - 1.0).abs() < 1e-3, "back at full: {seen}");
+    assert!(rt.presented("reconnect-feedback").is_none(), "then gone");
 }

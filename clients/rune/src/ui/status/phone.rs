@@ -57,9 +57,14 @@ pub(super) fn repairs(desk: &Desk, standing: &Standing) -> bool {
     desk.unpaired() && matches!(standing, Standing::Unreachable(_))
 }
 
+/// Pairing again, `key`ed, when `standing` needs it (`repairs`).
+pub(super) fn repair(desk: &Desk, standing: &Standing, key: &'static str) -> Option<Act> {
+    repairs(desk, standing).then(|| pair_again(desk, key))
+}
+
 /// Back to where the host was added: the phone app's pairing, or a
 /// desktop's Hosts.
-pub(super) const fn pair_again(desk: &Desk, key: &'static str) -> Act {
+const fn pair_again(desk: &Desk, key: &'static str) -> Act {
     let label = if desk.native.is_some() {
         "Pair again"
     } else {
@@ -172,7 +177,7 @@ pub(super) fn stage(said: &Said<'_>, acts: &[Act], extra: Option<El>, t: &Tokens
 
 /// One remedy leads; further actions stay quieter. Shared by the cold-start
 /// stage and feedback over a retained terminal, with the same handlers.
-fn action_stack(acts: &[Act], t: &Tokens) -> El {
+pub(super) fn action_stack(acts: &[Act], t: &Tokens) -> El {
     col()
         .w_full()
         .gap(t.space.s2)
@@ -236,15 +241,12 @@ pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t
         .border(s.hairline, r.border.base.paint())
         .no_window_drag()
         .child(content);
-    super::super::motion::connection_notice(
-        col()
-            .key("reconnect-feedback")
-            .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
-            .px(s.s3)
-            .items_center()
-            .child(t.elevate(card, super::Tier::Raised)),
-        t,
-    )
+    col()
+        .key("reconnect-feedback")
+        .pin(Some(0.0), Some(banner_top(desk)), Some(0.0), Some(s.s3))
+        .px(s.s3)
+        .items_center()
+        .child(t.elevate(card, super::Tier::Raised))
 }
 
 /// A phone's empty list on the raised tier: its symbol, what is missing

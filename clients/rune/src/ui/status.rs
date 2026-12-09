@@ -1,7 +1,6 @@
 //! The window's words about itself: the status line, the bar an action
 //! waits in, and what stands in for a terminal that isn't there.
 
-use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
 use phux_protocol::ids::ResourceId;
@@ -12,7 +11,7 @@ use super::Tokens;
 
 use super::tokens::{MONO, Tier};
 use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
-use crate::desk::link::{Banner, Standing};
+use crate::desk::link::Standing;
 use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
 use crate::launch::INSTALL;
@@ -21,7 +20,10 @@ mod confirm;
 mod dead_end;
 mod phone;
 pub(in crate::ui) use phone::empty as phone_empty;
+mod banner;
 mod titlebar;
+mod wait;
+pub(super) use banner::banner;
 pub(super) use confirm::confirm_bar;
 pub(in crate::ui) use confirm::question_bar;
 #[cfg(test)]
@@ -49,18 +51,18 @@ fn updates_can_fix(standing: &Standing, remote: bool) -> bool {
         _ => false,
     }
 }
-/// What stands in for the terminal: the words, then what can be done.
-fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, String) {
-    // Every use below is mid-sentence, where the local label reads lowercase.
-    let machine = if machine == crate::machines::LOCAL {
-        if cfg!(target_os = "macos") {
-            "this Mac"
-        } else {
-            "this computer"
-        }
+/// `machine` mid-sentence, where this computer's label reads lowercase.
+fn mid_sentence(machine: &str) -> &str {
+    if machine == crate::machines::LOCAL {
+        crate::desk::link::here()
     } else {
         machine
-    };
+    }
+}
+
+/// What stands in for the terminal: the words, then what can be done.
+fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, String) {
+    let machine = mid_sentence(machine);
     match standing {
         Standing::Starting => ("Starting phux…", String::new()),
         Standing::Installing => (
@@ -286,46 +288,19 @@ const fn refresh_streams() -> Act {
     )
 }
 
-/// Before inventory and the first terminal arrive, launch has one face.
-/// These intermediate steps often complete between two frames.
-fn workspace_wait(phone: bool, t: &Tokens) -> El {
-    let font = if phone { t.phone.lead } else { t.ty.lead };
-    col()
-        .key("placeholder")
-        .w_full()
-        .max_w(STATUS.placeholder_w)
-        .px(t.space.sheet_pad)
-        .gap(t.space.s2)
-        .items_center()
-        .child(
-            rune::icon(&icons::PROMPT, t.icon.size.lg)
-                .color(t.roles.text.dim.paint())
-                .a11y_hidden(),
-        )
-        .child(
-            text("Opening workspace…")
-                .key("placeholder-title")
-                .font(font.medium())
-                .color(t.roles.text.text.paint())
-                .align(rune::Align::Center)
-                .wrap()
-                .role("status"),
-        )
-}
-
 fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
     let native = desk.native.is_some();
     // The phone app has no updater, and its other computers are in its host.
     let updates = !native && updates_can_fix(standing, desk.machines.current.is_some());
-    let repair = phone::repairs(desk, standing);
     // A native phone pairs with one computer at a time, as its palette says.
     let elsewhere = if native {
         "Change computer…"
     } else {
         "Other hosts…"
     };
+    let repair = phone::repair(desk, standing, "placeholder-pair");
+    let repairs = repair.is_some();
     repair
-        .then(|| phone::pair_again(desk, "placeholder-pair"))
         .into_iter()
         .chain(remedy(standing, updates))
         .chain((*standing == Standing::OpeningStalled).then(|| choose_terminal().secondary()))
@@ -335,7 +310,7 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
         // A server updated from elsewhere never says so.
         .chain(updates.then(retry))
         // Pairing again already goes where the phone's computers are.
-        .chain((!repair).then(|| {
+        .chain((!repairs).then(|| {
             Act::new(elsewhere, "placeholder-machines", Desk::toggle_machines).secondary()
         }))
         .collect()
@@ -344,10 +319,9 @@ fn stage_actions(desk: &Desk, standing: &Standing) -> Vec<Act> {
 /// What stands in for the terminal, and what can be done about it.
 pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
     let standing = desk.standing();
-    if matches!(standing, Standing::Starting | Standing::Opening)
-        || (matches!(standing, Standing::Connecting(_)) && !desk.connection_wait_is_slow())
-    {
-        return workspace_wait(desk.phone.is_some(), t);
+    // A wait that ends on its own is the stage's (`stage_wait`).
+    if crate::desk::link::waits(&standing) {
+        return rune::el();
     }
     let (title, detail) = said(desk, &standing);
     let failed = matches!(
@@ -380,25 +354,55 @@ pub(super) fn placeholder(desk: &Desk, t: &Tokens) -> El {
     dead_end::desktop(desk, said, &acts, extra, t)
 }
 
+/// The stage's wait over panes that have no picture yet, or fading out
+/// over the first one, centred where the placeholder stood.
+pub(super) fn stage_wait(desk: &Desk, t: &Tokens) -> Option<El> {
+    let stage = &desk.link.stage;
+    // It comes and goes whole, at the step it was first drawn at.
+    let (face, playing) = if stage.visible {
+        let playing = (stage.step == stage.first).then_some(&stage.fade);
+        (wait::shown(desk, &desk.standing(), t), playing)
+    } else {
+        let (_, _, leaving) = stage.leaving.as_ref()?;
+        (wait::leaving(desk, t)?, Some(leaving))
+    };
+    let wait = rune::el()
+        .key("stage-wait")
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
+        .child(face);
+    Some(match playing {
+        Some(playing) => super::motion::faded(wait, playing, t.motion.press, t),
+        None => wait,
+    })
+}
+
 /// Feedback in one pane whose first frame has not arrived. Leave a new split
-/// quiet during the brief wait its neighbor is already moving through.
+/// quiet during the brief wait its neighbor is already moving through, and
+/// every pane quiet while the stage says it for them all. Once shown, it
+/// fades in and stays a moment, so it never blinks.
 pub(super) fn opening(desk: &Desk, id: &ResourceId, p: &Tokens) -> Option<El> {
     if desk.opening_stalled(Some(id)) {
         return Some(stalled_pane(desk, p));
     }
-    desk.opening_visible(id).then(|| {
-        let font = if desk.phone.is_some() {
-            p.phone.body
-        } else {
-            p.ty.caption
-        };
-        text("Opening pane…")
-            .key("pane-opening")
-            .font(font)
-            .color(p.roles.text.dim.paint())
-            .align(rune::Align::Center)
-            .wrap()
-            .role("status")
+    if desk.link.stage.visible || !(desk.opening_visible(id) || desk.pane_wait_holds(id)) {
+        return None;
+    }
+    let font = if desk.phone.is_some() {
+        p.phone.body
+    } else {
+        p.ty.caption
+    };
+    let words = text("Opening pane…")
+        .key("pane-opening")
+        .font(font)
+        .color(p.roles.text.dim.paint())
+        .align(rune::Align::Center)
+        .wrap()
+        .role("status");
+    Some(match desk.link.stage.panes.waits.get(id) {
+        Some((_, fade)) => super::motion::faded(words, fade, p.motion.press, p),
+        None => words,
     })
 }
 
@@ -424,85 +428,6 @@ fn stalled_pane(desk: &Desk, p: &Tokens) -> El {
         failed: false,
     };
     phone::stage(&said, &actions, None, p)
-}
-
-/// Over panes that have stopped updating: what happened, and a way to act.
-/// It floats, so it never resizes a terminal. On the raised tier, opaque.
-pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
-    let t = p;
-    let s = &t.space;
-    let banner = desk.banner()?;
-    let machine = desk.machines.label();
-    let remote = desk.machines.current.is_some();
-    let (lost, why) = match &banner {
-        // Short, so a narrow window still shows the state.
-        Banner::Reconnecting(why) => (format!("Reconnecting to {machine}…"), why.clone()),
-        Banner::Stuck(standing) => said(desk, standing),
-    };
-    // The phone app has no updater to check with.
-    let update = desk.native.is_none()
-        && matches!(&banner, Banner::Stuck(standing) if updates_can_fix(standing, remote));
-    let repair = matches!(&banner, Banner::Stuck(standing) if phone::repairs(desk, standing));
-    let actions: Vec<Act> = update
-        .then(|| {
-            Act::new("Check for updates", "banner-update", |d| {
-                d.updater.check_now();
-            })
-        })
-        .into_iter()
-        .chain(repair.then(|| phone::pair_again(desk, "banner-pair")))
-        .chain([Act::new("Retry", "banner-retry", Desk::reconnect)])
-        .collect();
-    if desk.phone.is_some() {
-        return Some(phone::banner(desk, lost, why, &actions, p));
-    }
-    let fill = t.roles.layer.overlay.paint();
-    let surface = row()
-        .key("reconnect-banner")
-        .on_drag(keep_from_pane)
-        .w_full()
-        .max_w(if update {
-            STATUS.update_banner_w
-        } else {
-            STATUS.banner_w
-        })
-        .px(s.card_inset)
-        .py(s.s2)
-        .gap(s.s3)
-        .radius(t.radius.md)
-        .continuous_corners()
-        .items_center()
-        .fill(fill)
-        .child(crate::host_color::dot(machine, s.s2, fill))
-        .child(
-            col()
-                .gap(s.s0_5)
-                .grow(1.0)
-                .min_w(0.0)
-                .child(
-                    text(lost)
-                        .font(t.ty.label.semibold())
-                        .color(t.roles.text.text.paint())
-                        .truncate(),
-                )
-                .child(
-                    text(why)
-                        .font(t.ty.caption)
-                        .color(t.roles.text.dim.paint())
-                        .wrap(),
-                ),
-        )
-        .children(Act::prioritized(&actions).map(|act| act.button(t)));
-    Some(super::motion::connection_notice(
-        col()
-            .key("reconnect-feedback")
-            .absolute(0.0, phone::banner_top(desk))
-            .w_full()
-            .px(s.s3)
-            .items_center()
-            .child(Surface::new(Tier::Raised).dress(surface, t)),
-        t,
-    ))
 }
 
 #[cfg(test)]

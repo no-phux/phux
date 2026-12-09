@@ -473,17 +473,29 @@ fn a_failed_search_keeps_what_the_updater_manages() {
 #[test]
 fn transport_errors_read_as_words() {
     assert_eq!(
-        plainly("connect: Connection refused (os error 61)"),
+        plainly("connect: Connection refused (os error 61)", None),
         "The server isn't answering."
     );
+    // A silent server here is started again; one elsewhere is named.
+    let silent = "connect: no answer within the initial budget";
     assert_eq!(
-        plainly("connect: no answer within the initial budget"),
-        "No answer from the host. Check that it's up and its network is connected."
+        plainly(silent, None),
+        format!(
+            "phux on {} stopped answering; it's being restarted.",
+            super::here()
+        )
     );
-    assert!(plainly("websocket: 401 pairing token refused").contains("no longer accepts"));
-    assert!(plainly(QUIC_REFUSED).contains("no longer accepts"));
+    assert_eq!(
+        plainly(silent, Some("devbox")),
+        "No answer from devbox. Check that it's awake and on the network."
+    );
+    assert!(
+        plainly("websocket: 401 pairing token refused", Some("devbox"))
+            .contains("no longer accepts")
+    );
+    assert!(plainly(QUIC_REFUSED, None).contains("no longer accepts"));
     // Words nothing recognises wait behind Details.
-    assert_eq!(plainly("something new"), "phux didn't answer.");
+    assert_eq!(plainly("something new", None), "phux didn't answer.");
 }
 
 #[test]

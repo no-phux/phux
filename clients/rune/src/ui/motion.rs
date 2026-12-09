@@ -12,7 +12,9 @@ use rune::{Edge, Effect, El, SpringPair, Transition, Vec2};
 use super::tokens::Tokens;
 
 mod drag;
+mod fade;
 pub(crate) use drag::{carried, stance};
+pub(crate) use fade::{Fade, dimmed, faded, risen};
 
 /// `transition` as the window plays it: whole under Reduce Motion, where
 /// it lands in the frame it starts, fade and all.
@@ -30,17 +32,17 @@ pub(crate) fn fade(t: &Tokens) -> Transition {
     gate(t, Transition::opacity())
 }
 
-/// Connection feedback follows an input's motion, never forcing a background
-/// reconnect to animate the workspace. Automatic recovery clears it at once.
-pub(crate) fn connection_notice(e: El, t: &Tokens) -> El {
+/// Connection feedback rises a few points as it fades in, and fades out
+/// where it is, on the window's clock (`fade`): it comes and goes with a
+/// background reconnect, which never asks the workspace to animate.
+pub(crate) fn connection_notice(e: El, fade: &Fade, t: &Tokens) -> El {
     // The card and its text are one surface; their children have no
     // independent entrance when the card itself is already doing the work.
-    let e = e.instant_changes();
-    if t.motion.reduced {
-        e.instant_entrances().transition(Transition::none())
-    } else {
-        e.transition(fade_on(t.motion.press, t))
-    }
+    let e = e
+        .instant_changes()
+        .instant_entrances()
+        .transition(Transition::none());
+    risen(e, fade, t.space.s1, t.motion.control, t)
 }
 
 /// The share of an entrance's presence its fade runs over, from its start.

@@ -33,6 +33,8 @@ impl Desk {
                 .and_then(|shown| self.connection.resources.entries.get(&shown.resource))
                 .map(|document| document.record.key)
         });
+        // The picture stays on screen until the new connection's own lands.
+        let held = self.hold_picture(policy == Replacement::Machine);
         // Releases must target the old views/client, never their replacements.
         self.phone_interrupted();
         self.release_capture();
@@ -42,6 +44,9 @@ impl Desk {
         self.retire_session_creation();
         let next = self.connection.successor();
         let mut old = std::mem::replace(&mut self.connection, next);
+        self.link.stage.held = held;
+        // Panes on their way to a first frame are the new connection's.
+        self.link.stage.panes = super::PaneFades::default();
         old.resources.carry_images(&mut self.connection.resources);
         if policy == Replacement::Retry {
             self.connection.resources.returning = returning;
@@ -52,6 +57,39 @@ impl Desk {
         }
         self.reset_connection_interactions(policy);
         self.generation += 1;
+    }
+
+    /// A window that has heard this server before: no first-run tour.
+    #[cfg(test)]
+    pub(crate) const fn heard_before(&mut self) {
+        self.link.heard = true;
+    }
+
+    /// A client dialed as `connect` dials one, its theme installed: the
+    /// motion gate's server is a fixture it attaches itself.
+    #[cfg(test)]
+    pub(crate) fn attach_undialed(&mut self, client: std::sync::Arc<phux_client_runtime::Client>) {
+        self.connection.client = Some(client);
+        self.apply_theme();
+    }
+
+    /// Retry as the banner's Retry does on an ended client, onto `client`.
+    #[cfg(test)]
+    pub(crate) fn retry_undialed(&mut self, client: std::sync::Arc<phux_client_runtime::Client>) {
+        self.renew();
+        self.attach_undialed(client);
+    }
+
+    /// Move to `machine` as the machines sheet does, onto `client`.
+    #[cfg(test)]
+    pub(crate) fn switch_undialed(
+        &mut self,
+        machine: &str,
+        client: std::sync::Arc<phux_client_runtime::Client>,
+    ) {
+        self.replace_connection(Replacement::Machine);
+        self.machines.current = Some(machine.to_owned());
+        self.attach_undialed(client);
     }
 
     fn reset_connection_interactions(&mut self, policy: Replacement) {

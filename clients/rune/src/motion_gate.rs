@@ -29,6 +29,7 @@ mod chrome;
 mod film;
 mod gestures;
 mod history;
+mod launch;
 mod overlays;
 mod panes;
 mod phone;
@@ -257,6 +258,7 @@ fn motion_gate() {
         chrome::cells(),
         gestures::cells(),
         history::cells(),
+        launch::cells(),
         overlays::cells(),
         panes::cells(),
         phone::cells(),
@@ -278,6 +280,7 @@ fn motion_gate() {
         chrome::allow(),
         gestures::allow(),
         history::allow(),
+        launch::allow(),
         overlays::allow(),
         panes::allow(),
         phone::allow(),

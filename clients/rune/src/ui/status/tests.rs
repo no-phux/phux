@@ -4,10 +4,21 @@ use super::*;
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
 
+/// `secs` of a window's frames, each committing what its poll tended.
+fn frames(rt: &mut rune::Runtime<Desk>, secs: f64) {
+    use crate::test_support::drive::TICK;
+    for _ in 0..crate::num::sat_usize((secs / TICK).round()) {
+        rt.update(|_, _| {});
+        rt.frame(TICK);
+    }
+}
+
+/// A launch says nothing for its first moment, then one message whose
+/// title stays put as it says more: that it is slow, then what can be
+/// done. The first terminal takes its place.
 #[test]
 fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
     use crate::test_support::{drive, live, terminal::Replica};
-    use std::time::Duration;
 
     for (phone, size, sidebar) in [
         (false, (1100.0, 720.0), true),
@@ -23,22 +34,38 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
         let layout = desk.connection.layout.take();
         desk.connection.status = Status::Connecting;
         let mut rt = live::live(desk, size, rune::Env::new(true, 1.0));
+        frames(&mut rt, 0.2);
+        assert!(
+            rt.find("placeholder").is_none(),
+            "a wait that may end at once shows nothing"
+        );
+        frames(&mut rt, 0.2);
         let wait = drive::rect(&rt, "placeholder-title");
         let stage_key = if phone { "phone-stage" } else { "terminal" };
         let terminal = drive::rect(&rt, stage_key);
         assert!(rt.find("link-connecting").is_none());
         assert!(rt.find("phone-keyboard").is_none());
+        assert!(rt.find("placeholder-detail").is_none());
         assert!(rt.find("placeholder-machines").is_none());
 
         rt.update(|d, _| d.connection.status = Status::Attached);
-        rt.frame(drive::TICK);
+        frames(&mut rt, 3.0);
         assert_eq!(drive::rect(&rt, "placeholder-title"), wait);
+        assert!(rt.find("placeholder-detail").is_some(), "slow says so");
+        assert!(rt.find("placeholder-machines").is_none());
+
+        rt.update(|d, _| d.connection.status = Status::Connecting);
+        frames(&mut rt, 5.0);
+        assert_eq!(drive::rect(&rt, "placeholder-title"), wait, "never moves");
+        assert!(rt.find("placeholder-retry").is_some());
+        assert!(rt.find("placeholder-machines").is_some());
 
         rt.update(move |d, _| {
+            d.connection.status = Status::Attached;
             d.connection.shown = shown;
             d.connection.layout = layout;
         });
-        rt.frame(drive::TICK);
+        frames(&mut rt, 0.5);
         assert!(rt.presented("placeholder-title").is_none());
         assert_eq!(drive::rect(&rt, stage_key), terminal);
         assert!(
@@ -46,16 +73,6 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
                 .is_some()
         );
         assert!(rt.find("phone-keyboard").is_none());
-
-        rt.update(|d, _| {
-            d.connection.shown = None;
-            d.connection.layout = None;
-            d.connection.status = Status::Connecting;
-            d.link.down_for(Duration::from_secs(2));
-        });
-        rt.frame(drive::TICK);
-        assert!(rt.find("placeholder-retry").is_some());
-        assert!(rt.find("placeholder-machines").is_some());
     }
 }
 
