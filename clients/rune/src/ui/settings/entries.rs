@@ -295,8 +295,8 @@ const DEVELOPER_MODE: Spec = Spec {
     title: "Developer mode",
     detail: |_| {
         "Tools for people working on phux: a performance overlay over the panes, \
-         and Copy Settings as TOML and Galaxy in the menus. Also applies to phux in \
-         the terminal."
+         and Copy Settings as TOML and Galaxy in the menus. Also applies to the phux \
+         command line."
     },
     aliases: "debug performance overlay perf observability advanced",
     shown: always,
