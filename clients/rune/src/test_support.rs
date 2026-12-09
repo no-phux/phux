@@ -54,6 +54,13 @@ pub(crate) fn runtime<S: 'static>(
     )
 }
 
+/// Play `rt` for `seconds`, a 60 Hz frame at a time, with no input.
+pub(crate) fn play<S: 'static>(rt: &mut Runtime<S>, seconds: f64) {
+    for _ in 0..crate::num::sat_u32((seconds * 60.0).ceil()) {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
 /// The app's own view of `desk`, dark, in `viewport` at `scale`.
 pub(crate) fn app(desk: Desk, viewport: (f32, f32), scale: f32) -> Runtime<Desk> {
     runtime(desk, crate::ui::view, viewport, Env::new(true, scale))

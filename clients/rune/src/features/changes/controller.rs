@@ -17,12 +17,14 @@ pub struct Changes {
     /// The requests whose answers count; zero when none is out.
     status_request: u32,
     diff_request: u32,
-    /// The files, or why there are none. `None` while the status loads.
+    /// The files, or why there are none. `None` until the first status
+    /// answer; a refresh keeps the last one on screen until the next.
     pub listing: Option<Result<Listing, String>>,
     pub picked: usize,
     /// The file a refresh keeps picked, if the new status still lists it.
     keep: Option<(String, CheckoutArea)>,
-    /// The picked file's diff, or why there is none. `None` while it loads.
+    /// The picked file's diff, or why there is none. `None` until the
+    /// first one; a pick or refresh keeps it, stale, until the next.
     pub diff: Option<Result<Diff, String>>,
 }
 
@@ -46,17 +48,30 @@ impl Changes {
         }
     }
 
-    /// Read once; the diff follows the status answer, never a timer.
+    /// A status read is out over a listing already shown: the sheet keeps
+    /// it, and says so in its Refresh button.
+    pub const fn refreshing(&self) -> bool {
+        self.status_request != 0 && self.listing.is_some()
+    }
+
+    /// The diff on screen is the last one, while a newer one is read.
+    pub const fn diff_stale(&self) -> bool {
+        self.diff.is_some() && (self.diff_request != 0 || self.status_request != 0)
+    }
+
+    /// Read once; the diff follows the status answer, never a timer. What
+    /// is on screen stays there until the answer replaces it.
     pub fn refresh(&mut self, client: Option<&Client>, connected: bool) {
         self.keep = self
             .rows()
             .get(self.picked)
             .map(|row| (row.path.clone(), row.area));
         self.diff_request = 0;
-        self.diff = None;
         self.status_request = self.ask(client, CheckoutRequest::Status);
-        self.listing =
-            (self.status_request == 0).then(|| Err(presentation::unsent(connected).to_owned()));
+        if self.status_request == 0 {
+            self.listing = Some(Err(presentation::unsent(connected).to_owned()));
+            self.diff = None;
+        }
     }
 
     fn ask(&self, client: Option<&Client>, request: CheckoutRequest) -> u32 {
@@ -76,13 +91,14 @@ impl Changes {
         };
         let (path, area) = (row.path.clone(), row.area);
         self.diff_request = self.ask(client, CheckoutRequest::Diff { path, area });
-        self.diff = match (self.diff_request, area) {
+        // A request out keeps the last diff on screen, stale, until it answers.
+        match (self.diff_request, area) {
             (0, CheckoutArea::Unknown) => {
-                Some(Err("This version can't show that kind of change.".into()))
+                self.diff = Some(Err("This version can't show that kind of change.".into()));
             }
-            (0, _) => Some(Err(presentation::unsent(connected).to_owned())),
-            _ => None,
-        };
+            (0, _) => self.diff = Some(Err(presentation::unsent(connected).to_owned())),
+            _ => {}
+        }
     }
 
     /// Drain the runtime's replies; stale or closed-panel requests don't count.

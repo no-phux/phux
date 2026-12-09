@@ -6,15 +6,15 @@
 //! syntax hues, so the runs stay phux's own on the tokens.
 
 use rune::{Color, Cursor, El, col, el, row, text};
-use rune_kit::{ButtonVariant, Spinner};
+use rune_kit::ButtonVariant;
 
 use super::controller::Changes;
-use super::presentation::{Diff, Line, Listing, Row};
+use super::presentation::{Line, Listing, Row};
 use crate::desk::Desk;
 use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::CHANGES as EXTENTS;
-use crate::ui::{Paint, Sheet, Size, Tokens, button, lifted};
+use crate::ui::{Paint, Sheet, Size, Tokens, button, delay, lifted};
 
 fn note(words: &str, t: &Tokens) -> El {
     text(words.to_owned())
@@ -42,20 +42,20 @@ fn message(title: &'static str, detail: &str, t: &Tokens) -> El {
         .child(note(detail, t))
 }
 
+/// Said only once the read takes long enough to notice; until then the
+/// place it fills is blank, at its size.
 fn loading(title: &'static str, t: &Tokens) -> El {
-    row()
-        .key("changes-message")
+    let said = row()
+        .key("changes-loading")
         .w_full()
         .padding(t.space.sheet_pad)
         .gap(t.space.s2)
         .items_center()
-        .child(
-            Spinner::new()
-                .size(t.icon.size.sm)
-                .color(t.roles.text.dim.paint())
-                .build(&t.kit)
-                .a11y_hidden(),
-        )
+        .child(delay::spinner(
+            "changes-loading-spinner",
+            t.icon.size.sm,
+            t,
+        ))
         .child(
             text(title)
                 .min_w(0.0)
@@ -64,7 +64,8 @@ fn loading(title: &'static str, t: &Tokens) -> El {
                 .font(t.ty.label)
                 .color(t.roles.text.dim.paint())
                 .role("status"),
-        )
+        );
+    delay::shown(said, t)
 }
 
 fn scrolls(key: &'static str) -> El {
@@ -222,7 +223,8 @@ fn run(kind: Line, lines: &str, t: &Tokens) -> El {
     )
 }
 
-fn diff_pane(file: &Row, diff: Option<&Result<Diff, String>>, t: &Tokens) -> El {
+fn diff_pane(file: &Row, changes: &Changes, t: &Tokens) -> El {
+    let diff = changes.diff.as_ref();
     let pane = scrolls("changes-diff")
         .grow(1.0)
         .min_w(0.0)
@@ -243,27 +245,94 @@ fn diff_pane(file: &Row, diff: Option<&Result<Diff, String>>, t: &Tokens) -> El 
                     .child(note(words, t).key("changes-message"))
             }))
             .child(
-                col()
-                    .key(crate::desk::DIFF_SELECTION)
-                    .w_full()
-                    .py(t.space.s2)
-                    .selection_group(true)
-                    .children(diff.runs.iter().map(|(kind, lines)| run(*kind, lines, t))),
+                el().w_full()
+                    .child(
+                        col()
+                            .key(crate::desk::DIFF_SELECTION)
+                            .w_full()
+                            .py(t.space.s2)
+                            .selection_group(true)
+                            .children(diff.runs.iter().map(|(kind, lines)| run(*kind, lines, t))),
+                    )
+                    // The last diff stays while the next is read, dimmed
+                    // once that takes long enough to notice.
+                    .children(
+                        changes
+                            .diff_stale()
+                            .then(|| delay::veil("changes-diff-stale", t)),
+                    ),
             ),
     }
 }
 
-fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
+/// The summary line over the columns: blank, at its height, until the
+/// first answer says what it is.
+fn summary(words: Option<&str>, t: &Tokens) -> El {
     let s = &t.space;
-    let r = &t.roles;
-    let summary = text(listing.summary.clone())
-        .key("changes-summary")
+    let line = text(words.unwrap_or(" ").to_owned())
         .w_full()
         .px(s.sheet_pad)
         .py(s.s2)
         .font(t.ty.caption)
-        .color(r.text.dim.paint())
+        .color(t.roles.text.dim.paint())
         .wrap_anywhere();
+    match words {
+        Some(_) => line.key("changes-summary"),
+        None => line.key("changes-summary-blank").a11y_hidden(),
+    }
+}
+
+/// The files on the left, `right` beside them, at the body's full height.
+fn columns(files: Vec<El>, right: El, t: &Tokens) -> El {
+    let s = &t.space;
+    let r = &t.roles;
+    row()
+        .key("changes-columns")
+        .w_full()
+        .h(EXTENTS.body_h)
+        .child(
+            scrolls("changes-files")
+                // Keep most of the available width for the diff, even at
+                // the desktop minimum, without wasting it on a wide rail.
+                .w_frac(0.4)
+                .max_w(EXTENTS.list_w)
+                .min_w(0.0)
+                .padding(s.s2)
+                .fill(r.layer.sidebar.paint())
+                .role("listbox")
+                .label("Changed files")
+                .children(files),
+        )
+        .child(
+            el().w(s.hairline)
+                .h_full()
+                .fill(r.border.base.paint())
+                .a11y_hidden(),
+        )
+        .child(right)
+}
+
+/// The summary, a rule, and what goes under them.
+fn framed(summary: El, body: El, t: &Tokens) -> El {
+    col()
+        .w_full()
+        .child(summary)
+        .child(rune::rule(t.space.hairline, t.roles.border.base.paint()).w_full())
+        .child(body)
+}
+
+/// Before the first answer: the sheet at the size its answer will most
+/// likely have, its columns empty, so the files arrive into place.
+fn first_read(t: &Tokens) -> El {
+    let right = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .h_full()
+        .child(loading("Reading checkout…", t));
+    framed(summary(None, t), columns(Vec::new(), right, t), t)
+}
+
+fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
     let result = listing.rows.get(changes.picked).map_or_else(
         || {
             message(
@@ -274,48 +343,20 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
             .role("status")
         },
         |file| {
-            row()
-                .w_full()
-                .h(EXTENTS.body_h)
-                .child(
-                    scrolls("changes-files")
-                    // Keep most of the available width for the diff, even at
-                    // the desktop minimum, without wasting it on a wide rail.
-                    .w_frac(0.4)
-                    .max_w(EXTENTS.list_w)
-                    .min_w(0.0)
-                    .padding(s.s2)
-                    .fill(r.layer.sidebar.paint())
-                    .role("listbox")
-                    .label("Changed files")
-                    .children(listing.rows.iter().enumerate().map(|(i, file)| {
-                        file_row(file, i, i == changes.picked, t)
-                    })),
-                )
-                .child(
-                    el().w(s.hairline)
-                        .h_full()
-                        .fill(r.border.base.paint())
-                        .a11y_hidden(),
-                )
-                .child(diff_pane(file, changes.diff.as_ref(), t))
+            let files = (listing.rows.iter().enumerate())
+                .map(|(i, file)| file_row(file, i, i == changes.picked, t))
+                .collect();
+            columns(files, diff_pane(file, changes, t), t)
         },
     );
-    col()
-        .w_full()
-        .child(summary)
-        .child(rune::rule(s.hairline, r.border.base.paint()).w_full())
-        .child(result)
+    framed(summary(Some(&listing.summary), t), result, t)
 }
 
-pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
-    let changes = &desk.connection.changes;
-    let body = match &changes.listing {
-        None => loading("Reading checkout…", t),
-        Some(Err(words)) => message("Couldn’t read checkout", words, t).role("alert"),
-        Some(Ok(listing)) => review(listing, changes, t),
-    };
-    let refresh = button(
+/// Refresh, and beside it, once a refresh takes long enough to notice, the
+/// spinner that says it is under way. Its place is kept either way, so the
+/// button never moves.
+fn refresh(changes: &Changes, t: &Tokens) -> El {
+    let press = button(
         "changes-refresh",
         "Refresh",
         ButtonVariant::Outline,
@@ -323,12 +364,32 @@ pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
         t,
     )
     .on_press(Desk::refresh_changes);
+    let size = t.icon.size.sm;
+    let slot = el().size(size, size).center().children(
+        changes
+            .refreshing()
+            .then(|| delay::spinner("changes-refreshing", size, t)),
+    );
+    row()
+        .items_center()
+        .gap(t.space.s2)
+        .child(slot)
+        .child(press)
+}
+
+pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
+    let changes = &desk.connection.changes;
+    let body = match &changes.listing {
+        None => first_read(t),
+        Some(Err(words)) => message("Couldn’t read checkout", words, t).role("alert"),
+        Some(Ok(listing)) => review(listing, changes, t),
+    };
     let picks = (!changes.rows().is_empty()).then_some(("↑↓", "pick file"));
     let hints = picks
         .into_iter()
         .chain([("r", "refresh"), ("esc", "close")]);
     Sheet::new("changes", "Changes", SheetWidth::Split, Desk::close_changes)
-        .aside(refresh)
+        .aside(refresh(changes, t))
         .flush()
         .hints(hints.collect())
         .build(desk, body, t)
