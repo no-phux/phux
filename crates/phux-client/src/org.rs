@@ -33,9 +33,7 @@ pub use relaunch_approval::{approve_relaunch, prepare_relaunch};
 mod session_workflows;
 mod verbs;
 
-pub use inventory::{
-    KeyMatch, KeyNames, OrgInventory, StoppedPane, arrangement, fetch, fetch_from_socket,
-};
+pub use inventory::{KeyMatch, KeyNames, OrgInventory, arrangement, fetch, fetch_from_socket};
 pub use session_workflows::{
     attach_target_for_receipt, create_session, ensure_session, session_inventory_for_receipt,
 };

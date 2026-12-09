@@ -208,8 +208,7 @@ pub(crate) fn ambiguous_target(message: String) -> Refusal {
 }
 
 /// The refusal for a miss: a session whose panes wait for `phux restore`
-/// says so, as does one still listed with nothing running; anything else
-/// is the ordinary (or partial-view) miss.
+/// says so; anything else is the ordinary (or partial-view) miss.
 async fn miss(
     socket_path: &Path,
     selector: &Selector,
@@ -218,18 +217,10 @@ async fn miss(
     let target = selector.to_string();
     if degradation.is_complete()
         && let Ok(inventory) = phux_client::org::fetch_from_socket(socket_path).await
+        && let Some(session) = inventory.awaiting_restore(selector)
     {
-        let err = inventory.awaiting_restore(selector).map_or_else(
-            || {
-                inventory.stopped_session(selector).map(|(session, pane)| {
-                    phux_client::contract::no_running_pane(session, pane.as_ref())
-                })
-            },
-            |session| Some(phux_client::contract::awaiting_restore(&target, session)),
-        );
-        if let Some(err) = err {
-            return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE);
-        }
+        let err = phux_client::contract::awaiting_restore(&target, session);
+        return Refusal::from_error(err, crate::exit_codes::EXIT_FAILURE);
     }
     partial::target_miss_keeping_status(Some(&target), degradation)
 }

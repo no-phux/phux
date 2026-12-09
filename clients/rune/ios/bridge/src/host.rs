@@ -10,6 +10,8 @@ use phux_rune::mobile::{self, Input, Operation, State, rune};
 use rune::embed::LayerHost;
 use serde_json::{Value, json};
 
+mod system;
+
 type Callback = extern "C" fn(*mut c_void);
 thread_local! { static ERROR: RefCell<String> = const { RefCell::new(String::new()) }; }
 
@@ -470,89 +472,6 @@ pub unsafe extern "C" fn phux_rune_ios_attach(
         let data =
             (!data.is_null()).then(|| unsafe { std::slice::from_raw_parts(data, length) }.to_vec());
         mobile::attach(host.layer.runtime_mut(), id, extension, data);
-        Ok(())
-    });
-}
-
-/// The system keyboard's overlap of the surface, in points: `target`
-/// where it settles, `presented` where it is drawn this frame.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_keyboard(pointer: *mut c_void, target: f64, presented: f64) {
-    attempt(|| {
-        if !(target.is_finite() && presented.is_finite()) {
-            return Err("Non-finite keyboard edge.".into());
-        }
-        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
-        mobile::keyboard(rt, target as f32, presented as f32);
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_path_changed(pointer: *mut c_void) {
-    attempt(|| {
-        mobile::path_changed(unsafe { host(pointer)? }.layer.runtime_mut());
-        Ok(())
-    });
-}
-
-/// The host's pinch, `scale` since it began at (`x`, `y`).
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_pinch(
-    pointer: *mut c_void,
-    phase: u32,
-    scale: f64,
-    x: f64,
-    y: f64,
-) {
-    attempt(|| {
-        let phase = match phase {
-            0 => rune::TouchPhase::Started,
-            1 => rune::TouchPhase::Moved,
-            2 => rune::TouchPhase::Ended,
-            3 => rune::TouchPhase::Cancelled,
-            _ => return Err("Invalid pinch phase.".into()),
-        };
-        if ![scale, x, y].iter().all(|v| v.is_finite()) || scale <= 0.0 {
-            return Err("Non-finite pinch.".into());
-        }
-        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
-        mobile::pinch(rt, phase, scale as f32, x as f32, y as f32);
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_active(pointer: *mut c_void, active: bool) {
-    attempt(|| {
-        let host = unsafe { host(pointer)? };
-        host.input.cancel_preedit(host.layer.runtime_mut());
-        host.input.retire();
-        mobile::set_active(host.layer.runtime_mut(), active);
-        Ok(())
-    });
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn phux_rune_ios_traits(
-    pointer: *mut c_void,
-    dark: bool,
-    reduced_motion: bool,
-    increased_contrast: bool,
-    reduce_transparency: bool,
-    bold_text: bool,
-    content_size: *const c_char,
-    assistive: bool,
-) {
-    attempt(|| {
-        // An unreadable category reads as the default size.
-        let content_size = unsafe { text(content_size) }.unwrap_or_default();
-        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
-        rt.set_system_dark(dark);
-        rt.set_system_reduced_motion(reduced_motion);
-        rt.set_system_increased_contrast(increased_contrast);
-        mobile::set_accessibility(rt, reduce_transparency, bold_text, content_size);
-        mobile::set_assistive(rt, assistive);
         Ok(())
     });
 }

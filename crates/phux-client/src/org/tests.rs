@@ -172,46 +172,6 @@ async fn a_session_waiting_for_restore_is_named_on_a_miss() {
     assert_eq!(view.awaiting_restore(&Selector::ResourceId(1)), None);
 }
 
-/// A miss on a listed session with nothing running names the session and,
-/// when it kept one, the stopped pane `phux relaunch` can start; a session
-/// with a live pane, or a pane id, is an ordinary miss.
-#[tokio::test]
-async fn a_listed_session_with_nothing_running_is_named_on_a_miss() {
-    use crate::selector::Selector;
-    let mut fixture = OrgFixture::new();
-    fixture.session("deadp", SessionLifetime::Persistent);
-    let failed = fixture.session("nocwd", SessionLifetime::Persistent);
-    let exited = fixture.session("done", SessionLifetime::Persistent);
-    let live = fixture.session("live", SessionLifetime::Persistent);
-    let failed_pane = fixture.resource(failed, Some(ExecState::Failed));
-    fixture.resource(exited, Some(ExecState::Completed));
-    fixture.resource(live, Some(ExecState::Running));
-    let (mut conn, _server, _dir) = connect(org_spec(fixture)).await;
-    let view = fetch(&mut conn, OrgFilter::All, 1).await.unwrap();
-    let stopped = |target: &str| {
-        view.stopped_session(&crate::selector::parse(target).unwrap())
-            .map(|(session, pane)| (session.to_owned(), pane))
-    };
-    assert_eq!(stopped("deadp"), Some(("deadp".to_owned(), None)));
-    let (session, pane) = stopped("nocwd:0.0").expect("listed");
-    assert_eq!(session, "nocwd");
-    let pane = pane.expect("its failed pane");
-    assert!(pane.failed);
-    assert_eq!(
-        pane.key,
-        KeyNames::of_inventory(&view).display(*failed_pane.as_bytes())
-    );
-    assert!(
-        !stopped("done")
-            .and_then(|(_, pane)| pane)
-            .expect("kept")
-            .failed
-    );
-    assert_eq!(stopped("live"), None);
-    assert_eq!(stopped("nope"), None);
-    assert_eq!(view.stopped_session(&Selector::ResourceId(1)), None);
-}
-
 #[tokio::test]
 async fn a_deferred_create_is_dormant_until_restore_starts_it() {
     let mut fixture = OrgFixture::new();

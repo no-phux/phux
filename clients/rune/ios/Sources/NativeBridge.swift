@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import GameController
 
 // The wake context is independently retained by Rust's last Arc<Waker>.
 // Its weak UIKit owner is read only after dispatching to the main queue.
@@ -169,6 +170,8 @@ final class NativeBridge {
         phux_rune_ios_pinch(pointer, phase, scale, point.x, point.y)
     }
     func active(_ active: Bool) { phux_rune_ios_active(pointer, active) }
+    /// A secondary click at `point`: true when Rune offers Paste there.
+    func secondaryClick(_ point: CGPoint) -> Bool { phux_rune_ios_secondary_click(pointer, point.x, point.y) }
     /// The system's appearance and the accessibility settings Rune has no
     /// API for: increased contrast, Reduce Transparency, Bold Text, the text
     /// size, and whether VoiceOver or Switch Control reads the screen.
@@ -179,6 +182,8 @@ final class NativeBridge {
             phux_rune_ios_traits(pointer, dark, reducedMotion, increasedContrast, reduceTransparency,
                                  boldText, $0, assistive)
         }
+        // A hardware keyboard keeps the key bar down; its (dis)connecting lays out too.
+        phux_rune_ios_hardware_keyboard(pointer, GCKeyboard.coalesced != nil)
     }
 
     static func object(_ pointer: UnsafeMutablePointer<CChar>?) throws -> [String: Any] {

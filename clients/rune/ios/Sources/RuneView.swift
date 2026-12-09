@@ -1,6 +1,7 @@
 import UIKit
 import QuartzCore
 import Network
+import GameController
 
 @MainActor
 final class RuneView: UIView {
@@ -25,6 +26,7 @@ final class RuneView: UIView {
     private var controls: NativeControls?
     private let attachments = Attachments()
     private let heldMenu = HeldMenu()
+    private let pasteMenu = PasteMenu()
     private lazy var haptics = Haptics(view: self)
     private let path = NWPathMonitor()
     /// A tapped card's link, until Rune can take it.
@@ -48,6 +50,11 @@ final class RuneView: UIView {
         layer.contentsGravity = .bottomLeft
         layer.masksToBounds = true
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
+        addGestureRecognizer(SecondaryClick { [weak self] in
+            guard let self, bridge?.secondaryClick($0) == true else { return false }
+            wake(); return true
+        })
+        pasteMenu.paste = { [weak self] in self?.paste(nil) }
         backgroundColor = UIColor(named: "LaunchGround") ?? .black
         editor.send = { [weak self] operation, context in self?.send(operation, context: context) }
         editor.didDismiss = { [weak self] context in _ = self?.send(["op":"dismiss"], context: context) }
@@ -79,7 +86,8 @@ final class RuneView: UIView {
                      UIAccessibility.reduceTransparencyStatusDidChangeNotification,
                      UIAccessibility.boldTextStatusDidChangeNotification,
                      UIAccessibility.voiceOverStatusDidChangeNotification,
-                     UIAccessibility.switchControlStatusDidChangeNotification] {
+                     UIAccessibility.switchControlStatusDidChangeNotification,
+                     .GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {
             NotificationCenter.default.addObserver(self,selector:#selector(preferencesChanged),name:name,object:nil)
         }
         tick.owner = self
@@ -290,6 +298,7 @@ final class RuneView: UIView {
             attachments.show(request: request, over: self, at: CGRect(x: at[0], y: at[1], width: at[2], height: at[3]))
         }
         heldMenu.reconcile(requests["menu_request"] as? UInt64)
+        pasteMenu.show(requests["paste_menu"], over: self)
         if let menu = requests["menu"] as? [String: Any] { heldMenu.show(menu, over: self) }
         for link in requests["open_urls"] as? [String] ?? [] {
             guard let url = URL(string: link), ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "")

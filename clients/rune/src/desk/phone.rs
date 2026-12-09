@@ -27,6 +27,9 @@ pub(crate) mod swipe;
 mod switcher;
 pub(crate) mod touch;
 
+/// The phone's line pitch at its default: 13 pt text on 15 pt lines.
+pub(crate) const LINE_HEIGHT: f32 = 1.15;
+
 /// A modifier the accessory bar holds for the next key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Latch {
@@ -264,6 +267,12 @@ impl Desk {
             keyboard: false,
             ..Phone::default()
         });
+        // Rows matter more on a phone: tighter lines unless chosen otherwise.
+        let chosen =
+            self.prefs.get::<f32>("line_height").is_some() || self.file.line_height.is_some();
+        if phone && !chosen {
+            self.settings.terminal.line_height = LINE_HEIGHT;
+        }
         self
     }
 

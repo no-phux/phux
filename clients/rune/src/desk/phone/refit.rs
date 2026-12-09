@@ -132,10 +132,11 @@ impl Desk {
         if self.connection.fitted.get(terminal).map(|(size, _)| *size) != Some(live) {
             self.connection.fitted.remove(terminal);
         }
-        // The focused pane fills the stage, padding-free on a phone, so the
-        // stage is its area before any layout of the pane says so.
-        if stage[0] >= 1.0 && stage[1] >= 1.0 {
-            self.connection.areas.insert(terminal.clone(), stage);
+        // The focused pane fills the stage, so the stage inside its margins
+        // is its area before any layout of the pane says so.
+        let area = stage.map(|side| side - 2.0 * crate::ui::PHONE_PAD);
+        if area[0] >= 1.0 && area[1] >= 1.0 {
+            self.connection.areas.insert(terminal.clone(), area);
         }
         if let Some(phone) = self.phone.as_mut() {
             phone.refit = None;

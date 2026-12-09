@@ -413,3 +413,46 @@ fn a_drag_from_the_grids_trailing_edge_scrolls_history_past_the_rail() {
     );
     no_input(&client);
 }
+
+#[test]
+fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
+    let (_client, mut rt) = fixture(true);
+    rt.state.native = Some(crate::mobile::Platform::test());
+    let [left, top] = rt.state.connection.origins[&id(1)];
+    // Far right of a blank row: nothing to copy, still somewhere to paste.
+    let (x, y) = (left + 300.0, top + 400.0);
+    touch(&mut rt, Started, x, y);
+    tick(&mut rt, 1.0);
+    tick(&mut rt, 1.4);
+    touch(&mut rt, Ended, x, y);
+    tick(&mut rt, 1.5);
+    assert!(rt.copy_request.take().is_none(), "blank cells copy nothing");
+    let [mx, my] = rt
+        .state
+        .native
+        .as_ref()
+        .unwrap()
+        .paste_menu
+        .expect("Paste offered");
+    assert!(
+        (mx - x).abs() < 1.0 && (my - y).abs() < 20.0,
+        "at the lift: {mx},{my}"
+    );
+}
+
+#[test]
+fn a_paste_into_a_pane_read_back_in_history_returns_to_live() {
+    let (client, mut rt) = fixture(true);
+    let tail = offset(&client, &rt);
+    let at = in_grid(&rt);
+    swipe_and_rest(&mut rt, at, 120.0, 2.1);
+    assert!(offset(&client, &rt) < tail, "read back in history");
+    rt.update(|d, _| d.paste_from_host("echo hi"));
+    poll(&mut rt);
+    assert_eq!(offset(&client, &rt), tail, "the paste shows where it lands");
+    let sent = format!("{:?}", outbound(&client));
+    assert!(
+        sent.contains("Paste(PasteEvent"),
+        "a paste, which the server brackets for a program that asked"
+    );
+}
