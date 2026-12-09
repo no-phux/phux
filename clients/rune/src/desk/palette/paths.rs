@@ -4,6 +4,8 @@
 //! until the host answers it: the list never empties under each key, so
 //! the panel never bounces. "Searching…" is said only where there is
 //! nothing to show and the host has been quiet past [`SHOW_AFTER`].
+//! Return while a query is pending waits for its answer and takes that
+//! answer's first row: it never inserts a row the last query left.
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::{PathAnswer, PathMatchKind, PathSearchStatus};
@@ -29,6 +31,9 @@ pub struct PathSearch {
     asked: Option<f64>,
     /// Whether `pending` has been unanswered past [`SHOW_AFTER`].
     slow: bool,
+    /// Return was pressed while `pending` was unanswered: its answer's
+    /// first row runs when it lands.
+    return_held: bool,
     /// Absolute paths in the server's order, and whether each is a folder:
     /// the last answer's, kept while a newer query is pending.
     pub rows: Vec<(String, bool)>,
@@ -67,6 +72,7 @@ impl Desk {
             pending: 0,
             asked: None,
             slow: false,
+            return_held: false,
             rows: Vec::new(),
             note: None,
         });
@@ -119,10 +125,33 @@ impl Desk {
             }
         }
         if let Some(answer) = builtin {
-            self.install_path_answer(answer);
+            self.answer_paths(answer, tx);
             changed = true;
         }
         changed | self.wait_for_paths(tx)
+    }
+
+    /// Hold a Return pressed over a pending query's stale rows. True when
+    /// held: the answer's first row runs instead (`answer_paths`).
+    pub(super) fn hold_return_for_paths(&mut self) -> bool {
+        if self.palette_mode != Mode::Paths {
+            return false;
+        }
+        let search = self.connection.paths.as_mut().filter(|s| s.searching());
+        search.is_some_and(|search| {
+            search.return_held = true;
+            true
+        })
+    }
+
+    /// Show `answer`, then run the Return held while it was pending.
+    fn answer_paths(&mut self, answer: PathAnswer, tx: &mut Tx) {
+        let held =
+            (self.connection.paths.as_mut()).is_some_and(|s| std::mem::take(&mut s.return_held));
+        self.install_path_answer(answer);
+        if held {
+            self.palette_run(None, tx);
+        }
     }
 
     /// Stamp a pending search's wait and wake when it runs out. True when

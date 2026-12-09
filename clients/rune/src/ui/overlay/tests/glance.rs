@@ -45,7 +45,7 @@ fn the_palette_dims_the_window_only_lightly() {
 #[test]
 fn the_switcher_leads_with_the_last_session_and_says_its_state() {
     let rt = opened(|d| {
-        crate::palette::sections::visited("website");
+        d.was_in("website");
         d.toggle_palette();
         d.palette_mode = Mode::Sessions;
     });

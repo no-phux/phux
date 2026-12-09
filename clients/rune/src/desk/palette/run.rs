@@ -65,6 +65,10 @@ impl Desk {
             self.palette_keyed = true;
             return;
         }
+        // A pending path query's rows are the last query's.
+        if index.is_none() && self.hold_return_for_paths() {
+            return;
+        }
         let hits = self.palette_hits();
         let picked = self.palette_picked.min(hits.len().saturating_sub(1));
         let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {

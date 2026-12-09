@@ -9,6 +9,8 @@ mod effective_keys;
 mod extensions;
 mod menus;
 mod paths;
+#[cfg(test)]
+mod recent_tests;
 mod run;
 mod split_hosts;
 #[cfg(test)]
@@ -24,10 +26,6 @@ impl Desk {
             return;
         }
         self.palette_open = true;
-        // The switcher lists where you were before here first.
-        if let Some(session) = self.selected_session_name() {
-            palette::sections::visited(&session);
-        }
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if self.phone.is_none() {
             self.refresh_plugin_actions();
@@ -269,7 +267,9 @@ impl Desk {
                 sessions.filter(|s| s.name == name).find_map(|s| s.touched)
             };
             let current = self.selected_session_name();
-            hits = palette::sections::recent_first(hits, current.as_deref(), touched);
+            let server = self.connection.view_server.as_deref().unwrap_or_default();
+            let visited = |name: &str| self.machines.visited.rank(server, name);
+            hits = palette::sections::recent_first(hits, current.as_deref(), visited, touched);
         }
         let new = palette::new_session_item(topology, query);
         let new = new.into_iter().chain(palette::new_worktree_item(query));
@@ -279,6 +279,30 @@ impl Desk {
             matched: Vec::new(),
         }));
         hits
+    }
+
+    /// Remember the session the window is in now, however it got there (a
+    /// sidebar click, a chord, the palette), so the switcher leads with the
+    /// one it was in before.
+    pub(super) fn note_visit(&mut self, client: &phux_client_runtime::Client) {
+        let Some(server) = self.connection.view_server.as_deref() else {
+            return;
+        };
+        let Some(session) = self.selected_entry(client) else {
+            return;
+        };
+        if self.machines.visited.rank(server, &session.name) == Some(0) {
+            return;
+        }
+        let (server, name) = (server.to_vec(), session.name.clone());
+        self.machines.visited.note(&server, &name);
+    }
+
+    /// Remember the window was in `session` on the machine it shows.
+    #[cfg(test)]
+    pub(crate) fn was_in(&mut self, session: &str) {
+        let server = self.connection.view_server.clone().unwrap_or_default();
+        self.machines.visited.note(&server, session);
     }
 
     /// Whether a palette row is a terminal asking for you.

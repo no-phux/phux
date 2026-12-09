@@ -75,6 +75,7 @@ impl Desk {
         }
         arrived |= observed.reshaped || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
+        self.note_visit(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);
         self.reveal_active_tab(tx);

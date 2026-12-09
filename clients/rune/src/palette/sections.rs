@@ -10,7 +10,7 @@ use super::{Hit, Item, Target};
 
 mod families;
 mod recent;
-pub(crate) use recent::{recent_first, visited};
+pub(crate) use recent::{Visited, recent_first};
 
 pub(crate) const NEEDS_YOU: &str = "Needs you";
 pub(crate) const TOP_HIT: &str = "Top hit";

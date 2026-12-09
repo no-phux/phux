@@ -2,45 +2,52 @@
 //! most recent first, with the one you are in last, so Return on the first
 //! row goes back to where you just were, as ⌘Tab does.
 
-use std::cell::RefCell;
-
 use super::super::{Hit, Target};
 
-/// How many sessions the window remembers having been in.
+/// How many sessions a window remembers having been in, per machine.
 const KEEP: usize = 16;
 
-thread_local! {
-    /// The sessions this window was in, most recent first: one window per
-    /// process thread, as the palette's ranking cache is kept.
-    static VISITED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
+/// The sessions one window was in, most recent first, each with the
+/// machine (its server's HELLO identity) it is on: a name on one machine is
+/// no visit to the same name on another.
+#[derive(Debug, Default)]
+pub(crate) struct Visited(Vec<(Vec<u8>, String)>);
 
-/// `session` is where the window is now: it moves to the front.
-pub(crate) fn visited(session: &str) {
-    VISITED.with_borrow_mut(|seen| {
-        if seen.first().is_some_and(|first| first == session) {
+impl Visited {
+    /// The window is in `session` on `server`: it moves to the front.
+    pub(crate) fn note(&mut self, server: &[u8], session: &str) {
+        let here = |(on, name): &(Vec<u8>, String)| on == server && name == session;
+        let mine = self.0.iter().find(|(on, _)| on == server);
+        if mine.is_some_and(here) {
             return;
         }
-        seen.retain(|name| name != session);
-        seen.insert(0, session.to_owned());
-        seen.truncate(KEEP);
-    });
-}
+        self.0.retain(|entry| !here(entry));
+        self.0.insert(0, (server.to_vec(), session.to_owned()));
+        let mut kept = 0;
+        self.0.retain(|(on, _)| {
+            kept += usize::from(on == server);
+            on != server || kept <= KEEP
+        });
+    }
 
-/// Where `session` falls in the window's own memory: `None` when it was
-/// never visited here.
-fn recency(session: &str) -> Option<usize> {
-    VISITED.with_borrow(|seen| seen.iter().position(|name| name == session))
+    /// Where `session` on `server` falls in the window's memory, newest
+    /// first: `None` when the window was never in it.
+    pub(crate) fn rank(&self, server: &[u8], session: &str) -> Option<usize> {
+        let mine = self.0.iter().filter(|(on, _)| on == server);
+        mine.map(|(_, name)| name).position(|name| name == session)
+    }
 }
 
 /// The session picker's empty-query `hits` most recently used first: the
-/// sessions this window was in, then the server's own recency (`touched`,
-/// higher is newer), then the stored order; the session you are in
-/// (`current`) last. What typing would create keeps its place after them.
+/// sessions this window was in (`visited`, lower is newer), then the
+/// server's own recency (`touched`, higher is newer), then the stored order;
+/// the session you are in (`current`) last. What typing would create keeps
+/// its place after them.
 /// A linked worktree's `└` reads only under its project, so it drops here.
 pub(crate) fn recent_first(
     hits: Vec<Hit>,
     current: Option<&str>,
+    visited: impl Fn(&str) -> Option<usize>,
     touched: impl Fn(&str) -> Option<u64>,
 ) -> Vec<Hit> {
     let (mut sessions, rest): (Vec<Hit>, Vec<Hit>) = hits
@@ -56,7 +63,7 @@ pub(crate) fn recent_first(
         let here = current == Some(name.as_str());
         (
             here,
-            recency(&name).unwrap_or(usize::MAX),
+            visited(&name).unwrap_or(usize::MAX),
             std::cmp::Reverse(touched(&name)),
         )
     });
@@ -100,10 +107,11 @@ mod tests {
 
     #[test]
     fn the_last_session_leads_and_the_current_one_comes_last() {
-        visited("work");
-        visited("docs");
+        let mut seen = Visited::default();
+        seen.note(b"m", "work");
+        seen.note(b"m", "docs");
         let hits = ["docs", "notes", "work", "play"].map(session).to_vec();
-        let ordered = recent_first(hits, Some("docs"), |_| None);
+        let ordered = recent_first(hits, Some("docs"), |n| seen.rank(b"m", n), |_| None);
         assert_eq!(names(&ordered), ["work", "notes", "play", "docs"]);
     }
 
@@ -115,8 +123,29 @@ mod tests {
             "a" => Some(3),
             _ => None,
         };
-        let ordered = recent_first(hits, Some("b"), touched);
+        let ordered = recent_first(hits, Some("b"), |_| None, touched);
         assert_eq!(names(&ordered), ["c", "a", "b"]);
+    }
+
+    #[test]
+    fn each_machine_keeps_its_own_visits() {
+        let mut seen = Visited::default();
+        seen.note(b"m", "work");
+        seen.note(b"n", "work");
+        seen.note(b"n", "play");
+        seen.note(b"m", "docs");
+        assert_eq!(seen.rank(b"m", "work"), Some(1));
+        assert_eq!(seen.rank(b"n", "work"), Some(1));
+        assert_eq!(seen.rank(b"n", "docs"), None);
+        for at in 0..2 * KEEP {
+            seen.note(b"m", &at.to_string());
+        }
+        assert_eq!(
+            seen.rank(b"n", "work"),
+            Some(1),
+            "another's never pushed out"
+        );
+        assert_eq!(seen.rank(b"m", "docs"), None);
     }
 
     #[test]
@@ -132,7 +161,7 @@ mod tests {
             score: 0,
             matched: Vec::new(),
         });
-        let ordered = recent_first(hits, Some("main"), |_| None);
+        let ordered = recent_first(hits, Some("main"), |_| None, |_| None);
         assert_eq!(names(&ordered), ["topic", "main", "New session"]);
     }
 }
