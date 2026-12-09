@@ -4,6 +4,7 @@
 //! (`grid::Reader`), so a title that changes never rebuilds the grid.
 
 use phux_client_core::layout::{LayoutNode, leaves};
+use phux_client_core::pane_label::folder;
 use phux_protocol::ids::ResourceId;
 use rune::{Current, El};
 
@@ -11,11 +12,21 @@ use super::Tokens;
 use crate::desk::Desk;
 use crate::ui::state_marks::spoken;
 
+/// What a pane is called before its details arrive: the folder it is in
+/// once the server has said, else just "Pane". Never its raw id (`@9`),
+/// which means nothing to a person.
+pub(super) fn fallback(desk: &Desk, id: &ResourceId) -> String {
+    let topology = desk.connection.topology.as_ref();
+    let cwd = topology.and_then(|t| t.pane(id)?.cwd.as_deref());
+    cwd.filter(|cwd| !cwd.is_empty())
+        .map_or_else(|| "Pane".to_owned(), |cwd| folder(cwd).to_owned())
+}
+
 /// `id`'s name, as its card says it.
 pub(super) fn name(desk: &Desk, id: &ResourceId, t: &Tokens) -> String {
     let title = desk
         .addressable_of(id)
-        .map_or_else(|| id.to_string(), |a| a.presentation(desk).name);
+        .map_or_else(|| fallback(desk, id), |a| a.presentation(desk).name);
     let name = spoken(&title, desk.activities.mark(id), t);
     match place(desk, id) {
         Some((at, of)) => format!("{name}, pane {at} of {of}"),
@@ -44,3 +55,7 @@ pub(super) fn named(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
         card
     }
 }
+
+#[cfg(test)]
+#[path = "name_tests.rs"]
+mod tests;
