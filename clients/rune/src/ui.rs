@@ -126,7 +126,17 @@ pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     crate::perf::launch::mark(crate::perf::launch::Mark::ChromeFrame);
     KIT_LAYER.with_borrow_mut(Vec::clear);
     let base = window(desk, cx);
-    rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take))
+    let root = rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take));
+    // Under Reduce Motion (or the Off style) every change in a desktop
+    // window lands in its frame, the ones on Rune's own default springs
+    // too, not just the tokens' (`motion::gate`). A phone keeps a toast's
+    // reading place by its exit, so it lands through the tokens alone.
+    let still = tokens::MotionPairs::for_style(desk.settings.motion, cx.is_reduced_motion());
+    if still.reduced && desk.phone.is_none() {
+        root.instant_changes()
+    } else {
+        root
+    }
 }
 
 /// What every run of the view sets on `cx`, the phone's included.

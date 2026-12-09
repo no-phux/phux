@@ -91,9 +91,11 @@ impl Desk {
             self.theme_before = None;
         }
         let search = self.connection.paths.take();
+        let tab = self.shown_tab();
         self.close_palette();
         tx.blur();
         self.run_palette_target(target, search, tx);
+        self.land_tab_change(tab, tx);
     }
 
     fn run_palette_target(&mut self, target: Target, search: Option<PathSearch>, tx: &mut Tx) {

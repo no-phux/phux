@@ -186,7 +186,9 @@ pub(in crate::ui) fn navigation_label(
 /// What a live tab answers to: select, rename, its menu and a drag.
 fn handled(base: El, index: usize, grab: Grab) -> El {
     base.on_press_tx(move |d: &mut Desk, tx| {
+        let tab = d.shown_tab();
         d.click_tab(index);
+        d.land_tab_change(tab, tx);
         return_to_terminal_on_click(tx);
     })
         // Each press of a double click ran `click_tab`; the tab renamed

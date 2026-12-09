@@ -52,15 +52,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
         )
         .max(1),
         AllowRow::new(
-            "jerk",
-            "pane-host-@1",
-            "sidebar/row-picked",
-            "the scene has a screen for terminal 1 alone, so showing terminal \
-             4 swaps the stage's pane for an empty one; the cell is about the \
-             selection sliding, and the stage's own motion is the panes cells'",
-        )
-        .max(24),
-        AllowRow::new(
             "fade-snap",
             "sidebar-edge/#0",
             "sidebar/edge-drag",

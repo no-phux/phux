@@ -386,7 +386,9 @@ fn spoken_detail(pane: &Row<'_>, said: &str) -> String {
 fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     row.on_press_tx(move |d: &mut Desk, tx| {
+        let tab = d.shown_tab();
         d.show(&target.clone(), &session);
+        d.land_tab_change(tab, tx);
         return_from_sidebar(d, tx);
     })
 }

@@ -43,26 +43,19 @@ pub(super) fn allow() -> Vec<AllowRow> {
     rows
 }
 
-/// What opening a sheet from the palette costs: the palette's read-through
-/// (`chrome::allow`), once for the command and once for its sheet.
+/// What opening a sheet from the palette costs: its height easing as a
+/// command's name is typed, and the sheet's own fade.
 fn palette_rows() -> Vec<AllowRow> {
-    const READ: &str = "the palette is solid a frame into its fade in and two \
-                        into its fade out (`chrome::allow`); picking a command \
-                        runs that twice, once to type it and once as it hands \
-                        over to the sheet the command opens";
     vec![
-        AllowRow::new("ink-overlap", "grid-@", "rename/", READ).max(70),
-        AllowRow::new("ink-overlap", "grid-@", "machines/", READ).max(29),
-        AllowRow::new("ink-overlap", "grid-@", "popup/", READ).max(15),
-        AllowRow::new("ink-overlap", "grid-@", "help/", READ).max(14),
         AllowRow::new(
             "ink-overlap",
-            "palette",
-            "machines/",
-            "the palette leaving and the machines sheet arriving cross for \
-             two frames where both stand, as one modal hands over to the next",
+            "grid-@",
+            "rename/|machines/",
+            "the sheet a command opens is solid two frames into its fade in \
+             and out (`motion::solid_soon`); the terminal's lines under it \
+             read through for those two",
         )
-        .max(5),
+        .max(18),
         AllowRow::new(
             "jerk",
             "palette-scrim/#0/palette",
