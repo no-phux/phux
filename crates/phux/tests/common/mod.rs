@@ -38,6 +38,25 @@ pub fn wait_until_accepting(socket: &Path) -> bool {
     false
 }
 
+/// The wire id of the session named `name`. Session ids are interned on
+/// first read, so none is fixed: when the server's start-up `phux restore`
+/// lists the organization before anything else, its inbox session takes 1.
+pub async fn session_id(
+    conn: &mut phux_client::attach::connection::Connection,
+    name: &str,
+) -> phux_protocol::ids::SessionId {
+    phux_client::state::get_state_on(conn)
+        .await
+        .expect("get state")
+        .into_parts()
+        .0
+        .sessions
+        .iter()
+        .find(|session| session.name == name)
+        .unwrap_or_else(|| panic!("session {name:?} missing from snapshot"))
+        .id
+}
+
 mod ambient;
 #[allow(unused_imports, reason = "not every suite uses every helper")]
 pub use ambient::*;
