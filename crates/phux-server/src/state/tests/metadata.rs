@@ -98,6 +98,55 @@ fn metadata_set_and_tombstone_reach_a_subscriber_that_never_attached() {
     );
 }
 
+/// A TUI watches five keys on each of its session's panes plus three global
+/// ones; with 150 panes the last pane's agent, unseen and note changes still
+/// arrive (#3326).
+#[test]
+fn a_tui_watching_150_panes_hears_the_last_pane() {
+    use phux_protocol::wire::frame::{
+        RESOURCE_AGENT_KEY, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY, RESOURCE_PANE_OCCUPANT_KEY,
+        RESOURCE_UNSEEN_KEY,
+    };
+    let mut s = ServerState::new();
+    let (cid, tx, mut rx) = attach_l3_client(&mut s);
+    for key in ["phux.a/v1", "phux.b/v1", "phux.c/v1"] {
+        assert!(s.metadata_subscribe(cid, Scope::Global, key.to_owned(), tx.clone()));
+    }
+    let watched = [
+        RESOURCE_AGENT_KEY,
+        RESOURCE_PANE_OCCUPANT_KEY,
+        RESOURCE_NOTE_KEY,
+        RESOURCE_NOTIFY_KEY,
+        RESOURCE_UNSEEN_KEY,
+    ];
+    for pane in 1..=150 {
+        let scope = Scope::Resource(phux_protocol::ids::ResourceId::local(pane));
+        for key in watched {
+            assert!(
+                s.metadata_subscribe(cid, scope.clone(), key.to_owned(), tx.clone()),
+                "pane {pane} key {key} refused"
+            );
+        }
+    }
+    let last = Scope::Resource(phux_protocol::ids::ResourceId::local(150));
+    let record = br#"{"name":"claude","kind":"claude","state":"working"}"#.to_vec();
+    for (key, value) in [
+        (RESOURCE_AGENT_KEY, record),
+        (RESOURCE_UNSEEN_KEY, b"u".to_vec()),
+        (RESOURCE_NOTE_KEY, b"n".to_vec()),
+    ] {
+        assert_eq!(s.metadata_set(&last, key, value), vec![cid], "{key}");
+    }
+    let heard: Vec<String> = changes(&mut rx)
+        .into_iter()
+        .map(|(_, key, _)| key)
+        .collect();
+    assert_eq!(
+        heard,
+        [RESOURCE_AGENT_KEY, RESOURCE_UNSEEN_KEY, RESOURCE_NOTE_KEY]
+    );
+}
+
 /// Detach forgets the subscription and its captured mailbox, attached or not.
 #[test]
 fn detach_drops_metadata_subscriptions_and_their_mailboxes() {

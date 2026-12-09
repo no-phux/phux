@@ -106,6 +106,7 @@ pub(super) fn handle_subscribe_metadata(
             // Per-connection cap; refuse rather than evict a working one.
             warn!(
                 ?client_id,
+                held = s.metadata().subscriptions_held(client_id),
                 ?log_scope,
                 %log_key,
                 "SUBSCRIBE_METADATA refused: per-connection subscription cap reached"

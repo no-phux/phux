@@ -9,9 +9,13 @@ use super::client::ClientId;
 use crate::mailbox::Outbound;
 
 /// Most metadata subscriptions one connection may hold. There is no reply
-/// or unsubscribe verb, so this bounds a long-lived connection; the TUI
-/// stays under 500 even with ~150 panes.
-const MAX_SUBSCRIPTIONS_PER_CLIENT: usize = 512;
+/// or unsubscribe verb, so this bounds a long-lived connection. A client
+/// watches every pane it lists: the TUI holds five keys per pane of its own
+/// session (agent, occupant, note, notify, unseen) and three per pane of a
+/// peer session, rune seven or eight per pane, each plus a few global keys.
+/// At eight per pane this covers 2,048 live panes, past the 1,366 one
+/// session can attach (`MAX_AGGREGATE_BOOTSTRAP_PANES`).
+const MAX_SUBSCRIPTIONS_PER_CLIENT: usize = 8 * 2_048;
 
 /// Per-scope L3 metadata store and its subscription registry.
 #[derive(Debug, Default)]
@@ -22,9 +26,8 @@ pub struct MetadataStore {
     group: HashMap<GroupId, HashMap<String, Vec<u8>>>,
     /// Global key → value.
     global: HashMap<String, Vec<u8>>,
-    /// Active `(client, scope, key)` subscriptions, scanned linearly
-    /// (subscriptions are sparse).
-    subscriptions: HashSet<(ClientId, Scope, String)>,
+    /// Active `(scope, key)` subscriptions by client.
+    subscriptions: HashMap<ClientId, HashSet<(Scope, String)>>,
     /// Bumped by every change to a key the workspace archive reads
     /// ([`is_archived_key`]); part of the autosave revision (ADR-0150).
     archived_revision: u64,
@@ -239,43 +242,46 @@ impl MetadataStore {
     /// long-lived watcher does not accumulate dead subscriptions.
     pub(crate) fn forget_resource(&mut self, terminal: &WireResourceId) {
         self.terminal.remove(terminal);
-        self.subscriptions
-            .retain(|(_, scope, _)| !matches!(scope, Scope::Resource(tid) if tid == terminal));
+        for held in self.subscriptions.values_mut() {
+            held.retain(|(scope, _)| !matches!(scope, Scope::Resource(tid) if tid == terminal));
+        }
     }
 
     /// Register a subscription under `MAX_SUBSCRIPTIONS_PER_CLIENT`. `true`
     /// if active (re-subscribing is idempotent); `false` if the client is at
     /// the cap. The caller can only log a refusal (no reply frame).
     pub fn subscribe(&mut self, client: ClientId, scope: Scope, key: String) -> bool {
-        let triple = (client, scope, key);
-        if self.subscriptions.contains(&triple) {
+        let held = self.subscriptions.entry(client).or_default();
+        let pair = (scope, key);
+        if held.contains(&pair) {
             return true;
         }
-        // A linear scan on a rare setup-time call.
-        let held_by_client = self
-            .subscriptions
-            .iter()
-            .filter(|(c, _, _)| *c == client)
-            .count();
-        if held_by_client >= MAX_SUBSCRIPTIONS_PER_CLIENT {
+        if held.len() >= MAX_SUBSCRIPTIONS_PER_CLIENT {
             return false;
         }
-        self.subscriptions.insert(triple);
+        held.insert(pair);
         true
+    }
+
+    /// How many subscriptions `client` holds.
+    #[must_use]
+    pub(crate) fn subscriptions_held(&self, client: ClientId) -> usize {
+        self.subscriptions.get(&client).map_or(0, HashSet::len)
     }
 
     /// Drop every subscription owned by `client`. Called on detach.
     pub(crate) fn drop_client(&mut self, client: ClientId) {
-        self.subscriptions.retain(|(c, _, _)| *c != client);
+        self.subscriptions.remove(&client);
     }
 
     /// Every client subscribed to `(scope, key)`, in no particular order.
     #[must_use]
     pub(crate) fn subscribers_for(&self, scope: &Scope, key: &str) -> Vec<ClientId> {
+        let pair = (scope.clone(), key.to_owned());
         self.subscriptions
             .iter()
-            .filter(|(_, s, k)| s == scope && k == key)
-            .map(|(c, _, _)| *c)
+            .filter(|(_, held)| held.contains(&pair))
+            .map(|(client, _)| *client)
             .collect()
     }
 }
