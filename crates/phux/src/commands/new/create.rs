@@ -150,7 +150,6 @@ pub(crate) async fn create_seeded_session(
             json,
             name,
             command.as_deref(),
-            cwd.as_deref(),
             diagnostic.as_ref(),
             &receipt,
         )),
@@ -158,77 +157,30 @@ pub(crate) async fn create_seeded_session(
 }
 
 /// The session was created but its seed command did not start: exit 1,
-/// `spawn_failed` under `json`. One line naming the cause and one naming
-/// the next command; the operation identity stays in `error.recovery`.
+/// `spawn_failed` under `json`, naming what is left behind.
 fn report_launch_failed(
     json: bool,
     name: &str,
     command: Option<&[String]>,
-    cwd: Option<&str>,
     diagnostic: Option<&phux_protocol::api::LaunchDiagnostic>,
     receipt: &phux_protocol::wire::frame::Committed,
 ) -> ExitCode {
-    let error = launch_failed_error(name, command, cwd, diagnostic, receipt);
-    crate::commands::json_err::emit(json, &error, 1)
-}
-
-/// The error [`report_launch_failed`] reports.
-pub(super) fn launch_failed_error(
-    name: &str,
-    command: Option<&[String]>,
-    cwd: Option<&str>,
-    diagnostic: Option<&phux_protocol::api::LaunchDiagnostic>,
-    receipt: &phux_protocol::wire::frame::Committed,
-) -> crate::commands::json_err::CliError {
-    use crate::commands::json_err::codes;
-    let program = command
-        .and_then(<[String]>::first)
-        .map_or_else(|| "a shell".to_owned(), |program| format!("`{program}`"));
+    use crate::commands::json_err::{codes, emit};
+    let program = command.and_then(<[String]>::first).map_or_else(
+        || "the default shell".to_owned(),
+        |program| format!("`{program}`"),
+    );
     let mut error = committed_session_error(name, receipt);
     error.code = codes::SPAWN_FAILED;
-    error.message = format!(
-        "couldn't start {program} in session {name}: {}",
-        launch_failure_words(diagnostic, cwd)
+    let _ = write!(
+        error.message,
+        "; {program} did not start: {}",
+        phux_client::session::launch_failure_reason(diagnostic),
     );
-    let session = crate::commands::ssh_bootstrap::shell_quote(name);
-    error.remedy = receipt.resource.map_or_else(
-        || format!("the session is kept; close it with `phux kill {session} --yes`"),
-        |key| {
-            let pane = phux_client::org::KeyNames::new([*key.as_bytes()]).display(*key.as_bytes());
-            // A command of the caller's own is raw: relaunching it needs that OK.
-            let approve = if command.is_some() {
-                " --approve-raw"
-            } else {
-                ""
-            };
-            format!(
-                "the session is kept; fix that, then `phux relaunch {pane}{approve}`, \
-                 or close it with `phux kill {session} --yes`"
-            )
-        },
-    );
-    error
-}
-
-/// Why a seed did not start, naming a missing working directory outright.
-fn launch_failure_words(
-    diagnostic: Option<&phux_protocol::api::LaunchDiagnostic>,
-    cwd: Option<&str>,
-) -> String {
-    use phux_protocol::api::LaunchStage;
-    match (diagnostic, cwd) {
-        (Some(diagnostic), Some(dir))
-            if diagnostic.stage == LaunchStage::Cwd
-                && diagnostic
-                    .errno
-                    .map(std::io::Error::from_raw_os_error)
-                    .map(|e| e.kind())
-                    == Some(std::io::ErrorKind::NotFound) =>
-        {
-            format!("{dir} doesn't exist")
-        }
-        _ => phux_client::session::launch_failure_reason(diagnostic),
-    }
+    "the session and failed launch are retained; inspect `phux ls --json`, \
+     correct the command and relaunch that resource, not session creation"
+        .clone_into(&mut error.remedy);
+    emit(json, &error, 1)
 }
 
 /// Map a [`CreateSessionError`] to the failure code, attributing transport

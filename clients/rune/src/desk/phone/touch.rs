@@ -303,10 +303,12 @@ impl Desk {
         }
     }
 
-    /// A finished selection goes to the clipboard: a phone has no ⌘C, and a
-    /// menu would sit under the finger that just lifted. A word ends at a
-    /// colon, so one inside a URL would lose its scheme: that copies the URL.
+    /// A finished selection goes to the clipboard: a phone has no ⌘C. A
+    /// word ends at a colon, so one inside a URL would lose its scheme: that
+    /// copies the URL. Either way the lift offers Paste beside it, as a
+    /// phone's text does; a hold on blank cells only offers it.
     fn copy_touched(&mut self, terminal: &ResourceId, from: [f32; 2], to: [f32; 2], tx: &mut Tx) {
+        self.offer_paste(terminal, to);
         let Selected::Text(text) = self.selected() else {
             return;
         };
@@ -320,6 +322,17 @@ impl Desk {
         }
         self.say(NoticeKind::Info, "Copied");
         self.phone_feedback(Feedback::Copied, tx);
+    }
+
+    /// Ask the native host for its Paste menu at `at`, in `terminal`'s grid
+    /// points.
+    fn offer_paste(&mut self, terminal: &ResourceId, [x, y]: [f32; 2]) {
+        let Some(&[left, top]) = self.connection.origins.get(terminal) else {
+            return;
+        };
+        if let Some(native) = self.native.as_mut() {
+            native.paste_menu = Some([left + x, top + y]);
+        }
     }
 
     /// The gesture's clockwork, once a poll: a hold coming due, and a

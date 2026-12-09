@@ -184,9 +184,8 @@ pub(crate) struct WatchArgs<'a> {
 }
 
 /// `phux watch [TARGET]` — stream a pane's live events and its
-/// `phux.agent/v1` record, one line per item, until Ctrl-C, without
-/// attaching or resizing; a server that goes away exits 1. `--json` keeps
-/// stdout pure NDJSON.
+/// `phux.agent/v1` record, one line per item, until EOF or Ctrl-C, without
+/// attaching or resizing. `--json` keeps stdout pure NDJSON.
 pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
     let WatchArgs {
         session,
@@ -219,7 +218,6 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
         // A resumed `@N` needs no live inventory: the replay can reach the
         // events of a pane that has since closed and was not retained.
         let direct = after.is_some().then(|| selector.explicit_id()).flatten();
-        let reached = direct.is_none();
         let terminal_id = match direct {
             Some(id) => id,
             None => match resolve_target(&socket_path, &selector, "watch").await {
@@ -234,8 +232,6 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
         // once). `resume` outlives the stream so every ending reports where to
         // resume.
         let mut resume = ResumeState::new(after);
-        // The one stream end that is not a failure: the pane itself closed.
-        let pane_closed = std::cell::Cell::new(false);
         let code = {
             let stream = phux_client::watch::watch_resumable(
                 &socket_path,
@@ -243,7 +239,6 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
                 &mut resume,
                 deadline,
                 |item| {
-                    pane_closed.set(pane_closed.get() || watch_item_event(&item) == "pane_closed");
                     print_watch_item(&item, json);
                     // An empty `--until` set is the unbounded stream: nothing
                     // satisfies it, so it never stops early.
@@ -252,10 +247,7 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
             );
             tokio::pin!(stream);
             tokio::select! {
-                result = &mut stream => watch_exit(result, until, deadline, json, &socket_path, Ended {
-                    reached,
-                    pane_closed: pane_closed.get(),
-                }),
+                result = &mut stream => watch_exit(result, until, deadline, json, &socket_path),
                 _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
             }
         };
@@ -287,27 +279,13 @@ fn watch_all(
             );
             tokio::pin!(stream);
             tokio::select! {
-                result = &mut stream => watch_exit(result, until, deadline, json, socket_path, Ended {
-                    reached: false,
-                    pane_closed: false,
-                }),
+                result = &mut stream => watch_exit(result, until, deadline, json, socket_path),
                 _ = tokio::signal::ctrl_c() => ExitCode::SUCCESS,
             }
         };
         report_cursor(&resume, json);
         code
     })
-}
-
-/// What [`watch_exit`] needs to know to tell a server that went away from
-/// a stream that ended on purpose.
-#[derive(Clone, Copy)]
-struct Ended {
-    /// A server answered this run before the stream began, so losing it
-    /// means it stopped rather than that none was running.
-    reached: bool,
-    /// The watched pane closed: the one unbounded stream end that is a success.
-    pane_closed: bool,
 }
 
 /// The exit code for a finished watch (see [`run_watch`] for the mapping).
@@ -317,7 +295,6 @@ fn watch_exit(
     deadline: Option<Duration>,
     json: bool,
     socket_path: &Path,
-    ended: Ended,
 ) -> ExitCode {
     match result {
         Ok(WatchOutcome::Stopped) => ExitCode::SUCCESS,
@@ -332,15 +309,7 @@ fn watch_exit(
             crate::exit_codes::EXIT_WAIT_TIMEOUT,
         )
         .emit(json),
-        Ok(WatchOutcome::Ended) if until.is_empty() && ended.pane_closed => ExitCode::SUCCESS,
-        Ok(WatchOutcome::Ended) if until.is_empty() => json_err::Refusal::new(
-            json_err::codes::SERVER_DISCONNECTED,
-            "the phux server closed the watch: it stopped or restarted",
-            "start it with `phux server --ensure`, then pass the cursor below to `--after` \
-             to pick up where this left off",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(json),
+        Ok(WatchOutcome::Ended) if until.is_empty() => ExitCode::SUCCESS,
         Ok(WatchOutcome::Ended) => json_err::Refusal::new(
             json_err::codes::STREAM_ENDED,
             format!(
@@ -352,18 +321,6 @@ fn watch_exit(
             crate::exit_codes::EXIT_FAILURE,
         )
         .emit(json),
-        Err(err) if ended.reached || !err.is_no_server() => {
-            match json_err::Refusal::server_stopped(&err, "watching") {
-                Some(stopped) => stopped.emit(json),
-                None if matches!(err, AttachError::Io(_)) => {
-                    json_err::report_no_server(json, &err, socket_path, "watch")
-                }
-                None => {
-                    error!("watch failed: {err}");
-                    ExitCode::FAILURE
-                }
-            }
-        }
         Err(err @ AttachError::Io(_)) => {
             json_err::report_no_server(json, &err, socket_path, "watch")
         }

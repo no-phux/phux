@@ -263,7 +263,7 @@ fn remote_reach(server: Option<&ServerInputs>, reachable: Option<&Check>) -> Ite
             Verdict::Off,
             "no remote listener, so only this machine can reach it",
         )
-        .fix("phux pair --enable");
+        .fix("phux pair");
     };
     let unhealthy: Vec<_> = report.unhealthy().collect();
     if !unhealthy.is_empty() {

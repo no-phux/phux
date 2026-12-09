@@ -413,6 +413,10 @@ impl Desk {
                 self.connection.pastes.insert(delivery_id);
             }
         }
+        // Where it went, as typing does: a pane read back in history
+        // returns to the live rows the paste lands on.
+        self.stop_coast();
+        self.follow_live(terminal);
         self.reclaim_fits();
         Ok(())
     }

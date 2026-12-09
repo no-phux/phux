@@ -193,6 +193,47 @@ fn the_system_keyboard_owns_return_while_it_shows() {
     }
 }
 
+/// A hardware keyboard's keys stand in for the key bar, whose rows go to
+/// the terminal; detached, the bar comes back.
+#[test]
+fn a_hardware_keyboard_keeps_the_key_bar_down_and_the_rows_go_to_the_grid() {
+    let (_client, mut rt) = native();
+    rt.update(|d, tx| {
+        d.phone.as_mut().unwrap().keyboard = true;
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-accessory").is_some());
+    let stage = |rt: &rune::Runtime<Desk>| rt.presented("phone-stage").unwrap().0[3];
+    let with_bar = stage(&rt);
+    crate::mobile::set_hardware_keyboard(&mut rt, true);
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-accessory").is_none());
+    assert!(
+        stage(&rt) > with_bar + 40.0,
+        "{} after {with_bar}",
+        stage(&rt)
+    );
+    crate::mobile::set_hardware_keyboard(&mut rt, false);
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-accessory").is_some());
+}
+
+/// A pointer's secondary click over the terminal offers Paste where it
+/// landed; over the top bar it stays a touch.
+#[test]
+fn a_secondary_click_offers_paste_only_over_the_terminal() {
+    let (_client, mut rt) = native();
+    settle_ticks(&mut rt);
+    let [x, y, w, h] = rt.presented("phone-stage").unwrap().0;
+    let (cx, cy) = (x + w / 2.0, y + h / 2.0);
+    assert!(crate::mobile::secondary_click(&mut rt, cx, cy));
+    let requests = crate::mobile::take_requests(&mut rt);
+    assert_eq!(requests["paste_menu"], serde_json::json!([cx, cy]));
+    assert!(!crate::mobile::secondary_click(&mut rt, cx, y - 10.0));
+    assert!(crate::mobile::take_requests(&mut rt)["paste_menu"].is_null());
+}
+
 #[test]
 fn a_toast_is_native_glass_that_opens_into_its_full_card_on_a_tap() {
     use crate::desk::NoticeKind;

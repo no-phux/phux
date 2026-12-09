@@ -158,13 +158,12 @@ fn bound_listeners_and_supervision_read_as_working() {
 }
 
 /// A missing listener table or an empty one both mean nothing remote can
-/// reach this host, and turning on paired mode is the fix: the command
-/// `phux pair` itself names when it refuses for that reason.
+/// reach this host, and pairing is the fix.
 #[test]
 fn no_listener_points_at_pairing() {
     let item = remote_reach(Some(&server(Vec::new(), Vec::new())), None);
     assert_eq!(item.verdict, Verdict::Off);
-    assert_eq!(item.fix_command.as_deref(), Some("phux pair --enable"));
+    assert_eq!(item.fix_command.as_deref(), Some("phux pair"));
 }
 
 #[test]

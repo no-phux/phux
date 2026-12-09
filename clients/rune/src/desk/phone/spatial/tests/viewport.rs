@@ -37,15 +37,19 @@ fn assert_viewport(rt: &rune::Runtime<Desk>, rows: u16) {
     assert_eq!(rt.find("phone-accessory").is_some(), typing);
 }
 
+/// The stage runs edge to edge; the grid sits its margin inside it, so
+/// column 1 clears the screen's rounded corner.
 fn assert_flush_grid(rt: &rune::Runtime<Desk>, [x, y, w, h]: [f32; 4]) {
     let terminal = focus(rt);
+    let m = crate::ui::PHONE_PAD;
     assert_eq!(x, 0.0);
     assert_eq!(w, geometry(rt, "phone-screen").rect[2]);
-    assert_eq!(rt.state.connection.origins[&terminal], [x, y]);
-    assert_eq!(rt.state.pane_area(&terminal), Some([w, h]));
+    assert_eq!(rt.state.connection.origins[&terminal], [x + m, y + m]);
+    let area = [w - 2.0 * m, h - 2.0 * m];
+    assert_eq!(rt.state.pane_area(&terminal), Some(area));
     assert_eq!(
         rt.state.connection.fitted[&terminal].0,
-        rt.state.metrics().fit([w, h]),
+        rt.state.metrics().fit(area),
     );
 }
 

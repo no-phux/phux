@@ -74,6 +74,16 @@ impl Desk {
         if !self.pastes_allowed() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
+        // An open composer is where the person is typing: the paste is
+        // part of its draft, sent with it.
+        if let Some(owner) = self.active_composer().cloned()
+            && let Some(draft) = self
+                .phone
+                .as_mut()
+                .and_then(|p| p.composer.draft_mut(&owner))
+        {
+            return draft.edit.insert(text);
+        }
         if let Some(terminal) = self.shown_resource().cloned() {
             self.paste(&terminal, text);
         }

@@ -34,6 +34,11 @@ pub struct Platform {
     pub paste_requested: bool,
     /// The paperclip asked for the host's attachment menu.
     pub attach_requested: bool,
+    /// Where to offer Paste over the terminal, in view points: a hold's
+    /// lift or a secondary click.
+    pub(crate) paste_menu: Option<[f32; 2]>,
+    /// A hardware keyboard is attached: the key bar stays down.
+    pub(crate) hardware_keyboard: bool,
     /// Forwarded links to show in the app's own browser: the system one
     /// would background the app, and iOS then suspends the forward.
     pub(crate) in_app_urls: Vec<String>,
@@ -136,6 +141,8 @@ impl Platform {
             connection_requested: false,
             paste_requested: false,
             attach_requested: false,
+            paste_menu: None,
+            hardware_keyboard: false,
             in_app_urls: Vec::new(),
             attaching: VecDeque::new(),
             attachments: 0,
@@ -475,8 +482,8 @@ use endpoint::is_hex_secret;
 use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, set_accessibility, set_active, set_assistive, set_live, take_requests, touch,
-    viewport_changed, wants_frames,
+    pinch, press, secondary_click, set_accessibility, set_active, set_assistive,
+    set_hardware_keyboard, set_live, take_requests, touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;
 

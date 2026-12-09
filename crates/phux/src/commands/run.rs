@@ -125,15 +125,6 @@ fn report_outcome(
             // so a caller can distinguish "phux gave up" from the child.
             json_err::emit(json, &err, RUN_TIMEOUT_EXIT_CODE)
         }
-        // `target` resolved before anything was sent, so the server was up.
-        Err(err)
-            if let Some(stopped) = json_err::Refusal::server_stopped(
-                &err,
-                &format!("running a command in {target}, so its result is unknown"),
-            ) =>
-        {
-            stopped.emit(json)
-        }
         Err(err @ AttachError::Io(_)) => json_err::report_no_server(json, &err, socket_path, "run"),
         Err(err) if json => json_err::report_no_server(json, &err, socket_path, "run"),
         Err(AttachError::Refused(msg)) => {

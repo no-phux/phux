@@ -130,6 +130,8 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         && match desk.native {
             // It rides a lowering keyboard out rather than leaving it bare.
             Some(_) if phone.ride.lowering() => true,
+            // A hardware keyboard's keys stand in for it.
+            Some(ref native) if native.hardware_keyboard => false,
             Some(_) if native_editor => crate::desk::native_input::field_focused(desk),
             Some(_) => desk.phone_typing(),
             None => keyboard_visible,

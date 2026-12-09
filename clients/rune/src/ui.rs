@@ -84,9 +84,13 @@ pub(crate) const MOD: &str = if cfg!(any(target_os = "macos", target_os = "ios")
 /// Space between a desktop terminal card's edge and its grid.
 pub(crate) use tokens::TERMINAL_PAD as PAD;
 
-/// The phone gives the grid the whole pane viewport inside the system safe area.
+/// A phone grid's inset from the screen's edges, in points: column 1 clears
+/// the display's rounded corner.
+pub(crate) const PHONE_PAD: f32 = phux_design::tokens::SPACE.s2;
+
+/// The phone insets the grid a little inside the system safe area.
 const fn terminal_padding(desk: &Desk) -> f32 {
-    if desk.phone.is_some() { 0.0 } else { PAD }
+    if desk.phone.is_some() { PHONE_PAD } else { PAD }
 }
 
 /// The desktop stage's side gutters. Chrome uses these same edges to line

@@ -92,13 +92,18 @@ fn strip(
         .children(enter)
         .child(send("esc", "Escape", Key::Escape))
         .child(send("⇥", "Tab", Key::Tab));
+    let paste = || {
+        chip("phone-key-Paste".into(), "Paste", "Paste", false, p)
+            .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Paste, tx))
+    };
     // A field being edited by the system keyboard takes neither chords nor
-    // terminal keys.
+    // terminal keys. The composer's draft takes a paste.
     if native_field {
         let strip = if composer {
             strip
                 .child(send("←", "Left", Key::Left))
                 .child(send("→", "Right", Key::Right))
+                .child(paste())
         } else {
             strip
         };
@@ -106,8 +111,7 @@ fn strip(
     }
     let interrupt = chip("phone-key-Interrupt".into(), "Control C", "⌃C", false, p)
         .on_press_tx(|d: &mut Desk, tx| d.soft_chord('c', tx));
-    let paste = chip("phone-key-Paste".into(), "Paste", "Paste", false, p)
-        .on_press_tx(|d: &mut Desk, tx| d.shortcut(Shortcut::Paste, tx));
+    let paste = paste();
     let strip = strip
         .child(latch(Latch::Ctrl, "⌃", "Control"))
         .child(latch(Latch::Alt, "⌥", "Option"))
