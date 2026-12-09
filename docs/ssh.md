@@ -20,7 +20,11 @@ needs a key that works alone. With `BatchMode yes` in your config, ssh can't
 ask for a password, so neither can phux; the error says so.
 
 Logins turned away by sshd's `MaxStartups` are retried a few times; a
-refused password, key, or host key never is. Past `MaxSessions`, ssh logs
+refused password, key, or host key never is. A sign-in that is refused or
+cancelled, including an agent or security key whose touch nobody gave, also
+stops reconnecting: Rune offers Retry, and a reconnecting attach says so and
+exits. Only one phux login per host runs at a time on a machine; other phux
+processes wait for it and reuse it. Past `MaxSessions`, ssh logs
 the extra connection in on its own, which asks again on a password host.
 When ssh fails with little explanation, phux prints the same `ssh` command
 with `-v` to copy.

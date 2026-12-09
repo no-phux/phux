@@ -8,8 +8,8 @@ use phux_protocol::wire::frame::DetachReason;
 
 use super::native::{OVERLAY_REACHABILITY_HINT, reachability_hint};
 use super::reconnect::{
-    ReconnectOutcome, ReconnectPolicy, UDS_RECONNECT, reconnect_failure_lines, reconnect_policy,
-    reconnect_progress_line, wait_until_connectable,
+    ProbeAttempt, ReconnectOutcome, ReconnectPolicy, UDS_RECONNECT, reconnect_failure_lines,
+    reconnect_policy, reconnect_progress_line, ssh_probe_failure, wait_until_connectable,
 };
 use super::remote::remote_repair;
 use super::*;

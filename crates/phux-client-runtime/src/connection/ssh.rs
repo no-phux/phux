@@ -13,7 +13,9 @@ mod master;
 pub use diagnose::failure_hint;
 pub(super) use host_key::HOST_KEY_REFUSED;
 pub use host_key::host_key_remedy;
-pub use master::{pre_auth_drop, pre_auth_retry_delay, retry_login};
+pub use master::{
+    AGENT_REFUSED, needs_person, pre_auth_drop, pre_auth_retry_delay, retry_login, sign_in_refused,
+};
 
 /// Refuse a destination or program ssh would read as an option.
 fn validate(destination: &str, remote_phux: &str) -> std::io::Result<()> {
@@ -253,8 +255,11 @@ pub(super) async fn establish(
     askpass: Option<&Path>,
 ) -> std::io::Result<Io> {
     let mut command = command(destination, remote_phux, askpass)?;
-    // Without an askpass program this never fails; the lane reports.
-    let _ = master::ensure(destination, None).await;
+    // A refused sign-in would only be refused again by the lane, after
+    // another prompt or touch; anything else the lane reports.
+    master::ensure(destination, None)
+        .await
+        .map_err(|refused| std::io::Error::new(std::io::ErrorKind::PermissionDenied, refused))?;
     let owned = destination.to_owned();
     let diagnostic = diagnose::diagnostic_command(&lane_options(askpass.is_some()), destination);
     Io::child_explained(

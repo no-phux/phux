@@ -1,10 +1,8 @@
-//! The login that becomes phux's ssh master, one at a time per destination,
-//! retried when sshd drops it before it starts.
+//! The login that becomes phux's ssh master, one at a time per destination
+//! on this machine, retried when sshd drops it before it starts.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::AsyncReadExt as _;
@@ -19,14 +17,10 @@ use super::{HOST_KEY_REFUSED, host_key_remedy, master_options, program};
 /// again would bring a dialog straight back, or wear down a host-key check.
 #[must_use]
 pub fn pre_auth_drop(stderr: &str) -> bool {
-    let refused = [
-        HOST_KEY_REFUSED,
-        "Permission denied",
-        "Too many authentication failures",
-        "IDENTIFICATION HAS CHANGED",
-    ]
-    .iter()
-    .any(|marker| stderr.contains(marker));
+    let refused = sign_in_refused(stderr)
+        || [HOST_KEY_REFUSED, "IDENTIFICATION HAS CHANGED"]
+            .iter()
+            .any(|marker| stderr.contains(marker));
     !refused
         && stderr.lines().map(str::trim).any(|line| {
             line.contains("kex_exchange_identification")
@@ -35,6 +29,32 @@ pub fn pre_auth_drop(stderr: &str) -> bool {
                     || line.starts_with("Connection reset by "))
                     && line.contains(" port "))
         })
+}
+
+/// What ssh prints when the agent declines to sign: a key that needs a
+/// touch or an approval nobody gave.
+pub const AGENT_REFUSED: &str = "agent refused operation";
+
+/// Whether ssh's words say the sign-in itself was refused.
+///
+/// No key or password was accepted, the agent declined to sign, or the host
+/// gave up on the keys offered. Trying again without a person would bring
+/// the prompt straight back, or count against the host's limit on failed
+/// logins. An OS error that reads "Permission denied" is not one.
+#[must_use]
+pub fn sign_in_refused(stderr: &str) -> bool {
+    stderr.lines().any(|line| {
+        (line.contains("Permission denied") && !line.contains("os error"))
+            || line.contains("Too many authentication failures")
+            || line.contains(AGENT_REFUSED)
+    })
+}
+
+/// Whether a failure's words say only a person can make the next ssh
+/// attempt different: [`sign_in_refused`], or ssh refusing the host key.
+#[must_use]
+pub fn needs_person(detail: &str) -> bool {
+    sign_in_refused(detail) || detail.contains(HOST_KEY_REFUSED)
 }
 
 /// Whether a failed ssh login is worth trying again.
@@ -61,19 +81,30 @@ pub fn pre_auth_retry_delay(retry: u32) -> Option<Duration> {
     })
 }
 
-/// The lock dials to `destination` in this process share, so the first
-/// logs in and the rest ride its master instead of racing to be it.
-fn login_lock(destination: &str) -> Arc<tokio::sync::Mutex<()>> {
-    // ponytail: one entry per destination for the process's life; fine for
-    // a handful of hosts.
-    static LOCKS: Mutex<Option<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = Mutex::new(None);
-    let mut locks = LOCKS.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::clone(
-        locks
-            .get_or_insert_with(HashMap::new)
-            .entry(destination.to_owned())
-            .or_default(),
-    )
+/// Take the lock dials to `destination` from every phux process on this
+/// machine share, so the first logs in and the rest ride its master instead
+/// of each asking for a password or a touch. A `flock`, held until the
+/// returned file drops; `None` when it cannot be taken, and the login goes
+/// ahead unlocked. Polled rather than blocked on, so a dial cancelled
+/// behind someone else's prompt leaves no thread waiting.
+async fn login_lock(dir: &Path, destination: &str) -> Option<std::fs::File> {
+    // ponytail: other characters fold to `_`, so two destinations may share
+    // a lock and take turns needlessly, and each destination leaves an empty
+    // file in the private control directory under `/tmp`; both harmless.
+    let name: String = destination
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let file = std::fs::File::create(dir.join(format!("{name}.login"))).ok()?;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
 }
 
 /// Log in to `destination` and keep the login as phux's ssh master, unless
@@ -81,11 +112,11 @@ fn login_lock(destination: &str) -> Arc<tokio::sync::Mutex<()>> {
 /// through it, as the CLI does from a terminal; without, the login never
 /// prompts (`BatchMode`), so it works for a key that needs no one.
 ///
-/// `Err` is final, worded for the person, and only comes with `askpass`:
-/// the sign-in was cancelled or refused, or ssh refused the host key.
-/// Asking again on the next attempt would bring the dialog straight back.
-/// Any other failure, such as not reaching the host, is left to the dial,
-/// so a network that is down is waited out without a prompt.
+/// `Err` is final and worded for the person: the sign-in was cancelled or
+/// refused ([`sign_in_refused`]), or ssh refused the host key. Asking again
+/// would bring the prompt or the touch straight back, so only a person's
+/// Retry should. Any other failure, such as not reaching the host, is left
+/// to the dial, so a network that is down is waited out without a prompt.
 pub(in super::super) async fn ensure(
     destination: &str,
     askpass: Option<&Path>,
@@ -93,8 +124,7 @@ pub(in super::super) async fn ensure(
     let Some(dir) = phux_config_core::instance::ssh_control_dir(true) else {
         return Ok(());
     };
-    let lock = login_lock(destination);
-    let _one_at_a_time = lock.lock().await;
+    let _one_at_a_time = login_lock(&dir, destination).await;
     if alive(&dir, destination).await {
         return Ok(());
     }
@@ -105,10 +135,7 @@ pub(in super::super) async fn ensure(
         };
         match pre_auth_retry_delay(retry).filter(|_| retry_login(&said)) {
             Some(delay) => tokio::time::sleep(delay).await,
-            None if askpass.is_some() => {
-                return login_refusal(&said, destination).map_or(Ok(()), Err);
-            }
-            None => return Ok(()),
+            None => return login_refusal(&said, destination).map_or(Ok(()), Err),
         }
         retry += 1;
     }
@@ -159,18 +186,21 @@ async fn login(dir: &Path, destination: &str, askpass: Option<&Path>) -> Option<
     Some(said)
 }
 
-/// The final reason in a failed login's stderr, if it has one.
+/// The final reason in a failed login's stderr, if it has one, followed
+/// by ssh's own words, which name the key or agent that refused.
 fn login_refusal(stderr: &str, destination: &str) -> Option<String> {
-    if let Some(remedy) = host_key_remedy(stderr, destination) {
-        return Some(format!("ssh refused {destination}'s host key: {remedy}"));
-    }
-    stderr.contains("Permission denied").then(|| {
+    let why = if let Some(remedy) = host_key_remedy(stderr, destination) {
+        format!("ssh refused {destination}'s host key: {remedy}")
+    } else if sign_in_refused(stderr) {
         super::failure_hint(stderr, destination).unwrap_or_else(|| {
             format!(
                 "the ssh sign-in to {destination} was cancelled or refused; connect again to retry"
             )
         })
-    })
+    } else {
+        return None;
+    };
+    Some(format!("{why}\n{}", stderr.trim()))
 }
 
 #[cfg(test)]
@@ -180,14 +210,51 @@ mod tests {
     #[test]
     fn only_a_cancelled_or_refused_sign_in_ends_the_session() {
         let denied = "me@box: Permission denied (publickey,keyboard-interactive).";
-        assert!(login_refusal(denied, "box").is_some_and(|why| why.contains("cancelled")));
+        let why = login_refusal(denied, "box").expect("final");
+        assert!(why.contains("cancelled") && why.ends_with(denied), "{why}");
+        // ssh's words stay in, so a consumer still reads the refusal back.
+        assert!(needs_person(&why), "{why}");
         let host_key = "Host key verification failed.";
-        assert!(login_refusal(host_key, "box").is_some_and(|why| why.contains("host key")));
+        let why = login_refusal(host_key, "box").expect("final");
+        assert!(why.contains("host key") && needs_person(&why), "{why}");
+        let declined = "sign_and_send_pubkey: signing failed for ED25519-SK \"me@mac\" from \
+                        agent: agent refused operation";
+        let why = login_refusal(declined, "box").expect("a declined touch is final");
+        assert!(
+            why.contains(r#"ED25519-SK "me@mac""#),
+            "names the key: {why}"
+        );
         // An unreachable host walks the ladder, so a down network heals.
         let unreachable = "ssh: connect to host box port 22: No route to host";
         assert_eq!(login_refusal(unreachable, "box"), None);
         let dropped = "kex_exchange_identification: read: Connection reset by peer";
         assert_eq!(login_refusal(dropped, "box"), None);
+    }
+
+    /// A refused key or password, an agent that declined to sign, and a host
+    /// that gave up on the keys offered all need a person; a network that is
+    /// down, sshd dropping the login, and an OS error do not.
+    #[test]
+    fn a_sign_in_needs_a_person_only_when_ssh_says_it_was_refused() {
+        for refused in [
+            "me@box: Permission denied (publickey).",
+            "Permission denied, please try again.\nme@box: Permission denied (password).",
+            "sign_and_send_pubkey: signing failed for ECDSA-SK \"k\" from agent: agent refused operation",
+            "Received disconnect from 10.0.0.5 port 22:2: Too many authentication failures",
+        ] {
+            assert!(sign_in_refused(refused), "{refused}");
+            assert!(needs_person(refused), "{refused}");
+        }
+        for other in [
+            "ssh: connect to host box port 22: No route to host",
+            "kex_exchange_identification: read: Connection reset by peer",
+            "box: could not connect to /tmp/s.sock: Permission denied (os error 13)",
+            "",
+        ] {
+            assert!(!sign_in_refused(other), "{other}");
+            assert!(!needs_person(other), "{other}");
+        }
+        assert!(needs_person("Host key verification failed."));
     }
 
     /// What sshd prints when `MaxStartups` drops a connection is retried;
@@ -220,6 +287,27 @@ mod tests {
             assert!(!pre_auth_drop(final_or_other), "{final_or_other}");
             assert_eq!(retry_login(final_or_other), final_or_other.is_empty());
         }
+    }
+
+    /// One login per destination at a time, whoever holds the lock: a
+    /// `flock` on its own open file, so another process waits the same way.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_second_login_to_a_destination_waits_for_the_first() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = login_lock(dir.path(), "me@box:22").await.expect("locked");
+        let other = login_lock(dir.path(), "me@other").await;
+        assert!(other.is_some(), "another destination does not wait");
+        let second = login_lock(dir.path(), "me@box:22");
+        tokio::pin!(second);
+        let waited = tokio::time::timeout(Duration::from_millis(300), &mut second).await;
+        assert!(
+            waited.is_err(),
+            "the second login waits while the first holds the lock"
+        );
+        drop(first);
+        let second = tokio::time::timeout(Duration::from_secs(5), second).await;
+        assert!(second.is_ok_and(|lock| lock.is_some()), "then it goes");
     }
 
     #[test]

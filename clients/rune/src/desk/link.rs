@@ -384,11 +384,18 @@ impl Desk {
             && self.link.ended.is_none()
     }
 
-    /// Retrying can't change this answer: someone has to act first.
+    /// Retrying can't change this answer: someone has to act first. A
+    /// refused ssh sign-in or host key is one, so a key that needs a touch
+    /// is not asked again until Retry.
     fn stuck(&self) -> bool {
         self.link.incompatible.is_some()
             || self.connection.status == Status::Closed
             || self.unpaired()
+            || self
+                .connection
+                .error
+                .as_deref()
+                .is_some_and(phux_client_runtime::connection::ssh_needs_person)
     }
 
     /// A connection opened. Only a server's first replays news: after that
