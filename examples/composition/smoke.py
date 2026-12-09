@@ -85,9 +85,9 @@ def read(path):
 
 
 def approve_raw(cli, resource, env):
-    """Relaunch a saved raw command: only a typed yes after its exact review runs it."""
+    """Relaunch a saved raw command: only a typed yes after its review runs it."""
     refused = json.loads(run([*cli, "relaunch", "--json", resource], env, ok=False))
-    assert "no current trusted host template" in refused["error"]["message"], refused
+    assert "won't run this saved command again" in refused["error"]["message"], refused
     assert f"phux relaunch {resource} --approve-raw" in refused["remedy"], refused
     primary, secondary = pty.openpty()
     proc = subprocess.Popen([*cli, "relaunch", resource, "--approve-raw"], env=env,
@@ -108,7 +108,7 @@ def approve_raw(cli, resource, env):
                 break
             seen += chunk
             if not answered and b"[y/N]" in seen:
-                assert b"Exact archived execution proposal" in seen, seen
+                assert b"This runs again on this computer:" in seen, seen
                 os.write(primary, b"y\n")
                 answered = True
         assert answered and proc.wait(timeout=15) == 0, seen.decode(errors="replace")
