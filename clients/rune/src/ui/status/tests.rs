@@ -471,7 +471,7 @@ fn a_held_link_shows_its_site_and_stays_on_screen() {
 fn a_failed_stage_says_it_plainly_and_folds_the_raw_words_away() {
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(std::sync::Arc::new(phux_client_runtime::Runtime::embedded(
-        Default::default(),
+        phux_client_runtime::control::ControlOptions::default(),
     )));
     desk.connection.status = Status::Failed;
     desk.connection.error = Some("quic: frame 7 was odd".to_owned());
