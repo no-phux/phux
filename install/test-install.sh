@@ -184,6 +184,10 @@ grep -Fxq 'phux v9.8.7' "$TMP/stable/phux" && grep -Fxq stable "$TMP/stable/.phu
 if grep -Fq .sha256 "$CALLS"; then fail "a manifest install fetched a sidecar"; fi
 if grep -Eq '^1 ' "$METER_CALLS" || grep -Fq 'phux-update: verifying' "$TMP/err"; then fail "progress must be opt-in"; fi
 
+# A Dockerfile RUN has no SHELL; the install still finishes (completions are skipped).
+(unset SHELL; install_to "$TMP/no-shell" >/dev/null 2>"$TMP/err") || fail "an install without SHELL: $(cat "$TMP/err")"
+grep -Fxq 'phux v9.8.7' "$TMP/no-shell/phux" || fail "install without SHELL files"
+
 install_to "$TMP/next" --channel next >/dev/null 2>&1
 grep -Fxq "phux next.$sha_a" "$TMP/next/phux" && grep -Fxq next "$TMP/next/.phux-channel" || fail "next install"
 
