@@ -94,7 +94,7 @@ jobs:
   long-soak:
     name: release soak 1h ${{ inputs.ref || 'latest stable' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 150
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -117,8 +117,51 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-lane: test
+      # Releases with the soak participants (#3349, #3350) also soak two
+      # headless Rune windows (desktop and phone) and a headless Chrome page.
+      - name: Detect soak participants
+        id: participants
+        run: |
+          if grep -q -- --with-rune crates/phux-server/examples/release_soak/main.rs &&
+            [[ -f clients/rune/src/perf/soak.rs ]]; then
+            echo "on=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::this release predates the Rune and browser soak participants"
+          fi
+      - name: Build Phux Rune
+        if: ${{ steps.participants.outputs.on }}
+        run: |
+          nix develop -c cargo build --locked --release \
+            --manifest-path clients/rune/Cargo.toml --bin phux-rune
+      # Only saves time: the harness rebuilds the test crate with the
+      # server's address compiled in.
+      - name: Prebuild the browser soak test
+        if: ${{ steps.participants.outputs.on }}
+        working-directory: clients/phux-web
+        run: |
+          nix develop ..#browser -c \
+            cargo test --locked --no-run --target wasm32-unknown-unknown --test e2e_soak
       - name: just soak-long 1h
-        run: nix develop -c just soak-long 1h --artifacts "$RUNNER_TEMP/release-soak"
+        env:
+          PARTICIPANTS: ${{ steps.participants.outputs.on }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release-soak"
+          if [[ -z $PARTICIPANTS ]]; then
+            nix develop -c just soak-long 1h --artifacts "$out"
+            exit
+          fi
+          # Software Vulkan from the same nixpkgs the dev shell links against.
+          mesa="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#mesa)"
+          icd="$(find "$mesa/share/vulkan/icd.d" -name 'lvp_icd*.json' -print -quit)"
+          test -n "$icd"
+          export VK_DRIVER_FILES="$icd" WGPU_BACKEND=vulkan
+          rune="$PWD/clients/rune/target/release/phux-rune"
+          # shellcheck disable=SC2016 # expanded inside the dev shell
+          nix develop .#browser -c bash -euo pipefail -c '
+            export CHROME="$(command -v chromium)" CHROMEDRIVER="$(command -v chromedriver)"
+            just soak-long 1h --artifacts "$0" --with-rune "$1" --with-rune-phone --with-browser
+          ' "$out" "$rune"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
