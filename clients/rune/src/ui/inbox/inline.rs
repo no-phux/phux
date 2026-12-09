@@ -52,7 +52,11 @@ pub(crate) fn ask_card(
     let [width, height] = inline_size(area, phone, t)?;
     let pad = terminal_padding(desk);
     let busy = desk.answering(id);
-    let who = desk.activities.agent_name(id).unwrap_or("Agent").to_owned();
+    let who = desk
+        .activities
+        .agent_name(id)
+        .unwrap_or("Question")
+        .to_owned();
     let mut card = col()
         .key(format!("ask-{id}"))
         .absolute(pad + area[0] - width - s.s2, pad + s.s2)

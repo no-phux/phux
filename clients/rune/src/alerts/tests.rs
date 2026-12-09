@@ -274,3 +274,24 @@ fn each_status_raises_what_its_channels_say() {
         crate::dock::record::Asked::default()
     );
 }
+
+/// An agent is named as the one asking; a plain shell's tab name is where
+/// the question is, so it leads the body, never the title.
+#[test]
+fn a_banner_names_the_agent_or_a_terminal() {
+    let Some(agent) = alert(&waiting(Mark::Blocked, Some("q1"))) else {
+        panic!("an ask alerts")
+    };
+    assert!(agent.title.starts_with("claude "), "{}", agent.title);
+    assert_eq!(agent.body, "Proceed?");
+    let Item::Terminal(mut plain) = waiting(Mark::Blocked, Some("q1")) else {
+        unreachable!()
+    };
+    plain.agent = None;
+    plain.label = "zsh · ~".to_owned();
+    let Some(shell) = alert(&Item::Terminal(plain)) else {
+        panic!("an ask alerts")
+    };
+    assert!(shell.title.starts_with("A terminal "), "{}", shell.title);
+    assert_eq!(shell.body, "zsh · ~: Proceed?");
+}
