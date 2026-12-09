@@ -1,5 +1,83 @@
-**Phux Rune 0.1.88**: 3 changes since 0.1.87.
+**Phux Rune 0.1.89**: 81 changes since 0.1.88.
 
-- Keep machine health feedback readable at large text (#3258)
-- Smooth workspace startup and reconnect feedback
-- Keep the terminal steady when its connection recovers
+- Make session task names readable (#3296)
+- One empty and error state for every dead end (#3303)
+- The haptics contract no longer crashes ios qualification
+- Name controls with their chords and speak the palette's pick (#3299)
+- A plain shell's question names a terminal, not its tab (#3302)
+- A phone pane opens at the phone's size
+- Build clean on linux and ios after the craft lanes
+- An unedited tab rename leaves its pane's name alone
+- Texture-pack themes and the dither plate (#3266)
+- Say why a terminal wasn't restored (#3292)
+- Make phone tab close, rename and split land (#3280)
+- Say pane in the merged lanes' copy
+- Bring phone panes back on their own after a server restart (#3284)
+- Add bypane companion Labs shortcut
+- Restore every session when the server starts, by default (#3281)
+- Let the padding box move with its pane
+- Show the cursor blink the cursor keeps
+- One theme per name and cap the files read
+- Say what padding fill does and land it at once
+- Open live panes after their stream is cut anew (#3278)
+- Phux clipboard copy and paste through the attached client (#3276)
+- Reach a tailnet computer through an SSH jump host (#3272)
+- Forget the saved sidebar width over what the file holds now
+- Keep sequences and plugin chords safe in settings keyboard
+- Keep Debug text out of layout and dictation toasts
+- Rebind shortcuts in settings keyboard
+- Let a stretched grid go when its finger is lost
+- Keep a committed canvas swipe's speed through its focus change
+- Name a held action in plain words
+- Say pane and host, and never show Debug text
+- Key sequences, key modes and a which-key panel
+- Keep the history rail inert on the phone
+- Teach the desktop app first, from its real keys
+- Judge the motion frame budget on an optimized build
+- Land a phone swipe at once under animation off
+- Keep the key bar in flow when the keyboard only gets shorter
+- Send the pad's repeats a move comes due for
+- Bind the applescript check report on macos only
+- Ride the key bar and composer on the ios keyboard's edge
+- Keep scheduled phone updates on native tools
+- Lift sheet scrims with their swipe and parallax settings
+- Scrub history a part of a row at a time on the rail
+- Gate the crowded sessions cell's motion row by row
+- Keep right-to-left text in the cells the terminal gave it
+- Right-click menus for tabs, panes and sidebar sessions
+- Read open at login again when settings shows or focus returns
+- Keep the app running while the menu bar icon is up
+- Say a keyed tab or session move only when it was written
+- Pinch, smart zoom and sidebar swipe trackpad gestures
+- Ease wheel notches and page keys through history with a rail
+- Take a dropped folder on a one-tab title bar
+- Keep the canvas's drag travel under a pinch's live offset
+- Carry phone pages on live values and stretch scrollback
+- Post a note's system notification from the main window only
+- Run the updater in the main window only
+- Name what a tab close ends, and offer it back
+- Show the chord in every sidebar control's tooltip
+- Gate launch to an interactive terminal on a budget
+- Hold desktop motion-gate cells to a 120 hz frame budget
+- Choose natural, snappy or off for the window's motion
+- Build the addressable list and palette ranking once per change
+- Pick density, font, features and glass from pop-up menus
+- Move palette picks with emacs, vim and page keys
+- Hold phone motion cells to a 120 hz frame budget
+- Let voiceover read and act on the phone's own pages
+- Applescript sessions, actions and shortcuts on macos
+- Terminal contrast, padding colour, themes folder and typography
+- Actionable alerts, menu bar icon and open at login
+- Follow a pinch live and step the text size once on the lift
+- Real undercurls, pixel-snapped blocks and runs of non-ascii text in the grid
+- Honour ios bold text in the phone's chrome
+- Add landmarks, focus next region and keyboard reordering
+- Coalesce terminal resizes during live resize and divider drags
+- Read terminals to screen readers with a caret and live speech
+- Open a folder dropped on the tab strip or the sidebar
+- Carry a dragged tab along the strip as its neighbours slide
+- Resize the sidebar by dragging its edge
+- Open more than one window
+- Play phone haptics through rune and accelerate the arrow pad
+- Time phone lifts by their touches and coast on vsync
+- Menu bar with live chords, state and groups
