@@ -1,0 +1,128 @@
+//! What a row says beyond its name and place: a pane on its way, one that
+//! never came (both in its tile's place), and how much room its words get.
+
+use rune::{Color, El};
+
+use super::super::super::{Paint, Tokens, element_keys, motion};
+use super::{Row, place};
+use crate::desk::Desk;
+
+impl Row<'_> {
+    /// The place, cut by whole components to `room` points of `font`.
+    pub(super) fn fitted(&self, room: f32, font: rune::TextStyle) -> Option<String> {
+        let at = self.place.as_deref()?;
+        if self.plain {
+            return Some(at.to_owned());
+        }
+        place::fitted(at, room, font, self.session)
+    }
+
+    /// The room a split's place has on its own line, beside what needs
+    /// you and the pane count.
+    pub(super) fn beside(&self, t: &Tokens) -> f32 {
+        let word = self.attention(t).map_or(0.0, |_| {
+            let said = super::doing(None, self.mark, t).map(|(word, _)| word);
+            place::name_width(&said.unwrap_or_default(), t.ty.caption) + t.space.s2
+        });
+        f32::from(self.room) - chrome() - t.space.s4 - t.space.s2 - word
+    }
+
+    /// `Pane` says nothing of where: it sits back further than a path.
+    pub(super) fn place_ink(&self, quiet: Color, t: &Tokens) -> Color {
+        if self.plain {
+            t.roles.text.faint.paint()
+        } else {
+            quiet
+        }
+    }
+
+    /// What leads a row: its tile, or in the tile's place (as a browser's
+    /// tab trades its icon for a spinner) a pane on its way, or one that
+    /// never came, its whole story in the tooltip. The two take turns in
+    /// one box, so nothing beside them moves.
+    pub(super) fn lead(&self, ground: Color, t: &Tokens) -> El {
+        let reach = if self.panes > 1 {
+            t.space.s1
+        } else {
+            t.space.s0
+        };
+        let size = t.space.s5 + reach;
+        let shown = self
+            .status(t)
+            .unwrap_or_else(|| rune::el().key("row-tile").child(self.identity(ground, t)));
+        motion::turns(
+            rune::el()
+                .key("row-lead")
+                .size(size, size)
+                .center()
+                .child(motion::turn(shown, t)),
+        )
+    }
+
+    fn status(&self, t: &Tokens) -> Option<El> {
+        match self.arrival {
+            Arrival::Here => None,
+            Arrival::Failed => Some(
+                rune::icon(&super::super::super::icons::STATUS_FAILED, t.icon.size.sm)
+                    .key("row-failed")
+                    .color(t.roles.status.failed.paint())
+                    .help("That pane didn't load. Press the row to try again."),
+            ),
+            Arrival::Opening => Some(
+                rune_kit::Spinner::new()
+                    .size(t.icon.size.sm)
+                    .color(t.roles.text.dim.paint())
+                    .build(&t.kit)
+                    .key("row-opening")
+                    .label("Opening"),
+            ),
+        }
+    }
+}
+
+/// What a row's tile gives its place to, for a switch to the row.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(in crate::ui::sidebar) enum Arrival {
+    /// Nothing: the tile.
+    Here,
+    /// Its pane is on its way to the screen and taking long enough to say so.
+    Opening,
+    /// Its pane was asked for and never arrived.
+    Failed,
+}
+
+impl Arrival {
+    pub(super) const fn of(failed: bool, opening: bool) -> Self {
+        if failed {
+            Self::Failed
+        } else if opening {
+            Self::Opening
+        } else {
+            Self::Here
+        }
+    }
+}
+
+/// The sidebar's width in whole points, as a row's memo can hash it.
+pub(super) fn room(desk: &Desk) -> u16 {
+    crate::num::sat_u16(desk.sidebar_width())
+}
+
+/// What a row's own chrome takes from the sidebar's width before its words
+/// ([`crate::ui::tokens::layout::SidebarRow::chrome`]).
+pub(super) const fn chrome() -> f32 {
+    crate::ui::tokens::layout::SIDEBAR_ROW.chrome
+}
+
+/// The selection pill's group for this frame ([`Desk::selection_parity`]).
+pub(in crate::ui::sidebar) const fn selection_group(desk: &Desk) -> &'static str {
+    if desk.selection_parity() {
+        SELECTION_ACROSS
+    } else {
+        element_keys::SIDEBAR_SELECTION
+    }
+}
+
+/// The selection's other group: a pill of one group never slides into the
+/// other, so crossing sessions fades the pill out and in at its new row.
+const SELECTION_ACROSS: &str = "sidebar-selection-across";

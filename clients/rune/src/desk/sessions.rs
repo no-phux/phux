@@ -17,6 +17,10 @@ use super::Desk;
 mod creation;
 mod restore;
 
+/// What a new pane or session asked for while the link is still coming up
+/// says, instead of nothing.
+pub(crate) const CONNECTING: &str = "Connecting… Try again once the window is connected.";
+
 impl Desk {
     pub(super) fn wait_for_session(&mut self, name: String) {
         self.connection.view_choice += 1;
@@ -40,6 +44,8 @@ impl Desk {
         self.drop_dead_views(&client);
         self.connection.pending_session = None;
         self.connection.pending_session_origin = None;
+        self.forget_failed_switch();
+        self.selection_moves(terminal);
         self.want(terminal.clone());
         if terminal.host().is_none()
             && !session_name.is_empty()
@@ -69,12 +75,34 @@ impl Desk {
             .collect()
     }
 
-    /// The topology entry of the session `client` has selected.
+    /// The topology entry of the session on screen ([`Self::displayed_session`]).
     pub(super) fn selected_entry(&self, client: &Client) -> Option<&SessionDescriptor> {
-        self.connection
-            .topology
-            .as_ref()?
-            .session(client.selected_session()?)
+        let id = self.displayed_in(client.selected_session()?);
+        self.connection.topology.as_ref()?.session(id)
+    }
+
+    /// The session on screen: the shown pane's, else the selected one while
+    /// nothing is shown. The connection selects a session as soon as a
+    /// switch asks for its stream; the header, the title bar, the window
+    /// title and the keyboard all follow the grid instead, so they change
+    /// together, in the frame the new grid lands. A connection with no
+    /// session selected (between transports) names none.
+    pub fn displayed_session(&self) -> Option<u32> {
+        let selected = self.connection.client.as_ref()?.selected_session()?;
+        Some(self.displayed_in(selected))
+    }
+
+    /// The shown pane's session while the topology lists it, else `selected`.
+    fn displayed_in(&self, selected: u32) -> u32 {
+        let topology = self.connection.topology.as_ref();
+        self.shown_session()
+            .filter(|id| topology.is_some_and(|t| t.session(*id).is_some()))
+            .unwrap_or(selected)
+    }
+
+    fn shown_session(&self) -> Option<u32> {
+        let shown = self.connection.shown.as_ref()?;
+        super::view_intent::resource_session(self.connection.topology.as_ref()?, &shown.resource)
     }
 
     /// The selected session's key, once the server has keyed it.
@@ -88,6 +116,9 @@ impl Desk {
     }
 
     pub fn new_terminal(&mut self) {
+        if self.still_connecting() {
+            return;
+        }
         self.new_terminal_at(self.focused_cwd());
     }
 
@@ -95,6 +126,9 @@ impl Desk {
     /// selected one: a sidebar header's ⊕. A key no longer in the topology
     /// (the session ended under a memoized header) spawns nothing.
     pub fn new_terminal_in_session(&mut self, key: SessionKey) {
+        if self.still_connecting() {
+            return;
+        }
         let Some(client) = self.connection.client.clone() else {
             return;
         };
@@ -121,6 +155,16 @@ impl Desk {
         };
         let session_id = client.selected_session();
         self.spawn_into(&client, session_id, cwd, command);
+    }
+
+    /// Whether the link is still coming up, said rather than a click
+    /// dropped quietly.
+    pub(super) fn still_connecting(&mut self) -> bool {
+        let connecting = !self.can_create();
+        if connecting {
+            self.say(super::NoticeKind::Info, CONNECTING);
+        }
+        connecting
     }
 
     /// A terminal spawned into `session_id` (`None`: the attached one).
@@ -312,8 +356,14 @@ impl Desk {
         if names.is_empty() {
             return;
         }
-        let current = self
-            .selected_session_name()
+        // Stepping again before a switch lands goes on from where it is
+        // going, not from what is still on screen.
+        let pending = self.pending_switch().and_then(|(session, _)| {
+            let topology = self.connection.topology.as_ref()?;
+            Some(topology.session(session)?.name.clone())
+        });
+        let current = pending
+            .or_else(|| self.selected_session_name())
             .and_then(|name| names.iter().position(|n| *n == name))
             .unwrap_or(0);
         self.show_session(&names[num::stepped(current, step, names.len())]);
@@ -325,16 +375,18 @@ impl Desk {
         &self.window_title
     }
 
+    /// What the window title names: the shown pane's label and its session.
+    pub fn shown_place(&self) -> Option<(String, String)> {
+        let shown = self.connection.shown.as_ref()?;
+        let r = self.addressable_of(&shown.resource)?;
+        Some((r.label, r.session))
+    }
+
     pub(super) fn title(&mut self, tx: &mut Tx) {
-        let title = self
-            .connection
-            .shown
-            .as_ref()
-            .and_then(|s| self.addressable_of(&s.resource))
-            .map_or_else(
-                || "phux".to_owned(),
-                |r| format!("{} — {}", r.label, r.session),
-            );
+        let title = self.shown_place().map_or_else(
+            || "phux".to_owned(),
+            |(label, session)| format!("{label} — {session}"),
+        );
         if self.window_title != title {
             tx.set_title(title.clone());
             self.window_title = title;

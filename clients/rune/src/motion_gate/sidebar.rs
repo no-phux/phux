@@ -52,15 +52,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
         )
         .max(1),
         AllowRow::new(
-            "jerk",
-            "pane-host-@1",
-            "sidebar/row-picked",
-            "the scene has a screen for terminal 1 alone, so showing terminal \
-             4 swaps the stage's pane for an empty one; the cell is about the \
-             selection sliding, and the stage's own motion is the panes cells'",
-        )
-        .max(24),
-        AllowRow::new(
             "fade-snap",
             "sidebar-edge/#0",
             "sidebar/edge-drag",
@@ -133,30 +124,23 @@ fn agent_state() -> Recording {
     s.done()
 }
 
-fn row_key(id: u32) -> String {
-    element_keys::sidebar_row(&ResourceId::local(id))
-}
-
-/// A click on terminal `id`'s row, then the server showing it: the window
-/// asks, and the selection moves when the terminal is on screen.
-fn pick(s: &mut Stage, id: u32) {
-    s.run
-        .act(&format!("tap row {id}"), |rt| Run::tap(rt, &row_key(id)));
-    s.arrive(
-        move |d| {
-            d.connection.shown = Some(crate::desk::Shown {
-                resource: ResourceId::local(id),
-                view: None,
-            });
-        },
-        0.8,
-    );
-}
-
+/// A click on a row of another session, then back on the one left,
+/// against a server that streams it once asked: the selection fades
+/// across sessions, as the grid swaps whole. (The switch stage's server
+/// arranges no tabs, so a row of the session on screen would replace its
+/// one pane; a tab picked within a session is `tabs/switch`.)
 fn row_picked() -> Recording {
-    let mut s = Stage::new(false);
-    pick(&mut s, 4);
-    pick(&mut s, 2);
+    let mut s = super::switch::stage(4);
+    for id in [2, 1] {
+        let row = element_keys::sidebar_row(&ResourceId::local(id));
+        s.run.act(&format!("tap row {id}"), |rt| Run::tap(rt, &row));
+        s.play(0.8);
+        assert_eq!(
+            s.run.rt.state.shown_resource(),
+            Some(&ResourceId::local(id)),
+            "row {id} opened"
+        );
+    }
     s.done()
 }
 

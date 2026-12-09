@@ -290,8 +290,17 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                 assert!(caption.rect[2] >= min * 2.0, "{caption:?}");
                 assert!(caption.rect[0] + caption.rect[2] <= target.rect[0] + target.rect[2]);
             }
-            // Where it is reads as its prompt writes the cwd.
-            let place = lookup(&format!("/workspace/{PLACE}"));
+            // Where it is reads as its prompt writes the cwd, giving up
+            // whole components (then its leaf's start) to its room.
+            let place = elements
+                .iter()
+                .find(|e| {
+                    e.path.contains(&format!(
+                        "{}/",
+                        crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+                    )) && e.text.as_deref().is_some_and(|t| t.ends_with(PLACE))
+                })
+                .unwrap();
             let attention = lookup("needs you");
             let count = lookup("3");
             let title = lookup("Polish session navigation");

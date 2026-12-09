@@ -66,7 +66,7 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
     })
-    .child(root(desk, &tree, several, floor, ink))
+    .child(card::staged(desk, root(desk, &tree, several, floor, ink)))
     .children(overlay::stage_find(desk, t))
     .children(perf::hud(t))
 }

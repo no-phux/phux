@@ -221,6 +221,28 @@ pub(crate) struct Titlebar {
     pub(crate) widget_max: f32,
 }
 
+/// What a sidebar row reckons with to cut its place to the room it has.
+pub(crate) struct SidebarRow {
+    /// A path's average advance in the window's face, as a share of its
+    /// size, measured (`~/workspace/no-phux/phux`: 0.573): a little over,
+    /// so a cut judged to fit does.
+    pub(crate) path_advance: f32,
+    /// A name's: mostly lower-case words, narrower than a path's slashes
+    /// and dots (`restyle sidebar`: 0.465). A little over, so its place is
+    /// judged to have no more room than it has.
+    pub(crate) name_advance: f32,
+    /// What a row's own chrome takes from the sidebar's width before its
+    /// words: the list's inset, the row's padding, and its tile with the
+    /// gap after it.
+    pub(crate) chrome: f32,
+}
+
+pub(crate) const SIDEBAR_ROW: SidebarRow = SidebarRow {
+    path_advance: 0.58,
+    name_advance: 0.5,
+    chrome: SPACE.s2 * 3.0 + SPACE.s8,
+};
+
 pub(crate) const TITLEBAR: Titlebar = Titlebar {
     place_share: 8.0,
     widget_max: 160.0,

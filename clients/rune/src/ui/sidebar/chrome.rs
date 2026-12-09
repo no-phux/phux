@@ -108,9 +108,12 @@ pub(super) fn foot(
     t: &Tokens,
     press: fn(&mut Desk),
 ) -> El {
+    // Nothing can be made until the link is up: dimmed, saying why.
+    let up = desk.can_create();
     let button = Button::new(label)
         .variant(ButtonVariant::GhostMuted)
         .icon(&icons::PLUS)
+        .disabled(!up)
         .on_press_tx(move |d: &mut Desk, tx| {
             press(d);
             super::return_from_sidebar(d, tx);
@@ -121,5 +124,8 @@ pub(super) fn foot(
         .grow(1.0)
         .min_w(0.0)
         .label(format!("New {label}"));
+    if !up {
+        return button.help("Connecting…");
+    }
     tip(&desk.features.keys, button, format!("New {label}"), action)
 }

@@ -232,6 +232,9 @@ impl Desk {
 
     /// Send what a keyboard typed, drawn ahead of a remote server's echo.
     pub(super) fn send_typed(&mut self, typed: &Typed) {
+        if self.hold_typed(typed) {
+            return;
+        }
         self.send_input(echo::guess(typed), |control, terminal| match typed {
             Typed::Text(text) => control.send_text(terminal, text),
             Typed::Key(atom) => control.send_key(terminal, atom.clone()),
@@ -251,6 +254,9 @@ impl Desk {
         guess: Option<&str>,
         send: impl Fn(&mut ControlPlane, &ResourceId) -> bool,
     ) {
+        if self.refuse_while_switching() {
+            return;
+        }
         self.stop_coast();
         self.leave_copy_mode(false);
         let (Some(client), Some((terminal, Some(view)))) =

@@ -255,7 +255,7 @@ pub(super) fn select_keyed_session(
 
 /// The live session `resource` belongs to: its pane's, or for a resource that
 /// is no pane (a document), its inventory row's.
-fn resource_session(
+pub(super) fn resource_session(
     topology: &phux_client_runtime::control::Topology,
     resource: &ResourceId,
 ) -> Option<u32> {

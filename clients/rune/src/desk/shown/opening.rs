@@ -13,7 +13,13 @@ use super::super::{Desk, link::Standing};
 const PATIENCE: f64 = 8.0;
 const SHOW_AFTER: f64 = 0.18;
 
-pub(in crate::desk) type Opening = HashMap<Option<ResourceId>, FirstFrame>;
+/// The window's way to what it shows: each pane awaiting its first frame,
+/// and a switch between sessions with what it remembers.
+#[derive(Default, Debug)]
+pub(in crate::desk) struct Opening {
+    pub(in crate::desk) panes: HashMap<Option<ResourceId>, FirstFrame>,
+    pub(in crate::desk) switch: super::switch::Switch,
+}
 
 #[derive(Debug)]
 pub(in crate::desk) enum FirstFrame {
@@ -29,6 +35,9 @@ impl FirstFrame {
             Self::QuietUntil { stall, .. } if !refused && clock < stall => {
                 *self = Self::WaitingUntil(stall);
                 tx.wake_after(Duration::from_secs_f64(stall - clock));
+                // What says it is coming fades in where it was asked from,
+                // though no input moved it.
+                tx.animated();
                 return true;
             }
             Self::QuietUntil { stall, .. } | Self::WaitingUntil(stall) => stall,
@@ -38,6 +47,7 @@ impl FirstFrame {
             return false;
         }
         *self = Self::Stalled;
+        tx.animated();
         true
     }
 }
@@ -87,8 +97,11 @@ impl Desk {
     }
 
     pub(in crate::desk) fn tend_opening(&mut self, client: &Client, tx: &mut Tx) -> bool {
+        self.note_shown();
+        self.tend_held();
+        self.tend_hover();
         let missing = self.awaiting_frames(client);
-        let opening = &mut self.connection.opening;
+        let opening = &mut self.connection.opening.panes;
         let before = opening.len();
         opening.retain(|id, _| missing.contains(id));
         let mut changed = before != opening.len();
@@ -103,6 +116,7 @@ impl Desk {
         let phase = self
             .connection
             .opening
+            .panes
             .entry(id.cloned())
             .or_insert_with(|| {
                 tx.wake_after(Duration::from_secs_f64(SHOW_AFTER));
@@ -121,7 +135,11 @@ impl Desk {
                     .as_ref()
                     .is_some_and(|(wanted, _)| wanted == *id)
             })
+            && let Some(target) = id.cloned()
         {
+            // The row it was asked from says so; the selection goes back
+            // to what is still on screen.
+            self.switch_failed(&target);
             self.fail(
                 "That pane didn't load. Its picture never arrived.",
                 "Try again",
@@ -142,12 +160,13 @@ impl Desk {
         match pane {
             Some(id) if self.view_refused(id) => true,
             Some(id) => matches!(
-                self.connection.opening.get(&Some(id.clone())),
+                self.connection.opening.panes.get(&Some(id.clone())),
                 Some(FirstFrame::Stalled)
             ),
             None => self
                 .connection
                 .opening
+                .panes
                 .values()
                 .any(|phase| matches!(phase, FirstFrame::Stalled)),
         }
@@ -155,7 +174,7 @@ impl Desk {
 
     pub(crate) fn opening_visible(&self, pane: &ResourceId) -> bool {
         matches!(
-            self.connection.opening.get(&Some(pane.clone())),
+            self.connection.opening.panes.get(&Some(pane.clone())),
             Some(FirstFrame::WaitingUntil(_))
         )
     }

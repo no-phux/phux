@@ -11,12 +11,17 @@ use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
 
 mod member;
+mod place;
+mod status;
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
 use crate::ui::tokens::Voice;
 pub(super) use member::Member;
 use member::member;
+pub(super) use status::Arrival;
+pub(super) use status::selection_group;
+use status::{chrome, room};
 
 /// The session a row belongs to, for its press, its drag and its colour,
 /// whether or not its header is drawn beside it.
@@ -62,6 +67,10 @@ pub(super) struct Row<'a> {
     pub(super) session: &'a str,
     pub(super) name: String,
     pub(super) place: Option<String>,
+    /// The place is only the word `Pane`: there is nothing better to say.
+    pub(super) plain: bool,
+    /// The sidebar's width, in whole points: what a place is cut to fit.
+    pub(super) room: u16,
     pub(super) key: Option<SessionKey>,
     pub(super) agent: Option<&'a str>,
     pub(super) identity: Identity,
@@ -70,6 +79,11 @@ pub(super) struct Row<'a> {
     /// How many panes the tab splits into.
     pub(super) panes: usize,
     pub(super) selected: bool,
+    /// The selection pill's group: it fades rather than slides into
+    /// another session ([`Desk::selection_parity`]).
+    pub(super) group: &'static str,
+    /// What its tile's place says of a switch to it.
+    pub(super) arrival: Arrival,
     /// Actual tab members, for the inline controls. Empty for singles.
     pub(super) members: Vec<Member>,
     /// The session's colour, for its quiet mark.
@@ -86,27 +100,41 @@ impl<'a> Row<'a> {
         let lead = item.lead(activities);
         let id = &lead.id;
         let presentation = lead.presentation(desk);
-        let place = if twin {
-            Some(id.to_string())
+        let place = place(
+            desk,
+            cwd(desk, id).unwrap_or(presentation.detail),
+            owner.name,
+        );
+        // A twin shares its name with a sibling: its place tells them apart,
+        // or failing that the plain word, never a raw id.
+        let plain = twin && place.is_none();
+        let place = if plain {
+            Some("Pane".to_owned())
         } else {
-            place(
-                desk,
-                cwd(desk, id).unwrap_or(presentation.detail),
-                owner.name,
-            )
+            place
         };
+        let selected = desk.selection_target().is_some_and(|id| item.holds(id));
+        let pending = desk.pending_switch().map(|(_, id)| id);
+        let failed = item.members().iter().any(|m| desk.switch_failed_for(&m.id));
         Self {
             id,
             target: press_target(desk, item, id),
             session: &lead.session,
             name: item.name(desk),
             place,
+            plain,
+            room: room(desk),
             key: owner.key,
             agent: activities.agent_name(id),
             identity: presentation.identity,
             mark: item.mark(activities),
             panes: item.members().len(),
-            selected: item.shown(desk),
+            selected,
+            group: selection_group(desk),
+            arrival: Arrival::of(
+                failed,
+                selected && pending.is_some_and(|id| desk.opening_visible(&id)),
+            ),
             members: Member::inline(desk, item),
             color: owner.color,
         }
@@ -123,19 +151,23 @@ impl<'a> Row<'a> {
             session: "",
             name: presentation.name,
             place: place(desk, presentation.detail, ""),
+            plain: false,
+            room: room(desk),
             key: None,
             agent: desk.activities.agent_name(id),
             identity: presentation.identity,
             mark: desk.activities.mark(id),
             panes: 1,
-            selected: desk.shown_resource() == Some(id),
+            selected: desk.selection_target() == Some(id),
+            group: selection_group(desk),
+            arrival: Arrival::Here,
             members: Vec::new(),
             color: None,
         }
     }
 
     /// The row's app tile, with its spoken state kept beside the row.
-    fn identity(&self, ground: Color, t: &Tokens) -> El {
+    pub(super) fn identity(&self, ground: Color, t: &Tokens) -> El {
         let lead = tile::app(&self.identity, self.mark, self.panes, ground, t);
         match (self.mark != Mark::None)
             .then(|| face(self.mark, t).word)
@@ -190,23 +222,24 @@ impl<'a> Row<'a> {
         })
     }
 
-    fn place(&self, quiet: Color, t: &Tokens) -> Option<El> {
-        self.place.as_ref().map(|place| {
-            let place = text(place.clone())
-                .key(PLACE)
-                .font(t.ty.caption)
-                .color(quiet)
-                .truncate_head()
-                .min_w(0.0)
-                .a11y_hidden();
-            motion::turn(place, t)
-        })
+    fn place(&self, quiet: Color, room: f32, t: &Tokens) -> Option<El> {
+        let font = t.ty.caption;
+        let place = self.fitted(room, font)?;
+        let place = text(place)
+            .key(PLACE)
+            .font(font)
+            .color(self.place_ink(quiet, t))
+            .truncate_head()
+            .min_w(0.0)
+            .a11y_hidden();
+        Some(motion::turn(place, t))
     }
 
     /// Attention's word, ending in `…` if it must, or the place, its
     /// start elided.
     fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
-        (self.attention(t).map(El::truncate)).or_else(|| self.place(quiet, t))
+        let room = t.space.s16 + t.space.s2;
+        (self.attention(t).map(El::truncate)).or_else(|| self.place(quiet, room, t))
     }
 
     /// What follows the name on a single's one line. What needs you keeps
@@ -217,25 +250,30 @@ impl<'a> Row<'a> {
     ///
     /// The two take turns in one place, one line of the title high, so the
     /// row holds still as they crossfade.
-    fn inline(&self, t: &Tokens) -> Option<El> {
+    fn inline(&self, t: &Tokens) -> El {
         let font = Rhythm::List.metrics(t).title;
         let place = |e: El| motion::turns(e.h(font.line_px()).items_center());
         if let Some(word) = self.attention(t) {
-            return Some(place(el().min_w(0.0).child(word)));
+            return place(el().min_w(0.0).child(word));
         }
-        let at = self.place.clone()?;
+        let name = place::name_width(&self.name, font);
+        let gap = t.space.s2;
+        let room = f32::from(self.room) - chrome() - name - gap;
+        // With no place to say, the line keeps its shape, so a word that
+        // needs you later takes turns there instead of moving the name.
+        let Some(at) = self.fitted(room, font) else {
+            return place(el().w(0.0).grow(1.0).min_w(0.0));
+        };
         let at = text(at)
             .key(PLACE)
             .font(font)
-            .color(t.roles.text.dim.paint())
+            .color(self.place_ink(t.roles.text.dim.paint(), t))
             .truncate_head()
             .w(0.0)
             .grow(1.0)
             .min_w(0.0)
             .a11y_hidden();
-        Some(place(
-            el().w(0.0).grow(1.0).min_w(0.0).child(motion::turn(at, t)),
-        ))
+        place(el().w(0.0).grow(1.0).min_w(0.0).child(motion::turn(at, t)))
     }
 
     /// Keep the title's full width and let location elide before the status or count.
@@ -253,7 +291,11 @@ impl<'a> Row<'a> {
             .gap(t.space.s2)
             .items_center()
             .children(self.attention(t))
-            .child(self.place(quiet, t).unwrap_or_else(el).grow(1.0))
+            .child(
+                self.place(quiet, self.beside(t), t)
+                    .unwrap_or_else(el)
+                    .grow(1.0),
+            )
             .child(count)
     }
 }
@@ -357,11 +399,11 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     );
     let one_line = session.is_none() && pane.members.is_empty();
     let row = row
-        .inline(one_line.then(|| pane.inline(t)).flatten())
+        .inline(one_line.then(|| pane.inline(t)))
         .title_key("sidebar-resource-title")
-        .leading(pane.identity(sidebar, t))
+        .leading(pane.lead(sidebar, t))
         .selected(pane.selected)
-        .slides(element_keys::SIDEBAR_SELECTION)
+        .slides(pane.group)
         .role("treeitem")
         .label(super::super::state_marks::spoken(&pane.name, pane.mark, t))
         .description(spoken_detail(pane, &said))

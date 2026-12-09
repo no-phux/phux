@@ -98,7 +98,16 @@ fn one_machine_lists_its_sessions_as_labels_over_one_line_rows() {
             row.rect[3]
         );
     }
-    assert!(words.iter().any(|w| w == "~/workspace/no-phux/phux"));
+    // A place says where, by whole components, unless its leaf only
+    // repeats the session's name (`phux` in `phux`).
+    assert!(
+        words.iter().any(|w| w == "~/workspace/backstage"),
+        "new backstage's place: {words:?}"
+    );
+    assert!(
+        !words.iter().any(|w| w.ends_with("/phux")),
+        "phux's own folder is its name: {words:?}"
+    );
     assert!(words.iter().any(|w| w == "needs you"));
     // The tile wears the program, and its state is still spoken.
     assert!(rt.find("identity-app-tile").is_some());

@@ -10,6 +10,9 @@ use crate::desk::{Desk, NoticeKind, link::SessionUncertainty};
 
 impl Desk {
     pub fn new_session(&mut self) {
+        if self.still_connecting() {
+            return;
+        }
         let name = self.fresh_session_name(None);
         self.create_session(name);
     }
@@ -35,6 +38,18 @@ impl Desk {
         let cwd = folder.map_or_else(|| self.focused_cwd(), |f| Some(f.display().to_string()));
         self.create_session_with_lifetime(name.clone(), None, SessionLifetime::Persistent, cwd);
         Some(name)
+    }
+
+    /// Whether a new pane or session can be asked for now: not while the
+    /// link is still coming up. The sidebar's footer draws its buttons
+    /// dimmed until it is.
+    pub const fn can_create(&self) -> bool {
+        use phux_client_runtime::control::Status;
+        let dialing = matches!(
+            self.connection.status,
+            Status::Connecting | Status::Negotiated
+        );
+        self.connection.client.is_none() || !dialing
     }
 
     /// A name no listed session has: `base`, `base-2`, ... while `base`

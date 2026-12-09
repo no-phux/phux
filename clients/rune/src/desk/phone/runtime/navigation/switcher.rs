@@ -37,7 +37,7 @@ fn switcher_preview_visual_review_frames() {
     let _ = client.take_outbound();
     tap(&mut rt, "phone-place", 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Switcher));
-    let before = rt.state.selected_session_name();
+    let before = heading(&rt);
     let first = read_request(&client, 1);
     let (x, y) = rt.find("phone-switcher-card").unwrap();
     // Past a third of the stage, as the terminal's swipe pages.
@@ -54,7 +54,7 @@ fn switcher_preview_visual_review_frames() {
         Some(Page::Switcher),
         "swiping doesn't open the card"
     );
-    assert_eq!(rt.state.selected_session_name(), before);
+    assert_eq!(heading(&rt), before);
     let second = read_request(&client, 4);
     let result = |text: &str| {
         CommandResult::OkWith(CommandValue::Json(
@@ -97,7 +97,7 @@ fn switcher_preview_visual_review_frames() {
     }
     tap(&mut rt, "phone-switcher-card", 0.7);
     assert!(rt.state.phone_page().is_none());
-    assert_ne!(rt.state.selected_session_name(), before);
+    assert_ne!(heading(&rt), before);
     no_terminal_input(&client);
 }
 
@@ -184,4 +184,16 @@ fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     run_frames(&mut rt, 30);
     assert_eq!(card_shift(&rt), [0.0, 0.0]);
     no_terminal_input(&client);
+}
+
+/// The session a swipe went to: the one on its way to the screen, else the
+/// one on it. The bars keep naming the session on screen until its grid
+/// lands.
+fn heading(rt: &Runtime<Desk>) -> Option<String> {
+    let desk = &rt.state;
+    let pending = desk.pending_switch().and_then(|(session, _)| {
+        let topology = desk.connection.topology.as_ref()?;
+        Some(topology.session(session)?.name.clone())
+    });
+    pending.or_else(|| desk.selected_session_name())
 }
