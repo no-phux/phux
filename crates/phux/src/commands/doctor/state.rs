@@ -35,6 +35,10 @@ fn network_filesystem(dir: &Path) -> Option<String> {
         .ancestors()
         .find_map(|dir| rustix::fs::statfs(dir).ok())?;
     // statfs(2) magic numbers.
+    #[allow(
+        clippy::useless_conversion,
+        reason = "`f_type` is 64-bit here but 32-bit on other Linux targets"
+    )]
     let name = match i64::from(stat.f_type) & 0xFFFF_FFFF {
         0x6969 => "nfs",
         0x517B | 0xFE53_4D42 | 0xFF53_4D42 => "smb",
