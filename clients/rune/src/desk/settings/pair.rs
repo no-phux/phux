@@ -14,7 +14,8 @@ use super::super::{Desk, NoticeKind, SettingsCategory};
 use crate::pair::{self, Code, Device};
 
 const QUICK: Duration = Duration::from_secs(15);
-/// `--enable` writes paired mode and waits for the server to restart.
+/// `--enable` and `--iroh` write paired mode and wait for the server to
+/// restart.
 const SLOW: Duration = Duration::from_secs(60);
 /// How often the device list is read while a code is up, in seconds, so a
 /// phone that pairs shows up on its own.
@@ -86,25 +87,31 @@ impl Desk {
     /// A fresh code. Never opens the server to anything new: that takes
     /// [`Desk::allow_phones`].
     pub fn new_pair_code(&mut self) {
-        self.mint_pair_code(false);
+        self.mint_pair_code(None);
     }
 
     /// The explicit choice to let phones connect: paired mode, on the
     /// addresses the server binds for it (the tailnet), then a code.
     pub fn allow_phones(&mut self) {
-        self.mint_pair_code(true);
+        self.mint_pair_code(Some("--enable"));
     }
 
-    fn mint_pair_code(&mut self, enable: bool) {
+    /// The explicit choice to pair without a tailnet: this computer's iroh
+    /// endpoint, which a phone finds by its key from any network, and paired
+    /// mode, then a code. Later codes keep using it: the CLI mints for the
+    /// iroh endpoint when it is the only door.
+    pub fn pair_directly(&mut self) {
+        self.mint_pair_code(Some("--iroh"));
+    }
+
+    fn mint_pair_code(&mut self, opt_in: Option<&'static str>) {
         if std::mem::replace(&mut self.settings_ui.pairing.minting, true) {
             return;
         }
         self.settings_ui.pairing.copied = false;
         let mut args = vec!["pair", "--json", "--enroll"];
-        if enable {
-            args.push("--enable");
-        }
-        let timeout = if enable { SLOW } else { QUICK };
+        args.extend(opt_in);
+        let timeout = if opt_in.is_some() { SLOW } else { QUICK };
         self.pair_ask(&args, true, timeout, |out| {
             Done::Code(out.and_then(|bytes| pair::parse_code(&bytes)))
         });

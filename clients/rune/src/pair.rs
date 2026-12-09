@@ -29,6 +29,8 @@ pub enum Network {
     Tailnet,
     Lan,
     Relay,
+    /// Straight to this computer's iroh endpoint, from any network.
+    Direct,
     /// Any other address, by name.
     Other(String),
 }
@@ -44,6 +46,10 @@ impl Network {
                 .to_owned(),
             Self::Relay => "Through the relay, from any network. The relay carries encrypted \
                             traffic it can't read."
+                .to_owned(),
+            Self::Direct => "Directly, from any network: the phone finds this computer by its \
+                             key. When no direct path opens, a public relay carries encrypted \
+                             traffic it can't read."
                 .to_owned(),
             Self::Other(host) => {
                 format!("At {host}. The phone must be able to reach that address.")
@@ -147,8 +153,14 @@ fn rfc3339(text: &str) -> Option<i64> {
 
 /// Which network the link's server address is on.
 fn network(link: &str) -> Network {
-    let host = url::Url::parse(link)
-        .ok()
+    let parsed = url::Url::parse(link).ok();
+    if parsed
+        .as_ref()
+        .is_some_and(|link| link.query_pairs().any(|(key, _)| key == "iroh"))
+    {
+        return Network::Direct;
+    }
+    let host = parsed
         .and_then(|link| {
             link.query_pairs()
                 .find(|(key, _)| key == "url")
@@ -367,6 +379,14 @@ mod tests {
         assert_eq!(
             parse_code(relay.as_bytes()).unwrap().network,
             Network::Relay
+        );
+        let iroh = format!(
+            r#"{{"connect_link":"https://phux.sh/connect?iroh=iroh://{}&ca=x#token=t"}}"#,
+            "ab".repeat(32)
+        );
+        assert_eq!(
+            parse_code(iroh.as_bytes()).unwrap().network,
+            Network::Direct
         );
     }
 

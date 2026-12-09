@@ -61,7 +61,12 @@ fn settings_pair_visual_review_frames() {
             ));
         });
         rt.frame(0.0);
-        for key in ["pair-no-address", "pair-tailscale", "pair-recheck"] {
+        for key in [
+            "pair-no-address",
+            "pair-tailscale",
+            "pair-recheck",
+            "pair-direct",
+        ] {
             assert!(rt.find(key).is_some(), "{key}");
         }
         assert!(rt.find("pair-allow").is_none() && rt.find("pair-retry").is_none());
@@ -71,7 +76,7 @@ fn settings_pair_visual_review_frames() {
             !tree.contains("--listen") && !tree.contains("phux.sock"),
             "{tree}"
         );
-        rt.update(|_, tx| tx.scroll_into_view("pair-recheck"));
+        rt.update(|_, tx| tx.scroll_into_view("pair-direct"));
         camera.shoot(&mut rt, "-no-tailnet");
         // Coming back to the window asks again, without --enable.
         rt.update(|d, _| d.focus_changed(true));

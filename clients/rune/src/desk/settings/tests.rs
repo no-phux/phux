@@ -37,6 +37,7 @@ fn checked(on: bool) -> &'static str {
 }
 
 mod navigation;
+mod pairing;
 
 #[test]
 fn settings_read_and_change_through_a_screen_reader() {

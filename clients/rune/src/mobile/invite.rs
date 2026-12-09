@@ -48,15 +48,19 @@ fn validate_invite_input(raw: &str) -> Result<(), String> {
 fn invite_configuration(
     invite: &phux_client_runtime::pairing::ConnectLink,
 ) -> Result<Value, String> {
+    // An iroh link names the server's endpoint; there is no leaf to pin.
     let endpoint = invite
-        .quic
+        .iroh
         .as_deref()
-        .ok_or("Phone pairing needs a quic:// endpoint. Generate a new phone QR.")?;
+        .or(invite.quic.as_deref())
+        .ok_or("Phone pairing needs a quic:// or iroh:// endpoint. Generate a new phone QR.")?;
     let pin = invite
         .cert_fingerprint
         .as_deref()
-        .filter(|pin| !pin.is_empty())
-        .ok_or("Pairing needs the server certificate pin.")?;
+        .filter(|pin| !pin.is_empty());
+    if invite.iroh.is_none() && pin.is_none() {
+        return Err("Pairing needs the server certificate pin.".into());
+    }
     let authority = invite
         .ca_fingerprint
         .as_deref()
@@ -64,8 +68,11 @@ fn invite_configuration(
     if !is_hex_secret(&invite.token) {
         return Err("The pairing token must contain 64 hexadecimal digits.".into());
     }
-    let mut value = json!({"endpoint": endpoint, "certificate_pin": pin,
-        "authority_ca": authority, "token": invite.token});
+    let mut value = json!({"endpoint": endpoint, "authority_ca": authority,
+        "token": invite.token});
+    if let Some(pin) = pin {
+        value["certificate_pin"] = json!(pin);
+    }
     if let Some(route) = &invite.tls_server_name {
         value["tls_server_name"] = json!(route);
     }
