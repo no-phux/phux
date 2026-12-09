@@ -13,8 +13,21 @@ const RESTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10)
 /// What the phone app says once its computer has refused its credential.
 pub(super) const UNPAIRED: &str = "This computer no longer accepts this phone. Pair again.";
 
-/// A failure in words, without the transport's.
-pub(super) fn plainly(error: &str) -> String {
+/// What a window whose connection dropped says it keeps.
+pub(crate) const KEEPS: &str = "Your panes keep running; this window reconnects on its own.";
+
+/// This computer as a sentence names it mid-way: "this Mac".
+pub(crate) const fn here() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "this Mac"
+    } else {
+        "this computer"
+    }
+}
+
+/// A failure in words, without the transport's. `host` is the machine
+/// dialed, or `None` for this computer's own server.
+pub(super) fn plainly(error: &str, host: Option<&str>) -> String {
     let lower = error.to_ascii_lowercase();
     incompatible(error).unwrap_or_else(|| {
         if is_fatal_refusal_detail(error) {
@@ -27,7 +40,12 @@ pub(super) fn plainly(error: &str) -> String {
             .iter()
             .any(|w| lower.contains(w))
         {
-            "No answer from the host. Check that it's up and its network is connected.".to_owned()
+            // Nothing here promises a restart: a pinned or embedded server
+            // is never started again, and one that hangs is kept.
+            host.map_or_else(
+                || format!("phux on {} isn't answering.", here()),
+                |host| format!("No answer from {host}. Check that it's awake and on the network."),
+            )
         } else if error.is_empty() {
             String::new()
         } else {
@@ -115,6 +133,8 @@ pub enum Banner {
     Reconnecting(String),
     /// Trying stopped: someone has to act.
     Stuck(Standing),
+    /// Moving to another host, the last one's picture held meanwhile.
+    Switching,
 }
 
 impl Desk {
@@ -174,7 +194,7 @@ impl Desk {
     fn in_words(&self, error: &str) -> String {
         match &self.native {
             Some(_) => plainly_on_phone(error, self.machines.label()),
-            None => plainly(error),
+            None => plainly(error, self.machines.current.as_deref()),
         }
     }
 
@@ -248,13 +268,19 @@ impl Desk {
         })
     }
 
-    /// What to say over panes that have stopped updating. Silent for the
-    /// first moment of any drop.
+    /// What to say over panes that have stopped updating, or a picture
+    /// held from the last connection. Silent for the first moment of any
+    /// drop; a host switch says so once its wait would show.
     pub fn banner(&self) -> Option<Banner> {
-        if self.connection.shown.is_none()
-            || self.link_is_up()
-            || !self.link.is_down_for(BANNER_AFTER)
-        {
+        let held = self.holding();
+        if (self.connection.shown.is_none() && held.is_none()) || self.link_is_up() {
+            return None;
+        }
+        if held.is_some_and(|held| held.switching) {
+            let due = self.link.stage.step > super::WaitStep::Quiet;
+            return (due || self.link.is_down_for(BANNER_AFTER)).then_some(Banner::Switching);
+        }
+        if !self.link.is_down_for(BANNER_AFTER) {
             return None;
         }
         if self.stuck() {
@@ -266,23 +292,16 @@ impl Desk {
             .as_ref()
             .and_then(|client| client.last_error());
         let ended = self.link.ended.clone();
-        let (why, place) = match &self.native {
+        let why = match &self.native {
             // The server's own parting words are already plain.
-            Some(_) => (
-                ended.or_else(|| last.map(|why| self.in_words(&why))),
-                self.machines.label(),
-            ),
-            None => (ended.or(last).map(|why| plainly(&why)), "the server"),
+            Some(_) => ended.or_else(|| last.map(|why| self.in_words(&why))),
+            None => ended.or(last).map(|why| self.in_words(&why)),
         };
         let why = why.filter(|why| !why.is_empty());
-        Some(Banner::Reconnecting(why.unwrap_or_else(|| {
-            format!("Your sessions keep running on {place}.")
-        })))
-    }
-
-    /// Reserve detailed connection feedback for a wait people can act on.
-    pub(crate) fn connection_wait_is_slow(&self) -> bool {
-        self.link.is_down_for(BANNER_AFTER)
+        // Nothing has failed yet: lead with what is kept.
+        Some(Banner::Reconnecting(
+            why.unwrap_or_else(|| KEEPS.to_owned()),
+        ))
     }
 
     /// The machine refused this window's credential: pairing again is the

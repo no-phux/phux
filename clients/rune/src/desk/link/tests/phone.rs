@@ -127,13 +127,9 @@ fn the_phone_says_what_to_check_once_a_dial_runs_long() {
             assert_eq!(desktop.standing(), Standing::Connecting(String::new()));
             desktop.connection.status = Status::Failed;
             desktop.connection.error = Some(UNANSWERED.to_owned());
-            assert_eq!(
-                desktop.standing(),
-                Standing::Unreachable(
-                    "No answer from the host. Check that it's up and its network is connected."
-                        .to_owned()
-                )
-            );
+            let here = super::super::here();
+            let silent = format!("phux on {here} isn't answering.");
+            assert_eq!(desktop.standing(), Standing::Unreachable(silent));
         },
     );
 }
@@ -146,14 +142,13 @@ fn the_phones_banner_names_its_computer_and_keeps_the_servers_words() {
             let mut desk = failed(UNANSWERED);
             desk.connection.status = Status::Connecting;
             desk.connection.error = None;
-            let keeps = "Your sessions keep running on mini.";
+            let keeps = super::super::standing::KEEPS;
             assert_eq!(desk.banner(), Some(Banner::Reconnecting(keeps.to_owned())));
             desk.link.ended = Some("the server is shutting down".to_owned());
             let said = Banner::Reconnecting("the server is shutting down".to_owned());
             assert_eq!(desk.banner(), Some(said));
-            // A desktop's is unchanged.
+            // A desktop's leads with what is kept too.
             let desktop = stale(embedded());
-            let keeps = "Your sessions keep running on the server.";
             assert_eq!(
                 desktop.banner(),
                 Some(Banner::Reconnecting(keeps.to_owned()))
@@ -271,11 +266,16 @@ fn the_phones_placeholder_offers_what_can_help() {
             assert!(rt.accessibility_action("phone-place", Action::Click, None));
             rt.frame(0.0);
             assert!(rt.state.native.as_ref().unwrap().connection_requested);
+            // Once it has dragged on, the stage offers them below its words.
             let mut slow = unshown(UNANSWERED);
             slow.connection.status = Status::Connecting;
             slow.connection.error = None;
-            let [_, retry, _] = keys(slow);
-            assert!(retry.is_some());
+            let mut tx = rune::Tx::default();
+            slow.tend_stage(&mut tx);
+            slow.set_clock(9.0);
+            slow.tend_stage(&mut tx);
+            let [_, retry, machines] = keys(slow);
+            assert!(retry.is_some() && machines.is_some_and(|h| h >= 44.0));
         },
     );
 }

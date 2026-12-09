@@ -23,6 +23,14 @@ impl Desk {
         if self.quick_idle() {
             return false;
         }
+        let link = self.tend_link_state(tx);
+        // Also tended mid-poll (`animate_arrivals`): what changed there
+        // redraws here.
+        self.tend_stage(tx);
+        link | std::mem::take(&mut self.link.stage.dirty)
+    }
+
+    fn tend_link_state(&mut self, tx: &mut Tx) -> bool {
         if self.link_is_up() {
             let was_down = self.link.down_since.is_some();
             self.link.up();
@@ -146,8 +154,11 @@ mod tests {
         );
     }
 
+    /// The banner rises in and fades out on the window's clock, a
+    /// background reconnect's or not, while the terminal under it never
+    /// moves: it only dims while it can't update, and comes back.
     #[test]
-    fn reconnect_feedback_lands_and_clears_without_moving_the_terminal() {
+    fn reconnect_feedback_fades_in_and_out_without_moving_the_terminal() {
         use crate::test_support::{drive, live, terminal::Replica};
         use phux_client_runtime::control::Status;
 
@@ -161,44 +172,53 @@ mod tests {
                 drive::settle_layout(&mut rt);
                 let key = crate::ui::element_keys::pane_card(&replica.terminal);
                 let pane = drive::rect(&rt, &key);
+                let steady = |rt: &rune::Runtime<Desk>| {
+                    let (rect, opacity) = rt.presented(&key).expect("the terminal");
+                    assert_eq!(rect, pane, "phone={phone}, reduced={reduced}");
+                    assert!(opacity > 0.5, "dimmed, never gone: {opacity}");
+                };
                 rt.update(|d, tx| {
                     d.connection.status = Status::Connecting;
                     d.tend_link(tx);
                 });
                 rt.frame(drive::TICK);
-                assert!(rt.find("reconnect-banner").is_none());
+                assert!(rt.find("reconnect-banner").is_none(), "a blip says nothing");
 
                 rt.update(|d, tx| {
                     d.link.down_for(BANNER_AFTER);
                     assert!(d.tend_link(tx));
                 });
                 rt.frame(drive::TICK);
-                assert_eq!(
-                    rt.presented("reconnect-banner").expect("first warning").1,
-                    1.0
-                );
-                assert_eq!(drive::rect(&rt, &key), pane);
-                drive::run_frames(&mut rt, 3);
-                let opacity = rt.presented("reconnect-banner").expect("shown banner").1;
-                assert_eq!(opacity, 1.0, "phone={phone}, reduced={reduced}");
-                assert_eq!(drive::rect(&rt, &key), pane);
-                drive::settle_animations(&mut rt);
+                let first = rt.presented("reconnect-feedback").expect("the warning").1;
+                assert_eq!(first < 1.0, !reduced, "it fades in: {first}");
+                steady(&rt);
+                for _ in 0..30 {
+                    rt.frame(drive::TICK);
+                    steady(&rt);
+                }
+                let shown = rt.presented("reconnect-feedback").expect("shown").1;
+                assert!((shown - 1.0).abs() < 1e-3, "{shown}");
 
                 rt.update(|d, tx| {
                     d.connection.status = Status::Attached;
                     assert!(d.tend_link(tx));
                 });
                 rt.frame(drive::TICK);
-                assert!(
-                    rt.presented("reconnect-banner").is_none(),
-                    "clear when ready"
-                );
-                assert_eq!(drive::rect(&rt, &key), pane);
-                drive::run_frames(&mut rt, 3);
-                assert!(rt.presented("reconnect-banner").is_none());
-                drive::settle_animations(&mut rt);
-                assert!(rt.presented("reconnect-banner").is_none());
-                assert_eq!(drive::rect(&rt, &key), pane);
+                rt.frame(drive::TICK);
+                let going = rt.presented("reconnect-feedback").map_or(0.0, |(_, o)| o);
+                assert!(going < 1.0, "it fades out where it is: {going}");
+                steady(&rt);
+                for _ in 0..30 {
+                    rt.frame(drive::TICK);
+                    steady(&rt);
+                }
+                rt.update(|d, tx| {
+                    d.tend_link(tx);
+                });
+                rt.frame(drive::TICK);
+                assert!(rt.presented("reconnect-feedback").is_none(), "then gone");
+                let (_, back) = rt.presented(&key).expect("the terminal");
+                assert!((back - 1.0).abs() < 1e-3, "back at full: {back}");
             }
         }
     }

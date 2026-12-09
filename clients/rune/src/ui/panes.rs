@@ -5,11 +5,10 @@ use std::time::Instant;
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use phux_protocol::ids::ResourceId;
-use rune::{Color, Cx, El, Phase, PointerButton, col, el, row};
+use rune::{Color, Cx, El, col, el, row};
 
 use super::status::placeholder;
 use super::{PAD, Paint, Tokens, overlay, terminal_padding};
-use crate::desk::mouse::Press;
 use crate::desk::{Desk, Grab, SplitPath};
 use crate::{grid, perf};
 use phux_design::tokens::SPACE;
@@ -18,12 +17,14 @@ mod card;
 mod divider;
 mod header;
 mod held;
+mod input;
 mod name;
 pub(super) use card::{Lit, card};
 use card::{keyed, pane_card, phone_document_card, rim};
 use divider::divider;
 #[cfg(test)]
 use divider::step_of;
+use input::terminal_input;
 
 pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let t = ink;
@@ -42,33 +43,70 @@ pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
             .center()
             .child(placeholder(desk, ink))
     };
-    let Some(tree) = desk.connection.layout.clone() else {
-        if desk.phone.is_some() {
-            return area.child(waiting());
+    // The stage's own wait is one element over whatever is under it, so
+    // the panes arriving under it never move or remount it.
+    let wait = || super::status::stage_wait(desk, t);
+    let held = desk.link.stage.held.as_ref();
+    // The last connection's picture stands in until this one's own lands.
+    let layout = desk.connection.layout.as_ref();
+    // The ground, under whatever stands on it, keyed so a picture arriving
+    // over it never remounts it; an empty slot keeps the rest in place.
+    let ground = || match &desk.link.stage.ground {
+        Some((_, fade)) if desk.phone.is_none() => {
+            let lit = Lit::of(desk, false, false);
+            let ground = card(waiting(), t.roles.layer.ground.paint(), lit, t)
+                .key("stage-ground")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
+            super::motion::faded(ground, fade, t.motion.press, t)
         }
-        return area.child(card(
-            waiting(),
-            t.roles.layer.ground.paint(),
-            Lit::of(desk, false, false),
-            t,
-        ));
+        _ => el(),
+    };
+    // A switch's held picture stands in as it was laid out, over the new
+    // host's layout until that one has drawn every pane.
+    let switching = desk.held_switch();
+    let tree = (switching.map(|held| &held.layout)).or(layout);
+    let Some(tree) = tree.or_else(|| held.map(|held| &held.layout)).cloned() else {
+        if desk.phone.is_some() {
+            return area.child(waiting()).children(wait());
+        }
+        return area.child(ground()).children(wait());
     };
     if let Some(phone) = &desk.phone {
-        // A phone shows one pane at a time: with none chosen yet, the stage
-        // says what is coming instead of standing blank.
-        if desk.connection.shown.is_none() {
-            return area.child(waiting());
-        }
-        return super::spatial::view(desk, phone, ink, area);
+        let shown = desk.connection.shown.is_some() && layout.is_some();
+        let area = match held.filter(|_| !shown || switching.is_some()) {
+            Some(held) => area.child(pane(desk, &held.focus, false, ink).inert()),
+            // A phone shows one pane at a time: with none chosen yet, the
+            // stage says what is coming instead of standing blank.
+            None if !shown => return area.child(waiting()).children(wait()),
+            None => super::spatial::view(desk, phone, ink, area),
+        };
+        let area = super::motion::dimmed(area, &desk.link.stage.picture, t.motion.control, t);
+        return revealed(area, desk, t).children(wait());
     }
     let several = matches!(tree, LayoutNode::Split { .. });
     let floor = pane_floor(desk, &tree);
+    let root = root(desk, &tree, several, floor, ink);
+    let stands_in = layout.is_none() || switching.is_some();
+    let root = if stands_in { root.inert() } else { root };
+    let root = super::motion::dimmed(root, &desk.link.stage.picture, t.motion.control, t);
     area.on_layout(|d: &mut Desk, [x, y, _, _]| {
         d.connection.pane_stage_origin = [x, y];
     })
-    .child(card::staged(desk, root(desk, &tree, several, floor, ink)))
+    .child(ground())
+    // Each session stands in its own keyed stage, so a switch swaps the
+    // content whole; the first picture after a wait still fades in.
+    .child(revealed(card::staged(desk, root), desk, t))
+    .children(wait())
     .children(overlay::stage_find(desk, t))
     .children(perf::hud(t))
+}
+
+/// The first picture after a wait, fading in over the ground.
+fn revealed(e: El, desk: &Desk, t: &Tokens) -> El {
+    match &desk.link.stage.reveal {
+        Some((_, fade)) => super::motion::faded(e, fade, t.motion.press, t),
+        None => e,
+    }
 }
 
 /// The fewest cells a pane is squeezed to while its window has room: a
@@ -262,18 +300,33 @@ pub(super) fn bare_ground(desk: &Desk, t: &Tokens) -> Color {
 
 fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
     let t = ink;
-    let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
-    let lit = Lit::of(desk, several, focused);
-    let view = desk.view_of(id);
+    // Under a switch's held picture, an id names the last host's terminal,
+    // not the new host's view or keyboard of the same number.
+    let switching = desk.held_switch().is_some();
+    let keyboard = desk.keyboard().filter(|_| !switching);
+    let focused = keyboard.is_some_and(|(has, _)| has == id);
+    // A held picture looks as it was drawn: its focused pane lit, its
+    // cursor solid, so the new connection's own frame changes nothing.
+    let looks = focused
+        || (keyboard.is_none()
+            && (desk.link.stage.held.as_ref()).is_some_and(|held| &held.focus == id));
+    let lit = Lit::of(desk, several, looks);
+    let view = desk.view_of(id).filter(|_| !switching);
     perf::RENDERS.incr();
     let acquiring = Instant::now();
-    let frame = desk
+    let own = desk
         .connection
         .client
         .as_ref()
         .zip(view)
-        .and_then(|(client, view)| client.acquire_view(view).map(|f| (f, view)));
+        .and_then(|(client, view)| client.acquire_view(view).map(|f| (f, Some(view))));
     perf::ACQUIRE.record_elapsed(acquiring);
+    // A wait just shown stays a moment; until this pane's own frame, the
+    // last connection's picture of it stands in, inert.
+    let held = own.is_none();
+    let frame = own
+        .or_else(|| desk.held_frame(id).map(|f| (f, None)))
+        .filter(|_| !desk.pane_wait_holds(id));
     let laid = id.clone();
     let pad = terminal_padding(desk);
     let host = super::questions::retirement_target(el(), super::questions::pane_focus(id))
@@ -300,7 +353,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     if desk.phone_holds_grid(id, (frame.cols, frame.rows)) {
         return held::pane(desk, id, (several, focused, lit), host, &frame, t);
     }
-    if focused {
+    if let Some(view) = view.filter(|_| focused) {
         // The exact frame this build paints, for the drawn receipt.
         desk.painting(view, &frame);
     }
@@ -309,7 +362,12 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .then(|| super::inbox::ask_card(desk, id, area, ink))
         .flatten();
     let editing = question.as_ref().is_some_and(|card| card.editing);
-    let grid_layer = terminal_layer(desk, id, &frame, focused, editing, ink);
+    let grid_layer = terminal_layer(desk, id, &frame, looks, editing, ink);
+    // A first frame where the ground showed fades in over it.
+    let grid_layer = match desk.link.stage.panes.reveals.get(id) {
+        Some((_, fade)) => super::motion::faded(grid_layer, fade, t.motion.press, t),
+        None => grid_layer,
+    };
     let ground = grid::background(&frame);
     // A full-screen program's background runs on into the padding.
     let padding = grid::padding(
@@ -322,7 +380,13 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let joining = id
         .local_id()
         .is_some_and(|n| desk.connection.reorder.target() == Some(Grab::Pane(n)));
-    let host = terminal_input(host.fill(ground), desk, id)
+    let host = host.fill(ground);
+    let host = if held {
+        host.inert()
+    } else {
+        terminal_input(host, desk, id)
+    };
+    let host = host
         .child(padding)
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
@@ -331,7 +395,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .children(super::pane_marks::marks(desk, id, t));
     let reader = desk.grid_reader();
     let host = grid::beneath_reader(host, &frame, &desk.metrics(), reader, pad);
-    let host = headed(desk, id, several, focused, host, t);
+    let host = headed(desk, id, several, looks, host, t);
     let frame = framed(desk, id, host, ground, lit, t);
     let frame = super::motion::pinched(frame, desk.pinch(id), t).children(joining.then(|| {
         // Draw over the pane's rim so focus never hides the drop target.
@@ -422,129 +486,6 @@ fn terminal_layer(
         ));
     }
     layer
-}
-
-/// Only terminal cards install terminal mouse, drop, and history handlers.
-fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
-    if desk.phone.is_some()
-        && desk
-            .connection
-            .shown
-            .as_ref()
-            .is_none_or(|s| &s.resource != id)
-    {
-        return host.inert();
-    }
-    let (wheel, press, moved, left, dropped, menu) = (
-        id.clone(),
-        id.clone(),
-        id.clone(),
-        id.clone(),
-        id.clone(),
-        id.clone(),
-    );
-    let (pinched, tapped) = (id.clone(), id.clone());
-    let pad = terminal_padding(desk);
-    let linked = desk.pointer.hover.as_ref().is_some_and(|(t, _)| t == id);
-    host.cursor(if linked {
-        rune::Cursor::Pointer
-    } else {
-        rune::Cursor::Text
-    })
-    .on_pointer_move_local(move |d: &mut Desk, event, tx| {
-        // A finger carrying the page, the drawer or the canvas is theirs
-        // (`phone/touch.rs`): it hovers nothing, and runs no view.
-        if d.phone_finger_carries() {
-            return tx.live_only();
-        }
-        let y = event.y - pad + d.glide_points(&moved);
-        d.hover(&moved, event.x - pad, y, tx.mods());
-    })
-    .on_drop_files(move |d: &mut Desk, paths, _| d.drop_files(&dropped, paths))
-    .pointer_buttons([
-        PointerButton::Middle,
-        PointerButton::Back,
-        PointerButton::Forward,
-    ])
-    .on_secondary_press_local(move |d: &mut Desk, event, tx| {
-        let at = Press {
-            phase: Phase::Down,
-            x: event.x - pad,
-            y: event.y - pad + d.glide_points(&menu),
-            clicks: 1,
-            mods: tx.mods(),
-            button: PointerButton::Secondary,
-        };
-        tx.blur();
-        d.secondary_press(&menu, at, event.window());
-    })
-    .on_hover_change(move |d: &mut Desk, inside, _| {
-        if !inside {
-            d.pointer_left(&left);
-        }
-    })
-    .on_wheel(move |d: &mut Desk, event, tx| {
-        let at = (event.x - pad, event.y - pad);
-        d.swipe(&wheel, at.0, &event);
-        // A notch is a wheel's, whatever the platform calls its deltas.
-        if event.precise && !event.notch {
-            d.wheel_by(&wheel, at, event.dy, event.mods, true);
-        } else {
-            d.wheel_notch(&wheel, at, event.dy, event.mods);
-            d.wake_ease(tx);
-        }
-        true
-    })
-    .on_magnify(move |d: &mut Desk, event, _| d.magnify(&pinched, event))
-    .on_smart_magnify(move |d: &mut Desk, _, _, _| d.smart_magnify(&tapped))
-    // The terminal owns the entire gesture, including stationary word holds.
-    // Rune must neither add touch slop nor turn its lift into a context menu.
-    .touch_drags_at_once()
-    .on_drag(move |d: &mut Desk, drag, tx| terminal_drag(d, &press, drag, tx))
-}
-
-fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mut rune::Tx) {
-    // An explicit terminal gesture returns keyboard ownership to the pane,
-    // including after a question retired focus to its non-editing host.
-    if drag.phase == Phase::Down {
-        tx.blur();
-    }
-    // Drag points include the padding; the grid starts inside it.
-    let pad = terminal_padding(d);
-    let y = drag.y - pad + d.glide_points(terminal);
-    let (x, mods) = (drag.x - pad, tx.mods());
-    // A phone's finger scrolls, holds to select and taps (`phone/touch.rs`).
-    if d.phone.is_some() && tx.button() == PointerButton::Primary {
-        let step = Press {
-            phase: drag.phase,
-            x,
-            y,
-            clicks: drag.clicks,
-            mods,
-            button: PointerButton::Primary,
-        };
-        return d.phone_touch(terminal, &step, drag, tx);
-    }
-    // Only the primary button opens links; the rest are the program's.
-    let cmd = mods.cmd && tx.button() == PointerButton::Primary;
-    // A phone opens links by its finger's tap alone: any other button
-    // there is the program's, press and release both.
-    if d.phone.is_some() || !d.press_link(terminal, drag.phase, x, y, cmd, tx) {
-        let step = Press {
-            phase: drag.phase,
-            x,
-            y,
-            clicks: drag.clicks,
-            mods,
-            button: tx.button(),
-        };
-        // A cancelled gesture still releases the program's mouse, but
-        // copies nothing.
-        d.pointer(terminal, &step, tx);
-        if drag.phase == Phase::Up && !drag.cancelled() {
-            d.selection_done(tx);
-        }
-    }
 }
 
 #[cfg(test)]

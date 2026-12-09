@@ -17,15 +17,19 @@ use super::{Desk, NoticeKind, sessions};
 use crate::launch::Resolved;
 use crate::machines::LOCAL;
 
+mod held;
 mod path;
 mod replacement;
 mod retry;
 mod search;
 pub(in crate::desk) use replacement::Replacement;
 mod resume;
+mod stage;
 mod standing;
 
-pub(crate) use standing::{Banner, Standing};
+pub(crate) use held::Held;
+pub(crate) use stage::{PaneFades, Stage, WaitStep, waits};
+pub(crate) use standing::{Banner, Standing, here};
 
 /// How long a connection may be down before anyone is told: a resync or a
 /// server's own upgrade is over by then.
@@ -114,6 +118,8 @@ pub struct Link {
     pub(super) settling_until: f64,
     /// A failed stage shows the failure's raw words under Details.
     pub details_shown: bool,
+    /// What the stage shows while there is no picture, and how it fades.
+    pub(crate) stage: Stage,
 }
 
 impl Default for Link {
@@ -152,6 +158,7 @@ impl Default for Link {
             restoring: None,
             restore_ops: std::collections::HashSet::new(),
             details_shown: false,
+            stage: Stage::default(),
         }
     }
 }

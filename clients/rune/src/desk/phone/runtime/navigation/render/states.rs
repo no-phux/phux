@@ -161,13 +161,15 @@ fn a_phone_with_no_pane_chosen_says_the_workspace_is_opening() {
     let (_, mut rt) = detailed();
     rt.set_viewport((393.0, 852.0), 1.0);
     rt.update(|d, tx| arrange(d, "opening", tx));
+    // Past the moment a wait that ends at once shows nothing.
+    rt.update(|d, tx| {
+        d.tend_stage(tx);
+        d.set_clock(d.app_clock() + 1.0);
+        d.tend_stage(tx);
+    });
     settle_for_snapshot(&mut rt);
     assert!(rt.find("placeholder").is_some(), "the stage is not blank");
-    assert!(
-        rt.accessibility_json()
-            .to_string()
-            .contains("Opening workspace")
-    );
+    assert!(rt.accessibility_json().to_string().contains("Opening phux"));
     assert!(rt.find("placeholder-retry").is_none());
     assert!(rt.find("phone-spatial-stage").is_none());
 }
