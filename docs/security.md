@@ -367,9 +367,49 @@ closed and logs it; with remote access locked it runs as
 server reads the policy when it starts, so `phux upgrade` applies a change
 without closing panes.
 
+On macOS an MDM tool (Jamf, Kandji, Intune and the like) can set the same
+keys with a configuration profile for the `sh.phux.policy` domain instead
+of dropping the file. Install it at device (computer) level: phux reads
+only `/Library/Managed Preferences/sh.phux.policy.plist`, which macOS keeps
+root-owned, and never a user's own preferences. When both the file and a
+profile exist, a feature either one turns off stays off. In Jamf, add
+**Application & Custom Settings**, upload a plist with the keys below and
+the preference domain `sh.phux.policy`; or install a profile like this one:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>PayloadType</key><string>Configuration</string>
+  <key>PayloadScope</key><string>System</string>
+  <key>PayloadIdentifier</key><string>com.example.phux-policy</string>
+  <key>PayloadUUID</key><string>5E1F3C2A-8E1B-4C7E-9B7A-1D2C3B4A5F60</string>
+  <key>PayloadVersion</key><integer>1</integer>
+  <key>PayloadDisplayName</key><string>phux machine policy</string>
+  <key>PayloadContent</key>
+  <array>
+    <dict>
+      <key>PayloadType</key><string>sh.phux.policy</string>
+      <key>PayloadIdentifier</key><string>com.example.phux-policy.settings</string>
+      <key>PayloadUUID</key><string>0B8D7E6F-5A4B-4C3D-8E2F-1A0B9C8D7E6F</string>
+      <key>PayloadVersion</key><integer>1</integer>
+      <key>allow-remote</key><false/>
+      <key>managed-by</key><string>Example IT</string>
+    </dict>
+  </array>
+</dict>
+</plist>
+```
+
+Generate your own `PayloadUUID`s (`uuidgen`). `Payload*` keys are ignored;
+every other key means the same as in the file.
+
 `phux policy` lists each feature as allowed or locked and the key that
-locked it; `--json` is for scripts. A file root doesn't own, that others
-can write, or that doesn't parse locks everything, and `phux policy` then
+locked it, noting when the profile locked it; `--json` is for scripts (each
+feature's `source` is `file` or `profile`, and `profile` describes the
+profile). A file or profile root doesn't own, that others can write, or
+that doesn't parse locks everything, and `phux policy` then
 exits 1 and prints the `chown` or `chmod` that fixes it. A key this phux
 doesn't know only warns, so a policy written for a newer phux still
 applies.
