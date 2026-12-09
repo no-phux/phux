@@ -4,11 +4,13 @@
 //! A pane coming on screen is the opposite case: the stage it fills is
 //! already settled, so its size goes out in the poll that shows it, before
 //! its first layout (or the spring carrying a split to the stage) reports
-//! one. Until the server's grid at that size arrives, the pane shows the
-//! grid it has, clipped to the phone and dimmed, then brightens into the
-//! grid at its own size. A terminal still on its way (a switch) has its
-//! size sent in the poll after its subscription, before any frame of it:
-//! its first frame comes back at the phone's width, one round trip, not two.
+//! one. Until the server's grid at that size arrives, the pane shows its
+//! ground rather than the old grid clipped to the phone, so the first text
+//! seen is already the phone's width, and that grid fades in. A switch
+//! keeps its stand-in up over the pane meanwhile. A terminal still on its
+//! way (a switch) has its size sent in the poll after its subscription,
+//! before any frame of it: its first frame comes back at the phone's width,
+//! one round trip, not two.
 
 use std::time::Duration;
 
@@ -26,7 +28,8 @@ const SETTLE: f64 = 0.12;
 /// keeps another client's size (a size lock) must not blank the pane.
 const HOLD: f64 = 0.4;
 
-/// How long a held grid takes to brighten into the grid that replaced it.
+/// How long the grid at its own size takes to fade in over a held pane's
+/// ground.
 const BRIGHTEN: f64 = 0.2;
 
 /// The pane last shown and, while its resize is out, the grid it waits on.
@@ -34,7 +37,7 @@ const BRIGHTEN: f64 = 0.2;
 pub(super) struct Open {
     shown: Option<ResourceId>,
     hold: Option<Hold>,
-    /// A hold let go: until when its pane brightens into its grid.
+    /// A hold let go: until when its pane's grid fades in.
     brighten: Option<(ResourceId, f64)>,
     /// The terminal on its way whose stage size was sent ahead of it.
     sent: Option<ResourceId>,
@@ -107,6 +110,14 @@ impl Desk {
             if left > 0.0 {
                 tx.wake_after(Duration::from_secs_f64(left));
             }
+        }
+        // A hold let go after the switch's clockwork ran this poll: the
+        // stand-in over it goes in the next.
+        if phone.swipe.switch.covered.is_some()
+            && !self.switch_pending()
+            && !self.phone_fitting_shown()
+        {
+            tx.wake_after(Duration::ZERO);
         }
     }
 
@@ -256,7 +267,9 @@ impl Desk {
         if !arrived && !left && !superseded && self.clock < hold.until {
             return false;
         }
-        let brighten = (!left).then(|| (hold.terminal.clone(), self.clock + BRIGHTEN));
+        // A stand-in over it crosses to the grid itself as it goes.
+        let brighten = (!left && !self.switch_covers())
+            .then(|| (hold.terminal.clone(), self.clock + BRIGHTEN));
         if let Some(phone) = self.phone.as_mut() {
             phone.open.hold = None;
             phone.open.brighten = brighten;
@@ -269,24 +282,41 @@ impl Desk {
         Some((frame.cols, frame.rows))
     }
 
-    /// Whether `terminal`'s grid of `size` is held back: its pane just
-    /// opened and the size it asked for has not come back yet, or it has,
-    /// and the pane is brightening into it ([`Self::phone_brightens`]).
+    /// Whether `terminal`'s grid of `size` waits off screen: its pane just
+    /// opened and the size it asked for has not come back yet.
     pub fn phone_holds_grid(&self, terminal: &ResourceId, size: (u16, u16)) -> bool {
-        let Some(phone) = self.phone.as_ref() else {
-            return false;
-        };
-        let held = phone.open.hold.as_ref().is_some_and(|hold| {
-            &hold.terminal == terminal && hold.size != size && self.clock < hold.until
-        });
-        held || self.phone_brightens(terminal)
+        self.phone
+            .as_ref()
+            .and_then(|phone| phone.open.hold.as_ref())
+            .is_some_and(|hold| {
+                &hold.terminal == terminal && hold.size != size && self.clock < hold.until
+            })
     }
 
-    /// Whether `terminal`'s pane, held, is brightening into its grid now.
+    /// Whether `terminal`'s grid, held back until now, is fading in.
     pub fn phone_brightens(&self, terminal: &ResourceId) -> bool {
         self.phone
             .as_ref()
             .and_then(|phone| phone.open.brighten.as_ref())
             .is_some_and(|(held, until)| held == terminal && self.clock < *until)
+    }
+
+    /// Whether the terminal on screen is not yet drawn at its own size:
+    /// its opening not fitted yet (before its first frame), or its grid
+    /// held back while its size makes the round trip.
+    pub(in crate::desk) fn phone_fitting_shown(&self) -> bool {
+        let Some(phone) = self.phone.as_ref() else {
+            return false;
+        };
+        let Some(shown) = (self.connection.shown.as_ref()).filter(|shown| shown.view.is_some())
+        else {
+            return false;
+        };
+        phone.open.shown.as_ref() != Some(&shown.resource)
+            || phone
+                .open
+                .hold
+                .as_ref()
+                .is_some_and(|hold| hold.terminal == shown.resource && self.clock < hold.until)
     }
 }

@@ -79,8 +79,8 @@ pub(super) fn allow() -> Vec<AllowRow> {
              or hide (`desk/phone/ride.rs`); where it gains room the \
              keyboard still covers it, and where it gives room up the \
              keyboard is on its way over it, the key bar riding its edge; \
-             a pane held for its new size is drawn as the live one is, \
-             host and padding with it",
+             the stage's pages (`ui/spatial.rs`, `pages`: the page and a \
+             switch's stand-in) take the stage's size with it",
         )
         .max(22),
         AllowRow::new(

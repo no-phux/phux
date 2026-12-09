@@ -180,6 +180,9 @@ fn chevron(p: &Look) -> El {
 /// What the bar says: its title, the line under it, and whether that
 /// names a session.
 fn words(desk: &Desk) -> (String, Option<String>, bool) {
+    if let Some(words) = standing_in(desk) {
+        return words;
+    }
     // The session of the pane drawn, not the one just chosen: both lines
     // change in the frame the terminal under them does.
     let session = (desk.shown_resource())
@@ -203,6 +206,30 @@ fn words(desk: &Desk) -> (String, Option<String>, bool) {
         (detail, _) => detail,
     };
     (title, detail, session.is_some())
+}
+
+/// While a switch stands in for the terminal on its way, the bar names
+/// where it goes, as the stage does, not the terminal hidden under it:
+/// that pane's name over its session, with no state or place of a pane
+/// not there yet.
+fn standing_in(desk: &Desk) -> Option<(String, Option<String>, bool)> {
+    if !desk.switch_covers() {
+        return None;
+    }
+    let session = desk.phone_current_session()?;
+    let pane = (desk.connection.wanted.as_ref())
+        .and_then(|(id, _)| desk.addressable_of(id))
+        .map(|r| r.label)
+        .filter(|label| !label.trim().is_empty());
+    let (title, detail) = match pane {
+        Some(pane) => (pane, session),
+        None => (session, "Opening…".to_owned()),
+    };
+    let detail = match native_machine(desk) {
+        Some(machine) => format!("{detail} · {machine}"),
+        None => detail,
+    };
+    Some((title, Some(detail), true))
 }
 
 /// The shown pane's own name, in the frame it shows: the window title

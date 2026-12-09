@@ -8,7 +8,9 @@
 //!
 //! Besides the gate's rules, every frame must show something on the
 //! stage: content, a page over it, or a cue that the next is coming.
-//! A frame with none fails the cell.
+//! A frame with none fails the cell, and so does one that, once the next
+//! session is asked for and no page is up, still shows the old terminal
+//! as what is there (not leaving).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -18,9 +20,7 @@ use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle
 use phux_client_runtime::{Client, Runtime};
 use phux_protocol::caps::ServerCapabilities;
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-use phux_protocol::wire::frame::{
-    AttachTarget, Command, CommandResult, CommandValue, FrameKind,
-};
+use phux_protocol::wire::frame::{AttachTarget, Command, CommandResult, CommandValue, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one};
 use rune::Env;
@@ -88,22 +88,6 @@ pub(super) fn allow() -> Vec<AllowRow> {
              old terminal while the pick is on its way and leaves over the new",
         )
         .max(200),
-        AllowRow::new(
-            "text-swap",
-            "phone-session-header-",
-            ROW,
-            "the list says which session is current, and does so the frame the \
-             pick lands and Sessions sets off: it leaves saying where you are",
-        )
-        .max(3),
-        AllowRow::new(
-            "text-swap",
-            "phone-quiet",
-            ROW,
-            "the Quiet band names its sessions, the one left now among them, \
-             as the pick lands and Sessions sets off",
-        )
-        .max(3),
         AllowRow::new(
             "",
             "phone-switcher-card",
@@ -294,7 +278,8 @@ fn home_only() -> (Arc<Client>, Vec<ResourceId>) {
         })
         .expect("an attach");
     let ids: Vec<_> = (1..=3).map(ResourceId::local).collect();
-    let sessions = (1..=3u32).map(|n| SessionInfo::new(SessionId::new(n), SESSIONS[n as usize - 1]));
+    let sessions =
+        (1..=3u32).map(|n| SessionInfo::new(SessionId::new(n), SESSIONS[n as usize - 1]));
     let windows = (1..=3u32).map(|n| {
         WindowInfo::new(WindowId::new(n), SessionId::new(n), "shell")
             .with_active_resource(Some(ids[n as usize - 1].clone()))
@@ -327,6 +312,10 @@ fn home_only() -> (Arc<Client>, Vec<ResourceId>) {
 struct Switch {
     s: Stage,
     blank: Vec<usize>,
+    uncovered: Vec<usize>,
+    /// Something stood in for the switch: the old terminal is not seen
+    /// again as the next one arrives.
+    stood_in: bool,
 }
 
 impl Switch {
@@ -376,6 +365,8 @@ impl Switch {
         let mut s = Self {
             s: Stage { run, film, meter },
             blank: Vec::new(),
+            uncovered: Vec::new(),
+            stood_in: false,
         };
         s.step();
         s
@@ -386,6 +377,17 @@ impl Switch {
         self.s.step();
         if blank_stage(&self.s.run.rt) {
             self.blank.push(self.s.run.rec.frames);
+        }
+        let rt = &self.s.run.rt;
+        // In place, over the old terminal: a page paged away goes off the
+        // stage on its own, still sliding as the next one lands.
+        let old = rt.state.shown_resource() == Some(&ResourceId::local(1));
+        let paging = (rt.state.phone.as_ref()).is_some_and(|p| p.swipe.leaving.is_some());
+        self.stood_in |= rt.state.switch_covers() && !paging && old;
+        let arrived = rt.state.shown_resource() == Some(&ResourceId::local(2));
+        let resurfaced = self.stood_in && arrived && seen_on_stage(rt, old_text);
+        if old_uncovered(rt) || resurfaced {
+            self.uncovered.push(self.s.run.rec.frames);
         }
     }
 
@@ -403,7 +405,12 @@ impl Switch {
 
     /// A finger taps `key`, held 50 ms, then `secs` play.
     fn tap(&mut self, key: &str, secs: f64) {
-        let (x, y) = self.s.run.rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+        let (x, y) = self
+            .s
+            .run
+            .rt
+            .find(key)
+            .unwrap_or_else(|| panic!("no {key}"));
         self.act(&format!("tap {key}"), |rt| {
             let at = rt.clock;
             crate::mobile::touch(rt, 1, Started, x, y, at);
@@ -454,13 +461,57 @@ impl Switch {
             "blank stage: frames {:?} show nothing on the stage",
             self.blank
         );
+        assert!(
+            self.uncovered.is_empty(),
+            "old terminal: frames {:?} show it as what is there after the switch",
+            self.uncovered
+        );
         self.s.done()
     }
+}
+
+/// Whether the old terminal is on the stage as what is there, once the
+/// next session is asked for: its text seen with no page over it (one
+/// up or still leaving) and nothing standing in over it, while it is
+/// still the terminal shown and not sliding or fading off.
+fn old_uncovered(rt: &rune::Runtime<Desk>) -> bool {
+    let d = &rt.state;
+    let asked = d.selected_session_name().as_deref() == Some(SESSIONS[1]);
+    let old = d.shown_resource() == Some(&ResourceId::local(1));
+    let leaving = d.phone.as_ref().is_some_and(|p| p.swipe.leaving.is_some());
+    if !asked || !old || leaving || d.phone_page().is_some() {
+        return false;
+    }
+    let over = |e: &rune::ElementInfo| {
+        e.key.as_deref().is_some_and(|k| {
+            k.ends_with("-modal") || (k.starts_with("phone-switch-") && e.opacity >= 0.5)
+        })
+    };
+    if seen_on_stage(rt, over) {
+        return false;
+    }
+    seen_on_stage(rt, |e| !e.exiting && old_text(e))
+}
+
+/// Text of the old terminal's.
+fn old_text(e: &rune::ElementInfo) -> bool {
+    e.text
+        .as_deref()
+        .is_some_and(|t| t.contains("~/work/budget"))
 }
 
 /// Whether nothing is seen on the phone's stage: no ink at all inside
 /// it, from the terminal, a page over it or a cue.
 fn blank_stage(rt: &rune::Runtime<Desk>) -> bool {
+    rt.presented("phone-spatial-stage").is_some()
+        && !seen_on_stage(rt, |e| {
+            e.text.as_deref().is_some_and(|t| !t.trim().is_empty())
+        })
+}
+
+/// Whether an element that `is` holds for is seen inside the phone's
+/// stage.
+fn seen_on_stage(rt: &rune::Runtime<Desk>, is: impl Fn(&rune::ElementInfo) -> bool) -> bool {
     let Some((stage, _)) = rt.presented("phone-spatial-stage") else {
         return false;
     };
@@ -471,11 +522,9 @@ fn blank_stage(rt: &rune::Runtime<Desk>) -> bool {
         let bottom = (r[1] + r[3]).min(stage[1] + stage[3]);
         right - x > 1.0 && bottom - y > 1.0
     };
-    !rt.elements().iter().any(|e| {
-        e.text.as_deref().is_some_and(|t| !t.trim().is_empty())
-            && e.opacity >= SEEN
-            && inside(&e.visible)
-    })
+    rt.elements()
+        .iter()
+        .any(|e| is(e) && e.opacity >= SEEN && inside(&e.visible))
 }
 
 mod tests;

@@ -45,7 +45,12 @@ pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
         .clip_rounded(0.0)
         .on_layout(|d: &mut Desk, r| d.phone_stage_laid_out([r[2], r[3]]))
         .children(peek(desk, phone, &page))
-        .child(pages(desk, phone, pager(phone, &key, content, &page), &page))
+        .child(pages(
+            desk,
+            phone,
+            pager(phone, &key, content, &page),
+            &page,
+        ))
         .children(
             (phone.navigating() && !desk.pane_swipe_blocked())
                 .then(|| minimap(&all, &shown.resource, &page)),
@@ -165,49 +170,54 @@ fn pager(phone: &Phone, key: &str, content: El, p: &Look) -> El {
 }
 
 /// The stage's page and, while a switch is on its way with the old
-/// terminal kept off the stage, what stands in its place: the session it
+/// terminal kept off the stage or its terminal not yet at its size, what
+/// stands in its place: the session it
 /// goes to, on the terminal's ground, and after a while a quiet word that
 /// it is coming. The page that lands fades in over it, the two one
 /// picture as they cross ([`super::motion::turns`]).
 fn pages(desk: &Desk, phone: &Phone, page: El, p: &Look) -> El {
-    let pending = phone
-        .swipe
-        .switch
-        .covered
-        .as_ref()
-        .filter(|_| desk.switch_pending())
-        .map(|covered| {
-            // Under a page paged away, which uncovers it as it slides
-            // off, as the strip under a page shows where it goes; over
-            // one still there (a pick), which it replaces.
-            let over = phone.swipe.leaving.is_none();
-            let s = &p.space;
-            let cue = covered.cue.then(|| {
-                text("Opening…")
-                    .key("phone-switch-cue")
-                    .font(p.phone.caption)
-                    .color(p.roles.text.faint.paint())
-                    .transition(super::motion::fade_on(p.motion.select, p))
-                    .role("status")
-            });
-            col()
-                .key(format!("phone-switch-{}", covered.name))
-                .cover()
-                .fill(super::panes::bare_ground(desk, p))
-                .center()
-                .gap(s.s1)
-                .px(s.s4)
-                .paint_order(i16::from(over))
+    // Up until the terminal shows at its size: its clockwork
+    // (`settle_switch`) takes it down.
+    let pending = phone.swipe.switch.covered.as_ref().map(|covered| {
+        // Under a page paged away, which uncovers it as it slides
+        // off, as the strip under a page shows where it goes; over
+        // one still there (a pick), which it replaces.
+        let over = phone.swipe.leaving.is_none();
+        let s = &p.space;
+        let cue = covered.cue.then(|| {
+            text("Opening…")
+                .key("phone-switch-cue")
+                .font(p.phone.caption)
+                .color(p.roles.text.faint.paint())
                 .transition(super::motion::fade_on(p.motion.select, p))
-                .inert()
-                .child(
-                    text(covered.name.clone())
-                        .font(p.phone.lead.semibold())
-                        .color(p.roles.text.dim.paint())
-                        .truncate(),
-                )
-                .children(cue)
+                .role("status")
         });
+        col()
+            .key(format!("phone-switch-{}", covered.name))
+            .cover()
+            .fill(super::panes::bare_ground(desk, p))
+            .center()
+            .gap(s.s1)
+            .px(s.s4)
+            .paint_order(i16::from(over))
+            .transition(super::motion::fade_on(p.motion.select, p))
+            .inert()
+            .child(
+                text(covered.name.clone())
+                    .font(p.phone.lead.semibold())
+                    .color(p.roles.text.dim.paint())
+                    .truncate(),
+            )
+            .children(cue)
+    });
+    // Stood in for in place (a pick, or a page landed short of its size),
+    // the page fades out as the stand-in fades in over it, so the old
+    // terminal is gone by the time the stand-in fades off, and the page
+    // that lands comes up as it does.
+    let hidden = pending.is_some() && phone.swipe.leaving.is_none();
+    let page = page
+        .opacity(if hidden { 0.0 } else { 1.0 })
+        .opacity_motion(p.motion.select.enter);
     super::motion::turns(
         el().key("phone-stage-pages")
             .cover()

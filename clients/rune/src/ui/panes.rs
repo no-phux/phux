@@ -310,6 +310,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         .flatten();
     let editing = question.as_ref().is_some_and(|card| card.editing);
     let grid_layer = terminal_layer(desk, id, &frame, focused, editing, ink);
+    let grid_layer = held::fade_in(desk, id, grid_layer, t);
     let ground = grid::background(&frame);
     // A full-screen program's background runs on into the padding.
     let padding = grid::padding(
@@ -334,7 +335,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let host = headed(desk, id, several, focused, host, t);
     let frame = framed(desk, id, host, ground, lit, t);
     let frame = super::motion::pinched(frame, desk.pinch(id), t).children(joining.then(|| {
-        // Draw over the pane's rim so focus never hides the drop target.
+        // Over the rim, so focus never hides the drop target.
         let radius = if desk.phone.is_some() {
             0.0
         } else {
@@ -426,13 +427,7 @@ fn terminal_layer(
 
 /// Only terminal cards install terminal mouse, drop, and history handlers.
 fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
-    if desk.phone.is_some()
-        && desk
-            .connection
-            .shown
-            .as_ref()
-            .is_none_or(|s| &s.resource != id)
-    {
+    if desk.phone.is_some() && !desk.phone_touches(id) {
         return host.inert();
     }
     let (wheel, press, moved, left, dropped, menu) = (

@@ -250,10 +250,22 @@ impl Desk {
             .and_then(|id| self.session_of_terminal(id))
             .or_else(|| self.selected_session_name())
             .unwrap_or_default();
-        let tabs = &self.connection.tabs.list;
-        let tab = shown
-            .and_then(|id| tabs.iter().find(|t| t.resources.contains(id)))
-            .or_else(|| tabs.iter().find(|t| t.active));
+        let tabs = &self.connection.tabs;
+        // The drawn terminal's own tab, among its session's: `list` is the
+        // selected session's, which a switch selects before its terminal
+        // shows. Not found, it has none, rather than another's active one.
+        let tab = shown.map_or_else(
+            || tabs.list.iter().find(|t| t.active),
+            |id| {
+                (self.connection.topology.as_ref())
+                    .and_then(|t| t.pane(id))
+                    .and_then(|pane| tabs.by_session.get(&pane.session_id))
+                    .into_iter()
+                    .flatten()
+                    .chain(&tabs.list)
+                    .find(|t| t.resources.contains(id))
+            },
+        );
         let tab: String = tab.map_or_else(String::new, |tab| crate::num::hex(&tab.id));
         format!("{session}/{tab}")
     }
@@ -371,17 +383,22 @@ impl Desk {
 
     /// A paged-away page still shown after [`LANDING`] did not switch:
     /// bring it back rather than leave the stage empty. One that switched
-    /// lets the next page land on its own values.
+    /// lets the next page land on its own values. While its terminal is on
+    /// its way, standing in, the page waits for it, up to the switch's
+    /// own bound (`switch::GIVE_UP`).
     pub(in crate::desk) fn land_swipe(&mut self, tx: &mut rune::Tx) -> bool {
         let clock = self.clock;
         let selected = Some(self.page_key());
         let pending = self.switch_pending();
+        let unsettled = pending || self.phone_fitting_shown();
         let picked = self.settle_pick(pending, tx);
-        let switched = self.settle_switch(pending, tx) | picked;
+        let switched = self.settle_switch(unsettled, tx) | picked;
         let Some(phone) = self.phone.as_mut() else {
             return switched;
         };
         let settled = phone.follow.settle_page() | switched;
+        // Still on its way, and still standing in: the page waits.
+        let waiting = pending && phone.swipe.switch.covered.is_some();
         let Some((name, since)) = &phone.swipe.leaving else {
             return settled;
         };
@@ -392,14 +409,15 @@ impl Desk {
             phone.swipe.arrival = None;
             phone.follow.page_landed();
             true
-        } else if clock - since >= LANDING && !pending {
+        } else if clock - since >= LANDING && !waiting {
             phone.swipe.leaving = None;
             phone.swipe.arrival = None;
             phone.follow.page_home(0.0);
             true
         } else {
-            // While the terminal is on its way its frame wakes the poll.
-            if !pending {
+            // While the terminal is on its way, its frame or the switch's
+            // bound wakes the poll.
+            if !waiting {
                 tx.wake_after(std::time::Duration::from_secs_f64(
                     (LANDING - (clock - since)).max(0.0),
                 ));
@@ -459,9 +477,9 @@ pub(super) const fn tick(past: &mut bool, now: bool) -> bool {
 }
 
 mod switch;
-pub(crate) use switch::{PICK_HOLD, Switch};
 #[cfg(test)]
-pub(crate) use switch::{CUE, Covered};
+pub(crate) use switch::{CUE, Covered, GIVE_UP};
+pub(crate) use switch::{PICK_HOLD, Switch};
 
 #[cfg(test)]
 mod tests;

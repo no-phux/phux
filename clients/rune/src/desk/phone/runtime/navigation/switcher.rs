@@ -96,6 +96,9 @@ fn switcher_preview_visual_review_frames() {
         crate::test_support::snap::frame("composer", "switcher-393", &rt, size, &pixels, scenario);
     }
     tap(&mut rt, "phone-switcher-card", 0.7);
+    // Its terminal is still on its way: the switcher waits a moment for
+    // it, as a Sessions pick does, then goes onto its stand-in.
+    rt.update(crate::desk::Desk::pass_pick_hold);
     assert!(rt.state.phone_page().is_none());
     assert_ne!(rt.state.selected_session_name(), before);
     no_terminal_input(&client);

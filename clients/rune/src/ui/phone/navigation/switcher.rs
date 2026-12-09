@@ -35,7 +35,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
             .child(card(
                 desk,
                 p,
-                desk.selected_session_name().as_deref() == Some(session.name.as_str()),
+                desk.phone_current_session().as_deref() == Some(session.name.as_str()),
             ))
             .child(pager(desk, &session.name, index, count, p)),
         None => col().grow(1.0).center().child(
