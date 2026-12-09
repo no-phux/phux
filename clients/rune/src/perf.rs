@@ -16,8 +16,10 @@
 //! adds Rune's hops to the keystroke-echo trace (DEVELOP.md).
 //! `RUNE_LAUNCH_JSON=FILE` keeps the launch's marks, from process start to
 //! the first key's echo, in `FILE` ([`launch`], `just rune-launch`).
+//! `RUNE_SOAK_JSON=FILE` reports what the release soak checks ([`soak`]).
 
 pub(crate) mod launch;
+pub(crate) mod soak;
 
 use crate::ui::Paint;
 use std::path::PathBuf;
@@ -106,6 +108,7 @@ fn path_from(name: &str) -> Option<PathBuf> {
 )]
 pub(crate) fn report_to_file() {
     LazyLock::force(&STARTED);
+    soak::report_to_file();
     let Some(path) = path_from("RUNE_PERF_JSON") else {
         return;
     };
