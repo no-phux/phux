@@ -12,6 +12,7 @@ use crate::uniffi::engine;
 
 mod agent_control;
 mod approvals;
+mod checklist;
 use agent_control::project_agent_control;
 #[cfg(test)]
 mod agent_records;
@@ -21,6 +22,7 @@ mod forwards;
 use endpoint::classify_remote_endpoint;
 mod input;
 mod lifetime;
+mod mirror;
 mod organization;
 mod presentation;
 mod publication;
