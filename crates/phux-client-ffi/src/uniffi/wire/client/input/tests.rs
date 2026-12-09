@@ -71,3 +71,33 @@ fn binding_user_submissions_distinguish_journal_raw_and_refusal() {
         .count();
     assert_eq!(pastes, 1, "one atomic raw frame, no delivery claim");
 }
+
+/// A tap names a cell; the wire carries the pixel at its middle in the
+/// server's default cell size, so the server lands back on that cell.
+#[test]
+fn a_tap_on_a_cell_reaches_the_server_as_that_cells_pixels() {
+    let remote = remote_with(&[(1, Vec::new())]);
+    let client = remote.runtime_client().expect("connected");
+    let _ = client.take_outbound();
+    let _ = remote.send_mouse(
+        pane(1),
+        MouseAction::Press,
+        MouseButton::Left,
+        KeyMods::default(),
+        26,
+        12,
+    );
+    let sent = client
+        .take_outbound()
+        .iter()
+        .find_map(|bytes| match phux_wire_fixtures::decode_one(bytes) {
+            FrameKind::InputMouse { event, .. } => Some((event.x, event.y)),
+            _ => None,
+        })
+        .expect("a mouse frame");
+    assert_eq!(sent, (26.5 * 8.0, 12.5 * 16.0));
+    assert_eq!(
+        ((sent.0 / 8.0).floor(), (sent.1 / 16.0).floor()),
+        (26.0, 12.0)
+    );
+}

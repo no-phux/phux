@@ -130,8 +130,8 @@ impl RemoteClient {
                     action: action.wire(),
                     button: button.wire(),
                     mods: mods.to_mod_set(),
-                    x: f64::from(col),
-                    y: f64::from(row),
+                    x: cell_center(col, SERVER_CELL_PX.0),
+                    y: cell_center(row, SERVER_CELL_PX.1),
                 },
             )
         })
@@ -151,6 +151,19 @@ impl RemoteClient {
             })
         });
     }
+}
+
+/// The cell size the server quantizes `INPUT_MOUSE` pixels with when no
+/// client reported one; MUST equal the server's `DEFAULT_CELL_PX`
+/// (docs/protocol.md#input). This client's resizes carry no cell size.
+// ponytail: wrong cell when another client voted its own cell size for the
+// same pane; send this client's metrics with its resizes if that bites.
+const SERVER_CELL_PX: (u16, u16) = (8, 16);
+
+/// The pixel at the middle of zero-based cell `cell`, so the server's floor
+/// lands back on that cell.
+fn cell_center(cell: u32, cell_px: u16) -> f64 {
+    (f64::from(cell) + 0.5) * f64::from(cell_px)
 }
 
 impl RemoteClient {
