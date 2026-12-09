@@ -1,6 +1,236 @@
 [
   {
     "date": "2026-12-09",
+    "title": "Run the switch cells and the sidebar's hover where linux differs",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Let a switch's refusal build clean where the dock is silent",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Reconcile the switching pass with main's phone inset and offline dim",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Make the switching lanes agree with each other",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Hold return for a pending path search and track every session switch",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Hold a session's switcher picture still when it reads back unchanged",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Stand in for every phone switch until its terminal fits",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Paste where people look and more rows on the phone",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Restore #3301, pin web-page origins, publish the disclosure program",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Free a closed pane's image textures",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Plain words for customer screens, debug items behind developer mode",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Hold every kind of input through a switch and keep it quiet",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Show palette, tab switch and new tab in one frame",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Hold a host switch's picture until the new host draws, and keep a failed retry calm",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Draw a server's frame at once on an idle display link",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Keep a diff under its own file's name and start the next at its top",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Time a wait under reduce motion on the window's clock",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Name a stopped server apart from an unreachable phone host",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Keep phone session switches from showing the old terminal",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Stop paying per-byte costs while output streams",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Keep the picture and fade every wait across launch, retry and host switch",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Make a desktop session switch instant and continuous",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Ease the phone inbox's rows as items come and go",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Name the settings that override glass and motion",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Read the pane menu's selection once, when it opens",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Never name a pane by its raw id in toasts and pickers",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Ring a machine's dot when the hub loses it",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Machine policy from a macOS profile; rune honours it",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Make the palette and session switcher quick glances",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Say an answer is sending in the button that sent it",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Look for an opencode server quietly at first",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Keep a mirror's last picture through a reattach",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Open a popup on its final pane, not a loading card",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Answer settings' check now where it was asked",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Hold the pairing code at its size while a new one is made",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Say a paused machine is paused, not loading",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Keep the changes sheet's content while it refreshes",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Give phone pages one header, casing and list grid",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Make Animation a picker and cut its copy to one line",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Show a machine's link health on its sidebar dot",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Name an undescribed pane by its folder, never its raw id",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Make checked and disabled controls and rows look their state",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Grey out pane menu rows that have nothing to act on",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Show the phone switcher's sessions as their terminals look, at once",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Pair and dial phones over iroh",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
+    "title": "Stop retrying a sign-in that needs a person",
+    "body": "In Rune 0.1.91."
+  },
+  {
+    "date": "2026-12-09",
     "title": "Keep phone colour choices with their host",
     "body": "In Rune 0.1.90."
   },
@@ -167,236 +397,6 @@
   {
     "date": "2026-12-09",
     "title": "Teach the desktop app first, from its real keys",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Judge the motion frame budget on an optimized build",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Land a phone swipe at once under animation off",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep the key bar in flow when the keyboard only gets shorter",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Send the pad's repeats a move comes due for",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Bind the applescript check report on macos only",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Ride the key bar and composer on the ios keyboard's edge",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep scheduled phone updates on native tools",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Lift sheet scrims with their swipe and parallax settings",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Scrub history a part of a row at a time on the rail",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Gate the crowded sessions cell's motion row by row",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep right-to-left text in the cells the terminal gave it",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Right-click menus for tabs, panes and sidebar sessions",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Read open at login again when settings shows or focus returns",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep the app running while the menu bar icon is up",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Say a keyed tab or session move only when it was written",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Pinch, smart zoom and sidebar swipe trackpad gestures",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Ease wheel notches and page keys through history with a rail",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Take a dropped folder on a one-tab title bar",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep the canvas's drag travel under a pinch's live offset",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Carry phone pages on live values and stretch scrollback",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Post a note's system notification from the main window only",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Run the updater in the main window only",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Name what a tab close ends, and offer it back",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Show the chord in every sidebar control's tooltip",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Gate launch to an interactive terminal on a budget",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Hold desktop motion-gate cells to a 120 hz frame budget",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Choose natural, snappy or off for the window's motion",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Build the addressable list and palette ranking once per change",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Pick density, font, features and glass from pop-up menus",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Move palette picks with emacs, vim and page keys",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Hold phone motion cells to a 120 hz frame budget",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Let voiceover read and act on the phone's own pages",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Applescript sessions, actions and shortcuts on macos",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Terminal contrast, padding colour, themes folder and typography",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Actionable alerts, menu bar icon and open at login",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Follow a pinch live and step the text size once on the lift",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Real undercurls, pixel-snapped blocks and runs of non-ascii text in the grid",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Honour ios bold text in the phone's chrome",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Add landmarks, focus next region and keyboard reordering",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Coalesce terminal resizes during live resize and divider drags",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Read terminals to screen readers with a caret and live speech",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Open a folder dropped on the tab strip or the sidebar",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Carry a dragged tab along the strip as its neighbours slide",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Resize the sidebar by dragging its edge",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Open more than one window",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Play phone haptics through rune and accelerate the arrow pad",
     "body": "In Rune 0.1.89."
   }
 ]
