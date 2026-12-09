@@ -16,10 +16,14 @@ fn copy_offered(desk: &crate::desk::Desk) -> bool {
 #[test]
 fn copy_is_offered_once_something_is_selected() {
     let (_client, mut rt) = crate::test_support::input_fixture_showing("hello world");
+    let at = rune::PointerPress { x: 40.0, y: 40.0 };
     rt.frame(0.0);
+    rt.update(move |d, _| d.open_pane_menu(at));
     assert!(!copy_offered(&rt.state), "nothing selected yet");
+    rt.update(|d, _| d.close_menu());
     rt.update(|d, tx| d.shortcut(Shortcut::SelectAll, tx));
     rt.frame(0.1);
+    rt.update(move |d, _| d.open_pane_menu(at));
     assert!(copy_offered(&rt.state), "the selection copies");
 }
 

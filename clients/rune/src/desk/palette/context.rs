@@ -139,6 +139,18 @@ impl Desk {
         self.pointer.menu = None;
         self.pointer.menu_for = MenuFor::Pane;
         self.pointer.submenu = false;
+        self.pointer.selection = false;
+    }
+
+    /// The right-click menu over the shown pane. Whether there is a
+    /// selection for its Copy is read once, here: the menu draws every
+    /// frame it is open, and the read copies the whole selection out.
+    pub fn open_pane_menu(&mut self, at: rune::PointerPress) {
+        use crate::desk::input::selection::Selected;
+        self.pointer.selection = !matches!(self.selected(), Selected::Nothing);
+        self.pointer.menu_for = MenuFor::Pane;
+        self.pointer.submenu = false;
+        self.pointer.menu = Some(at);
     }
 
     /// The right-click menu of the tab at `index`. It acts on that tab
@@ -207,12 +219,11 @@ impl Desk {
     }
 
     /// Whether Copy takes something: a document or host surface copies
-    /// itself; a terminal copies its selection.
+    /// itself; a terminal copies its selection, as the menu found it.
     fn copies(&self, shown: &ResourceId) -> bool {
-        use crate::desk::input::selection::Selected;
         self.document_text_key().is_some()
             || self.document_input_frame(shown).is_some()
-            || !matches!(self.selected(), Selected::Nothing)
+            || self.pointer.selection
     }
 
     /// Whether `pane`'s tab holds another pane beside it.
