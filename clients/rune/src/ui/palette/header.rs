@@ -60,9 +60,16 @@ pub(super) fn verb_and_glyph(mode: Mode) -> (&'static str, &'static rune::Icon) 
 
 fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
     let r = &t.roles;
+    // The field keeps the keys while ↑/↓ move the pick: naming the picked
+    // row as its active descendant lets a screen reader say each one.
+    let picked = desk
+        .palette_pick_shown()
+        .then(|| crate::ui::element_keys::palette_row(desk.palette_picked));
     text_input(&desk.palette_query, font)
         .key("palette-query")
         .label("Command search")
+        .controls("palette-results")
+        .active_descendant(picked.unwrap_or_default())
         // The modal opens on its field, ahead of the list's picked row.
         .autofocus()
         .single_line()

@@ -191,7 +191,10 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
         t,
         Desk::toggle_sidebar,
     )
-    .expanded(desk.sidebar_shown());
+    .expanded(desk.sidebar_shown())
+    // A Mac reader hears no expanded state on a button: it says a
+    // toggle's on or off.
+    .checked(desk.sidebar_shown());
     let settings = terminal_icon_press(
         &icons::SETTINGS,
         "Settings",
@@ -279,4 +282,5 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
             )),
     )
     .build(&t.kit)
+    .label("Toolbar")
 }
