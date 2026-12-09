@@ -164,8 +164,17 @@ final class RuneView: UIView {
         resumeDrawing()
     }
 
+    /// A wake from the runtime (`WakeBox`): its news draws now when the
+    /// display link is idle (`FrameCadence.drawsNow`).
+    func runtimeWake() {
+        guard cadence.acceptsWake(timerScheduled: timer != nil) else { return }
+        if bridge != nil, cadence.drawsNow(linkPaused: displayLink?.isPaused != false) { drawFrame() }
+        else { resumeDrawing() }
+    }
+
     private func resumeDrawing() {
         guard active else { return }
+        if displayLink?.isPaused == true { cadence.unpaused() }
         displayLink?.isPaused = false
         if bridge == nil { setNeedsLayout() }
     }
@@ -209,6 +218,7 @@ final class RuneView: UIView {
             return
         }
         drawing = true
+        cadence.ticked()
         defer { drawing = false }
         do {
             // A cold tap from the card waits for the computer.

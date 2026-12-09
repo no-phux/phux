@@ -5,7 +5,7 @@ import UIKit
 // Its weak UIKit owner is read only after dispatching to the main queue.
 final class WakeBox: @unchecked Sendable {
     weak var view: RuneView?
-    func schedule() { DispatchQueue.main.async { [self] in view?.wake() } }
+    func schedule() { DispatchQueue.main.async { [self] in view?.runtimeWake() } }
 }
 
 // Network path updates arrive on a private queue; like a wake, the weak
