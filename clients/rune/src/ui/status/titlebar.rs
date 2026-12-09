@@ -21,9 +21,12 @@ fn spoken_if_any(e: El, words: &str) -> El {
 /// What is on screen, unless tabs say that already: the session on screen
 /// and its pane's title. Both read the shown pane, so they change together,
 /// in the frame its grid lands. A new session's caption replaces the old
-/// in that frame, as its grid does ([`super::super::panes`]'s stage); a
-/// new title in the same session takes turns in place (the old fades out
-/// where it stood as the new fades in), so it never slides sideways.
+/// in that frame, as its grid does ([`super::super::panes`]'s stage).
+/// Within a session only the title moves: another pane's takes turns with
+/// the last in place (the old fades out where it stood as the new fades
+/// in), while a pane retitling itself is new text in place, as a window's
+/// title is. Programs retitle many times a second (an agent's spinner, a
+/// progress count), and a fade on each would keep the band drawing.
 fn place(desk: &Desk, t: &Tokens) -> El {
     let session = desk.selected_session_name().unwrap_or_default();
     // The terminal's title grows from nothing into what is left, so a narrow
@@ -32,16 +35,22 @@ fn place(desk: &Desk, t: &Tokens) -> El {
     let title = (desk.shown_place())
         .map(|(label, _)| label)
         .filter(|label| *label != session && !label.is_empty());
-    let terminal = title.clone().map(|title| {
-        el().w(0.0).grow(1.0).min_w(0.0).child(
-            text(title)
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .truncate(),
-        )
+    let pane = desk.shown_resource().map(ToString::to_string);
+    let terminal = title.map(|title| {
+        el().key("titlebar-title")
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .child(motion::turn(
+                text(title)
+                    .key(format!("title-{}", pane.unwrap_or_default()))
+                    .font(t.ty.caption)
+                    .color(t.roles.text.dim.paint())
+                    .truncate(),
+                t,
+            ))
     });
     let pair = row()
-        .key(format!("place-{}", title.unwrap_or_default()))
         .w_full()
         .min_w(0.0)
         .gap(t.space.icon_gap)
@@ -61,7 +70,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
             .shrink()
             .grow(TITLEBAR.place_share)
             .items_center()
-            .child(swapped(desk, &session, motion::turn(pair, t))),
+            .child(swapped(desk, &session, pair)),
     )
 }
 

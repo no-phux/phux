@@ -3,7 +3,8 @@
 //! header, a row, Next Session, the palette, and there and back again.
 //! Every frame the server answers ([`Replica::serve`]) and the window runs
 //! its own poll, so the gate sees the real select, attach, bootstrap and
-//! swap, at 4 frames' latency (a near server) and 48 (0.4 s, a far one).
+//! swap, at 4 frames' latency (a near server), 24 (just long enough for a
+//! row's spinner to show) and 48 (0.4 s, a far one).
 
 use std::cell::RefCell;
 
@@ -26,6 +27,8 @@ thread_local! {
 pub(super) fn cells() -> Vec<(String, Job)> {
     vec![
         cell("switch/header@4", || header(4)),
+        // Just past the wait that shows a row's spinner: it must hold, not blink.
+        cell("switch/header@24", || header(24)),
         cell("switch/header@48", || header(48)),
         cell("switch/row@4", || row(4)),
         cell("switch/row@48", || row(48)),
@@ -50,28 +53,28 @@ pub(super) fn allow() -> Vec<AllowRow> {
             "switch/|sidebar/row-picked",
             SWAP,
         )
-        .max(16),
+        .max(17),
         AllowRow::new(
             "pop-out",
             "terminal/stage-",
             "switch/|sidebar/row-picked",
             SWAP,
         )
-        .max(16),
+        .max(17),
         AllowRow::new(
             "pop-in",
             "titlebar-place/session-",
             "switch/|sidebar/row-picked",
             SWAP,
         )
-        .max(16),
+        .max(17),
         AllowRow::new(
             "pop-out",
             "titlebar-place/session-",
             "switch/|sidebar/row-picked",
             SWAP,
         )
-        .max(16),
+        .max(17),
         AllowRow::new(
             "ink-overlap",
             "grid-@",
@@ -89,7 +92,7 @@ pub(super) fn allow() -> Vec<AllowRow> {
          is on its header, as AppKit's hover controls do; they fade out as \
          it leaves",
         )
-        .max(8),
+        .max(9),
     ]
 }
 

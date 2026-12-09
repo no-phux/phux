@@ -14,8 +14,15 @@ use crate::keys::Typed;
 /// with the alert sound rather than sent to the pane being left.
 const HOLD_BYTES: usize = 256;
 
+/// What a paste refused during a switch says.
+pub(in crate::desk) const SWITCHING_PASTE: &str = "Switching sessions; nothing was pasted.";
+
 /// How long a switch that never arrived keeps its row tinted, in seconds.
 const FAILED_FOR: f64 = 6.0;
+
+/// The least time a row's opening spinner shows once it has: a pane that
+/// lands just after it appeared would otherwise blink it on and off.
+const SPIN_AT_LEAST: f64 = 0.35;
 
 #[derive(Default, Debug)]
 pub(in crate::desk) struct Switch {
@@ -32,12 +39,12 @@ pub(in crate::desk) struct Switch {
     parity: bool,
     /// The pane whose switch never arrived, and until when it says so.
     failed: Option<(ResourceId, f64)>,
-    /// The session the pointer rests on, and since when.
-    hover: Option<(String, f64)>,
+    /// The pane whose opening spinner showed, and since when: it stays a
+    /// moment even once the pane lands, so it never blinks.
+    spun: Option<(ResourceId, f64)>,
+    /// The session the pointer rests on, and the stream asked for ahead.
+    ahead: prefetch::Ahead,
 }
-
-/// How long the pointer rests on a session before its pane is asked for.
-const DWELL: f64 = 0.08;
 
 #[derive(Debug)]
 struct Held {
@@ -134,13 +141,14 @@ impl Desk {
         true
     }
 
-    /// Input that reaches no terminal while a switch is pending: a paste or
-    /// a dropped file is refused out loud rather than sent to the pane being
-    /// left.
-    pub(in crate::desk) fn refuse_while_switching(&self) -> bool {
+    /// A paste or a dropped file while a switch is pending: it is meant
+    /// for neither the pane being left nor one not yet on screen, so it is
+    /// refused out loud. True when refused.
+    pub(in crate::desk) fn refuse_paste_while_switching(&mut self) -> bool {
         let switching = self.switching_session();
         if switching {
             refuse();
+            self.say(super::super::NoticeKind::Error, SWITCHING_PASTE);
         }
         switching
     }
@@ -217,6 +225,7 @@ impl Desk {
             self.select_wanted_session(&client, shown);
         }
         self.connection.opening.switch.failed = Some((target.clone(), self.clock + FAILED_FOR));
+        self.connection.opening.switch.spun = None;
         self.tend_held();
     }
 
@@ -230,29 +239,44 @@ impl Desk {
             .is_some_and(|(failed, until)| failed == id && self.clock < *until)
     }
 
-    /// The pointer came onto session `name` (`over`) or left it. Resting
-    /// there is the intent to open it ([`Self::prefetch_session`]).
-    pub fn hover_session(&mut self, name: &str, over: bool, tx: &mut rune::Tx) {
-        tx.live_only();
-        let hover = &mut self.connection.opening.switch.hover;
-        if over {
-            *hover = Some((name.to_owned(), self.clock));
-            tx.wake_after(std::time::Duration::from_secs_f64(DWELL));
-        } else if hover.as_ref().is_some_and(|(at, _)| at == name) {
-            *hover = None;
-        }
+    /// Whether the row of `id` says its pane is on its way: the pending
+    /// switch to it has waited long enough to say so, or said so a moment
+    /// ago ([`SPIN_AT_LEAST`]).
+    pub fn switch_spinning(&self, id: &ResourceId) -> bool {
+        let pending = self
+            .pending_switch()
+            .is_some_and(|(_, target)| target == *id);
+        (pending && self.opening_visible(id))
+            || (self.connection.opening.switch.spun.as_ref())
+                .is_some_and(|(spun, since)| spun == id && self.clock < since + SPIN_AT_LEAST)
     }
 
-    /// Prefetch the session the pointer has rested on long enough.
-    pub(in crate::desk) fn tend_hover(&mut self) {
-        let rested = (self.connection.opening.switch.hover.as_ref())
-            .is_some_and(|(_, since)| self.clock - since >= DWELL);
-        if let Some((name, _)) = rested
-            .then(|| self.connection.opening.switch.hover.take())
-            .flatten()
-        {
-            self.prefetch_session(&name);
+    /// Note when the pending switch's spinner first showed, and let it go
+    /// once it has shown for long enough. True when it went this frame.
+    pub(in crate::desk) fn tend_spinner(&mut self, tx: &mut rune::Tx) -> bool {
+        let clock = self.clock;
+        let target = (self.pending_switch())
+            .map(|(_, id)| id)
+            .filter(|id| self.opening_visible(id));
+        let spun = &mut self.connection.opening.switch.spun;
+        if let Some(target) = target {
+            if spun.as_ref().is_none_or(|(id, _)| *id != target) {
+                *spun = Some((target, clock));
+            }
+            return false;
         }
+        let Some((_, since)) = *spun else {
+            return false;
+        };
+        let end = since + SPIN_AT_LEAST;
+        if clock < end {
+            tx.wake_after(std::time::Duration::from_secs_f64(end - clock));
+            return false;
+        }
+        *spun = None;
+        // The tile comes back as the spinner fades, though no input moved it.
+        tx.animated();
+        true
     }
 
     /// A new choice clears the last failure's tint.
@@ -265,5 +289,6 @@ fn refuse() {
     crate::dock::play(&crate::alerts::Sound::Alert);
 }
 
+mod prefetch;
 #[cfg(test)]
 mod tests;

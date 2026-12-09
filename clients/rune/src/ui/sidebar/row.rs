@@ -114,7 +114,6 @@ impl<'a> Row<'a> {
             place
         };
         let selected = desk.selection_target().is_some_and(|id| item.holds(id));
-        let pending = desk.pending_switch().map(|(_, id)| id);
         let failed = item.members().iter().any(|m| desk.switch_failed_for(&m.id));
         Self {
             id,
@@ -133,7 +132,10 @@ impl<'a> Row<'a> {
             group: selection_group(desk),
             arrival: Arrival::of(
                 failed,
-                selected && pending.is_some_and(|id| desk.opening_visible(&id)),
+                selected
+                    && desk
+                        .selection_target()
+                        .is_some_and(|id| desk.switch_spinning(id)),
             ),
             members: Member::inline(desk, item),
             color: owner.color,

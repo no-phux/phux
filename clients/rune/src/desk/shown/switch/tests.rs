@@ -2,7 +2,7 @@
 //! session's pane only once the window asks, and answers late.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::FrameKind;
+use phux_protocol::wire::frame::{Command, FrameKind};
 
 use crate::desk::Desk;
 use crate::keys::Typed;
@@ -24,6 +24,10 @@ struct World {
     after: u32,
     /// Typed input the window sent, by terminal, in order.
     typed: Vec<(ResourceId, String)>,
+    /// Terminals the window pasted into.
+    pasted: Vec<ResourceId>,
+    /// Terminals the window resized.
+    resized: Vec<ResourceId>,
 }
 
 impl World {
@@ -39,6 +43,8 @@ impl World {
             clock: 1.0,
             after,
             typed: Vec::new(),
+            pasted: Vec::new(),
+            resized: Vec::new(),
         };
         world.frames(2);
         assert_eq!(world.shown(), Some(id(1)));
@@ -48,10 +54,19 @@ impl World {
     /// One frame: the server answers, then the window polls and draws.
     fn frame(&mut self) {
         for frame in self.replica.serve(self.after) {
-            if let FrameKind::InputKey { terminal_id, event } = frame
-                && let Some(text) = event.text
-            {
-                self.typed.push((terminal_id, text));
+            match frame {
+                FrameKind::InputKey { terminal_id, event } => {
+                    if let Some(text) = event.text {
+                        self.typed.push((terminal_id, text));
+                    }
+                }
+                FrameKind::InputPaste { terminal_id, .. }
+                | FrameKind::Command {
+                    command: Command::ApplyInput { terminal_id, .. },
+                    ..
+                } => self.pasted.push(terminal_id),
+                FrameKind::ResizeTerminal { terminal_id, .. } => self.resized.push(terminal_id),
+                _ => {}
             }
         }
         self.clock += 1.0 / 120.0;
@@ -240,4 +255,143 @@ fn a_new_pane_while_connecting_says_so() {
         test_support::notice(&desk),
         crate::desk::sessions::CONNECTING
     );
+}
+
+#[test]
+fn composed_text_during_a_switch_waits_with_the_keys() {
+    let mut world = World::new(LATE);
+    world.show(2, "s2");
+    world.frames(4);
+    world.rt.update(|desk, _| {
+        desk.send_typed(&Typed::Text("a".to_owned()));
+        // A dead key's accent, the emoji picker, CJK: composed, not typed.
+        assert!(desk.ime(&rune::Ime::Commit("é".to_owned())));
+        desk.send_typed(&Typed::Text("b".to_owned()));
+    });
+    world.until_shown(2, LATE + 4, |_| {});
+    world.frames(2);
+    assert!(
+        world.typed.iter().all(|(to, _)| *to == id(2)),
+        "the pane being left got nothing: {:?}",
+        world.typed
+    );
+    let text: String = world.typed.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(text, "aéb", "one rule for all keyboard text, in order");
+}
+
+#[test]
+fn a_paste_or_a_drop_during_a_switch_reaches_no_pane() {
+    let mut world = World::new(LATE);
+    world.show(2, "s2");
+    world.frames(4);
+    world.rt.update(|desk, _| {
+        desk.send_paste(&id(1), "echo pasted");
+        assert_eq!(
+            test_support::notice(desk),
+            super::SWITCHING_PASTE,
+            "refused out loud"
+        );
+        desk.drop_files(&id(1), &[std::path::PathBuf::from("/tmp/dropped")]);
+        desk.paste_from_host("from the host");
+    });
+    world.until_shown(2, LATE + 4, |_| {});
+    world.frames(2);
+    assert!(world.pasted.is_empty(), "pasted: {:?}", world.pasted);
+    world
+        .rt
+        .update(|desk, _| desk.send_paste(&id(2), "echo landed"));
+    world.frames(2);
+    assert_eq!(world.pasted, vec![id(2)], "once landed, a paste goes");
+}
+
+#[test]
+fn the_opening_spinner_never_blinks() {
+    // Just past the wait that shows it: it would show for two frames.
+    let mut world = World::new(24);
+    world.show(2, "s2");
+    let spinning = |w: &World| {
+        w.rt.elements()
+            .iter()
+            .any(|e| e.path.contains("row-opening"))
+    };
+    let mut frames = Vec::new();
+    for _ in 0..120 {
+        world.frame();
+        frames.push(spinning(&world));
+    }
+    assert_eq!(world.shown(), Some(id(2)), "landed");
+    let first = frames.iter().position(|s| *s).expect("the spinner showed");
+    let shown = frames[first..].iter().take_while(|s| **s).count();
+    assert!(shown >= 41, "on for {shown} frames, not a blink");
+    assert!(!frames.last().copied().unwrap_or(true), "and then gone");
+}
+
+#[test]
+fn a_prefetch_resizes_nothing_until_its_session_is_picked() {
+    let mut world = World::new(4);
+    world.rt.update(|desk, _| desk.prefetch_session("s2"));
+    world.frames(6);
+    assert_eq!(world.rt.state.prefetched(), Some(&id(2)));
+    assert!(
+        !world.resized.contains(&id(2)),
+        "its program and other viewers see nothing: {:?}",
+        world.resized
+    );
+    world.show(2, "s2");
+    assert_eq!(world.shown(), Some(id(2)), "in the frame of the click");
+    world.frames(2);
+    assert!(
+        world.resized.contains(&id(2)),
+        "opened, it takes the window"
+    );
+    let client = world.rt.state.connection.client.clone().expect("a client");
+    assert!(!client.with_control(|c| c.is_prefetched(&id(2))));
+}
+
+#[test]
+fn a_prefetch_nobody_picks_ends() {
+    let mut world = World::new(4);
+    world
+        .rt
+        .update(|desk, tx| desk.hover_session("s2", true, tx));
+    world.frames(24);
+    assert_eq!(world.rt.state.prefetched(), Some(&id(2)), "rested on");
+    let client = world.rt.state.connection.client.clone().expect("a client");
+    assert!(client.with_control(|c| c.is_prefetched(&id(2))));
+    world
+        .rt
+        .update(|desk, tx| desk.hover_session("s2", false, tx));
+    world.clock += 1.5;
+    world.frames(2);
+    assert_eq!(world.rt.state.prefetched(), None, "the pointer left");
+    assert!(!client.with_control(|c| c.is_prefetched(&id(2))));
+    assert_eq!(world.shown(), Some(id(1)));
+}
+
+#[test]
+fn a_new_title_in_the_same_session_is_new_text_in_place() {
+    let mut world = World::new(4);
+    world.replica.feed("\x1b]2;vim\x07");
+    world.frames(30);
+    let caption = |w: &World| -> Vec<String> {
+        w.rt.elements()
+            .iter()
+            .filter(|e| e.path.contains("titlebar-place"))
+            .filter_map(|e| e.text.clone())
+            .collect()
+    };
+    assert_eq!(caption(&world), ["budget", "vim"]);
+    // A program retitling itself, as an agent's spinner does.
+    for title in ["top", "htop", "top"] {
+        world.replica.feed(&format!("\x1b]2;{title}\x07"));
+        for _ in 0..4 {
+            world.frame();
+            let words = caption(&world);
+            assert!(
+                words.len() <= 2,
+                "one session name, one title, never two of either: {words:?}"
+            );
+        }
+        assert_eq!(caption(&world), ["budget", title]);
+    }
 }

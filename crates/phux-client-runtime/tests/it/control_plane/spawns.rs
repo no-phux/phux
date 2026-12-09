@@ -100,6 +100,86 @@ fn the_two_foreign_sessions_viewed_last_stay_streamed() {
     );
 }
 
+fn attached(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::AttachResource { terminal_id, .. },
+                ..
+            } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn resized(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::ResizeTerminal { terminal_id, .. } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_prefetch_streams_without_resizing_until_its_session_is_opened() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    let two = ResourceId::local(2);
+    assert_ne!(plane.prefetch_terminal(&two), 0);
+    let asked = outbound(&mut plane);
+    assert_eq!(attached(&asked), vec![two.clone()]);
+    assert!(
+        resized(&asked).is_empty(),
+        "no geometry vote ahead of a pick"
+    );
+    assert_eq!(plane.prefetch_terminal(&two), 0, "asked once");
+
+    assert!(!plane.attach_session(AttachTarget::ByName("s2".to_owned())));
+    let opened = outbound(&mut plane);
+    assert!(attached(&opened).is_empty(), "already streaming");
+    assert_eq!(
+        resized(&opened),
+        vec![two.clone()],
+        "opened, it takes the viewport"
+    );
+    assert!(!plane.is_prefetched(&two));
+    assert!(!plane.release_prefetch(&two), "an opened stream stays");
+}
+
+#[test]
+fn a_prefetch_of_a_stream_on_its_way_keeps_its_geometry() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    assert!(!plane.attach_session(AttachTarget::ByName("s2".to_owned())));
+    let _ = outbound(&mut plane);
+    let two = ResourceId::local(2);
+    assert_eq!(plane.prefetch_terminal(&two), 0, "the switch asked already");
+    assert!(!plane.is_prefetched(&two));
+}
+
+#[test]
+fn a_prefetch_nobody_opens_is_released_and_forgotten_with_its_connection() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    let three = ResourceId::local(3);
+    assert_ne!(plane.prefetch_terminal(&three), 0);
+    let _ = outbound(&mut plane);
+    assert!(plane.release_prefetch(&three));
+    assert_eq!(detached(&outbound(&mut plane)), vec![three.clone()]);
+    assert!(!plane.is_prefetched(&three));
+
+    let four = ResourceId::local(4);
+    assert_ne!(plane.prefetch_terminal(&four), 0);
+    plane.connection_opened();
+    assert!(!plane.is_prefetched(&four), "a new connection forgets it");
+}
+
 #[test]
 fn a_picked_up_foreign_pane_is_not_attached_again_on_session_switch() {
     let mut plane = home();

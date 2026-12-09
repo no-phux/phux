@@ -65,6 +65,7 @@ mod native_agent;
 mod options;
 mod org_plane;
 pub mod organization;
+mod prefetch;
 mod private_upload;
 mod responses;
 mod roster;
@@ -237,6 +238,9 @@ pub struct ControlPlane {
     /// Foreign sessions viewed lately, newest first, whose streams stay up
     /// so going back to one shows it at once.
     warm_sessions: Vec<u32>,
+    /// Streams asked for ahead of a pick ([`ControlPlane::prefetch_terminal`]):
+    /// no geometry vote until their session is opened, and never replayed.
+    prefetched: HashSet<ResourceId>,
     /// Opt-in subscription intent retained across transport reconnects.
     preserve_terminal_geometry: HashSet<ResourceId>,
     /// Roles declared by manual per-terminal attaches, overriding the session role.

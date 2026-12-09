@@ -99,7 +99,7 @@ impl Desk {
     pub(in crate::desk) fn tend_opening(&mut self, client: &Client, tx: &mut Tx) -> bool {
         self.note_shown();
         self.tend_held();
-        self.tend_hover();
+        self.tend_prefetch(tx);
         let missing = self.awaiting_frames(client);
         let opening = &mut self.connection.opening.panes;
         let before = opening.len();
@@ -108,7 +108,7 @@ impl Desk {
         for id in missing {
             changed |= self.await_first_frame(id.as_ref(), tx);
         }
-        changed
+        changed | self.tend_spinner(tx)
     }
 
     fn await_first_frame(&mut self, id: Option<&ResourceId>, tx: &mut Tx) -> bool {

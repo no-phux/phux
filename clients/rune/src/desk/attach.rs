@@ -36,6 +36,9 @@ impl Desk {
             native.paste_requested = false;
             native.attach_requested = false;
         }
+        if self.refuse_paste_while_switching() {
+            return;
+        }
         if self.native.is_none() && self.paste_into_document(tx) {
             return;
         }
@@ -159,6 +162,9 @@ impl Desk {
     /// Files dropped on a pane land in that pane.
     pub fn drop_files(&mut self, terminal: &ResourceId, paths: &[PathBuf]) {
         if self.is_document(terminal) {
+            return;
+        }
+        if self.refuse_paste_while_switching() {
             return;
         }
         if !self.pastes_allowed() {

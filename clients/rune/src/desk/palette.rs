@@ -120,6 +120,7 @@ impl Desk {
     pub fn close_palette(&mut self) {
         if self.palette_open {
             self.retire_phone_dismissal();
+            self.let_prefetch_go();
         }
         self.palette_open = false;
         self.palette_mode = Mode::All;
@@ -365,7 +366,7 @@ impl Desk {
     }
 
     /// The keyboard's highlight on a session is the intent to open it.
-    fn prefetch_picked(&self) {
+    fn prefetch_picked(&mut self) {
         if !matches!(self.palette_mode, Mode::All | Mode::Sessions) {
             return;
         }
@@ -374,31 +375,5 @@ impl Desk {
             let name = name.clone();
             self.prefetch_session(&name);
         }
-    }
-
-    /// A person is about to pick session `name` (the pointer rests on it,
-    /// or the palette's highlight reaches it): ask for the stream of the
-    /// pane it would open on, so the pick finds it published.
-    pub fn prefetch_session(&self, name: &str) {
-        let Some(client) = self.connection.client.clone() else {
-            return;
-        };
-        let topology = self.connection.topology.as_ref();
-        let Some(session) = topology.and_then(|t| t.session_named(name)).map(|s| s.id) else {
-            return;
-        };
-        if Some(session) == self.displayed_session() || !self.link_is_up() {
-            return;
-        }
-        let Some(pane) = self.session_pane(session).filter(ResourceId::is_local) else {
-            return;
-        };
-        client.with_control(|control| {
-            if control.status() == phux_client_runtime::control::Status::Attached
-                && control.connection_epoch() == self.connection.view_epoch
-            {
-                control.attach_terminal(&pane);
-            }
-        });
     }
 }

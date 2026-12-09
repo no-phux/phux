@@ -165,6 +165,7 @@ impl ControlPlane {
         for id in &self.warm_sessions {
             kept.extend(self.session_terminals(*id));
         }
+        self.adopt_prefetches(&target);
         let leftovers = self.foreign_subscriptions_outside(&target, &kept);
         let additions = self.new_foreign_subscriptions(session_id, target);
         self.selected_session = Some(session_id);
@@ -246,7 +247,6 @@ impl ControlPlane {
         let policy = KindPolicy::of(kind);
         self.subscriptions
             .insert(terminal_id, kind, Origin::AttachResource);
-        let (cols, rows) = self.viewport();
         let after_seq = policy
             .resumes_from_cursor
             .then(|| self.agent_after_seq(terminal_id))
@@ -259,22 +259,29 @@ impl ControlPlane {
                 after_seq,
             ),
         });
-        // ATTACH_RESOURCE does not resize; reflow the terminal to this
-        // viewport as a session ATTACH would have. A connection that casts
-        // no geometry vote (a 0x0 viewport) sizes terminals explicitly, and
-        // only a kind the viewport sizes is ever resized.
-        if policy.votes_on_geometry
-            && self.votes_on_geometry()
-            && self.follows_global_geometry(terminal_id)
-        {
-            self.queue_frame(&FrameKind::ResizeTerminal {
-                terminal_id: terminal_id.clone(),
-                cols,
-                rows,
-                cell_px: None,
-            });
-        }
+        self.follow_viewport(terminal_id);
         request_id
+    }
+
+    /// `ATTACH_RESOURCE` does not resize; reflow the terminal to this
+    /// viewport as a session ATTACH would have. A connection that casts
+    /// no geometry vote (a 0x0 viewport) sizes terminals explicitly, and
+    /// only a kind the viewport sizes is ever resized.
+    pub(super) fn follow_viewport(&mut self, terminal_id: &ResourceId) {
+        let policy = KindPolicy::of(self.resource_kind_of(terminal_id));
+        if !policy.votes_on_geometry
+            || !self.votes_on_geometry()
+            || !self.follows_global_geometry(terminal_id)
+        {
+            return;
+        }
+        let (cols, rows) = self.viewport();
+        self.queue_frame(&FrameKind::ResizeTerminal {
+            terminal_id: terminal_id.clone(),
+            cols,
+            rows,
+            cell_px: None,
+        });
     }
 
     /// Drop a per-terminal subscription (`Command::DetachResource`); the
@@ -282,6 +289,7 @@ impl ControlPlane {
     /// attached session: its stream rides the session pumps.
     pub fn detach_terminal(&mut self, terminal_id: &ResourceId) -> u32 {
         self.preserve_terminal_geometry.remove(terminal_id);
+        self.prefetched.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
         self.geometry_bootstrapped.remove(terminal_id);
         let request_id = self.next_request_id();

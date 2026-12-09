@@ -47,6 +47,7 @@ impl ControlPlane {
             attached_session: None,
             selected_session: None,
             warm_sessions: Vec::new(),
+            prefetched: HashSet::new(),
             preserve_terminal_geometry: HashSet::new(),
             terminal_roles: HashMap::new(),
             geometry_bootstrapped: HashSet::new(),
@@ -349,6 +350,7 @@ impl ControlPlane {
             self.clipboard_event_bytes = 0;
         }
         self.preserve_terminal_geometry.remove(terminal_id);
+        self.prefetched.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
         self.geometry_bootstrapped.remove(terminal_id);
         let known = self.subscriptions.remove_all(terminal_id, KERNEL_KNOWN);
@@ -392,6 +394,7 @@ impl ControlPlane {
         self.attached_session = None;
         self.selected_session = None;
         self.warm_sessions.clear();
+        self.forget_prefetches();
         self.input_replay.connection_lost();
         self.org_connection_lost();
         self.approvals_connection_ended();
@@ -468,6 +471,7 @@ impl ControlPlane {
         self.subscriptions.clear(Origin::AgentDeclared);
         self.command_states.clear();
         self.preserve_terminal_geometry.clear();
+        self.prefetched.clear();
         self.geometry_bootstrapped.clear();
         self.set_status(Status::Closed);
     }
