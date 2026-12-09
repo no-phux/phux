@@ -1,6 +1,6 @@
-//! Stalled peers for the `run` / `wait` deadline tests: a server that accepts
-//! and then never answers, on a private socket and its own thread, so the
-//! verbs must give up with their timeout code on time.
+//! Stalled peers for the `run` / `wait` / `watch` tests: a server that
+//! accepts and then never answers (or hangs up), on a private socket and its
+//! own thread, so the verbs must give up with the right code on time.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -40,6 +40,9 @@ pub(crate) enum Peer {
     WedgedEnter,
     /// Answers everything; every `GET_SCREEN` shows one line of this text.
     Showing(&'static str),
+    /// Answers the resolve and the subscribe, then hangs up: a server that
+    /// stopped under a watch.
+    HangsUp,
 }
 
 /// Bind `socket` now and serve `peer` on it from a background thread.
@@ -76,6 +79,7 @@ fn spec_for(peer: &Peer) -> ScriptSpec {
         Peer::WedgedScreen => spec.wedge_screen_reads(),
         Peer::WedgedEnter => spec.wedge_input_after(1),
         Peer::Showing(text) => spec.screen(&showing(text)),
+        Peer::HangsUp => spec.end(testkit::EndOfScript::HangUp),
     }
 }
 

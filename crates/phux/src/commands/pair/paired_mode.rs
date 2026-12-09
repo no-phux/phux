@@ -164,13 +164,13 @@ pub(super) fn other_unbound_refusal(socket: &Path, disabled: &[String]) -> Strin
     )
 }
 
-/// [`ensure_remote_listener`] on the terminal and the real server, printing
-/// the refusal.
+/// [`ensure_remote_listener`] on the terminal and the real server; a
+/// refusal is reported (one JSON error line under `json`) as its exit code.
 pub(super) fn bound_remote_listener(
     socket: &Path,
     enable: bool,
     json: bool,
-) -> Option<LiveListeners> {
+) -> Result<LiveListeners, std::process::ExitCode> {
     ensure_remote_listener(
         socket,
         enable,
@@ -178,8 +178,23 @@ pub(super) fn bound_remote_listener(
         &mut StdinModePrompt,
         &mut LiveListenerSetup { socket },
     )
-    .inspect_err(|refusal| error!("pair: {refusal}"))
-    .ok()
+    .map_err(|refusal| refuse(json, &refusal))
+}
+
+/// Report a mint refusal: `pair: ...` on stderr, or under `json` the shared
+/// error document with the same words, so a caller matching them still can.
+/// Exit 1.
+pub(super) fn refuse(json: bool, refusal: &str) -> std::process::ExitCode {
+    use crate::commands::json_err::{CliError, codes, emit};
+    emit(
+        json,
+        &CliError::new(
+            codes::CLI_ERROR,
+            format!("pair: {refusal}"),
+            "`phux doctor` shows what can reach this computer",
+        ),
+        1,
+    )
 }
 
 /// The listeners a mint may use. A bound listener is returned as the server
