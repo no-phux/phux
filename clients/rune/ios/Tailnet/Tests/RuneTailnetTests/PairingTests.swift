@@ -92,6 +92,14 @@ final class PairingTests: XCTestCase {
         }
     }
 
+    func testKeyOnlyJumpHostIsNamedAndNotBlamedOnAPassword() {
+        let keyOnly = TailnetPairingError.jumpHost("bastion", .keyOnly).localizedDescription
+        XCTAssertTrue(keyOnly.contains("bastion") && keyOnly.contains("key sign-in"), keyOnly)
+        XCTAssertFalse(keyOnly.contains("password"), keyOnly)
+        let refused = TailnetPairingError.jumpHost("bastion", .authenticationFailed(passwordAccepted: true))
+        XCTAssertTrue(refused.localizedDescription.contains("refused that sign-in"))
+    }
+
     func testUsernameAndBannerAreNotShellOrCredentialChannels() {
         for name in ["", " ", "me\n", "$(id)", "me;echo", "me name", "me\u{1b}"] {
             XCTAssertFalse(TailnetPairing.validUsername(name))

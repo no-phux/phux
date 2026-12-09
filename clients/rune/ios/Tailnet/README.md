@@ -28,8 +28,11 @@ Start a new stream to resume discovery after signing out. No key export is expos
 
 `SSHFailure.authenticationFailed(passwordAccepted: true)` lets the app ask for
 the computer account password; `false` means the server wants a step this
-client can't answer (keyboard-interactive, such as a one-time code, a key, or a
-second factor after the password). Authentication always tries `none` first.
+client can't answer (keyboard-interactive, such as a one-time code, or a
+second factor after the password). `.keyOnly` means the server listed
+`publickey` and no `password`: key sign-in, which Rune doesn't do; the app
+points to `phux pair` instead of asking for a password. Authentication always
+tries `none` first.
 `onBanner` receives only a bounded `https://login.tailscale.com/a/...` check
 URL for netmap-pinned Tailscale SSH, never arbitrary SSH output. Other failures
 implement `LocalizedError` and contain no remote output or pairing secrets.

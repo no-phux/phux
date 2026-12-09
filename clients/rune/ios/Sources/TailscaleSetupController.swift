@@ -323,15 +323,16 @@ final class TailscaleSetupController: UITableViewController {
     }
 
     private func showPairingFailure(_ error: Error, peer: TailnetPeer, username: String) {
-        showPairingFailure(detail: Self.pairingFailure(error), peer: peer, username: username)
+        showPairingFailure(detail: Self.pairingFailure(error), peer: peer, username: username,
+                           retry: !Self.needsKeySignIn(error))
     }
 
-    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String) {
+    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String, retry: Bool = true) {
         message = detail
         UINotificationFeedbackGenerator().notificationOccurred(.error)
-        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, retry: { [weak self] in
+        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, retry: retry ? { [weak self] in
             self?.confirmSSH(peer, username: username)
-        }, back: { [weak self] in
+        } : nil, back: { [weak self] in
             self?.navigationController?.popToRootViewController(animated: true)
         })
         let show = { [weak self] in
@@ -378,9 +379,21 @@ final class TailscaleSetupController: UITableViewController {
         }
     }
 
+    /// The computer or its jump host takes only SSH key sign-in, which Rune
+    /// doesn't do; phones hold no SSH key, so the way in is the QR.
+    static func needsKeySignIn(_ error: Error) -> Bool {
+        switch error {
+        case SSHFailure.keyOnly, TailnetPairingError.jumpHost(_, .keyOnly): true
+        default: false
+        }
+    }
+
     static func pairingFailure(_ error: Error) -> String {
         // These enums have fixed, credential-free diagnostics. Arbitrary
         // SSH/NIO errors and remote output never cross into the UI.
+        if needsKeySignIn(error) {
+            return error.localizedDescription + " To add this computer, run \(pairCommand) on it and scan its QR code."
+        }
         if let error = error as? TailnetPairingError { return error.localizedDescription }
         if let error = error as? SSHFailure {
             if case .authenticationFailed(passwordAccepted: false) = error {

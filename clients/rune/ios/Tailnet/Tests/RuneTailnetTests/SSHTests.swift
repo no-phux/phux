@@ -26,9 +26,13 @@ final class SSHTests: XCTestCase {
                 XCTFail("passwordless authentication succeeded")
             } catch { XCTAssertEqual(error as? SSHFailure, .authenticationFailed(passwordAccepted: true)) }
             XCTAssertEqual(server.state.methods, ["none"])
+            do {
+                _ = try await server.connect(password: "wrong-password")
+                XCTFail("a wrong password authenticated")
+            } catch { XCTAssertEqual(error as? SSHFailure, .authenticationFailed(passwordAccepted: true)) }
             let connection = try await server.connect(password: "fixture-password")
             await connection.close()
-            XCTAssertEqual(server.state.methods, ["none", "none", "password"])
+            XCTAssertEqual(server.state.methods, ["none", "none", "password", "none", "password"])
         }
     }
 
@@ -43,6 +47,26 @@ final class SSHTests: XCTestCase {
                 } catch { XCTAssertEqual(error as? SSHFailure, .authenticationFailed(passwordAccepted: false)) }
                 XCTAssertEqual(server.state.methods, methods)
             }
+        }
+    }
+
+    /// A server that lists only `publickey` wants key sign-in, which Rune
+    /// doesn't do: no password goes to it, directly or through a jump host.
+    func testKeyOnlyServerGetsNoPassword() async throws {
+        try await withServer(.keyOnly) { server in
+            do {
+                _ = try await server.connect(password: "fixture-password")
+                XCTFail("authenticated a server that takes only a key")
+            } catch { XCTAssertEqual(error as? SSHFailure, .keyOnly) }
+            try await withServer(.jump) { jump in
+                let hop = try await jump.connect()
+                do {
+                    _ = try await server.connect(password: "fixture-password", via: hop)
+                    XCTFail("authenticated a server that takes only a key")
+                } catch { XCTAssertEqual(error as? SSHFailure, .keyOnly) }
+                await hop.close()
+            }
+            XCTAssertEqual(server.state.methods, ["none", "none"])
         }
     }
 
@@ -166,6 +190,8 @@ final class SSHTests: XCTestCase {
 
 private enum FixtureMode: Sendable {
     case none, password, noPassword, secondFactor, holdAuthentication, hangExec, largeOutput, refuseExec
+    /// Lists only `publickey` and refuses everything.
+    case keyOnly
     /// Signs in with `none` and relays direct-tcpip channels, as a jump host does.
     case jump
 }
@@ -266,7 +292,11 @@ private final class FixtureAuth: NIOSSHServerUserAuthenticationDelegate {
     let mode: FixtureMode
     let state: FixtureState
     var supportedAuthenticationMethods: NIOSSHAvailableUserAuthenticationMethods {
-        mode == .noPassword ? [] : .password
+        switch mode {
+        case .noPassword: []
+        case .keyOnly: .publicKey
+        default: .password
+        }
     }
 
     init(mode: FixtureMode, state: FixtureState) {
@@ -287,7 +317,7 @@ private final class FixtureAuth: NIOSSHServerUserAuthenticationDelegate {
             state.hold(responsePromise)
             return
         }
-        if mode == .noPassword {
+        if mode == .noPassword || mode == .keyOnly {
             responsePromise.succeed(.failure)
             return
         }
