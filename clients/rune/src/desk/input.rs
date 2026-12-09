@@ -47,7 +47,8 @@ impl Desk {
     /// Recheck queued clipboard work against today's foreground owner.
     /// A paste must never replace a held question or address a hidden pane.
     pub(super) fn pastes_allowed(&self) -> bool {
-        self.active_composer().is_none()
+        !self.switching_session()
+            && self.active_composer().is_none()
             && self
                 .modal()
                 .is_none_or(|modal| modal.allows(Shortcut::Paste))
@@ -232,6 +233,9 @@ impl Desk {
 
     /// Send what a keyboard typed, drawn ahead of a remote server's echo.
     pub(super) fn send_typed(&mut self, typed: &Typed) {
+        if self.hold_typed(typed) {
+            return;
+        }
         self.send_input(echo::guess(typed), |control, terminal| match typed {
             Typed::Text(text) => control.send_text(terminal, text),
             Typed::Key(atom) => control.send_key(terminal, atom.clone()),
@@ -342,9 +346,14 @@ impl Desk {
             rune::Ime::Commit(text) => {
                 self.connection.preedit = None;
                 self.restart_blink();
-                self.send_input(Some(text), |control, terminal| {
-                    control.send_text(terminal, text)
-                });
+                // Composed text follows the rule typed keys do: during a
+                // switch it waits for the pane the switch lands on.
+                let typed = Typed::Text(text.clone());
+                if !self.hold_typed(&typed) {
+                    self.send_input(Some(text), |control, terminal| {
+                        control.send_text(terminal, text)
+                    });
+                }
             }
             // Select reconverts editable text, not server-owned terminal
             // output. Enabled/Disabled aren't terminal input either.
@@ -377,6 +386,9 @@ impl Desk {
 
     /// To the terminal it was meant for, wherever the keyboard went since.
     pub(super) fn send_paste(&mut self, terminal: &ResourceId, text: &str) {
+        if self.refuse_paste_while_switching() {
+            return;
+        }
         if self.connection.topology.is_some() && !self.lists(terminal) {
             self.say(NoticeKind::Error, "That pane closed; nothing was pasted.");
             return;

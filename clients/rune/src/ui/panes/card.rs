@@ -2,7 +2,7 @@
 //! goes and moves as the split tree changes.
 
 use phux_protocol::ids::ResourceId;
-use rune::{Color, El, el};
+use rune::{Color, El, Transition, col, el};
 
 use super::super::tokens::Tier;
 use super::{Paint, Tokens};
@@ -156,4 +156,30 @@ pub(super) fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
         .matched_crop()
         .matched_motion(crate::ui::motion::stage(t))
         .transition(crate::ui::motion::pane(t))
+}
+
+/// The stage's panes as one session's. Keyed by the session on screen, a
+/// switch is a change of content, not panes arriving: the old session's
+/// stage goes in one frame, with no exit of its own, and the new one's
+/// mounts whole in that same frame, with no pane growing or flying in, so
+/// two grids are never on screen together. Inside one session the key
+/// holds, and a split, a close or zoom moves as it always has.
+pub(super) fn staged(desk: &Desk, root: El) -> El {
+    let Some((session, landing)) = desk.stage_session() else {
+        return root;
+    };
+    let stage = col()
+        .key(format!("stage-{session}"))
+        .grow(1.0)
+        .w_full()
+        .h_full()
+        .min_w(0.0)
+        .min_h(0.0)
+        .transition(Transition::none())
+        .child(root);
+    if landing {
+        stage.instant_entrances()
+    } else {
+        stage
+    }
 }

@@ -158,6 +158,8 @@ fn twins_with_an_agent_still_name_their_pane() {
             session: "rune-3",
             name: "Shopify inventory sync to Meta".to_owned(),
             place: place.map(str::to_owned),
+            plain: place == Some("Pane"),
+            room: 236,
             key: None,
             agent: Some("claude"),
             identity: crate::addressable::Identity {
@@ -169,13 +171,18 @@ fn twins_with_an_agent_still_name_their_pane() {
             mark: crate::activity::Mark::Done,
             panes: 1,
             selected: false,
+            group: crate::ui::element_keys::SIDEBAR_SELECTION,
+            arrival: row::Arrival::Here,
             members: Vec::new(),
             color: None,
         }
         .detail(&ink)
         .map(|(words, _)| words)
     };
-    assert_eq!(detail(Some("@90")).as_deref(), Some("claude · done · @90"));
+    assert_eq!(
+        detail(Some("Pane")).as_deref(),
+        Some("claude · done · Pane")
+    );
     assert_eq!(detail(None).as_deref(), Some("claude · done"));
 }
 

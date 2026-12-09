@@ -1,6 +1,6 @@
 //! An attached replica seeded through real HELLO/attach/bootstrap frames.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle};
@@ -30,6 +30,10 @@ pub(crate) struct Replica {
     /// The incarnation the last HELLO named, and how many times it attached.
     server: Cell<(u8, u64)>,
     seq: u64,
+    /// What [`Self::serve`] owes the window: each stream it asked for, the
+    /// call it is due on, and the calls so far.
+    owed: RefCell<Vec<(u32, u32, ResourceId)>>,
+    calls: Cell<u32>,
 }
 
 /// What every connection to the fixture server serves.
@@ -40,6 +44,9 @@ struct Shape {
     sessions: u32,
     streamed: u32,
     capabilities: ServerCapabilities,
+    /// Only the home session's terminals are streamed at the attach: the
+    /// rest wait for the window to ask ([`Replica::serve`]).
+    home_only: bool,
 }
 
 impl Replica {
@@ -78,7 +85,76 @@ impl Replica {
             sessions,
             streamed: terminals,
             capabilities,
+            home_only: false,
         })
+    }
+
+    /// `terminals` dealt round `sessions` sessions, as [`Self::spread`],
+    /// on an organized server that streams only the home session's at the
+    /// attach, as a real one does: another session's pane shows once the
+    /// window asks for its stream and [`Self::serve`] answers.
+    pub(crate) fn home_only(cols: u16, rows: u16, terminals: u32, sessions: u32) -> Self {
+        Self::with_shape(Shape {
+            size: (cols, rows),
+            terminals,
+            sessions,
+            streamed: terminals,
+            capabilities: organized(ServerCapabilities::new()),
+            home_only: true,
+        })
+    }
+
+    /// One frame of the server: what the window asked since the last call
+    /// is read, each stream it asked for answered and bootstrapped `after`
+    /// calls later (0: in this one), and each stream it let go of released
+    /// at once. Call it once a frame, before the window's poll. What else
+    /// the window sent (its input, its resizes) comes back, in order.
+    pub(crate) fn serve(&self, after: u32) -> Vec<FrameKind> {
+        let now = self.calls.get() + 1;
+        self.calls.set(now);
+        let mut other = Vec::new();
+        for frame in decoded(&self.client) {
+            let FrameKind::Command {
+                request_id,
+                command,
+            } = frame
+            else {
+                other.push(frame);
+                continue;
+            };
+            match command {
+                Command::AttachResource { terminal_id, .. } => {
+                    self.owed
+                        .borrow_mut()
+                        .push((now + after, request_id, terminal_id));
+                }
+                Command::DetachResource { .. } => answer_ok(&self.client, request_id),
+                command => other.push(FrameKind::Command {
+                    request_id,
+                    command,
+                }),
+            }
+        }
+        let due: Vec<_> = {
+            let mut owed = self.owed.borrow_mut();
+            let (due, later) = owed.drain(..).partition(|(at, _, _)| *at <= now);
+            *owed = later;
+            due
+        };
+        for (_, request_id, id) in due {
+            answer_ok(&self.client, request_id);
+            let n = u64::from(id.local_id().unwrap_or_default());
+            let stream = 1000 + u64::from(now) * 100 + n;
+            let (cols, rows) = self.shape.size;
+            bootstrap(
+                &self.client,
+                &id,
+                [stream, n],
+                (cols, rows),
+                &screen(&id, rows),
+            );
+        }
+        other
     }
 
     /// `terminals` in `budget`, the last with no first source yet: it opened
@@ -92,6 +168,7 @@ impl Replica {
             sessions: 1,
             streamed: terminals - 1,
             capabilities: organized(ServerCapabilities::new()),
+            home_only: false,
         })
     }
 
@@ -109,6 +186,7 @@ impl Replica {
                 sessions: 1,
                 streamed: terminals,
                 capabilities: ServerCapabilities::new(),
+                home_only: false,
             },
             PredictionStyle::Plain,
         )
@@ -127,7 +205,9 @@ impl Replica {
         let sources: Vec<_> = ids
             .iter()
             .take(shape.streamed as usize)
-            .map(|id| {
+            .enumerate()
+            .filter(|(index, _)| !shape.home_only || home(*index, shape.sessions))
+            .map(|(_, id)| {
                 client
                     .view_source(id, Some(&[1; 16]), 1)
                     .expect("original source")
@@ -145,6 +225,8 @@ impl Replica {
             shape,
             server: Cell::new((1, 0)),
             seq: 0,
+            owed: RefCell::new(Vec::new()),
+            calls: Cell::new(0),
         }
     }
 
@@ -218,6 +300,27 @@ fn bootstrap(client: &Client, id: &ResourceId, ids: [u64; 2], size: (u16, u16), 
     }
 }
 
+/// Whether the `index`th terminal is in the home session, as [`seed`] deals
+/// them round `sessions` sessions.
+fn home(index: usize, sessions: u32) -> bool {
+    u32::try_from(index).is_ok_and(|index| index % sessions == 0)
+}
+
+fn answer_ok(client: &Client, request_id: u32) {
+    let result = phux_protocol::wire::frame::CommandResult::Ok;
+    client
+        .feed(FrameKind::CommandResult { request_id, result })
+        .expect("command result");
+}
+
+/// What a terminal [`Replica::serve`] streams shows: its id on every row.
+fn screen(id: &ResourceId, rows: u16) -> String {
+    (0..rows)
+        .map(|row| format!("{id} {row:02} {FILL}"))
+        .collect::<Vec<_>>()
+        .join("\r\n")
+}
+
 fn session_name(n: u32) -> String {
     if n == 1 {
         "budget".to_owned()
@@ -282,6 +385,7 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         sessions,
         streamed,
         capabilities,
+        home_only,
     } = shape;
     client.with_control(ControlPlane::connection_opened);
     let _ = client.take_outbound();
@@ -333,6 +437,9 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         .collect::<Vec<_>>()
         .join("\r\n");
     for (index, id) in ids.iter().take(streamed as usize).enumerate() {
+        if home_only && !home(index, sessions) {
+            continue;
+        }
         let number = index as u64 + 1;
         let stream = number + attaches * u64::from(terminals);
         bootstrap(client, id, [stream, number], (cols, rows), &payload);

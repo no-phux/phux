@@ -5,7 +5,7 @@
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::TITLEBAR;
 use phux_config_core::rune::{TabBar, TitleBar};
-use rune::{ChromeInsets, Color, Edge, El, el, row, text};
+use rune::{ChromeInsets, Color, Edge, El, Transition, el, row, text};
 use rune_kit::WindowTitlebar;
 
 use super::{Desk, Paint, Shortcut, Tokens, icons, tabs, tip};
@@ -18,31 +18,42 @@ fn spoken_if_any(e: El, words: &str) -> El {
     if words.is_empty() { e.a11y_hidden() } else { e }
 }
 
-/// What is on screen, unless tabs say that already.
+/// What is on screen, unless tabs say that already: the session on screen
+/// and its pane's title. Both read the shown pane, so they change together,
+/// in the frame its grid lands. A new session's caption replaces the old
+/// in that frame, as its grid does ([`super::super::panes`]'s stage).
+/// Within a session only the title moves: another pane's takes turns with
+/// the last in place (the old fades out where it stood as the new fades
+/// in), while a pane retitling itself is new text in place, as a window's
+/// title is. Programs retitle many times a second (an agent's spinner, a
+/// progress count), and a fade on each would keep the band drawing.
 fn place(desk: &Desk, t: &Tokens) -> El {
     let session = desk.selected_session_name().unwrap_or_default();
-    let title = desk.window_title().to_owned();
-    // The window title ends in its session; here that sits in front.
-    let title = title
-        .strip_suffix(&format!(" — {session}"))
-        .map_or_else(|| title.clone(), str::to_owned);
     // The terminal's title grows from nothing into what is left, so a narrow
     // window cuts it before it cuts the session's name.
     // With no terminal on screen the window title is the app's own name.
-    let terminal =
-        (desk.connection.shown.is_some() && title != session && !title.is_empty()).then(|| {
-            el().w(0.0).grow(1.0).min_w(0.0).child(
+    let title = (desk.shown_place())
+        .map(|(label, _)| label)
+        .filter(|label| *label != session && !label.is_empty());
+    let pane = desk.shown_resource().map(ToString::to_string);
+    let terminal = title.map(|title| {
+        el().key("titlebar-title")
+            .w(0.0)
+            .grow(1.0)
+            .min_w(0.0)
+            .child(motion::turn(
                 text(title)
+                    .key(format!("title-{}", pane.unwrap_or_default()))
                     .font(t.ty.caption)
                     .color(t.roles.text.dim.paint())
                     .truncate(),
-            )
-        });
-    row()
-        .gap(t.space.icon_gap)
+                t,
+            ))
+    });
+    let pair = row()
+        .w_full()
         .min_w(0.0)
-        .shrink()
-        .grow(TITLEBAR.place_share)
+        .gap(t.space.icon_gap)
         .items_center()
         .child(spoken_if_any(
             text(session.clone())
@@ -51,7 +62,34 @@ fn place(desk: &Desk, t: &Tokens) -> El {
                 .truncate(),
             &session,
         ))
-        .children(terminal)
+        .children(terminal);
+    motion::turns(
+        row()
+            .key("titlebar-place")
+            .min_w(0.0)
+            .shrink()
+            .grow(TITLEBAR.place_share)
+            .items_center()
+            .child(swapped(desk, &session, pair)),
+    )
+}
+
+/// The caption in a box of its session's own, which no transition carries
+/// into the next session's: the two swap in one frame, the frame the new
+/// session's grid lands.
+fn swapped(desk: &Desk, session: &str, caption: El) -> El {
+    let caption = row()
+        .key(format!("session-{session}"))
+        .w_full()
+        .min_w(0.0)
+        .items_center()
+        .transition(Transition::none())
+        .child(caption);
+    if desk.stage_session().is_some_and(|(_, landing)| landing) {
+        caption.instant_entrances()
+    } else {
+        caption
+    }
 }
 
 /// With "Show toolbar on hover", the top edge reveals the toolbar over

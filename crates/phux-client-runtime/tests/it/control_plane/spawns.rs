@@ -28,15 +28,156 @@ fn live_session_switch_uses_the_same_socket_and_preserves_home_pumps() {
 
     assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
     assert_eq!(plane.selected_session(), Some(1));
-    let home = outbound(&mut plane);
-    assert_eq!(home.len(), 1, "home already rides the session pumps");
-    assert!(matches!(
-        &home[0],
-        FrameKind::Command {
-            command: Command::DetachResource { terminal_id },
-            ..
-        } if *terminal_id == ResourceId::local(8)
-    ));
+    assert!(
+        outbound(&mut plane).is_empty(),
+        "home already rides the session pumps, and beta stays warm"
+    );
+
+    assert!(!plane.attach_session(AttachTarget::ByName("beta".to_owned())));
+    assert_eq!(plane.selected_session(), Some(2));
+    assert!(
+        outbound(&mut plane).is_empty(),
+        "going back to a warm session asks for nothing"
+    );
+}
+
+/// `main` (the home terminal) and three foreign sessions, one terminal each:
+/// `s2` holds terminal 2, `s3` terminal 3, `s4` terminal 4.
+fn four_sessions() -> SessionSnapshot {
+    let sessions = (1..=4).map(|n| {
+        let name = if n == 1 {
+            "main".to_owned()
+        } else {
+            format!("s{n}")
+        };
+        SessionInfo::new(SessionId::new(n), name)
+    });
+    let windows = (1..=4).map(|n| WindowInfo::new(WindowId::new(n), SessionId::new(n), "shell"));
+    let id = |n| {
+        if n == 1 {
+            terminal()
+        } else {
+            ResourceId::local(n)
+        }
+    };
+    let resources = (1..=4).map(|n| ResourceInfo::new(id(n), WindowId::new(n), 20, 4));
+    SessionSnapshot::new(SessionId::new(1), WindowId::new(1), terminal())
+        .with_sessions(sessions.collect())
+        .with_windows(windows.collect())
+        .with_resources(resources.collect())
+}
+
+fn detached(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::DetachResource { terminal_id },
+                ..
+            } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_two_foreign_sessions_viewed_last_stay_streamed() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    for name in ["s2", "s3", "s4"] {
+        assert!(!plane.attach_session(AttachTarget::ByName(name.to_owned())));
+        assert!(
+            detached(&outbound(&mut plane)).is_empty(),
+            "{name}: the two left last stay warm"
+        );
+    }
+    assert!(!plane.attach_session(AttachTarget::ByName("main".to_owned())));
+    assert_eq!(
+        detached(&outbound(&mut plane)),
+        vec![ResourceId::local(2)],
+        "the oldest falls out of the warm two"
+    );
+}
+
+fn attached(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::AttachResource { terminal_id, .. },
+                ..
+            } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn resized(frames: &[FrameKind]) -> Vec<ResourceId> {
+    frames
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::ResizeTerminal { terminal_id, .. } => Some(terminal_id.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_prefetch_streams_without_resizing_until_its_session_is_opened() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    let two = ResourceId::local(2);
+    assert_ne!(plane.prefetch_terminal(&two), 0);
+    let asked = outbound(&mut plane);
+    assert_eq!(attached(&asked), vec![two.clone()]);
+    assert!(
+        resized(&asked).is_empty(),
+        "no geometry vote ahead of a pick"
+    );
+    assert_eq!(plane.prefetch_terminal(&two), 0, "asked once");
+
+    assert!(!plane.attach_session(AttachTarget::ByName("s2".to_owned())));
+    let opened = outbound(&mut plane);
+    assert!(attached(&opened).is_empty(), "already streaming");
+    assert_eq!(
+        resized(&opened),
+        vec![two.clone()],
+        "opened, it takes the viewport"
+    );
+    assert!(!plane.is_prefetched(&two));
+    assert!(!plane.release_prefetch(&two), "an opened stream stays");
+}
+
+#[test]
+fn a_prefetch_of_a_stream_on_its_way_keeps_its_geometry() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    assert!(!plane.attach_session(AttachTarget::ByName("s2".to_owned())));
+    let _ = outbound(&mut plane);
+    let two = ResourceId::local(2);
+    assert_eq!(plane.prefetch_terminal(&two), 0, "the switch asked already");
+    assert!(!plane.is_prefetched(&two));
+}
+
+#[test]
+fn a_prefetch_nobody_opens_is_released_and_forgotten_with_its_connection() {
+    let mut plane = home();
+    refresh_to(&mut plane, four_sessions());
+    let _ = plane.take_outbound();
+    let three = ResourceId::local(3);
+    assert_ne!(plane.prefetch_terminal(&three), 0);
+    let _ = outbound(&mut plane);
+    assert!(plane.release_prefetch(&three));
+    assert_eq!(detached(&outbound(&mut plane)), vec![three.clone()]);
+    assert!(!plane.is_prefetched(&three));
+
+    let four = ResourceId::local(4);
+    assert_ne!(plane.prefetch_terminal(&four), 0);
+    plane.connection_opened();
+    assert!(!plane.is_prefetched(&four), "a new connection forgets it");
 }
 
 #[test]

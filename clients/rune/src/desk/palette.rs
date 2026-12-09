@@ -1,6 +1,7 @@
 //! Opening, moving through, and running the command palette.
 
 use super::{Desk, NoticeKind};
+use phux_protocol::ids::ResourceId;
 
 use crate::palette::{self, Hit, Mode, Target};
 
@@ -94,6 +95,7 @@ impl Desk {
     /// shows the theme it opened with again once the highlight leaves the
     /// themes.
     pub(super) fn preview_picked(&mut self) {
+        self.prefetch_picked();
         let general = self.palette_mode == Mode::All;
         if !general && self.palette_mode != Mode::Themes {
             return;
@@ -118,6 +120,7 @@ impl Desk {
     pub fn close_palette(&mut self) {
         if self.palette_open {
             self.retire_phone_dismissal();
+            self.let_prefetch_go();
         }
         self.palette_open = false;
         self.palette_mode = Mode::All;
@@ -314,12 +317,8 @@ impl Desk {
         self.link.creating = None;
         self.link.created = None;
         self.link.uncertain_session = None;
-        let panes = || topology.panes.iter().filter(|p| p.session_id == session.id);
-        let pane = panes()
-            .find(|p| p.terminal_id == topology.focused_pane)
-            .or_else(|| panes().next());
-        let id = pane
-            .map(|p| p.terminal_id.clone())
+        let id = self
+            .session_pane(session.id)
             .or_else(|| self.default_document(session.id));
         let Some(id) = id else {
             if let Some(client) = self.connection.client.clone() {
@@ -343,5 +342,38 @@ impl Desk {
             return;
         };
         self.show(&id, name);
+    }
+
+    /// The pane a session opens on: the one it was left on, else its
+    /// active tab's, else the server's focus, else its first.
+    pub(super) fn session_pane(&self, session: u32) -> Option<ResourceId> {
+        let topology = self.connection.topology.as_ref()?;
+        let panes = || topology.panes.iter().filter(|p| p.session_id == session);
+        let listed = |id: &ResourceId| panes().any(|p| &p.terminal_id == id);
+        let tab = (self.connection.tabs.by_session.get(&session))
+            .and_then(|tabs| tabs.iter().find(|tab| tab.active))
+            .and_then(|tab| self.tab_focus(tab));
+        self.left_in(session)
+            .or(tab)
+            .filter(|id| listed(id))
+            .cloned()
+            .or_else(|| {
+                panes()
+                    .find(|p| p.terminal_id == topology.focused_pane)
+                    .or_else(|| panes().next())
+                    .map(|p| p.terminal_id.clone())
+            })
+    }
+
+    /// The keyboard's highlight on a session is the intent to open it.
+    fn prefetch_picked(&mut self) {
+        if !matches!(self.palette_mode, Mode::All | Mode::Sessions) {
+            return;
+        }
+        let hits = self.palette_hits();
+        if let Some(Target::Session(name)) = hits.get(self.palette_picked).map(|h| &h.item.target) {
+            let name = name.clone();
+            self.prefetch_session(&name);
+        }
     }
 }

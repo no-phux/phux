@@ -10,6 +10,7 @@ use phux_protocol::ids::ResourceId;
 use super::{Desk, NoticeKind, Shown, WANTED_GRACE, input, sessions};
 
 pub(super) mod opening;
+pub(super) mod switch;
 
 // View leases end with their window, including an embedded native host.
 impl Drop for Desk {
@@ -49,7 +50,10 @@ impl Desk {
             .view_intents
             .insert(terminal.clone(), intent);
         self.connection.view_choice += 1;
-        self.connection.opening.remove(&Some(terminal.clone()));
+        self.connection
+            .opening
+            .panes
+            .remove(&Some(terminal.clone()));
         self.request_terminal(terminal);
     }
 
@@ -370,6 +374,8 @@ impl Desk {
             self.focus_pane(&target);
             self.connection.resources.returning = returning;
             self.connection.wanted = None;
+            self.note_shown();
+            self.tend_held();
             return true;
         }
         let view = if self.is_document(&target) {
@@ -401,6 +407,9 @@ impl Desk {
             }
         }
         self.connection.wanted = None;
+        self.note_shown();
+        // What was typed on the way here lands in the frame it does.
+        self.tend_held();
         self.clear_passing_notice();
         self.say_link_moved();
         self.generation += 1;

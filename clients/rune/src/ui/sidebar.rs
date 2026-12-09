@@ -69,6 +69,13 @@ struct Header<'a> {
     name: &'a str,
     key: Option<SessionKey>,
     current: bool,
+    /// Folded, it takes the selection: where you are, or where you are
+    /// going from the click on.
+    selected: bool,
+    /// The selection pill's group ([`row::selection_group`]).
+    group: &'static str,
+    /// Held by the pointer to reorder: only then does it show the grab.
+    dragging: bool,
     counts: Counts,
     count: usize,
     actions: bool,
@@ -99,11 +106,19 @@ impl<'a> Header<'a> {
         group: Option<&Group>,
     ) -> Self {
         let dropping = desk.connection.reorder.target();
+        let held = desk.connection.reorder.held.map(|(grab, _)| grab);
+        let current = desk.selected_session_name().as_deref() == Some(descriptor.name.as_str());
+        let selected = desk
+            .pending_switch()
+            .map_or(current, |(session, _)| session == descriptor.id);
         Self {
             heads: Heads::Local(descriptor.id),
             name: &descriptor.name,
             key: descriptor.key,
-            current: desk.selected_session_name().as_deref() == Some(descriptor.name.as_str()),
+            current,
+            selected,
+            group: row::selection_group(desk),
+            dragging: held.is_some() && held == descriptor.key.map(Grab::Session),
             counts,
             count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
             actions: desk.settings.session_actions,
@@ -132,6 +147,9 @@ impl<'a> Header<'a> {
             name,
             key: None,
             current,
+            selected: current,
+            group: element_keys::SIDEBAR_SELECTION,
+            dragging: false,
             counts: Counts::default(),
             count: group.map_or(0, |g| g.leaves),
             actions: false,
@@ -201,9 +219,11 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     // program icons do instead of behind an empty column.
     let heading = heading.children(leading);
     // The heading's label names it; its text would be read twice.
+    // Its whole name shows on hover only where the row cuts it short.
     let name_line = text(session.name.to_owned())
         .font(font)
         .color(ink.paint())
+        .help_when_truncated(session.name.to_owned())
         .a11y_hidden();
     let heading = heading.child(if session.branch {
         name_line.truncate_middle()
@@ -217,16 +237,25 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
             .color(t.roles.text.faint.paint())
             .a11y_hidden()
     }));
+    // Its job is opening the session: the grab shows only while it is
+    // held to reorder.
+    let heading = if session.dragging {
+        heading.cursor(rune::Cursor::Grab)
+    } else {
+        heading
+    };
+    let hovered = name.clone();
     let heading = match key {
         Some(key) => {
             heading
                 .pressable(t)
                 .focusable(true)
                 .focus_selected(session.current)
-                .cursor(rune::Cursor::Grab)
                 .role("treeitem")
                 .label(session_name(session))
-                .help("Drag to reorder session")
+                .on_hover_change(move |d: &mut Desk, over, tx| {
+                    d.hover_session(&hovered, over, tx);
+                })
                 .a11y_action("move-up", "Move session up", move |d: &mut Desk, tx| {
                     d.move_session_by(key, -1, tx);
                 })
@@ -312,8 +341,8 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     // the sidebar's one selection slides here.
     let header = header
         .child(super::rows::selection_slot(
-            session.current && folded,
-            element_keys::SIDEBAR_SELECTION,
+            session.selected && folded,
+            session.group,
             t.radius.sm,
             t,
         ))
@@ -353,7 +382,8 @@ fn session_tools(session: &Header<'_>, t: &Tokens) -> El {
     row()
         .key("session-tools")
         .items_center()
-        .children(session.indicators.then(|| {
+        // An empty session's heading already says `no panes`.
+        .children((session.indicators && session.pane_count > 0).then(|| {
             text(session.pane_count.to_string())
                 .font(t.ty.caption)
                 .color(t.roles.text.dim.paint())

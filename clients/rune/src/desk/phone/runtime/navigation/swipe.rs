@@ -56,7 +56,7 @@ fn swipe(rt: &Runtime<Desk>) -> &crate::desk::phone::swipe::Swipe {
 fn batched_moves_release_at_the_last_position_for_sessions_and_the_drawer() {
     for edge in [false, true] {
         let (client, mut rt) = scene();
-        let first = rt.state.selected_session_name();
+        let first = heading(&rt);
         let next = rt.state.session_beside(1);
         let (middle, y) = middle(&rt);
         let x = if edge { 4.0 } else { middle };
@@ -70,10 +70,10 @@ fn batched_moves_release_at_the_last_position_for_sessions_and_the_drawer() {
         tick(&mut rt, 1.032);
         if edge {
             assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
-            assert_eq!(rt.state.selected_session_name(), first);
+            assert_eq!(heading(&rt), first);
         } else {
-            assert_eq!(rt.state.selected_session_name(), next);
-            assert_ne!(rt.state.selected_session_name(), first);
+            assert_eq!(heading(&rt), next);
+            assert_ne!(heading(&rt), first);
         }
         no_terminal_input(&client);
     }
@@ -84,12 +84,12 @@ fn batched_withdrawals_and_cancelled_swipes_do_not_navigate() {
     for edge in [false, true] {
         for cancelled in [false, true] {
             let (client, mut rt) = scene();
-            let first = rt.state.selected_session_name();
+            let first = heading(&rt);
             let (middle, y) = middle(&rt);
             let x = if edge { 4.0 } else { middle };
             let sign = if edge { 1.0 } else { -1.0 };
             at_batched_release(&mut rt, x, y, sign, cancelled);
-            assert_eq!(rt.state.selected_session_name(), first);
+            assert_eq!(heading(&rt), first);
             assert_eq!(rt.state.phone_page(), None);
             assert_eq!(swipe(&rt).pull, None);
             assert!(!swipe(&rt).paging);
@@ -120,7 +120,7 @@ fn at_batched_release(rt: &mut Runtime<Desk>, x: f32, y: f32, sign: f32, cancell
 #[test]
 fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
     let (client, mut rt) = scene();
-    let first = rt.state.selected_session_name().unwrap();
+    let first = heading(&rt).unwrap();
     let next = rt
         .state
         .session_beside(1)
@@ -157,7 +157,7 @@ fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
     );
     rt.touch(9, Ended, x - 240.0, y, 1.3);
     tick(&mut rt, 1.3);
-    assert_eq!(rt.state.selected_session_name().as_deref(), Some(&*next));
+    assert_eq!(heading(&rt).as_deref(), Some(&*next));
     assert_ne!(first, next);
     assert!(!swipe(&rt).paging);
     assert_eq!(swipe(&rt).arrival, Some(-1.0));
@@ -168,24 +168,24 @@ fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
 #[test]
 fn a_short_slow_drag_springs_home_and_a_flick_pages() {
     let (client, mut rt) = scene();
-    let first = rt.state.selected_session_name().unwrap();
+    let first = heading(&rt).unwrap();
     let at = middle(&rt);
     drag(&mut rt, at, &[-30.0, -60.0, -90.0], 0.5);
-    assert_eq!(rt.state.selected_session_name(), Some(first.clone()));
+    assert_eq!(heading(&rt), Some(first.clone()));
     assert_eq!(swipe(&rt).page, 0.0);
     // Thrown, it is still too short to leave the session.
     drag(&mut rt, at, &[-30.0, -60.0, -90.0], 0.0);
-    assert_eq!(rt.state.selected_session_name(), Some(first.clone()));
+    assert_eq!(heading(&rt), Some(first.clone()));
     // A throw a tab's length crosses over.
     drag(&mut rt, at, &[-50.0, -100.0, -150.0], 0.0);
-    assert_ne!(rt.state.selected_session_name(), Some(first));
+    assert_ne!(heading(&rt), Some(first));
     no_terminal_input(&client);
 }
 
 #[test]
 fn the_first_session_gives_like_a_rubber_band_and_stays() {
     let (client, mut rt) = scene();
-    let first = rt.state.selected_session_name().unwrap();
+    let first = heading(&rt).unwrap();
     assert_eq!(
         rt.state.session_beside(-1),
         None,
@@ -202,7 +202,7 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
     assert_eq!(crate::desk::phone::haptics::Feedback::taken(&mut rt), None);
     rt.touch(9, Ended, x + 200.0, y, 1.032);
     tick(&mut rt, 1.032);
-    assert_eq!(rt.state.selected_session_name(), Some(first));
+    assert_eq!(heading(&rt), Some(first));
     assert_eq!(swipe(&rt).page, 0.0);
     no_terminal_input(&client);
 }
@@ -210,7 +210,7 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
 #[test]
 fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let (client, mut rt) = scene();
-    let first = rt.state.selected_session_name().unwrap();
+    let first = heading(&rt).unwrap();
     let (_, y) = middle(&rt);
     rt.touch(9, Started, 4.0, y, 1.0);
     tick(&mut rt, 1.0);
@@ -245,7 +245,7 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(swipe(&rt).pull, None);
     assert!(!crate::ui::element(&rt, "phone-navigation-page").inert);
-    assert_eq!(rt.state.selected_session_name(), Some(first));
+    assert_eq!(heading(&rt), Some(first));
     no_terminal_input(&client);
 }
 
@@ -272,7 +272,7 @@ fn a_short_edge_pull_slides_back_and_an_edge_scroll_still_scrolls() {
 fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
     for edge in [false, true] {
         let (client, mut rt) = scene();
-        let first = rt.state.selected_session_name();
+        let first = heading(&rt);
         let (middle, y) = middle(&rt);
         let x = if edge { 4.0 } else { middle };
         let dx = if edge { 200.0 } else { -200.0 };
@@ -286,7 +286,7 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
         rt.touch(9, Moved, x + dx, y, 1.2);
         rt.touch(9, Ended, x + dx, y, 1.3);
         tick(&mut rt, 1.3);
-        assert_eq!(rt.state.selected_session_name(), first, "old page touch");
+        assert_eq!(heading(&rt), first, "old page touch");
         assert_eq!(rt.state.phone_page(), None, "old drawer touch");
         assert_eq!(swipe(&rt), &Swipe::default());
         assert!(rt.state.connection.pending_session.is_none());
@@ -303,7 +303,7 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
         if edge {
             assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
         } else {
-            assert_ne!(rt.state.selected_session_name(), first);
+            assert_ne!(heading(&rt), first);
         }
         no_terminal_input(&client);
     }
@@ -461,4 +461,16 @@ fn a_dragged_page_and_a_pulled_drawer_follow_without_rebuilding() {
     assert!(paging <= 5, "{paging} rebuilds over 30 moves of a page");
     let pulling = rebuilds_over(&mut rt, edge, 4.0, 7.0);
     assert!(pulling <= 5, "{pulling} rebuilds over 30 moves of a pull");
+}
+
+/// The session a swipe went to: the one on its way to the screen, else the
+/// one on it. The bars keep naming the session on screen until its grid
+/// lands.
+fn heading(rt: &Runtime<Desk>) -> Option<String> {
+    let desk = &rt.state;
+    let pending = desk.pending_switch().and_then(|(session, _)| {
+        let topology = desk.connection.topology.as_ref()?;
+        Some(topology.session(session)?.name.clone())
+    });
+    pending.or_else(|| desk.selected_session_name())
 }

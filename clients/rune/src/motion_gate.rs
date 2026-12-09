@@ -35,6 +35,7 @@ mod phone;
 mod sheets;
 mod sidebar;
 mod snappy;
+mod switch;
 mod tabs;
 mod times;
 mod window;
@@ -262,6 +263,7 @@ fn motion_gate() {
         phone::cells(),
         sheets::cells(),
         sidebar::cells(),
+        switch::cells(),
         tabs::cells(),
         window::cells(),
     ]
@@ -283,6 +285,7 @@ fn motion_gate() {
         phone::allow(),
         sheets::allow(),
         sidebar::allow(),
+        switch::allow(),
         tabs::allow(),
         window::allow(),
     ]
