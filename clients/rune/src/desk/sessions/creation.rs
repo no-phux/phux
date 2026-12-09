@@ -42,13 +42,19 @@ impl Desk {
 
     /// Whether a new pane or session can be asked for now: not while the
     /// link is still coming up. The sidebar's footer draws its buttons
-    /// dimmed until it is.
+    /// dimmed until it is. A replacement client not yet heard from, the
+    /// last picture held across it, is dialing too: a retry or a host
+    /// switch never lights them for a frame between the old link and the
+    /// new one's dial.
     pub const fn can_create(&self) -> bool {
         use phux_client_runtime::control::Status;
-        let dialing = matches!(
-            self.connection.status,
-            Status::Connecting | Status::Negotiated
-        );
+        let replacing =
+            matches!(self.connection.status, Status::Idle) && self.link.stage.held.is_some();
+        let dialing = replacing
+            || matches!(
+                self.connection.status,
+                Status::Connecting | Status::Negotiated
+            );
         self.connection.client.is_none() || !dialing
     }
 

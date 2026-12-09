@@ -39,16 +39,14 @@ pub(super) fn allow() -> Vec<AllowRow> {
     const DOCK: &str = "the background's dock hands over to the switcher's copy of \
          it, standing where it does, in one frame (`ui/phone.rs`, `dock`)";
     let mut rows = Vec::new();
-    for (name, docks) in [
-        ("phone/switcher-open", 0),
-        ("phone/switcher-step", 0),
-        ("phone/switcher-swipe", 0),
-        ("phone/switcher-back-and-forth", 1),
+    for name in [
+        "phone/switcher-open",
+        "phone/switcher-step",
+        "phone/switcher-swipe",
+        "phone/switcher-back-and-forth",
     ] {
         rows.push(AllowRow::new("pop-in", "phone-switcher-layer-modal", name, HOLDER).max(1));
-        if docks > 0 {
-            rows.push(AllowRow::new("fade-snap", "phone/phone-dock", name, DOCK).max(docks));
-        }
+        rows.push(AllowRow::new("fade-snap", "phone/phone-dock", name, DOCK).max(1));
     }
     rows
 }

@@ -13,19 +13,20 @@
 //! as what is there (not leaving).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle};
 use phux_client_runtime::{Client, Runtime};
 use phux_protocol::caps::ServerCapabilities;
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-use phux_protocol::wire::frame::{AttachTarget, Command, CommandResult, CommandValue, FrameKind};
+use phux_protocol::wire::frame::{AttachTarget, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one};
 use rune::Env;
 use rune::TouchPhase::{Ended, Moved, Started};
 use rune::motion_gate::{AllowRow, Job, Recording, Run};
+use server::{Server, screen};
 
 use super::phone::PHONE;
 use super::{Stage, cell, film, times};
@@ -97,6 +98,15 @@ pub(super) fn allow() -> Vec<AllowRow> {
         )
         .max(12),
         AllowRow::new(
+            "remount",
+            "phone-switcher-page-",
+            SWITCHER,
+            "each session's page carries its card and caption in together, \
+             and these sessions' captions read alike (`terminal`), so the one \
+             paged off and the one paged on read as one caption remounted",
+        )
+        .max(3),
+        AllowRow::new(
             "text-swap",
             "phone-switcher-open",
             SWITCHER,
@@ -134,113 +144,6 @@ fn switcher_open(delay: f64) -> Recording {
 thread_local! {
     /// This thread's cell's server, which the window's poll hears from.
     static SERVER: RefCell<Option<Server>> = const { RefCell::new(None) };
-}
-
-/// The fixture server: what it heard, answered `delay` seconds later.
-struct Server {
-    delay: f64,
-    due: Vec<(f64, Vec<FrameKind>)>,
-    sizes: HashMap<ResourceId, (u16, u16)>,
-    streamed: HashSet<ResourceId>,
-    ids: u64,
-    /// What it was asked, and when: a terminal attached (`true`) or
-    /// resized (`false`).
-    asked: Vec<(f64, bool, ResourceId)>,
-}
-
-impl Server {
-    /// Hear what `client` sent by `clock`, and deliver what is due.
-    fn pump(&mut self, client: &Client, clock: f64) {
-        let heard: Vec<FrameKind> = client
-            .take_outbound()
-            .iter()
-            .map(|bytes| decode_one(bytes))
-            .collect();
-        let mut answer = Vec::new();
-        for frame in heard {
-            self.hear(frame, clock, &mut answer);
-        }
-        if !answer.is_empty() {
-            self.due.push((clock + self.delay, answer));
-        }
-        let (ready, later) = std::mem::take(&mut self.due)
-            .into_iter()
-            .partition::<Vec<_>, _>(|(at, _)| *at <= clock + 1e-9);
-        self.due = later;
-        for frame in ready.into_iter().flat_map(|(_, frames)| frames) {
-            client.feed(frame).expect("the server's frame");
-        }
-    }
-
-    fn hear(&mut self, frame: FrameKind, clock: f64, answer: &mut Vec<FrameKind>) {
-        match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::AttachResource { terminal_id, .. },
-            } => {
-                answer.push(ok(request_id));
-                self.asked.push((clock, true, terminal_id.clone()));
-                self.streamed.insert(terminal_id.clone());
-                answer.extend(self.frame_of(&terminal_id));
-            }
-            FrameKind::Command {
-                request_id,
-                command: Command::DetachResource { terminal_id, .. },
-            } => {
-                answer.push(ok(request_id));
-                self.streamed.remove(&terminal_id);
-            }
-            FrameKind::Command {
-                request_id,
-                command: Command::GetScreen { terminal_id, .. },
-            } => {
-                let lines: Vec<String> = screen(&terminal_id, 12);
-                let json = serde_json::json!({ "lines": lines }).to_string();
-                answer.push(phux_wire_fixtures::command_value(
-                    request_id,
-                    CommandValue::Json(json),
-                ));
-            }
-            FrameKind::ResizeTerminal {
-                terminal_id,
-                cols,
-                rows,
-                ..
-            } => {
-                self.asked.push((clock, false, terminal_id.clone()));
-                let was = self.sizes.insert(terminal_id.clone(), (cols, rows));
-                if was != Some((cols, rows)) && self.streamed.contains(&terminal_id) {
-                    answer.extend(self.frame_of(&terminal_id));
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// `terminal`'s whole screen at its size, on a fresh stream.
-    fn frame_of(&mut self, terminal: &ResourceId) -> [FrameKind; 3] {
-        self.ids += 1;
-        let (cols, rows) = self.sizes.get(terminal).copied().unwrap_or(SERVER_SIZE);
-        let payload = screen(terminal, usize::from(rows)).join("\r\n");
-        bootstrap_frames(terminal, [self.ids; 2], [cols, rows], payload.as_bytes())
-    }
-}
-
-fn ok(request_id: u32) -> FrameKind {
-    FrameKind::CommandResult {
-        request_id,
-        result: CommandResult::Ok,
-    }
-}
-
-/// What `terminal` shows: its session's name down every row, so a frame
-/// says whose screen it is.
-fn screen(terminal: &ResourceId, rows: usize) -> Vec<String> {
-    let n = terminal.local_id().unwrap_or(1) as usize;
-    let session = SESSIONS.get(n - 1).copied().unwrap_or("budget");
-    (0..rows)
-        .map(|row| format!("{session} {row:02} ~/work/{session} $ make check"))
-        .collect()
 }
 
 /// The window's poll, as the app runs it every frame, after the server's
@@ -352,6 +255,7 @@ impl Switch {
                 streamed,
                 ids: 10,
                 asked: Vec::new(),
+                typed: Vec::new(),
             });
         });
         let mut rt = live::live(desk, PHONE, Env::new(true, crate::test_support::SCALE));
@@ -476,7 +380,9 @@ impl Switch {
 /// still the terminal shown and not sliding or fading off.
 fn old_uncovered(rt: &rune::Runtime<Desk>) -> bool {
     let d = &rt.state;
-    let asked = d.selected_session_name().as_deref() == Some(SESSIONS[1]);
+    // The connection selects the next session as it asks for it; the
+    // chrome's name follows the drawn terminal instead.
+    let asked = (d.connection.client.as_ref()).and_then(|c| c.selected_session()) == Some(2);
     let old = d.shown_resource() == Some(&ResourceId::local(1));
     let leaving = d.phone.as_ref().is_some_and(|p| p.swipe.leaving.is_some());
     if !asked || !old || leaving || d.phone_page().is_some() {
@@ -527,4 +433,5 @@ fn seen_on_stage(rt: &rune::Runtime<Desk>, is: impl Fn(&rune::ElementInfo) -> bo
         .any(|e| is(e) && e.opacity >= SEEN && inside(&e.visible))
 }
 
+mod server;
 mod tests;

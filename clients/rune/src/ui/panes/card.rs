@@ -163,9 +163,12 @@ pub(super) fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
 /// stage goes in one frame, with no exit of its own, and the new one's
 /// mounts whole in that same frame, with no pane growing or flying in, so
 /// two grids are never on screen together. Inside one session the key
-/// holds, and a split, a close or zoom moves as it always has.
+/// holds, and a split, a close or zoom moves as it always has. A held
+/// picture standing in keeps its session's key: a retry's own picture of
+/// that session takes its place in the same stage, and a switch's stands
+/// as it was until it has faded out.
 pub(super) fn staged(desk: &Desk, root: El) -> El {
-    let Some((session, landing)) = desk.stage_session() else {
+    let Some((session, landing)) = stage_key(desk) else {
         return root;
     };
     let stage = col()
@@ -182,4 +185,15 @@ pub(super) fn staged(desk: &Desk, root: El) -> El {
     } else {
         stage
     }
+}
+
+/// The session the stage is keyed by: a switch's held picture's while it
+/// stands in, else the one on screen, else the held picture's while the
+/// new connection has none of its own yet.
+fn stage_key(desk: &Desk) -> Option<(u32, bool)> {
+    let held = desk.link.stage.held.as_ref();
+    let switching = desk.held_switch().and_then(|held| held.session);
+    let session = switching.map(|session| (session, false));
+    let session = session.or_else(|| desk.stage_session());
+    session.or_else(|| Some((held?.session?, false)))
 }

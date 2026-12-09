@@ -102,6 +102,15 @@ impl Desk {
         })
     }
 
+    /// A switch that stood in until [`GIVE_UP`] is given up, not left
+    /// waiting under the old terminal back on the stage: keys held for it
+    /// go (`Desk::switch_failed`), so the terminal in sight takes the next.
+    fn fall_through(&mut self) {
+        if let Some((_, target)) = self.pending_switch() {
+            self.switch_failed(&target);
+        }
+    }
+
     /// The switch's clockwork, once a poll: what stood in for the old
     /// terminal goes once the new one shows at its size (`unsettled` no
     /// longer), or the switch fell through ([`GIVE_UP`]), and its quiet
@@ -118,6 +127,7 @@ impl Desk {
         let since = clock - covered.since;
         if !unsettled || since >= GIVE_UP {
             phone.swipe.switch.covered = None;
+            self.fall_through();
         } else if covered.cue {
             tx.wake_after(std::time::Duration::from_secs_f64(GIVE_UP - since));
             return false;

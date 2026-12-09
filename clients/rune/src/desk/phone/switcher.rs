@@ -172,7 +172,7 @@ impl Desk {
             self.open_phone_sessions();
             return;
         }
-        let current = self.selected_session_name();
+        let current = self.phone_current_session();
         let index = current
             .as_deref()
             .and_then(|name| {
@@ -303,7 +303,7 @@ impl Desk {
         };
         let name = session.name.clone();
         let key = self.preview_key(session);
-        if self.selected_session_name().as_deref() == Some(name.as_str()) {
+        if self.phone_current_session().as_deref() == Some(name.as_str()) {
             return self.close_phone_navigation();
         }
         self.keep_current_preview();
@@ -314,9 +314,52 @@ impl Desk {
         self.hold_page_for_switch();
     }
 
-    /// Whether the previewed session is the one on screen.
+    /// A finger on the previewed card, as the terminal's sideways swipe
+    /// takes one: the card follows it one to one (a live value, so a move
+    /// runs no view), resists like a rubber band where there is no session
+    /// beyond, ticks a detent at a third of the stage and pages there or
+    /// on a flick. Let go short, it springs home. A drag that starts
+    /// upright is the page's, not the card's.
+    pub(crate) fn switcher_drag(&mut self, drag: &Drag, tx: &mut Tx) {
+        let Some((_, index, len)) = self.switcher_selection() else {
+            return;
+        };
+        let card = Card {
+            w: self.stage_w(),
+            // The touch's own time, else the frame's clock a handler runs
+            // on: what a flick is timed by.
+            clock: self.touch_stamp(drag).unwrap_or_else(|| tx.clock()),
+            frame: tx.clock(),
+            index,
+            len,
+        };
+        let paged = match drag.phase {
+            Phase::Down => {
+                self.switcher_slide(|slide| slide.finger = None);
+                None
+            }
+            Phase::Move => {
+                if self.switcher_slide(|slide| card.follow(slide, drag)) == Some(true) {
+                    self.phone_feedback(Feedback::Detent, tx);
+                }
+                None
+            }
+            Phase::Up => self
+                .switcher_slide(|slide| card.release(slide, drag))
+                .flatten(),
+        };
+        let Some((step, detent)) = paged else {
+            // Only live values changed: no view runs.
+            tx.live_only();
+            return;
+        };
+        tx.wake_after(std::time::Duration::ZERO);
+        self.step_switcher(step, detent, tx);
+    }
+
+    /// Whether the previewed session is the one the phone is in.
     pub(crate) fn switcher_on_current(&self) -> bool {
-        let selected = self.selected_session_name();
+        let selected = self.phone_current_session();
         self.switcher_selection()
             .is_some_and(|(session, ..)| selected.as_deref() == Some(session.name.as_str()))
     }

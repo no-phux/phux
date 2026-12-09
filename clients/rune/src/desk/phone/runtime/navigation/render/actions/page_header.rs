@@ -53,7 +53,12 @@ fn every_page_closes_where_more_opened_it() {
                 settle_for_snapshot(&mut rt);
                 let close = element(&rt, key).rect;
                 assert_eq!(close, more, "{page} at {size:?} {category} native {native}");
-                assert!(element(&rt, key).label.as_deref().is_some_and(|l| l.starts_with("Close")));
+                assert!(
+                    element(&rt, key)
+                        .label
+                        .as_deref()
+                        .is_some_and(|l| l.starts_with("Close"))
+                );
                 close_all(&mut rt);
             }
         }

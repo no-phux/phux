@@ -507,7 +507,11 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .edge(Edging::Rim)
         .ground(Ground::glass(Glass::Overlay, r.layer.raised, false))
         .dress(
-            drawer.transition(super::motion::slide_fade(Edge::Trailing, t.motion.drawer, t)),
+            drawer.transition(super::motion::slide_fade(
+                Edge::Trailing,
+                t.motion.drawer,
+                t,
+            )),
             t,
         );
     // A desktop's drawer is the modal itself, pinned to the trailing edge,

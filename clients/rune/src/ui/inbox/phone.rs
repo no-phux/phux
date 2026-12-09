@@ -4,9 +4,7 @@
 
 use rune::{El, col, el, row, text};
 
-use super::{
-    Away, Desk, Edging, Glass, Ground, Item, Rule, Surface, Tier, Tokens, item_key,
-};
+use super::{Away, Desk, Edging, Glass, Ground, Item, Rule, Surface, Tier, Tokens, item_key};
 use crate::ui::tokens::{Paint, Voice};
 
 /// `rows`, one per item of `items`, as one grouped card on the page margin:
@@ -115,20 +113,15 @@ pub(super) fn header(icon: El, name: String, detail: &str, spinner: Option<El>, 
         .color(t.roles.text.dim.paint())
         .min_w(0.0)
         .wrap();
-    row()
-        .w_full()
-        .gap(s.s2)
-        .items_center()
-        .child(icon)
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .flex_wrap()
-                .gap(s.s1)
-                .items_center()
-                .child(name)
-                .children(spinner)
-                .child(detail),
-        )
+    row().w_full().gap(s.s2).items_center().child(icon).child(
+        row()
+            .grow(1.0)
+            .min_w(0.0)
+            .flex_wrap()
+            .gap(s.s1)
+            .items_center()
+            .child(name)
+            .children(spinner)
+            .child(detail),
+    )
 }

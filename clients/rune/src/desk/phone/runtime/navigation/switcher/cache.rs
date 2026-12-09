@@ -126,7 +126,10 @@ fn choosing_a_session_keeps_both_pictures_for_the_way_between() {
     });
     run_frames(&mut rt, 60);
     tap(&mut rt, "phone-switcher-card", 0.6);
-    assert!(rt.state.phone_page().is_none());
+    // Its terminal is on its way: the switcher stays up for it, on the
+    // chosen session's picture, as a Sessions pick does.
+    assert!(rt.state.phone_picking().is_some(), "held for its terminal");
+    assert_eq!(shown(&rt).as_deref(), Some("api ready"));
     let topology = rt.state.connection.topology.clone().unwrap();
     let chosen = topology.session(2).unwrap();
     let preview = rt.state.cached_session_preview(chosen).expect("the chosen");

@@ -16,14 +16,21 @@ fn pane_actions_name_each_command_as_the_palette_does() {
             .collect();
         let mut compared = 0;
         for element in rt.elements() {
-            let Some(name) = (element.key.as_deref()).and_then(|k| k.strip_prefix("phone-action-")) else {
-                continue;
-            };
-            let Some((_, title)) = palette.iter().find(|(action, _)| format!("{action:?}") == name)
+            let Some(name) = (element.key.as_deref()).and_then(|k| k.strip_prefix("phone-action-"))
             else {
                 continue;
             };
-            assert_eq!(element.label.as_deref(), Some(title.as_str()), "native {native}");
+            let Some((_, title)) = palette
+                .iter()
+                .find(|(action, _)| format!("{action:?}") == name)
+            else {
+                continue;
+            };
+            assert_eq!(
+                element.label.as_deref(),
+                Some(title.as_str()),
+                "native {native}"
+            );
             compared += 1;
         }
         assert!(compared >= 10, "compared only {compared} actions");

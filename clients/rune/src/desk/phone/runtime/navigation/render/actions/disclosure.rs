@@ -30,7 +30,10 @@ fn session_disclosure_ends_the_row_and_opens_over_search_matches() {
     let margin = crate::ui::tokens::phone::page_margin();
     let space = phux_design::tokens::SPACE;
     let column = 393.0 - margin - space.s4 - space.s4 / 2.0;
-    assert!((centre_x(disclosure) - column).abs() < 0.5, "{disclosure:?}");
+    assert!(
+        (centre_x(disclosure) - column).abs() < 0.5,
+        "{disclosure:?}"
+    );
     assert!(more[0] + more[2] <= disclosure[0] + 0.5, "⋯ before it");
     // Fold it, then search: every match shows, and the mark says so.
     tap(&mut rt, "phone-session-disclosure-1", 0.1);
@@ -40,7 +43,10 @@ fn session_disclosure_ends_the_row_and_opens_over_search_matches() {
     rt.update(|d, _| d.phone.as_mut().unwrap().query.replace_text("review"));
     rt.update(Desk::phone_search_edited);
     settle_for_snapshot(&mut rt);
-    assert!(rt.find("phone-session-pane-@2").is_some(), "the match shows");
+    assert!(
+        rt.find("phone-session-pane-@2").is_some(),
+        "the match shows"
+    );
     let open = std::f32::consts::FRAC_PI_2;
     assert!((turn(&rt, 1) - open).abs() < 0.01, "open over matches");
 }

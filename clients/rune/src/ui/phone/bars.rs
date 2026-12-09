@@ -47,7 +47,11 @@ pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
         .px(s.s3)
         .pb(s.s1)
         .gap(s.s1)
-        .items_center()
+        // The round buttons keep the bar's first 44 points: a place whose
+        // two lines outgrow it at the largest text sizes grows the bar
+        // downward, so ⋯ stays where every page's close stands
+        // (`navigation::page_header`).
+        .items_start()
         .window_drag()
         .child(back(desk, p))
         .child(place)

@@ -155,7 +155,15 @@ fn the_page_keeps_the_drawn_terminals_tab_while_the_next_is_selected() {
     page_next(&mut s);
     s.play(0.1);
     let d = &mut s.s.run.rt.state;
-    assert_eq!(d.selected_session_name().as_deref(), Some("website"));
+    // The connection has selected the next session; the chrome still
+    // names the drawn one (`Desk::displayed_session`).
+    let selected = d
+        .connection
+        .client
+        .as_ref()
+        .and_then(|c| c.selected_session());
+    assert_eq!(selected, Some(2), "website is selected");
+    assert_eq!(d.selected_session_name().as_deref(), Some("budget"));
     let tab = |n: u8| crate::desk::Tab {
         id: [n; 16],
         name: n.to_string(),
@@ -201,7 +209,10 @@ fn switcher_open_holds_then_leaves_onto_the_stand_in() {
 
 /// A switch the server takes and never streams does not stand in for
 /// ever: after [`GIVE_UP`] the old terminal is back on the stage. Until
-/// then the terminal hidden under the stand-in takes no touch or key.
+/// then the terminal hidden under the stand-in takes no touch or key: a
+/// key waits for the terminal on its way (`Desk::hold_typed`), and goes
+/// nowhere once the switch falls through. The old terminal back takes
+/// the next.
 #[test]
 fn a_switch_never_answered_falls_through_and_keeps_input_off_the_hidden_terminal() {
     let mut s = Switch::new(0.04);
@@ -215,11 +226,13 @@ fn a_switch_never_answered_falls_through_and_keeps_input_off_the_hidden_terminal
     let one = ResourceId::local(1);
     assert!(covered(&s).is_some(), "standing in");
     assert!(!desk(&s).phone_touches(&one), "no touch reaches it");
-    s.act("a key", |rt| {
-        rt.key(crate::keys::plain(rune::Key::Text("x".to_owned())));
-    });
-    let notice = desk(&s).notice.as_ref().map(|n| n.text.clone());
-    assert_eq!(notice.as_deref(), Some(crate::desk::INPUT_OPENING));
+    let key = |s: &mut Switch, text: &str| {
+        let text = text.to_owned();
+        s.act("a key", |rt| {
+            rt.key(crate::keys::plain(rune::Key::Text(text)));
+        });
+    };
+    key(&mut s, "x");
     s.play(GIVE_UP);
     let d = desk(&s);
     assert!(covered(&s).is_none(), "the switch fell through");
@@ -233,5 +246,18 @@ fn a_switch_never_answered_falls_through_and_keeps_input_off_the_hidden_terminal
             .is_some_and(|t| t.starts_with(SESSIONS[0]))
     };
     assert!(seen_on_stage(&s.s.run.rt, old), "the old terminal is back");
+    assert_eq!(typed(), [], "the key never reached a pane");
+    key(&mut s, "y");
+    s.play(0.1);
+    assert_eq!(typed(), [one], "the old terminal takes keys again");
     SERVER.with(|server| server.borrow_mut().take());
+}
+
+fn typed() -> Vec<ResourceId> {
+    SERVER.with(|server| {
+        server
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |server| server.typed.clone())
+    })
 }

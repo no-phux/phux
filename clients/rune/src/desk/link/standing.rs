@@ -304,6 +304,12 @@ impl Desk {
         ))
     }
 
+    /// Whether the link has been down long enough to say so: past the
+    /// banner's delay, so a resync never flickers anything.
+    pub(crate) fn connection_wait_is_slow(&self) -> bool {
+        self.link.is_down_for(BANNER_AFTER)
+    }
+
     /// The machine refused this window's credential: pairing again is the
     /// only way back.
     pub fn unpaired(&self) -> bool {

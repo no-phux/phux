@@ -241,14 +241,16 @@ impl Desk {
 
     /// Whether the row of `id` says its pane is on its way: the pending
     /// switch to it has waited long enough to say so, or said so a moment
-    /// ago ([`SPIN_AT_LEAST`]).
+    /// ago ([`SPIN_AT_LEAST`]). The spinner stays until [`Self::tend_spinner`]
+    /// lets it go, never on the clock alone: a view built at a later clock
+    /// before then would swap it for the tile in a commit that asked for no
+    /// motion, where the crossfade the tile comes back on needs one.
     pub fn switch_spinning(&self, id: &ResourceId) -> bool {
         let pending = self
             .pending_switch()
             .is_some_and(|(_, target)| target == *id);
         (pending && self.opening_visible(id))
-            || (self.connection.opening.switch.spun.as_ref())
-                .is_some_and(|(spun, since)| spun == id && self.clock < since + SPIN_AT_LEAST)
+            || (self.connection.opening.switch.spun.as_ref()).is_some_and(|(spun, _)| spun == id)
     }
 
     /// Note when the pending switch's spinner first showed, and let it go

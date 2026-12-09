@@ -252,10 +252,18 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     // gone before the next shows, as a navigation bar's. Every sheet's
     // title type, capped as theirs is, so at the largest text sizes the
     // close keeps its place.
-    let title = heading(Level::Title, category.map_or("Settings", Category::name), true, t)
-        .key(format!("settings-title-{}", category.map_or("settings", Category::name)))
-        .transition(super::motion::swap(t.motion.select, t))
-        .truncate();
+    let title = heading(
+        Level::Title,
+        category.map_or("Settings", Category::name),
+        true,
+        t,
+    )
+    .key(format!(
+        "settings-title-{}",
+        category.map_or("settings", Category::name)
+    ))
+    .transition(super::motion::swap(t.motion.select, t))
+    .truncate();
     super::phone::navigation::page_header(back, title, close, t)
 }
 

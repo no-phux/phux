@@ -186,10 +186,11 @@ impl Desk {
             .unwrap_or(FALLBACK_W)
     }
 
-    /// The session `step` places from the selected one in the sidebar's
-    /// order, without wrapping: a swipe stops at either end.
+    /// The session `step` places from the one the phone is in (the bar's:
+    /// one on its way counts) in the sidebar's order, without wrapping: a
+    /// swipe stops at either end.
     pub fn session_beside(&self, step: isize) -> Option<String> {
-        let current = self.selected_session_name()?;
+        let current = self.phone_current_session()?;
         let names = self.ordered_sessions();
         let at = names.iter().position(|s| s.name == current)?;
         let next = at.checked_add_signed(step)?;

@@ -561,6 +561,7 @@ mod tests {
     #[test]
     fn an_undescribed_pane_is_picked_by_a_name_not_its_raw_id() {
         let desk = crate::test_support::window();
-        assert_eq!(super::pane_name(&desk, &ResourceId::local(9)), "Pane");
+        // No name yet: the picker says "Pane", faintly, never "@9".
+        assert_eq!(super::pane_name(&desk, &ResourceId::local(9)), None);
     }
 }

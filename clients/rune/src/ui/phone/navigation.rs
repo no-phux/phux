@@ -30,8 +30,8 @@ use connections::view as connections;
 #[cfg(test)]
 use inventory::matches;
 use inventory::session_list;
-pub(in crate::ui) use layer::{frost, page_header};
 use layer::{drawer, layer};
+pub(in crate::ui) use layer::{frost, page_header};
 pub(crate) use menu::native as native_menu;
 use resource::resource_row;
 use states::empty_state;

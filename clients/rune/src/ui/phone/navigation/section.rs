@@ -90,10 +90,10 @@ fn session_header(desk: &Desk, heading: &Heading<'_>, listed: bool, p: &Look) ->
         None => d.phone_session(&name),
     };
     let header = control(&element_keys::phone_session(id), &label, p, press.clone())
-    .on_secondary_press_local(move |d: &mut Desk, event, tx| {
-        let at = [event.window_x, event.window_y];
-        d.open_phone_menu(Held::Session(id), element_keys::phone_session(id), at, tx);
-    });
+        .on_secondary_press_local(move |d: &mut Desk, event, tx| {
+            let at = [event.window_x, event.window_y];
+            d.open_phone_menu(Held::Session(id), element_keys::phone_session(id), at, tx);
+        });
     let body = heading_body(
         row()
             .w_full()

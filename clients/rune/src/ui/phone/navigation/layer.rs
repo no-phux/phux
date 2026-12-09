@@ -160,12 +160,7 @@ fn frost_springs(p: &Look) -> rune::SpringPair {
 /// follows starts where the terminal did. A title that wraps grows the row
 /// downward and never moves the close. A sheet's grabber is drawn by its
 /// layer, out of flow, over the row's middle.
-pub(in crate::ui) fn page_header(
-    leading: Option<El>,
-    title: El,
-    close: El,
-    p: &Tokens,
-) -> El {
+pub(in crate::ui) fn page_header(leading: Option<El>, title: El, close: El, p: &Tokens) -> El {
     let s = &p.space;
     row()
         .w_full()
