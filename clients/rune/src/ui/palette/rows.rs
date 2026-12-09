@@ -21,6 +21,8 @@ use crate::desk::Desk;
 use crate::palette::{Hit, Item, Target};
 use crate::ui::tokens::Voice;
 
+mod session;
+
 /// What every row of one palette draw shares.
 pub(super) struct Rows<'a> {
     pub desk: &'a Desk,
@@ -75,8 +77,18 @@ impl Rows<'_> {
             row
         };
         let row = if g.phone {
-            row.line(self.subtitle(&hit.item))
-                .trailing(self.check_slot(&hit.item, index))
+            let agents = (self.session(&hit.item)).and_then(|s| self.agent_cluster(&s, index));
+            let trailing = match (agents, self.check_slot(&hit.item, index)) {
+                (Some(agents), check) => Some(
+                    rune::row()
+                        .items_center()
+                        .gap(self.t.space.icon_gap)
+                        .child(agents)
+                        .children(check),
+                ),
+                (None, check) => check,
+            };
+            row.line(self.subtitle(&hit.item)).trailing(trailing)
         } else {
             row.trailing(self.trailing(hit, index))
         };
@@ -88,7 +100,7 @@ impl Rows<'_> {
     /// rather than running off the card.
     fn subtitle(&self, item: &Item) -> Option<El> {
         let status = self.status(item);
-        let words: Vec<&str> = [Some(item.detail.as_str()), status.map(|(word, _)| word)]
+        let words: Vec<&str> = [Some(self.shown_detail(item)), status.map(|(word, _)| word)]
             .into_iter()
             .flatten()
             .filter(|w| !w.is_empty())
@@ -158,7 +170,8 @@ impl Rows<'_> {
             _ => None,
         };
         let status = self.status(&hit.item);
-        let detail = &hit.item.detail;
+        let detail = self.shown_detail(&hit.item);
+        let agents = (self.session(&hit.item)).and_then(|s| self.agent_cluster(&s, index));
         row()
             .items_center()
             .min_w(0.0)
@@ -169,7 +182,7 @@ impl Rows<'_> {
                     crate::host_color::dot(host, s.s2, self.t.roles.layer.overlay.paint())
                 }),
             )
-            .children((!detail.is_empty()).then(|| self.detail(&hit.item, ink)))
+            .children((!detail.is_empty()).then(|| self.detail(&hit.item, detail, ink)))
             .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
             .children(status.map(|(word, ink)| {
                 text(word)
@@ -177,7 +190,22 @@ impl Rows<'_> {
                     .color(ink)
                     .a11y_hidden()
             }))
+            .children(agents)
             .children(self.check_slot(&hit.item, index))
+    }
+
+    /// The detail as a row draws it: a session that asks for you says so
+    /// where its pane count was, and a phone, with no keys to press, keeps
+    /// no chords.
+    fn shown_detail<'i>(&self, item: &'i Item) -> &'i str {
+        let detail = item.detail.as_str();
+        if self.grid.phone && details_keys(item) {
+            return "";
+        }
+        match self.session(item) {
+            Some(state) if self.session_word(&state).is_some() => session::without_count(detail),
+            _ => detail,
+        }
     }
 
     /// The check where you are, in a slot every row of a list that can
@@ -209,18 +237,22 @@ impl Rows<'_> {
 
     /// A command's chord (`⇧⌘P`) in the shortcut voice; other detail (a
     /// session, a pane id, what the row does) in the appropriate text voice.
-    fn detail(&self, item: &Item, ink: rune::Color) -> El {
+    fn detail(&self, item: &Item, detail: &str, ink: rune::Color) -> El {
         if details_keys(item) {
-            return shortcut_text(item.detail.clone(), self.t)
+            return shortcut_text(detail.to_owned(), self.t)
                 .truncate()
                 .shrink()
                 .min_w(0.0);
         }
-        detail_text(&item.detail, ink, &self.grid.ty)
+        detail_text(detail, ink, &self.grid.ty)
     }
 
     /// The status mark carries its tone. Only attention also tints the word.
+    /// A session says the loudest word its terminals ask for you with.
     fn status(&self, item: &Item) -> Option<(&'static str, rune::Color)> {
+        if let Some(state) = self.session(item) {
+            return self.session_word(&state);
+        }
         let id = terminal_id(item)?;
         let mark = self.desk.activities.mark(id);
         if !tells(mark) {
@@ -280,6 +312,13 @@ impl Rows<'_> {
         match &hit.item.target {
             Target::Theme(id) => swatch(*id, size, t),
             Target::Terminal { id, .. } => self.identity(&hit.item, id),
+            target @ Target::Session(_) => (self.session(&hit.item))
+                .and_then(|state| self.session_mark(&state))
+                .unwrap_or_else(|| {
+                    rune::icon(glyph(target, &hit.item), size)
+                        .color(ink.paint())
+                        .a11y_hidden()
+                }),
             target => rune::icon(glyph(target, &hit.item), size)
                 .color(ink.paint())
                 .a11y_hidden(),

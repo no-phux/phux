@@ -10,6 +10,8 @@ mod effective_keys;
 mod extensions;
 mod menus;
 mod paths;
+#[cfg(test)]
+mod recent_tests;
 mod run;
 mod split_hosts;
 #[cfg(test)]
@@ -70,7 +72,11 @@ impl Desk {
     /// puts back the theme a preview replaced, and only a move onto a theme
     /// row (an arrow, ⌃N) previews one there.
     pub fn palette_edited(&mut self) {
-        self.palette_picked = 0;
+        // Paths keep the rows they had, and so the pick, until the host
+        // answers the new query (`install_path_answer`).
+        if self.palette_mode != Mode::Paths {
+            self.palette_picked = 0;
+        }
         match self.palette_mode {
             Mode::Paths => self.search_paths(),
             Mode::Themes => self.preview_picked(),
@@ -226,20 +232,7 @@ impl Desk {
                 palette::rank(self.effective_key_hints(palette::essential_items()), query)
             }
             Mode::Themes => palette::rank(palette::theme_items(), query),
-            Mode::Sessions => {
-                let mut hits = palette::rank(
-                    palette::session_items(topology, self.connection.reorder.order()),
-                    query,
-                );
-                let new = palette::new_session_item(topology, query);
-                let new = new.into_iter().chain(palette::new_worktree_item(query));
-                hits.extend(new.map(|item| Hit {
-                    item,
-                    score: 0,
-                    matched: Vec::new(),
-                }));
-                hits
-            }
+            Mode::Sessions => self.session_hits(query),
             Mode::Popup => {
                 let item = super::popup::item(query);
                 let hit = item.map(|item| Hit {
@@ -260,6 +253,59 @@ impl Desk {
                 palette::rank(items.collect(), "")
             }
         }
+    }
+
+    /// The session switcher's rows: with no query, where you were last
+    /// first and where you are last (`sections::recent_first`); then
+    /// what typing would create.
+    fn session_hits(&self, query: &str) -> Vec<Hit> {
+        let topology = self.connection.topology.as_ref();
+        let mut hits = palette::rank(
+            palette::session_items(topology, self.connection.reorder.order()),
+            query,
+        );
+        if query.trim().is_empty() {
+            let touched = |name: &str| {
+                let sessions = topology.into_iter().flat_map(|t| &t.sessions);
+                sessions.filter(|s| s.name == name).find_map(|s| s.touched)
+            };
+            let current = self.selected_session_name();
+            let server = self.connection.view_server.as_deref().unwrap_or_default();
+            let visited = |name: &str| self.machines.visited.rank(server, name);
+            hits = palette::sections::recent_first(hits, current.as_deref(), visited, touched);
+        }
+        let new = palette::new_session_item(topology, query);
+        let new = new.into_iter().chain(palette::new_worktree_item(query));
+        hits.extend(new.map(|item| Hit {
+            item,
+            score: 0,
+            matched: Vec::new(),
+        }));
+        hits
+    }
+
+    /// Remember the session the window is in now, however it got there (a
+    /// sidebar click, a chord, the palette), so the switcher leads with the
+    /// one it was in before.
+    pub(super) fn note_visit(&mut self, client: &phux_client_runtime::Client) {
+        let Some(server) = self.connection.view_server.as_deref() else {
+            return;
+        };
+        let Some(session) = self.selected_entry(client) else {
+            return;
+        };
+        if self.machines.visited.rank(server, &session.name) == Some(0) {
+            return;
+        }
+        let (server, name) = (server.to_vec(), session.name.clone());
+        self.machines.visited.note(&server, &name);
+    }
+
+    /// Remember the window was in `session` on the machine it shows.
+    #[cfg(test)]
+    pub(crate) fn was_in(&mut self, session: &str) {
+        let server = self.connection.view_server.clone().unwrap_or_default();
+        self.machines.visited.note(&server, session);
     }
 
     /// Whether a palette row is a terminal asking for you.

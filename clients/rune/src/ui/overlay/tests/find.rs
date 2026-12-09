@@ -89,3 +89,45 @@ fn the_find_bar_names_its_controls_and_marks_a_miss_invalid() {
         "Aa toggles case"
     );
 }
+
+/// A long query widens the bar leftward from the pane's trailing edge,
+/// its field with it, up to two fifths of the pane; past that the field
+/// scrolls.
+#[test]
+fn the_find_bar_grows_with_its_query_then_scrolls() {
+    let mut rt = window(true, None, false);
+    rt.update(|d, _| d.open_find());
+    settle(&mut rt);
+    let rect = |rt: &Runtime<Desk>, key: &str| crate::ui::element(rt, key).rect;
+    let right = |r: [f32; 4]| r[0] + r[2];
+    let type_in = |rt: &mut Runtime<Desk>, query: String| {
+        rt.update(move |d, _| {
+            d.connection.find_query.replace_text(&query);
+            d.run_search();
+        });
+        settle(rt);
+    };
+    let usual = rect(&rt, "find-bar");
+    let id = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    let [pane_w, _] = rt.state.pane_area(&id).unwrap();
+    type_in(&mut rt, "cargo".to_owned());
+    assert_eq!(rect(&rt, "find-bar"), usual, "a short query keeps it");
+    let field = rect(&rt, "find-field");
+    type_in(&mut rt, "expected function, found".to_owned());
+    let grown = rect(&rt, "find-bar");
+    let wider = rect(&rt, "find-field");
+    assert!(grown[2] > usual[2] + 1.0, "{usual:?} -> {grown:?}");
+    assert!(grown[2] < pane_w * 0.4 - 1.0, "not yet at its reach");
+    assert!(
+        (right(grown) - right(usual)).abs() < 0.5,
+        "it grows leftward"
+    );
+    assert!(
+        wider[2] - field[2] >= grown[2] - usual[2] - 0.5,
+        "the field takes the growth: {field:?} -> {wider:?}"
+    );
+    type_in(&mut rt, "a long query that keeps on going ".repeat(8));
+    let widest = rect(&rt, "find-bar");
+    assert!(widest[2] <= pane_w * 0.4 + 0.5, "{pane_w}: {widest:?}");
+    assert!((right(widest) - right(usual)).abs() < 0.5);
+}

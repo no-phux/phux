@@ -65,7 +65,7 @@ fn palette_rows() -> Vec<AllowRow> {
         .max(5),
         AllowRow::new(
             "jerk",
-            "palette-scrim/#0/palette",
+            "palette-scrim/#1/palette",
             "popup/|rename/|help/|machines/",
             "the palette's height eases to the rows each key leaves; a \
              command's name typed whole narrows them to one in a few keys, \

@@ -62,6 +62,9 @@ pub struct Machines {
     /// machines from before it.
     request: Option<Add>,
     before: Option<Vec<Host>>,
+    /// The sessions this window was in on each machine, newest first: the
+    /// session switcher's order.
+    pub(crate) visited: crate::palette::sections::Visited,
     /// Refreshes started, and the newest one heard back: a slow one can
     /// finish after a later one and must not undo it.
     refreshes: u64,
@@ -111,6 +114,7 @@ impl Machines {
             peeking: HashSet::new(),
             request: None,
             before: None,
+            visited: crate::palette::sections::Visited::default(),
             refreshes: 0,
             listed: 0,
             awaited: None,

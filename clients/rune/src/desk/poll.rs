@@ -83,6 +83,7 @@ impl Desk {
         }
         arrived |= observed.reshaped || self.shown_resource() != keyboard.as_ref();
         self.remember_place(&client);
+        self.note_visit(&client);
         self.report_in_view(&client);
         changed |= self.tend_opening(&client, tx);
         self.reveal_active_tab(tx);
@@ -92,7 +93,7 @@ impl Desk {
         }
         changed |= self.finish_uploads(&client);
         changed |= self.pump_agent(&client);
-        changed |= self.take_paths(&client) | self.take_screens();
+        changed |= self.take_paths(&client, tx) | self.take_screens();
         changed |= self.take_changes(&client, tx);
         let alerts = self.sync_alerts();
         self.speak(tx);

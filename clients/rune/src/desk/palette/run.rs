@@ -65,6 +65,10 @@ impl Desk {
             self.palette_keyed = true;
             return;
         }
+        // A pending path query's rows are the last query's.
+        if index.is_none() && self.hold_return_for_paths() {
+            return;
+        }
         let hits = self.palette_hits();
         let picked = self.palette_picked.min(hits.len().saturating_sub(1));
         let Some(hit) = hits.get(index.unwrap_or(picked)).cloned() else {
@@ -114,6 +118,7 @@ impl Desk {
             Target::NewSession(name) => self.create_session(name),
             Target::NewWorktree(branch) => self.new_worktree(&branch),
             Target::Popup(line) => self.open_popup(&line),
+            Target::RunInTab(line) => self.run_in_new_tab(&line, None),
             Target::KeepAwake(mode) => self.set_keep_awake(mode),
             Target::SidebarView(name) => self.pick_sidebar_view(&name),
             Target::SizeLock(locked) => self.set_size_lock(locked),
