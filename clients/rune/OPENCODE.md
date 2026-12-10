@@ -11,8 +11,9 @@ session's endpoint, it also has OpenCode's composer and its permission and
 question docks; otherwise it is read-only. With the lab off, or in a build
 without the feature, nothing changes.
 
-The rest of this page is how the feature is built, tried and kept in step
-with Rune.
+The rest of this page describes the working desktop lab. See
+[Native OpenCode sessions](./OPENCODE_NATIVE.md) for the desktop and iOS
+integration milestones and what proves each one.
 
 The `opencode-view` Cargo feature (off by default; desktop only) links
 `session-view` and `opencode-kit` from opencode-rune at the commit

@@ -1,11 +1,11 @@
 # Rune upstream follower
 
-An OpenCode agent whose only job is keeping [Phux Rune](../README.md)
-on the newest [Rune](https://github.com/anomalyco/rune) `dev`: bump the pin,
-adapt to API and behavior changes, adopt new upstream features, prove it, and
-merge it. **Every tick ships one contained, evidence-based visual or UX
-improvement**, with each bump and on quiet runs too. It runs twice a day in
-its own phux session, where anyone attached can watch and steer it.
+The follower ships [native OpenCode sessions in Phux Rune](../OPENCODE_NATIVE.md)
+on desktop and iOS. It keeps Rune and opencode-rune on the newest qualified
+compatible revisions as those sessions move from a desktop lab to a normal
+Phux resource. **Every tick ships one contained, evidence-based visual or UX
+improvement**, including bumps and quiet runs. The follower runs twice a day
+in its own phux session, where anyone attached can watch and steer it.
 
 | Piece | What it is |
 | --- | --- |
@@ -57,15 +57,28 @@ An attached run resumed to apply new steering is the current tick's restart,
 not a reason to spawn a second live agent. Keep the twice-daily schedule and
 the existing busy-run guard.
 
+## Who does the work
+
+The main thread with the operator owns product direction, integration and
+shipping; the primary run fills this role unattended. Gemini 4 Neon
+orchestrates each slice and independently reviews code and visuals. Neon
+may edit its own assigned files, in which case another Neon reviews the
+result. DeepSeek V4.1 Flash implements bounded write sets and runs focused
+tests. Start those worktrees from fresh `origin/main` or a named integration
+commit, agree on overlapping interfaces before parallel edits, and keep
+publishing with the primary. Model IDs and the handoff are in the
+[agent spec](../../../.opencode/agents/rune-upstream.md#three-layers).
+
 ## Visual/UX work on every tick
 
 The follower rotates eight review categories: alignment/spacing; hierarchy/
 readability; density/responsive layout; navigation/discoverability; input/
 touch ergonomics; feedback/empty/error/loading; motion/responsiveness; and
 accessibility/contrast. Pick the strongest evidenced opportunity, recording
-why an urgent finding takes priority over the next category. Quiet ticks
-take a contained [MOBILE.md](../MOBILE.md) piece or improve
-an existing flow. A current pin is not a no-work exemption.
+why the next OpenCode session task or an urgent finding takes priority over
+the next category. Quiet ticks ship the next contained native-session piece
+or a prerequisite, not unrelated polish while a session slice is ready.
+A current pin is not a no-work exemption.
 
 [Visual review](../VISUAL_REVIEW.md) has the capture command and the
 categories; the agent's step 6 is how a tick judges and reviews the result.
