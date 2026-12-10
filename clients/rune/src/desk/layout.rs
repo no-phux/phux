@@ -118,6 +118,10 @@ impl Desk {
         } else {
             tree
         };
+        if self.phone.is_none() {
+            let on_screen = tree.as_ref().map_or_else(|| vec![shown.clone()], leaves);
+            self.carry_zoom(&on_screen, &shown, &listed);
+        }
         let tree = match (&self.connection.zoomed, tree) {
             (Some(zoomed), Some(tree)) if leaves(&tree).contains(zoomed) => {
                 LayoutNode::Leaf(zoomed.clone())
@@ -309,6 +313,26 @@ impl Desk {
             .or(self.connection.layout.as_ref())
     }
 
+    /// Zoom is a tab's. A zoom whose pane left the screen with its tab
+    /// waits for that tab; the tab shown again at its zoomed pane is
+    /// zoomed again, and shown at another of its panes is not. A closed
+    /// pane's zoom goes with it.
+    fn carry_zoom(&mut self, on_screen: &[ResourceId], shown: &ResourceId, listed: &[ResourceId]) {
+        let connection = &mut self.connection;
+        let kept = &mut connection.tabs.zoom_kept;
+        kept.retain(|id| listed.contains(id));
+        if let Some(left) = connection.zoomed.take_if(|id| !on_screen.contains(id)) {
+            kept.push(left);
+        }
+        let Some(at) = kept.iter().position(|id| on_screen.contains(id)) else {
+            return;
+        };
+        let kept = kept.remove(at);
+        if connection.zoomed.is_none() && kept == *shown {
+            connection.zoomed = Some(kept);
+        }
+    }
+
     /// Show the focused pane alone, or the whole group again.
     pub fn toggle_zoom(&mut self) {
         self.connection.zoomed = match (&self.connection.zoomed, &self.connection.shown) {
@@ -457,3 +481,5 @@ pub(crate) mod divider;
 pub(in crate::desk) mod geometry;
 #[cfg(test)]
 mod source_admission;
+#[cfg(test)]
+mod zoom_tests;

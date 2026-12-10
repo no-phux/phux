@@ -107,6 +107,7 @@ pub struct Connection {
     pub layout: Option<LayoutNode>,
     /// Retained views of panes besides the focused one.
     pub others: HashMap<ResourceId, Option<ViewId>>,
+    /// The shown tab's zoomed pane.
     pub zoomed: Option<ResourceId>,
     /// This window's committed divider geometry and uncommitted gesture.
     pub(super) divider: super::layout::divider::Divider,

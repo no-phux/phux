@@ -50,6 +50,13 @@ impl Scene {
         )
     }
 
+    /// [`Self::organized`] split, over `terminals` terminals: room for an
+    /// arrangement whose tabs hold more than the split's two.
+    #[cfg(test)]
+    pub(crate) fn organized_over(terminals: u32, say: impl Fn(&str) -> String) -> Self {
+        Self::on(Replica::durable(120, 40, terminals), say, true)
+    }
+
     fn on(mut replica: Replica, say: impl Fn(&str) -> String, split: bool) -> Self {
         replica.feed(SCREEN);
         let mut desk = super::window();

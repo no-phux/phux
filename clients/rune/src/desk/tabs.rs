@@ -68,6 +68,9 @@ pub struct Tabs {
     /// What the keyboard left, newest last: `last-pane`, and where a close
     /// goes back to.
     pub recent: Vec<ResourceId>,
+    /// The zoomed panes of tabs not shown, one per tab, each zoomed again
+    /// when its tab shows at it (`Desk::carry_zoom`).
+    pub(super) zoom_kept: Vec<ResourceId>,
     /// The tab the keyboard left last (`last-tab`).
     pub left_tab: Option<[u8; 16]>,
     /// The tab the stage drew when news last arrived: news that draws
@@ -215,8 +218,9 @@ impl Desk {
             .or_else(|| tab.resources.first())
             .cloned();
         let session = self.selected_session_name();
+        // The tab left keeps its zoom, and this one shows with its own
+        // (`Desk::carry_zoom`).
         if let (Some(target), Some(session)) = (target, session) {
-            self.connection.zoomed = None;
             self.show(&target, &session);
         }
     }
@@ -299,7 +303,6 @@ impl Desk {
         self.connection
             .pending_splits
             .insert(request, (self.placement_session(&client), None));
-        self.connection.zoomed = None;
     }
 
     /// A tab in a local folder: Finder's service (`services.rs`), a folder
