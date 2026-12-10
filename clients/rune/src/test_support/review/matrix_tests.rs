@@ -92,7 +92,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
         (
             "settings/machine-colour-",
-            72,
+            76,
             "machine_colour_visual_review_frames",
         ),
         (
@@ -110,6 +110,27 @@ fn each_matrix_keeps_its_size_and_exporter() {
         assert_matrix(prefix, count, exporter);
     }
     assert_eq!(prefixed("settings/machine-retry-").len(), 112);
+}
+
+#[test]
+fn narrower_desktop_cases_extend_rather_than_replace_the_maintained_sizes() {
+    let cases = inventory::required();
+    for width in [640, 520] {
+        for theme in ["dark", "light"] {
+            let name = format!("inbox/desktop-question-{theme}-{width}x360-1x.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+    }
+    for (form, width) in [("desktop-min", 640), ("desktop-narrow", 520)] {
+        for suffix in ["", "-terminal", "-about-revealed"] {
+            let name = format!("settings/{form}{suffix}.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+        for theme in ["dark", "light"] {
+            let name = format!("settings/machine-colour-{form}-ordinary-{theme}-1x.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+    }
 }
 
 fn assert_matrix(prefix: &str, count: usize, exporter: &str) {

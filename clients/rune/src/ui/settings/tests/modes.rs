@@ -65,7 +65,8 @@ fn settings_mode_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (phone, size, name) in [
         (false, (1100, 720), "desktop"),
-        (false, (520, 360), "desktop-min"),
+        (false, (640, 360), "desktop-min"),
+        (false, (520, 360), "desktop-narrow"),
         (true, (393, 852), "phone"),
         (true, (320, 568), "small"),
     ] {
