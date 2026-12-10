@@ -48,8 +48,13 @@ pub(crate) struct OpenCode {
     pub(super) sessions: rune::Tracked<HashMap<String, Session>>,
     /// Their titles, as the server last told them.
     pub(super) titles: HashMap<String, String>,
+    /// Overrides for individual code blocks of this transcript source.
+    pub(super) code_wrap: HashMap<String, bool>,
     /// The live connection, when there is one (`live`).
     pub(super) live: super::live::Live,
+    /// The machine identity (`link.server`, `machines.current`) the current
+    /// drafts and attachments belong to.
+    pub(super) machine: Option<(u64, Option<String>)>,
     /// The window tokens' version the `phux` theme was last registered for.
     pub(super) theme: Cell<Option<u64>>,
     /// The window's waker, for the live connection.
@@ -68,14 +73,39 @@ impl std::fmt::Debug for OpenCode {
 }
 
 impl OpenCode {
+    /// Whether any connection-scoped transcript, live pane, credential, or
+    /// in-flight compose state is held (excluding unsent drafts, attachments,
+    /// and delivery notes).
+    pub(super) fn has_connection_state(&self) -> bool {
+        !self.sessions.is_empty()
+            || !self.titles.is_empty()
+            || self.active.is_some()
+            || self.front.is_some()
+            || self.live.has_panes()
+            || self.live.has_conns()
+            || self.compose.has_connection_state()
+    }
+
     /// Drop every transcript and title: they came through another phux
-    /// connection.
+    /// connection on the same machine, so unsent drafts stay.
     pub(super) fn forget(&mut self) {
         self.sessions = rune::Tracked::default();
         self.titles.clear();
+        self.code_wrap.clear();
         self.active = None;
         self.front = None;
         self.compose.forget();
+    }
+
+    /// Drop every transcript, title, draft, and attachment: the window moved
+    /// to another machine or is shutting down.
+    pub(super) fn forget_machine(&mut self) {
+        self.sessions = rune::Tracked::default();
+        self.titles.clear();
+        self.code_wrap.clear();
+        self.active = None;
+        self.front = None;
+        self.compose.forget_machine();
     }
 
     /// `messages` as session `id`'s, merged into what is held.

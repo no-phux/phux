@@ -34,7 +34,7 @@ flate2 = "1"
 shlex = "2"
 # openat-anchored forensic capture and owned-process signals, without unsafe;
 # `time` is CLOCK_MONOTONIC for wayland-pointer's event timestamps.
-nix = { version = "0.31", features = ["fs", "signal", "process", "user", "time"] }
+nix = { version = "0.31", features = ["fs", "signal", "process", "term", "user", "time"] }
 tempfile = "3"
 
 # Rune's lint policy, copied: tests/policy/lints.rs holds the two equal.

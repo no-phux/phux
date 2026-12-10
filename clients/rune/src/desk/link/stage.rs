@@ -204,11 +204,11 @@ impl Desk {
             return true;
         }
         if self.phone.is_some() {
-            return self
-                .connection
-                .shown
-                .as_ref()
-                .is_none_or(|shown| !self.framed(&shown.resource));
+            // A document (a timeline included) is drawn without a terminal
+            // view, so it is a picture as soon as it is shown.
+            return self.connection.shown.as_ref().is_none_or(|shown| {
+                !self.is_document(&shown.resource) && !self.framed(&shown.resource)
+            });
         }
         !self
             .stage_leaves()

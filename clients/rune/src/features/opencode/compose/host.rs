@@ -6,12 +6,12 @@ use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
 use session_view::TimelineHost;
-use session_view::composer::{ComposerHost, attach_button};
+use session_view::composer::{self, ComposerHost, attach_button};
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 use session_view::pickers::PickerHost;
 
-use super::{Outgoing, acp_holds, attach, guard_approval, lane};
+use super::{Outgoing, UNCONFIRMED, acp_holds, attach, guard_approval, lane, writable_front};
 use crate::desk::Desk;
 
 impl ComposerHost for Desk {
@@ -41,6 +41,9 @@ impl ComposerHost for Desk {
         let Some((session, _)) = lane(self) else {
             return;
         };
+        if self.phone.is_some() && self.features.opencode.compose.sending(&session) {
+            return;
+        }
         let busy = self.is_session_live(&session);
         let id = opencode_kit::client::message_id();
         let sent = text.clone();
@@ -64,6 +67,7 @@ impl ComposerHost for Desk {
         });
         let compose = &mut self.features.opencode.compose;
         compose.note.remove(&session);
+        compose.unconfirmed.remove(&session);
         if !went {
             compose.attached.restore(&session, kept, Vec::new());
             let why = "Not sent: the connection to OpenCode closed. Your prompt is still in \
@@ -112,6 +116,9 @@ impl ComposerHost for Desk {
 
     /// `+`, then the agent, model and effort the next prompt runs with.
     fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
+        if self.phone.is_some() {
+            return phone_actions(self, p);
+        }
         let mut items = vec![attach_button::<Self>(p)];
         items.extend(session_view::pickers::view::triggers(self, p));
         items.push(spacer().key("room").min_w(0.0));
@@ -147,6 +154,9 @@ impl ComposerHost for Desk {
     }
 
     fn composer_pick_attachment(&mut self, tx: &mut Tx) {
+        if writable_front(self).is_none() {
+            return;
+        }
         let options = FileDialogOptions {
             title: "Attach files".to_owned(),
             ..FileDialogOptions::default()
@@ -169,7 +179,15 @@ impl ComposerHost for Desk {
                 p.muted,
             ),
             (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
-            (None, None) => return None,
+            (None, None) if compose.unconfirmed(session) => (UNCONFIRMED.to_owned(), p.danger),
+            (None, None) => {
+                return self.phone.as_ref().map(|_| {
+                    rune::el()
+                        .h(phux_design::tokens::SPACE.s2)
+                        .inert()
+                        .a11y_hidden()
+                });
+            }
         };
         Some(
             row()
@@ -219,7 +237,19 @@ impl ComposerHost for Desk {
             tx.blur();
             return true;
         }
+        if self.phone.is_some() && ev.key == Key::Enter {
+            let edit = self.composer_edit_mut();
+            if !edit.is_composing() {
+                edit.insert("\n");
+                self.composer_on_change(tx);
+            }
+            return true;
+        }
         false
+    }
+
+    fn composer_docked_actions(&self) -> bool {
+        self.phone.is_some()
     }
 
     fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {
@@ -244,7 +274,81 @@ impl ComposerHost for Desk {
     }
 }
 
+fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
+    let Some(session) = desk.active_session_id() else {
+        return Vec::new();
+    };
+    let compose = &desk.features.opencode.compose;
+    let can_send = composer::ready(desk) && !compose.sending(session);
+    let send = phone_action(
+        p,
+        "opencode-phone-send",
+        "Send",
+        if can_send {
+            dock::Variant::Submit
+        } else {
+            dock::Variant::Neutral
+        },
+        can_send,
+        |d, tx| {
+            composer::record_send_click(d);
+            d.composer_send(tx);
+        },
+    );
+    let actions = row()
+        .key("opencode-phone-actions")
+        .gap(phux_design::tokens::SPACE.s2)
+        .children(desk.composer_busy().then(|| {
+            phone_action(
+                p,
+                "opencode-phone-stop",
+                "Stop",
+                dock::Variant::Neutral,
+                !compose.stopping(session),
+                composer::stop_from_click::<Desk>,
+            )
+        }))
+        .child(send);
+    let done = desk.composer_edit().focused.then(|| {
+        phone_action(
+            p,
+            "opencode-phone-done",
+            "Done",
+            dock::Variant::Ghost,
+            true,
+            |d, tx| {
+                crate::features::native_field_blur(d);
+                tx.blur();
+            },
+        )
+    });
+    done.into_iter().chain([spacer(), actions]).collect()
+}
+
+fn phone_action(
+    p: &Pal,
+    key: &str,
+    label: &str,
+    variant: dock::Variant,
+    enabled: bool,
+    action: fn(&mut Desk, &mut Tx),
+) -> El {
+    let touch_min = phux_design::tokens::SPACE.touch_min;
+    let button = dock::button(p, key, label, variant, None, enabled)
+        .min_w(touch_min)
+        .h(touch_min);
+    if enabled {
+        button.focusable(true).on_press_tx(action)
+    } else {
+        button
+    }
+}
+
 impl DockHost for Desk {
+    fn dock_refocus(&self) -> bool {
+        self.phone.is_none()
+    }
+
     fn dock(&self) -> &dock::Dock {
         &self.features.opencode.compose.dock
     }
@@ -254,11 +358,11 @@ impl DockHost for Desk {
     }
 
     fn dock_pending(&self, id: &str) -> Vec<Pending> {
+        let Some(front) = writable_front(self) else {
+            return Vec::new();
+        };
         let oc = &self.features.opencode;
-        let acp = oc
-            .front
-            .as_ref()
-            .is_some_and(|front| acp_holds(self, front));
+        let acp = acp_holds(self, front);
         oc.compose
             .pending
             .iter()

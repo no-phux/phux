@@ -34,7 +34,7 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
     // With one tab its row holds only New tab, which Terminal actions
     // keeps: a second + under the pane strip's would read as the same.
     let one_tab = desk.connection.tabs.list.len() < 2;
-    match pane_pills(desk, p) {
+    let dock = match pane_pills(desk, p) {
         Some(panes) => Some(
             col()
                 .w_full()
@@ -42,7 +42,20 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
                 .children(tabs.filter(|_| !one_tab)),
         ),
         None => tabs,
-    }
+    };
+    // Combine both reasons to dim this dock on its existing nodes. Adding
+    // a holder would make that extra node pop out on the keyboard handoff.
+    let (opacity, spring) = if desk.phone_sessions_open() {
+        (0.0, p.motion.control.exit)
+    } else {
+        let opacity = if desk.offline() {
+            crate::ui::tokens::OFFLINE_OPACITY
+        } else {
+            1.0
+        };
+        (opacity, p.motion.drawer.enter)
+    };
+    dock.map(|tabs| tabs.opacity(opacity).opacity_motion(spring))
 }
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own

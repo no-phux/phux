@@ -221,6 +221,62 @@ fn launch_arguments_and_live_process_check() {
 }
 
 #[test]
+fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
+    let mut fixture = launching(None);
+    let configuration = json!({"pairing_link": "private-never-in-argv"});
+    let prompt = "open this conversation";
+    let question = "ask a qualification question";
+    fixture.lane.udid = None;
+    assert!(
+        fixture
+            .lane
+            .launch_opencode(&configuration, "@31", prompt, question)
+            .is_err()
+    );
+    assert!(fixture.simctl().is_empty());
+
+    fixture.lane.udid = Some(UDID.to_owned());
+    let pid = fixture
+        .lane
+        .launch_opencode(&configuration, "@31", prompt, question)
+        .unwrap();
+    assert_eq!(pid, 123);
+    let simctl = fixture.simctl();
+    assert_eq!(simctl[1], ["get_app_container", UDID, BUNDLE_ID, "data"]);
+    assert_eq!(
+        simctl[2],
+        [
+            "launch",
+            UDID,
+            BUNDLE_ID,
+            "--qualification-configuration",
+            "qualification-connection.json",
+            "--qualification-session",
+            SESSION,
+            "--qualification-opencode",
+            prompt,
+            "--qualification-opencode-question",
+            question,
+            "--qualification-opencode-agent",
+            "@31",
+        ]
+    );
+    assert!(!format!("{simctl:?}").contains("private-never-in-argv"));
+    let container = fixture.documents();
+    let secret = container.join("Documents/qualification-connection.json");
+    assert_eq!(
+        fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(read(&secret), configuration);
+    let lab = container.join("Library/Application Support/phux/config.toml");
+    assert_eq!(
+        fs::read_to_string(lab).unwrap(),
+        "[labs]\nopencode-timeline = true\n"
+    );
+}
+
+#[test]
 fn require_alive_names_only_the_owned_simulators_app() {
     let other = format!(
         "/Devices/{}/data/Rune.app/Rune",

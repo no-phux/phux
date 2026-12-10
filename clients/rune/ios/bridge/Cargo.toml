@@ -8,6 +8,14 @@ license = "Apache-2.0"
 [lib]
 crate-type = ["staticlib"]
 
+[features]
+default = []
+# The explicit alias for a caller that names the shared feature. Ordinary
+# bridge builds inherit `opencode-view` from phux-rune's default graph, so
+# simulator and device bundles link it without passing this; the phone still
+# needs the lab.
+opencode-view = ["phux-rune/opencode-view"]
+
 [dependencies]
 phux-rune = { path = "../.." }
 serde_json = "1"

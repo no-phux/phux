@@ -84,9 +84,9 @@ pub const LABS: &[Lab] = &[
     Lab {
         id: OPENCODE_TIMELINE,
         title: "OpenCode timeline",
-        detail: "Opens an OpenCode session as OpenCode's own timeline beside its pane, \
-                 with a box to type into it. Needs a phux desktop app built with this \
-                 preview; others ignore it. Off by default.",
+        detail: "Opens an existing OpenCode session as OpenCode's own timeline beside its pane, \
+                 with a box to type into it. Shipping Rune desktop and phone builds link it; \
+                 others ignore it. Off by default.",
         scope: LabScope::Client,
         default: Some(false),
     },

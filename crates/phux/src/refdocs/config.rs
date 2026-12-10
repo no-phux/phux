@@ -281,8 +281,8 @@ const TRISTATE_ROWS: &[(&str, &str)] = &[
     ),
     (
         "labs.opencode-timeline",
-        "unset — off. `true` draws an OpenCode agent session as its own \
-         timeline in a Rune desktop build with the `opencode-view` feature",
+        "unset — off. `true` draws an existing OpenCode agent session as its \
+         own timeline in the shipping Rune desktop and phone graphs",
     ),
     (
         "labs.plugin-ui",

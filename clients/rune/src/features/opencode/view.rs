@@ -25,11 +25,13 @@ use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Size, button, delay, empty_state};
 
+mod phone;
+
 /// OpenCode's id for the session the resource `id` is, when this window
-/// draws it as a timeline: the lab is on, the window is not a phone, and
-/// `id` is an OpenCode agent session that names its native session.
-fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
-    if desk.phone.is_some() || !desk.labs.enabled(OPENCODE_TIMELINE) {
+/// draws it as a timeline: the lab is on and `id` is an OpenCode agent
+/// session that names its native session.
+pub(super) fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
+    if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }
     let topology = desk.connection.topology.as_ref()?;
@@ -58,13 +60,18 @@ fn wall_ms() -> i64 {
 
 /// The timeline panes on screen and their OpenCode sessions, the
 /// keyboard's first.
-fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
+pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
     let shown = desk.shown_resource();
-    let leaves = desk
-        .connection
-        .layout
-        .as_ref()
-        .map_or_default(phux_client_core::layout::leaves);
+    // A phone paints one resource. Its retained group is not asked for: only
+    // the timeline on screen connects.
+    let leaves = if desk.phone.is_some() {
+        Vec::new()
+    } else {
+        desk.connection
+            .layout
+            .as_ref()
+            .map_or_default(phux_client_core::layout::leaves)
+    };
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
     for id in shown.into_iter().chain(leaves.iter()) {
         let Some(native) = drawn(desk, id) else {
@@ -86,14 +93,21 @@ const LEAST_WAKE: Duration = Duration::from_millis(100);
 /// the answers, and wake for the next retry. True when anything drawn may
 /// have changed.
 pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = super::lifecycle::sync_source(desk);
+    changed |= super::lifecycle::retire_undrawn(desk);
+    if desk.connection_terminal() || desk.connection.client.is_none() {
+        return changed;
+    }
+    // Never follow or query panes against a cached topology whose qualified
+    // `view_server` disagrees with the runtime's newer `HELLO` server id.
+    let live_server = desk.live_server_identity();
+    if live_server.is_some() && live_server.as_deref() != desk.qualified_server_identity() {
+        return changed;
+    }
     let panes = on_screen(desk);
     let now = Instant::now();
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
-    let mut changed = oc.live.keep(client.as_ref());
-    if changed {
-        oc.forget();
-    }
     changed |= oc.live.show(&panes, now);
     if panes.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
         return changed;
@@ -112,7 +126,9 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     oc.front = front;
     oc.clock = clock;
     oc.now_ms = wall_ms();
-    ask(desk, client.as_ref(), now);
+    if desk.opencode_source_qualified() {
+        ask(desk, client.as_ref(), now);
+    }
     changed |= settle(desk, now);
     let oc = &mut desk.features.opencode;
     for (heard, on) in oc.live.drain(now) {
@@ -127,8 +143,11 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
 
 /// Send each ask that is due to the phux server; each answer comes back
 /// on a worker and wakes the window. Nothing is sent to a server that
-/// doesn't advertise the request.
+/// doesn't advertise the request or whose source is not qualified.
 fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) {
+    if !desk.opencode_source_qualified() {
+        return;
+    }
     let oc = &mut desk.features.opencode;
     for (id, number) in oc.live.due(now) {
         let Some(client) = client else {
@@ -252,6 +271,9 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
 fn palette(desk: &Desk, t: &Tokens) -> &'static session_view::palette::Pal {
     theme::apply(t, &desk.features.opencode.theme);
     session_view::scroller::set_device_scale(desk.scale.get());
+    let phone = desk.phone.is_some();
+    session_view::style::set_narrow(phone);
+    session_view::style::set_pointer(phone, phone);
     session_view::palette::pal(t.dark())
 }
 
@@ -285,6 +307,9 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
 
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
+    if desk.phone.is_some() {
+        return phone::timeline(desk, id, native, seen, p, t);
+    }
     let focused = id.clone();
     let writes = compose::writable(desk, id);
     let body = if writes {
@@ -419,15 +444,24 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
         .as_ref()
         .and_then(|topology| topology.agent_sessions.iter().find(|a| &a.id == id))
         .and_then(|agent| agent.parent.clone())?;
+    let phone = desk.phone.is_some();
+    let (label, variant) = if phone {
+        ("Open terminal", ButtonVariant::Ghost)
+    } else {
+        ("Open its pane", ButtonVariant::Outline)
+    };
     Some(
         button(
             "opencode-open-terminal",
-            "Open its pane",
-            ButtonVariant::Outline,
-            size,
+            label,
+            variant,
+            size.touch(phone),
             t,
         )
-        .on_press(move |d: &mut Desk| d.show(&terminal, "")),
+        .on_press(move |d: &mut Desk| {
+            let session = d.session_of_terminal(&terminal).unwrap_or_default();
+            d.show(&terminal, &session);
+        }),
     )
 }
 

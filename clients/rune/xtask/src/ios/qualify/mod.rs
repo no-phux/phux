@@ -8,11 +8,13 @@
 mod capture;
 mod diagnostics;
 pub(crate) mod lane;
+mod opencode;
 mod reader;
 mod reports;
 mod scene;
 mod server;
 mod simulator;
+pub(crate) mod sink;
 #[cfg(test)]
 mod tests;
 
@@ -44,6 +46,10 @@ struct Cli {
     out: PathBuf,
     #[arg(long, default_value = "quic", value_parser = ["quic", "wss"])]
     transport: String,
+    /// An explicit, already-installed `OpenCode` CLI. Selects the independent
+    /// native `OpenCode` journey lane; never searched from PATH or HOME.
+    #[arg(long, value_parser = absolute)]
+    opencode: Option<PathBuf>,
 }
 
 fn absolute(value: &str) -> Result<PathBuf, &'static str> {
@@ -56,10 +62,19 @@ fn absolute(value: &str) -> Result<PathBuf, &'static str> {
 
 pub(crate) fn main(args: Vec<String>) -> Result<u8> {
     let cli = Cli::parse_from(std::iter::once("ios qualify".to_owned()).chain(args));
-    let qualified = qualify(&cli.app, &cli.phux, &cli.out, &cli.transport);
-    qualified.context("iOS qualification failed")?;
     let out = cli.out.display();
-    writeln!(std::io::stdout(), "native iOS qualification passed: {out}")?;
+    if let Some(opencode) = &cli.opencode {
+        qualify_opencode(&cli.app, &cli.phux, opencode, &cli.out, &cli.transport)
+            .context("iOS OpenCode qualification failed")?;
+        writeln!(
+            std::io::stdout(),
+            "native iOS OpenCode journey passed: {out}"
+        )?;
+    } else {
+        qualify(&cli.app, &cli.phux, &cli.out, &cli.transport)
+            .context("iOS qualification failed")?;
+        writeln!(std::io::stdout(), "native iOS qualification passed: {out}")?;
+    }
     Ok(0)
 }
 
@@ -99,6 +114,41 @@ fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str) -> Result<()> {
     let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
     lane.bundle_id = bundle_id;
     supervise(&mut lane, Lane::pipeline)
+}
+
+/// The independent native `OpenCode` journey: an explicitly supplied real CLI,
+/// an isolated service and loopback model, and a receipt that proves Sessions,
+/// the system field, Send and the response. The terminal lane is untouched.
+fn qualify_opencode(
+    app: &Path,
+    phux: &Path,
+    opencode: &Path,
+    out: &Path,
+    transport: &str,
+) -> Result<()> {
+    let bundle_id = simulator_bundle_id(app)?;
+    let notices = fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt"))
+        .context("the simulator app has no third-party notices")?;
+    ensure!(
+        notices.contains("session-view") && notices.contains("opencode-kit"),
+        "the simulator app was not built with opencode-view"
+    );
+    let version = opencode::version(opencode)?;
+    ensure!(
+        version == opencode::VERSION,
+        "OpenCode must be {} (found {version})",
+        opencode::VERSION
+    );
+    fs::create_dir_all(out)?;
+    if fs::read_dir(out)?.next().is_some() {
+        bail!("qualification output must be empty (no stale evidence)");
+    }
+    let mut scratch = tempfile::Builder::new();
+    let scratch = scratch.prefix("rune-ios-opencode-").tempdir_in("/tmp")?;
+    let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
+    lane.bundle_id = bundle_id;
+    lane.opencode_bin = Some(opencode.to_path_buf());
+    supervise(&mut lane, Lane::opencode_pipeline)
 }
 
 /// Run `body`, then always tear down what the lane owns. The first failure

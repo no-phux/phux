@@ -349,7 +349,8 @@ impl Desk {
         }
     }
 
-    /// Settings owns its search keyboard without changing the terminal's choice.
+    /// A focused app editor can want the keyboard independently of the
+    /// terminal's remembered keyboard choice.
     pub fn phone_keyboard_visible(&self) -> bool {
         if self.modal() == Some(Modal::PhoneNavigation) {
             return self.phone.as_ref().is_some_and(|phone| phone.query.focused);
@@ -357,16 +358,25 @@ impl Desk {
         if self.settings_open {
             self.settings_search_focused()
         } else {
-            self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+            super::native_input::feature_field_focused(self) || self.terminal_keyboard_requested()
         }
+    }
+
+    /// Keep the terminal's keyboard preference when visiting a viewless
+    /// resource, but don't mount its keyboard over that resource.
+    fn terminal_keyboard_requested(&self) -> bool {
+        self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+            && !self.shown_resource().is_some_and(|id| self.is_document(id))
     }
 
     /// Whether a keyboard or the composer has the phone's attention: the
     /// tab strip steps aside for the terminal.
     pub fn phone_typing(&self) -> bool {
-        let terminal_keyboard = self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+        let terminal_keyboard = self.terminal_keyboard_requested()
             && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
-        terminal_keyboard || self.active_composer().is_some()
+        terminal_keyboard
+            || self.active_composer().is_some()
+            || super::native_input::feature_field_focused(self)
     }
 
     pub fn toggle_keyboard(&mut self, tx: &mut Tx) {
@@ -376,6 +386,10 @@ impl Desk {
         }
         if self.settings_open {
             self.blur_settings_search(tx);
+            return;
+        }
+        if super::native_input::feature_field_focused(self) {
+            super::native_input::blur_feature_field(self, tx);
             return;
         }
         if let Some(phone) = self.phone.as_mut() {

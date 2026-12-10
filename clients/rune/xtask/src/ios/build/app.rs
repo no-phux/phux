@@ -106,6 +106,10 @@ pub(crate) struct Args {
     /// while the app is closed.
     #[arg(long, value_parser = GATEWAY, requires = "app_group")]
     pub live_gateway: Option<String>,
+    /// Explicit bridge Cargo features, comma-separated. The shipping graph
+    /// already links `opencode-view`; omitted keeps the ordinary native app.
+    #[arg(long)]
+    pub features: Option<String>,
 }
 
 impl Args {
@@ -131,7 +135,10 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
     let args = Args::parse_from(std::iter::once("ios build".to_owned()).chain(args));
     let (sim, release) = (args.target == "simulator", args.release);
     let identity = args.identity(&cargo_version(&paths::rune())?);
-    let app = Build::new(&mut Checkout, &args.out, sim, release)?.app(&identity);
+    let mut host = Checkout;
+    let mut build = Build::new(&mut host, &args.out, sim, release)?;
+    build.features = args.features.unwrap_or_default();
+    let app = build.app(&identity);
     println!("{}", app.context("iOS build failed")?.display());
     Ok(0)
 }

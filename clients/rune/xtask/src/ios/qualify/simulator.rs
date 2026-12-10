@@ -171,4 +171,52 @@ impl Lane {
         self.diagnostic_pid = Some(pid);
         Ok(pid)
     }
+
+    /// Install and launch the simulator app for the independent `OpenCode`
+    /// journey: the app's private lab config is on, and the probe gets the
+    /// exact agent, prompt and `OpenCode` mode. The terminal launch is unchanged.
+    pub(crate) fn launch_opencode(
+        &mut self,
+        configuration: &Value,
+        agent: &str,
+        prompt: &str,
+        question: &str,
+    ) -> Result<u32> {
+        let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
+        self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
+        let lookup = ["get_app_container", &udid, &bundle, "data"];
+        let found = self.simctl_with(&lookup, CONTAINER_TIMEOUT, CONTAINER_ATTEMPTS)?;
+        let container = PathBuf::from(found.trim());
+        if !container.is_absolute() || !container.is_dir() {
+            bail!("simctl returned no existing absolute app data container");
+        }
+        let documents = container.join("Documents");
+        if !documents.is_dir() {
+            fs::create_dir(&documents)?;
+        }
+        let config = container.join("Library/Application Support/phux");
+        fs::create_dir_all(&config)?;
+        fs::write(
+            config.join("config.toml"),
+            "[labs]\nopencode-timeline = true\n",
+        )?;
+        let secret = documents.join("qualification-connection.json");
+        self.documents = Some(documents);
+        copy_private(&secret, serde_json::to_string(configuration)?.as_bytes())?;
+        self.diagnostic_prefixes.push("");
+        #[rustfmt::skip]
+        let launch = [
+            "launch", &udid, &bundle,
+            "--qualification-configuration", "qualification-connection.json",
+            "--qualification-session", SESSION,
+            "--qualification-opencode", prompt,
+            "--qualification-opencode-question", question,
+            "--qualification-opencode-agent", agent,
+        ];
+        let output = self.simctl_with(&launch, 120, 1)?;
+        let pid = self.launched_pid(&output);
+        let pid = pid.with_context(|| format!("simctl returned no app PID: {output}"))?;
+        self.diagnostic_pid = Some(pid);
+        Ok(pid)
+    }
 }

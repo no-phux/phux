@@ -85,6 +85,7 @@ runs:
         cargo fmt --all --check
         cargo clippy --locked --all-targets -- -D warnings
         cargo clippy --locked --all-targets --all-features -- -D warnings
+        cargo check --locked --no-default-features
         cargo clippy --locked --all-targets --package xtask -- -D warnings
         cargo test --locked --all-features
         cargo test --locked --package xtask

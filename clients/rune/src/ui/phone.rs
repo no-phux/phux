@@ -175,6 +175,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .children(owned)
         .child(behind)
         .children(idle);
+    if desk.modal().is_none() {
+        crate::features::overlays(desk, &drawn, cx);
+    }
     riding::room(root, phone, fill)
 }
 
@@ -182,6 +185,9 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
 /// accessory only while its search field has focus.
 fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
     if desk.phone_page().is_some() {
+        return false;
+    }
+    if crate::features::inline_phone_keyboard_controls(desk) {
         return false;
     }
     match desk.native {

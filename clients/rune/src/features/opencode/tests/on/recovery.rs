@@ -1,0 +1,234 @@
+//! Prompt failures: what comes back after a refusal, and what a late
+//! unconfirmed failure must never do to input typed since.
+
+use opencode_kit::client::Incoming;
+use opencode_kit::model::Attachment;
+use opencode_kit::wire_error::{WireError, WireKind};
+use serde_json::json;
+use session_view::composer::ComposerHost as _;
+
+use super::super::super::compose::Outgoing;
+use super::writes::{Lanes, press, prompt_id, refused, writing};
+use super::*;
+
+fn draft(rt: &Runtime<Desk>) -> String {
+    rt.state.composer_edit().text.clone()
+}
+
+/// A prompt carrying `file`, sent from the writable pane.
+fn send_with_file(rt: &mut Runtime<Desk>, lanes: &Lanes, words: &str, file: &str) -> String {
+    rt.update(|d, tx| {
+        assert!(
+            d.composer_paste_attachment(Attachment {
+                mime: "text/plain".to_owned(),
+                name: file.to_owned(),
+                bytes: words.as_bytes().to_vec().into(),
+                media: None,
+            }),
+            "the writable pane takes the attachment"
+        );
+        let edit = d.composer_edit_mut();
+        let focused = edit.focused;
+        *edit = rune::TextEdit::new(words);
+        edit.focused = focused;
+        d.composer_send(tx);
+    });
+    prompt_id(&lanes.taken()[0])
+}
+
+fn attached(rt: &Runtime<Desk>) -> Vec<Attachment> {
+    rt.state
+        .features
+        .opencode
+        .compose
+        .attached
+        .files(NATIVE)
+        .to_vec()
+}
+
+fn failed(error: WireKind) -> WireError {
+    WireError {
+        method: "POST",
+        path: format!("/api/session/{NATIVE}/prompt"),
+        kind: error,
+    }
+}
+
+/// A 5xx is not a refusal: the request may have arrived, so its words and
+/// files come back only onto a field nobody has touched, and nothing is
+/// sent again on its own.
+#[test]
+fn an_ambiguous_failure_returns_to_an_empty_field_and_never_replays_it() {
+    let (_replica, mut rt, lanes) = writing(false);
+    press(&mut rt, "prompt");
+    assert!(rt.state.composer_edit().focused);
+    let id = send_with_file(&mut rt, &lanes, "maybe sent", "maybe.txt");
+    assert_eq!(draft(&rt), "");
+    let error = failed(WireKind::Status {
+        status: 504,
+        tag: None,
+        message: None,
+    });
+    lanes.say(
+        &mut rt,
+        Incoming::SendFailed {
+            session: NATIVE.to_owned(),
+            id,
+            error,
+        },
+    );
+    assert_eq!(draft(&rt), "maybe sent");
+    assert!(
+        rt.state.composer_edit().focused,
+        "the field keeps the keyboard"
+    );
+    let files = attached(&rt);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].name, "maybe.txt");
+    let text = texts(&rt);
+    assert!(text.contains("Delivery unconfirmed"), "{text}");
+    assert!(!text.contains("Not sent:"), "{text}");
+    assert!(lanes.taken().is_empty(), "never replayed on its own");
+}
+
+/// The same late failure must never grow a newer draft or attachment set:
+/// older words and files stay out of input the person typed since.
+#[test]
+fn a_late_ambiguous_failure_never_joins_a_newer_draft_or_attachment() {
+    let (_replica, mut rt, lanes) = writing(false);
+    let id = send_with_file(&mut rt, &lanes, "older attempt", "older.txt");
+    rt.update(|d, _| {
+        assert!(d.composer_paste_attachment(Attachment {
+            mime: "text/plain".to_owned(),
+            name: "newer.txt".to_owned(),
+            bytes: b"newer bytes".to_vec().into(),
+            media: None,
+        }));
+        *d.composer_edit_mut() = rune::TextEdit::new("newer draft");
+    });
+    lanes.say(
+        &mut rt,
+        Incoming::SendFailed {
+            session: NATIVE.to_owned(),
+            id,
+            error: failed(WireKind::TimedOut),
+        },
+    );
+    assert_eq!(draft(&rt), "newer draft", "the newer draft is untouched");
+    let files = attached(&rt);
+    assert_eq!(files.len(), 1, "no older file joins it");
+    assert_eq!(files[0].name, "newer.txt");
+    let text = texts(&rt);
+    assert!(text.contains("Delivery unconfirmed"), "{text}");
+    assert!(!text.contains("back in the field"), "{text}");
+    assert!(lanes.taken().is_empty(), "never replayed on its own");
+}
+
+#[test]
+fn a_late_failure_never_replaces_uncommitted_input() {
+    let (_replica, mut rt, lanes) = writing(false);
+    press(&mut rt, "prompt");
+    let id = send_with_file(&mut rt, &lanes, "older attempt", "older.txt");
+    rt.update(|d, _| {
+        d.composer_edit_mut()
+            .ime(&rune::Ime::Preedit("かな".into(), None, Vec::new()));
+    });
+    lanes.say(
+        &mut rt,
+        Incoming::SendFailed {
+            session: NATIVE.to_owned(),
+            id,
+            error: failed(WireKind::TimedOut),
+        },
+    );
+    let edit = rt.state.composer_edit();
+    assert!(edit.text.is_empty(), "no old text in the field");
+    assert_eq!(edit.preedit().map(|(marked, _)| marked), Some("かな"));
+    assert!(attached(&rt).is_empty(), "no old files in the draft");
+    assert!(lanes.taken().is_empty(), "nothing is replayed");
+}
+
+/// A certain refusal never lands on a newer draft either, and its copy
+/// never claims words came back when they didn't.
+#[test]
+fn a_refused_prompt_never_joins_a_newer_draft_or_attachment() {
+    let (_replica, mut rt, lanes) = writing(false);
+    let id = send_with_file(&mut rt, &lanes, "older attempt", "older.txt");
+    rt.update(|d, _| {
+        assert!(d.composer_paste_attachment(Attachment {
+            mime: "text/plain".to_owned(),
+            name: "newer.txt".to_owned(),
+            bytes: b"newer bytes".to_vec().into(),
+            media: None,
+        }));
+        *d.composer_edit_mut() = rune::TextEdit::new("newer draft");
+    });
+    lanes.say(
+        &mut rt,
+        Incoming::SendFailed {
+            session: NATIVE.to_owned(),
+            id,
+            error: refused(400, &format!("/api/session/{NATIVE}/prompt")),
+        },
+    );
+    assert_eq!(draft(&rt), "newer draft", "the newer draft is untouched");
+    let files = attached(&rt);
+    assert_eq!(files.len(), 1, "no older file joins it");
+    assert_eq!(files[0].name, "newer.txt");
+    let text = texts(&rt);
+    assert!(text.contains("Not sent:"), "{text}");
+    assert!(!text.contains("back in the field"), "{text}");
+    assert!(lanes.taken().is_empty(), "nothing is replayed");
+}
+
+/// A late failure for a prompt OpenCode already confirmed never undoes the
+/// queue, or a delivered prompt, and never refills the field.
+#[test]
+fn a_late_failure_never_undoes_a_confirmed_queue_or_delivery() {
+    for delivered in [false, true] {
+        let (_replica, mut rt, lanes) = writing(true);
+        rt.update(|d, tx| {
+            *d.composer_edit_mut() = rune::TextEdit::new("next, the docks");
+            d.composer_send(tx);
+        });
+        let id = prompt_id(&lanes.taken()[0]);
+        lanes.event(
+            &mut rt,
+            "session.inbox.enqueued",
+            json!({ "sessionID": NATIVE, "inboxID": id }),
+        );
+        if delivered {
+            lanes.event(
+                &mut rt,
+                "session.inbox.delivered",
+                json!({ "sessionID": NATIVE, "inboxID": id }),
+            );
+        }
+        lanes.say(
+            &mut rt,
+            Incoming::SendFailed {
+                session: NATIVE.to_owned(),
+                id,
+                error: refused(400, &format!("/api/session/{NATIVE}/prompt")),
+            },
+        );
+        let compose = &rt.state.features.opencode.compose;
+        assert_eq!(draft(&rt), "", "delivered={delivered}");
+        assert!(!texts(&rt).contains("Not sent:"), "delivered={delivered}");
+        assert!(
+            !texts(&rt).contains("Delivery unconfirmed"),
+            "delivered={delivered}"
+        );
+        if delivered {
+            assert!(compose.outgoing.is_empty(), "delivered={delivered}");
+            assert!(!texts(&rt).contains("Queued"), "delivered={delivered}");
+        } else {
+            assert!(
+                matches!(compose.outgoing.get(NATIVE), Some(Outgoing::Queued { .. })),
+                "the confirmed queue stands, delivered={delivered}"
+            );
+            assert!(texts(&rt).contains("Queued"), "{}", texts(&rt));
+        }
+        assert!(lanes.taken().is_empty(), "nothing is replayed");
+    }
+}

@@ -31,24 +31,43 @@ fn list_agent(client: &Client, terminal: &ResourceId, provider: &str) {
 
 /// [`list_agent`], the agent naming OpenCode session `native`.
 fn list_agent_on(client: &Client, terminal: &ResourceId, provider: &str, native: &str) {
+    list_agents_on(client, terminal, &[(agent(), provider, native)]);
+}
+
+/// Tell `client` the server lists one agent session per `(id, provider,
+/// native)`, each bound to `terminal`, through the real topology refresh.
+fn list_agents_on(client: &Client, terminal: &ResourceId, agents: &[(ResourceId, &str, &str)]) {
+    list_agents_titled(client, terminal, agents, "Embed the timeline");
+}
+
+/// [`list_agents_on`] with the resource title each agent is listed under.
+fn list_agents_titled(
+    client: &Client,
+    terminal: &ResourceId,
+    agents: &[(ResourceId, &str, &str)],
+    title: &str,
+) {
     use phux_client_runtime::control::ControlPlane;
     use phux_protocol::wire::frame::CommandValue;
     use phux_wire_fixtures::command_value;
 
     let window = WindowId::new(1);
-    let facet = AgentFacet::new(provider, "working").with_native_id(Some(native.to_owned()));
-    let snapshot = SessionSnapshot::new(SessionId::new(1), window, terminal.clone())
-        .with_sessions(vec![SessionInfo::new(SessionId::new(1), "work")])
-        .with_windows(vec![WindowInfo::new(window, SessionId::new(1), "shell")])
-        .with_resources(vec![
-            ResourceInfo::new(terminal.clone(), window, 120, 40)
-                .with_session(Some(SessionId::new(1))),
-            ResourceInfo::resource(agent(), ResourceKind::AgentSession)
-                .with_session(Some(SessionId::new(1)))
-                .with_title(Some("Embed the timeline".into()))
-                .with_parent(Some(terminal.clone()))
-                .with_agent(Some(facet)),
-        ]);
+    let session = SessionId::new(1);
+    let mut resources =
+        vec![ResourceInfo::new(terminal.clone(), window, 120, 40).with_session(Some(session))];
+    resources.extend(agents.iter().map(|(id, provider, native)| {
+        let facet =
+            AgentFacet::new(*provider, "working").with_native_id(Some((*native).to_owned()));
+        ResourceInfo::resource(id.clone(), ResourceKind::AgentSession)
+            .with_session(Some(session))
+            .with_title(Some(title.to_owned()))
+            .with_parent(Some(terminal.clone()))
+            .with_agent(Some(facet))
+    }));
+    let snapshot = SessionSnapshot::new(session, window, terminal.clone())
+        .with_sessions(vec![SessionInfo::new(session, "work")])
+        .with_windows(vec![WindowInfo::new(window, session, "shell")])
+        .with_resources(resources);
     let request = client
         .with_control(ControlPlane::refresh_topology)
         .expect("a topology request");
@@ -146,9 +165,14 @@ mod on {
 
     mod attach;
     mod e2e;
+    mod lifecycle;
+    mod lifecycle_lab;
+    mod lifecycle_review;
     mod looking;
     mod media;
+    mod phone;
     mod pickers;
+    mod recovery;
     mod source_identity;
     mod writes;
 

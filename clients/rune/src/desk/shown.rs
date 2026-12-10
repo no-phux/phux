@@ -10,6 +10,8 @@ use phux_protocol::ids::ResourceId;
 use super::{Desk, NoticeKind, Shown, WANTED_GRACE, input, sessions};
 
 pub(super) mod opening;
+#[cfg(feature = "opencode-view")]
+mod retire;
 pub(super) mod switch;
 
 // View leases end with their window, including an embedded native host.
@@ -387,12 +389,25 @@ impl Desk {
         };
         self.select_wanted_session(client, &target);
         // The old focus stays on screen if the layout still shows it.
-        if let Some(old) = self.connection.shown.take() {
+        let left_viewless = if let Some(old) = self.connection.shown.take() {
+            let viewless = old.view.is_none();
+            if viewless
+                && self.connection.layout.as_ref()
+                    == Some(&phux_client_core::layout::LayoutNode::Leaf(
+                        old.resource.clone(),
+                    ))
+            {
+                self.connection.layout =
+                    Some(phux_client_core::layout::LayoutNode::Leaf(target.clone()));
+            }
             self.remember_leaving(&old, &target);
             self.leaving(&old.resource, &target);
             self.connection.others.insert(old.resource, old.view);
             self.connection.painted.replace(None);
-        }
+            viewless
+        } else {
+            false
+        };
         self.activities.seen(&target);
         self.connection.shown = Some(Shown {
             resource: target,
@@ -411,6 +426,9 @@ impl Desk {
         self.tend_held();
         self.clear_passing_notice();
         self.say_link_moved();
+        if left_viewless {
+            crate::features::before_poll(self);
+        }
         self.generation += 1;
         true
     }

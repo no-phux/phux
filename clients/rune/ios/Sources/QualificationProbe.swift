@@ -29,6 +29,9 @@ final class QualificationProbe {
     private let session: String
     private let command: String
     private let marker: String
+    private let openCodePrompt: String?
+    private let openCodeQuestion: String?
+    private let openCodeAgent: String?
     private(set) var progress = QualificationProgress()
     private var backgroundFrames: UInt64?
     private var backgroundTerminal: String?
@@ -45,6 +48,13 @@ final class QualificationProbe {
     private var inputGate: Bool?
     var probeSnapshot: NSDictionary?
     private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
+    private lazy var openCodeJourney: QualificationOpenCode? = {
+        guard let prompt = openCodePrompt, let question = openCodeQuestion,
+              let agent = openCodeAgent else { return nil }
+        return QualificationOpenCode(agent: agent, prompt: prompt, question: question) {
+            [unowned self] in try write($0, name: $1)
+        }
+    }()
 
     func testInputContracts() async throws {
         #if targetEnvironment(simulator)
@@ -103,13 +113,28 @@ final class QualificationProbe {
             guard let at = arguments.firstIndex(of: flag), at + 1 < arguments.count else { return nil }
             return arguments[at + 1]
         }
-        guard let session = value("--qualification-session"),
-              let command = value("--qualification-input"),
-              let marker = value("--qualification-marker"), !marker.isEmpty else { return nil }
+        guard let session = value("--qualification-session") else { return nil }
+        let openCodePrompt = value("--qualification-opencode")
+        let openCodeQuestion = value("--qualification-opencode-question")
+        let openCodeAgent = value("--qualification-opencode-agent")
+        let command = value("--qualification-input") ?? ""
+        let marker = value("--qualification-marker") ?? ""
+        if openCodePrompt != nil {
+            guard let openCodeAgent, !openCodeAgent.isEmpty,
+                  let openCodeQuestion, !openCodeQuestion.isEmpty else { return nil }
+        } else {
+            guard !command.isEmpty, !marker.isEmpty else { return nil }
+        }
+        self.session = session
+        self.command = command
+        self.marker = marker
+        self.openCodePrompt = openCodePrompt
+        self.openCodeQuestion = openCodeQuestion
+        self.openCodeAgent = openCodeAgent
         resuming = arguments.contains("--qualification-resume")
         if resuming {
             pairingLink = nil; connectionEndpoint = nil
-            self.session = session; self.command = command; self.marker = marker
+            if openCodePrompt != nil { return nil }
             observeGlassSignal()
             return
         }
@@ -120,7 +145,6 @@ final class QualificationProbe {
             self.pairingLink = link
             self.connectionEndpoint = configuration["qualification_endpoint"] as? String
         } catch { return nil }
-        self.session = session; self.command = command; self.marker = marker
         observeGlassSignal()
         #else
         return nil
@@ -177,6 +201,15 @@ final class QualificationProbe {
 
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
         guard didPresent else { return }
+        if let journey = openCodeJourney {
+            guard let surface else { return }
+            do { try journey.observe(surface: surface, input: input) }
+            catch {
+                failure(error.localizedDescription)
+                try? write(["schema": 1, "error": error.localizedDescription], name: "rune-opencode.json")
+            }
+            return
+        }
         try recordResumedFrame(bridge, input: input)
         try recordGlass()
         try walk.observe(surface)

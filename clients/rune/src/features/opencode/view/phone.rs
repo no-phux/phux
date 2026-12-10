@@ -1,0 +1,113 @@
+//! Phone-preview chrome around session-view's own scrollable timeline.
+
+use phux_protocol::ids::ResourceId;
+use rune::{El, col, row, text};
+use session_view::{TimelineHost, palette::Pal};
+
+use super::{Seen, Stream, open_terminal, write_dock};
+use crate::desk::Desk;
+use crate::features::opencode::compose;
+use crate::ui::Size;
+use crate::ui::tokens::{Paint, Tokens, Voice, phone::page_margin};
+
+mod approval;
+
+pub(super) fn timeline(
+    desk: &Desk,
+    id: &ResourceId,
+    native: &str,
+    seen: Seen<'_>,
+    p: &Pal,
+    t: &Tokens,
+) -> El {
+    let title = desk
+        .session_title(native)
+        .filter(|title| !title.trim().is_empty())
+        .filter(|title| {
+            desk.addressable_of(id)
+                .is_none_or(|row| row.label != *title)
+        });
+    let writes = compose::writable(desk, id);
+    let header = row()
+        .key("opencode-phone-header")
+        .w_full()
+        .min_h(session_view::style::HEADER_H)
+        .items_center()
+        .px(page_margin())
+        .gap(t.space.s2)
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .children(title.map(|title| {
+                    text(title)
+                        .font(t.phone.caption.semibold())
+                        .color(t.roles.text.text.paint())
+                        .min_w(0.0)
+                        .truncate()
+                }))
+                .child(status(&connection(seen, writes), t)),
+        )
+        .children(open_terminal(desk, id, Size::SMALL, t));
+    session_view::diagram::prepare(desk);
+    col()
+        .key(format!("opencode-{id}"))
+        .role("region")
+        .label("OpenCode timeline")
+        .w_full()
+        .h_full()
+        .min_h(0.0)
+        .fill(t.roles.layer.ground.paint())
+        .children(refusal(desk, seen, t))
+        // A real sticky header lets session-view fade rows underneath it.
+        .child(session_view::timeline_area(
+            desk,
+            p,
+            native,
+            desk.transcript(native),
+            Vec::new(),
+            Some(header),
+        ))
+        .children(writes.then(|| phone_dock(desk, id, p, t)).flatten())
+}
+
+fn connection(seen: Seen<'_>, writes: bool) -> String {
+    let state = match seen {
+        Seen::Open(Stream::Connecting) => "Connecting…",
+        Seen::Open(Stream::Live) => "Live",
+        Seen::Open(Stream::Down) | Seen::Looking => "Reconnecting…",
+        Seen::Stopped(_) => "Not connected",
+    };
+    if writes {
+        state.to_owned()
+    } else {
+        format!("Read-only · {state}")
+    }
+}
+
+fn phone_dock(desk: &Desk, id: &ResourceId, p: &Pal, t: &Tokens) -> Option<El> {
+    let phone = desk.phone.as_ref()?;
+    let dock =
+        approval::panel(desk, t, phone.stage[1]).unwrap_or_else(|| write_dock(desk, id, p, t));
+    Some(dock.live_offset(phone.ride.lag()))
+}
+
+fn status(words: &str, t: &Tokens) -> El {
+    text(words)
+        .font(t.phone.caption)
+        .color(t.roles.text.dim.paint())
+        .wrap()
+}
+
+fn refusal(desk: &Desk, seen: Seen<'_>, t: &Tokens) -> Option<El> {
+    let Seen::Stopped(why) = seen else {
+        return None;
+    };
+    Some(
+        col()
+            .w_full()
+            .px(page_margin())
+            .pt(t.space.s2)
+            .child(status(&why.sentence(desk.machines.label()), t)),
+    )
+}

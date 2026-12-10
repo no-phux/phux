@@ -188,6 +188,13 @@ impl Run<'_> {
             }
         }
         let text = std::fs::read_to_string(notices.join("THIRD-PARTY-NOTICES.txt"))?;
+        for crate_name in ["session-view", "opencode-kit"] {
+            if !text.contains(crate_name) {
+                return Err(fail(format!(
+                    "the archive's notices do not name {crate_name}"
+                )));
+            }
+        }
         if !text.contains("@lobehub/icons — Claude, Codex and OpenCode identity marks") {
             return Err(fail("the archive has no identity asset attribution"));
         }

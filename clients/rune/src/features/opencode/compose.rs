@@ -67,6 +67,10 @@ pub(super) struct Compose {
     pub(super) outgoing: HashMap<String, Outgoing>,
     /// Open permissions and questions, as the servers told of them.
     pub(super) pending: Vec<Pending>,
+    /// Monotonic local generation per open form id, so a settled-and-reopened
+    /// form with the same id gets a distinct native target identity.
+    form_generations: HashMap<String, u64>,
+    next_form_generation: u64,
     /// Each session OpenCode named, and its parent: a subagent's request
     /// shows on its root's pane.
     pub(super) parents: HashMap<String, Option<String>>,
@@ -86,10 +90,20 @@ pub(super) struct Compose {
     /// keeping: only its `files` are used).
     pub(super) attached: ComposerState,
     /// Files read off the window's thread, as they land.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     reads: attach::Reads,
     /// Files are being dragged over the pane that writes.
     pub(super) drop_over: bool,
+    /// Sessions whose last prompt may or may not have reached OpenCode: the
+    /// connection ended before it confirmed the attempt. Nothing is
+    /// replayed on its own.
+    unconfirmed: HashSet<String>,
 }
+
+/// What a pane says about a prompt whose delivery the lost connection never
+/// confirmed.
+pub(super) const UNCONFIRMED: &str =
+    "Delivery unconfirmed: the connection closed. Check the timeline before sending again.";
 
 impl std::fmt::Debug for Compose {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -104,20 +118,113 @@ impl std::fmt::Debug for Compose {
     }
 }
 
+impl Compose {
+    pub(super) fn sending(&self, session: &str) -> bool {
+        matches!(self.outgoing.get(session), Some(Outgoing::Sending { .. }))
+    }
+
+    pub(super) fn form_generation(&self, id: &str) -> u64 {
+        self.form_generations.get(id).copied().unwrap_or(0)
+    }
+
+    /// Cancel preedit (and optionally blur) on `session`'s draft directly,
+    /// without allocating a draft entry or touching any other session.
+    pub(super) fn clear_draft_input(&mut self, session: &str, blur: bool) -> bool {
+        let Some(edit) = self.drafts.get_mut(session) else {
+            return false;
+        };
+        if !(edit.is_composing() || blur && edit.focused) {
+            return false;
+        }
+        edit.cancel_composition();
+        if blur {
+            edit.focused = false;
+        }
+        true
+    }
+
+    /// Whether any retained prompt draft (or spare) other than `keep_session`
+    /// currently holds focus or transient preedit.
+    pub(super) fn has_unmounted_draft_input(&self, keep_session: Option<&str>) -> bool {
+        self.spare.focused
+            || self.spare.is_composing()
+            || self.drafts.iter().any(|(session, edit)| {
+                keep_session != Some(session.as_str()) && (edit.focused || edit.is_composing())
+            })
+    }
+
+    /// Blur and cancel preedit on every retained prompt draft (and spare)
+    /// except `keep_session`, preserving committed draft text.
+    pub(super) fn retire_draft_inputs(&mut self, keep_session: Option<&str>) -> bool {
+        let mut retired = false;
+        for (session, edit) in &mut self.drafts {
+            if keep_session != Some(session.as_str()) && (edit.focused || edit.is_composing()) {
+                edit.focused = false;
+                edit.cancel_composition();
+                retired = true;
+            }
+        }
+        if self.spare.focused || self.spare.is_composing() {
+            self.spare.focused = false;
+            self.spare.cancel_composition();
+            retired = true;
+        }
+        retired
+    }
+
+    /// Whether `session`'s last attempt may or may not have reached OpenCode.
+    pub(super) fn unconfirmed(&self, session: &str) -> bool {
+        self.unconfirmed.contains(session)
+    }
+
+    pub(super) fn has_connection_state(&self) -> bool {
+        !self.outgoing.is_empty()
+            || !self.pending.is_empty()
+            || !self.parents.is_empty()
+            || !self.replying.is_empty()
+            || !self.stopping.is_empty()
+            || self.shown.is_some()
+            || !self.note.is_empty()
+            || self.drop_over
+    }
+
+    #[cfg(test)]
+    pub(super) fn draft_for(&self, session: &str) -> Option<&str> {
+        self.drafts.get(session).map(|edit| edit.text.as_str())
+    }
+}
+
 /// The pane in front, its session and its write lane, while it holds an
 /// endpoint.
 fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
     let oc = &desk.features.opencode;
-    let id = oc.front.as_ref()?;
+    let id = writable_front(desk)?;
     let session = oc.active.clone()?;
     Some((session, oc.live.writer(id)?))
 }
 
-/// Whether pane `id` may write: it is the one in front, and the phux
-/// server handed it its session's endpoint.
+/// Whether pane `id` may write: it is the one in front on a qualified,
+/// attached server incarnation, and the phux server handed it its endpoint.
 pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
+    if !desk.opencode_source_qualified() {
+        return false;
+    }
     let oc = &desk.features.opencode;
-    oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
+    desk.shown_resource() == Some(id)
+        && oc.front.as_ref() == Some(id)
+        && oc
+            .active
+            .as_deref()
+            .is_some_and(|native| super::view::drawn(desk, id) == Some(native))
+        && oc.live.writer(id).is_some()
+}
+
+pub(super) fn writable_front(desk: &Desk) -> Option<&ResourceId> {
+    desk.features
+        .opencode
+        .front
+        .as_ref()
+        .filter(|id| writable(desk, id))
 }
 
 /// phux's ACP host for agent session `id`, when it runs it: its parent
@@ -142,13 +249,37 @@ pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
     acp(desk, id).is_some_and(|(_, asking, turn)| asking || turn)
 }
 
-/// phux's own question for this pane's session, drawn where the dock
-/// goes: the same draft, buttons and receipts as its Inbox row.
-pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {
+/// The prompt handles Done in its own toolbar. Any other foreground
+/// surface, including an ACP question, keeps its own keyboard controls.
+pub(super) fn inline_phone_controls(desk: &Desk) -> bool {
+    if !crate::desk::native_input::feature_input_allowed(desk) {
+        return false;
+    }
+    let Some(id) = writable_front(desk) else {
+        return false;
+    };
+    dock::question::id(desk).is_none() && acp_showing(desk, id).is_none()
+}
+
+/// Parent terminal whose ACP question panel currently replaces `session-view`'s
+/// composer/dock on pane `id` (the single seam shared by rendering and native
+/// input routing).
+pub(super) fn acp_showing(desk: &Desk, id: &ResourceId) -> Option<ResourceId> {
+    if desk.inbox.open || !writable(desk, id) {
+        return None;
+    }
     let (terminal, asking, _) = acp(desk, id)?;
     if !asking {
         return None;
     }
+    desk.inbox.questions.ask(&terminal)?;
+    Some(terminal)
+}
+
+/// phux's own question for this pane's session, drawn where the dock
+/// goes: the same draft, buttons and receipts as its Inbox row.
+pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {
+    let terminal = acp_showing(desk, id)?;
     let ask = desk.inbox.questions.ask(&terminal)?;
     Some(crate::ui::questions::panel(desk, &terminal, &ask, t))
 }
@@ -166,6 +297,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();
     if shown == desk.features.opencode.compose.shown {
+        super::native_fields::sync_question_focus(desk, tx);
         return changed;
     }
     changed = true;
@@ -178,6 +310,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
         Some(_) => tx.focus(permission::PERMISSION_FOCUS, true),
         None => {}
     }
+    super::native_fields::sync_question_focus(desk, tx);
     changed
 }
 
@@ -224,7 +357,7 @@ const APPROVE: [&str; 2] = ["perm-once", "perm-always"];
 
 /// Plain Return or Space on Allow is swallowed before the button sees it,
 /// and every key that repeats is: an approval is a press or the chord.
-fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let on_approve = tx.focused().is_some_and(|key| APPROVE.contains(&key));
     let activates = matches!(ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == " ");
     on_approve && activates && (tx.key_repeat() || !decision_chord(ev, tx))

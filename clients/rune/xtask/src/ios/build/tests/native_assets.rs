@@ -176,6 +176,88 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
 }
 
 #[test]
+fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
+    let manifest: toml::Table =
+        toml::from_str(&fs::read_to_string(paths::rune().join("Cargo.toml")).unwrap()).unwrap();
+    let features = manifest
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .expect("rune features");
+    let default: Vec<&str> = features
+        .get("default")
+        .and_then(toml::Value::as_array)
+        .expect("the shipping default")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(
+        default,
+        ["opencode-view"],
+        "the shipping graph links the timeline"
+    );
+    for opt_in in ["plugin-ui", "native-qualification"] {
+        assert!(
+            features.get(opt_in).is_some() && !default.contains(&opt_in),
+            "{opt_in} stays opt-in"
+        );
+    }
+
+    let bridge: toml::Table =
+        toml::from_str(&fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap())
+            .unwrap();
+    let opencode = bridge
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .and_then(|features| features.get("opencode-view"))
+        .and_then(toml::Value::as_array)
+        .expect("the bridge's explicit opencode-view alias");
+    assert!(
+        opencode
+            .iter()
+            .any(|value| value.as_str() == Some("phux-rune/opencode-view")),
+        "the bridge keeps an explicit alias: {opencode:?}"
+    );
+
+    let workflow =
+        fs::read_to_string(paths::repo().join(".github/workflows/rune-build.yml")).unwrap();
+    for target in ["--target simulator", "--target device"] {
+        let build = workflow
+            .lines()
+            .find(|line| line.contains(target))
+            .unwrap_or_else(|| panic!("the {target} build"));
+        assert!(
+            !build.contains("--features"),
+            "the ordinary {target} build passes no feature flag: {build}"
+        );
+    }
+    let assertions = workflow
+        .lines()
+        .skip_while(|line| !line.contains("Assert native OpenCode bridge link and notices"))
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with("- name:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for app in ["ios-simulator", "ios-device"] {
+        let app_path = format!("$RUNNER_TEMP/{app}/Phux Rune.app");
+        assert!(
+            assertions.contains(app_path.as_str()),
+            "the {app} bundle's notices are asserted: {assertions}"
+        );
+    }
+    for crate_name in ["session-view", "opencode-kit"] {
+        let grep = format!("grep -Fq '{crate_name}'");
+        assert!(
+            assertions.contains(grep.as_str()) && assertions.contains("THIRD-PARTY-NOTICES.txt"),
+            "the {crate_name} notice is asserted: {assertions}"
+        );
+    }
+    assert!(
+        !assertions.contains("build.json"),
+        "the notices prove the link, not build.json.features: {assertions}"
+    );
+}
+
+#[test]
 fn privacy_manifest_covers_first_party_preferences_and_embedded_runtime() {
     let manifest: Dictionary =
         plist::from_file(paths::ios().join("Tailnet/PrivacyInfo.xcprivacy")).unwrap();

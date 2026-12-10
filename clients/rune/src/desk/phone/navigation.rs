@@ -139,6 +139,10 @@ impl Desk {
         self.phone.as_ref()?.page
     }
 
+    pub(crate) fn phone_sessions_open(&self) -> bool {
+        self.phone_page() == Some(Page::Sessions)
+    }
+
     pub fn open_phone_sessions(&mut self) {
         self.open_phone_navigation(Page::Sessions);
     }

@@ -29,7 +29,7 @@ const CONNECTION_FIELDS: usize = 65;
 /// reference: the phone state is a field, held by `DESK_FIELDS`, and words in
 /// comments and tests are not coupling. Counting every `phone` word instead
 /// would read about a thousand mostly harmless sites.
-const PHONE_REFERENCES: usize = 82;
+const PHONE_REFERENCES: usize = 81;
 
 /// Times production code outside `src/features/` names one feature module
 /// in a path (`features::opencode`, `use crate::features::{changes, ..}`,

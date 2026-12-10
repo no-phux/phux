@@ -146,8 +146,9 @@ jobs:
     if: inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')
     runs-on: macos-26
     # A cold macOS + simulator + device build still has to qualify both
-    # transports. Sixty minutes can expire after QUIC, during the WSS pass.
-    timeout-minutes: 90
+    # transports; the independent OpenCode journey boots the simulator twice
+    # more. Sixty minutes can expire after QUIC, during the WSS pass.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,6 +165,19 @@ jobs:
           printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
           chmod +x "$RUNNER_TEMP/zig-no-git"
           echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
+      # Use the official OpenCode CLI archive, not a mutable installer or a
+      # user's HOME/PATH.
+      - name: Install pinned OpenCode CLI
+        run: |
+          mkdir -p "$RUNNER_TEMP/rune-opencode"
+          cd "$RUNNER_TEMP/rune-opencode"
+          curl -fsSL --retry 3 -o opencode.tgz \
+            https://registry.npmjs.org/@opencode/cli-darwin-arm64/-/cli-darwin-arm64-2.5.1.tgz
+          echo '32b62fecc991978581e68d95a3f07826b7d1311d69bdbecca1db926f4b96067819f274b467134a32cad380abff99c644b48c00397ccdaba6a64082e7780b3155  opencode.tgz' \
+            | shasum -a 512 -c -
+          tar -xOf opencode.tgz package/bin/opencode > opencode
+          chmod +x opencode
+          ./opencode --version | grep -Fx 'opencode v2.5.1'
       # Clippy and `cargo xtask ios build` share clients/rune/target, including
       # libghostty-vt-sys. Qualify's `cargo build -p phux` uses the root
       # target. cache-on-failure stays off: save-if is fixed when the step
@@ -185,11 +199,22 @@ jobs:
           cargo fmt --manifest-path clients/rune/Cargo.toml --all --check
           cargo clippy --locked --manifest-path clients/rune/Cargo.toml -p phux-rune-ios \
             --target aarch64-apple-ios-sim -- -D warnings
+          cargo clippy --locked --manifest-path clients/rune/Cargo.toml -p phux-rune-ios \
+            --target aarch64-apple-ios-sim --features opencode-view -- -D warnings
       - name: Build native simulator app and device bundle
         run: |
           cd clients/rune
+          # The ordinary graph links OpenCode's timeline in both bundles, so
+          # neither build passes a feature flag. The lab still stays off.
           cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
+      - name: Assert native OpenCode bridge link and notices
+        run: |
+          for app in "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+                     "$RUNNER_TEMP/ios-device/Phux Rune.app"; do
+            grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
+            grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+          done
       - name: Test native tailnet trust, SSH and cancellation
         run: |
           helper="$RUNNER_TEMP/ios-simulator/tailnet"
@@ -208,6 +233,16 @@ jobs:
             --phux "$phux" --out "$RUNNER_TEMP/ios-qualification/quic"
           cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
             --phux "$phux" --transport wss --out "$RUNNER_TEMP/ios-qualification/wss"
+      - name: Qualify the native OpenCode journey over QUIC and WSS
+        run: |
+          phux="$PWD/target/debug/phux"
+          opencode="$RUNNER_TEMP/rune-opencode/opencode"
+          cd clients/rune
+          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --phux "$phux" --opencode "$opencode" --out "$RUNNER_TEMP/ios-qualification/opencode-quic"
+          cargo xtask ios qualify --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+            --phux "$phux" --transport wss --opencode "$opencode" \
+            --out "$RUNNER_TEMP/ios-qualification/opencode-wss"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

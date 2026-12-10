@@ -12,8 +12,8 @@
 //! Intents metadata (`intents`). Linux: phux-rune-VERSION-linux-ARCH.tar.gz with the binary,
 //! README, licenses, and the menu entry and icon the installer registers.
 //! Each archive gets a `.sha256` beside it. `PHUX_RUNE_FEATURES` names
-//! optional Cargo features (`opencode-view`, `plugin-ui`); the notices
-//! follow the same graph.
+//! extra Cargo features (`plugin-ui`); the shipping graph already links
+//! `opencode-view`, and the notices follow the same graph.
 
 use std::path::{Path, PathBuf};
 

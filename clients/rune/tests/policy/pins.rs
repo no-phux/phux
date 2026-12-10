@@ -11,7 +11,7 @@ use toml::{Table, Value};
 
 const UPSTREAM: &str = "https://github.com/anomalyco/rune";
 
-/// Direct Rune crates (`rune-knobs` for the optional `opencode-view`,
+/// Direct Rune crates (`rune-knobs` for the shipping `opencode-view`,
 /// `rune-psychoscript` for the optional `plugin-ui`).
 const DIRECT: &[&str] = &[
     "rune",
@@ -29,7 +29,7 @@ const DIRECT: &[&str] = &[
 const PSYCHOSCRIPT: &str = "https://github.com/anomalyco/psychoscript";
 
 /// opencode-rune (MIT), whose `session-view` draws an OpenCode timeline
-/// under the optional `opencode-view` feature. Its crates come from one
+/// in the shipping `opencode-view` graph. Its crates come from one
 /// commit, and that commit's own Rune pin must be ours: a git dependency
 /// brings its Rune with it, and two revisions would link two Runes.
 const OPENCODE_RUNE: &str = "https://github.com/anomalyco/opencode-rune";

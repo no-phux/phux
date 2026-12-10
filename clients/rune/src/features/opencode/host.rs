@@ -2,6 +2,8 @@
 //! `Desk::features.opencode`; these are its accessors and the callbacks
 //! the timeline uses. The composer and the docks are `compose`'s.
 
+use std::collections::HashMap;
+
 use opencode_kit::model::Transcript;
 use rune::Tx;
 use rune_knobs::Knobs;
@@ -53,6 +55,40 @@ impl TimelineHost for Desk {
         self.features.opencode.titles.get(session).cloned()
     }
 
+    fn user_menu(
+        &self,
+        p: &session_view::palette::Pal,
+        _session: &str,
+        id: &str,
+        body: &str,
+        _pending: bool,
+    ) -> Option<rune::El> {
+        // The desktop corner action overlays the first line instead of
+        // reserving space. Keep long commands readable on the phone.
+        if self.phone.is_some() {
+            return None;
+        }
+        session_view::timeline::default_user_menu(self, p, id, body)
+    }
+
+    fn wrap_code_blocks(&self) -> bool {
+        self.phone.is_some()
+    }
+
+    fn code_wrap_overrides(&self) -> Option<&HashMap<String, bool>> {
+        let overrides = &self.features.opencode.code_wrap;
+        (!overrides.is_empty()).then_some(overrides)
+    }
+
+    fn set_code_wrap_override(&mut self, key: String, wrap: Option<bool>) {
+        let overrides = &mut self.features.opencode.code_wrap;
+        if let Some(wrap) = wrap {
+            overrides.insert(key, wrap);
+        } else {
+            overrides.remove(&key);
+        }
+    }
+
     fn is_session_stopped(&self, session: &str) -> bool {
         self.features.opencode.compose.stopping(session)
     }
@@ -62,7 +98,7 @@ impl TimelineHost for Desk {
     }
 
     fn focus_composer(&mut self, tx: &mut Tx) {
-        if self.features.opencode.front.is_some() {
+        if super::compose::writable_front(self).is_some() {
             use session_view::composer::ComposerHost as _;
             self.composer_edit_mut().focused = true;
             tx.focus("prompt", false);
