@@ -88,7 +88,9 @@ impl Desk {
             .and_then(|chord| self.features.keys.plugin(chord))
             .cloned()
         {
-            self.invoke_plugin_key(&plugin, &id);
+            if !crate::features::bound(self, &plugin, &id) {
+                self.invoke_plugin_key(&plugin, &id);
+            }
             return true;
         }
         if let Some(taken) = self.held_control_key(event, action, tx) {

@@ -17,6 +17,7 @@ use crate::palette::Item;
 use crate::ui::tokens::Tokens;
 
 pub(crate) mod changes;
+pub(crate) mod lua;
 pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
@@ -32,6 +33,7 @@ const ALL: &[&dyn Feature] = &[
     &changes::Hooks,
     &opened::Hooks,
     &status_item::Hooks,
+    &lua::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -138,6 +140,15 @@ pub(crate) trait Feature {
 
     /// Run the palette row `id` picked; true when it was this feature's.
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
+        false
+    }
+
+    /// Add the feature's chords to the window's keymap as it is rebuilt.
+    fn keys(&self, _desk: &Desk, _keys: &mut crate::keys::Keymap) {}
+
+    /// The keymap matched a chord bound to the plugin `plugin`'s action
+    /// `id`: true when the feature ran it.
+    fn bound(&self, _desk: &mut Desk, _plugin: &str, _id: &str) -> bool {
         false
     }
 
@@ -487,6 +498,11 @@ pub(crate) fn palette_run(desk: &mut Desk, id: &str, tx: &mut Tx) {
     }
 }
 
+/// A chord the keymap gave to `plugin`'s `id`: true when a feature ran it.
+pub(crate) fn bound(desk: &mut Desk, plugin: &str, id: &str) -> bool {
+    ALL.iter().any(|feature| feature.bound(desk, plugin, id))
+}
+
 /// The window's feature state: the one `Desk` field a feature under
 /// `src/features/` keeps window-scoped state in. A feature with state of its
 /// own adds a field here, never to `Desk` (DEVELOP.md, "Shape").
@@ -501,16 +517,15 @@ impl Features {
 
 impl Desk {
     /// The window's keys from `[rune]` as it now stands, plugins' own
-    /// shortcuts kept where they still fit.
+    /// shortcuts kept where they still fit, and the features' keys.
     pub(crate) fn reload_keys(&mut self) {
-        #[cfg_attr(
-            not(any(target_os = "linux", target_os = "macos")),
-            expect(unused_mut, reason = "plugins add keys on the desktop")
-        )]
         let mut keys = crate::keys::Keymap::from_file(&self.file);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(snapshot) = &self.plugins.actions.snapshot {
             plugins::catalog::plugin_defaults(&mut keys, snapshot);
+        }
+        for feature in ALL {
+            feature.keys(self, &mut keys);
         }
         self.features.keys = keys;
     }
@@ -538,4 +553,6 @@ pub(crate) struct Features {
     pub(crate) menu_bar: crate::desk::MenuBar,
     /// The menu bar icon and the picks from its menu.
     pub(crate) status_item: status_item::StatusItem,
+    /// `[lua] init`'s worker and what the file declared.
+    pub(crate) lua: lua::Lua,
 }

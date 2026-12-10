@@ -75,6 +75,33 @@ impl Keymap {
         }
     }
 
+    /// A key the person's own Lua file binds: like a `[rune.keys]` line,
+    /// it takes the chord from a built-in command, but `[rune.keys]` keeps
+    /// what it names. Binding a chord again replaces it.
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    pub(crate) fn bind_plugin(&mut self, chord: &str, plugin: &str, action: &str) {
+        if chord.parse::<rune::Shortcut>().is_err() {
+            return;
+        }
+        let chord = canonical(chord);
+        if self.explicit.contains(&chord) {
+            return;
+        }
+        self.plugins
+            .insert(chord.clone(), (plugin.to_owned(), action.to_owned()));
+        self.unbind_default(&chord);
+    }
+
+    /// Take `chord` from the built-in command it runs, unless `[rune.keys]`
+    /// names it.
+    #[cfg(any(test, target_os = "linux", target_os = "macos"))]
+    pub(crate) fn unbind_default(&mut self, chord: &str) {
+        let chord = canonical(chord);
+        if !self.explicit.contains(&chord) && !self.user.iter().any(|(key, _)| *key == chord) {
+            self.user.push((chord, None));
+        }
+    }
+
     #[cfg(any(test, target_os = "linux", target_os = "macos"))]
     pub(crate) fn occupied(&self) -> std::collections::BTreeSet<String> {
         let mut occupied = self.explicit.clone();

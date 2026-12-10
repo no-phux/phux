@@ -94,6 +94,9 @@ phux-wire-fixtures = { path = "../../crates/phux-wire-fixtures" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 phux-plugin = { path = "../../crates/phux-plugin" }
+# The Rex-compatible Lua runtime behind `[lua] init` (src/features/lua): the
+# core alone, without the phux client library its `phux` feature brings.
+phux-lua = { path = "../../crates/phux-lua", default-features = false }
 # The plugin UI tier's JavaScript engine (`plugin-ui`, above): MIT, a crate
 # of Rune's workspace at our Rune pin, with psychoscript from the commit
 # that Rune revision names (tests/policy/pins.rs). No `watch`: its `notify`

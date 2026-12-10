@@ -107,6 +107,27 @@ leaves the screen. Errors from an action show on the status bar.
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.
 
+## In the desktop app
+
+The desktop app on macOS and Linux loads the same file when it opens, on
+a Lua thread of its own:
+
+- Its actions are rows in the command palette, each showing its key.
+- A key without a mode and with one chord binds in the app. It takes
+  the chord from the app's own command, as a `[rune.keys]` line does, and a
+  `[rune.keys]` line for that chord wins. Mode keys and sequences such as
+  `ctrl+b>c` stay with the terminal client.
+- `rex.unbind` frees the app's own chord.
+- `rex.ui.pick` and `rex.ui.input` open the app's picker sheet. Typing
+  filters a pick; with `multiple`, Tab ticks an item.
+- Splits, focus, resizing, zoom, tabs, sessions, and the palette run the
+  app's own commands. `pane.send_key`, floating panes, and focusing a pane
+  or tab by id are not available.
+- An error from an action, and a `warn` or `error` log line, shows as a
+  notice. Other log lines go to the app's event log.
+- Server calls fail with `unsupported` for now: Lua in the app has no
+  server connection yet.
+
 ## From a shell
 
 ```sh
