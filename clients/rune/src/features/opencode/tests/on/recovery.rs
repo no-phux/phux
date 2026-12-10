@@ -232,3 +232,149 @@ fn a_late_failure_never_undoes_a_confirmed_queue_or_delivery() {
         assert!(lanes.taken().is_empty(), "nothing is replayed");
     }
 }
+
+#[test]
+fn an_endpoint_recheck_replacement_recovers_only_unconfirmed_input() {
+    for confirmed in [false, true] {
+        let (_replica, mut rt, old) = writing(false);
+        let id = send_with_file(&mut rt, &old, "Check before sending again", "notes.txt");
+        if confirmed {
+            old.event(
+                &mut rt,
+                "session.inbox.enqueued",
+                json!({ "sessionID": NATIVE, "inboxID": id }),
+            );
+        }
+
+        let (replacement, _) = rt
+            .state
+            .features
+            .opencode
+            .live
+            .plug(&agent(), "http://127.0.0.1:9");
+        settle(&mut rt);
+        let compose = &rt.state.features.opencode.compose;
+        assert!(!compose.sending(NATIVE));
+        assert_eq!(compose.unconfirmed(NATIVE), !confirmed);
+        assert_eq!(
+            compose.draft_for(NATIVE),
+            Some(if confirmed {
+                ""
+            } else {
+                "Check before sending again"
+            })
+        );
+        assert_eq!(attached(&rt).len(), usize::from(!confirmed));
+        assert_eq!(
+            matches!(compose.outgoing.get(NATIVE), Some(Outgoing::Queued { .. })),
+            confirmed
+        );
+        assert!(
+            replacement.try_recv().is_err(),
+            "never replay automatically"
+        );
+    }
+}
+
+#[test]
+fn an_endpoint_replacement_preserves_a_newer_draft_and_file() {
+    let (_, mut rt, old) = writing(false);
+    send_with_file(&mut rt, &old, "Older attempt", "older.txt");
+    rt.update(|d, _| {
+        assert!(d.composer_paste_attachment(Attachment {
+            mime: "text/plain".to_owned(),
+            name: "newer.txt".to_owned(),
+            bytes: b"newer".to_vec().into(),
+            media: None,
+        }));
+        *d.composer_edit_mut() = rune::TextEdit::new("Newer draft");
+    });
+    let (new, _) = rt
+        .state
+        .features
+        .opencode
+        .live
+        .plug(&agent(), "http://127.0.0.1:9");
+    settle(&mut rt);
+    assert_eq!(draft(&rt), "Newer draft");
+    assert_eq!(
+        attached(&rt)
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect::<Vec<_>>(),
+        ["newer.txt"]
+    );
+    assert!(rt.state.features.opencode.compose.unconfirmed(NATIVE));
+    assert!(new.try_recv().is_err());
+}
+
+#[test]
+fn a_receipt_already_queued_wins_over_an_endpoint_refusal_in_the_same_poll() {
+    use phux_client_runtime::control::EndpointError;
+    use std::time::{Duration, Instant};
+
+    let (_, mut rt, old) = writing(false);
+    let id = send_with_file(&mut rt, &old, "Already accepted", "notes.txt");
+    old.say(
+        &mut rt,
+        Incoming::StreamDown(WireError::new("GET", "/api/event", WireKind::TimedOut)),
+    );
+    let live = &mut rt.state.features.opencode.live;
+    let (_, ask) = live
+        .due(Instant::now() + Duration::from_secs(5))
+        .pop()
+        .unwrap();
+    old.enqueue(Incoming::PromptAccepted {
+        session: NATIVE.to_owned(),
+        id,
+    });
+    live.answerer(agent(), ask)(Err(EndpointError::Unsupported));
+    settle(&mut rt);
+    let compose = &rt.state.features.opencode.compose;
+    assert!(!compose.sending(NATIVE));
+    assert!(
+        !compose.unconfirmed(NATIVE),
+        "already confirmed, not uncertain"
+    );
+    assert_eq!(compose.draft_for(NATIVE), Some(""));
+}
+
+#[test]
+fn stale_receipts_do_not_unlock_the_current_stop_or_answer() {
+    use session_view::dock::DockHost as _;
+
+    let (_, mut rt, lanes) = writing(false);
+    lanes.event(
+        &mut rt,
+        "permission.asked",
+        json!({
+            "id": "perm_1", "sessionID": NATIVE,
+            "action": "read", "resources": ["notes.txt"], "message": "Read notes.txt",
+        }),
+    );
+    rt.update(|d, tx| {
+        d.composer_stop(tx);
+        d.dock_reply_permission("perm_1", "once");
+    });
+    assert_eq!(lanes.taken().len(), 2);
+    let oc = &mut rt.state.features.opencode;
+    let current = oc.live.conn_generation(&agent()).unwrap();
+    let stop = Incoming::InterruptAcknowledged {
+        session: NATIVE.to_owned(),
+        interrupted: true,
+    };
+    let refused = Incoming::Failed(refused(
+        404,
+        &format!("/api/session/{NATIVE}/permission/perm_1/reply"),
+    ));
+    for event in [&stop, &refused] {
+        assert!(!oc.compose.hear(event, current + 1, |_| false));
+    }
+    assert!(oc.compose.stopping(NATIVE));
+    assert!(rt.state.dock_busy("perm_1"));
+    let oc = &mut rt.state.features.opencode;
+    assert!(oc.compose.hear(&stop, current, |_| false));
+    assert!(oc.compose.hear(&refused, current, |_| false));
+    assert!(!oc.compose.stopping(NATIVE));
+    assert!(!rt.state.dock_busy("perm_1"));
+}

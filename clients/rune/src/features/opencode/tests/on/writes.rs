@@ -25,8 +25,12 @@ impl Lanes {
     }
 
     pub(super) fn say(&self, rt: &mut Runtime<Desk>, m: Incoming) {
-        self.said.send(m).unwrap();
+        self.enqueue(m);
         settle(rt);
+    }
+
+    pub(super) fn enqueue(&self, m: Incoming) {
+        self.said.send(m).unwrap();
     }
 
     pub(super) fn event(&self, rt: &mut Runtime<Desk>, ty: &str, data: serde_json::Value) {

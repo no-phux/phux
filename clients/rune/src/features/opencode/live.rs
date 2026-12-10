@@ -76,6 +76,13 @@ pub(super) enum Seen<'a> {
     Stopped(&'a Why),
 }
 
+/// The exact endpoint connection a pane handed a write to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ReceiptLane {
+    pub(super) pane: ResourceId,
+    pub(super) generation: u64,
+}
+
 /// Where one shown pane's session stands.
 #[derive(Debug)]
 enum Reach {
@@ -83,11 +90,28 @@ enum Reach {
     Due { at: Instant, why: Option<Why> },
     /// Asked; the answer comes on [`Live::answers`].
     Asking { why: Option<Why> },
+    /// Rechecking authorization. Keep the old receipt inbox until the
+    /// answer settles, but do not send new writes through it.
+    Rechecking { url: String, generation: u64 },
     /// Refused, and asking again won't change that until the pane is
     /// shown again.
     Stopped { why: Why },
     /// Following the session on the connection to `url`.
     Open { url: String },
+}
+
+impl Reach {
+    fn receipt_url(&self) -> Option<&str> {
+        match self {
+            Self::Open { url } | Self::Rechecking { url, .. } => Some(url),
+            _ => None,
+        }
+    }
+
+    fn follows(&self, url: &str, generation: u64) -> bool {
+        self.receipt_url() == Some(url)
+            && !matches!(self, Self::Rechecking { generation: old, .. } if *old != generation)
+    }
 }
 
 #[derive(Debug)]
@@ -226,39 +250,48 @@ impl Live {
 
     /// Drop each connection no pane follows a session on.
     fn prune(&mut self) {
-        let used: HashSet<&str> = self
-            .panes
-            .values()
-            .filter_map(|pane| match &pane.reach {
-                Reach::Open { url } => Some(url.as_str()),
-                _ => None,
-            })
-            .collect();
-        self.conns.retain(|url, _| used.contains(url.as_str()));
+        let panes = &self.panes;
+        self.conns.retain(|url, conn| {
+            let follows = |pane: &Pane| pane.reach.follows(url, conn.generation);
+            conn.sessions.retain(|session| {
+                panes
+                    .values()
+                    .filter(|pane| follows(pane))
+                    .any(|pane| &pane.native == session)
+            });
+            panes.values().any(follows)
+        });
     }
 
     /// The panes due an ask at `now`, each marked asked under a fresh
     /// number; a connection whose stream has been down a while asks again
     /// for each of its panes.
     pub(super) fn due(&mut self, now: Instant) -> Vec<(ResourceId, u64)> {
-        let rechecked: Vec<String> = self
+        let rechecked: HashMap<String, u64> = self
             .conns
             .iter_mut()
             .filter(|(_, conn)| conn.recheck.is_some_and(|at| at <= now))
             .map(|(url, conn)| {
                 conn.recheck = None;
                 conn.rechecks += 1;
-                url.clone()
+                (url.clone(), conn.generation)
             })
             .collect();
         let mut asks = Vec::new();
         for (id, pane) in &mut self.panes {
-            let why = match &mut pane.reach {
-                Reach::Due { at, why } if *at <= now => why.take(),
-                Reach::Open { url } if rechecked.contains(url) => None,
+            pane.reach = match &mut pane.reach {
+                Reach::Due { at, why } if *at <= now => Reach::Asking { why: why.take() },
+                Reach::Open { url } => {
+                    let Some(&generation) = rechecked.get(url) else {
+                        continue;
+                    };
+                    Reach::Rechecking {
+                        url: url.clone(),
+                        generation,
+                    }
+                }
                 _ => continue,
             };
-            pane.reach = Reach::Asking { why };
             self.next_ask += 1;
             self.asks.insert(id.clone(), self.next_ask);
             asks.push((id.clone(), self.next_ask));
@@ -290,6 +323,7 @@ impl Live {
     /// Pane `id` can't connect, for `why`: asked again after a backoff
     /// when that may help.
     pub(super) fn stop(&mut self, id: &ResourceId, why: Why, now: Instant) {
+        self.finish_ask(id);
         let Some(pane) = self.panes.get_mut(id) else {
             return;
         };
@@ -309,6 +343,7 @@ impl Live {
     /// while its credential stays the same and replaced (asking each of its
     /// sessions again) when it changes.
     pub(super) fn connect(&mut self, id: &ResourceId, target: Target, waker: Option<&Waker>) {
+        self.finish_ask(id);
         let Some(pane) = self.panes.get_mut(id) else {
             return;
         };
@@ -323,7 +358,14 @@ impl Live {
             .get(&url)
             .is_some_and(|conn| conn.secret == target.secret);
         if !kept {
-            let sessions = self.conns.remove(&url).map_or_default(|old| old.sessions);
+            let sessions = self
+                .panes
+                .values()
+                .filter_map(|pane| match &pane.reach {
+                    Reach::Open { url: open } if open == &url => Some(pane.native.clone()),
+                    _ => None,
+                })
+                .collect();
             self.next_conn += 1;
             let conn = open(self.next_conn, target, sessions, &waker);
             conn.sessions.iter().for_each(|session| conn.ask(session));
@@ -335,6 +377,12 @@ impl Live {
             conn.ask(&native);
         }
         self.prune();
+    }
+
+    fn finish_ask(&mut self, id: &ResourceId) {
+        if self.asks.remove(id).is_some() && self.asks.is_empty() {
+            self.answers = channel();
+        }
     }
 
     /// When the next ask is due, for the window's next wake.
@@ -357,7 +405,9 @@ impl Live {
             Reach::Due { why: Some(why), .. }
             | Reach::Asking { why: Some(why) }
             | Reach::Stopped { why } => Seen::Stopped(why),
-            Reach::Due { why: None, .. } | Reach::Asking { why: None } => Seen::Looking,
+            Reach::Due { why: None, .. }
+            | Reach::Asking { why: None }
+            | Reach::Rechecking { .. } => Seen::Looking,
             Reach::Open { url } => {
                 Seen::Open(self.conns.get(url).map_or(Stream::Connecting, |c| c.stream))
             }
@@ -367,11 +417,9 @@ impl Live {
     /// Where pane `id` writes to its session: the connection it follows
     /// the session on. Only a pane whose endpoint the phux server handed
     /// out has one, so a window without input on the session never writes.
-    pub(super) fn writer(&self, id: &ResourceId) -> Option<&Sender<Write>> {
-        match &self.panes.get(id)?.reach {
-            Reach::Open { url } => Some(&self.conns.get(url)?.write),
-            _ => None,
-        }
+    pub(super) fn writer(&self, id: &ResourceId) -> Option<(&Sender<Write>, u64)> {
+        let conn = self.conns.get(self.url(id)?)?;
+        Some((&conn.write, conn.generation))
     }
 
     /// The URL of the connection pane `id` follows its session on.
@@ -384,10 +432,18 @@ impl Live {
 
     /// Monotonic local generation of the open connection pane `id` uses.
     pub(super) fn conn_generation(&self, id: &ResourceId) -> Option<u64> {
-        match &self.panes.get(id)?.reach {
-            Reach::Open { url } => Some(self.conns.get(url)?.generation),
-            _ => None,
-        }
+        self.writer(id).map(|(_, generation)| generation)
+    }
+
+    pub(super) fn has_receipt_lane(&self, lane: &ReceiptLane) -> bool {
+        self.panes
+            .get(&lane.pane)
+            .and_then(|pane| {
+                let url = pane.reach.receipt_url()?;
+                pane.reach.follows(url, lane.generation).then_some(url)
+            })
+            .and_then(|url| self.conns.get(url))
+            .is_some_and(|conn| conn.generation == lane.generation)
     }
 
     /// Read the pickers' catalog for `directory` on pane `id`'s connection,
@@ -462,30 +518,32 @@ impl Live {
     /// What arrived since the last drain, each with the sessions its
     /// connection follows. A refused password, or a session OpenCode
     /// doesn't have, stops its panes.
-    pub(super) fn drain(&mut self, now: Instant) -> Vec<(Incoming, HashSet<String>)> {
+    pub(super) fn drain(&mut self, now: Instant) -> Vec<(Incoming, HashSet<String>, u64)> {
         let mut heard = Vec::new();
-        let mut stops: Vec<(Stop, Why)> = Vec::new();
+        let mut stops = Vec::new();
         for (url, conn) in &mut self.conns {
             while let Ok(m) = conn.inbox.try_recv() {
-                stops.extend(conn.hear(url, &m, now));
-                heard.push((m, conn.sessions.clone()));
+                if let Some((stop, why)) = conn.hear(&m, now) {
+                    stops.push((url.clone(), conn.generation, stop, why));
+                }
+                heard.push((m, conn.sessions.clone(), conn.generation));
             }
         }
-        for (stop, why) in stops {
-            self.stop_where(&stop, &why, now);
+        for (url, generation, stop, why) in stops {
+            self.stop_where(&url, generation, &stop, &why, now);
         }
         heard
     }
 
     /// Stop each open pane `stop` names.
-    fn stop_where(&mut self, stop: &Stop, why: &Why, now: Instant) {
+    fn stop_where(&mut self, url: &str, generation: u64, stop: &Stop, why: &Why, now: Instant) {
         let ids: Vec<ResourceId> = self
             .panes
             .iter()
-            .filter(|(_, pane)| match (&pane.reach, stop) {
-                (Reach::Open { url }, Stop::Conn(on)) => url == on,
-                (Reach::Open { .. }, Stop::Session(session)) => *session == pane.native,
-                _ => false,
+            .filter(|(_, pane)| pane.reach.follows(url, generation))
+            .filter(|(_, pane)| match stop {
+                Stop::Conn => true,
+                Stop::Session(session) => *session == pane.native,
             })
             .map(|(id, _)| id.clone())
             .collect();

@@ -65,12 +65,17 @@ final class QualificationOpenCode {
             }
             enter(.prompt)
         case .prompt:
-            guard element(surface, "opencode-phone-send") != nil,
+            // Opening the authorized pane can draw its composer before
+            // the service's event stream has finished connecting. Start
+            // this journey from the actual live conversation, not its shell.
+            guard seesReply(surface, "Live"),
+                  element(surface, "opencode-phone-send") != nil,
                   try focusPrompt(surface, input) else { return }
             input.insertText(prompt)
             enter(.send)
         case .send:
-            guard draftReady(input, prompt), press(surface, "opencode-phone-send") else { return }
+            guard seesReply(surface, "Live"), draftReady(input, prompt),
+                  press(surface, "opencode-phone-send") else { return }
             enter(.reply)
         case .reply:
             if !sawReply {

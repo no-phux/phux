@@ -13,6 +13,8 @@ use phux_wire_fixtures::command_value;
 use super::*;
 use crate::test_support::{PHONE, SCALE};
 
+mod recheck;
+
 /// A small phone, still at 2x: the narrow case the phone's rows must fit.
 const SMALL: (f32, f32) = (320.0, 568.0);
 

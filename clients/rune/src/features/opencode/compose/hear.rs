@@ -13,6 +13,52 @@ use session_view::composer::ComposerState;
 use super::{Compose, Outgoing};
 
 impl Compose {
+    /// A removed endpoint can no longer confirm a write. Keep confirmed
+    /// queue state; return an uncertain prompt only to an untouched draft.
+    pub(in crate::features::opencode) fn recover_lost_receipts(
+        &mut self,
+        live: &super::super::live::Live,
+    ) -> bool {
+        let before = (
+            self.outgoing.len(),
+            self.stopping.len(),
+            self.replying.len(),
+        );
+        self.outgoing.retain(|session, outgoing| {
+            let Outgoing::Sending {
+                id,
+                lane,
+                text,
+                files,
+                ..
+            } = outgoing
+            else {
+                return true;
+            };
+            if live.has_receipt_lane(lane) {
+                return true;
+            }
+            restore(
+                &mut self.drafts,
+                &mut self.attached,
+                session,
+                text,
+                std::mem::take(files),
+            );
+            self.picks.failed(id);
+            self.unconfirmed.insert(session.clone());
+            false
+        });
+        self.stopping.retain(|_, lane| live.has_receipt_lane(lane));
+        self.replying.retain(|_, lane| live.has_receipt_lane(lane));
+        before
+            != (
+                self.outgoing.len(),
+                self.stopping.len(),
+                self.replying.len(),
+            )
+    }
+
     /// Drop what came through another phux connection on the same machine:
     /// committed drafts and files stay, but focus and preedit do not. An
     /// unconfirmed attempt can be restored to an empty draft, never replayed.
@@ -69,7 +115,7 @@ impl Compose {
 
     /// Whether a Stop went to `session` and OpenCode hasn't said how it went.
     pub(in crate::features::opencode) fn stopping(&self, session: &str) -> bool {
-        self.stopping.contains(session)
+        self.stopping.contains_key(session)
     }
 
     /// What `session`'s run waits on the person for: a permission or an
@@ -117,6 +163,7 @@ impl Compose {
     pub(in crate::features::opencode) fn hear(
         &mut self,
         heard: &Incoming,
+        generation: u64,
         busy: impl Fn(&str) -> bool,
     ) -> bool {
         match heard {
@@ -130,18 +177,22 @@ impl Compose {
                 forms,
                 ..
             } => self.reread(session, permissions, forms),
-            Incoming::Event { ty, data } => self.event(ty, data),
+            Incoming::Event { ty, data } => self.event(ty, data, generation),
             Incoming::PromptAccepted { session, id } => {
                 self.picks.accepted(id);
-                self.accepted(session, id, busy(session))
+                self.accepted(session, id, generation, busy(session))
             }
             Incoming::SendFailed { session, id, error } => {
                 self.picks.failed(id);
-                self.send_failed(session, id, error)
+                self.send_failed(session, id, generation, error)
             }
             Incoming::RequestReplied(_) => true,
-            Incoming::InterruptAcknowledged { session, .. } => self.stopping.remove(session),
-            Incoming::Failed(error) if error.method != "GET" => self.write_failed(error),
+            Incoming::InterruptAcknowledged { session, .. } => {
+                self.stop_answered(session, generation)
+            }
+            Incoming::Failed(error) if error.method != "GET" => {
+                self.write_failed(error, generation)
+            }
             _ => false,
         }
     }
@@ -174,7 +225,7 @@ impl Compose {
         changed
     }
 
-    fn event(&mut self, ty: &str, data: &Value) -> bool {
+    fn event(&mut self, ty: &str, data: &Value, generation: u64) -> bool {
         match ty {
             "permission.asked" => {
                 opencode_kit::model::parse_permission(data).is_some_and(|p| self.add(p))
@@ -186,25 +237,30 @@ impl Compose {
                 id.is_some_and(|id| self.settle(id))
             }
             "session.agent.selected" | "session.model.selected" => self.picks.selected(ty, data),
-            "session.inbox.enqueued" => self.inbox(data, true),
-            "session.inbox.delivered" | "session.inbox.cancelled" => self.inbox(data, false),
+            "session.inbox.enqueued" => self.inbox(data, true, generation),
+            "session.inbox.delivered" | "session.inbox.cancelled" => {
+                self.inbox(data, false, generation)
+            }
             "session.execution.succeeded"
             | "session.execution.failed"
             | "session.execution.interrupted" => data["sessionID"]
                 .as_str()
-                .is_some_and(|id| self.stopping.remove(id)),
+                .is_some_and(|id| self.stop_answered(id, generation)),
             _ => false,
         }
     }
 
     /// The session's inbox took (`queued`) or let go of one of its prompts.
-    fn inbox(&mut self, data: &Value, queued: bool) -> bool {
+    fn inbox(&mut self, data: &Value, queued: bool, generation: u64) -> bool {
         let Some(session) = data["sessionID"].as_str() else {
             return false;
         };
         let item = data["inboxID"].as_str().or_else(|| data["id"].as_str());
         let ours = match self.outgoing.get(session) {
-            Some(Outgoing::Sending { id, .. } | Outgoing::Queued { id }) => Some(id.clone()),
+            Some(Outgoing::Sending { id, lane, .. }) if lane.generation == generation => {
+                Some(id.clone())
+            }
+            Some(Outgoing::Queued { id }) => Some(id.clone()),
             _ => None,
         };
         let Some(id) = ours.filter(|id| item.is_none_or(|item| item == id)) else {
@@ -219,13 +275,14 @@ impl Compose {
         true
     }
 
-    fn accepted(&mut self, session: &str, id: &str, busy: bool) -> bool {
+    fn accepted(&mut self, session: &str, id: &str, generation: u64, busy: bool) -> bool {
         match self.outgoing.get(session) {
             Some(Outgoing::Sending {
                 id: sent,
+                lane,
                 busy: was,
                 ..
-            }) if sent == id => {
+            }) if sent == id && lane.generation == generation => {
                 if *was || busy {
                     let id = id.to_owned();
                     self.outgoing
@@ -239,14 +296,15 @@ impl Compose {
         }
     }
 
-    fn send_failed(&mut self, session: &str, id: &str, error: &WireError) -> bool {
+    fn send_failed(&mut self, session: &str, id: &str, generation: u64, error: &WireError) -> bool {
         let (text, files) = match self.outgoing.get(session) {
             Some(Outgoing::Sending {
                 id: sent,
+                lane,
                 text,
                 files,
                 ..
-            }) if sent == id => (text.clone(), files.clone()),
+            }) if sent == id && lane.generation == generation => (text.clone(), files.clone()),
             // A late failure for a prompt OpenCode already took into its
             // inbox: the queue stands, and the attempt was never refused.
             Some(Outgoing::Queued { id: sent }) if sent == id => return false,
@@ -264,12 +322,14 @@ impl Compose {
     /// A dock answer or a Stop that OpenCode didn't take: its request
     /// takes answers again (or is gone, when OpenCode no longer has it),
     /// and the pane says why.
-    fn write_failed(&mut self, error: &WireError) -> bool {
+    fn write_failed(&mut self, error: &WireError, generation: u64) -> bool {
         let session = self
             .stopping
             .iter()
-            .find(|s| error.path.contains(&format!("/{s}/interrupt")))
-            .cloned();
+            .find(|(s, lane)| {
+                lane.generation == generation && error.path.contains(&format!("/{s}/interrupt"))
+            })
+            .map(|(session, _)| session.clone());
         if let Some(session) = session {
             self.stopping.remove(&session);
             let why = format!("OpenCode didn't stop the run: {}.", reason(error));
@@ -279,8 +339,8 @@ impl Compose {
         let Some(id) = self
             .replying
             .iter()
-            .find(|id| error.path.contains(id.as_str()))
-            .cloned()
+            .find(|(id, lane)| lane.generation == generation && error.path.contains(id.as_str()))
+            .map(|(id, _)| id.clone())
         else {
             return false;
         };
@@ -298,6 +358,13 @@ impl Compose {
             self.note.insert(session, why);
         }
         true
+    }
+
+    fn stop_answered(&mut self, session: &str, generation: u64) -> bool {
+        self.stopping
+            .get(session)
+            .is_some_and(|lane| lane.generation == generation)
+            && self.stopping.remove(session).is_some()
     }
 }
 

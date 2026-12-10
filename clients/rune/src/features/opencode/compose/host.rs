@@ -38,7 +38,7 @@ impl ComposerHost for Desk {
             return;
         }
         let text = self.composer_edit().text.trim().to_owned();
-        let Some((session, _)) = lane(self) else {
+        let Some((session, _, receipt_lane)) = lane(self) else {
             return;
         };
         if self.phone.is_some() && self.features.opencode.compose.sending(&session) {
@@ -58,7 +58,7 @@ impl ComposerHost for Desk {
             ..Prompt::default()
         };
         let choice = (prompt.agent.clone(), prompt.model.clone());
-        let went = lane(self).is_some_and(|(_, lane)| {
+        let went = lane(self).is_some_and(|(_, lane, _)| {
             lane.send(Write::Send {
                 session: session.clone(),
                 prompt,
@@ -83,6 +83,7 @@ impl ComposerHost for Desk {
             session,
             Outgoing::Sending {
                 id,
+                lane: receipt_lane,
                 text: sent,
                 files: kept,
                 busy,
@@ -95,7 +96,7 @@ impl ComposerHost for Desk {
     }
 
     fn composer_stop(&mut self, tx: &mut Tx) {
-        let Some((session, lane)) = lane(self) else {
+        let Some((session, lane, receipt_lane)) = lane(self) else {
             return;
         };
         if self.features.opencode.compose.stopping(&session) {
@@ -104,7 +105,7 @@ impl ComposerHost for Desk {
         if lane.send(Write::Interrupt(session.clone())).is_ok() {
             let compose = &mut self.features.opencode.compose;
             compose.note.remove(&session);
-            compose.stopping.insert(session);
+            compose.stopping.insert(session, receipt_lane);
             tx.instant();
         }
     }
@@ -205,7 +206,9 @@ impl ComposerHost for Desk {
                         .key("opencode-compose-words")
                         .font(session_view::style::UI)
                         .color(color)
-                        .wrap(),
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap_anywhere(),
                 ),
         )
     }
@@ -392,19 +395,12 @@ impl DockHost for Desk {
         let Some(session) = self.request_session(id) else {
             return;
         };
-        let Some((_, lane)) = lane(self) else { return };
         let write = Write::Permission {
             session,
             request: id.to_owned(),
             decision: decision.to_owned(),
         };
-        if lane.send(write).is_ok() {
-            self.features
-                .opencode
-                .compose
-                .replying
-                .insert(id.to_owned());
-        }
+        self.send_answer(id, write);
     }
 
     fn dock_submit_form(&mut self, id: &str) {
@@ -458,7 +454,7 @@ impl DockHost for Desk {
     }
 
     fn dock_busy(&self, id: &str) -> bool {
-        self.features.opencode.compose.replying.contains(id)
+        self.features.opencode.compose.replying.contains_key(id)
     }
 }
 
@@ -470,15 +466,17 @@ impl Desk {
         Some(p.session().to_owned())
     }
 
-    /// Send a question's answer, its buttons off until OpenCode settles it.
+    /// Send a dock answer, its buttons off until OpenCode settles it.
     fn send_answer(&mut self, id: &str, write: Write) {
-        let Some((_, lane)) = lane(self) else { return };
+        let Some((_, lane, receipt_lane)) = lane(self) else {
+            return;
+        };
         if lane.send(write).is_ok() {
             self.features
                 .opencode
                 .compose
                 .replying
-                .insert(id.to_owned());
+                .insert(id.to_owned(), receipt_lane);
         }
     }
 }
