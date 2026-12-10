@@ -90,15 +90,19 @@ fn websocket_message_callback(app: &Rc<RefCell<App>>) -> Closure<dyn FnMut(Messa
         if app.borrow().session.is_failed() {
             return;
         }
-        let framed = js_sys::Uint8Array::new(&event.data()).to_vec();
-        match decode_server_frame(&app, &framed) {
-            Ok(Some(frame)) => {
-                let _ = handle_frame(&app, frame);
-            }
-            Ok(None) => {}
-            Err(message) => close_with_protocol_error(&app, &message),
+        if let Err(message) = receive_binary(&app, &event) {
+            close_with_protocol_error(&app, &message);
         }
     })
+}
+
+/// Decode and handle one binary server message; a framing error is returned.
+fn receive_binary(app: &Rc<RefCell<App>>, event: &MessageEvent) -> Result<(), String> {
+    let framed = js_sys::Uint8Array::new(&event.data()).to_vec();
+    if let Some(frame) = decode_server_frame(app, &framed)? {
+        let _ = handle_frame(app, frame);
+    }
+    Ok(())
 }
 
 fn hosted_message_callback(
@@ -141,16 +145,9 @@ fn hosted_message_callback(
             close_with_protocol_error(&app, "hosted session preamble missing");
             return;
         }
-        let framed = js_sys::Uint8Array::new(&event.data()).to_vec();
-        match decode_server_frame(&app, &framed) {
-            Ok(Some(frame)) => {
-                let _ = handle_frame(&app, frame);
-            }
-            Ok(None) => {}
-            Err(message) => {
-                emit_hosted_error(&callback, "protocol");
-                close_with_protocol_error(&app, &message);
-            }
+        if let Err(message) = receive_binary(&app, &event) {
+            emit_hosted_error(&callback, "protocol");
+            close_with_protocol_error(&app, &message);
         }
     })
 }

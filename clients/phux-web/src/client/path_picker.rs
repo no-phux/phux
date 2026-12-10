@@ -178,6 +178,17 @@ fn query(app: &Rc<RefCell<App>>, recursive: bool) {
     paint(&app.borrow());
 }
 
+/// List `directory` from scratch: it becomes the root and the name is cleared.
+fn browse(app: &Rc<RefCell<App>>, directory: &str) {
+    if let Some(root) = field(&app.borrow(), "root") {
+        root.set_value(directory);
+    }
+    if let Some(term) = field(&app.borrow(), "query") {
+        term.set_value("");
+    }
+    query(app, false);
+}
+
 fn browse_parent(app: &Rc<RefCell<App>>) {
     let parent = app
         .borrow()
@@ -185,13 +196,7 @@ fn browse_parent(app: &Rc<RefCell<App>>) {
         .path_results()
         .and_then(|results| results.parent.clone());
     if let Some(parent) = parent {
-        if let Some(root) = field(&app.borrow(), "root") {
-            root.set_value(&parent);
-        }
-        if let Some(term) = field(&app.borrow(), "query") {
-            term.set_value("");
-        }
-        query(app, false);
+        browse(app, &parent);
     }
 }
 
@@ -207,14 +212,9 @@ fn open_directory(app: &Rc<RefCell<App>>, index: Option<String>) {
                 .cloned()
         })
         .filter(|row| row.kind == PathKind::Directory);
-    let Some(directory) = directory else { return };
-    if let Some(root) = field(&app.borrow(), "root") {
-        root.set_value(&directory.path);
+    if let Some(directory) = directory {
+        browse(app, &directory.path);
     }
-    if let Some(term) = field(&app.borrow(), "query") {
-        term.set_value("");
-    }
-    query(app, false);
 }
 
 fn select(app: &Rc<RefCell<App>>, index: Option<String>) {
