@@ -224,11 +224,13 @@ fn launch_arguments_and_live_process_check() {
 fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
     let mut fixture = launching(None);
     let configuration = json!({"pairing_link": "private-never-in-argv"});
+    let prompt = "open this conversation";
+    let question = "ask a qualification question";
     fixture.lane.udid = None;
     assert!(
         fixture
             .lane
-            .launch_opencode(&configuration, "@31", "open this conversation")
+            .launch_opencode(&configuration, "@31", prompt, question)
             .is_err()
     );
     assert!(fixture.simctl().is_empty());
@@ -236,7 +238,7 @@ fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
     fixture.lane.udid = Some(UDID.to_owned());
     let pid = fixture
         .lane
-        .launch_opencode(&configuration, "@31", "open this conversation")
+        .launch_opencode(&configuration, "@31", prompt, question)
         .unwrap();
     assert_eq!(pid, 123);
     let simctl = fixture.simctl();
@@ -252,7 +254,9 @@ fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
             "--qualification-session",
             SESSION,
             "--qualification-opencode",
-            "open this conversation",
+            prompt,
+            "--qualification-opencode-question",
+            question,
             "--qualification-opencode-agent",
             "@31",
         ]
