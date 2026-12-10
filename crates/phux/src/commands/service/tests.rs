@@ -417,6 +417,19 @@ fn the_socket_probed_is_the_one_the_unit_pins() {
     }
 }
 
+/// A socket moved by `--socket` or `PHUX_SOCKET` is written into the unit, or
+/// the server would come back after a reboot on another one.
+#[test]
+fn a_unit_pins_any_socket_but_its_own() {
+    use super::adoption::pinned_socket;
+    assert_eq!(
+        pinned_socket(&phux_config::socket::profile_socket_path()),
+        None
+    );
+    let moved = PathBuf::from("/tmp/custom/phux.sock");
+    assert_eq!(pinned_socket(&moved), Some(moved));
+}
+
 /// The installer's ambient `PATH` is never frozen into the unit; the init
 /// system supplies its own.
 #[test]

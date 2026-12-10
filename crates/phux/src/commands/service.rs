@@ -827,9 +827,9 @@ fn resolve_plan(
     let binary = phux_config::server_bundle::server_exe()
         .map_err(|err| format!("could not resolve the running phux binary: {err}"))?;
     let state = phux_config::instance::state_dir();
-    let socket_path = socket
-        .clone()
-        .unwrap_or_else(phux_config::socket::default_socket_path);
+    // The unit inherits no `PHUX_SOCKET`, so one that moves the socket is pinned.
+    let socket_path = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    let socket = adoption::pinned_socket(&socket_path);
     let (cert, key) = phux_server::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
 
     Ok(ServicePlan {

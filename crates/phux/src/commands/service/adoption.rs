@@ -106,6 +106,13 @@ pub(super) fn unit_supervises(manager: Manager, body: &str, socket_path: &Path) 
     phux_config::socket::same_socket(&unit_socket(manager, body), socket_path)
 }
 
+/// The socket a new unit must pin to serve `socket_path`: none when it is
+/// where the unit's server listens anyway.
+pub(super) fn pinned_socket(socket_path: &Path) -> Option<PathBuf> {
+    let own = phux_config::socket::profile_socket_path();
+    (!phux_config::socket::same_socket(socket_path, &own)).then(|| socket_path.to_path_buf())
+}
+
 /// The socket `body`'s server binds. A unit that pins none binds the
 /// profile's own path: the init system passes it no `PHUX_SOCKET`, so this
 /// process's must not stand in for it.
