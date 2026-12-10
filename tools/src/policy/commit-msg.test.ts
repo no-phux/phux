@@ -15,13 +15,15 @@ test("conventional lower-case headers pass", () => {
   }
 });
 
-test("merges, reverts, autosquash and comment lines are skipped", () => {
+test("merges, reverts, autosquash, comments and git scissors are skipped", () => {
   for (const message of [
     "Merge branch 'main' into x",
     'Revert "fix: a"',
     "fixup! fix: a",
     "squash! fix: a",
     "# Please enter the commit message\nfix: real header",
+    "fix(cli): ok\n# comment right after header\n\nBody after blank line\n",
+    "fix(cli): ok\n# ------------------------ >8 ------------------------\ndiff --git a/x b/x\n+line\n",
   ]) {
     expect(commitMsgProblems(message)).toEqual([]);
   }
@@ -34,11 +36,30 @@ test("each broken rule is named", () => {
   expect(commitMsgProblems("feat: ACME support")).toHaveLength(1);
   expect(commitMsgProblems("fix: done.")).toEqual(["subject must not end with a period"]);
   expect(commitMsgProblems("fix(CLI): a")).toEqual(["scope `CLI` must be lower case"]);
+  expect(commitMsgProblems("fix(): a")).toEqual(["scope must not be empty"]);
+  expect(commitMsgProblems("fix( ): a")).toEqual(["scope must not be empty"]);
+  expect(commitMsgProblems("fix(my scope): a")).toEqual([
+    "scope `my scope` must not contain whitespace",
+  ]);
   expect(commitMsgProblems("feature: a")[0]).toStartWith("type `feature` is not one of");
   expect(commitMsgProblems("Add the thing")).toEqual([
     "header must be `type(scope): subject`, e.g. `fix(cli): ...`",
   ]);
   expect(commitMsgProblems(`fix: ${"a".repeat(120)}`)[0]).toStartWith("header is 125 characters");
+  expect(commitMsgProblems("fix(cli): ok\nBody without blank line")).toEqual([
+    "body and footer must be separated from the header by a blank line",
+  ]);
+  expect(commitMsgProblems("fix(cli): ok\n# comment\nBody without blank line")).toEqual([
+    "body and footer must be separated from the header by a blank line",
+  ]);
+});
+
+test("CRLF line endings are handled without false positives or misses", () => {
+  expect(commitMsgProblems("fix(cli): ok\r\n\r\nBody line 1\r\nBody line 2\r\n")).toEqual([]);
+  expect(commitMsgProblems("fix(cli): ok\r\nBody without blank\r\n")).toEqual([
+    "body and footer must be separated from the header by a blank line",
+  ]);
+  expect(commitMsgProblems("fix(cli): ok.\r\n")).toEqual(["subject must not end with a period"]);
 });
 
 test("the local rules accept recent history on main", () => {

@@ -67,10 +67,6 @@ desktop one, so every CI build and release proves it draws a session.
 | In front, the app redials about once a second for the first 30 s of an outage, and on a restarted server it restores the session's ended panes itself ("Restoring panes…") and opens one; Restore stays the fallback | `src/desk/link/retry.rs`, `src/desk/link/standing.rs`, `src/desk/sessions.rs` (`restore_session`) |
 | Notices above the composer and keyboard, one at a time | `src/ui/overlay/phone_toast.rs`, `src/desk/phone/runtime/composer/toasts.rs` |
 
-How you get around the phone (the top bar, Sessions, the switcher,
-swipes and where each page returns) is in
-[phone navigation](./MOBILE_NAVIGATION.md).
-
 ## Stand-ins and next steps
 
 What the phone build stands in for until upstream or device work replaces

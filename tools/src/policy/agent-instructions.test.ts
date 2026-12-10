@@ -4,11 +4,29 @@
 // policy tests) carried the rules, not the prose. A rule an agent keeps
 // breaking becomes a test, lint or hook; it does not go back in here.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { repoPath, ROOT } from "../lib/repo.ts";
 
 /** Bytes. Raising it needs an ablation that shows the extra text pays. */
 const BUDGET = 512;
+
+/** Bytes. `.opencode/agents/rune-upstream.md` stays concise; enforceable rules live in permissions/tests. */
+const RUNE_UPSTREAM_AGENT_BUDGET = 8192;
+
+/** Completed-epic specs and pure code-restatement docs deleted after audit + ablation. */
+const RETIRED_AGENT_DOCS = [
+  "docs/architecture-end-state.md",
+  "docs/architecture-materialization.md",
+  "docs/architecture-qualification.md",
+  "docs/architecture-qualification-evidence.md",
+  "docs/extension-platform.md",
+  "clients/rune/END_STATE.md",
+  "clients/rune/FEATURES.md",
+  "clients/rune/MOBILE_NAVIGATION.md",
+  "clients/rune/ios/COMPOSER_QUALIFICATION.md",
+  "crates/phux-server-testkit/README.md",
+  "tools/README.md",
+] as const;
 
 /** Files agent harnesses load into every session on their own (case-insensitive for APFS). */
 const AUTOLOADED =
@@ -40,4 +58,15 @@ test("only the root carries auto-loaded agent instructions", () => {
       (path) => AUTOLOADED.test(path) && !SHIPPED.test(path) && !CASE_COLLISION_ALLOWLIST.has(path),
     );
   expect(found.toSorted()).toEqual(["AGENTS.md", "CLAUDE.md"]);
+});
+
+test("rune-upstream agent prompt stays under its byte budget", () => {
+  expect(
+    readFileSync(repoPath(".opencode/agents/rune-upstream.md")).byteLength,
+  ).toBeLessThanOrEqual(RUNE_UPSTREAM_AGENT_BUDGET);
+});
+
+test("retired epic and restatement docs do not return", () => {
+  const present = RETIRED_AGENT_DOCS.filter((rel) => existsSync(repoPath(rel)));
+  expect(present).toEqual([]);
 });

@@ -278,6 +278,18 @@ mod tests {
     }
 
     #[test]
+    fn non_ascii_path_segments_never_panic_during_normalization() {
+        assert_eq!(
+            normalize_remote_url("https://github.com/a/€€").as_deref(),
+            Some("github.com/a/€€")
+        );
+        assert_eq!(
+            normalize_remote_url("https://github.com/a/café.git").as_deref(),
+            Some("github.com/a/café")
+        );
+    }
+
+    #[test]
     fn path_ids_name_their_host() {
         assert_eq!(
             path_project_id("mini", "/src/phux/.git"),
