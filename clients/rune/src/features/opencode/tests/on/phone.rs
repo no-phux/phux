@@ -17,7 +17,7 @@ use opencode_kit::client::{Incoming, Write};
 use opencode_kit::model::{Attachment, Pending, SessionInfo as AgentInfo};
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use rune::{Key, KeyEvent, Mods, TextEdit};
-use session_view::TimelineHost as _;
+use session_view::TimelineHost;
 use session_view::composer::ComposerHost as _;
 use session_view::dock::DockHost as _;
 
@@ -319,7 +319,7 @@ fn a_phone_without_an_endpoint_cannot_write_or_open_a_dock() {
         rt.state.dock_pending(NATIVE).is_empty(),
         "no endpoint means no writable dock"
     );
-    rt.update(|d, tx| d.focus_composer(tx));
+    rt.update(TimelineHost::focus_composer);
     assert!(!rt.state.composer_edit().focused);
     let note = Attachment {
         mime: "text/plain".to_owned(),
