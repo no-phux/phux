@@ -127,9 +127,6 @@ impl ArrangementDoc {
         if self.drop_tab(target).is_some() {
             return Ok(());
         }
-        if pane_count(self) == 1 {
-            return Err(LayoutError::LastPane);
-        }
         let index = self
             .groups
             .iter()
@@ -141,6 +138,9 @@ impl ArrangementDoc {
                     .is_some_and(|tree| leaves(tree).contains(target))
             })
             .ok_or_else(|| LayoutError::PaneNotInLayout(target.clone()))?;
+        if pane_count(self) == 1 {
+            return Err(LayoutError::LastPane);
+        }
         let tree = self.groups[index]
             .state
             .tree

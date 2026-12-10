@@ -157,8 +157,13 @@ impl ArrangementDoc {
         dir: SplitDir,
         ratio: f32,
     ) -> Result<(), MutationError> {
+        phux_core::arrangement::validate_ratio::<ResourceId>(ratio)
+            .map_err(super::LayoutError::from)?;
         let foreign = || MutationError::ForeignTarget(pane.clone());
         let group = self.group_of(pane).ok_or_else(foreign)?;
+        if self.groups[group].state.tree.is_none() {
+            return Err(foreign());
+        }
         let beside = self.drop_tab(pane).ok_or_else(foreign)?;
         let state = &mut self.groups[group].state;
         let tree = state.tree.as_ref().ok_or_else(foreign)?;

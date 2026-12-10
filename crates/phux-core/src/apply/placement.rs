@@ -154,6 +154,9 @@ pub(super) fn move_with_undo(
     let mut touched = Vec::new();
     for &(resource, to) in moves {
         let from = tx.resource(resource).ok_or(Refusal::NotFound)?.session;
+        if from == to {
+            continue;
+        }
         if let Some(a) = tx
             .session(from)
             .and_then(|s| s.arrangement)
