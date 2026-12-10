@@ -76,7 +76,10 @@ class Proof:
                         XDG_CONFIG_HOME=str(self.work / "config"),
                         XDG_DATA_HOME=str(self.work / "data"),
                         XDG_STATE_HOME=str(self.work / "state"), TERM="xterm-256color",
-                        SHELL="/bin/sh", ENV="/dev/null", TMPDIR="/tmp")
+                        SHELL="/bin/sh", ENV="/dev/null", TMPDIR="/tmp",
+                        # A released phux newer than this build puts up an
+                        # update toast that takes the first key typed.
+                        PHUX_NO_UPDATE_CHECK="1")
         shim = self.work / "shim"
         shim.mkdir()
         (shim / "phux").symlink_to(PHUX)

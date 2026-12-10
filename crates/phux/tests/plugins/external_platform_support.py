@@ -38,7 +38,10 @@ def stop(child):
 def clean_environment(root):
     env = {"PATH": os.environ["PATH"], "LANG": "C.UTF-8", "SHELL": "/bin/sh",
            "TERM": "xterm-256color", "PYTHONDONTWRITEBYTECODE": "1", "GIT_TERMINAL_PROMPT": "0",
-           "TMPDIR": str(root)}
+           "TMPDIR": str(root),
+           # A released phux newer than this build puts up an update toast
+           # that takes the first key typed into an attached client.
+           "PHUX_NO_UPDATE_CHECK": "1"}
     for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
                 "XDG_CACHE_HOME", "XDG_RUNTIME_DIR"):
         path = root / key
