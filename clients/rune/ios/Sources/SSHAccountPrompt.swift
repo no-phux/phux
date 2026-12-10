@@ -112,15 +112,18 @@ enum SSHAccountPrompt {
         (field?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func failure(peer: TailnetPeer, message: String, retry: @escaping () -> Void,
+    /// Without `retry` (no sign-in Rune can make would help) it offers no
+    /// Try Again, so no password field follows.
+    static func failure(peer: TailnetPeer, message: String, retry: (() -> Void)?,
                         back: @escaping () -> Void) -> UIAlertController {
         let alert = UIAlertController.dark(title: "Couldn't get a code from \(peer.name)", message: message)
-        let again = UIAlertAction(title: "Try Again", style: .default) { _ in retry() }
-        alert.addAction(again)
-        alert.addAction(UIAlertAction(title: "Scan or Paste Instead", style: .default) { _ in back() })
+        let again = retry.map { retry in UIAlertAction(title: "Try Again", style: .default) { _ in retry() } }
+        if let again { alert.addAction(again) }
+        let instead = UIAlertAction(title: "Scan or Paste Instead", style: .default) { _ in back() }
+        alert.addAction(instead)
         // Staying put is a choice too: the list still explains what failed.
         alert.addAction(UIAlertAction(title: "OK", style: .cancel))
-        alert.preferredAction = again
+        alert.preferredAction = again ?? instead
         return alert
     }
 }

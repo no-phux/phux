@@ -54,6 +54,7 @@ enum OnboardingStatus {
     private static func sshCode(_ error: SSHFailure) -> String {
         switch error {
         case .authenticationFailed: "ssh_authentication"
+        case .keyOnly: "ssh_key_only"
         case .hostKeyMismatch: "ssh_host_key"
         case .unreachable: "ssh_unreachable"
         case .timedOut: "ssh_timeout"

@@ -61,9 +61,12 @@ public enum SSHFailure: Error, Sendable, Equatable, LocalizedError {
     /// Every method was tried and refused. `passwordAccepted` says whether
     /// the server, when last asked, would take a password. When it would
     /// not, it wants a step this client can't answer: keyboard-interactive
-    /// (a one-time code, or a password asked through PAM), a key, or a
-    /// second factor after an accepted password.
+    /// (a one-time code, or a password asked through PAM), or a second
+    /// factor after an accepted password.
     case authenticationFailed(passwordAccepted: Bool)
+    /// The server takes a key and no password: key sign-in, which Rune
+    /// doesn't do (phones hold no SSH key), so no password can help.
+    case keyOnly
     /// The server refused to run the command, or closed mid-command.
     case commandRefused
     /// No answer before the deadline.
@@ -76,6 +79,7 @@ public enum SSHFailure: Error, Sendable, Equatable, LocalizedError {
         case .hostKeyMismatch: "The SSH host key did not match this computer's tailnet map."
         case .authenticationFailed(passwordAccepted: true): "SSH requires the computer account password."
         case .authenticationFailed(passwordAccepted: false): "This computer asks for a sign-in step Rune can't answer yet, such as a one-time code."
+        case .keyOnly: "This computer accepts only SSH key sign-in, which Rune doesn't do."
         case .commandRefused: "SSH could not run the pairing command."
         case .timedOut: "SSH pairing timed out. Try again."
         case .outputTooLarge: "The remote command returned too much output."
@@ -296,6 +300,10 @@ private final class OfferingUserAuth: NIOSSHClientUserAuthenticationDelegate, @u
     /// list without `password`, including one after the password, means a
     /// step Rune can't answer.
     private(set) var passwordAccepted = false
+    /// Whether that answer listed `publickey` without `password`. A
+    /// `keyboard-interactive` NIOSSH dropped may stand beside it; Rune can't
+    /// answer that either.
+    private var keyOnly = false
 
     init(username: String, password: String?) {
         self.username = username
@@ -305,16 +313,18 @@ private final class OfferingUserAuth: NIOSSHClientUserAuthenticationDelegate, @u
     /// Why the session ended before authenticating: refused, once a login
     /// was offered; otherwise the handshake itself failed.
     var failure: SSHFailure {
-        offeredNone
-            ? .authenticationFailed(passwordAccepted: passwordAccepted)
-            : .unreachable("the SSH handshake failed")
+        guard offeredNone else { return .unreachable("the SSH handshake failed") }
+        return keyOnly ? .keyOnly : .authenticationFailed(passwordAccepted: passwordAccepted)
     }
 
     func nextAuthenticationType(
         availableMethods: NIOSSHAvailableUserAuthenticationMethods,
         nextChallengePromise: EventLoopPromise<NIOSSHUserAuthenticationOffer?>
     ) {
-        if offeredNone { passwordAccepted = availableMethods.contains(.password) }
+        if offeredNone {
+            passwordAccepted = availableMethods.contains(.password)
+            keyOnly = availableMethods.contains(.publicKey) && !passwordAccepted
+        }
         if !offeredNone {
             offeredNone = true
             nextChallengePromise.succeed(offer(.none))
