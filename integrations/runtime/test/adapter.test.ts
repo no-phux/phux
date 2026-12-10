@@ -29,6 +29,20 @@ function fakeRunner(result: ProcessResult): { runner: ProcessRunner; requests: R
   };
 }
 
+/** A runner that answers each request with the next scripted output, in order. */
+function scriptedRunner(outputs: ProcessResult[]): { runner: ProcessRunner; requests: RunRequest[] } {
+  const requests: RunRequest[] = [];
+  return {
+    requests,
+    runner: async (request) => {
+      requests.push(request);
+      const result = outputs.shift();
+      if (result === undefined) throw new Error("unexpected request");
+      return result;
+    },
+  };
+}
+
 function expectCode(code: PhuxError["code"]): (error: unknown) => boolean {
   return (error) => error instanceof PhuxError && error.code === code;
 }
@@ -96,8 +110,7 @@ test("agentList inventories canonical panes and preserves owning sessions", asyn
 });
 
 test("agent session open/emit/close use documented argv and parse confirmations", async () => {
-  const requests: RunRequest[] = [];
-  const outputs = [
+  const { runner, requests } = scriptedRunner([
     completed(JSON.stringify({
       schema_version: 1, resource: "@9", parent: "@3", provider: "pi", native_id: "s-1",
     })),
@@ -105,13 +118,7 @@ test("agent session open/emit/close use documented argv and parse confirmations"
       schema_version: 1, resource: "@9", seq: 1, ts_ms: 10, type: "ask",
     })),
     completed("@9\tclosed\n"),
-  ];
-  const runner: ProcessRunner = async (request) => {
-    requests.push(request);
-    const result = outputs.shift();
-    if (result === undefined) throw new Error("unexpected request");
-    return result;
-  };
+  ]);
   const cli = new PhuxCli({ runner, socket: "/tmp/p.sock" });
 
   assert.deepEqual(await cli.agentSessionOpen("@3", { provider: "pi", nativeId: "s-1" }), {
@@ -329,18 +336,11 @@ test("agent session open and emit reject unconfirmed responses", async () => {
 });
 
 test("agent show/set/clear use documented commands and validate confirmations", async () => {
-  const requests: RunRequest[] = [];
-  const outputs = [
+  const { runner, requests } = scriptedRunner([
     completed(JSON.stringify({ schema_version: 1, agents: [] })),
     completed('@3\t{"name":"pi","kind":"pi","state":"working","attention":"normal","session":"pi:s-1"}\n'),
     completed("@3\t-\n"),
-  ];
-  const runner: ProcessRunner = async (request) => {
-    requests.push(request);
-    const result = outputs.shift();
-    if (result === undefined) throw new Error("unexpected request");
-    return result;
-  };
+  ]);
   const cli = new PhuxCli({ runner, socket: "/tmp/p.sock" });
   const record = {
     name: "pi",
@@ -373,28 +373,12 @@ test("agent set and clear reject unconfirmed responses", async () => {
 
 test("wait preserves the final screen for exit 0 and specialized exit 124", async () => {
   const satisfied = new PhuxCli({ runner: fakeRunner(completed(screenJson, 0)).runner });
-  assert.deepEqual(await satisfied.wait(), {
-    outcome: "satisfied",
-    screen: {
-      schema_version: 3,
-      pane: 1,
-      cols: 80,
-      rows: 1,
-      cursor: { x: 0, y: 0, visible: true },
-      lines: ["ready"],
-      scrollback: [],
-    },
-  });
+  assert.deepEqual(await satisfied.wait(), { outcome: "satisfied", screen: JSON.parse(screenJson) });
 
   const timedOut = new PhuxCli({ runner: fakeRunner(completed(screenJson, 124)).runner });
   const outcome = await timedOut.wait();
   assert.equal(outcome.outcome, "timed_out");
   assert.deepEqual(outcome.screen.lines, ["ready"]);
-});
-
-test("wait keeps unrelated nonzero exits as command failures", async () => {
-  const cli = new PhuxCli({ runner: fakeRunner(completed("", 1, "no server")).runner });
-  await assert.rejects(cli.wait(), expectCode("command_failed"));
 });
 
 test("run treats a documented nonzero child exit as typed data", async () => {
@@ -414,7 +398,6 @@ test("run treats a documented nonzero child exit as typed data", async () => {
     "run", "--json", "--timeout", "30", "--socket", "/tmp/p.sock", "work", "false",
   ]);
 });
-
 
 test("placement argv is canonical and satellite placement is rejected before execution", async () => {
   const requests: RunRequest[] = [];
@@ -518,20 +501,22 @@ test("rendered snapshot validates its dense versioned frame", async () => {
   ]);
 });
 
-test("run wrapper failures without JSON stay command failures", async () => {
-  const cli = new PhuxCli({ runner: fakeRunner(completed("", 125, "sentinel timed out")).runner });
-  await assert.rejects(cli.run("work", ["sleep", "10"]), expectCode("command_failed"));
-});
-
-test("ordinary nonzero exits include the phux diagnostic", async () => {
-  const cli = new PhuxCli({ runner: fakeRunner(completed("", 1, "no server running")).runner });
-  await assert.rejects(
-    cli.ls(),
-    (error) => error instanceof PhuxError &&
-      error.code === "command_failed" &&
-      error.exitCode === 1 &&
-      error.message.includes("no server running"),
-  );
+test("nonzero exits without JSON stay command failures carrying the phux diagnostic", async () => {
+  const cases: Array<[number, string, (cli: PhuxCli) => Promise<unknown>]> = [
+    [1, "no server running", (cli) => cli.ls()],
+    [1, "no server", (cli) => cli.wait()],
+    [125, "sentinel timed out", (cli) => cli.run("work", ["sleep", "10"])],
+  ];
+  for (const [exitCode, stderr, call] of cases) {
+    const cli = new PhuxCli({ runner: fakeRunner(completed("", exitCode, stderr)).runner });
+    await assert.rejects(
+      call(cli),
+      (error) => error instanceof PhuxError &&
+        error.code === "command_failed" &&
+        error.exitCode === exitCode &&
+        error.message.includes(stderr),
+    );
+  }
 });
 
 test("abort and local timeout are distinct normalized errors", async () => {

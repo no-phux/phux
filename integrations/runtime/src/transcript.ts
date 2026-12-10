@@ -61,11 +61,6 @@ export function transcriptMode(value: string | undefined): TranscriptMode {
   return value === "full" ? "full" : "default";
 }
 
-/** Transcript records are on unless the variable is exactly `0`. */
-export function transcriptEnabled(value: string | undefined): boolean {
-  return transcriptMode(value) !== "off";
-}
-
 const encoder = new TextEncoder();
 
 export function utf8Length(text: string): number {

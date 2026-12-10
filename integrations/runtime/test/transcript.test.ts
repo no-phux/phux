@@ -12,7 +12,6 @@ import {
   keepTail,
   summarizeArgs,
   transcriptData,
-  transcriptEnabled,
   transcriptMode,
   utf8Length,
   type TranscriptEntry,
@@ -100,11 +99,8 @@ test("the opt-out is exactly 0", () => {
   assert.equal(transcriptMode("full"), "full");
   assert.equal(transcriptMode("FULL"), "default");
   assert.equal(transcriptMode("0"), "off");
-  assert.equal(transcriptEnabled(undefined), true);
-  assert.equal(transcriptEnabled("1"), true);
-  assert.equal(transcriptEnabled(""), true);
-  assert.equal(transcriptEnabled("0"), false);
-  assert.equal(transcriptEnabled(" 0 "), true, "exactly 0, as the shell hooks compare it");
+  assert.equal(transcriptMode(""), "default");
+  assert.equal(transcriptMode(" 0 "), "default", "exactly 0, as the shell hooks compare it");
 });
 
 test("partials are throttled, must grow, and never follow their final", () => {
