@@ -166,6 +166,8 @@ mod on {
     mod attach;
     mod e2e;
     mod lifecycle;
+    mod lifecycle_lab;
+    mod lifecycle_review;
     mod looking;
     mod media;
     mod phone;

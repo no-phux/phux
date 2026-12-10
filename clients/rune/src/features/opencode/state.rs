@@ -73,6 +73,19 @@ impl std::fmt::Debug for OpenCode {
 }
 
 impl OpenCode {
+    /// Whether any connection-scoped transcript, live pane, credential, or
+    /// in-flight compose state is held (excluding unsent drafts, attachments,
+    /// and delivery notes).
+    pub(super) fn has_connection_state(&self) -> bool {
+        !self.sessions.is_empty()
+            || !self.titles.is_empty()
+            || self.active.is_some()
+            || self.front.is_some()
+            || self.live.has_panes()
+            || self.live.has_conns()
+            || self.compose.has_connection_state()
+    }
+
     /// Drop every transcript and title: they came through another phux
     /// connection on the same machine, so unsent drafts stay.
     pub(super) fn forget(&mut self) {

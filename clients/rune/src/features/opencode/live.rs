@@ -36,6 +36,7 @@ use super::why::Why;
 
 pub(super) mod catalog;
 mod conn;
+mod retire;
 #[cfg(test)]
 mod tests;
 
@@ -176,52 +177,6 @@ impl std::fmt::Debug for Live {
 }
 
 impl Live {
-    /// Start over when the window's phux client or its server incarnation is
-    /// not the one the held state came through: every connection, credential,
-    /// and queued endpoint answer drops immediately. `None -> Some(server)` on
-    /// the same client adopts the initial `HELLO` identity without retiring
-    /// state, and a transient `None` server id keeps the held incarnation.
-    /// True whenever the connection or incarnation changed, even if all
-    /// timeline panes are hidden: the caller must also retire retained
-    /// transcripts and connection state.
-    pub(super) fn keep(&mut self, client: Option<&Arc<Client>>, server: Option<&[u8]>) -> bool {
-        let same_client = match (&self.client, client) {
-            (Some(held), Some(client)) => std::ptr::eq(held.as_ptr(), Arc::as_ptr(client)),
-            (None, None) => true,
-            _ => false,
-        };
-        if same_client {
-            if client.is_none() {
-                return false;
-            }
-            if self.server.is_none() {
-                self.server = server.map(<[u8]>::to_vec);
-                return false;
-            }
-            if server.is_none() || self.server.as_deref() == server {
-                return false;
-            }
-        }
-        *self = Self {
-            client: client.map(Arc::downgrade),
-            server: client.and(server).map(<[u8]>::to_vec),
-            answers: channel(),
-            next_ask: self.next_ask,
-            next_conn: self.next_conn,
-            ..Self::default()
-        };
-        true
-    }
-
-    /// Drop every connection, credential, tracked pane, and queued answer.
-    pub(super) fn reset(&mut self) {
-        *self = Self {
-            next_ask: self.next_ask,
-            next_conn: self.next_conn,
-            ..Self::default()
-        };
-    }
-
     /// Read-only source match used by synchronous native input before `keep`.
     pub(super) fn matches_source(&self, client: &Arc<Client>, server: Option<&[u8]>) -> bool {
         let Some(held_client) = self.client.as_ref() else {
@@ -231,16 +186,6 @@ impl Live {
             return false;
         }
         self.server.as_deref() == server
-    }
-
-    /// Whether `id` is currently tracked by this live connection.
-    pub(super) fn tracks(&self, id: &ResourceId) -> bool {
-        self.panes.contains_key(id)
-    }
-
-    /// Whether any pane is currently tracked by this live connection.
-    pub(super) fn has_panes(&self) -> bool {
-        !self.panes.is_empty()
     }
 
     /// The panes on screen are `shown` (each resource and its OpenCode

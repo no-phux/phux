@@ -254,10 +254,19 @@ impl Desk {
             return;
         };
         self.connection.resources.returning = None;
-        if let Some(old) = self.connection.shown.take() {
+        let left_viewless = if let Some(old) = self.connection.shown.take() {
+            let viewless = old.view.is_none();
+            if viewless
+                && self.connection.layout.as_ref() == Some(&LayoutNode::Leaf(old.resource.clone()))
+            {
+                self.connection.layout = Some(LayoutNode::Leaf(id.clone()));
+            }
             self.leaving(&old.resource, id);
             self.connection.others.insert(old.resource, old.view);
-        }
+            viewless
+        } else {
+            false
+        };
         self.activities.seen(id);
         self.connection.shown = Some(super::Shown {
             resource: id.clone(),
@@ -271,6 +280,9 @@ impl Desk {
         }
         self.connection.painted.replace(None);
         self.connection.preedit = None;
+        if left_viewless {
+            crate::features::before_poll(self);
+        }
         self.generation += 1;
     }
 

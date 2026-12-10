@@ -94,7 +94,16 @@ pub(super) struct Compose {
     reads: attach::Reads,
     /// Files are being dragged over the pane that writes.
     pub(super) drop_over: bool,
+    /// Sessions whose last prompt may or may not have reached OpenCode: the
+    /// connection ended before it confirmed the attempt. Nothing is
+    /// replayed on its own.
+    unconfirmed: HashSet<String>,
 }
+
+/// What a pane says about a prompt whose delivery the lost connection never
+/// confirmed.
+pub(super) const UNCONFIRMED: &str =
+    "Delivery unconfirmed: the connection closed. Check the timeline before sending again.";
 
 impl std::fmt::Debug for Compose {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -163,6 +172,22 @@ impl Compose {
         retired
     }
 
+    /// Whether `session`'s last attempt may or may not have reached OpenCode.
+    pub(super) fn unconfirmed(&self, session: &str) -> bool {
+        self.unconfirmed.contains(session)
+    }
+
+    pub(super) fn has_connection_state(&self) -> bool {
+        !self.outgoing.is_empty()
+            || !self.pending.is_empty()
+            || !self.parents.is_empty()
+            || !self.replying.is_empty()
+            || !self.stopping.is_empty()
+            || self.shown.is_some()
+            || !self.note.is_empty()
+            || self.drop_over
+    }
+
     #[cfg(test)]
     pub(super) fn draft_for(&self, session: &str) -> Option<&str> {
         self.drafts.get(session).map(|edit| edit.text.as_str())
@@ -178,9 +203,12 @@ fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
     Some((session, oc.live.writer(id)?))
 }
 
-/// Whether pane `id` may write: it is the one in front, and the phux
-/// server handed it its session's endpoint.
+/// Whether pane `id` may write: it is the one in front on a qualified,
+/// attached server incarnation, and the phux server handed it its endpoint.
 pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
+    if !desk.opencode_source_qualified() {
+        return false;
+    }
     let oc = &desk.features.opencode;
     desk.shown_resource() == Some(id)
         && oc.front.as_ref() == Some(id)

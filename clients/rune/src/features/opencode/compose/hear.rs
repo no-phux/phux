@@ -11,20 +11,40 @@ use super::{Compose, Outgoing};
 
 impl Compose {
     /// Drop what came through another phux connection on the same machine:
-    /// the person's own drafts and files stay, while stale focus and preedit
-    /// from the retired connection are cleared.
+    /// committed drafts and files stay, but focus and preedit do not. An
+    /// unconfirmed attempt can be restored to an empty draft, never replayed.
     pub(in crate::features::opencode) fn forget(&mut self) {
         let mut drafts = std::mem::take(&mut self.drafts);
         for edit in drafts.values_mut() {
             edit.focused = false;
             edit.cancel_composition();
         }
+        let mut attached = std::mem::take(&mut self.attached);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let reads = std::mem::take(&mut self.reads);
+        let mut unconfirmed = std::mem::take(&mut self.unconfirmed);
+        for (session, outgoing) in std::mem::take(&mut self.outgoing) {
+            let Outgoing::Sending { text, files, .. } = outgoing else {
+                continue;
+            };
+            let draft = drafts.entry(session.clone()).or_default();
+            if draft.text.is_empty()
+                && attached.files(&session).is_empty()
+                && attached.paths(&session).is_empty()
+                && attached.uploading(&session).is_empty()
+            {
+                *draft = TextEdit::new(&text);
+                attached.restore(&session, files, Vec::new());
+            }
+            unconfirmed.insert(session);
+        }
         *self = Self {
             drafts,
             next_form_generation: self.next_form_generation,
-            attached: std::mem::take(&mut self.attached),
+            attached,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
-            reads: std::mem::take(&mut self.reads),
+            reads,
+            unconfirmed,
             ..Self::default()
         };
     }

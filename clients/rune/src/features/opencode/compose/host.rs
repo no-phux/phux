@@ -11,7 +11,7 @@ use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 use session_view::pickers::PickerHost;
 
-use super::{Outgoing, acp_holds, attach, guard_approval, lane, writable_front};
+use super::{Outgoing, UNCONFIRMED, acp_holds, attach, guard_approval, lane, writable_front};
 use crate::desk::Desk;
 
 impl ComposerHost for Desk {
@@ -67,6 +67,7 @@ impl ComposerHost for Desk {
         });
         let compose = &mut self.features.opencode.compose;
         compose.note.remove(&session);
+        compose.unconfirmed.remove(&session);
         if !went {
             compose.attached.restore(&session, kept, Vec::new());
             let why = "Not sent: the connection to OpenCode closed. Your prompt is still in \
@@ -178,6 +179,7 @@ impl ComposerHost for Desk {
                 p.muted,
             ),
             (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
+            (None, None) if compose.unconfirmed(session) => (UNCONFIRMED.to_owned(), p.danger),
             (None, None) => {
                 return self.phone.as_ref().map(|_| {
                     rune::el()
