@@ -3,13 +3,12 @@
 use std::ffi::{CStr, CString};
 use std::io::{self, Read};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use phux_protocol::share::path::{SharePath, path_is_excluded};
 use phux_protocol::share::{ShareAnswer, ShareCode};
 use sha2::{Digest, Sha256};
 
-use super::db::{self, TrashInsert};
+use super::db::{self, TrashInsert, now_secs};
 use super::journal;
 use super::store::{self, ShareStore};
 
@@ -136,14 +135,16 @@ impl ShareStore {
             &mut self.db,
             &key,
             &journal::RestoreNote {
-                path: path.as_str(),
-                rev,
-                sha256: &row.sha256,
-                size: row.size,
-                mtime,
-                mtime_ns,
-                ctime_ns,
-                ino,
+                file: db::FileStamp {
+                    path: path.as_str(),
+                    rev,
+                    sha256: &row.sha256,
+                    size: row.size,
+                    mtime,
+                    mtime_ns,
+                    ctime_ns,
+                    ino,
+                },
                 trash_seq: row.seq,
                 actor: &actor,
             },
@@ -343,13 +344,4 @@ fn hash_fd(dir: &OwnedFd, name: &str) -> Option<String> {
         }
     }
     Some(hex::encode(hasher.finalize()))
-}
-
-fn now_secs() -> i64 {
-    i64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs()),
-    )
-    .unwrap_or(i64::MAX)
 }

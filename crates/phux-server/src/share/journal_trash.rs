@@ -9,14 +9,7 @@ use super::journal::{self, poke};
 
 /// What a restore writes back into the file table and the journal.
 pub(super) struct RestoreNote<'a> {
-    pub path: &'a str,
-    pub rev: u64,
-    pub sha256: &'a str,
-    pub size: u64,
-    pub mtime: i64,
-    pub mtime_ns: i64,
-    pub ctime_ns: i64,
-    pub ino: u64,
+    pub file: db::FileStamp<'a>,
     pub trash_seq: u64,
     pub actor: &'a str,
 }
@@ -81,36 +74,24 @@ pub(super) fn restored(
     key: &str,
     note: &RestoreNote<'_>,
 ) -> Result<u64, String> {
-    if SharePath::parse(note.path).is_err() {
+    if SharePath::parse(note.file.path).is_err() {
         return Err("path".to_owned());
     }
     let tx = journal::immediate(conn)?;
-    db::upsert_file(
-        &tx,
-        &db::FileStamp {
-            path: note.path,
-            rev: note.rev,
-            sha256: note.sha256,
-            size: note.size,
-            mtime: note.mtime,
-            mtime_ns: note.mtime_ns,
-            ctime_ns: note.ctime_ns,
-            ino: note.ino,
-        },
-    )?;
+    db::upsert_file(&tx, &note.file)?;
     db::delete_trash(&tx, note.trash_seq)?;
-    let op = if note.rev <= 1 {
+    let op = if note.file.rev <= 1 {
         ShareChangeOp::Create
     } else {
         ShareChangeOp::Write
     };
     let seq = journal::append(
         &tx,
-        note.path,
+        note.file.path,
         op,
-        note.rev,
-        note.sha256,
-        note.size,
+        note.file.rev,
+        note.file.sha256,
+        note.file.size,
         note.actor,
     )?;
     journal::retain_count(&tx)?;

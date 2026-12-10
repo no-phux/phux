@@ -97,7 +97,8 @@ pub(super) fn prune_stages(conn: &Connection, now: i64) -> Result<(), String> {
     .map_err(|error| error.to_string())
 }
 
-fn now_secs() -> i64 {
+/// Seconds since the Unix epoch, saturating.
+pub(super) fn now_secs() -> i64 {
     i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

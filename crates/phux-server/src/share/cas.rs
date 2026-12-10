@@ -12,7 +12,7 @@ use phux_beneath::{NodeKind, ensure_parent, open_parent, rename_at, stat_fd, sta
 use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareCode};
 use sha2::{Digest, Sha256};
 
-use super::super::db;
+use super::super::db::{self, now_secs};
 use super::super::journal;
 use super::{map_write, open_file, share_path};
 
@@ -518,15 +518,6 @@ impl super::ShareStore {
             staged: false,
         }
     }
-}
-
-fn now_secs() -> i64 {
-    i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs()),
-    )
-    .unwrap_or(i64::MAX)
 }
 
 fn stage_key(actor: &str, path: &str, id: &str) -> String {
