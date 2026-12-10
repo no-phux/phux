@@ -1,9 +1,8 @@
-use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ClientCapabilities};
+use phux_protocol::caps::ClientCapabilities;
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 use super::*;
-use crate::runtime::test_support::owner_peer;
+use crate::runtime::test_support::{attach_owner, expect_error_code as code, stub_pane_world};
 
 const LONG: Duration = Duration::from_secs(600);
 const PANE: ClientId = ClientId(9);
@@ -15,35 +14,18 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let state = SharedState::new();
-        let (handle, _) = crate::runtime::apps::terminal::test_support::stub_terminal();
-        let terminal = state.with_mut(|s| {
-            let (_, pane) = s.seed_session("main");
-            s.register_resource_handle(pane, handle, CancellationToken::new())
-                .unwrap()
-        });
+        let (state, terminal) = stub_pane_world();
         Self { state, terminal }
     }
 
     /// Client `id` attached to the pane and typing in it, taking clipboard
     /// requests when `offers`.
     fn typist(&self, id: u64, offers: bool) -> (CommandContext, mpsc::Receiver<Outbound>) {
-        let (tx, rx) = mpsc::channel(4);
-        self.state.with_mut(|s| {
-            s.clients_mut()
-                .set_peer_identity(ClientId(id), owner_peer());
-            s.attach(
-                ClientId(id),
-                "main",
-                tx.clone(),
-                ClientCapabilities::new().with_clipboard(offers),
-                BootstrapProfile::SynthesizedVtRaw,
-                BootstrapLimits::default(),
-            )
-            .unwrap();
-            s.note_controller(&self.terminal, ClientId(id));
-        });
-        (CommandContext::for_test(&self.state, ClientId(id), &tx), rx)
+        let capabilities = ClientCapabilities::new().with_clipboard(offers);
+        let attached = attach_owner(&self.state, id, capabilities);
+        self.state
+            .with_mut(|s| s.note_controller(&self.terminal, ClientId(id)));
+        attached
     }
 
     async fn run(&self, op: ClipboardOp) -> CommandResult {
@@ -74,13 +56,6 @@ impl World {
     }
 }
 
-fn code(result: CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => code,
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
-
 async fn asked(mailbox: &mut mpsc::Receiver<Outbound>) -> Option<String> {
     match mailbox.recv().await {
         Some(Outbound::Frame(FrameKind::Event {
@@ -100,14 +75,14 @@ async fn a_copy_reaches_only_the_typist_that_takes_it() {
             text: text.to_owned(),
         })
     };
-    assert_eq!(code(copy("hi").await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&copy("hi").await), ErrorCode::ClientNotFound);
     let (_old, mut old) = world.typist(1, false);
-    assert_eq!(code(copy("hi").await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&copy("hi").await), ErrorCode::ClientNotFound);
     let (_ctx, mut mailbox) = world.typist(2, true);
     assert_eq!(copy("hi").await, CommandResult::Ok);
     assert_eq!(asked(&mut mailbox).await.as_deref(), Some("hi"));
     let big = "x".repeat(MAX_CLIPBOARD_TEXT + 1);
-    assert_eq!(code(copy(&big).await), ErrorCode::InvalidCommand);
+    assert_eq!(code(&copy(&big).await), ErrorCode::InvalidCommand);
     assert!(old.try_recv().is_err() && mailbox.try_recv().is_err());
 }
 
@@ -147,10 +122,10 @@ async fn a_refusal_names_why_and_only_the_asked_client_can_refuse() {
             let refuse = ClipboardOp::Refuse { reason };
             let terminal = world.terminal.clone();
             let theirs = handle(&other, terminal.clone(), refuse.clone()).await;
-            assert_eq!(code(theirs), ErrorCode::NotFound);
+            assert_eq!(code(&theirs), ErrorCode::NotFound);
             // A second paste while one waits.
             assert_eq!(
-                code(world.run(ClipboardOp::Paste).await),
+                code(&world.run(ClipboardOp::Paste).await),
                 ErrorCode::ResourceExhausted
             );
             assert_eq!(handle(&typist, terminal, refuse).await, CommandResult::Ok);
@@ -171,7 +146,7 @@ async fn a_refusal_names_why_and_only_the_asked_client_can_refuse() {
 async fn no_answer_and_a_detach_end_the_wait() {
     let world = World::new();
     let (_ctx, mut mailbox) = world.typist(1, true);
-    assert_eq!(code(world.paste(DEADLINE).await), ErrorCode::Unavailable);
+    assert_eq!(code(&world.paste(DEADLINE).await), ErrorCode::Unavailable);
     asked(&mut mailbox).await;
     assert_eq!(world.pending(), 0);
 
@@ -181,7 +156,7 @@ async fn no_answer_and_a_detach_end_the_wait() {
         world.state.with_mut(|s| s.detach(ClientId(1)));
     };
     let (result, ()) = tokio::join!(world.paste(LONG), gone);
-    assert_eq!(code(result), ErrorCode::Unavailable);
+    assert_eq!(code(&result), ErrorCode::Unavailable);
     assert_eq!(started.elapsed(), Duration::ZERO, "waited for the deadline");
 
     // The asker's own disconnect drops its wait.

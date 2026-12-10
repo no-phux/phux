@@ -1,8 +1,7 @@
-use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ClientCapabilities};
-use tokio_util::sync::CancellationToken;
-
 use super::*;
-use crate::runtime::test_support::owner_peer;
+use crate::runtime::test_support::{
+    attach_owner, expect_error_code as code, owner_peer, stub_pane_world,
+};
 
 const LONG: Duration = Duration::from_secs(600);
 const LINK: &str = "https://id.example/auth?code=secret";
@@ -15,33 +14,14 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let state = SharedState::new();
-        let (handle, _) = crate::runtime::apps::terminal::test_support::stub_terminal();
-        let terminal = state.with_mut(|s| {
-            let (_, pane) = s.seed_session("main");
-            s.register_resource_handle(pane, handle, CancellationToken::new())
-                .unwrap()
-        });
+        let (state, terminal) = stub_pane_world();
         Self { state, terminal }
     }
 
     /// Client `id` attached to the pane, prompting for links when `prompts`.
     fn attach(&self, id: u64, prompts: bool) -> (CommandContext, mpsc::Receiver<Outbound>) {
-        let (tx, rx) = mpsc::channel(4);
-        self.state.with_mut(|s| {
-            s.clients_mut()
-                .set_peer_identity(ClientId(id), owner_peer());
-            s.attach(
-                ClientId(id),
-                "main",
-                tx.clone(),
-                ClientCapabilities::new().with_open_url(prompts),
-                BootstrapProfile::SynthesizedVtRaw,
-                BootstrapLimits::default(),
-            )
-            .unwrap();
-        });
-        (CommandContext::for_test(&self.state, ClientId(id), &tx), rx)
+        let capabilities = ClientCapabilities::new().with_open_url(prompts);
+        attach_owner(&self.state, id, capabilities)
     }
 
     fn types(&self, id: u64) {
@@ -61,13 +41,6 @@ impl World {
 
     fn pending(&self) -> usize {
         self.state.with_mut(|s| s.open_urls_mut().pending.len())
-    }
-}
-
-fn code(result: CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => code,
-        other => panic!("expected an error, got {other:?}"),
     }
 }
 
@@ -92,9 +65,9 @@ async fn only_the_client_typing_in_the_pane_is_asked_and_only_it_can_answer() {
     let answered = async {
         let (id, url) = asked(&mut typist_rx).await;
         assert_eq!(url, LINK);
-        assert_eq!(code(world.answer(&other, id, true)), ErrorCode::NotFound);
+        assert_eq!(code(&world.answer(&other, id, true)), ErrorCode::NotFound);
         assert_eq!(world.answer(&typist, id, true), CommandResult::Ok);
-        assert_eq!(code(world.answer(&typist, id, true)), ErrorCode::NotFound);
+        assert_eq!(code(&world.answer(&typist, id, true)), ErrorCode::NotFound);
     };
     let (result, ()) = tokio::join!(world.ask(LINK, LONG), answered);
     assert_eq!(result, CommandResult::Ok);
@@ -105,7 +78,7 @@ async fn only_the_client_typing_in_the_pane_is_asked_and_only_it_can_answer() {
         assert_eq!(world.answer(&typist, id, false), CommandResult::Ok);
     };
     let (result, ()) = tokio::join!(world.ask(LINK, LONG), declined);
-    assert_eq!(code(result), ErrorCode::Unavailable);
+    assert_eq!(code(&result), ErrorCode::Unavailable);
     assert_eq!(world.pending(), 0);
 }
 
@@ -113,27 +86,27 @@ async fn only_the_client_typing_in_the_pane_is_asked_and_only_it_can_answer() {
 async fn nobody_to_ask_is_refused_at_once() {
     let world = World::new();
     let nobody = || world.ask(LINK, LONG);
-    assert_eq!(code(nobody().await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&nobody().await), ErrorCode::ClientNotFound);
     // Attached and prompting, but not typing here.
     let (_ctx, mut idle) = world.attach(1, true);
-    assert_eq!(code(nobody().await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&nobody().await), ErrorCode::ClientNotFound);
     // Typing, but a client that does not prompt.
     let (_ctx, mut old) = world.attach(2, false);
     world.types(2);
-    assert_eq!(code(nobody().await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&nobody().await), ErrorCode::ClientNotFound);
     // Typing from outside: `phux send-keys` attaches nothing.
     world.state.with_mut(|s| {
         s.clients_mut().set_peer_identity(ClientId(3), owner_peer());
         s.note_controller(&world.terminal, ClientId(3));
     });
-    assert_eq!(code(nobody().await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&nobody().await), ErrorCode::ClientNotFound);
     // A watcher.
     world.types(1);
     world.state.with_mut(|s| {
         s.clients_mut()
             .mark_viewer(ClientId(1), &world.terminal, true);
     });
-    assert_eq!(code(nobody().await), ErrorCode::ClientNotFound);
+    assert_eq!(code(&nobody().await), ErrorCode::ClientNotFound);
     assert!(idle.try_recv().is_err() && old.try_recv().is_err());
 }
 
@@ -149,7 +122,7 @@ async fn a_link_that_is_not_a_plain_web_link_never_reaches_a_client() {
         "https://a.example/\u{1b}]0;x\u{7}",
         &format!("https://a.example/{}", "x".repeat(9000)),
     ] {
-        assert_eq!(code(world.ask(bad, LONG).await), ErrorCode::InvalidCommand);
+        assert_eq!(code(&world.ask(bad, LONG).await), ErrorCode::InvalidCommand);
     }
     assert!(mailbox.try_recv().is_err());
 }
@@ -160,21 +133,24 @@ async fn no_answer_a_disconnect_and_a_second_request_are_refused() {
     let (typist, mut mailbox) = world.attach(1, true);
     world.types(1);
     assert_eq!(
-        code(world.ask(LINK, DEADLINE).await),
+        code(&world.ask(LINK, DEADLINE).await),
         ErrorCode::Unavailable
     );
     let (late, _) = asked(&mut mailbox).await;
-    assert_eq!(code(world.answer(&typist, late, true)), ErrorCode::NotFound);
+    assert_eq!(
+        code(&world.answer(&typist, late, true)),
+        ErrorCode::NotFound
+    );
 
     let started = tokio::time::Instant::now();
     let gone = async {
         asked(&mut mailbox).await;
         let second = world.ask(LINK, LONG).await;
-        assert_eq!(code(second), ErrorCode::ResourceExhausted);
+        assert_eq!(code(&second), ErrorCode::ResourceExhausted);
         world.state.with_mut(|s| s.detach(ClientId(1)));
     };
     let (result, ()) = tokio::join!(world.ask(LINK, LONG), gone);
-    assert_eq!(code(result), ErrorCode::Unavailable);
+    assert_eq!(code(&result), ErrorCode::Unavailable);
     assert_eq!(started.elapsed(), Duration::ZERO, "waited for the deadline");
 
     // The asker's own disconnect drops its wait.
@@ -192,7 +168,10 @@ async fn the_audit_log_holds_the_request_and_its_outcome_without_the_query() {
     let dir = tempfile::tempdir().unwrap();
     crate::audit::capture_for_test(dir.path(), crate::audit::ROTATE_BYTES);
     let world = World::new();
-    assert_eq!(code(world.ask(LINK, LONG).await), ErrorCode::ClientNotFound);
+    assert_eq!(
+        code(&world.ask(LINK, LONG).await),
+        ErrorCode::ClientNotFound
+    );
     let (typist, mut mailbox) = world.attach(1, true);
     world.types(1);
     let answered = async {

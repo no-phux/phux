@@ -214,6 +214,19 @@ pub(super) fn spawn_connection(
     }
 }
 
+/// Start a connection stamped with `identity` on `state` under `root`,
+/// without its HELLO.
+pub(super) fn connect_as(
+    state: &SharedState,
+    root: &CancellationToken,
+    identity: ConnectionIdentity,
+) -> Connection {
+    let client = state.with_mut(|s| s.clients_mut().new_client_id());
+    let transport = identity.peer.transport;
+    state.with_mut(|s| s.clients_mut().set_connection_identity(client, identity));
+    spawn_connection(state, client, transport, root, None, false)
+}
+
 impl Connection {
     pub(super) fn send(&self, frame: &FrameKind) {
         if let Some(feed) = &self.feed {
@@ -374,6 +387,45 @@ pub(super) fn alpha_world(
         s.idspace.intern_resource(alpha_core)
     });
     (state, alpha, alpha_core)
+}
+
+/// Server state with one session, `main`, whose pane is a stub terminal.
+pub(super) fn stub_pane_world() -> (SharedState, WireResourceId) {
+    let state = SharedState::new();
+    let (handle, _) = crate::runtime::apps::terminal::test_support::stub_terminal();
+    let terminal = state.with_mut(|s| {
+        let (_, pane) = s.seed_session("main");
+        s.register_resource_handle(pane, handle, CancellationToken::new())
+            .unwrap()
+    });
+    (state, terminal)
+}
+
+/// Owner client `id` attached to session `main` with `capabilities`.
+pub(super) fn attach_owner(
+    state: &SharedState,
+    id: u64,
+    capabilities: ClientCapabilities,
+) -> (
+    crate::runtime::commands::CommandContext,
+    mpsc::Receiver<crate::state::Outbound>,
+) {
+    let (tx, rx) = mpsc::channel(4);
+    state.with_mut(|s| {
+        s.clients_mut()
+            .set_peer_identity(ClientId(id), owner_peer());
+        s.attach(
+            ClientId(id),
+            "main",
+            tx.clone(),
+            capabilities,
+            phux_protocol::caps::BootstrapProfile::SynthesizedVtRaw,
+            phux_protocol::caps::BootstrapLimits::default(),
+        )
+        .unwrap();
+    });
+    let ctx = crate::runtime::commands::CommandContext::for_test(state, ClientId(id), &tx);
+    (ctx, rx)
 }
 
 /// The code of an error `result`; `None` for any other result.

@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::revocation::Watcher;
 use super::test_support::{
-    Connection, PATIENCE, alpha_world, hello, local, owner_peer, spawn_connection, wait_until,
+    Connection, PATIENCE, alpha_world, connect_as, hello, local, owner_peer, wait_until,
     workload_identity,
 };
 use crate::auth::ConnectionIdentity;
@@ -120,11 +120,7 @@ impl Fixture {
 
     /// Start a connection stamped with `identity`, without its HELLO.
     fn connect(&self, identity: ConnectionIdentity) -> Connection {
-        let client = self.state.with_mut(|s| s.clients_mut().new_client_id());
-        let transport = identity.peer.transport;
-        self.state
-            .with_mut(|s| s.clients_mut().set_connection_identity(client, identity));
-        spawn_connection(&self.state, client, transport, &self.root, None, false)
+        connect_as(&self.state, &self.root, identity)
     }
 
     /// A workload connection past its HELLO.
