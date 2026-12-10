@@ -3,16 +3,6 @@
 use super::*;
 use phux_client_core::input_replay::InputSubmission;
 
-/// A plane that negotiated acknowledged input, with nothing queued.
-fn acknowledging() -> ControlPlane {
-    let mut plane = opened(
-        ControlOptions::default(),
-        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
-    );
-    plane.take_outbound();
-    plane
-}
-
 /// Every paste the frames carry, and whether it went acknowledged.
 fn pastes(frames: &[Vec<u8>]) -> Vec<(bool, PasteEvent)> {
     frames
@@ -33,7 +23,7 @@ fn pastes(frames: &[Vec<u8>]) -> Vec<(bool, PasteEvent)> {
 
 #[test]
 fn a_paste_past_the_frame_cap_is_refused_and_never_sent() {
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     let text = "x".repeat(17 << 20);
     let InputSubmission::Refused {
         delivery_id: refused,
@@ -50,7 +40,7 @@ fn a_paste_past_the_frame_cap_is_refused_and_never_sent() {
 
 #[test]
 fn a_user_paste_is_trusted_so_multiline_text_is_not_refused() {
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     let delivery = plane.apply_user_paste(&terminal(), "echo a\necho b\n");
     assert!(
         matches!(delivery, InputSubmission::AwaitingReceipt { .. }),
@@ -73,7 +63,7 @@ fn a_user_paste_is_trusted_so_multiline_text_is_not_refused() {
 
 #[test]
 fn a_program_paste_stays_untrusted() {
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     plane.apply_paste(&terminal(), "x\n");
     let sent = pastes(&plane.take_outbound());
     assert_eq!(sent[0].1.trust, PasteTrust::Untrusted);
@@ -81,7 +71,7 @@ fn a_program_paste_stays_untrusted() {
 
 #[test]
 fn a_large_user_paste_never_overtakes_unresolved_input() {
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     assert!(matches!(
         plane.apply_user_paste(&terminal(), "first"),
         InputSubmission::AwaitingReceipt { .. }
@@ -106,7 +96,7 @@ fn a_large_user_paste_never_overtakes_unresolved_input() {
 
 #[test]
 fn a_user_paste_into_a_satellite_pane_goes_as_one_paste_event() {
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     let satellite = ResourceId::satellite("peer", 3);
     assert_eq!(
         plane.apply_user_paste(&satellite, "ls\npwd\n"),
@@ -136,7 +126,7 @@ fn a_user_paste_over_the_batch_rule_goes_as_one_paste_event() {
         .find(|len| validate_apply_input_batch(&batch(*len)).is_ok())
         .expect("an empty paste fits");
 
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     let text = "x".repeat(largest);
     assert!(matches!(
         plane.apply_user_paste(&terminal(), &text),
@@ -146,7 +136,7 @@ fn a_user_paste_over_the_batch_rule_goes_as_one_paste_event() {
     assert_eq!(sent.len(), 1);
     assert!(sent[0].0, "the largest admitted paste goes acknowledged");
 
-    let mut plane = acknowledging();
+    let mut plane = acknowledged_plane();
     let text = "x".repeat(largest + 1);
     assert_eq!(
         plane.apply_user_paste(&terminal(), &text),

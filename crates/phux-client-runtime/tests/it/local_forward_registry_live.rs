@@ -11,7 +11,9 @@ use phux_protocol::forward::{ForwardDirection, ForwardListener};
 use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
 
-use super::forward_support::{WAIT, connected, free_port, no_report, wait_for};
+use super::forward_support::{
+    WAIT, connected, events_until_stopped, free_port, no_report, wait_for,
+};
 
 /// The listeners `other` sees once `ready` holds for them.
 async fn listed_until(
@@ -135,24 +137,7 @@ fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
         forward::stop(&other, listed[0].id).await.unwrap();
 
         // The stop is queued, not yet handed over, when the server restarts.
-        let mut queued = Vec::new();
-        tokio::time::timeout(WAIT, async {
-            loop {
-                queued.extend(owner.take_events());
-                let stopped = queued.iter().any(|event| {
-                    matches!(
-                        forward::listener_event(event),
-                        Some(forward::ListenerEvent::Stopped { .. })
-                    )
-                });
-                if stopped {
-                    return;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the stop arrived");
+        let mut queued = events_until_stopped(&owner).await;
         other.close();
         drop(shutdown);
         server.await.unwrap().unwrap();

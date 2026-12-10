@@ -70,31 +70,6 @@ fn unknown_frame_kinds_and_enum_values_are_skipped_on_every_feed_path() {
     ));
 }
 
-fn acknowledged_plane() -> ControlPlane {
-    let mut plane = opened(
-        ControlOptions::default(),
-        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
-    );
-    plane.take_outbound();
-    plane
-}
-
-fn apply_input_request(plane: &mut ControlPlane) -> (u64, u32) {
-    let delivery = plane.apply_line(&terminal(), "command");
-    let request = plane
-        .take_outbound()
-        .iter()
-        .find_map(|bytes| match decode(bytes) {
-            FrameKind::Command {
-                request_id,
-                command: Command::ApplyInput { .. },
-            } => Some(request_id),
-            _ => None,
-        })
-        .expect("APPLY_INPUT attempt");
-    (delivery, request)
-}
-
 fn outcome(plane: &mut ControlPlane, delivery: u64) -> DeliveryOutcome {
     plane
         .take_events()

@@ -400,7 +400,17 @@ fn output(plane: &mut ControlPlane, seq: u64, bytes: &[u8]) {
         .expect("RESOURCE_OUTPUT");
 }
 
-fn unknown_input_delivery(plane: &mut ControlPlane) -> u64 {
+/// A plane that negotiated acknowledged input, with nothing queued.
+pub(super) fn acknowledged_plane() -> ControlPlane {
+    let mut plane = opened(
+        ControlOptions::default(),
+        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
+    );
+    plane.take_outbound();
+    plane
+}
+
+pub(super) fn apply_input_request(plane: &mut ControlPlane) -> (u64, u32) {
     let delivery = plane.apply_line(&terminal(), "command");
     let request = plane
         .take_outbound()
@@ -413,6 +423,11 @@ fn unknown_input_delivery(plane: &mut ControlPlane) -> u64 {
             _ => None,
         })
         .expect("APPLY_INPUT attempt");
+    (delivery, request)
+}
+
+fn unknown_input_delivery(plane: &mut ControlPlane) -> u64 {
+    let (delivery, request) = apply_input_request(plane);
     plane
         .feed(command_err(
             request,
@@ -426,11 +441,7 @@ fn unknown_input_delivery(plane: &mut ControlPlane) -> u64 {
 
 #[test]
 fn conditional_projection_ack_rejects_a_newer_fence_without_reconnecting() {
-    let mut plane = opened(
-        ControlOptions::default(),
-        hello_ok_with(&[ServerFeature::AcknowledgedInput]),
-    );
-    plane.take_outbound();
+    let mut plane = acknowledged_plane();
     let first_delivery = unknown_input_delivery(&mut plane);
     let first = plane.projection_fence(&terminal()).unwrap();
     assert_eq!(first.delivery_id, first_delivery);

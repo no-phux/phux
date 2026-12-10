@@ -12,11 +12,11 @@ use phux_client_runtime::{Client, Runtime, Target};
 use phux_protocol::forward::{ForwardDirection, ForwardSpec};
 use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
-use super::forward_support::{WAIT, browsing, echo};
+use super::forward_support::{WAIT, assert_echoes, browsing, echo};
 
 /// Wakes the test whenever the client has something new.
 struct Activity(Notify);
@@ -110,19 +110,7 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
             let target = tcp("localhost", target);
             tokio::spawn(async move { forward::serve_accepted(&owner, id, &target).await })
         };
-        let sent: Vec<u8> = (0..512 * 1024_u32).map(|i| (i % 251) as u8).collect();
-        let (mut rd, mut wr) = app.split();
-        let upload = async {
-            wr.write_all(&sent).await.unwrap();
-            wr.shutdown().await.unwrap();
-        };
-        let download = async {
-            let mut received = Vec::new();
-            rd.read_to_end(&mut received).await.unwrap();
-            received
-        };
-        let ((), received) = tokio::join!(upload, download);
-        assert!(received == sent, "the bytes differ");
+        assert_echoes(&mut app, 512 * 1024_u32).await;
         assert_eq!(serving.await.unwrap(), Ok(()));
 
         // Another client lists it, with what it carried, and stops it.

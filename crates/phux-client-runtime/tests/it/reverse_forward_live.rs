@@ -4,9 +4,6 @@
 //! another client's listeners, holding the very ids this one used to, are
 //! left alone.
 
-use std::time::Duration;
-
-use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward;
 use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards, ReverseSpec};
@@ -14,7 +11,7 @@ use phux_protocol::forward::ForwardSpec;
 use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
 
-use super::forward_support::{connected, free_port, wait_for};
+use super::forward_support::{connected, events_until_stopped, free_port, wait_for};
 
 fn spec(listen_port: u16) -> ForwardSpec {
     ForwardSpec {
@@ -92,30 +89,6 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
         drop(shutdown);
         server.await.unwrap().unwrap();
     });
-}
-
-/// Take the client's events, without acting on them, until one is a
-/// `forward_stopped`; they are handed over later in the order they came.
-async fn events_until_stopped(client: &Client) -> Vec<phux_client_runtime::control::Event> {
-    let mut held = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), async {
-        loop {
-            held.extend(client.take_events());
-            let stopped = held.iter().any(|event| {
-                matches!(
-                    forward::listener_event(event),
-                    Some(forward::ListenerEvent::Stopped { .. })
-                )
-            });
-            if stopped {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("the stop arrived");
-    held
 }
 
 /// A reconnect that flaps: a re-listen the connection loses again before

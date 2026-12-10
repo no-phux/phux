@@ -11,7 +11,7 @@ use phux_client_runtime::{Client, Runtime, Target};
 use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
 
-use super::forward_support::{browsing, echo, wait_for};
+use super::forward_support::{assert_echoes, browsing, echo, wait_for};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -60,20 +60,7 @@ fn a_local_connection_is_carried_both_ways_and_ends_when_both_sides_have() {
         // Several chunks each way, written while the echo comes back. The
         // echo ends only after it reads our end, and the relay only after
         // both, so reading to the end proves each half-close crossed.
-        let sent: Vec<u8> = (0..3 * 1024 * 1024_u32).map(|i| (i % 251) as u8).collect();
-        let (mut rd, mut wr) = app.split();
-        let upload = async {
-            wr.write_all(&sent).await.unwrap();
-            wr.shutdown().await.unwrap();
-        };
-        let download = async {
-            let mut received = Vec::new();
-            rd.read_to_end(&mut received).await.unwrap();
-            received
-        };
-        let ((), received) = tokio::join!(upload, download);
-        assert_eq!(received.len(), sent.len());
-        assert!(received == sent, "the bytes differ");
+        assert_echoes(&mut app, 3 * 1024 * 1024_u32).await;
         assert_eq!(relay.await.unwrap(), Ok(()));
         // The relay closed the forward when it ended.
         let gone = client

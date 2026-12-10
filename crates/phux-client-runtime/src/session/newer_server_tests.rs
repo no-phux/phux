@@ -12,15 +12,8 @@ use phux_protocol::wire::frame::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+use super::tests::block_on;
 use super::{Session, SessionError, encode};
-
-fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
-    rt.block_on(fut)
-}
 
 /// A frame of `type_byte` with the given `(field id, value)` TLV fields.
 fn raw(type_byte: u8, fields: &[(u8, &[u8])]) -> Vec<u8> {

@@ -31,7 +31,7 @@ fn generic_control_connections_do_not_offer_credential_review() {
     );
 }
 
-fn block_on<F: std::future::Future>(fut: F) -> F::Output {
+pub(super) fn block_on<F: std::future::Future>(fut: F) -> F::Output {
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

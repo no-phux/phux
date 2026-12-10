@@ -5,12 +5,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_client_runtime::control::{ControlOptions, Status};
+use phux_client_runtime::control::{ControlOptions, Event, Status, forward};
 use phux_client_runtime::local_forward::Report;
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_server_testkit::eventually;
-use tokio::net::TcpListener;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 
 pub(super) const WAIT: Duration = Duration::from_secs(20);
 
@@ -73,4 +74,47 @@ pub(super) async fn echo() -> u16 {
 
 pub(super) fn no_report() -> Report {
     Arc::new(|_| {})
+}
+
+/// Take the client's events, without acting on them, until one is a
+/// `forward_stopped`; they are handed over later in the order they came.
+pub(super) async fn events_until_stopped(client: &Client) -> Vec<Event> {
+    let mut held = Vec::new();
+    tokio::time::timeout(WAIT, async {
+        loop {
+            held.extend(client.take_events());
+            let stopped = held.iter().any(|event| {
+                matches!(
+                    forward::listener_event(event),
+                    Some(forward::ListenerEvent::Stopped { .. })
+                )
+            });
+            if stopped {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the stop arrived");
+    held
+}
+
+/// Write `len` patterned bytes through `app`, close its write half and read
+/// it to the end while writing; panics unless the echo returns them all.
+pub(super) async fn assert_echoes(app: &mut TcpStream, len: u32) {
+    let sent: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+    let (mut rd, mut wr) = app.split();
+    let upload = async {
+        wr.write_all(&sent).await.unwrap();
+        wr.shutdown().await.unwrap();
+    };
+    let download = async {
+        let mut received = Vec::new();
+        rd.read_to_end(&mut received).await.unwrap();
+        received
+    };
+    let ((), received) = tokio::join!(upload, download);
+    assert_eq!(received.len(), sent.len());
+    assert!(received == sent, "the bytes differ");
 }
