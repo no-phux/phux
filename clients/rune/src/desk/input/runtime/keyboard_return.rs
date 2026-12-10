@@ -196,3 +196,42 @@ fn a_sheet_opened_from_a_focused_button_returns_to_it() {
     let next = focused(&mut rt).expect("Tab goes on through the chrome");
     assert_ne!(next, "settings-button");
 }
+
+/// The field walk: search, Tab to a result, change it, leave. One Escape or
+/// one ⌘W closes Settings from wherever the keyboard is, and takes no pane.
+#[test]
+fn one_escape_or_close_chord_leaves_settings() {
+    for at in ["search", "typed", "control"] {
+        for close in [
+            None,
+            Some(Shortcut::CloseTerminal),
+            Some(Shortcut::CloseTab),
+        ] {
+            let (client, mut rt) = window();
+            rt.update(|d, _| d.toggle_settings());
+            settle_frames(&mut rt, 4, 1.0);
+            focus(&mut rt, "settings-query");
+            if at != "search" {
+                rt.key(crate::keys::plain(Key::Text("copy on".into())));
+                settle_frames(&mut rt, 4, 1.0);
+            }
+            if at == "control" {
+                rt.set_full_keyboard_access(true);
+                rt.key(crate::keys::plain(Key::Tab));
+                rt.key(crate::keys::plain(Key::Tab));
+                settle_frames(&mut rt, 4, 1.0);
+                assert_ne!(focused(&mut rt).as_deref(), Some("settings-query"));
+            }
+            let panes = rt.state.connection.layout.clone();
+            if let Some(action) = close {
+                rt.update(|d, tx| d.menu_command(action, tx));
+            } else {
+                rt.key(crate::keys::plain(Key::Escape));
+            }
+            settle_frames(&mut rt, 4, 1.0);
+            assert!(!rt.state.settings_open, "{at} {close:?}");
+            assert_eq!(rt.state.connection.layout, panes, "{at} {close:?}");
+            types(&client, &mut rt, "after settings");
+        }
+    }
+}

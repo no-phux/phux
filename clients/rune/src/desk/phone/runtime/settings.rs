@@ -184,11 +184,14 @@ fn native_enter_escape_and_close_reconcile_settings_focus() {
         tap(&mut rt, "settings-query", 0.3);
         rt.key(crate::keys::plain(Key::Escape));
         settle_ticks(&mut rt);
-        assert!(rt.state.settings_open);
-        assert!(rt.state.settings_search_focused());
         assert!(rt.state.settings_ui.query.text.is_empty());
-        rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Settings, tx));
-        settle_ticks(&mut rt);
+        // A phone clears the search first; the desktop closes at once.
+        assert_eq!(rt.state.settings_open, phone);
+        if phone {
+            assert!(rt.state.settings_search_focused());
+            rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Settings, tx));
+            settle_ticks(&mut rt);
+        }
         assert!(!rt.state.settings_open);
         assert!(!rt.state.settings_ui.query.focused);
         assert!(rt.find("settings-query").is_none());

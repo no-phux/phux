@@ -22,7 +22,11 @@ and current values across all sections, including useful aliases such as
   which the menu then lists too, and one that isn't installed shows the
   system's.
 - **Interface size** (Appearance, 80% to 200%) scales the sidebar, tabs,
-  palette and Settings and leaves the terminal's text alone.
+  palette and Settings and leaves the terminal's text alone. On a Mac it is on
+  top of the system's [Text size](./ACCESSIBILITY.md#display).
+- On the desktop one Escape, ⌘W or ⇧⌘W closes Settings, even with a search
+  typed, and takes no pane with it. On a phone Escape clears the search, then
+  goes back a level.
 - **Keyboard** lists every command with its shortcut; see
   [KEYBOARD.md](./KEYBOARD.md#settings--keyboard). Search finds a command by
   name, by its keys, or by **shortcut** and **keybinding**.

@@ -105,7 +105,7 @@ fn a_selection_from_outside_the_strip_reveals_the_new_active_tab() {
 
 #[test]
 fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
-    let mut rt = laid_out(30, 29, (640.0, 360.0));
+    let mut rt = laid_out(30, 29, (520.0, 360.0));
     rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
     rt.update(|d, _| d.set_interface_size(Some(200)));
     for frame in 4..9 {

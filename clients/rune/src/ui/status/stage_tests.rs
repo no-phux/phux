@@ -49,3 +49,48 @@ fn a_stalled_pane_offers_try_again_first() {
     let first = remedy(&Standing::OpeningStalled, false).expect("a remedy");
     assert_eq!(first.label, "Try again");
 }
+
+/// What a restart that ended several panes offers, the widest row there is.
+fn widest(desk: &Desk, cx: &mut rune::Cx<Desk>) -> El {
+    let t = &*Tokens::for_window(desk, cx);
+    let standing = Standing::Ended(11);
+    let (title, detail) = said(desk, &standing);
+    let acts = [
+        remedy(&standing, false).expect("Restore"),
+        Act::new("Restart stopped pane…", "placeholder-review-raw", |_| {}).secondary(),
+        Act::new("Other hosts…", "placeholder-machines", |_| {}).secondary(),
+    ];
+    let stage = dead_end::Stage {
+        standing: &standing,
+        title,
+        detail,
+        failed: false,
+        details: None,
+    };
+    rune::col()
+        .w_full()
+        .h_full()
+        .center()
+        .child(dead_end::desktop(desk, stage, &acts, None, t))
+}
+
+/// The narrowest stage, beside a docked sidebar, at the largest text: the
+/// buttons wrap, so none runs off it (seen with macOS's Text size at 17).
+#[test]
+fn a_stages_buttons_stay_inside_the_narrowest_stage() {
+    // `MIN_STAGE`: any narrower and the sidebar folds away.
+    let (width, height) = (420.0, crate::DESKTOP_MIN_SIZE.1);
+    let mut desk = crate::test_support::window();
+    desk.set_text_scale(1.4);
+    let env = rune::Env::new(false, 1.0);
+    let mut rt = crate::test_support::runtime(desk, widest, (width, height), env);
+    rt.frame(0.0);
+    let restore = remedy(&Standing::Ended(11), false).expect("Restore").key;
+    for key in [restore, "placeholder-review-raw", "placeholder-machines"] {
+        let [x, y, w, h] = crate::test_support::drive::rect(&rt, key);
+        assert!(
+            x >= 0.0 && x + w <= width && y >= 0.0 && y + h <= height,
+            "{key}: {x},{y} {w}x{h} in {width}x{height}"
+        );
+    }
+}

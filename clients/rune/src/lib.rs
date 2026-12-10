@@ -65,9 +65,10 @@ use rune::{AppSpec, Chrome};
 const APP_ID: &str = "sh.phux.rune";
 const TRAFFIC_LIGHT_TOP: f32 = 14.0;
 /// A desktop window's size when nothing says otherwise, and its smallest,
-/// in points.
+/// in points: narrow enough that the sidebar folds away first
+/// (`Desk::sidebar_narrow`).
 const DESKTOP_SIZE: (f32, f32) = desk::window_frame::DEFAULT_SIZE;
-const DESKTOP_MIN_SIZE: (f32, f32) = (640.0, 360.0);
+const DESKTOP_MIN_SIZE: (f32, f32) = (520.0, 360.0);
 const DESKTOP_CHROME: Chrome = Chrome {
     full_size_content: true,
     traffic_lights: Some((14.0, TRAFFIC_LIGHT_TOP)),

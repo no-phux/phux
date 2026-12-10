@@ -122,7 +122,7 @@ fn machine_colour_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (form, size, phone, scale) in [
         ("desktop", (1100, 720), false, 1),
-        ("desktop-min", (640, 360), false, 1),
+        ("desktop-min", (520, 360), false, 1),
         ("phone", (393, 852), true, 1),
         ("small", (320, 568), true, 1),
         ("phone", (393, 852), true, 2),

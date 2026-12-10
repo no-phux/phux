@@ -86,7 +86,7 @@ fn bypane_companion_lab_is_opt_in_and_has_an_accessible_switch() {
 
 #[test]
 fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
-    for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
+    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
         rt.update(|d, tx| {
             d.settings_ui.category = Some(Category::Terminal);
