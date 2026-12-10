@@ -336,9 +336,7 @@ impl Rig<FakeAdapter> {
     fn new(mode: ReadyMode) -> Self {
         Self::of(kernel(mode))
     }
-}
 
-impl Rig<FakeAdapter> {
     fn begin(&mut self, g: &Gen, base_seq: u64) {
         self.ok(g.begin(base_seq));
     }

@@ -56,6 +56,17 @@ fn tree(doc: &ArrangementDoc, group: u8) -> &LayoutNode {
         .unwrap()
 }
 
+/// Split pane 1 vertically, evenly, with the new pane 6.
+fn split_one(shared: &mut ArrangementDoc) {
+    let split = LayoutMutation::Split {
+        target: id(1),
+        new_pane: id(6),
+        dir: SplitDir::Vertical,
+        ratio: 0.5,
+    };
+    apply_mutation(shared, &split).unwrap();
+}
+
 fn resized(doc: &ArrangementDoc, group: u8, path: &[bool], ratio: f32) -> LayoutNode {
     set_ratio_at(tree(doc, group), &NodePath::from_sides(path), ratio).unwrap()
 }
@@ -271,16 +282,7 @@ fn reconcile_each_topology_fold_prevents_roundtrip_resurrection() {
     geometry
         .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
         .unwrap();
-    apply_mutation(
-        &mut shared,
-        &LayoutMutation::Split {
-            target: id(1),
-            new_pane: id(6),
-            dir: SplitDir::Vertical,
-            ratio: 0.5,
-        },
-    )
-    .unwrap();
+    split_one(&mut shared);
     geometry.reconcile(&shared);
     apply_mutation(&mut shared, &LayoutMutation::Close { target: id(6) }).unwrap();
     geometry.reconcile(&shared);
@@ -295,16 +297,7 @@ fn recording_after_missed_reconcile_starts_from_current_topology_defaults() {
     geometry
         .record(&shared, [1; 16], &resized(&shared, 1, &[], 0.7))
         .unwrap();
-    apply_mutation(
-        &mut shared,
-        &LayoutMutation::Split {
-            target: id(1),
-            new_pane: id(6),
-            dir: SplitDir::Vertical,
-            ratio: 0.5,
-        },
-    )
-    .unwrap();
+    split_one(&mut shared);
     // Its old root override is incompatible, even though a root split remains.
     let candidate = resized(&geometry.project(&shared), 1, &[false], 0.8);
     assert!(geometry.record(&shared, [1; 16], &candidate).unwrap());
