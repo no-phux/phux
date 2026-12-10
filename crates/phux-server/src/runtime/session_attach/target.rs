@@ -6,7 +6,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::super::apps::terminal;
 use super::super::send_error;
-use crate::runtime::commands::terminal::seed::seed_session_with_pty_and_colors;
+use crate::runtime::commands::SeedOrigin;
+use crate::runtime::commands::terminal::seed::seed_session;
 use crate::state::{Outbound, SharedState};
 use tracing::{debug, warn};
 
@@ -127,7 +128,7 @@ async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
 
     // `cwd-inheritance = "fixed"` places a session the request left unplaced.
     let cwd = cwd.or_else(|| state.with(|s| s.config().fixed_cwd.clone()));
-    let seed_result = if with_pty {
+    let seed_cmd = with_pty.then(|| {
         let mut seed_cmd = terminal::launch::argv_command(command).unwrap_or_else(|| {
             state.with(|s| {
                 phux_terminal_api::launch::default_shell_command(
@@ -138,25 +139,22 @@ async fn resolve_create_if_missing(seed: SessionSeed<'_>) -> Option<String> {
         });
         phux_terminal_api::launch::apply_spawn_cwd(&mut seed_cmd, cwd.as_deref(), &name);
         phux_terminal_api::launch::apply_term(&mut seed_cmd, &term);
-        seed_session_with_pty_and_colors(
-            state,
-            &name,
-            seed_cmd,
-            scrollback,
-            root_token,
-            default_colors,
-            phux_core::SessionLifetime::Ephemeral,
-        )
-    } else {
-        // No child to exec a wire `command` on.
-        crate::runtime::commands::terminal::seed::seed_session_with_actor_as(
-            state,
-            &name,
-            scrollback,
-            root_token,
-            phux_core::SessionLifetime::Ephemeral,
-        )
-    };
+        seed_cmd
+    });
+    // No child to exec a wire `command` on, nor to paint with the palette.
+    let default_colors = default_colors.filter(|_| with_pty);
+    let seed_result = seed_session(
+        state,
+        &name,
+        seed_cmd,
+        scrollback,
+        root_token,
+        default_colors,
+        SeedOrigin {
+            lifetime: phux_core::SessionLifetime::Ephemeral,
+            ..SeedOrigin::default()
+        },
+    );
 
     if let Err(err) = seed_result {
         warn!(

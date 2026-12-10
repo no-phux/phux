@@ -126,17 +126,18 @@ pub(crate) fn seed_initial_session(
     scrollback: phux_config::ScrollbackLimits,
     root_token: &tokio_util::sync::CancellationToken,
 ) -> Result<(), String> {
-    let seeded = if with_pty {
-        let command = seed_pane_command(state, configured);
-        crate::runtime::commands::terminal::seed::seed_session_with_pty(
-            state, name, command, scrollback, root_token,
-        )
-    } else {
-        crate::runtime::commands::terminal::seed::seed_session_with_actor(
-            state, name, scrollback, root_token,
-        )
-    };
-    seeded.map(|_| ()).map_err(|err| err.to_string())
+    let command = with_pty.then(|| seed_pane_command(state, configured));
+    crate::runtime::commands::terminal::seed::seed_session(
+        state,
+        name,
+        command,
+        scrollback,
+        root_token,
+        None,
+        crate::runtime::commands::SeedOrigin::default(),
+    )
+    .map(|_| ())
+    .map_err(|err| err.to_string())
 }
 
 /// The command a Terminal launch spec runs: its argv, else the default

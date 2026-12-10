@@ -81,29 +81,13 @@ pub(in crate::runtime) fn seed_session(
 
 /// Seed a persistent session whose pane is a no-PTY actor (no child
 /// process).
+#[cfg(test)]
 pub(crate) fn seed_session_with_actor(
     state: &SharedState,
     name: &str,
     scrollback: phux_config::ScrollbackLimits,
     root_token: &CancellationToken,
 ) -> Result<phux_core::ids::ResourceId, phux_terminal_api::actor::TerminalActorError> {
-    seed_session_with_actor_as(
-        state,
-        name,
-        scrollback,
-        root_token,
-        phux_core::SessionLifetime::Persistent,
-    )
-}
-
-/// Seed a session of `lifetime` whose pane is a no-PTY actor.
-pub(crate) fn seed_session_with_actor_as(
-    state: &SharedState,
-    name: &str,
-    scrollback: phux_config::ScrollbackLimits,
-    root_token: &CancellationToken,
-    lifetime: phux_core::SessionLifetime,
-) -> Result<phux_core::ids::ResourceId, phux_terminal_api::actor::TerminalActorError> {
     seed_session(
         state,
         name,
@@ -111,54 +95,7 @@ pub(crate) fn seed_session_with_actor_as(
         scrollback,
         root_token,
         None,
-        SeedOrigin {
-            lifetime,
-            ..SeedOrigin::default()
-        },
-    )
-}
-
-/// Seed a persistent session with a PTY-backed pane running `cmd`.
-pub(crate) fn seed_session_with_pty(
-    state: &SharedState,
-    name: &str,
-    cmd: phux_terminal_api::launch::LaunchCommand,
-    scrollback: phux_config::ScrollbackLimits,
-    root_token: &CancellationToken,
-) -> Result<phux_core::ids::ResourceId, phux_terminal_api::actor::TerminalActorError> {
-    seed_session_with_pty_and_colors(
-        state,
-        name,
-        cmd,
-        scrollback,
-        root_token,
-        None,
-        phux_core::SessionLifetime::Persistent,
-    )
-}
-
-/// Palette-seeded variant used when a client's attach creates the session,
-/// with the session's `lifetime`.
-pub(crate) fn seed_session_with_pty_and_colors(
-    state: &SharedState,
-    name: &str,
-    cmd: phux_terminal_api::launch::LaunchCommand,
-    scrollback: phux_config::ScrollbackLimits,
-    root_token: &CancellationToken,
-    default_colors: Option<phux_protocol::caps::TerminalDefaultColors>,
-    lifetime: phux_core::SessionLifetime,
-) -> Result<phux_core::ids::ResourceId, phux_terminal_api::actor::TerminalActorError> {
-    seed_session(
-        state,
-        name,
-        Some(cmd),
-        scrollback,
-        root_token,
-        default_colors,
-        SeedOrigin {
-            lifetime,
-            ..SeedOrigin::default()
-        },
+        SeedOrigin::default(),
     )
 }
 
