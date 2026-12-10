@@ -396,6 +396,8 @@ fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
         rt.find("opencode-phone-send").is_none(),
         "the request owns the dock"
     );
+    rt.update(|_, tx| tx.focus("perm-once", true));
+    settle(&mut rt);
     for key in [Key::Enter, Key::Text(" ".into())] {
         rt.key(KeyEvent {
             key,
@@ -414,6 +416,20 @@ fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
     assert!(writes.try_recv().is_err());
     crate::test_support::no_terminal_input(&rt.state);
     assert!(replica.client.take_outbound().is_empty());
+}
+
+#[test]
+fn leaving_a_phone_session_revokes_its_write_lane_before_the_next_poll() {
+    let (replica, mut rt, writes, _said) = phone_timeline();
+    rt.update(|d, tx| {
+        *d.composer_edit_mut() = TextEdit::new("This draft stays here");
+        d.show(&replica.terminal, "work");
+        assert_eq!(d.shown_resource(), Some(&replica.terminal));
+        d.composer_send(tx);
+        d.composer_stop(tx);
+    });
+    assert!(writes.try_recv().is_err(), "a stale control cannot write");
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 fn read_request(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {

@@ -119,7 +119,7 @@ impl Compose {
 /// endpoint.
 fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
     let oc = &desk.features.opencode;
-    let id = oc.front.as_ref()?;
+    let id = writable_front(desk)?;
     let session = oc.active.clone()?;
     Some((session, oc.live.writer(id)?))
 }
@@ -128,7 +128,13 @@ fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
 /// server handed it its session's endpoint.
 pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
     let oc = &desk.features.opencode;
-    oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
+    desk.shown_resource() == Some(id)
+        && oc.front.as_ref() == Some(id)
+        && oc
+            .active
+            .as_deref()
+            .is_some_and(|native| super::view::drawn(desk, id) == Some(native))
+        && oc.live.writer(id).is_some()
 }
 
 pub(super) fn writable_front(desk: &Desk) -> Option<&ResourceId> {
@@ -243,7 +249,7 @@ const APPROVE: [&str; 2] = ["perm-once", "perm-always"];
 
 /// Plain Return or Space on Allow is swallowed before the button sees it,
 /// and every key that repeats is: an approval is a press or the chord.
-fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(super) fn guard_approval(_: &mut Desk, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let on_approve = tx.focused().is_some_and(|key| APPROVE.contains(&key));
     let activates = matches!(ev.key, Key::Enter) || matches!(&ev.key, Key::Text(t) if t == " ");
     on_approve && activates && (tx.key_repeat() || !decision_chord(ev, tx))

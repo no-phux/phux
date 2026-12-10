@@ -10,6 +10,8 @@ use crate::features::opencode::compose;
 use crate::ui::Size;
 use crate::ui::tokens::{Paint, Tokens, Voice, phone::page_margin};
 
+mod approval;
+
 pub(super) fn timeline(
     desk: &Desk,
     id: &ResourceId,
@@ -85,7 +87,9 @@ fn connection(seen: Seen<'_>, writes: bool) -> String {
 
 fn phone_dock(desk: &Desk, id: &ResourceId, p: &Pal, t: &Tokens) -> Option<El> {
     let phone = desk.phone.as_ref()?;
-    Some(write_dock(desk, id, p, t).live_offset(phone.ride.lag()))
+    let dock =
+        approval::panel(desk, t, phone.stage[1]).unwrap_or_else(|| write_dock(desk, id, p, t));
+    Some(dock.live_offset(phone.ride.lag()))
 }
 
 fn status(words: &str, t: &Tokens) -> El {

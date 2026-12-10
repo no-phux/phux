@@ -286,7 +286,11 @@ fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
         p,
         "opencode-phone-send",
         "Send",
-        dock::Variant::Submit,
+        if can_send {
+            dock::Variant::Submit
+        } else {
+            dock::Variant::Neutral
+        },
         can_send,
         |d, tx| {
             composer::record_send_click(d);

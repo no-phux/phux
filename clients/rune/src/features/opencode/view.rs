@@ -30,7 +30,7 @@ mod phone;
 /// OpenCode's id for the session the resource `id` is, when this window
 /// draws it as a timeline: the lab is on and `id` is an OpenCode agent
 /// session that names its native session.
-fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
+pub(super) fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
     if !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }

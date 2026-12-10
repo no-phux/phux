@@ -49,6 +49,7 @@ fn phone_opencode_visual_review_frames() {
         responsive_journeys();
         writing_journey("small-320x568-2x", SMALL, true);
         writing_journey("light-393x852-2x", PHONE, false);
+        active_turn();
         looking();
         refused_empty();
         refused_with_history();
@@ -214,7 +215,27 @@ fn responsive_journeys() {
             size,
             "the live fixture timeline and composer at this phone size and type scale",
         );
+        if large.is_some() {
+            sessions_at_end(&mut rt);
+        }
     }
+}
+
+fn sessions_at_end(rt: &mut Runtime<Desk>) {
+    sessions(rt);
+    rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 10_000.0));
+    settle(rt);
+    let create = crate::ui::element(rt, "phone-session-new");
+    assert_eq!(
+        create.visible, create.rect,
+        "the end action is fully reachable"
+    );
+    snap_at(
+        rt,
+        "sessions-scrolled-large-text-393x852-2x",
+        PHONE,
+        "at the largest type, the same list scrolls to the complete New session action",
+    );
 }
 
 fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
@@ -243,7 +264,7 @@ fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
     read_request(&mut rt, &said);
     assert!(rt.find("prompt").is_none());
     for key in ["perm-deny", "perm-once", "perm-always"] {
-        assert!(rt.find(key).is_some(), "{tag}: {key} is reachable");
+        assert_touch_target(&rt, key);
     }
     snap_at(
         &mut rt,
@@ -251,6 +272,34 @@ fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
         size,
         "the read request from OpenCode replaces the draft; all three decisions are available",
     );
+}
+
+fn active_turn() {
+    let (_replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], SMALL, true, None);
+    assert!(open_from_sessions(&mut rt));
+    let (_writes, said) = plug(&mut rt);
+    let live = session_view::fixture::transcript(1_700_000_000_000, true);
+    said.send(Incoming::Messages {
+        session: NATIVE.to_owned(),
+        messages: live.messages,
+    })
+    .unwrap();
+    settle(&mut rt);
+    assert_touch_target(&rt, "opencode-phone-stop");
+    snap_at(
+        &mut rt,
+        "active-turn-small-320x568-2x",
+        SMALL,
+        "an active fixture turn with the explicit Stop button inside the compact phone composer",
+    );
+}
+
+fn assert_touch_target(rt: &Runtime<Desk>, key: &str) {
+    let element = crate::ui::element(rt, key);
+    let [_, _, w, h] = element.visible;
+    assert!(w >= 44.0 && h >= 44.0, "{key}: visible target {w}×{h}");
+    assert!(rt.find(key).is_some(), "{key} accepts a press");
 }
 
 fn looking() {
