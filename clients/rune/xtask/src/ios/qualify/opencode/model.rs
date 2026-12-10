@@ -18,6 +18,9 @@ use crate::ios::qualify::reports::OPENCODE_MARKER;
 /// The stable call id the question tool call carries.
 pub(super) const QUESTION_CALL: &str = "call_rune_question";
 
+/// How long one accepted connection may stall before the stub drops it.
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// A loopback OpenAI-compatible SSE model: deterministic echo, no keys,
 /// no outbound network and no production state.
 pub(super) struct Stub {
@@ -166,7 +169,16 @@ fn question_call() -> Value {
 }
 
 fn handle(mut stream: TcpStream, calls: &Arc<Mutex<Vec<Call>>>) {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    // The listener polls with `accept`, so it is nonblocking. Darwin accepted
+    // sockets inherit that flag; a request can arrive just after the accept,
+    // and then the first read returns WouldBlock and the stub drops the
+    // connection with the request still unread (the client sees a reset).
+    // Block, then bound both directions of the IO.
+    if stream.set_nonblocking(false).is_err() {
+        return;
+    }
+    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     let Ok((method, path, body)) = read_http(&stream) else {
         return;
     };
@@ -369,15 +381,24 @@ mod tests {
 
     use super::*;
 
-    fn post(stub: &Stub, body: &Value) -> String {
+    fn connect(stub: &Stub) -> TcpStream {
         let address = stub
             .base_url
             .strip_prefix("http://")
             .and_then(|url| url.strip_suffix("/v1"))
             .unwrap();
-        let mut stream = TcpStream::connect(address).unwrap();
+        let stream = TcpStream::connect(address).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        stream
+    }
+
+    fn send(stream: &mut TcpStream, stub: &Stub, body: &Value) {
+        let address = stub
+            .base_url
+            .strip_prefix("http://")
+            .and_then(|url| url.strip_suffix("/v1"))
             .unwrap();
         let body = body.to_string();
         let request = format!(
@@ -387,6 +408,11 @@ mod tests {
             body.len()
         );
         stream.write_all(request.as_bytes()).unwrap();
+    }
+
+    fn post(stub: &Stub, body: &Value) -> String {
+        let mut stream = connect(stub);
+        send(&mut stream, stub, body);
         let (version, status, reply) = read_http(&stream).unwrap();
         assert_eq!((version.as_str(), status.as_str()), ("HTTP/1.1", "200"));
         let reply = String::from_utf8(reply).unwrap();
@@ -479,6 +505,25 @@ mod tests {
         assert!(calls[0].question && calls[0].answer.is_none(), "{calls:?}");
         assert_eq!(calls[1].answer.as_deref(), Some(QUESTION_OPTION));
         assert_eq!(calls[1].reply, QUESTION_REPLY);
+    }
+
+    #[test]
+    fn a_request_that_arrives_after_the_accept_still_gets_an_answer() {
+        // The accept and the request race: a client that connects before it
+        // sends is normal (the app's HTTP client dials, then writes). Darwin
+        // accepted sockets inherit the listener's O_NONBLOCK, so the stub must
+        // restore blocking IO before it reads.
+        let stub = Stub::start().unwrap();
+        let mut stream = connect(&stub);
+        thread::sleep(Duration::from_millis(100));
+        send(&mut stream, &stub, &request("RUNE-IOS-LATE-REQUEST", false));
+        let (version, status, reply) = read_http(&stream).unwrap();
+        assert_eq!((version.as_str(), status.as_str()), ("HTTP/1.1", "200"));
+        assert!(
+            String::from_utf8(reply)
+                .unwrap()
+                .contains("RUNE-IOS-LATE-REQUEST")
+        );
     }
 
     #[test]
