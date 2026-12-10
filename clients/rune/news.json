@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-09",
+    "title": "Keep terminal controls above the on-screen keyboard",
+    "body": "An attached hardware keyboard no longer hides terminal controls when the iPhone's on-screen keyboard is visible. Hardware-only typing still leaves those rows to the terminal."
+  },
+  {
+    "date": "2026-12-09",
     "title": "Run the switch cells and the sidebar's hover where linux differs",
     "body": "In Rune 0.1.91."
   },
@@ -392,11 +397,6 @@
   {
     "date": "2026-12-09",
     "title": "Keep the history rail inert on the phone",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Teach the desktop app first, from its real keys",
     "body": "In Rune 0.1.89."
   }
 ]

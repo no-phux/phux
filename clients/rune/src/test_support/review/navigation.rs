@@ -79,6 +79,7 @@ pub(crate) fn inventory() -> Inventory {
         }
     }
     connections(&mut put);
+    native_keyboard(&mut put);
     sheets(&mut put);
     terminal_case(&mut put);
     resource_titles(&mut put);
@@ -435,6 +436,25 @@ fn desktop_chrome(put: &mut impl FnMut(String, Geometry)) {
     }
 }
 
+fn native_keyboard(put: &mut impl FnMut(String, Geometry)) {
+    for (w, h, scale) in [(393, 852, 1), (320, 568, 1), (393, 852, 2), (320, 568, 2)] {
+        for theme in THEMES {
+            for text in TEXT {
+                for hardware in [false, true] {
+                    for software in [false, true] {
+                        put(
+                            format!(
+                                "native-keyboard-{theme}-{text}-hardware-{hardware}-software-{software}-{w}x{h}-{scale}x"
+                            ),
+                            g(w, h, scale),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The exporter test that paints `navigation/stem`.
 pub(crate) fn exporter(stem: &str) -> &'static str {
     const ACTIONS: [&str; 9] = [
@@ -450,6 +470,10 @@ pub(crate) fn exporter(stem: &str) -> &'static str {
         ("titles-", "phone_resource_titles_visual_review_frames"),
         ("terminal-case-", "terminal_case_visual_review_frames"),
         ("terminal-find-", "terminal_find_visual_review_frames"),
+        (
+            "native-keyboard-",
+            "phone_native_keyboard_visual_review_frames",
+        ),
         ("native-", "phone_native_inventory_visual_review_frames"),
         ("batched-swipe-", "batched_swipe_visual_review_frames"),
         ("dismiss-", "dismiss_motion_visual_review_frames"),

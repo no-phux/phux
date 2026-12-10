@@ -96,6 +96,7 @@ fn action_frames(
         ("machine", Some("phone-action-Machines")),
         ("news", Some("phone-action-news")),
         ("close", Some("phone-action-CloseTerminal")),
+        ("back", Some("phone-navigation-close")),
         ("bottom", None),
         ("disabled", None),
     ] {

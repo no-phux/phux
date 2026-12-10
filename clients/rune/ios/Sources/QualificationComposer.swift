@@ -40,7 +40,8 @@ extension QualificationProbe {
     }
 
     private func queueControl(_ id: String, input: RuneInput, report: [String: Any]) -> Bool {
-        switch surface?.tapNativeControl(id) ?? .unavailable {
+        let result = tapQualificationControl(id, input: input, report: report)
+        switch result {
         case .unavailable: return false // No action dispatched: ordinary readiness polling.
         case .queued: return true // Execution and delivery remain unproved.
         case .rejected:
@@ -48,5 +49,15 @@ extension QualificationProbe {
             recordProbe(report, input: input, afterAction: true)
             return false // Failure is latched; never dispatch this action again.
         }
+    }
+
+    /// Fixed control keys and enum facts only; never input text or raw errors.
+    func tapQualificationControl(_ id: String, input: RuneInput, report: [String: Any]) -> NativeControls.TapResult {
+        let availability = surface?.nativeControlAvailability(id) ?? .missing
+        let result = surface?.tapNativeControl(id) ?? .unavailable
+        controlProbe = ["requested": id, "availability": availability.rawValue, "result": result.rawValue,
+                        "phase": progress.finished ? "after-completion" : "before-completion"]
+        recordProbe(report, input: input, afterAction: result != .unavailable)
+        return result
     }
 }

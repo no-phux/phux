@@ -12,7 +12,12 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 19] = [
+    let matrices: [(&str, usize, &str); 20] = [
+        (
+            "navigation/native-keyboard-",
+            64,
+            "phone_native_keyboard_visual_review_frames",
+        ),
         (
             "navigation/titles-",
             72,
@@ -102,14 +107,18 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
     ];
     for (prefix, count, exporter) in matrices {
-        let cases = prefixed(prefix);
-        assert_eq!(cases.len(), count, "{prefix}");
-        for path in cases.keys() {
-            let family = path.split('/').next().unwrap();
-            assert_eq!(exporter_for(family, stem(path)), exporter, "{path}");
-        }
+        assert_matrix(prefix, count, exporter);
     }
     assert_eq!(prefixed("settings/machine-retry-").len(), 112);
+}
+
+fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
+    let cases = prefixed(prefix);
+    assert_eq!(cases.len(), count, "{prefix}");
+    for path in cases.keys() {
+        let family = path.split('/').next().unwrap();
+        assert_eq!(exporter_for(family, stem(path)), exporter, "{path}");
+    }
 }
 
 #[test]

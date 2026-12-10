@@ -100,7 +100,26 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
 
 #[test]
 fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
-    let (client, mut rt) = phone((393.0, 480.0), false);
+    staged_submission(false);
+}
+
+#[test]
+fn staged_input_with_both_keyboards_only_reaches_its_pane_on_send() {
+    staged_submission(true);
+}
+
+fn staged_submission(hardware: bool) {
+    let size = if hardware {
+        (393.0, 852.0)
+    } else {
+        (393.0, 480.0)
+    };
+    let (client, mut rt) = phone(size, false);
+    if hardware {
+        crate::mobile::set_hardware_keyboard(&mut rt, true);
+        crate::mobile::keyboard(&mut rt, 372.0, 372.0);
+        settle_ticks(&mut rt);
+    }
     let mut bridge = Bridge::default();
     let raw = bridge.snapshot(&rt);
     assert_eq!(raw.kind, "terminal");

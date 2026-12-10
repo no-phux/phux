@@ -10,7 +10,8 @@ import UIKit
 final class NativeControls {
     /// Dispatch is not execution or delivery. A rejected dispatch must not
     /// be confused with an unavailable button that has not been tapped yet.
-    enum TapResult { case unavailable, rejected, queued }
+    enum TapResult: String { case unavailable, rejected, queued }
+    enum Availability: String { case missing, disabled, noWindow = "no-window", ready }
 
     private struct Look: Equatable {
         var label: String
@@ -102,9 +103,15 @@ final class NativeControls {
 
     /// Simulator qualification: dispatch the real UIKit button and observe
     /// Rune's synchronous queue result, never infer handler execution.
+    func availability(_ id: String) -> Availability {
+        guard let control = controls[id] else { return .missing }
+        guard control.button.isEnabled else { return .disabled }
+        guard control.button.window != nil else { return .noWindow }
+        return .ready
+    }
+
     func tap(_ id: String) -> TapResult {
-        guard let control = controls[id], control.button.isEnabled,
-              control.button.window != nil else { return .unavailable }
+        guard let control = controls[id], availability(id) == .ready else { return .unavailable }
         let button = control.button
         control.queued = false
         button.sendActions(for: .primaryActionTriggered)
