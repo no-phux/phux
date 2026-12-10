@@ -206,4 +206,4 @@ scheduling; elapsed intervals are not pure CPU or network timings. The existing
 10-second server handshake/request, five-second reply and 15-second client
 exchange budgets, protocol behavior and qualification assertions are unchanged.
 
-See [Build and qualify](./README.md#build-and-qualify) for the owned fixture.
+See [Native qualification](./docs/qualification.md) for the owned fixture.

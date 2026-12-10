@@ -110,7 +110,7 @@ or a previously signed bundle.
 
 ## Sign, publish and install
 
-Reuse the [existing packager](./README.md#direct-installation-without-testflight)
+Reuse the [existing packager](./docs/build.md#direct-installation-without-testflight)
 and authorized local identity/profile/device. All entitlement, expiration,
 signature, platform and device-coverage checks remain mandatory.
 
