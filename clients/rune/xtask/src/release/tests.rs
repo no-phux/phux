@@ -224,48 +224,32 @@ fn stuck_line_is_what_later_runs_recognize() {
     assert!(already_reported(&[line], SHA));
 }
 
+/// Whether a run past the deadline fails, given the history it can read.
 #[test]
-fn second_failure_on_the_same_sha_does_not_re_fail() {
+fn stuck_runs_fail_once_per_release_sha() {
     // The run head can move (main's tip) while the release SHA in the
     // line stays put. The line is the marker, not the head SHA.
-    let log = format!(
+    let reported = format!(
         "step\tOne step of the Rune train\trune-v0.1.43: ci is not green on {SHA} after 7h; fix main, then rerun\nhead {OTHER}\n"
     );
-    assert_eq!(
-        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&log))),
-        0
-    );
-    assert_eq!(
-        stuck_exit(8 * 3600, SHA, Some(std::slice::from_ref(&log))),
-        0
-    );
-}
-
-#[test]
-fn a_new_sha_still_fails() {
-    let prior =
+    let earlier_sha =
         format!("rune-v0.1.42: ci is not green on {OTHER} after 7h; fix main, then rerun\n");
-    assert!(!already_reported(std::slice::from_ref(&prior), SHA));
-    assert_eq!(
-        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&prior))),
-        1
-    );
-    assert_eq!(stuck_exit(STUCK_SECONDS + 1, SHA, Some(&[][..])), 1);
-}
-
-#[test]
-fn an_unrelated_failure_on_the_same_sha_still_alerts() {
-    let log = format!("CalledProcessError while pushing {SHA}\n");
-    assert_eq!(
-        stuck_exit(STUCK_SECONDS + 1, SHA, Some(std::slice::from_ref(&log))),
-        1
-    );
-}
-
-#[test]
-fn unreadable_history_still_fails() {
-    assert_eq!(stuck_exit(STUCK_SECONDS + 1, SHA, None), 1);
-    assert_eq!(stuck_exit(STUCK_SECONDS, SHA, None), 0);
+    let unrelated = format!("CalledProcessError while pushing {SHA}\n");
+    assert!(!already_reported(std::slice::from_ref(&earlier_sha), SHA));
+    let late = STUCK_SECONDS + 1;
+    let cases: [(i64, Option<&[String]>, u8); 7] = [
+        (late, Some(std::slice::from_ref(&reported)), 0),
+        (8 * 3600, Some(std::slice::from_ref(&reported)), 0),
+        (late, Some(std::slice::from_ref(&earlier_sha)), 1),
+        (late, Some(&[]), 1),
+        (late, Some(std::slice::from_ref(&unrelated)), 1),
+        // Unreadable history still fails once the deadline passes.
+        (late, None, 1),
+        (STUCK_SECONDS, None, 0),
+    ];
+    for (age, history, code) in cases {
+        assert_eq!(stuck_exit(age, SHA, history), code, "{age} {history:?}");
+    }
 }
 
 #[test]

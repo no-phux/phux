@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use serde_json::{Value, json};
 
-use super::super::{BRANCH, Shell as _, System, Train};
+use super::super::{Shell as _, System, Train};
 
 const FAKE_GH: &str = r#"#!/bin/sh
 : > "$LOOKUP_ARGS"
@@ -85,21 +85,8 @@ impl Lookup {
 
     fn assert_invoked_lookup(&self) {
         let args = std::fs::read_to_string(self.root.join("arguments.txt")).unwrap();
-        assert_eq!(
-            args.lines().collect::<Vec<_>>(),
-            [
-                "pr",
-                "list",
-                "--base",
-                "main",
-                "--head",
-                BRANCH,
-                "--state",
-                "open",
-                "--json",
-                "number,isDraft,headRefOid,isCrossRepository"
-            ]
-        );
+        // The fake `gh` records the arguments after its own name.
+        assert_eq!(args.lines().collect::<Vec<_>>(), super::lookup_call()[1..]);
     }
 
     fn lookup(&self, payload: &Value) -> Result<Option<Value>> {
