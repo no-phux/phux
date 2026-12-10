@@ -8,8 +8,15 @@ use std::collections::HashSet;
 
 pub(crate) const IDLE_FIELD_FOCUS: &str = "phone-field-idle";
 
+pub(super) fn feature_field_focused(d: &Desk) -> bool {
+    crate::features::native_field_focused(d)
+}
+
 pub(crate) fn editing(d: &Desk) -> bool {
-    d.modal().is_some() || d.active_composer().is_some() || question_focused(d)
+    d.modal().is_some()
+        || d.active_composer().is_some()
+        || question_focused(d)
+        || super::feature_field_focused(d)
 }
 
 pub(crate) fn field_focused(d: &Desk) -> bool {
@@ -20,6 +27,7 @@ pub(crate) fn field_focused(d: &Desk) -> bool {
         Some(Modal::Machines) => d.machines.field.focused,
         Some(Modal::Settings) => d.settings_search_focused(),
         Some(Modal::Inbox) => d.inbox.reply.focused || question_focused(d),
+        Some(Modal::FeatureField) => super::feature_field_focused(d),
         None => d.active_composer().is_some() || question_focused(d),
         _ => false,
     }
@@ -65,6 +73,7 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
             edit.cancel_composition();
         }
     }
+    crate::features::native_field_blur(d);
     // Unfocusing hides the field's keyboard. Whether the terminal shows one
     // is its own choice, and still stands when this sheet closes.
     if let Some(phone) = &mut d.phone {
@@ -84,8 +93,26 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
         Some(Modal::Rename) => Field::Rename,
         Some(Modal::Machines) => Field::Machine,
         Some(Modal::Inbox) => return inbox(d, soft, tx),
+        Some(Modal::FeatureField) => {
+            let connection = super::connection_key(d);
+            if let Some(field) = crate::features::native_field_active(d, &connection) {
+                send(d, &Field::Feature(field), soft, tx);
+            } else if let Some(phone) = &mut d.phone {
+                phone.release();
+            }
+            return true;
+        }
         Some(modal) => {
             modal_soft(d, modal, soft, tx);
+            return true;
+        }
+        None if d
+            .shown_resource()
+            .is_some_and(|id| crate::features::draws(d, id).is_some()) =>
+        {
+            if let Some(phone) = &mut d.phone {
+                phone.release();
+            }
             return true;
         }
         None if d.native.is_some() => match d.active_composer() {
@@ -125,7 +152,8 @@ fn field_event(d: &mut Desk, soft: &Soft) -> Option<KeyEvent> {
 }
 
 fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
-    if d.inbox.reply.focused && Field::resolve(d, "inbox-reply").is_some() {
+    let connection = super::connection_key(d);
+    if d.inbox.reply.focused && Field::resolve(d, "inbox-reply", &connection).is_some() {
         send(d, &Field::Inbox, soft, tx);
         return true;
     }
@@ -195,9 +223,11 @@ pub(super) fn retire_unmounted(rt: &mut Runtime<Desk>) -> bool {
         .filter_map(|e| e.key)
         .collect();
     let hidden = unmounted_fields(&rt.state, &mounted);
-    if hidden.is_empty() {
+    let feature_needs = crate::features::native_field_needs_retire_unmounted(&rt.state, &mounted);
+    if hidden.is_empty() && !feature_needs {
         return false;
     }
+    let mut retired = !hidden.is_empty();
     rt.update(|d, tx| {
         for (question, field) in hidden {
             if let Some(edit) = d
@@ -211,9 +241,12 @@ pub(super) fn retire_unmounted(rt: &mut Runtime<Desk>) -> bool {
                 edit.cancel_composition();
             }
         }
-        tx.instant();
+        retired |= crate::features::native_field_retire_unmounted(d, &mounted);
+        if retired {
+            tx.instant();
+        }
     });
-    true
+    retired
 }
 
 fn unmounted_fields(d: &Desk, mounted: &HashSet<String>) -> Vec<(Owner, String)> {

@@ -349,7 +349,8 @@ impl Desk {
         }
     }
 
-    /// Settings owns its search keyboard without changing the terminal's choice.
+    /// A focused app editor can want the keyboard independently of the
+    /// terminal's remembered keyboard choice.
     pub fn phone_keyboard_visible(&self) -> bool {
         if self.modal() == Some(Modal::PhoneNavigation) {
             return self.phone.as_ref().is_some_and(|phone| phone.query.focused);
@@ -357,7 +358,7 @@ impl Desk {
         if self.settings_open {
             self.settings_search_focused()
         } else {
-            self.terminal_keyboard_requested()
+            super::native_input::feature_field_focused(self) || self.terminal_keyboard_requested()
         }
     }
 
@@ -373,7 +374,9 @@ impl Desk {
     pub fn phone_typing(&self) -> bool {
         let terminal_keyboard = self.terminal_keyboard_requested()
             && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
-        terminal_keyboard || self.active_composer().is_some()
+        terminal_keyboard
+            || self.active_composer().is_some()
+            || super::native_input::feature_field_focused(self)
     }
 
     pub fn toggle_keyboard(&mut self, tx: &mut Tx) {

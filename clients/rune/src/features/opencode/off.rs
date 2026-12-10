@@ -10,6 +10,9 @@ use crate::ui::tokens::Tokens;
 #[derive(Debug, Default)]
 pub(crate) struct OpenCode;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NativeField {}
+
 pub(crate) const fn shows(_desk: &Desk, _id: &ResourceId) -> bool {
     false
 }

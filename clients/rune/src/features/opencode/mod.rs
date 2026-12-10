@@ -46,6 +46,8 @@ mod lifecycle;
 #[cfg(feature = "opencode-view")]
 mod live;
 #[cfg(feature = "opencode-view")]
+mod native_fields;
+#[cfg(feature = "opencode-view")]
 mod state;
 #[cfg(feature = "opencode-view")]
 mod theme;
@@ -57,6 +59,8 @@ mod why;
 #[cfg(feature = "opencode-view")]
 pub(crate) use lifecycle::{before_poll, shutdown};
 #[cfg(feature = "opencode-view")]
+pub(crate) use native_fields::NativeField;
+#[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
 pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
@@ -65,7 +69,8 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 mod off;
 #[cfg(not(feature = "opencode-view"))]
 pub(crate) use off::{
-    OpenCode, before_poll, key, listen, overlays, owns_keys, pane, poll, shows, shutdown,
+    NativeField, OpenCode, before_poll, key, listen, overlays, owns_keys, pane, poll, shows,
+    shutdown,
 };
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
@@ -111,6 +116,128 @@ impl crate::features::Feature for Hooks {
 
     fn key(&self, desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
         key(desk, event, tx)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_resolve(
+        &self,
+        desk: &Desk,
+        key: &str,
+        connection: &str,
+    ) -> Option<crate::features::NativeFieldOwner> {
+        native_fields::resolve(desk, key, connection)
+            .map(crate::features::NativeFieldOwner::OpenCode)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_active(
+        &self,
+        desk: &Desk,
+        connection: &str,
+    ) -> Option<crate::features::NativeFieldOwner> {
+        native_fields::active(desk, connection).map(crate::features::NativeFieldOwner::OpenCode)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_focused(&self, desk: &Desk) -> bool {
+        native_fields::focused(desk)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_identity(&self, owner: &crate::features::NativeFieldOwner) -> String {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        field.identity()
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_label(
+        &self,
+        owner: &crate::features::NativeFieldOwner,
+    ) -> Option<&'static str> {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        Some(field.label())
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_multiline(&self, owner: &crate::features::NativeFieldOwner) -> bool {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        field.multiline()
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_edit<'a>(
+        &self,
+        desk: &'a Desk,
+        owner: &crate::features::NativeFieldOwner,
+    ) -> Option<&'a rune::TextEdit> {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        native_fields::edit(desk, field)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_edit_mut<'a>(
+        &self,
+        desk: &'a mut Desk,
+        owner: &crate::features::NativeFieldOwner,
+    ) -> Option<&'a mut rune::TextEdit> {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        native_fields::edit_mut(desk, field)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_cancel_composition(
+        &self,
+        desk: &mut Desk,
+        owner: &crate::features::NativeFieldOwner,
+    ) {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        native_fields::cancel_composition(desk, field);
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_changed(
+        &self,
+        desk: &mut Desk,
+        owner: &crate::features::NativeFieldOwner,
+        tx: &mut Tx,
+    ) {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        native_fields::changed(desk, field, tx);
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_key(
+        &self,
+        desk: &mut Desk,
+        owner: &crate::features::NativeFieldOwner,
+        event: &KeyEvent,
+        tx: &mut Tx,
+    ) -> bool {
+        let crate::features::NativeFieldOwner::OpenCode(field) = owner;
+        native_fields::key(desk, field, event, tx)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_blur(&self, desk: &mut Desk) {
+        native_fields::blur(desk);
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_needs_retire_unmounted(
+        &self,
+        desk: &Desk,
+        mounted: &std::collections::HashSet<String>,
+    ) -> bool {
+        native_fields::needs_retire_unmounted(desk, mounted)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_retire_unmounted(
+        &self,
+        desk: &mut Desk,
+        mounted: &std::collections::HashSet<String>,
+    ) -> bool {
+        native_fields::retire_unmounted(desk, mounted)
     }
 }
 

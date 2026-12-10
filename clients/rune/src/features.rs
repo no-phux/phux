@@ -5,9 +5,11 @@
 //! it uses and is listed once in [`ALL`]. The shell asks the free functions
 //! here at each seam and never names a feature (DEVELOP.md, "Shape").
 
+use std::collections::HashSet;
+
 use phux_client_runtime::control::AgentSessionDescriptor;
 use phux_protocol::ids::ResourceId;
-use rune::{Cx, El, KeyEvent, Tx, Waker};
+use rune::{Cx, El, KeyEvent, TextEdit, Tx, Waker};
 
 use crate::desk::Desk;
 use crate::keys::Shortcut;
@@ -133,6 +135,175 @@ pub(crate) trait Feature {
     fn palette_run(&self, _desk: &mut Desk, _id: &str, _tx: &mut Tx) -> bool {
         false
     }
+
+    /// Resolve a focused textbox `key` to a feature-owned native input field
+    /// bound to `connection`.
+    fn native_field_resolve(
+        &self,
+        _desk: &Desk,
+        _key: &str,
+        _connection: &str,
+    ) -> Option<NativeFieldOwner> {
+        None
+    }
+
+    /// The currently focused feature-owned native text field (for accessory
+    /// soft-key routing), bound to `connection`.
+    fn native_field_active(&self, _desk: &Desk, _connection: &str) -> Option<NativeFieldOwner> {
+        None
+    }
+
+    /// Whether a feature-owned text field (not a permission-only dock)
+    /// currently holds editing focus.
+    fn native_field_focused(&self, _desk: &Desk) -> bool {
+        false
+    }
+
+    fn native_field_identity(&self, _owner: &NativeFieldOwner) -> String {
+        String::new()
+    }
+
+    fn native_field_label(&self, _owner: &NativeFieldOwner) -> Option<&'static str> {
+        None
+    }
+
+    fn native_field_multiline(&self, _owner: &NativeFieldOwner) -> bool {
+        false
+    }
+
+    fn native_field_edit<'a>(
+        &self,
+        _desk: &'a Desk,
+        _owner: &NativeFieldOwner,
+    ) -> Option<&'a TextEdit> {
+        None
+    }
+
+    fn native_field_edit_mut<'a>(
+        &self,
+        _desk: &'a mut Desk,
+        _owner: &NativeFieldOwner,
+    ) -> Option<&'a mut TextEdit> {
+        None
+    }
+
+    fn native_field_cancel_composition(&self, _desk: &mut Desk, _owner: &NativeFieldOwner) {}
+
+    fn native_field_changed(&self, _desk: &mut Desk, _owner: &NativeFieldOwner, _tx: &mut Tx) {}
+
+    fn native_field_key(
+        &self,
+        _desk: &mut Desk,
+        _owner: &NativeFieldOwner,
+        _event: &KeyEvent,
+        _tx: &mut Tx,
+    ) -> bool {
+        false
+    }
+
+    fn native_field_blur(&self, _desk: &mut Desk) {}
+
+    fn native_field_needs_retire_unmounted(
+        &self,
+        _desk: &Desk,
+        _mounted: &HashSet<String>,
+    ) -> bool {
+        false
+    }
+
+    fn native_field_retire_unmounted(&self, _desk: &mut Desk, _mounted: &HashSet<String>) -> bool {
+        false
+    }
+}
+
+/// A feature-owned text field bound to a native `UITextInput` target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct NativeField {
+    feature: usize,
+    owner: NativeFieldOwner,
+}
+
+/// Typed owner payload for a feature-bound native text field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NativeFieldOwner {
+    #[cfg_attr(
+        not(feature = "opencode-view"),
+        expect(dead_code, reason = "uninhabited without opencode-view")
+    )]
+    OpenCode(opencode::NativeField),
+}
+
+impl NativeField {
+    pub(crate) fn identity(&self) -> String {
+        ALL[self.feature].native_field_identity(&self.owner)
+    }
+
+    pub(crate) fn label(&self) -> Option<&'static str> {
+        ALL[self.feature].native_field_label(&self.owner)
+    }
+
+    pub(crate) fn multiline(&self) -> bool {
+        ALL[self.feature].native_field_multiline(&self.owner)
+    }
+
+    pub(crate) fn edit<'a>(&self, desk: &'a Desk) -> Option<&'a TextEdit> {
+        ALL[self.feature].native_field_edit(desk, &self.owner)
+    }
+
+    pub(crate) fn edit_mut<'a>(&self, desk: &'a mut Desk) -> Option<&'a mut TextEdit> {
+        ALL[self.feature].native_field_edit_mut(desk, &self.owner)
+    }
+
+    pub(crate) fn cancel_composition(&self, desk: &mut Desk) {
+        ALL[self.feature].native_field_cancel_composition(desk, &self.owner);
+    }
+
+    pub(crate) fn changed(&self, desk: &mut Desk, tx: &mut Tx) {
+        ALL[self.feature].native_field_changed(desk, &self.owner, tx);
+    }
+
+    pub(crate) fn key(&self, desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
+        ALL[self.feature].native_field_key(desk, &self.owner, event, tx)
+    }
+}
+
+pub(crate) fn native_field_resolve(
+    desk: &Desk,
+    key: &str,
+    connection: &str,
+) -> Option<NativeField> {
+    ALL.iter().enumerate().find_map(|(feature, item)| {
+        item.native_field_resolve(desk, key, connection)
+            .map(|owner| NativeField { feature, owner })
+    })
+}
+
+pub(crate) fn native_field_active(desk: &Desk, connection: &str) -> Option<NativeField> {
+    ALL.iter().enumerate().find_map(|(feature, item)| {
+        item.native_field_active(desk, connection)
+            .map(|owner| NativeField { feature, owner })
+    })
+}
+
+pub(crate) fn native_field_focused(desk: &Desk) -> bool {
+    ALL.iter().any(|feature| feature.native_field_focused(desk))
+}
+
+pub(crate) fn native_field_blur(desk: &mut Desk) {
+    for feature in ALL {
+        feature.native_field_blur(desk);
+    }
+}
+
+pub(crate) fn native_field_needs_retire_unmounted(desk: &Desk, mounted: &HashSet<String>) -> bool {
+    ALL.iter()
+        .any(|feature| feature.native_field_needs_retire_unmounted(desk, mounted))
+}
+
+pub(crate) fn native_field_retire_unmounted(desk: &mut Desk, mounted: &HashSet<String>) -> bool {
+    ALL.iter().fold(false, |retired, feature| {
+        feature.native_field_retire_unmounted(desk, mounted) | retired
+    })
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

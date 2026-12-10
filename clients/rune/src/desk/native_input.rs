@@ -11,6 +11,29 @@ mod target;
 pub(in crate::desk) use accessory::soft as accessory;
 pub(crate) use accessory::{IDLE_FIELD_FOCUS, done, editing, field_focused};
 pub(super) use target::Field;
+
+/// Whether a feature-owned text field (not a permission-only dock) currently
+/// holds editing focus.
+pub(crate) fn feature_field_focused(d: &Desk) -> bool {
+    accessory::feature_field_focused(d)
+}
+
+/// Whether a feature-owned field may bind native input right now (no
+/// higher-priority sheet, confirmation bar, or search modal owns the window).
+pub(crate) fn feature_input_allowed(d: &Desk) -> bool {
+    matches!(d.modal(), None | Some(super::input::Modal::FeatureField))
+}
+
+/// Stable connection tuple identifying the active phux server incarnation.
+pub(crate) fn connection_key(d: &Desk) -> String {
+    format!(
+        "{}:{}:{}:{:?}",
+        d.link.server,
+        d.connection.namespace(),
+        d.connection.epoch,
+        d.connection.client.as_ref().map(std::sync::Arc::as_ptr)
+    )
+}
 #[cfg(test)]
 mod tests;
 mod unicode;
@@ -152,11 +175,10 @@ impl Bridge {
             token: self.token,
             revision: self.revision,
             kind,
-            label: matches!(
-                &self.target,
-                Some(Target::Field(target::Field::Composer(_), _))
-            )
-            .then_some("Terminal message"),
+            label: match &self.target {
+                Some(Target::Field(field, _)) => field.label(),
+                _ => None,
+            },
             text,
             anchor,
             focus,

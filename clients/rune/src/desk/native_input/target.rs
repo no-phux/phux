@@ -21,6 +21,7 @@ pub(in crate::desk) enum Field {
         field: String,
         multiline: bool,
     },
+    Feature(crate::features::NativeField),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,11 +32,9 @@ pub(super) enum Target {
 }
 
 impl Field {
-    pub(super) fn resolve(d: &Desk, key: &str) -> Option<(Self, String)> {
+    pub(super) fn resolve(d: &Desk, key: &str, connection: &str) -> Option<(Self, String)> {
         let found = match (key, d.modal()) {
-            ("phone-session-query", Some(Modal::PhoneNavigation))
-                if d.phone_page() == Some(super::super::phone::navigation::Page::Sessions) =>
-            {
+            ("phone-session-query", Some(Modal::PhoneNavigation)) if d.phone_sessions_open() => {
                 (Self::PhoneSessions, "phone-sessions".into())
             }
             (composer::FIELD, None) => {
@@ -61,10 +60,25 @@ impl Field {
             }
             ("inbox-reply", Some(Modal::Inbox)) => (Self::Inbox, inbox_owner(d)?),
             ("machine-field", Some(Modal::Machines)) => (Self::Machine, "machine".into()),
-            (_, None | Some(Modal::Inbox)) => return Self::question(d, key),
+            (_, Some(Modal::FeatureField)) => {
+                return Self::feature(d, key, connection).or_else(|| Self::question(d, key));
+            }
+            (_, None) => {
+                return Self::question(d, key).or_else(|| Self::feature(d, key, connection));
+            }
+            (_, Some(Modal::Inbox)) => return Self::question(d, key),
             _ => return None,
         };
         Some(found)
+    }
+
+    fn feature(d: &Desk, key: &str, connection: &str) -> Option<(Self, String)> {
+        if !super::feature_input_allowed(d) {
+            return None;
+        }
+        let field = crate::features::native_field_resolve(d, key, connection)?;
+        let identity = field.identity();
+        Some((Self::Feature(field), identity))
     }
 
     pub(super) fn question(d: &Desk, key: &str) -> Option<(Self, String)> {
@@ -100,6 +114,7 @@ impl Field {
             Self::PhoneSessions => &d.phone.as_ref()?.query,
             Self::Composer(owner) => &d.composer_draft(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field(owner, field)?,
+            Self::Feature(field) => field.edit(d)?,
         })
     }
 
@@ -114,14 +129,21 @@ impl Field {
             Self::PhoneSessions => &mut d.phone.as_mut()?.query,
             Self::Composer(owner) => &mut d.phone.as_mut()?.composer.draft_mut(owner)?.edit,
             Self::Question { owner, field, .. } => d.inbox.questions.field_mut(owner, field)?,
+            Self::Feature(field) => field.edit_mut(d)?,
         })
     }
 
     pub(super) fn cancel_composition(&self, d: &mut Desk) {
-        if let Self::Question { owner, field, .. } = self {
-            d.inbox.questions.cancel_field_composition(owner, field);
-        } else if let Some(edit) = self.edit_mut(d) {
-            edit.cancel_composition();
+        match self {
+            Self::Question { owner, field, .. } => {
+                d.inbox.questions.cancel_field_composition(owner, field);
+            }
+            Self::Feature(field) => field.cancel_composition(d),
+            _ => {
+                if let Some(edit) = self.edit_mut(d) {
+                    edit.cancel_composition();
+                }
+            }
         }
     }
 
@@ -131,19 +153,28 @@ impl Field {
             Self::Find => d.run_search(),
             Self::PhoneSessions => d.phone_search_edited(tx),
             Self::Settings => d.settings_search_edited(tx),
+            Self::Feature(field) => field.changed(d, tx),
             _ => {}
         }
     }
 
-    pub(super) const fn multiline(&self) -> bool {
-        matches!(
-            self,
+    pub(super) fn label(&self) -> Option<&'static str> {
+        match self {
+            Self::Composer(_) => Some("Terminal message"),
+            Self::Feature(field) => field.label(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn multiline(&self) -> bool {
+        match self {
             Self::Composer(_)
-                | Self::Question {
-                    multiline: true,
-                    ..
-                }
-        )
+            | Self::Question {
+                multiline: true, ..
+            } => true,
+            Self::Feature(field) => field.multiline(),
+            _ => false,
+        }
     }
 
     pub(super) fn key(&self, d: &mut Desk, event: &KeyEvent, tx: &mut Tx) {
@@ -177,6 +208,7 @@ impl Field {
                 d.close_composer(tx);
                 true
             }
+            Self::Feature(field) => field.key(d, event, tx),
             Self::Machine | Self::Composer(_) | Self::Question { .. } => false,
         }
     }
@@ -218,13 +250,7 @@ pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
     if d.native.as_ref().is_some_and(|n| !n.active) {
         return None;
     }
-    let connection = format!(
-        "{}:{}:{}:{:?}",
-        d.link.server,
-        d.connection.namespace(),
-        d.connection.epoch,
-        d.connection.client.as_ref().map(std::sync::Arc::as_ptr)
-    );
+    let connection = super::connection_key(d);
     if let Some(control) = control(d, &connection) {
         return Some(control);
     }
@@ -246,6 +272,9 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
         return None;
     }
     let shown = d.connection.shown.as_ref()?;
+    if d.is_document(&shown.resource) || crate::features::draws(d, &shown.resource).is_some() {
+        return None;
+    }
     Some(Target::Terminal(format!(
         "{connection}:{}:{:?}",
         shown.resource, shown.view?
@@ -256,7 +285,7 @@ fn focused_field(d: &Desk, element: &rune::ElementInfo, connection: &str) -> Opt
     if element.role != "textbox" {
         return None;
     }
-    let (field, owner) = Field::resolve(d, element.key.as_deref()?)?;
+    let (field, owner) = Field::resolve(d, element.key.as_deref()?, connection)?;
     Some(Target::Field(
         field,
         format!("{connection}:{owner}:{}", element.path),
@@ -267,9 +296,7 @@ fn control(d: &Desk, connection: &str) -> Option<Target> {
     let owner = match d.modal()? {
         Modal::Confirm => format!("confirm:{:?}", d.pending),
         Modal::PhonePicker => "picker".into(),
-        Modal::PhoneNavigation
-            if d.phone_page() != Some(super::super::phone::navigation::Page::Sessions) =>
-        {
+        Modal::PhoneNavigation if !d.phone_sessions_open() => {
             format!("phone-navigation:{:?}", d.phone_page())
         }
         _ => return None,
