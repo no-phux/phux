@@ -20,16 +20,22 @@ use crate::recovery::{EffectCertainty, NextAction, Recovery, ScopeKind};
 use crate::selector::{self, AgentResolveError, Selector};
 use crate::state::{self, Degradation};
 
+mod session;
+
 /// Launch intent for the compatibility `spawn --target` and `launch --target` verbs.
 #[allow(
     missing_debug_implementations,
     reason = "launch intent can contain credentials"
 )]
 pub struct PlacedSpawn {
-    launch: LaunchSpec,
-    operation: OperationId,
+    intent: SpawnIntent,
     dir: SplitDirection,
     ratio: f32,
+}
+
+struct SpawnIntent {
+    launch: LaunchSpec,
+    operation: OperationId,
 }
 
 /// Why placed spawn could not return a live Terminal handle.
@@ -95,45 +101,14 @@ impl PlacedSpawn {
         ratio: f32,
         provenance: Option<&AgentSessionRecord>,
     ) -> Result<Self, PlacedSpawnError> {
-        let FrameKind::SpawnResource {
-            command,
-            cwd,
-            env,
-            term: None,
-            agent_session,
-            resource,
-            satellite: None,
-            owner_terminal: None,
-            initial_size: None,
-            ..
-        } = frame
-        else {
-            return Err(PlacedSpawnError::Invalid("expected a Terminal spawn"));
-        };
-        if resource.as_ref().is_some_and(|r| r.retain_secs.is_some()) {
-            return Err(PlacedSpawnError::Invalid(
-                "placed spawn does not support timed screen retention",
-            ));
-        }
-        if resource.as_ref().is_some_and(|r| {
-            r.kind != ResourceKind::Terminal || r.parent.is_some() || r.bind_instance
-        }) {
-            return Err(PlacedSpawnError::Invalid(
-                "legacy resource fields are not supported for placed spawn",
-            ));
-        }
+        let intent = SpawnIntent::from_frame(frame, provenance)?;
         if !(0.0 < ratio && ratio < 1.0) {
             return Err(PlacedSpawnError::Invalid(
                 "split ratio must be strictly between 0 and 1",
             ));
         }
-        let launch = launch_spec(command, cwd, env, agent_session, provenance);
-        let operation = resource
-            .and_then(|r| r.idempotency_key)
-            .unwrap_or_else(org::mint_operation);
         Ok(Self {
-            launch,
-            operation,
+            intent,
             dir: match dir {
                 SplitDir::Horizontal => SplitDirection::Horizontal,
                 SplitDir::Vertical => SplitDirection::Vertical,
@@ -172,6 +147,7 @@ impl PlacedSpawn {
             .await
             .map_err(read_error)?;
         let result = self
+            .intent
             .commit(
                 &mut conn,
                 request_id,
@@ -209,6 +185,47 @@ impl PlacedSpawn {
             activation: target.activation,
             dir: self.dir,
             ratio: self.ratio,
+        })
+    }
+}
+
+impl SpawnIntent {
+    fn from_frame(
+        frame: FrameKind,
+        provenance: Option<&AgentSessionRecord>,
+    ) -> Result<Self, PlacedSpawnError> {
+        let FrameKind::SpawnResource {
+            command,
+            cwd,
+            env,
+            term: None,
+            agent_session,
+            resource,
+            satellite: None,
+            owner_terminal: None,
+            initial_size: None,
+            ..
+        } = frame
+        else {
+            return Err(PlacedSpawnError::Invalid("expected a Terminal spawn"));
+        };
+        if resource.as_ref().is_some_and(|r| r.retain_secs.is_some()) {
+            return Err(PlacedSpawnError::Invalid(
+                "placed spawn does not support timed screen retention",
+            ));
+        }
+        if resource.as_ref().is_some_and(|r| {
+            r.kind != ResourceKind::Terminal || r.parent.is_some() || r.bind_instance
+        }) {
+            return Err(PlacedSpawnError::Invalid(
+                "legacy resource fields are not supported for placed spawn",
+            ));
+        }
+        Ok(Self {
+            launch: launch_spec(command, cwd, env, agent_session, provenance),
+            operation: resource
+                .and_then(|r| r.idempotency_key)
+                .unwrap_or_else(org::mint_operation),
         })
     }
 

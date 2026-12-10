@@ -177,3 +177,50 @@ fn swapping_a_hidden_tab_moves_its_whole_slot() {
     }
     assert_eq!(stored_arrangements(dir), after);
 }
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn spawn_session_places_a_pane_in_an_existing_empty_session() {
+    let server = crate::common::ServerGuard::builder("spawn-session")
+        .seed_command("exec sleep 600")
+        .start();
+    server.json(&["new", "-s", "fleet", "--empty", "--json"]);
+    server.json(&["new", "-s", "newest", "--empty", "--json"]);
+    let args = [
+        "spawn",
+        "--session",
+        "fleet",
+        "--idempotency-key",
+        "00000000000000000000000000000051",
+        "--json",
+        "--",
+        "/bin/sleep",
+        "600",
+    ];
+    let created = server.json(&args);
+    let id = created["terminal_id"].as_u64().expect("terminal id");
+    let pane = format!("@{id}");
+    assert_eq!(
+        server.json(&["resource", "show", &pane, "--json"])["session"],
+        "fleet"
+    );
+    let replay = server.json(&args);
+    assert_eq!(replay["terminal_id"], id, "{replay}");
+    assert_eq!(replay["replayed"], true, "{replay}");
+    let (code, _, stderr) = server.run(&[
+        "spawn",
+        "--session",
+        "missing",
+        "--json",
+        "--",
+        "/bin/sleep",
+        "600",
+    ]);
+    assert_ne!(code, 0, "{stderr}");
+    assert!(stderr.contains("missing"), "{stderr}");
+    let listing = server.json(&["ls", "--json"]);
+    assert_eq!(
+        listing["terminals"].as_array().unwrap().len(),
+        2,
+        "{listing}"
+    );
+}

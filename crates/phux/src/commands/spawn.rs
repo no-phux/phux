@@ -79,6 +79,7 @@ pub(crate) fn parse_key_arg(
 pub(crate) fn run_spawn(
     satellite: Option<String>,
     target: Option<String>,
+    session: Option<String>,
     split: SpawnSplit,
     ratio: f32,
     cwd: Option<String>,
@@ -93,7 +94,7 @@ pub(crate) fn run_spawn(
     let request_id = 1u32;
     // A child with no other placement joins the pane it was started from.
     let owner_terminal = parent
-        .filter(|_| target.is_none() && satellite.is_none())
+        .filter(|_| target.is_none() && satellite.is_none() && session.is_none())
         .and_then(|parent| owner_pane(&socket_path, parent));
     let frame = FrameKind::SpawnResource {
         request_id,
@@ -116,8 +117,8 @@ pub(crate) fn run_spawn(
         initial_size: None,
         resource: durability.resource(),
     };
-    let result = match target {
-        Some(target) => dispatch_spawn_placed(
+    let result = match (target, session) {
+        (Some(target), _) => dispatch_spawn_placed(
             &socket_path,
             frame,
             request_id,
@@ -128,7 +129,8 @@ pub(crate) fn run_spawn(
             None,
             json,
         ),
-        None => dispatch_spawn(&socket_path, &frame, "spawn", None, json),
+        (None, Some(session)) => dispatch_spawn_in_session(&socket_path, frame, &session, json),
+        (None, None) => dispatch_spawn(&socket_path, &frame, "spawn", None, json),
     };
     if let (Ok(SpawnResult::Ok(child)), Some(parent)) = (&result, parent) {
         record_parent(&socket_path, child, parent);
@@ -234,14 +236,7 @@ pub(crate) fn dispatch_spawn_placed(
     agent_session: Option<&AgentSessionRecord>,
     json: bool,
 ) -> Result<SpawnResult, ExitCode> {
-    let report = |err: PlacedSpawnError| {
-        if let PlacedSpawnError::Attach(err) = &err {
-            json_err::report_no_server(json, err, socket_path, verb)
-        } else {
-            let (refusal, exit) = err.refusal(target_text);
-            json_err::emit(json, &refusal, exit)
-        }
-    };
+    let report = |err| report_placement_error(&err, socket_path, verb, target_text, json);
     let spawn = PlacedSpawn::from_spawn_frame(frame, split_dir(split), ratio, agent_session)
         .map_err(report)?;
     let selector = parse_target(Some(target_text)).map_err(|refusal| refusal.emit(json))?;
@@ -254,6 +249,31 @@ pub(crate) fn dispatch_spawn_placed(
         }
     }
     Ok(result)
+}
+
+fn dispatch_spawn_in_session(
+    socket: &Path,
+    frame: FrameKind,
+    session: &str,
+    json: bool,
+) -> Result<SpawnResult, ExitCode> {
+    cli_runtime()?
+        .block_on(PlacedSpawn::run_in_session(frame, socket, session, 1))
+        .map_err(|err| report_placement_error(&err, socket, "spawn", session, json))
+}
+
+fn report_placement_error(
+    err: &PlacedSpawnError,
+    socket: &Path,
+    verb: &str,
+    target: &str,
+    json: bool,
+) -> ExitCode {
+    if let PlacedSpawnError::Attach(err) = err {
+        return json_err::report_no_server(json, err, socket, verb);
+    }
+    let (refusal, exit) = err.refusal(target);
+    json_err::emit(json, &refusal, exit)
 }
 
 /// `--split` names the divider, the same word `mv` and `insert-pane` use.
@@ -358,6 +378,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
     let crate::commands::SpawnArgs {
         satellite,
         target,
+        session,
         split,
         ratio,
         cwd,
@@ -401,7 +422,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         .emit(json.json);
     }
     // A satellite's panes are not this server's.
-    let own = if satellite.is_some() {
+    let own = if satellite.is_some() || session.is_some() {
         None
     } else {
         let socket = socket.clone().unwrap_or_else(default_socket_path);
@@ -423,6 +444,7 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         Ok(idempotency_key) => run_spawn(
             satellite,
             target,
+            session,
             split,
             ratio,
             cwd,

@@ -22,9 +22,12 @@ is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and
 
 ## Creating panes and sessions
 
-`phux new --json -s NAME` creates a session without attaching; `phux spawn`
-adds a pane to the most recently active session. Both print the new pane's
-`terminal_id` with `--json`. This creates a shell pane and drives only it:
+`phux new --json -s NAME` creates a session without attaching. Use
+`phux spawn --session NAME` to add a tab to a specific existing session,
+including an empty one. Without a placement flag, spawn uses the parent
+pane's session when known, or the most recently active session. Both
+commands print the new pane's `terminal_id` with `--json`. This creates
+a shell pane and drives only it:
 
 ```sh
 (
@@ -40,6 +43,7 @@ adds a pane to the most recently active session. Both print the new pane's
 
 ```sh
 phux spawn --target @7 --split horizontal --ratio 0.6 -c ~/src/api -- htop
+phux spawn --session work -- htop
 phux spawn --retain=600 -- make test
 ```
 
@@ -52,7 +56,7 @@ phux spawn --retain=600 -- make test
   side; both need `--target`.
 - `--retain=DURATION` keeps an exited pane readable by `phux resource show` and
   `phux resource wait`. Write it with `=` so a following command is not read
-  as the number.
+  as the number. It applies to unplaced spawns.
 - If a placed spawn's reply is lost, read its receipt with
   `phux terminal operation` using the session and key from the error, rather
   than spawning again.
@@ -167,7 +171,8 @@ phux rm --yes @7         # forget a pane whose process ended
 A pane spawned from inside another pane is its child: `phux spawn` records
 the pane it runs in (`$PHUX_TERMINAL_ID`) as the new pane's parent, and so
 does the MCP `phux_spawn` tool. `--parent @N` names another, `--parent none`
-none. `phux ls --json` lists it as the terminal's `parent`, and Rune's
+none. A named-session spawn only records a parent if you pass `--parent`.
+`phux ls --json` lists it as the terminal's `parent`, and Rune's
 sidebar folds children under their parent with a count. The parent is stored
 as `phux.parent/v1` pane metadata; closing the parent closes nothing, and
 its children keep naming it.

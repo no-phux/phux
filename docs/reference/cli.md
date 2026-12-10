@@ -8446,9 +8446,11 @@ Examples:
 Create a pane without attaching
 
 With `--target`, the server creates and places the pane atomically beside a
-split leaf; otherwise it joins the most recently active session. The new pane's
-id prints to stdout. `--satellite NAME` on a hub routes the spawn to that linked
-machine and prefixes the id with its host. Does not auto-start a server.
+split leaf. `--session NAME` opens a new tab in that session, even if it is
+empty. Without a placement flag, spawn uses the parent pane's session when
+known, or the most recently active session. The new pane's id prints to stdout.
+`--satellite NAME` on a hub routes the spawn to that linked machine and prefixes
+the id with its host. Does not auto-start a server.
 
 Usage: phux spawn [FLAGS] [COMMAND]…
 
@@ -8461,6 +8463,7 @@ Flags:
                                  (a name from `phux host ls --role satellite`).
       --target <TARGET>          Existing local pane beside which to place the
                                  new pane.
+      --session <NAME>           Open a new tab in this existing local session.
       --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
                                  `vertical` places them side-by-side (requires
                                  `--target`).
@@ -8500,6 +8503,8 @@ Global flags:
 
 Examples:
     $ phux spawn -- htop
+
+    $ phux spawn --session work -- htop
 
     $ phux spawn --target work:1.0 --split vertical -- npm run dev
 
