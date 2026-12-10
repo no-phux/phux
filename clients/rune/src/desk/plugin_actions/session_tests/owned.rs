@@ -230,10 +230,15 @@ fn native_unknown_window_handoff_is_bounded_and_recoverable_without_live_pins() 
             .and_then(|entry| entry.receipt)
             .expect("shared unresolved receipt is reachable");
         assert!(path.is_dir());
-        match store.resolve(&receipt) {
-            Ok(()) => break receipt,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) => panic!("exact test-owned fixture resolve failed: {error}"),
+        // Shutdown publishes the handoff receipt before releasing its pins.
+        // Resolving the initial generation can race that publication and
+        // fail the store's exact receipt check even though handoff succeeded.
+        if receipt != initial {
+            match store.resolve(&receipt) {
+                Ok(()) => break receipt,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => panic!("exact test-owned fixture resolve failed: {error}"),
+            }
         }
         assert!(
             Instant::now() < deadline,
@@ -241,7 +246,10 @@ fn native_unknown_window_handoff_is_bounded_and_recoverable_without_live_pins() 
         );
         std::thread::sleep(Duration::from_millis(50));
     };
-    assert!(latest.evidence().unwrap().contains("rune"));
+    let evidence: serde_json::Value =
+        serde_json::from_str(latest.evidence().expect("handoff evidence")).unwrap();
+    assert_eq!(evidence["adapter"], "rune");
+    assert!(evidence["retirement"].is_object());
     assert!(!path.exists());
     assert!(
         !crate::wire_fixture::outbound(&client)

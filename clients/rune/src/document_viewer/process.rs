@@ -176,14 +176,21 @@ mod tests {
     #[test]
     fn closing_a_full_capture_stops_an_independent_writer() {
         let (mut capture, mut writer) = Capture::pair().unwrap();
-        let writing = std::thread::spawn(move || while writer.write_all(&[b'x'; 8192]).is_ok() {});
-        let started = Instant::now();
-        while capture.drain().is_ok() {
-            assert!(started.elapsed() < Duration::from_secs(3));
-            std::thread::yield_now();
+        // Feed and drain one chunk at a time so neither endpoint depends on
+        // another thread being scheduled before the capture reaches its cap.
+        let chunk = [b'x'; 8192];
+        for _ in 0..(MAX_OUTPUT / chunk.len()) {
+            writer.write_all(&chunk).unwrap();
+            capture.drain().unwrap();
         }
-        assert!(capture.bytes.len() <= MAX_OUTPUT);
+        assert_eq!(capture.bytes.len(), MAX_OUTPUT);
+        writer.write_all(b"x").unwrap();
+        assert_eq!(capture.drain().unwrap_err(), "Viewer output exceeded 2 MiB");
+        assert_eq!(capture.bytes.len(), MAX_OUTPUT);
         drop(capture);
-        writing.join().unwrap();
+        assert_eq!(
+            writer.write_all(b"x").unwrap_err().kind(),
+            ErrorKind::BrokenPipe
+        );
     }
 }
