@@ -230,7 +230,7 @@ impl Store {
             let id = OpaqueId::generate()?;
             let alias = allocate_alias(tx, &repo)?;
             insert_objective(tx, &id, &alias, &title, &description, now)?;
-            Ok(MutationBody {
+            Ok(Mutation::Write {
                 objective: load_alias(tx, &alias)?,
                 event_kind: "objective_created",
             })
@@ -312,7 +312,7 @@ impl Store {
             } else {
                 current
             };
-            Ok(MutationBody {
+            Ok(Mutation::Write {
                 objective,
                 event_kind: "objective_updated",
             })
@@ -355,68 +355,32 @@ impl Store {
                 "state": request.state.as_str(),
             }),
         )?;
-        let alias = request.alias;
-        let expected = request.expected_revision;
-        let requested = request.state;
-        let operation_id = request.operation_id;
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if let Some(objective) = replay(&tx, &operation_id, &digest)? {
-            return Ok(Applied {
-                objective,
-                operation_id,
-                idempotent_replay: true,
-            });
-        }
-        let now = timestamp();
-        let current = load_checked(&tx, &alias, expected)?;
-        let projected = project_state(&tx, current.id, requested)?;
-        if projected == current.state {
-            return Ok(Applied {
-                objective: current,
-                operation_id,
-                idempotent_replay: false,
-            });
-        }
-        let previous = current.revision;
-        let mut updated = current;
-        updated.state = projected;
-        updated.revision = bump(previous)?;
-        now.clone_into(&mut updated.updated_at);
-        write_objective(&tx, &updated, previous)?;
-        if projected.frees_slot() {
-            end_running(&tx, updated.id, &now)?;
-        }
-        let result_json = serde_json::to_string(&updated)?;
-        tx.execute(
-            "INSERT INTO operation (id, kind, digest, objective_id, result_json, created_at)
-             VALUES (?1, 'state', ?2, ?3, ?4, ?5)",
-            params![
-                operation_id.as_slice(),
-                digest,
-                updated.id.as_slice(),
-                &result_json,
-                now,
-            ],
-        )?;
-        tx.execute(
-            "INSERT INTO event (ts, actor, objective_id, operation_id, kind, json)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![
-                now,
-                actor,
-                updated.id.as_slice(),
-                operation_id.as_slice(),
-                event_kind,
-                &result_json,
-            ],
-        )?;
-        tx.commit()?;
-        Ok(Applied {
-            objective: updated,
+        let StateEdit {
+            alias,
+            state,
+            expected_revision,
             operation_id,
-            idempotent_replay: false,
+            ..
+        } = request;
+        self.mutate("state", &digest, operation_id, &actor, |tx, now| {
+            let current = load_checked(tx, &alias, expected_revision)?;
+            let projected = project_state(tx, current.id, state)?;
+            if projected == current.state {
+                return Ok(Mutation::Unchanged(current));
+            }
+            let previous = current.revision;
+            let mut updated = current;
+            updated.state = projected;
+            updated.revision = bump(previous)?;
+            now.clone_into(&mut updated.updated_at);
+            write_objective(tx, &updated, previous)?;
+            if projected.frees_slot() {
+                end_running(tx, updated.id, now)?;
+            }
+            Ok(Mutation::Write {
+                objective: updated,
+                event_kind,
+            })
         })
     }
 
@@ -458,7 +422,7 @@ impl Store {
                 updated.revision = bump(previous)?;
                 now.clone_into(&mut updated.updated_at);
                 write_objective(tx, &updated, previous)?;
-                Ok(MutationBody {
+                Ok(Mutation::Write {
                     objective: updated,
                     event_kind: "signal_raised",
                 })
@@ -551,7 +515,7 @@ impl Store {
                 write_objective(tx, &updated, previous)?;
                 updated
             };
-            Ok(MutationBody {
+            Ok(Mutation::Write {
                 objective,
                 event_kind,
             })
@@ -615,7 +579,7 @@ impl Store {
         digest: &str,
         operation_id: OperationId,
         actor: &str,
-        apply: impl FnOnce(&Transaction<'_>, &str) -> Result<MutationBody, Error>,
+        apply: impl FnOnce(&Transaction<'_>, &str) -> Result<Mutation, Error>,
     ) -> Result<Applied, Error> {
         let tx = self
             .conn
@@ -628,8 +592,20 @@ impl Store {
             });
         }
         let now = timestamp();
-        let body = apply(&tx, &now)?;
-        let result_json = serde_json::to_string(&body.objective)?;
+        let (objective, event_kind) = match apply(&tx, &now)? {
+            Mutation::Unchanged(objective) => {
+                return Ok(Applied {
+                    objective,
+                    operation_id,
+                    idempotent_replay: false,
+                });
+            }
+            Mutation::Write {
+                objective,
+                event_kind,
+            } => (objective, event_kind),
+        };
+        let result_json = serde_json::to_string(&objective)?;
         tx.execute(
             "INSERT INTO operation (id, kind, digest, objective_id, result_json, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -637,7 +613,7 @@ impl Store {
                 operation_id.as_slice(),
                 kind,
                 digest,
-                body.objective.id.as_slice(),
+                objective.id.as_slice(),
                 &result_json,
                 now,
             ],
@@ -648,24 +624,30 @@ impl Store {
             params![
                 now,
                 actor,
-                body.objective.id.as_slice(),
+                objective.id.as_slice(),
                 operation_id.as_slice(),
-                body.event_kind,
+                event_kind,
                 &result_json,
             ],
         )?;
         tx.commit()?;
         Ok(Applied {
-            objective: body.objective,
+            objective,
             operation_id,
             idempotent_replay: false,
         })
     }
 }
 
-struct MutationBody {
-    objective: Objective,
-    event_kind: &'static str,
+/// What one mutation decided inside its transaction.
+enum Mutation {
+    /// Store the objective and record `event_kind` with the operation.
+    Write {
+        objective: Objective,
+        event_kind: &'static str,
+    },
+    /// Nothing changed: answer with the objective and record nothing.
+    Unchanged(Objective),
 }
 
 pub(crate) fn bump(revision: u64) -> Result<u64, Error> {
