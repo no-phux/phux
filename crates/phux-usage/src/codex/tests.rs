@@ -3,7 +3,7 @@
 use base64::Engine;
 
 use super::*;
-use crate::Script;
+use crate::{Script, request};
 
 /// A current codex line: only a weekly `primary`, `secondary` null.
 const WEEKLY: &str = r#"{"timestamp":"2026-10-19T23:49:51.736Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1}},"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":43.0,"window_minutes":10080,"resets_at":1792874847},"secondary":null,"credits":{"has_credits":true},"plan_type":"pro","rate_limit_reached_type":null}}}"#;
@@ -53,15 +53,6 @@ fn setup(lines: &[&str], auth: Option<String>) -> (tempfile::TempDir, Sources) {
         grok_proxy: String::new(),
     };
     (dir, sources)
-}
-
-fn request(fetch: &Script, now_ms: i64) -> Request<'_> {
-    Request {
-        host: "h",
-        now_ms,
-        eager: false,
-        fetch,
-    }
 }
 
 #[test]

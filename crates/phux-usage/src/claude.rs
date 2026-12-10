@@ -215,8 +215,8 @@ fn collect_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Script;
     use crate::model::Status;
+    use crate::{Script, request};
 
     const CREDS: &str = r#"{"claudeAiOauth":{"accessToken":"sk-ant-test","refreshToken":"rt",
         "expiresAt":1783600000000,"scopes":["user:inference"],
@@ -237,15 +237,6 @@ mod tests {
             codex_home: dir.join("codex"),
             grok_home: dir.join("grok"),
             grok_proxy: String::new(),
-        }
-    }
-
-    fn request(fetch: &Script, now_ms: i64) -> Request<'_> {
-        Request {
-            host: "h",
-            now_ms,
-            eager: false,
-            fetch,
         }
     }
 

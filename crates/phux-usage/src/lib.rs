@@ -363,6 +363,17 @@ impl Script {
     }
 }
 
+/// A plain request at `now_ms` from host `h`, answered by `fetch`.
+#[cfg(test)]
+pub(crate) fn request(fetch: &dyn Fetch, now_ms: i64) -> Request<'_> {
+    Request {
+        host: "h",
+        now_ms,
+        eager: false,
+        fetch,
+    }
+}
+
 #[cfg(test)]
 impl Fetch for Script {
     fn get(&self, url: &str, headers: &[(&str, String)]) -> Result<http::Reply, String> {

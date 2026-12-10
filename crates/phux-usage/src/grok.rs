@@ -171,7 +171,7 @@ mod tests {
     use base64::Engine;
 
     use super::*;
-    use crate::Script;
+    use crate::{Script, request};
 
     /// A real reply's shape.
     const CREDITS: &str = r#"{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","start":"2026-10-13T02:39:37.078+00:00","end":"2026-10-20T02:39:37.078+00:00"},"creditUsagePercent":100.0,"productUsage":[{"product":"Cursor","usagePercent":51.0}],"isUnifiedBillingUser":true,"prepaidBalance":{"val":0}}}"#;
@@ -256,17 +256,7 @@ mod tests {
         .unwrap();
         let url = "https://proxy.test/v1/billing?format=credits";
         let script = Script::default().reply(url, 200, CREDITS);
-        let plan = collect(
-            &sources,
-            &mut SourceState::default(),
-            Request {
-                host: "h",
-                now_ms: 0,
-                eager: false,
-                fetch: &script,
-            },
-        )
-        .unwrap();
+        let plan = collect(&sources, &mut SourceState::default(), request(&script, 0)).unwrap();
         assert_eq!(script.requests(), [url]);
         assert_eq!(script.header("x-userid").as_deref(), Some("u-1"));
         assert_eq!(plan.label.as_deref(), Some("SuperGrok Heavy"));
@@ -279,17 +269,8 @@ mod tests {
         )
         .unwrap();
         let script = Script::default();
-        let plan = collect(
-            &sources,
-            &mut SourceState::default(),
-            Request {
-                host: "h",
-                now_ms: 1_000_000_000_000,
-                eager: false,
-                fetch: &script,
-            },
-        )
-        .unwrap();
+        let at = 1_000_000_000_000;
+        let plan = collect(&sources, &mut SourceState::default(), request(&script, at)).unwrap();
         assert_eq!(plan.status, Status::Unavailable);
         assert!(script.requests().is_empty());
     }
@@ -306,17 +287,7 @@ mod tests {
         )
         .unwrap();
         let script = Script::default();
-        let plan = collect(
-            &sources,
-            &mut SourceState::default(),
-            Request {
-                host: "h",
-                now_ms: 0,
-                eager: false,
-                fetch: &script,
-            },
-        )
-        .unwrap();
+        let plan = collect(&sources, &mut SourceState::default(), request(&script, 0)).unwrap();
         assert_eq!(plan.status, Status::Error);
         assert!(script.requests().is_empty());
         let shown = format!(
