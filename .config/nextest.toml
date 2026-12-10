@@ -200,9 +200,8 @@ threads-required = 'num-cpus'
 # the very next full run as the pool composition shifted. The property is
 # "drives the CLI auto-spawn path against a shipped 2s budget", so the filter
 # is the set that has that property. (`first_five_minutes_e2e` and
-# `idle_exit_e2e` are `#[ignore]`d into the e2e lane, which is already
-# `--test-threads=1`, so their entry is inert today and correct if they are
-# ever un-ignored.)
+# `idle_exit_e2e` are `#[ignore]`d into the e2e lane. They also need sole
+# access to the test pool when `just check` runs that lane concurrently.)
 #
 # `threads-required` and not `pty-serial`, for the reason already established
 # twice above: a `max-threads = 1` group only serialises members against EACH
@@ -217,6 +216,12 @@ filter = """package(phux) & (
   + binary(=first_five_minutes_e2e)
 )"""
 threads-required = 'num-cpus'
+
+# `just check` can overlap isolated e2e fixtures. The latency canaries still
+# need every slot so another test cannot skew the budget they measure.
+[[profile.local-e2e.overrides]]
+filter = 'binary_id(phux-server::perf)'
+threads-required = 'num-test-threads'
 
 # The `ci` profile differs from `default` in one setting: its phux-server and
 # phux-terminal integration tests run 2 at a time on the 4-vCPU hosted runners, not 4.

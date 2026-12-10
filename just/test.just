@@ -124,7 +124,7 @@ test-archive: worktree-claim
 # names binaries; tools/src/policy/e2e-lanes.test.ts (in `just guards`) fails if an ignored *_e2e.rs is in
 # no lane. Flag-stability story: CONTRIBUTING.md.
 #
-# The `--test` targets limit a local build to the binaries the filtersets
+# The `--test` targets limit a standalone build to the binaries the filtersets
 # name, so it does not compile the unit pool's lib-test harnesses. MCP's
 # `discovery` test is built, not run: it makes Cargo build the phux-mcp
 # executable in this same graph, and first_five_minutes_e2e copies both
@@ -132,7 +132,8 @@ test-archive: worktree-claim
 # `just test-archive` output instead.
 [group('test')]
 [doc('Fast e2e + perf gates that spin a real server; every PR.')]
-e2e: worktree-claim && (worktree-verify "e2e")
+[positional-arguments]
+e2e MODE="serial": worktree-claim && (worktree-verify "e2e")
     #!/usr/bin/env bash
     set -euo pipefail
     selection="$(bun tools/main.ts e2e-select)"
@@ -146,10 +147,20 @@ e2e: worktree-claim && (worktree-verify "e2e")
         source+=(${e2e_partition_extra[@]+"${e2e_partition_extra[@]}"})
       fi
     else
-      source=(--workspace {{TEST_FEATURES}} "${e2e_targets[@]}")
+      source=(--workspace {{TEST_FEATURES}})
+      # The full unit lane already built these binaries. Selecting only the
+      # e2e targets would change Cargo's graph and rebuild their dependencies.
+      case "$1:${PHUX_UNIT_MODE:-}" in
+        local:workspace|local:rdeps) ;;
+        *) source+=("${e2e_targets[@]}") ;;
+      esac
+    fi
+    scheduling=(--test-threads=1)
+    if [[ "$1" == local ]]; then
+      scheduling=(--profile=local-e2e --test-threads=4)
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --retries=2 -E "$e2e_filter"
+      "${scheduling[@]}" --retries=2 -E "$e2e_filter"
 
 
 # The release soak gate (soak.yml; lts.yml requires its pass). The e2e lane,
