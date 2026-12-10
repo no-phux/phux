@@ -1,5 +1,6 @@
 use super::super::Status;
 use super::*;
+use phux_plugin::activation::Observation;
 use phux_plugin::health::{PackageFact, PackageObservation, PackageState};
 
 mod package;

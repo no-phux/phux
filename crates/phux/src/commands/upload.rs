@@ -110,10 +110,23 @@ async fn resolve_terminal(
         .await
         .map_err(|err| super::report_agent_resolve_error(json, &err, true))?;
     drop(conn);
-    if let Some(message) = selector::ambiguous_tag(selector, &candidates, view.snapshot()) {
+    Ok(pick_upload_terminal(&view, selector, &candidates, raw, json)?.id)
+}
+
+/// The one terminal `raw` (parsed as `selector`) names among `candidates`:
+/// refused when a tag is ambiguous, nothing matches, or the pick is not a
+/// terminal an upload can land in.
+pub(super) fn pick_upload_terminal(
+    view: &phux_client::state::StateView,
+    selector: &selector::Selector,
+    candidates: &[phux_protocol::ResourceId],
+    raw: &str,
+    json: bool,
+) -> Result<selector::Resolved, ExitCode> {
+    if let Some(message) = selector::ambiguous_tag(selector, candidates, view.snapshot()) {
         return Err(super::ambiguous_target(message).emit(json));
     }
-    let picked = selector::pick_target_pane(&candidates, &view.snapshot().focused_resource)
+    let picked = selector::pick_target_pane(candidates, &view.snapshot().focused_resource)
         .ok_or_else(|| {
             super::partial::report_target_miss_keeping_status_for(
                 json,
@@ -124,7 +137,7 @@ async fn resolve_terminal(
     let resolved = selector::Resolved::in_snapshot(view.snapshot(), picked);
     phux_client::read::require_terminal(phux_client::read::Verb::Upload, &resolved)
         .map_err(|err| super::read_kind::wrong_kind(json, &err))?;
-    Ok(resolved.id)
+    Ok(resolved)
 }
 
 fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {

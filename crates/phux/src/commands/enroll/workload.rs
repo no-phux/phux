@@ -2,7 +2,7 @@
 //! over ssh, redeeming it, storing the pair, and retiring the old one.
 
 use phux_dial::TlsClientIdentity;
-use phux_server::workload::ClientRequest;
+use phux_server::workload::{ClientRequest, IssuedIdentity};
 
 use super::events::{EnrollEvent, Retired};
 use super::flow::{FarHost, HOST_ADD_WORKLOAD_SCOPE};
@@ -156,6 +156,14 @@ pub(super) fn accept_and_store(
     let issued = request
         .accept(&reply.certificate_chain)
         .map_err(|err| err.to_string())?;
+    store_issued(&issued, workload)
+}
+
+/// Store `issued` owner-only in `workload.dir`, named for its credential.
+fn store_issued(
+    issued: &IssuedIdentity,
+    workload: &WorkloadEnrollment<'_>,
+) -> Result<ClientIdentityFiles, String> {
     let stem = identity_stem(workload.name, issued.credential_id());
     let files = ClientIdentityFiles {
         certificate: workload.dir.join(format!("{stem}{CERT_EXTENSION}")),
@@ -215,17 +223,7 @@ pub(crate) fn enroll_with_ticket(
     {
         return Err("the issuing CA is not the one the link pins".to_owned());
     }
-    let stem = identity_stem(workload.name, issued.credential_id());
-    let files = ClientIdentityFiles {
-        certificate: workload.dir.join(format!("{stem}{CERT_EXTENSION}")),
-        private_key: workload.dir.join(format!("{stem}{KEY_EXTENSION}")),
-        credential_id: Some(issued.credential_id().to_owned()),
-        fresh: true,
-    };
-    issued
-        .store(&files.private_key, &files.certificate)
-        .map_err(|err| format!("could not store the client identity: {err}"))?;
-    Ok(files)
+    store_issued(&issued, workload)
 }
 
 /// Redeem `enrollment` at the server's iroh endpoint, verified against

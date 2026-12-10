@@ -9,6 +9,7 @@ use phux_protocol::caps::ServerFeatureExt2;
 use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareRequest};
 
 use crate::commands::ctx;
+use crate::commands::json_err::Refusal;
 
 pub(super) fn create(name: &str, path: &str) -> ExitCode {
     if !phux_config::valid_share_name(name) {
@@ -121,20 +122,7 @@ pub(super) fn write(
     let path = path.to_owned();
     ctx::run_local(socket, json, move |ctx| {
         ctx.rt.block_on(async move {
-            let mut conn = Connection::connect(ctx.socket())
-                .await
-                .map_err(|err| ctx.unreachable(&err, "share"))?;
-            if !conn
-                .server_features_ext2()
-                .contains(ServerFeatureExt2::Share)
-            {
-                return Err(ctx.unreachable(
-                    &phux_client::attach::AttachError::Refused(
-                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
-                    ),
-                    "share",
-                ));
-            }
+            let mut conn = connect_share(ctx).await?;
             let mut offset = 0u64;
             let mut request_id = 1u32;
             let mut code = ExitCode::SUCCESS;
@@ -202,26 +190,31 @@ enum ReadFail<E> {
     TooLarge,
 }
 
+/// A connection to the local server, refused unless it answers SHARE.
+async fn connect_share(ctx: &ctx::Ctx<PathBuf>) -> Result<Connection, Refusal> {
+    let conn = Connection::connect(ctx.socket())
+        .await
+        .map_err(|err| ctx.unreachable(&err, "share"))?;
+    if conn
+        .server_features_ext2()
+        .contains(ServerFeatureExt2::Share)
+    {
+        return Ok(conn);
+    }
+    Err(ctx.unreachable(
+        &phux_client::attach::AttachError::Refused(
+            "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+        ),
+        "share",
+    ))
+}
+
 pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) -> ExitCode {
     let name = name.to_owned();
     let path = path.to_owned();
     ctx::run_local(socket, json, |ctx| {
-        let endpoint = ctx.socket().to_path_buf();
         ctx.rt.block_on(async {
-            let conn = Connection::connect(&endpoint)
-                .await
-                .map_err(|err| ctx.unreachable(&err, "share"))?;
-            if !conn
-                .server_features_ext2()
-                .contains(ServerFeatureExt2::Share)
-            {
-                return Err(ctx.unreachable(
-                    &phux_client::attach::AttachError::Refused(
-                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
-                    ),
-                    "share",
-                ));
-            }
+            let conn = connect_share(ctx).await?;
             let request_id = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1));
             let conn = std::sync::Arc::new(tokio::sync::Mutex::new(conn));
             let read = read_all(|offset, max| {

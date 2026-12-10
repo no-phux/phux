@@ -1,13 +1,12 @@
 //! Doctor is a headless consumer of the common owner-sourced health projection.
 use std::path::Path;
-use std::time::Duration;
 
-use phux_plugin::activation::{self, ActivationStatus, LiveObserver, Observation, ReloadStatus};
+use phux_plugin::activation::{self, ActivationStatus, ReloadStatus};
 use phux_plugin::catalog::CatalogSnapshot;
 use phux_plugin::health::{self, ContributionState, ContributionSupport, HealthReport};
 
 use super::{Check, Status, cli_runtime};
-use crate::commands::plugin::{PackageEvidence, observe_packages};
+use crate::commands::plugin::{PackageEvidence, observe_live, observe_packages};
 
 pub(super) fn check(socket: &Path) -> Check {
     check_at(
@@ -24,7 +23,7 @@ fn check_at(config: &Path, state: &Path, socket: &Path) -> Check {
     };
     let observation = cli_runtime().map_or_else(
         |_| activation::read_observation(state, None),
-        |runtime| runtime.block_on(observe(socket, state, &source)),
+        |runtime| runtime.block_on(observe_live(state, socket, &source)),
     );
     let packages = observe_packages(&source);
     let package_observation = packages.as_ref().ok().map(PackageEvidence::as_observation);
@@ -71,29 +70,6 @@ fn bounded_owner_reason(reason: &str) -> String {
         end -= 1;
     }
     reason[..end].to_owned()
-}
-
-async fn observe(socket: &Path, state: &Path, source: &CatalogSnapshot) -> Observation {
-    let connection = tokio::time::timeout(
-        Duration::from_secs(2),
-        phux_client::attach::connection::Connection::connect(socket),
-    )
-    .await;
-    let Ok(Ok(connection)) = connection else {
-        return activation::read_observation(state, None);
-    };
-    let Some(incarnation) = connection.server_id() else {
-        return activation::read_observation(state, None);
-    };
-    activation::read_observation(
-        state,
-        Some(&LiveObserver {
-            socket,
-            server_incarnation: incarnation,
-            peer_pid: connection.peer_pid(),
-            source,
-        }),
-    )
 }
 
 pub(super) fn summarize(report: &HealthReport) -> Check {

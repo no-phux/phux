@@ -154,20 +154,7 @@ async fn named_terminal(
     let candidates = phux_client::state::resolve_targets_on(conn, &selector, view.snapshot())
         .await
         .map_err(|err| super::report_agent_resolve_error(json, &err, true))?;
-    if let Some(message) = selector::ambiguous_tag(&selector, &candidates, view.snapshot()) {
-        return Err(super::ambiguous_target(message).emit(json));
-    }
-    let picked = selector::pick_target_pane(&candidates, &view.snapshot().focused_resource)
-        .ok_or_else(|| {
-            super::partial::report_target_miss_keeping_status_for(
-                json,
-                Some(raw),
-                view.degradation(),
-            )
-        })?;
-    let resolved = selector::Resolved::in_snapshot(view.snapshot(), picked);
-    phux_client::read::require_terminal(phux_client::read::Verb::Upload, &resolved)
-        .map_err(|err| super::read_kind::wrong_kind(json, &err))?;
+    let resolved = super::upload::pick_upload_terminal(view, &selector, &candidates, raw, json)?;
     if !on_host(&resolved.id, host, hub, view.snapshot()) {
         return Err(fail(
             json,

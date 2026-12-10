@@ -83,7 +83,13 @@ fn remote_transport_selected() -> bool {
         .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
-async fn observe(state: &Path, socket: &Path, source: &CatalogSnapshot) -> Observation {
+/// Read the activation observation, live from the server at `socket` when
+/// it answers within two seconds, else from `state` alone.
+pub(in crate::commands) async fn observe(
+    state: &Path,
+    socket: &Path,
+    source: &CatalogSnapshot,
+) -> Observation {
     let connection = tokio::time::timeout(
         Duration::from_secs(2),
         phux_client::attach::connection::Connection::connect(socket),

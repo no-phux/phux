@@ -1,6 +1,7 @@
 //! Exercise doctor's real loader/HELLO/observation/projection path on a private UDS.
 use super::super::Status;
 use super::*;
+use std::time::Duration;
 
 struct Server {
     stop: Option<tokio::sync::oneshot::Sender<()>>,
