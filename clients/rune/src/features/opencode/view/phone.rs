@@ -7,7 +7,7 @@ use session_view::{TimelineHost, palette::Pal};
 use super::{Seen, Stream, open_terminal};
 use crate::desk::Desk;
 use crate::ui::Size;
-use crate::ui::tokens::{Paint, Tokens, phone::page_margin};
+use crate::ui::tokens::{Paint, Tokens, Voice, phone::page_margin};
 
 pub(super) fn timeline(
     desk: &Desk,
