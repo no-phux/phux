@@ -112,13 +112,23 @@ fn fixture_on(
     doc: &ArrangementDoc,
     phone: bool,
 ) -> (Arc<Client>, Runtime<Desk>) {
+    fixture_from(records, doc, phone, hello(1))
+}
+
+/// [`fixture_on`] for a server whose hello is `hello`.
+fn fixture_from(
+    records: &[ResourceRecord],
+    doc: &ArrangementDoc,
+    phone: bool,
+    hello: FrameKind,
+) -> (Arc<Client>, Runtime<Desk>) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".to_owned())),
         ..ControlOptions::default()
     }));
     client.with_control(ControlPlane::connection_opened);
     outbound(&client);
-    client.feed(hello(1)).unwrap();
+    client.feed(hello).unwrap();
     let attach_id = seed(&client, records).expect("attach requested");
     install_arrangement(&client, records, doc);
     let snapshot = SessionSnapshot::new(

@@ -244,7 +244,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::CloseOtherPanes, "Close Other Panes", [], []),
     row!(
         Shortcut::ReopenClosedTab,
-        "Reopen Closed Tab",
+        "Undo Close",
         [m('t').shift()],
         []
     ),

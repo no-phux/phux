@@ -100,11 +100,11 @@ impl Desk {
             }
             Some(Pending::CloseTabs(tabs)) => self.retire_tabs(tabs),
             Some(Pending::ClosePanes(panes)) => {
-                let panes = panes.into_iter().filter(|id| !self.is_document(id));
-                self.request_terminal_close(panes.collect());
+                self.retire_terminals(panes);
             }
             Some(Pending::CloseSession(key, _)) => {
-                if let Some(client) = &self.connection.client
+                if !self.hold_session(key)
+                    && let Some(client) = &self.connection.client
                     && let Err(error) = client.with_control(|control| control.kill_session(key))
                 {
                     self.say(NoticeKind::Error, format!("Session not closed: {error}"));

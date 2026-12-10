@@ -17,6 +17,8 @@ use crate::palette::pane_label;
 
 mod bulk;
 mod close;
+mod hold;
+pub(crate) use hold::UNDO_CLOSE_SECS;
 mod rename;
 pub(crate) use rename::RENAME_TAB_HINT;
 mod reopen;
@@ -82,6 +84,8 @@ pub struct Tabs {
     strip: strip::Strip,
     /// Closed tabs whose terminals still run, newest last (Cmd+Shift+T).
     closed: Vec<reopen::Closed>,
+    /// The reopen the server has yet to answer.
+    reopening: Option<u32>,
 }
 
 /// The group holding `shown`, which the rest of the window treats as active.

@@ -44,8 +44,26 @@ Escape, and acts on what was right-clicked, never on whatever is selected.
 - **A sidebar session**: see [Sidebar navigation](./SIDEBAR.md).
 
 Closing several tabs asks once when any of them is busy. Locked tabs stay
-open. Each closed tab keeps the usual 30-second reopen grace, so ⇧⌘T brings
-them back one at a time, leftmost first, each where it stood.
+open. Each closed tab can come back with Undo Close (⇧⌘T, File ▸ Undo Close,
+or the toast's Undo) one at a time, leftmost first, each where it stood.
+
+## Undo Close
+
+Closing a pane, a tab or a session leaves its program running, with its
+scrollback, for the time limit in Settings ▸ Terminal ▸ Undo Close time limit
+(Off to 10 minutes, default 1 minute). Until then ⇧⌘T, File ▸ Undo Close, the
+palette's Undo Close ("undo" or "reopen") or the toast's Undo brings back the
+newest close: a pane into its split, a tab where it stood, a session in the
+sidebar. With nothing closed in this window, it brings back the server's
+newest close, from another window, a phone, or `phux reopen`. The server
+keeps the time limit, so quitting Rune doesn't end it early; past it the
+program ends and its scrollback is gone. A server too old for Undo Close
+gets the older 30-second reopen of whole tabs only.
+
+Settings ▸ Terminal ▸ Closing last tab chooses whether closing a session's
+last tab keeps the session open and empty, with a New tab button (the
+default), or closes the session; new sessions follow it when their program
+exits too.
 
 Close Other Tabs, Close Tabs to the Right, Move Pane to New Tab and Close
 Other Panes are also in the palette with no chord of their own; bind one in
