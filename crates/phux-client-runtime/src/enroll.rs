@@ -169,8 +169,10 @@ async fn enroll_target(
 }
 
 /// `enroll_target` on a runtime of its own, for a binding calling from a
-/// thread it owns. The network exchange has the usual dial timeout; local
-/// preparation and runtime construction are outside that budget.
+/// thread it owns.
+///
+/// Reaching the server has the usual dial timeout and a sent request's reply
+/// a longer one; local preparation and runtime construction are outside both.
 ///
 /// # Errors
 ///

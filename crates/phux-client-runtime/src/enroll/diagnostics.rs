@@ -2,8 +2,17 @@
 use phux_dial::DialError;
 use phux_dial::enroll::{EnrollDial, EnrollPhase, enroll_observed};
 use phux_protocol::enroll::Request;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::connection::AttemptTrace;
+
+/// The ceiling on waiting for the reply once the request is sent. By then
+/// the server holds the ticket and is issuing (locks, fsyncs and signing,
+/// seconds on a loaded host); quitting at the dial budget would consume the
+/// ticket and throw its certificate away. A server that vanishes instead is
+/// caught by the connection's keep-alive and idle timeout, well within this.
+pub(super) const REPLY_WAIT: Duration = Duration::from_secs(60);
 
 pub(super) struct EnrollmentTrace(AttemptTrace);
 
@@ -32,8 +41,15 @@ impl EnrollmentTrace {
         dial: &EnrollDial,
         request: &Request,
     ) -> Result<String, String> {
-        let exchanged = enroll_observed(dial, request, |phase| self.record(dial_phase(phase)));
-        self.wait(name, crate::dial::DIAL_TIMEOUT, exchanged).await
+        let sent = AtomicBool::new(false);
+        let exchanged = enroll_observed(dial, request, |phase| {
+            if phase == EnrollPhase::Read {
+                sent.store(true, Ordering::Relaxed);
+            }
+            self.record(dial_phase(phase));
+        });
+        self.wait(name, crate::dial::DIAL_TIMEOUT, &sent, exchanged)
+            .await
     }
 
     /// The enrollment exchange over an iroh endpoint. Finding the server by
@@ -48,19 +64,32 @@ impl EnrollmentTrace {
     ) -> Result<String, String> {
         self.record("enroll_connect");
         let budget = dial.timeout + crate::dial::DIAL_TIMEOUT;
-        Box::pin(self.wait(name, budget, phux_dial::iroh::enroll(dial, request))).await
+        // The iroh exchange reports no phases: its whole budget stays fixed.
+        let sent = AtomicBool::new(false);
+        Box::pin(self.wait(name, budget, &sent, phux_dial::iroh::enroll(dial, request))).await
     }
 
+    /// `budget` bounds reaching the server and handing it the request; once
+    /// `sent` says the request went out, the reply gets [`REPLY_WAIT`] more.
     async fn wait(
         &self,
         name: &str,
-        budget: std::time::Duration,
+        budget: Duration,
+        sent: &AtomicBool,
         exchanged: impl std::future::Future<Output = Result<String, DialError>>,
     ) -> Result<String, String> {
-        match tokio::time::timeout(budget, exchanged).await {
-            Err(_) => {
+        let mut exchanged = std::pin::pin!(exchanged);
+        let outcome = match tokio::time::timeout(budget, &mut exchanged).await {
+            Err(_) if sent.load(Ordering::Relaxed) => tokio::time::timeout(REPLY_WAIT, exchanged)
+                .await
+                .map_err(|_| budget + REPLY_WAIT),
+            Err(_) => Err(budget),
+            Ok(result) => Ok(result),
+        };
+        match outcome {
+            Err(waited) => {
                 self.record("enroll_deadline");
-                Err(crate::dial::timed_out(name, budget))
+                Err(crate::dial::timed_out(name, waited))
             }
             Ok(Err(error)) => {
                 self.record(error_phase(&error));

@@ -77,12 +77,13 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
         .wait(
             "private-host-sentinel",
             crate::dial::DIAL_TIMEOUT,
+            &AtomicBool::new(true),
             std::future::pending(),
         )
         .await;
     assert_eq!(
         tokio::time::Instant::now() - start,
-        crate::dial::DIAL_TIMEOUT
+        crate::dial::DIAL_TIMEOUT + REPLY_WAIT
     );
     assert!(result.unwrap_err().contains("did not answer"));
     trace.finish(false);
@@ -96,6 +97,46 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
         ]
     );
     assert!(!recorded.leaks_private());
+}
+
+/// A server never reached (no request sent) fails at the dial budget: an
+/// absent computer is named as quickly as before.
+#[tokio::test(start_paused = true)]
+async fn an_unsent_request_fails_at_the_dial_budget() {
+    let trace = EnrollmentTrace::new();
+    let start = tokio::time::Instant::now();
+    let result = trace
+        .wait(
+            "host",
+            crate::dial::DIAL_TIMEOUT,
+            &AtomicBool::new(false),
+            std::future::pending(),
+        )
+        .await;
+    assert_eq!(
+        tokio::time::Instant::now() - start,
+        crate::dial::DIAL_TIMEOUT
+    );
+    assert!(result.unwrap_err().contains("within 15s"));
+}
+
+/// The CI failure: the request went out, and the server took longer than
+/// the dial budget to issue (13 s of work on a loaded host). Its reply
+/// still lands instead of a consumed ticket and "is the computer awake?".
+#[tokio::test(start_paused = true)]
+async fn a_slow_issue_after_the_request_went_out_still_enrolls() {
+    let trace = EnrollmentTrace::new();
+    let sent = AtomicBool::new(false);
+    let exchanged = async {
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        sent.store(true, std::sync::atomic::Ordering::Relaxed);
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+        Ok("chain".to_owned())
+    };
+    let result = trace
+        .wait("host", crate::dial::DIAL_TIMEOUT, &sent, exchanged)
+        .await;
+    assert_eq!(result.unwrap(), "chain");
 }
 
 #[tokio::test]
@@ -138,6 +179,7 @@ async fn typed_exchange_errors_remain_distinct_before_redaction() {
                 .wait(
                     "private-host-sentinel",
                     crate::dial::DIAL_TIMEOUT,
+                    &AtomicBool::new(false),
                     std::future::ready(Err(error)),
                 )
                 .await
