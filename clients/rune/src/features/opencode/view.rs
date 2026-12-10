@@ -25,6 +25,8 @@ use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Size, button, delay, empty_state};
 
+mod phone;
+
 /// OpenCode's id for the session the resource `id` is, when this window
 /// draws it as a timeline: the lab is on, no native host draws it, and `id`
 /// is an OpenCode agent session that names its native session. A phone on
@@ -61,20 +63,18 @@ fn wall_ms() -> i64 {
 /// keyboard's first.
 fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
     let shown = desk.shown_resource();
-    let leaves = desk
-        .connection
-        .layout
-        .as_ref()
-        .map_or_default(phux_client_core::layout::leaves);
     // A phone paints one resource. Its retained group is not asked for: only
     // the timeline on screen connects.
-    let ids: Vec<&ResourceId> = if desk.phone.is_some() {
-        shown.into_iter().collect()
+    let leaves = if desk.phone.is_some() {
+        Vec::new()
     } else {
-        shown.into_iter().chain(leaves.iter()).collect()
+        desk.connection
+            .layout
+            .as_ref()
+            .map_or_default(phux_client_core::layout::leaves)
     };
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
-    for id in ids {
+    for id in shown.into_iter().chain(leaves.iter()) {
         let Some(native) = drawn(desk, id) else {
             continue;
         };
@@ -265,6 +265,9 @@ pub(crate) fn pane(desk: &Desk, id: &ResourceId, t: &Tokens) -> Option<El> {
 fn palette(desk: &Desk, t: &Tokens) -> &'static session_view::palette::Pal {
     theme::apply(t, &desk.features.opencode.theme);
     session_view::scroller::set_device_scale(desk.scale.get());
+    let phone = desk.phone.is_some();
+    session_view::style::set_narrow(phone);
+    session_view::style::set_pointer(phone, phone);
     session_view::palette::pal(t.dark())
 }
 
@@ -298,6 +301,9 @@ fn caption(desk: &Desk, native: &str, seen: Seen<'_>, writes: bool) -> String {
 
 fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Tokens) -> El {
     let p = palette(desk, t);
+    if desk.phone.is_some() {
+        return phone::timeline(desk, id, native, seen, p, t);
+    }
     let focused = id.clone();
     let writes = compose::writable(desk, id);
     let body = if writes {
@@ -308,10 +314,7 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     };
     let dock = writes.then(|| write_dock(desk, id, p, t));
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
-    // A stopped timeline offers the session's terminal; a phone offers it
-    // whenever the timeline is drawn, so the parent is never out of reach.
-    let fallback = desk.phone.is_some() || matches!(seen, Seen::Stopped(_));
-    let open = fallback
+    let open = matches!(seen, Seen::Stopped(_))
         .then(|| open_terminal(desk, id, Size::SMALL, t))
         .flatten();
     let head = row()
@@ -435,15 +438,24 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
         .as_ref()
         .and_then(|topology| topology.agent_sessions.iter().find(|a| &a.id == id))
         .and_then(|agent| agent.parent.clone())?;
+    let phone = desk.phone.is_some();
+    let (label, variant) = if phone {
+        ("Open terminal", ButtonVariant::Ghost)
+    } else {
+        ("Open its pane", ButtonVariant::Outline)
+    };
     Some(
         button(
             "opencode-open-terminal",
-            "Open its pane",
-            ButtonVariant::Outline,
-            size.touch(desk.phone.is_some()),
+            label,
+            variant,
+            size.touch(phone),
             t,
         )
-        .on_press(move |d: &mut Desk| d.show(&terminal, "")),
+        .on_press(move |d: &mut Desk| {
+            let session = d.session_of_terminal(&terminal).unwrap_or_default();
+            d.show(&terminal, &session);
+        }),
     )
 }
 

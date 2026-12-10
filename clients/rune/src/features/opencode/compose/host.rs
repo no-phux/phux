@@ -11,7 +11,7 @@ use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 use session_view::pickers::PickerHost;
 
-use super::{Outgoing, acp_holds, attach, guard_approval, lane};
+use super::{Outgoing, acp_holds, attach, guard_approval, lane, writable_front};
 use crate::desk::Desk;
 
 impl ComposerHost for Desk {
@@ -147,6 +147,9 @@ impl ComposerHost for Desk {
     }
 
     fn composer_pick_attachment(&mut self, tx: &mut Tx) {
+        if writable_front(self).is_none() {
+            return;
+        }
         let options = FileDialogOptions {
             title: "Attach files".to_owned(),
             ..FileDialogOptions::default()
@@ -254,11 +257,11 @@ impl DockHost for Desk {
     }
 
     fn dock_pending(&self, id: &str) -> Vec<Pending> {
+        let Some(front) = writable_front(self) else {
+            return Vec::new();
+        };
         let oc = &self.features.opencode;
-        let acp = oc
-            .front
-            .as_ref()
-            .is_some_and(|front| acp_holds(self, front));
+        let acp = acp_holds(self, front);
         oc.compose
             .pending
             .iter()

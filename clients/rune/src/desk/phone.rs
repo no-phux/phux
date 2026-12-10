@@ -357,14 +357,21 @@ impl Desk {
         if self.settings_open {
             self.settings_search_focused()
         } else {
-            self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+            self.terminal_keyboard_requested()
         }
+    }
+
+    /// Keep the terminal's keyboard preference when visiting a viewless
+    /// resource, but don't mount its keyboard over that resource.
+    fn terminal_keyboard_requested(&self) -> bool {
+        self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+            && !self.shown_resource().is_some_and(|id| self.is_document(id))
     }
 
     /// Whether a keyboard or the composer has the phone's attention: the
     /// tab strip steps aside for the terminal.
     pub fn phone_typing(&self) -> bool {
-        let terminal_keyboard = self.phone.as_ref().is_some_and(|phone| phone.keyboard)
+        let terminal_keyboard = self.terminal_keyboard_requested()
             && (self.native.is_none() || self.keyboard().is_some_and(|(_, view)| view.is_some()));
         terminal_keyboard || self.active_composer().is_some()
     }

@@ -15,7 +15,8 @@
 //! composer, with its agent and model pickers and files, and its
 //! permission and question docks (`compose`).
 //!
-//! Not yet here: the phone.
+//! The desktop-hosted phone preview follows only its selected conversation,
+//! read-only. Native iOS is not enabled.
 
 use phux_client_runtime::control::AgentSessionDescriptor;
 use phux_protocol::ids::ResourceId;

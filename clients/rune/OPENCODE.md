@@ -11,7 +11,12 @@ session's endpoint, it also has OpenCode's composer and its permission and
 question docks; otherwise it is read-only. With the lab off, or in a build
 without the feature, nothing changes.
 
-The rest of this page describes the working desktop lab. See
+The rest of this page describes the desktop lab. In a desktop feature build,
+the `--phone` preview also lists the conversation in Sessions and draws it
+read-only. **Open terminal** returns to the original pane. The phone preview
+does not send prompts, stop a turn or answer requests.
+
+See
 [Native OpenCode sessions](./OPENCODE_NATIVE.md) for the desktop and iOS
 integration milestones and what proves each one.
 
@@ -184,7 +189,8 @@ place until it is ready, and a press opens the viewer. Any other file
 shows as a card with its name and type. The window asks OpenCode for
 files inline, never by reference, so it fetches no media separately.
 
-Not yet: the phone.
+The native iOS app does not yet enable `opencode-view`. The phone preview
+above is not an iPhone feature.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

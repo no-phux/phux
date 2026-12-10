@@ -62,7 +62,7 @@ impl TimelineHost for Desk {
     }
 
     fn focus_composer(&mut self, tx: &mut Tx) {
-        if self.features.opencode.front.is_some() {
+        if super::compose::writable_front(self).is_some() {
             use session_view::composer::ComposerHost as _;
             self.composer_edit_mut().focused = true;
             tx.focus("prompt", false);

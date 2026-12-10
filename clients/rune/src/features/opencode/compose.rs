@@ -126,6 +126,14 @@ pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
     oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
 }
 
+pub(super) fn writable_front(desk: &Desk) -> Option<&ResourceId> {
+    desk.features
+        .opencode
+        .front
+        .as_ref()
+        .filter(|id| writable(desk, id))
+}
+
 /// phux's ACP host for agent session `id`, when it runs it: its parent
 /// terminal and whether a question of its is open there.
 fn acp(desk: &Desk, id: &ResourceId) -> Option<(ResourceId, bool, bool)> {
