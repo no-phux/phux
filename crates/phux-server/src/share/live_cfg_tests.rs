@@ -3,8 +3,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
+use phux_protocol::share::{ShareAnswer, ShareCode};
 use phux_protocol::wire::frame::CommandResult;
+
+use super::test_fix::{answer, ls, read, write};
 
 fn door_over(body: &Arc<Mutex<String>>) -> crate::hub::adopt::share::ShareDoor {
     let door = crate::hub::adopt::share::ShareDoor::default();
@@ -21,31 +23,12 @@ fn door_over(body: &Arc<Mutex<String>>) -> crate::hub::adopt::share::ShareDoor {
     door
 }
 
-fn decoded(result: CommandResult) -> ShareAnswer {
-    match result {
-        CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
-            serde_json::from_str(&text).unwrap()
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
 fn read_of(
     door: &crate::hub::adopt::share::ShareDoor,
     state: &std::path::Path,
     path: &str,
 ) -> CommandResult {
-    super::share_with_door(
-        door,
-        state,
-        "notes",
-        ShareRequest::Read {
-            path: path.to_owned(),
-            offset: 0,
-            max: 64,
-        },
-        "live",
-    )
+    super::share_with_door(door, state, "notes", read(path), "live")
 }
 
 #[test]
@@ -66,46 +49,29 @@ fn an_edited_exclude_is_withheld_on_the_next_read_ls_and_changes() {
     );
     let body = Arc::new(Mutex::new(open));
     let door = door_over(&body);
-    let wrote = super::share_with_door(
-        &door,
-        &state,
-        "notes",
-        ShareRequest::Write {
-            path: "secret".to_owned(),
-            if_absent: false,
-            idempotency_key: None,
-            upload_id: None,
-            offset: 0,
-            data: b"hidden".to_vec(),
-            end: true,
-            base_rev: None,
-        },
-        "live",
-    );
-    let wrote = decoded(wrote);
+    let wrote = super::share_with_door(&door, &state, "notes", write("secret", b"hidden"), "live");
+    let wrote = answer(wrote);
     assert!(
         matches!(wrote, ShareAnswer::Write { staged: false, .. }),
         "{wrote:?}"
     );
     *body.lock().unwrap() = closed;
-    let answer = decoded(read_of(&door, &state, "secret"));
+    let hidden = answer(read_of(&door, &state, "secret"));
     assert!(
         matches!(
-            answer,
+            hidden,
             ShareAnswer::Error {
                 code: ShareCode::Forbidden,
                 ..
             }
         ),
-        "{answer:?}"
+        "{hidden:?}"
     );
-    let listed = decoded(super::share_with_door(
+    let listed = answer(super::share_with_door(
         &door,
         &state,
         "notes",
-        ShareRequest::Ls {
-            prefix: String::new(),
-        },
+        ls(""),
         "live",
     ));
     let ShareAnswer::Ls { entries, .. } = listed else {
@@ -136,11 +102,7 @@ fn assert_changes_omit(body: &Arc<Mutex<String>>, state: &std::path::Path) {
         }),
         state,
         "notes",
-        ShareRequest::Changes {
-            after: 0,
-            wait_secs: 0,
-            limit: 10,
-        },
+        super::test_fix::changes(0, 0, 10),
         &cancel,
         (true, "live", &[]),
     );
@@ -149,7 +111,7 @@ fn assert_changes_omit(body: &Arc<Mutex<String>>, state: &std::path::Path) {
         .build()
         .unwrap()
         .block_on(changes);
-    let answer = decoded(changes);
+    let answer = answer(changes);
     let ShareAnswer::Changes { changes, .. } = answer else {
         panic!("{answer:?}");
     };

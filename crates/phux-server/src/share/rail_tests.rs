@@ -3,27 +3,26 @@ use phux_protocol::share::{ShareAnswer, ShareRequest};
 use super::super::{
     credential_key, guard_rail_key, hold_share_rm, record_share_rm, store_rail_key,
 };
-use super::{feed, fixture, handle, write_req};
+use super::{Fix, answer, write};
 
 #[test]
 fn parallel_publishes_of_one_path_get_distinct_revisions() {
-    let (dir, state, entries) = fixture("race");
+    let fix = Fix::new();
     let n = 8usize;
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(n));
     let mut threads = Vec::new();
     for i in 0..n {
         let barrier = barrier.clone();
-        let state = state.clone();
-        let entries = entries.clone();
+        let cfg = fix.cfg.clone();
+        let state = fix.state.clone();
         threads.push(std::thread::spawn(move || {
             barrier.wait();
             let payload = [u8::try_from(i).unwrap_or(0); 32];
-            let answer = feed(handle(
-                true,
-                &entries,
+            let answer = answer(super::super::handle(
+                &cfg,
                 &state,
                 "notes",
-                write_req("note", &payload),
+                write("note", &payload),
                 "race",
             ));
             match answer {
@@ -38,7 +37,6 @@ fn parallel_publishes_of_one_path_get_distinct_revisions() {
         .collect();
     revs.sort_unstable();
     assert_eq!(revs, (1..=n as u64).collect::<Vec<_>>());
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -50,28 +48,17 @@ fn the_guard_and_the_store_share_one_owner_key() {
         store_rail_key("sha256:abc")
     );
     assert_eq!(store_rail_key(""), "owner");
-    let (dir, state, entries) = fixture("rail-key");
+    let fix = Fix::new();
     for index in 0..20 {
         let path = format!("n{index}");
-        let _ = feed(handle(
-            true,
-            &entries,
-            &state,
-            "notes",
-            write_req(&path, b"x"),
+        fix.run_as("", write(&path, b"x"));
+        let removed = fix.run_as(
             "",
-        ));
-        let removed = feed(handle(
-            true,
-            &entries,
-            &state,
-            "notes",
             ShareRequest::Rm {
                 path,
                 base_rev: None,
             },
-            "",
-        ));
+        );
         assert!(
             matches!(removed, ShareAnswer::Removed { .. }),
             "{removed:?}"
@@ -89,7 +76,6 @@ fn the_guard_and_the_store_share_one_owner_key() {
         hold_share_rm(&command, &key, 20, 60),
         "the guard must see the removals the store recorded under {key}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

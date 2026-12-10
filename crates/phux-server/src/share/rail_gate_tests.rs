@@ -1,61 +1,13 @@
 //! Edit, move, grep, and remove use the same rails as a write.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareCode, ShareRequest};
-use phux_protocol::wire::frame::CommandResult;
 use sha2::Digest;
 use tokio_util::sync::CancellationToken;
 
-use super::{handle, take_pooled};
-
-static N: AtomicU64 = AtomicU64::new(0);
-
-struct Fix {
-    root: std::path::PathBuf,
-    state: std::path::PathBuf,
-    cfg: phux_config::ShareCfg,
-    cred: String,
-    _scratch: tempfile::TempDir,
-}
-
-impl Fix {
-    fn new() -> Self {
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let scratch = crate::test_support::share_test_scratch();
-        let dir = scratch.path();
-        let root = dir.join("notes");
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let cfg = phux_config::ShareCfg {
-            enabled: true,
-            entries: vec![phux_config::ShareEntry {
-                name: "notes".to_owned(),
-                path: root.display().to_string(),
-                joined: phux_config::JoinedAccess::Rw,
-                exclude: Vec::new(),
-            }],
-            ..phux_config::ShareCfg::default()
-        };
-        Self {
-            state: dir.join("state"),
-            cred: format!("gate-{n}"),
-            root,
-            cfg,
-            _scratch: scratch,
-        }
-    }
-
-    fn run(&self, request: ShareRequest) -> ShareAnswer {
-        match handle(&self.cfg, &self.state, "notes", request, &self.cred) {
-            CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
-                serde_json::from_str(&text).unwrap()
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-}
+use super::take_pooled;
+use super::test_fix::{Fix, answer, changes, chunk, edit, is_forbidden, ls, read, write};
 
 fn code_detail(answer: &ShareAnswer) -> Option<(ShareCode, Option<&str>)> {
     match answer {
@@ -67,16 +19,7 @@ fn code_detail(answer: &ShareAnswer) -> Option<(ShareCode, Option<&str>)> {
 #[test]
 fn an_edit_honours_the_file_limit_the_quota_and_the_rate() {
     let mut fix = Fix::new();
-    let wrote = fix.run(ShareRequest::Write {
-        path: "note".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        offset: 0,
-        data: b"ab".to_vec(),
-        end: true,
-        base_rev: None,
-    });
+    let wrote = fix.run(write("note", b"ab"));
     assert!(
         matches!(wrote, ShareAnswer::Write { staged: false, .. }),
         "{wrote:?}"
@@ -119,16 +62,7 @@ fn an_edit_honours_the_file_limit_the_quota_and_the_rate() {
 #[test]
 fn a_move_onto_an_excluded_name_is_refused() {
     let fix = Fix::new();
-    let wrote = fix.run(ShareRequest::Write {
-        path: "pub.txt".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        offset: 0,
-        data: b"public".to_vec(),
-        end: true,
-        base_rev: None,
-    });
+    let wrote = fix.run(write("pub.txt", b"public"));
     assert!(
         matches!(wrote, ShareAnswer::Write { staged: false, .. }),
         "{wrote:?}"
@@ -157,16 +91,7 @@ fn an_excluded_digest_is_omitted_from_the_change_feed() {
     let database = fix.state.join("notes.db");
     let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
     store.set_actor("feed");
-    let wrote = store.perform(ShareRequest::Write {
-        path: "keep".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        offset: 0,
-        data: b"visible".to_vec(),
-        end: true,
-        base_rev: None,
-    });
+    let wrote = store.perform(write("keep", b"visible"));
     assert!(matches!(wrote, ShareAnswer::Write { .. }), "{wrote:?}");
     let secret = hex::encode(sha2::Sha256::digest(b"secret"));
     super::journal::append_change(
@@ -256,25 +181,10 @@ fn ls_omits_the_recorded_revision_of_an_excluded_name() {
     let database = fix.state.join("share").join("notes.db");
     let store = super::store::ShareStore::open(&fix.root, &database).unwrap();
     for (path, rev) in [(".env", 4_u64), ("secret", 9), ("keep.txt", 3)] {
-        super::db::upsert_file(
-            &store.db,
-            &super::db::FileStamp {
-                path,
-                rev,
-                sha256: "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b",
-                size: 6,
-                mtime: 0,
-                mtime_ns: 0,
-                ctime_ns: 0,
-                ino: 1,
-            },
-        )
-        .unwrap();
+        stamp(&store, path, rev);
     }
     drop(store);
-    let ShareAnswer::Ls { entries, .. } = fix.run(ShareRequest::Ls {
-        prefix: String::new(),
-    }) else {
+    let ShareAnswer::Ls { entries, .. } = fix.run(ls("")) else {
         panic!("ls");
     };
     let rev_of = |name: &str| {
@@ -296,50 +206,10 @@ fn an_excluded_directory_hides_its_descendants() {
     std::fs::write(fix.root.join("secret/a/b"), b"hidden").unwrap();
     let database = fix.state.join("share").join("notes.db");
     let store = super::store::ShareStore::open(&fix.root, &database).unwrap();
-    super::db::upsert_file(
-        &store.db,
-        &super::db::FileStamp {
-            path: "secret/a/b",
-            rev: 7,
-            sha256: "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b",
-            size: 6,
-            mtime: 0,
-            mtime_ns: 0,
-            ctime_ns: 0,
-            ino: 1,
-        },
-    )
-    .unwrap();
+    stamp(&store, "secret/a/b", 7);
     drop(store);
     for path in ["secret/a", "secret/a/b"] {
-        let listed = fix.run(ShareRequest::Ls {
-            prefix: path.to_owned(),
-        });
-        assert!(
-            matches!(
-                listed,
-                ShareAnswer::Error {
-                    code: ShareCode::Forbidden,
-                    ..
-                }
-            ),
-            "{path} ls {listed:?}"
-        );
-        let read = fix.run(ShareRequest::Read {
-            path: path.to_owned(),
-            offset: 0,
-            max: 64,
-        });
-        assert!(
-            matches!(
-                read,
-                ShareAnswer::Error {
-                    code: ShareCode::Forbidden,
-                    ..
-                }
-            ),
-            "{path} read {read:?}"
-        );
+        assert_hidden(&fix, path);
     }
 }
 
@@ -354,35 +224,7 @@ fn a_trailing_slash_exclude_forbids_the_folded_name() {
     fix.cfg.excludes = parsed.share.excludes;
     std::fs::create_dir_all(fix.root.join("secret/a")).unwrap();
     std::fs::write(fix.root.join("secret/a/b"), b"hidden").unwrap();
-    let path = "secret/a/b";
-    let read = fix.run(ShareRequest::Read {
-        path: path.to_owned(),
-        offset: 0,
-        max: 64,
-    });
-    assert!(
-        matches!(
-            read,
-            ShareAnswer::Error {
-                code: ShareCode::Forbidden,
-                ..
-            }
-        ),
-        "{path} read {read:?}"
-    );
-    let listed = fix.run(ShareRequest::Ls {
-        prefix: path.to_owned(),
-    });
-    assert!(
-        matches!(
-            listed,
-            ShareAnswer::Error {
-                code: ShareCode::Forbidden,
-                ..
-            }
-        ),
-        "{path} ls {listed:?}"
-    );
+    assert_hidden(&fix, "secret/a/b");
 }
 
 #[test]
@@ -409,7 +251,7 @@ fn rm_of_an_excluded_file_does_not_return_its_digest() {
 fn a_second_chunk_survives_while_another_command_holds_the_store() {
     let fix = Fix::new();
     let id = "4a8ca9499da140a8900219469c5f2fa1";
-    let first = fix.run(chunk(id, 0, b"aa", false));
+    let first = fix.run(chunk("note", Some(id), 0, b"aa", false));
     assert!(
         matches!(
             first,
@@ -422,7 +264,7 @@ fn a_second_chunk_survives_while_another_command_holds_the_store() {
         "{first:?}"
     );
     let held = take_pooled(&fix.state, "notes").expect("the first chunk parked the store");
-    let second = fix.run(chunk(id, 2, b"bb", true));
+    let second = fix.run(chunk("note", Some(id), 2, b"bb", true));
     assert!(
         matches!(
             second,
@@ -524,60 +366,42 @@ fn plant(fix: &Fix, excluded: &str) -> String {
         "feed",
     )
     .unwrap();
-    let wrote = store.perform(ShareRequest::Write {
-        path: "keep".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        offset: 0,
-        data: b"visible".to_vec(),
-        end: true,
-        base_rev: None,
-    });
+    let wrote = store.perform(write("keep", b"visible"));
     assert!(matches!(wrote, ShareAnswer::Write { .. }), "{wrote:?}");
     secret
-}
-
-fn changes(after: u64, wait_secs: u64, limit: u32) -> ShareRequest {
-    ShareRequest::Changes {
-        after,
-        wait_secs,
-        limit,
-    }
 }
 
 fn feed_of(
     result: phux_protocol::wire::frame::CommandResult,
 ) -> Vec<phux_protocol::share::ShareChange> {
-    match result {
-        phux_protocol::wire::frame::CommandResult::OkWith(
-            phux_protocol::wire::frame::CommandValue::Json(text),
-        ) => match serde_json::from_str(&text).unwrap() {
-            ShareAnswer::Changes { changes, .. } => changes,
-            other => panic!("{other:?}"),
-        },
+    match answer(result) {
+        ShareAnswer::Changes { changes, .. } => changes,
         other => panic!("{other:?}"),
     }
 }
 
-fn edit(path: &str, old: &[u8], new: &[u8]) -> ShareRequest {
-    ShareRequest::Edit {
-        path: path.to_owned(),
-        old: old.to_vec(),
-        new: new.to_vec(),
-        base_rev: None,
-    }
+/// Both a listing and a read of `path` are forbidden.
+fn assert_hidden(fix: &Fix, path: &str) {
+    let listed = fix.run(ls(path));
+    assert!(is_forbidden(&listed), "{path} ls {listed:?}");
+    let read = fix.run(read(path));
+    assert!(is_forbidden(&read), "{path} read {read:?}");
 }
 
-fn chunk(id: &str, offset: u64, data: &[u8], end: bool) -> ShareRequest {
-    ShareRequest::Write {
-        path: "note".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: Some(id.to_owned()),
-        offset,
-        data: data.to_vec(),
-        end,
-        base_rev: None,
-    }
+/// Records `path` at `rev` in the share database.
+fn stamp(store: &super::store::ShareStore, path: &str, rev: u64) {
+    super::db::upsert_file(
+        &store.db,
+        &super::db::FileStamp {
+            path,
+            rev,
+            sha256: "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b",
+            size: 6,
+            mtime: 0,
+            mtime_ns: 0,
+            ctime_ns: 0,
+            ino: 1,
+        },
+    )
+    .unwrap();
 }

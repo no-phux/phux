@@ -1,4 +1,4 @@
-use super::{ShareAnswer, ShareRequest, entry, feed, handle, share_test_dir};
+use super::{ShareAnswer, ShareRequest, answer, entry, handle, share_test_dir, write};
 
 #[test]
 fn a_second_command_reuses_the_open_store() {
@@ -7,7 +7,7 @@ fn a_second_command_reuses_the_open_store() {
     let list = ShareRequest::Ls {
         prefix: String::new(),
     };
-    let _ = feed(handle(
+    let _ = answer(handle(
         true,
         &entries,
         dir.path(),
@@ -17,7 +17,7 @@ fn a_second_command_reuses_the_open_store() {
     ));
     let database = dir.path().join("share").join("notes.db");
     assert_eq!(super::super::store::live_for(&database), 1);
-    let _ = feed(handle(true, &entries, dir.path(), "notes", list, "owner"));
+    let _ = answer(handle(true, &entries, dir.path(), "notes", list, "owner"));
     assert_eq!(
         super::super::store::live_for(&database),
         1,
@@ -29,7 +29,7 @@ fn a_second_command_reuses_the_open_store() {
 fn a_read_of_a_known_file_does_not_hash_it() {
     let dir = tempfile::tempdir_in(share_test_dir()).unwrap();
     let entries = [entry("notes", &dir.path().join("notes"))];
-    let wrote = feed(handle(
+    let wrote = answer(handle(
         true,
         &entries,
         dir.path(),
@@ -42,7 +42,7 @@ fn a_read_of_a_known_file_does_not_hash_it() {
     };
     let before = super::super::store::full_reads();
     for _ in 0..2 {
-        let answer = feed(handle(
+        let answer = answer(handle(
             true,
             &entries,
             dir.path(),
@@ -83,7 +83,7 @@ fn a_later_chunk_appends_instead_of_rewriting_the_upload() {
     let entries = [entry("notes", &root)];
     let id = Some("4a8ca9499da140a8900219469c5f2fa1");
     let send = |offset, data: &[u8], end| {
-        feed(handle(
+        answer(handle(
             true,
             &entries,
             dir.path(),
@@ -147,17 +147,4 @@ fn a_later_chunk_appends_instead_of_rewriting_the_upload() {
         panic!("{published:?}");
     };
     assert_eq!(std::fs::read(root.join("note")).unwrap(), b"hello!!");
-}
-
-fn write(path: &str, data: &[u8]) -> ShareRequest {
-    ShareRequest::Write {
-        path: path.to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        base_rev: None,
-        offset: 0,
-        data: data.to_vec(),
-        end: true,
-    }
 }

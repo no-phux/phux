@@ -1,78 +1,10 @@
 //! Safety rails: excludes, quotas, trash, roots, and the revision transaction.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::CommandResult;
 
 use super::handle;
-
-static N: AtomicU64 = AtomicU64::new(0);
-
-struct Fix {
-    root: std::path::PathBuf,
-    state: std::path::PathBuf,
-    cfg: phux_config::ShareCfg,
-    cred: String,
-    _scratch: tempfile::TempDir,
-}
-
-impl Fix {
-    fn new() -> Self {
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let scratch = crate::test_support::share_test_scratch();
-        let dir = scratch.path();
-        let root = dir.join("notes");
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let cfg = phux_config::ShareCfg {
-            enabled: true,
-            entries: vec![phux_config::ShareEntry {
-                name: "notes".to_owned(),
-                path: root.display().to_string(),
-                joined: phux_config::JoinedAccess::Rw,
-                exclude: Vec::new(),
-            }],
-            ..phux_config::ShareCfg::default()
-        };
-        Self {
-            state: dir.join("state"),
-            cred: format!("cred-{n}"),
-            root,
-            cfg,
-            _scratch: scratch,
-        }
-    }
-
-    fn run(&self, request: ShareRequest) -> ShareAnswer {
-        match handle(&self.cfg, &self.state, "notes", request, &self.cred) {
-            CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
-                serde_json::from_str(&text).unwrap()
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-}
-
-fn write(path: &str, data: &[u8]) -> ShareRequest {
-    ShareRequest::Write {
-        path: path.to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        offset: 0,
-        data: data.to_vec(),
-        end: true,
-        base_rev: None,
-    }
-}
-
-fn code(answer: &ShareAnswer) -> Option<ShareCode> {
-    match answer {
-        ShareAnswer::Error { code, .. } => Some(*code),
-        _ => None,
-    }
-}
+use super::test_fix::{Fix, answer, chunk, error_code as code, ls, read, write};
 
 fn detail(answer: &ShareAnswer) -> Option<&str> {
     match answer {
@@ -96,9 +28,7 @@ fn excluded_names_are_listed_and_refused_for_read_and_write() {
     std::fs::create_dir(fix.root.join(".git")).unwrap();
     std::fs::write(fix.root.join("notes.txt"), b"ok").unwrap();
 
-    let ShareAnswer::Ls { entries, .. } = fix.run(ShareRequest::Ls {
-        prefix: String::new(),
-    }) else {
+    let ShareAnswer::Ls { entries, .. } = fix.run(ls("")) else {
         panic!("ls");
     };
     let names: Vec<_> = entries.iter().map(|entry| entry.name.as_str()).collect();
@@ -121,11 +51,7 @@ fn excluded_names_are_listed_and_refused_for_read_and_write() {
         "n\u{200c}ode_modules/x",
         ".git/config",
     ] {
-        let read = fix.run(ShareRequest::Read {
-            path: path.to_owned(),
-            offset: 0,
-            max: 32,
-        });
+        let read = fix.run(read(path));
         assert!(
             code(&read).is_some(),
             "read {path} should be refused: {read:?}"
@@ -141,11 +67,7 @@ fn excluded_names_are_listed_and_refused_for_read_and_write() {
         matches!(ok, ShareAnswer::Write { staged: false, .. }),
         "{ok:?}"
     );
-    let read = fix.run(ShareRequest::Read {
-        path: "kept.txt".to_owned(),
-        offset: 0,
-        max: 32,
-    });
+    let read = fix.run(read("kept.txt"));
     assert!(matches!(read, ShareAnswer::Read { .. }), "{read:?}");
 }
 
@@ -258,9 +180,7 @@ fn a_zero_trash_ttl_drops_the_file_on_the_next_open() {
     });
     let trash = fix.root.join(".phux-share").join("trash");
     assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 1);
-    let _ = fix.run(ShareRequest::Ls {
-        prefix: String::new(),
-    });
+    let _ = fix.run(ls(""));
     assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 0);
     let answer = fix.run(ShareRequest::Restore {
         path: "note".to_owned(),
@@ -325,9 +245,7 @@ fn open_removes_an_orphaned_temp_including_a_folded_name() {
     let fix = Fix::new();
     let orphan = fix.root.join(format!(".PHUX-TMP-{}-77", u32::MAX));
     std::fs::write(&orphan, b"orphan").unwrap();
-    let _ = fix.run(ShareRequest::Ls {
-        prefix: String::new(),
-    });
+    let _ = fix.run(ls(""));
     assert!(!orphan.exists());
 }
 
@@ -336,16 +254,7 @@ fn an_expired_stage_frees_its_quota() {
     let mut fix = Fix::new();
     fix.cfg.max_share_bytes = 10;
     let id = "4a8ca9499da140a8900219469c5f2fa1";
-    let staged = fix.run(ShareRequest::Write {
-        path: "held".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: Some(id.to_owned()),
-        offset: 0,
-        data: b"123456".to_vec(),
-        end: false,
-        base_rev: None,
-    });
+    let staged = fix.run(chunk("held", Some(id), 0, b"123456", false));
     assert!(
         matches!(staged, ShareAnswer::Write { staged: true, .. }),
         "{staged:?}"
@@ -365,52 +274,34 @@ fn one_actor_cannot_hold_more_than_eight_live_stages() {
     let fix = Fix::new();
     for index in 0..8 {
         let id = format!("{index:032x}");
-        let staged = fix.run(ShareRequest::Write {
-            path: format!("s{index}"),
-            if_absent: false,
-            idempotency_key: None,
-            upload_id: Some(id),
-            offset: 0,
-            data: b"x".to_vec(),
-            end: false,
-            base_rev: None,
-        });
+        let staged = fix.run(chunk(&format!("s{index}"), Some(&id), 0, b"x", false));
         assert!(
             matches!(staged, ShareAnswer::Write { staged: true, .. }),
             "{index}: {staged:?}"
         );
     }
-    let ninth = fix.run(ShareRequest::Write {
-        path: "s8".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: Some("ffffffffffffffffffffffffffffffff".to_owned()),
-        offset: 0,
-        data: b"x".to_vec(),
-        end: false,
-        base_rev: None,
-    });
+    let ninth = fix.run(chunk(
+        "s8",
+        Some("ffffffffffffffffffffffffffffffff"),
+        0,
+        b"x",
+        false,
+    ));
     assert_eq!(code(&ninth), Some(ShareCode::Forbidden), "{ninth:?}");
     let other = handle(
         &fix.cfg,
         &fix.state,
         "notes",
-        ShareRequest::Write {
-            path: "theirs".to_owned(),
-            if_absent: false,
-            idempotency_key: None,
-            upload_id: Some("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_owned()),
-            offset: 0,
-            data: b"y".to_vec(),
-            end: false,
-            base_rev: None,
-        },
+        chunk(
+            "theirs",
+            Some("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
+            0,
+            b"y",
+            false,
+        ),
         "someone-else",
     );
-    let CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) = other else {
-        panic!("{other:?}");
-    };
-    let answer: ShareAnswer = serde_json::from_str(&text).unwrap();
+    let answer = answer(other);
     assert!(
         matches!(answer, ShareAnswer::Write { staged: true, .. }),
         "another actor still has a stage slot: {answer:?}"
@@ -422,30 +313,12 @@ fn continuing_a_stage_does_not_count_those_bytes_twice() {
     let mut fix = Fix::new();
     fix.cfg.max_share_bytes = 10;
     let id = "4a8ca9499da140a8900219469c5f2fa1";
-    let staged = fix.run(ShareRequest::Write {
-        path: "note".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: Some(id.to_owned()),
-        offset: 0,
-        data: b"123456".to_vec(),
-        end: false,
-        base_rev: None,
-    });
+    let staged = fix.run(chunk("note", Some(id), 0, b"123456", false));
     assert!(
         matches!(staged, ShareAnswer::Write { staged: true, .. }),
         "{staged:?}"
     );
-    let published = fix.run(ShareRequest::Write {
-        path: "note".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: Some(id.to_owned()),
-        offset: 6,
-        data: b"7890".to_vec(),
-        end: true,
-        base_rev: None,
-    });
+    let published = fix.run(chunk("note", Some(id), 6, b"7890", true));
     assert!(
         matches!(
             published,

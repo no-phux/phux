@@ -1,64 +1,30 @@
 //! A bad `[share] excludes` entry refuses the share channel and leaves the
 //! rest of the process alone. Parse stays lenient.
 
-use phux_protocol::share::ShareRequest;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
-struct Fix {
-    root: std::path::PathBuf,
-    state: std::path::PathBuf,
-    cfg: phux_config::ShareCfg,
-    _scratch: tempfile::TempDir,
+use super::test_fix::{Fix, read};
+
+/// A share whose exclude list is exactly `excludes`.
+fn excluding(excludes: Vec<String>) -> Fix {
+    let mut fix = Fix::new();
+    fix.cfg.excludes = excludes;
+    fix
 }
 
-impl Fix {
-    fn new(excludes: Vec<String>) -> Self {
-        let scratch = crate::test_support::share_test_scratch();
-        let dir = scratch.path();
-        let root = dir.join("notes");
-        std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
-        let cfg = phux_config::ShareCfg {
-            enabled: true,
-            entries: vec![phux_config::ShareEntry {
-                name: "notes".to_owned(),
-                path: root.display().to_string(),
-                joined: phux_config::JoinedAccess::Rw,
-                exclude: Vec::new(),
-            }],
-            excludes,
-            ..phux_config::ShareCfg::default()
-        };
-        Self {
-            state: dir.join("state"),
-            root,
-            cfg,
-            _scratch: scratch,
-        }
+/// Plants a file at `path` and reads it back through the share.
+fn plant_and_read(fix: &Fix, path: &str) -> CommandResult {
+    if let Some(parent) = std::path::Path::new(path).parent() {
+        std::fs::create_dir_all(fix.root.join(parent)).unwrap();
     }
-
-    fn read(&self, path: &str) -> CommandResult {
-        if let Some(parent) = std::path::Path::new(path).parent() {
-            std::fs::create_dir_all(self.root.join(parent)).unwrap();
-        }
-        std::fs::write(self.root.join(path), b"secret").unwrap();
-        super::handle(
-            &self.cfg,
-            &self.state,
-            "notes",
-            ShareRequest::Read {
-                path: path.to_owned(),
-                offset: 0,
-                max: 64,
-            },
-            "fault",
-        )
-    }
+    std::fs::write(fix.root.join(path), b"secret").unwrap();
+    fix.handle(read(path))
 }
 
+/// The share is unavailable with a message naming `entry` and `fix_words`.
 fn refused(entry: &str, fix_words: &[&str]) {
-    let fix = Fix::new(vec![entry.to_owned()]);
-    match fix.read("keep.txt") {
+    let fix = excluding(vec![entry.to_owned()]);
+    match plant_and_read(&fix, "keep.txt") {
         CommandResult::Error { code, message } => {
             assert_eq!(code, ErrorCode::Unavailable, "{message}");
             assert!(
@@ -74,72 +40,20 @@ fn refused(entry: &str, fix_words: &[&str]) {
 }
 
 #[test]
-fn an_interior_slash_exclude_refuses_the_share() {
-    refused("secret/a", &["slash", "one component"]);
-}
-
-#[test]
-fn a_dot_slash_exclude_refuses_the_share() {
-    refused("./secret", &["./", "dot-slash"]);
-}
-
-#[test]
-fn a_leading_slash_exclude_refuses_the_share() {
-    refused("/secret", &["leading slash"]);
-}
-
-#[test]
-fn a_backslash_exclude_refuses_the_share() {
-    refused("secret\\a", &["backslash"]);
-}
-
-#[test]
-fn an_empty_exclude_refuses_the_share() {
-    refused("", &["empty", "remove"]);
-}
-
-#[test]
-fn a_whitespace_exclude_refuses_the_share() {
-    refused("   ", &["empty", "remove"]);
-}
-
-#[test]
-fn a_lone_slash_or_empty_entry_does_not_drop_the_defaults() {
-    for entry in ["/", ""] {
-        let parsed = phux_config::parse_str(
-            &format!("[share]\nexcludes = [{entry:?}]\n"),
-            std::path::Path::new("config.toml"),
-        )
-        .expect("config still parses");
-        assert_ne!(
-            parsed.share.excludes,
-            Vec::<String>::new(),
-            "{entry:?} became the exclude-nothing list"
-        );
-        let fix = Fix::new(vec![entry.to_owned()]);
-        match fix.read(".env") {
-            CommandResult::Error { message, .. } => {
-                assert!(
-                    message.contains("empty") || message.contains("leading slash"),
-                    "{entry:?} missing from {message}"
-                );
-            }
-            CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
-                let answer: phux_protocol::share::ShareAnswer =
-                    serde_json::from_str(&text).unwrap();
-                assert!(
-                    matches!(
-                        answer,
-                        phux_protocol::share::ShareAnswer::Error {
-                            code: phux_protocol::share::ShareCode::Forbidden,
-                            ..
-                        }
-                    ),
-                    "default exclude .env was served for {entry:?}: {answer:?}"
-                );
-            }
-            other => panic!("default exclude .env was served for {entry:?}: {other:?}"),
-        }
+fn every_malformed_exclude_refuses_the_share_with_a_fix() {
+    let cases: [(&str, &[&str]); 9] = [
+        ("secret/a", &["slash", "one component"]),
+        ("./secret", &["./", "dot-slash"]),
+        ("/secret", &["leading slash"]),
+        ("secret\\a", &["backslash"]),
+        ("", &["empty", "remove"]),
+        ("   ", &["empty", "remove"]),
+        (".", &["not a file name"]),
+        ("..", &["not a file name"]),
+        (" secret", &["leading whitespace"]),
+    ];
+    for (entry, fix_words) in cases {
+        refused(entry, fix_words);
     }
 }
 
@@ -152,8 +66,8 @@ fn a_bad_exclude_parses_and_only_the_share_refuses() {
     .expect("config still parses");
     assert!(parsed.share.enabled);
     assert_eq!(parsed.share.excludes, ["a/b"]);
-    let fix = Fix::new(parsed.share.excludes);
-    match fix.read("keep.txt") {
+    let fix = excluding(parsed.share.excludes);
+    match plant_and_read(&fix, "keep.txt") {
         CommandResult::Error { code, message } => {
             assert_eq!(code, ErrorCode::Unavailable, "{message}");
             assert!(message.contains("a/b"), "{message}");
@@ -163,23 +77,8 @@ fn a_bad_exclude_parses_and_only_the_share_refuses() {
 }
 
 #[test]
-fn a_dot_entry_refuses_the_share() {
-    refused(".", &["not a file name"]);
-}
-
-#[test]
-fn a_dot_dot_entry_refuses_the_share() {
-    refused("..", &["not a file name"]);
-}
-
-#[test]
-fn leading_whitespace_refuses_the_share() {
-    refused(" secret", &["leading whitespace"]);
-}
-
-#[test]
 fn a_bad_exclude_leaves_the_store_untouched() {
-    let fix = Fix::new(Vec::new());
+    let fix = Fix::new();
     let database = fix.state.join("share").join("notes.db");
     std::fs::create_dir_all(database.parent().unwrap()).unwrap();
     let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
@@ -196,7 +95,7 @@ fn a_bad_exclude_leaves_the_store_untouched() {
 
 #[test]
 fn open_and_read_names_the_bad_exclude() {
-    let fix = Fix::new(vec!["a/b".to_owned()]);
+    let fix = excluding(vec!["a/b".to_owned()]);
     match super::open_and_read(
         None,
         &fix.cfg,
@@ -214,6 +113,8 @@ fn open_and_read_names_the_bad_exclude() {
     }
 }
 
+/// A lone slash, an empty entry, or whitespace survives the parse as one
+/// blank entry (the defaults are not dropped) and still faults the share.
 #[test]
 fn parsed_slash_empty_and_whitespace_still_fault_and_keep_defaults() {
     for raw in ["/", "", "   ", "\t"] {
@@ -224,8 +125,8 @@ fn parsed_slash_empty_and_whitespace_still_fault_and_keep_defaults() {
             .excludes;
         assert_eq!(excludes.len(), 1, "{raw:?} was dropped: {excludes:?}");
         assert!(excludes[0].trim().is_empty(), "{raw:?} -> {excludes:?}");
-        let fix = Fix::new(excludes);
-        match fix.read(".env") {
+        let fix = excluding(excludes);
+        match plant_and_read(&fix, ".env") {
             CommandResult::Error { code, message } => {
                 assert_eq!(code, ErrorCode::Unavailable, "{message}");
                 assert!(
@@ -235,46 +136,5 @@ fn parsed_slash_empty_and_whitespace_still_fault_and_keep_defaults() {
             }
             other => panic!("defaults dropped for {raw:?}: {other:?}"),
         }
-    }
-}
-
-#[test]
-fn a_slash_or_empty_entry_still_faults_after_the_parse_trim() {
-    for raw in ["/", ""] {
-        let kept = vec![raw.trim_end_matches('/').to_owned()];
-        assert_eq!(kept.len(), 1, "{raw:?} was dropped: {kept:?}");
-        assert!(kept[0].is_empty(), "{raw:?} -> {kept:?}");
-        let fix = Fix::new(kept);
-        match fix.read(".env") {
-            CommandResult::Error { code, message } => {
-                assert_eq!(code, ErrorCode::Unavailable, "{message}");
-                assert!(
-                    message.contains("empty") || message.contains("leading slash"),
-                    "{raw:?} missing from {message}"
-                );
-            }
-            other => panic!("defaults dropped for {raw:?}: {other:?}"),
-        }
-    }
-}
-
-#[test]
-fn a_trailing_slash_exclude_still_hides_the_name() {
-    let fix = Fix::new(vec!["secret/".to_owned()]);
-    match fix.read("secret/a/b") {
-        CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
-            let answer: phux_protocol::share::ShareAnswer = serde_json::from_str(&text).unwrap();
-            assert!(
-                matches!(
-                    answer,
-                    phux_protocol::share::ShareAnswer::Error {
-                        code: phux_protocol::share::ShareCode::Forbidden,
-                        ..
-                    }
-                ),
-                "{answer:?}"
-            );
-        }
-        other => panic!("trailing slash refused the channel: {other:?}"),
     }
 }

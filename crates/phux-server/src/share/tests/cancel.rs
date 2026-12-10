@@ -6,7 +6,7 @@ use std::time::Duration;
 use phux_protocol::share::ShareAnswer;
 use tokio_util::sync::CancellationToken;
 
-use super::{cfg_of, changes_req, feed, fixture, timing_gate};
+use super::{Fix, answer, changes, timing_gate};
 
 struct StopBlockingRead;
 
@@ -20,20 +20,20 @@ impl Drop for StopBlockingRead {
 async fn cancel_during_the_blocked_read_returns_within_budget() {
     let _gate = timing_gate().await;
     let _clear = StopBlockingRead;
-    let (dir, state, entries) = fixture("block-cancel");
+    let fix = Fix::new();
     super::super::journal::BLOCK_READ.store(true, Ordering::Relaxed);
     super::super::journal::READ_STARTED.store(false, Ordering::Relaxed);
     let cancel = CancellationToken::new();
     let watching = {
-        let state = state.clone();
-        let entries = entries.clone();
+        let cfg = fix.cfg.clone();
+        let state = fix.state.clone();
         let cancel = cancel.clone();
         tokio::spawn(async move {
             super::super::watch(
-                &cfg_of(true, &entries),
+                &cfg,
                 &state,
                 "notes",
-                changes_req(0, 60, 10),
+                changes(0, 60, 10),
                 &cancel,
                 super::super::journal::FeedLens::owner(),
             )
@@ -57,11 +57,10 @@ async fn cancel_during_the_blocked_read_returns_within_budget() {
         .expect("the blocked open returned when the caller cancelled");
     assert!(started.elapsed() < Duration::from_millis(200));
     assert_eq!(
-        feed(joined.expect("watch")),
+        answer(joined.expect("watch")),
         ShareAnswer::Changes {
             changes: Vec::new(),
             cursor: 0,
         }
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }

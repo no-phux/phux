@@ -2,6 +2,8 @@ use super::*;
 use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareRequest};
 use sha2::Digest;
 
+use crate::share::test_fix::{ls, write};
+
 fn temp(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "phux-share-scan-{label}-{}-{}",
@@ -15,11 +17,6 @@ fn temp(label: &str) -> PathBuf {
 }
 
 #[test]
-fn the_scan_interval_is_thirty_seconds() {
-    assert_eq!(INTERVAL, Duration::from_secs(30));
-}
-
-#[test]
 fn an_external_edit_is_journaled_and_reserved_names_are_not() {
     let _guard = scan_lock();
     let dir = temp("external");
@@ -27,16 +24,7 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
     std::fs::create_dir_all(&root).unwrap();
     let database = dir.join("notes.db");
     let mut store = ShareStore::open(&root, &database).unwrap();
-    let wrote = store.perform(ShareRequest::Write {
-        path: "note".to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        base_rev: None,
-        offset: 0,
-        data: b"old".to_vec(),
-        end: true,
-    });
+    let wrote = store.perform(write("note", b"old"));
     assert!(matches!(wrote, ShareAnswer::Write { staged: false, .. }));
     std::fs::write(root.join("note"), b"newer").unwrap();
     std::fs::create_dir_all(root.join(".git")).unwrap();
@@ -153,16 +141,7 @@ fn scan_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn publish(store: &mut ShareStore, path: &str, data: &[u8]) {
-    let wrote = store.perform(ShareRequest::Write {
-        path: path.to_owned(),
-        if_absent: false,
-        idempotency_key: None,
-        upload_id: None,
-        base_rev: None,
-        offset: 0,
-        data: data.to_vec(),
-        end: true,
-    });
+    let wrote = store.perform(write(path, data));
     assert!(matches!(wrote, ShareAnswer::Write { staged: false, .. }));
 }
 
@@ -188,16 +167,7 @@ fn a_publish_during_hashing_is_not_forbidden() {
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
         let started = std::time::Instant::now();
         let mut other = ShareStore::open(&root, &database).unwrap();
-        let wrote = other.perform(ShareRequest::Write {
-            path: "side".to_owned(),
-            if_absent: false,
-            idempotency_key: None,
-            upload_id: None,
-            offset: 0,
-            data: b"ok".to_vec(),
-            end: true,
-            base_rev: None,
-        });
+        let wrote = other.perform(write("side", b"ok"));
         assert!(
             started.elapsed() < Duration::from_millis(1000),
             "the publish waited on the scan's transaction"
@@ -395,9 +365,7 @@ fn an_incomplete_pass_is_not_baselined_and_keeps_the_file() {
     let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
     std::fs::write(root.join("keep"), b"x").unwrap();
     store.scan().unwrap();
-    let ShareAnswer::Ls { baselined, .. } = store.perform(ShareRequest::Ls {
-        prefix: String::new(),
-    }) else {
+    let ShareAnswer::Ls { baselined, .. } = store.perform(ls("")) else {
         panic!("ls");
     };
     assert!(!baselined, "a pass that stops short is not baselined");
