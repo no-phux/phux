@@ -73,11 +73,15 @@ opencode-kit = { git = "https://github.com/anomalyco/opencode-rune", rev = "0272
 rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451", optional = true }
 
 [features]
-default = []
+# The shipping graph links OpenCode's timeline, so the ordinary desktop and
+# phone packages (and the bridge that inherits this list) carry it without a
+# watcher feature flag. The `[labs] opencode-timeline` setting still gates what
+# it draws and stays off by default.
+default = ["opencode-view"]
 # Test-only native observation adapter; inert without an explicit bounded schedule.
 native-qualification = []
-# Desktop only, off by default: an OpenCode agent session's pane draws
-# OpenCode's timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
+# Desktop and phone graph: an OpenCode agent session's pane draws OpenCode's
+# timeline while `[labs] opencode-timeline` is on (OPENCODE.md).
 opencode-view = ["dep:session-view", "dep:opencode-kit", "dep:rune-knobs"]
 # Desktop only, off by default: a plugin's `[ui]` scripts draw in the window
 # while `[labs] plugin-ui` is on (PLUGIN_UI.md). The phone builds never

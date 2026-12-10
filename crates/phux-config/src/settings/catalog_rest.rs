@@ -103,11 +103,11 @@ pub(super) const ROWS: &[SettingSpec] = &[
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
         summary: "OpenCode agent sessions open as OpenCode's own timeline in Rune",
-        detail: "Only a Rune desktop build with the opencode-view feature acts on it: an \
+        detail: "The ordinary Rune desktop and phone graphs link this preview: an existing \
                  OpenCode agent session that names its native session becomes a place the \
                  window can go, drawn as OpenCode's timeline, with its composer when you may \
                  type into the session. Unset and false keep the terminal; other clients \
-                 ignore it.",
+                 ignore it. It does not add New or Resume entry points.",
         applies: Applies::NextAttach,
     },
     SettingSpec {

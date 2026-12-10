@@ -7,7 +7,7 @@ rune-check: worktree-claim
     set -euo pipefail
     cd clients/rune
     cargo fmt --all --check
-    # The shipping build has no optional features; opencode-view and plugin-ui are.
+    # The shipping build links opencode-view; plugin-ui and native-qualification are opt-in.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
     # The packaging, release and iOS drivers (`cargo xtask`).

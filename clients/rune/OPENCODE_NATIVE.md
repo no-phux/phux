@@ -16,13 +16,14 @@ project or stall its turn. A shell remains one tap away when there is one.
 | [`opencode-rune`](https://github.com/anomalyco/opencode-rune) | `session-view` and `opencode-kit` | Embed the actual timeline, composer and request widgets; use the upstream client and transcript model. Do not embed the standalone app shell or run the OpenCode service on the phone. |
 | Rune / iOS | Phux's `Desk`, native `LayerHost` and target-bound `UITextInput` bridge | Reuse the desktop feature adapter and phone stage. Let UIKit own native keyboard, safe areas and accessibility; use the shared Phux text-input path for the session editor. |
 
-[Current implementation](./OPENCODE.md): desktop already has an optional lab
+[Current implementation](./OPENCODE.md): desktop already has a lab
 including transcript, writes and request docks. Its adapter is in
-`src/features/opencode/`; the iOS bridge forwards `opencode-view` as an
-opt-in feature that the simulator qualification build enables. The phone
-starts with the same Desk but a different stage and input host.
-`src/desk/native_input/target.rs` admits only known, focused field owners.
-Enabling the Cargo feature alone cannot make its keyboard a session composer.
+`src/features/opencode/`; the iOS bridge inherits `opencode-view` from the
+shipping graph and keeps an explicit alias. Ordinary simulator and device
+builds link it; the lab still gates use. The phone starts with the same
+Desk but a different stage and input host. `src/desk/native_input/target.rs`
+admits only known, focused field owners. Enabling the Cargo feature alone
+cannot make that host's keyboard a session composer.
 
 Reuse the existing endpoint route first. Its credential is service-wide,
 not a transcript-only grant: even a read-only *UI* must not relax the joint
@@ -73,24 +74,21 @@ improvement, not become the project by itself.
 
 ## Native build seam
 
-`clients/rune/ios/bridge/Cargo.toml` forwards the existing desktop
-`opencode-view` feature to `phux-rune`. It is off by default: an ordinary
-device build, and the phone watcher that invokes it, stay on the terminal
-graph. The simulator qualification app opts in explicitly:
+`clients/rune/ios/bridge/Cargo.toml` keeps an explicit `opencode-view` alias
+to `phux-rune`, whose shipping graph already includes the feature. Ordinary
+simulator and device builds, and the phone watcher that invokes them, link
+the timeline without passing a feature flag; the lab still controls access.
 
 ```sh
-cargo xtask ios build --out /absolute/scratch/ios-sim --target simulator \
-  --features opencode-view
+cargo xtask ios build --out /absolute/scratch/ios-sim --target simulator
 ```
 
-`ios build` adds that feature list to the bridge's `cargo rustc` staticlib
-and to the bridge-manifest `cargo metadata` that renders
-`THIRD-PARTY-NOTICES.txt`; `build.json` records it. CI builds the simulator
-app this way in the existing native lane, then runs the same paired QUIC and
-WSS simulator qualification, and asserts `session-view` and `opencode-kit`
-are in the shipped notices. The device bundle is built without the feature.
-Linking the graph does not enable the lab or expose it in a release
-device build.
+`ios build` records any explicitly passed feature list in `build.json` and
+adds it to the bridge's `cargo rustc` staticlib and to the bridge-manifest
+`cargo metadata` that renders `THIRD-PARTY-NOTICES.txt`. Because the bridge
+inherits the default graph, CI builds both ordinary bundles and asserts
+`session-view` and `opencode-kit` are in both shipped notices. Linking the
+graph does not enable the lab or prove the writable phone journey.
 
 ### Native OpenCode journey
 

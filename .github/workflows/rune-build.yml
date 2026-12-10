@@ -204,21 +204,17 @@ jobs:
       - name: Build native simulator app and device bundle
         run: |
           cd clients/rune
-          # Link the opt-in graph in the simulator so CI checks its symbols
-          # and notices. The device bundle stays on the default graph.
-          cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios --features opencode-view
+          # The ordinary graph links OpenCode's timeline in both bundles, so
+          # neither build passes a feature flag. The lab still stays off.
+          cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
       - name: Assert native OpenCode bridge link and notices
         run: |
-          app="$RUNNER_TEMP/ios-simulator/Phux Rune.app"
-          report="$RUNNER_TEMP/ios-simulator/build.json"
-          grep -Fq '"features": "opencode-view"' "$report"
-          grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
-          grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
-          if grep -Fq '"features": "opencode-view"' "$RUNNER_TEMP/ios-device/build.json"; then
-            echo "device build unexpectedly enabled opencode-view" >&2
-            exit 1
-          fi
+          for app in "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \
+                     "$RUNNER_TEMP/ios-device/Phux Rune.app"; do
+            grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
+            grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+          done
       - name: Test native tailnet trust, SSH and cancellation
         run: |
           helper="$RUNNER_TEMP/ios-simulator/tailnet"

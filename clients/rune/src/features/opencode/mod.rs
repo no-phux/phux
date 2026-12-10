@@ -1,8 +1,8 @@
 //! OpenCode's own session timeline in an agent pane: `session-view` from
 //! opencode-rune, drawn on phux's palette.
 //!
-//! Desktop only, and only in a build with the `opencode-view` feature while
-//! `[labs] opencode-timeline` is on. An `AgentSession` whose provider is
+//! Desktop and phone, and only in a build with the `opencode-view` feature
+//! while `[labs] opencode-timeline` is on. An `AgentSession` whose provider is
 //! `opencode` and that names its native session is then a place the window
 //! can go, and its pane draws the timeline read-only. Everywhere else the
 //! calls below answer as if the feature did not exist, so the window

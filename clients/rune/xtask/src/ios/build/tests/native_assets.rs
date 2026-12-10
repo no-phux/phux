@@ -176,45 +176,84 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
 }
 
 #[test]
-fn opencode_bridge_feature_is_opt_in_and_ci_uses_it_for_the_simulator() {
-    let manifest = fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap();
-    let manifest: toml::Table = toml::from_str(&manifest).unwrap();
+fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
+    let manifest: toml::Table =
+        toml::from_str(&fs::read_to_string(paths::rune().join("Cargo.toml")).unwrap()).unwrap();
     let features = manifest
         .get("features")
         .and_then(toml::Value::as_table)
-        .expect("bridge features");
-    let default = features.get("default");
-    assert!(
-        default.is_none_or(|v| v.as_array().is_some_and(Vec::is_empty)),
-        "the native bridge must not enable opencode-view by default"
-    );
-    let opencode = features
-        .get("opencode-view")
+        .expect("rune features");
+    let default: Vec<&str> = features
+        .get("default")
         .and_then(toml::Value::as_array)
-        .expect("the bridge's opencode-view feature");
+        .expect("the shipping default")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(
+        default,
+        ["opencode-view"],
+        "the shipping graph links the timeline"
+    );
+    for opt_in in ["plugin-ui", "native-qualification"] {
+        assert!(
+            features.get(opt_in).is_some() && !default.contains(&opt_in),
+            "{opt_in} stays opt-in"
+        );
+    }
+
+    let bridge: toml::Table =
+        toml::from_str(&fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap())
+            .unwrap();
+    let opencode = bridge
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .and_then(|features| features.get("opencode-view"))
+        .and_then(toml::Value::as_array)
+        .expect("the bridge's explicit opencode-view alias");
     assert!(
         opencode
             .iter()
-            .any(|v| v.as_str() == Some("phux-rune/opencode-view"))
+            .any(|value| value.as_str() == Some("phux-rune/opencode-view")),
+        "the bridge keeps an explicit alias: {opencode:?}"
     );
 
     let workflow =
         fs::read_to_string(paths::repo().join(".github/workflows/rune-build.yml")).unwrap();
-    let simulator = workflow
+    for target in ["--target simulator", "--target device"] {
+        let build = workflow
+            .lines()
+            .find(|line| line.contains(target))
+            .unwrap_or_else(|| panic!("the {target} build"));
+        assert!(
+            !build.contains("--features"),
+            "the ordinary {target} build passes no feature flag: {build}"
+        );
+    }
+    let assertions = workflow
         .lines()
-        .find(|line| line.contains("--target simulator"))
-        .expect("the simulator build");
+        .skip_while(|line| !line.contains("Assert native OpenCode bridge link and notices"))
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with("- name:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for app in ["ios-simulator", "ios-device"] {
+        let app_path = format!("$RUNNER_TEMP/{app}/Phux Rune.app");
+        assert!(
+            assertions.contains(app_path.as_str()),
+            "the {app} bundle's notices are asserted: {assertions}"
+        );
+    }
+    for crate_name in ["session-view", "opencode-kit"] {
+        let grep = format!("grep -Fq '{crate_name}'");
+        assert!(
+            assertions.contains(grep.as_str()) && assertions.contains("THIRD-PARTY-NOTICES.txt"),
+            "the {crate_name} notice is asserted: {assertions}"
+        );
+    }
     assert!(
-        simulator.contains("--features opencode-view"),
-        "the simulator qualification app links the bridge feature: {simulator}"
-    );
-    let device = workflow
-        .lines()
-        .find(|line| line.contains("--target device"))
-        .expect("the device build");
-    assert!(
-        !device.contains("--features opencode-view"),
-        "a plain device build stays off: {device}"
+        !assertions.contains("build.json"),
+        "the notices prove the link, not build.json.features: {assertions}"
     );
 }
 

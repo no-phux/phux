@@ -106,8 +106,8 @@ pub(crate) struct Args {
     /// while the app is closed.
     #[arg(long, value_parser = GATEWAY, requires = "app_group")]
     pub live_gateway: Option<String>,
-    /// Optional bridge Cargo features, comma-separated (`opencode-view`).
-    /// Omitted: the ordinary native app, with the native view gate closed.
+    /// Explicit bridge Cargo features, comma-separated. The shipping graph
+    /// already links `opencode-view`; omitted keeps the ordinary native app.
     #[arg(long)]
     pub features: Option<String>,
 }

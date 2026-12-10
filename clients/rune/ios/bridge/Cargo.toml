@@ -10,8 +10,10 @@ crate-type = ["staticlib"]
 
 [features]
 default = []
-# The native app's opt-in link to the shared OpenCode feature. The phone
-# still needs the lab; the simulator qualification app links it explicitly.
+# The explicit alias for a caller that names the shared feature. Ordinary
+# bridge builds inherit `opencode-view` from phux-rune's default graph, so
+# simulator and device bundles link it without passing this; the phone still
+# needs the lab.
 opencode-view = ["phux-rune/opencode-view"]
 
 [dependencies]

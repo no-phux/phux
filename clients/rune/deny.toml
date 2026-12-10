@@ -17,7 +17,7 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    # webpki-roots' Mozilla root list, under the optional opencode-view.
+    # webpki-roots' Mozilla root list, in the shipping opencode-view graph.
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
@@ -37,7 +37,7 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/anomalyco/rune",
-    # session-view and opencode-kit, under the optional opencode-view.
+    # session-view and opencode-kit, in the shipping opencode-view graph.
     "https://github.com/anomalyco/opencode-rune",
     # psychoscript, rune-psychoscript's engine, under the optional plugin-ui.
     "https://github.com/anomalyco/psychoscript",

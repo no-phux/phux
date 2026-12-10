@@ -1,5 +1,5 @@
 /**
- * Rune's crates, and opencode-rune's under the optional `opencode-view`
+ * Rune's crates, and opencode-rune's in the shipping `opencode-view`
  * feature, inherit the license at the root of their pinned checkout.
  */
 import { resolve } from "node:path";

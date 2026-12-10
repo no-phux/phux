@@ -386,7 +386,7 @@ fn build_commands_real_staticlib_and_swift_link() {
 }
 
 #[test]
-fn opencode_feature_is_opt_in_for_the_bridge_and_its_notices() {
+fn explicit_bridge_feature_reaches_the_build_and_notices() {
     let (_dir, root) = temporary();
     let out = root.join("out");
     let mut host = linking_host(&root);
