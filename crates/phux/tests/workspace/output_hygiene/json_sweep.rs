@@ -92,16 +92,18 @@ fn required_args(usage: &str) -> Vec<String> {
     args
 }
 
-/// An isolated home, state, config and working directory, and a socket
-/// nothing listens on.
+/// An isolated home, state, config and working directory, and a fresh
+/// socket nothing listens on for every verb.
 ///
-/// Some verbs start a server there (`project open` does), and a work
-/// keeper with it. Each leaves a second after it idles, so none outlives
-/// the sweep by more, and none holds for ten minutes a pipe another lane's
-/// verb is read through.
+/// Some verbs start a server on their socket (`project open` does), and a
+/// work keeper with it. Each leaves a second after it idles, so none
+/// outlives the sweep by more, and none holds for ten minutes a pipe
+/// another lane's verb is read through. The socket is never shared: a
+/// server one verb started would answer every later verb, never idle while
+/// they kept dialing it, and hold `phux watch` streaming until the timeout.
 struct SweepEnv {
     dir: TempDir,
-    socket: String,
+    sockets: std::sync::atomic::AtomicUsize,
 }
 
 /// How long, in seconds, a server or work keeper a swept verb starts may
@@ -114,8 +116,16 @@ impl SweepEnv {
         for sub in ["home", "cwd"] {
             std::fs::create_dir(dir.path().join(sub)).expect("create dir");
         }
-        let socket = abandoned_socket(dir.path());
-        Self { dir, socket }
+        Self { dir, sockets: std::sync::atomic::AtomicUsize::new(0) }
+    }
+
+    /// A socket no other verb in this sweep was pointed at: a clean
+    /// `ECONNREFUSED`, or a server only this verb started.
+    fn private_socket(&self) -> String {
+        let n = self.sockets.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = self.dir.path().join(format!("s{n}"));
+        std::fs::create_dir(&dir).expect("create socket dir");
+        abandoned_socket(&dir)
     }
 
     fn command(&self, args: &[&str]) -> Command {
@@ -131,11 +141,12 @@ impl SweepEnv {
         cmd
     }
 
-    /// Run one verb with `--json` against the dead socket, killing only the
-    /// child this spawned if it outlives [`SWEEP_TIMEOUT`].
+    /// Run one verb with `--json` against its own dead socket, killing only
+    /// the child this spawned if it outlives [`SWEEP_TIMEOUT`].
     fn run(&self, argv: &[String]) -> Result<std::process::Output, String> {
+        let socket = self.private_socket();
         let mut words: Vec<&str> = argv.iter().map(String::as_str).collect();
-        words.extend(["--json", "--socket", &self.socket]);
+        words.extend(["--json", "--socket", &socket]);
         let mut child = self.command(&words).spawn().expect("spawn phux");
         let started = std::time::Instant::now();
         loop {
