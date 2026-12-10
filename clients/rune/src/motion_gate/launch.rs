@@ -284,9 +284,15 @@ fn retry_fails() -> Recording {
         ));
     }
     let tail: Vec<_> = trace.iter().rev().take(70).collect();
-    let poses: std::collections::BTreeSet<_> =
-        tail.iter().map(|l| l.split(" pose=").nth(1).unwrap_or("").to_owned()).collect();
-    assert!(poses.len() <= 1, "DIAG retry-fails banner moved:\n{}", trace.join("\n"));
+    let poses: std::collections::BTreeSet<_> = tail
+        .iter()
+        .map(|l| l.split(" pose=").nth(1).unwrap_or("").to_owned())
+        .collect();
+    assert!(
+        poses.len() <= 1,
+        "DIAG retry-fails banner moved:\n{}",
+        trace.join("\n")
+    );
     let d = &s.run.rt.state;
     assert!(d.link.stage.held.is_some(), "the picture stays through it");
     assert!(
