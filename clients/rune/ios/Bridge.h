@@ -96,6 +96,9 @@ void phux_rune_ios_traits(void *host, bool dark, bool reduced_motion, bool incre
 // A pointer's secondary click at view point (x, y): true when Rune offers
 // Paste there (the next frame's `paste_menu`); false leaves it a touch.
 bool phux_rune_ios_secondary_click(void *host, double x, double y);
+// A trackpad's or wheel's scroll at view point (x, y): dx, dy points since
+// the last call. phase: 0 began, 1 moved, 2 ended or cancelled.
+void phux_rune_ios_scroll(void *host, uint32_t phase, double dx, double dy, double x, double y);
 // Whether a hardware keyboard is attached: the key bar stays down.
 void phux_rune_ios_hardware_keyboard(void *host, bool attached);
 // Qualification log: the probe observed input_ready and is about to type.

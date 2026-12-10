@@ -252,7 +252,8 @@ const NOTIFICATIONS: Spec = Spec {
         crate::alerts::notifications_detail(crate::alerts::available(), cfg!(target_os = "macos"))
     },
     aliases: "alerts bell",
-    shown: always,
+    // The phone app can't post any, so it offers no switch for them.
+    shown: |d| d.native.is_none() || crate::alerts::available(),
     managed: |d| d.file.notifications.is_some(),
     row: Row::Switch {
         key: "set-notifications",
@@ -563,7 +564,8 @@ pub(super) fn category_value(category: Category, desk: &Desk) -> String {
         Category::Appearance => theme_name(desk),
         Category::Terminal => font_size(desk),
         Category::Keyboard => keyboard::value(desk),
-        Category::Notifications => NOTIFICATIONS.value(desk),
+        Category::Notifications if (NOTIFICATIONS.shown)(desk) => NOTIFICATIONS.value(desk),
+        Category::Notifications => "In the app".to_owned(),
         Category::RemoteHosts => HOSTS.value(desk),
         Category::Developer => DEVELOPER_MODE.value(desk),
         Category::Labs => {

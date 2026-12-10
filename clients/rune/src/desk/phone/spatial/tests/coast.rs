@@ -61,3 +61,25 @@ fn a_host_timed_coast_keeps_the_display_link_running_until_it_stops() {
     assert!(!crate::mobile::wants_frames(&rt), "then the link sleeps");
     no_input(&client);
 }
+
+/// A trackpad's scroll over the terminal, through the host: back through
+/// history and home again, with nothing typed.
+#[test]
+fn a_hosts_trackpad_scroll_moves_through_history() {
+    use rune::GesturePhase::{Began, Ended, Moved};
+
+    let (client, mut rt) = fixture(true);
+    let at = in_grid(&rt).into();
+    let live = rt.state.history_offset(&id(1));
+    let mut scroll = |phase, dy| {
+        crate::mobile::scroll(&mut rt, phase, [0.0, dy], at);
+        rt.frame(1.0 / 60.0);
+        rt.state.history_offset(&id(1))
+    };
+    scroll(Began, 20.0);
+    let back = scroll(Moved, 60.0);
+    assert_ne!(back, live, "older rows");
+    scroll(Moved, -400.0);
+    assert_eq!(scroll(Ended, 0.0), live, "and home");
+    no_input(&client);
+}

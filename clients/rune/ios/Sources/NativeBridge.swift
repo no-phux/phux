@@ -171,6 +171,9 @@ final class NativeBridge {
     }
     func active(_ active: Bool) { phux_rune_ios_active(pointer, active) }
     /// A secondary click at `point`: true when Rune offers Paste there.
+    func scroll(phase: UInt32, by delta: CGPoint, at point: CGPoint) {
+        phux_rune_ios_scroll(pointer, phase, delta.x, delta.y, point.x, point.y)
+    }
     func secondaryClick(_ point: CGPoint) -> Bool { phux_rune_ios_secondary_click(pointer, point.x, point.y) }
     /// The system's appearance and the accessibility settings Rune has no
     /// API for: increased contrast, Reduce Transparency, Bold Text, the text
