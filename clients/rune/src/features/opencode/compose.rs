@@ -105,8 +105,11 @@ impl std::fmt::Debug for Compose {
 }
 
 /// The pane in front, its session and its write lane, while it holds an
-/// endpoint.
+/// endpoint. A phone follows a timeline read-only: it has no lane there.
 fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
+    if desk.phone.is_some() {
+        return None;
+    }
     let oc = &desk.features.opencode;
     let id = oc.front.as_ref()?;
     let session = oc.active.clone()?;
@@ -114,8 +117,11 @@ fn lane(desk: &Desk) -> Option<(String, &std::sync::mpsc::Sender<Write>)> {
 }
 
 /// Whether pane `id` may write: it is the one in front, and the phux
-/// server handed it its session's endpoint.
+/// server handed it its session's endpoint. A phone never writes one.
 pub(super) fn writable(desk: &Desk, id: &ResourceId) -> bool {
+    if desk.phone.is_some() {
+        return false;
+    }
     let oc = &desk.features.opencode;
     oc.front.as_ref() == Some(id) && oc.live.writer(id).is_some()
 }

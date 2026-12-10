@@ -188,7 +188,13 @@ fn say(desk: &mut Desk, session: &str, why: Option<&Unattached>) {
 
 /// A pasted image onto the prompt in front.
 pub(super) fn paste(desk: &mut Desk, a: Attachment) -> bool {
-    let Some(session) = desk.features.opencode.active.clone() else {
+    let writes = desk
+        .features
+        .opencode
+        .front
+        .as_ref()
+        .is_some_and(|front| super::writable(desk, front));
+    let Some(session) = desk.features.opencode.active.clone().filter(|_| writes) else {
         return false;
     };
     let why = admit(desk, &session, a).err();

@@ -26,10 +26,11 @@ use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{Size, button, delay, empty_state};
 
 /// OpenCode's id for the session the resource `id` is, when this window
-/// draws it as a timeline: the lab is on, the window is not a phone, and
-/// `id` is an OpenCode agent session that names its native session.
+/// draws it as a timeline: the lab is on, no native host draws it, and `id`
+/// is an OpenCode agent session that names its native session. A phone on
+/// this computer follows it too, read-only; iOS does not yet.
 fn drawn<'a>(desk: &'a Desk, id: &ResourceId) -> Option<&'a str> {
-    if desk.phone.is_some() || !desk.labs.enabled(OPENCODE_TIMELINE) {
+    if desk.native.is_some() || !desk.labs.enabled(OPENCODE_TIMELINE) {
         return None;
     }
     let topology = desk.connection.topology.as_ref()?;
@@ -65,8 +66,15 @@ fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
         .layout
         .as_ref()
         .map_or_default(phux_client_core::layout::leaves);
+    // A phone paints one resource. Its retained group is not asked for: only
+    // the timeline on screen connects.
+    let ids: Vec<&ResourceId> = if desk.phone.is_some() {
+        shown.into_iter().collect()
+    } else {
+        shown.into_iter().chain(leaves.iter()).collect()
+    };
     let mut panes: Vec<(ResourceId, String)> = Vec::new();
-    for id in shown.into_iter().chain(leaves.iter()) {
+    for id in ids {
         let Some(native) = drawn(desk, id) else {
             continue;
         };
@@ -100,12 +108,17 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     }
     let active = panes.first().map(|(_, native)| native.clone());
     // The keyboard's pane, when it draws a timeline: the one that writes.
-    let front = panes.first().map(|(id, _)| id.clone()).filter(|id| {
-        desk.connection
-            .shown
-            .as_ref()
-            .is_some_and(|s| &s.resource == id)
-    });
+    // A phone follows it read-only, so no pane there writes.
+    let front = if desk.phone.is_some() {
+        None
+    } else {
+        panes.first().map(|(id, _)| id.clone()).filter(|id| {
+            desk.connection
+                .shown
+                .as_ref()
+                .is_some_and(|s| &s.resource == id)
+        })
+    };
     let oc = &mut desk.features.opencode;
     changed |= oc.active != active || oc.front != front;
     oc.active = active;
@@ -295,7 +308,11 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     };
     let dock = writes.then(|| write_dock(desk, id, p, t));
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
-    let open = matches!(seen, Seen::Stopped(_))
+    // A stopped timeline offers the session's terminal; a phone offers it
+    // while live too, so the parent is never out of reach.
+    let fallback =
+        matches!(seen, Seen::Stopped(_)) || (desk.phone.is_some() && matches!(seen, Seen::Open(_)));
+    let open = fallback
         .then(|| open_terminal(desk, id, Size::SMALL, t))
         .flatten();
     let head = row()
@@ -424,7 +441,7 @@ fn open_terminal(desk: &Desk, id: &ResourceId, size: Size, t: &Tokens) -> Option
             "opencode-open-terminal",
             "Open its pane",
             ButtonVariant::Outline,
-            size,
+            size.touch(desk.phone.is_some()),
             t,
         )
         .on_press(move |d: &mut Desk| d.show(&terminal, "")),
