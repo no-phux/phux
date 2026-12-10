@@ -482,7 +482,7 @@ use endpoint::is_hex_secret;
 use endpoint::{compact_pin, endpoint_target, is_loopback, parse_endpoint, validate_pin};
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, keyboard, open_link, paste, path_changed,
-    pinch, press, secondary_click, set_accessibility, set_active, set_assistive,
+    pinch, press, scroll, secondary_click, set_accessibility, set_active, set_assistive,
     set_hardware_keyboard, set_live, take_requests, touch, viewport_changed, wants_frames,
 };
 pub use invite::parse_pairing_invite;

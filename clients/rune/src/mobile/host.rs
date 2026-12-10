@@ -131,6 +131,22 @@ pub fn secondary_click(rt: &mut rune::Runtime<State>, x: f32, y: f32) -> bool {
     true
 }
 
+/// A trackpad's or wheel's scroll, by `delta` points since the last one, at
+/// `at` in view points: what is under the pointer scrolls, as on a Mac.
+pub fn scroll(
+    rt: &mut rune::Runtime<State>,
+    phase: rune::GesturePhase,
+    delta: [f32; 2],
+    at: [f32; 2],
+) {
+    rt.wheel_event(
+        rune::WheelEvent::new(delta[0], delta[1])
+            .at(at[0], at[1])
+            .phase(phase)
+            .precise(true),
+    );
+}
+
 /// Whether a hardware keyboard is attached: its keys stand in for the key
 /// bar, which gives its rows back to the terminal.
 pub fn set_hardware_keyboard(rt: &mut rune::Runtime<State>, attached: bool) {

@@ -291,3 +291,32 @@ fn an_opened_pane_hides_the_old_grid_until_its_size_arrives_or_a_moment_passes()
     assert!(!rt.state.phone_brightens(&id(2)));
     assert!(resizes(&client).is_empty(), "and nothing is sent again");
 }
+
+/// The palette takes the key bar's place, so the stage behind it grows. A
+/// full-screen program must not be redrawn for that, there and back.
+#[test]
+fn a_sheet_over_the_terminal_never_resizes_the_pty() {
+    let (client, mut rt) = fixture(true);
+    let desk = &mut rt.state;
+    let [w, h] = desk.connection.areas[&id(1)];
+    desk.palette_open = true;
+    desk.clock = 2.0;
+    desk.laid_out(id(1), [0.0, 0.0, w, h + 60.0]);
+    desk.clock = 4.0;
+    desk.fit();
+    assert!(resizes(&client).is_empty(), "grown under the palette");
+    desk.palette_open = false;
+    desk.laid_out(id(1), [0.0, 0.0, w, h]);
+    desk.clock = 6.0;
+    desk.fit();
+    assert!(resizes(&client).is_empty(), "back where it was");
+
+    // A size that did change under it (a rotation) goes out once it closes.
+    desk.palette_open = true;
+    desk.laid_out(id(1), [0.0, 0.0, w, 320.0]);
+    desk.palette_open = false;
+    desk.fit();
+    desk.clock = 8.0;
+    desk.fit();
+    assert_eq!(resizes(&client).len(), 1);
+}

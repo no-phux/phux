@@ -240,6 +240,37 @@ fn a_secondary_click_offers_paste_only_over_the_terminal() {
     assert!(crate::mobile::take_requests(&mut rt)["paste_menu"].is_null());
 }
 
+/// A pane's palette row names its session; its `@` id is a command line's.
+#[test]
+fn a_phones_palette_shows_no_pane_ids() {
+    let (client, _rt) = native();
+    let topology = client.topology().expect("panes");
+    let list = crate::palette::phone::items(Some(&topology), &[], true, Vec::new());
+    let panes: Vec<_> = (list.iter())
+        .filter(|item| item.kind == "terminal")
+        .collect();
+    assert!(!panes.is_empty());
+    assert_eq!(panes.len(), topology.panes.len());
+    for (item, pane) in panes.iter().zip(&topology.panes) {
+        assert_eq!(item.detail, pane.session_name);
+    }
+}
+
+/// The app can't post notifications, so Settings offers no switch that says
+/// they are on.
+#[test]
+fn a_phone_that_cannot_notify_offers_no_switch() {
+    let (_client, mut rt) = native();
+    rt.update(|d, tx| {
+        d.toggle_settings();
+        d.settings_category(crate::desk::SettingsCategory::Notifications);
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    assert!(rt.find("set-read-output").is_some(), "the page is open");
+    assert!(rt.find("set-notifications").is_none());
+}
+
 #[test]
 fn a_toast_is_native_glass_that_opens_into_its_full_card_on_a_tap() {
     use crate::desk::NoticeKind;
