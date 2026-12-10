@@ -9,9 +9,9 @@ desktop, with every piece of the phone UI working against a live server.
 Whatever Rune can't do on a phone yet is drawn by the app instead; those
 stand-ins and remaining work live in [MOBILE_GAPS](./MOBILE_GAPS.md). The
 [Rune upstream follower](upstream/README.md) reads both files on every run: it
-swaps a stand-in out as soon as upstream ships what it waits for, and takes
-from [MOBILE_GAPS](./MOBILE_GAPS.md#next-no-upstream-needed) when upstream is
-quiet.
+swaps a stand-in out as soon as upstream ships what it waits for, and
+prioritizes the next [native OpenCode session](./OPENCODE_NATIVE.md) task on
+quiet runs.
 
 Run it against a dev server on a temp socket, never the installed one
 (see [Develop](./README.md#develop)):
