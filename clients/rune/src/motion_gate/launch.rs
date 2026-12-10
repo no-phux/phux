@@ -262,6 +262,7 @@ fn retry_fails() -> Recording {
         rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
     // DIAGNOSTIC (not for merge): what the banner does to the end of the cell.
+    #[allow(clippy::print_stderr)]
     let began = std::time::Instant::now();
     for frame in 0..crate::num::sat_usize((1.5 / s.run.dt).round()) {
         s.run.rt.update(|d, tx| {
