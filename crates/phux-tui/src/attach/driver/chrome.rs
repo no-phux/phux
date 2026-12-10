@@ -14,6 +14,7 @@ use crate::attach::pane_state::{
 };
 use crate::attach::review::ReviewIndex;
 use crate::attach::server_frame::AgentMetaIndex;
+use crate::attach::unseen::UnseenMarks;
 use crate::layout::ArrangementDoc;
 use crate::render::chrome::sidebar::{AgentEntry, SidebarPainter};
 use crate::render::chrome::status_bar::StatusBarPainter;
@@ -104,6 +105,7 @@ pub(super) fn refresh_window_chrome(
         workspace,
         panes,
         zoomed,
+        unseen,
         ..
     } = scene;
     let mut windows = window_infos(workspace, panes, zoomed, &agent_meta.records, vcs);
@@ -113,7 +115,8 @@ pub(super) fn refresh_window_chrome(
         .as_deref()
         .map_or(chrome.theme, SidebarPainter::theme);
     badge_windows(&mut windows, workspace, &local, badge_theme);
-    let agents = agent_queue(local.clone(), workspace, &peers);
+    let mut agents = agent_queue(local.clone(), workspace, &peers);
+    mark_unseen(&mut windows, &mut agents, workspace, unseen);
     let mut changed = false;
     if let Some(sb) = chrome.status_bar.as_deref_mut() {
         changed |= feed_status_bar(sb, windows.clone(), scene, own_client_id);
@@ -188,6 +191,40 @@ pub(super) fn agent_queue(
         peers, &open,
     ));
     agents
+}
+
+/// Give each tab row the strongest unseen mark among its panes, and each
+/// agent row its pane's.
+fn mark_unseen(
+    windows: &mut [crate::render::chrome::status_bar::widgets::WindowInfo],
+    agents: &mut [AgentEntry],
+    workspace: &ArrangementDoc,
+    unseen: &UnseenMarks,
+) {
+    for (info, window) in windows.iter_mut().zip(&workspace.groups) {
+        let leaves = window
+            .state
+            .tree
+            .as_ref()
+            .map_or_default(crate::layout::leaves);
+        info.unseen = leaves.iter().filter_map(|id| unseen.mark(id)).max();
+    }
+    for entry in agents {
+        entry.unseen = row_pane(entry, workspace).and_then(|id| unseen.mark(&id));
+    }
+}
+
+/// The pane an agent row stands for: its resource, else its leaf in this
+/// session's layout. `None` for a peer row without one.
+fn row_pane(entry: &AgentEntry, workspace: &ArrangementDoc) -> Option<ResourceId> {
+    match (&entry.resource, &entry.session) {
+        (Some(id), _) => Some(id.clone()),
+        (None, None) => {
+            let tree = workspace.groups.get(entry.window)?.state.tree.as_ref()?;
+            crate::layout::leaves(tree).get(entry.pane?).cloned()
+        }
+        (None, Some(_)) => None,
+    }
 }
 
 /// Give each window the badge of the agent in its focused pane, from the
@@ -272,6 +309,7 @@ pub(super) fn window_infos(
                 branch,
                 exited: window_exited_mark(&leaves, focus, panes),
                 badge: None,
+                unseen: None,
                 glyphs: crate::render::theme::Glyphs::default(),
             }
         })
@@ -329,6 +367,7 @@ pub(super) fn agent_entries(
                 attention: panes.get(id).is_some_and(|slot| slot.attention),
                 host: id.host().map(|host| host.as_str().to_owned()),
                 seen: review.seen_or(id, panes.get(id).is_some_and(|slot| slot.seen)),
+                unseen: None,
             };
             let record = agent_meta.records.get(id);
             if let Some(sessions) = agent_sessions.get(id).filter(|rows| !rows.is_empty()) {
@@ -382,19 +421,10 @@ pub(super) fn notify_rows(
     focused: Option<&ResourceId>,
     session_name: &str,
 ) -> Vec<NotifyRow> {
-    let local_leaf = |window: usize, pane: Option<usize>| -> Option<ResourceId> {
-        let tree = workspace.groups.get(window)?.state.tree.as_ref()?;
-        crate::layout::leaves(tree).get(pane?).cloned()
-    };
     let mut rows: Vec<NotifyRow> = Vec::with_capacity(agents.len());
     for entry in agents {
-        let key = match (&entry.resource, &entry.session) {
-            (Some(id), _) => id.clone(),
-            (None, None) => match local_leaf(entry.window, entry.pane) {
-                Some(id) => id,
-                None => continue,
-            },
-            (None, Some(_)) => continue,
+        let Some(key) = row_pane(entry, workspace) else {
+            continue;
         };
         let row = NotifyRow {
             viewing: focused == Some(&key),

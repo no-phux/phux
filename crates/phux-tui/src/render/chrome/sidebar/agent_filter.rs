@@ -287,6 +287,7 @@ mod tests {
             attention: false,
             host: host.map(str::to_owned),
             seen: false,
+            unseen: None,
         }
     }
 

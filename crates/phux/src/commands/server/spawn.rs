@@ -135,9 +135,14 @@ fn early_exit_error(
     log_path: &Path,
     log_offset: Option<u64>,
 ) -> std::io::Error {
-    let output = log_offset
-        .and_then(|offset| startup_output(log_path, offset))
-        .map_or_default(|tail| format!(": {tail}"));
+    let output = log_offset.and_then(|offset| startup_output(log_path, offset));
+    if let Some(reason) = output.as_deref().and_then(reported_error) {
+        return std::io::Error::other(format!(
+            "the server didn't start: {reason} (see {})",
+            log_path.display()
+        ));
+    }
+    let output = output.map_or_default(|text| format!(": {}", last_lines(&text)));
     std::io::Error::other(format!(
         "auto-spawned server exited before accepting on {} ({status}){output} (see {})",
         socket_path.display(),
@@ -145,11 +150,39 @@ fn early_exit_error(
     ))
 }
 
-/// The last few lines a spawned server appended to its log from `offset`.
-fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
-    use std::io::{Read as _, Seek as _, SeekFrom};
+/// The error the server printed for a person (`phux: error: …` and its
+/// `hint:` lines) as one line, leaving out the log records around it.
+fn reported_error(output: &str) -> Option<String> {
+    let mut lines = output.lines().rev().skip_while(|line| {
+        !(line.starts_with("phux: error: ") || line.trim_start().starts_with("hint: "))
+    });
+    let mut hints = Vec::new();
+    let error = loop {
+        let line = lines.next()?;
+        if let Some(error) = line.strip_prefix("phux: error: ") {
+            break error;
+        }
+        hints.push(line.trim_start().strip_prefix("hint: ")?);
+    };
+    let error = error.strip_prefix("server: ").unwrap_or(error);
+    let error = error.strip_prefix("cannot start: ").unwrap_or(error);
+    let parts: Vec<&str> = std::iter::once(error)
+        .chain(hints.into_iter().rev())
+        .collect();
+    Some(parts.join("; "))
+}
+
+/// The last few non-empty lines of `output`, as one.
+fn last_lines(output: &str) -> String {
     /// Enough for the fatal line and its context, not a whole crash dump.
     const MAX_LINES: usize = 3;
+    let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    lines[lines.len().saturating_sub(MAX_LINES)..].join("; ")
+}
+
+/// The non-empty lines a spawned server appended to its log from `offset`.
+fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
     const MAX_BYTES: u64 = 16 * 1024;
     let mut file = std::fs::File::open(log_path).ok()?;
     let len = file.metadata().ok()?.len();
@@ -160,11 +193,9 @@ fn startup_output(log_path: &Path, offset: u64) -> Option<String> {
     let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text
         .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
+        .filter(|line| !line.trim().is_empty())
         .collect();
-    let tail = lines[lines.len().saturating_sub(MAX_LINES)..].join("; ");
-    (!tail.is_empty()).then_some(tail)
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// Block until `socket_path` accepts (not merely exists), or the auto-spawn

@@ -137,7 +137,10 @@ async fn watch_child<T>(
         status = owner.observe_exit() => after_exit(status.map_err(io_failed)?, group, &signals.retire, require_zero, observed_exit, &mut exchange).await,
         () = &mut deadline => Err(timed_out()),
         result = &mut exchange => {
-            let value = result.map_err(failed)?;
+            // The exchange watches `cancel` too, and may be first to see it.
+            let value = result.map_err(|error| {
+                if *signals.cancel.borrow() { cancelled() } else { failed(error) }
+            })?;
             let status = wait_for_exit(owner, &mut signals.cancel, deadline.as_mut()).await?;
             after_exit(status, group, &signals.retire, require_zero, observed_exit, async { Ok(value) }).await
         },

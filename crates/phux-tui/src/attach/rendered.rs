@@ -214,6 +214,7 @@ mod tests {
             branch: None,
             exited: None,
             badge: None,
+            unseen: None,
             glyphs: crate::render::theme::Glyphs::default(),
         }
     }

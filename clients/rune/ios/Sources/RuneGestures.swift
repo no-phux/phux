@@ -34,6 +34,33 @@ struct TouchIdentities {
     }
 }
 
+/// A scroll by trackpad or wheel (an iPad's, a mouse's, iPhone Mirroring's).
+/// It takes no touches, so a finger's drag stays Rune's own.
+@MainActor
+final class PointerScroll: UIPanGestureRecognizer {
+    init() {
+        super.init(target: nil, action: nil)
+        allowedScrollTypesMask = .all
+        allowedTouchTypes = []
+        addTarget(self, action: #selector(scrolled))
+    }
+
+    /// Each step's own distance, as Rune takes it.
+    @objc private func scrolled() {
+        guard let view = view as? RuneView, view.active else { return }
+        let phase: UInt32
+        switch state {
+        case .began: phase = 0
+        case .changed: phase = 1
+        case .ended, .cancelled: phase = 2
+        default: return
+        }
+        view.bridge?.scroll(phase: phase, by: translation(in: view), at: location(in: view))
+        setTranslation(.zero, in: view)
+        view.wake()
+    }
+}
+
 /// Text size by pinch: the text follows the fingers live, about where they
 /// landed, and its size steps once as they lift, so the terminal refits
 /// once a gesture.

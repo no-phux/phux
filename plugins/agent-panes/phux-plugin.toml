@@ -1,0 +1,12 @@
+id = "com.phux.agent-panes"
+name = "phux Agent Panes"
+version = "0.1.0"
+min_phux_version = "0.177.0"
+description = "Opens a sidecar beside each coding agent (state, model, context, the turn, its tools, the changes) and a crab pond of every agent in the session."
+platforms = ["linux", "macos"]
+
+[[events]]
+id = "open-panes"
+title = "Open the sidecar and crab pond when an agent starts"
+on = "agent-state-changed"
+command = ["python3", "agents.py", "ensure"]

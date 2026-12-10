@@ -19,6 +19,7 @@ use crate::desk::{NoticeKind, Pending, Shown};
 use crate::launch::{self, Options};
 
 mod phone;
+mod timing;
 
 /// A refused token as the QUIC lane renders it (`dial::dial_message`).
 const QUIC_REFUSED: &str =
@@ -49,22 +50,6 @@ fn topology(panes: Vec<PaneDescriptor>) -> Topology {
 
 fn embedded() -> Arc<Client> {
     Arc::new(Runtime::embedded(ControlOptions::default()))
-}
-
-#[test]
-fn a_failed_open_keeps_its_clock_so_a_gone_terminal_is_given_up() {
-    let mut desk = desk();
-    let client = embedded();
-    let asked = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
-    desk.connection.topology = Some(topology(vec![pane(1, 1, None)]));
-    // Listed but not openable yet: still wanted, and no younger.
-    desk.connection.wanted = Some((ResourceId::local(1), asked));
-    desk.open_wanted(&client);
-    assert_eq!(desk.connection.wanted.as_ref().map(|w| w.1), Some(asked));
-    // Gone past the grace: let go.
-    desk.connection.topology = Some(topology(Vec::new()));
-    desk.open_wanted(&client);
-    assert_eq!(desk.connection.wanted, None);
 }
 
 #[test]
@@ -184,23 +169,6 @@ fn stale(client: Arc<Client>) -> Desk {
     desk.connection.status = Status::Connecting;
     desk.link.down_since = Some(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
     desk
-}
-
-#[test]
-fn controlled_clock_shows_the_banner_at_the_exact_outage_threshold() {
-    let mut desk = stale(embedded());
-    let epoch = Instant::now()
-        .checked_sub(Duration::from_secs(3600))
-        .unwrap();
-    desk.link.use_clock(epoch);
-    desk.link.down_since = Some(epoch);
-    desk.set_clock(super::BANNER_AFTER.as_secs_f64() - 1e-9);
-    assert!(desk.banner().is_none());
-    desk.set_clock(super::BANNER_AFTER.as_secs_f64());
-    assert!(matches!(desk.banner(), Some(Banner::Reconnecting(_))));
-    desk.link.down_for(super::BANNER_AFTER);
-    assert_eq!(desk.link.down_since, Some(epoch));
-    assert!(matches!(desk.banner(), Some(Banner::Reconnecting(_))));
 }
 
 #[test]
@@ -492,6 +460,13 @@ fn transport_errors_read_as_words() {
     assert_eq!(
         plainly("connect: Connection refused (os error 61)", None),
         "The server isn't answering."
+    );
+    // A refused host key is named, not taken for a silent server.
+    let host_key = "ssh refused devbox's host key: ssh does not know devbox's host key yet\n\
+                    Host key verification failed.";
+    assert_eq!(
+        plainly(host_key, Some("devbox")),
+        "ssh refused devbox's host key. Check the key, update it if devbox was set up again, then Retry."
     );
     // A silent server here promises nothing; one elsewhere is named.
     let silent = "connect: no answer within the initial budget";

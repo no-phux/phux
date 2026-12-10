@@ -209,7 +209,8 @@ pub fn transport_refusal(
             if phux_config::socket::path_too_long(socket).is_some() {
                 String::new()
             } else {
-                doctor
+                socket_denied_remedy(io_err, socket)
+                    .map_or_else(|| doctor.clone(), |denied| format!("{denied}; {doctor}"))
             },
         ),
         // Same `transport` code as any other non-connect failure. The remedy
@@ -296,6 +297,15 @@ pub fn unreachable_socket_message(verb: &str, io_err: &std::io::Error, socket: &
         "{verb}: cannot reach the server socket {}: {io_err}",
         socket.display()
     )
+}
+
+/// Who owns a socket this user may not open, and the fix; `None` for any
+/// other failure ([`phux_config::socket::denied_remedy`]).
+#[must_use]
+pub fn socket_denied_remedy(io_err: &std::io::Error, socket: &Path) -> Option<String> {
+    (io_err.kind() == std::io::ErrorKind::PermissionDenied)
+        .then(|| phux_config::socket::denied_remedy(socket))
+        .flatten()
 }
 
 #[cfg(test)]

@@ -45,3 +45,17 @@ fn first_party_plugins_hook_real_server_events() -> Result<(), Box<dyn std::erro
     }
     Ok(())
 }
+
+#[test]
+fn agent_panes_plugin_hooks_real_server_events() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = std::path::PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("the test runner sets CARGO_MANIFEST_DIR"),
+    )
+    .join("../../plugins/agent-panes/phux-plugin.toml");
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    assert_eq!(loaded.id, "com.phux.agent-panes");
+    assert_eq!(loaded.events[0].on, "agent-state-changed");
+    assert!(phux_config::vocab::HOOK_EVENTS.contains(&loaded.events[0].on.as_str()));
+    assert!(loaded.plugin_root.join("agents.py").is_file());
+    Ok(())
+}

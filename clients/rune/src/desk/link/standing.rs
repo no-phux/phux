@@ -1,7 +1,7 @@
 //! What the window says about its connection: where it stands, and what goes
 //! over panes that have stopped updating.
 
-use phux_client_runtime::connection::ssh_sign_in_refused;
+use phux_client_runtime::connection::{ssh_needs_person, ssh_sign_in_refused};
 use phux_client_runtime::control::Status;
 use phux_client_runtime::reconnect::{AUTHORITY_CHANGED, NOT_LISTENING, is_fatal_refusal_detail};
 
@@ -36,6 +36,13 @@ pub(super) fn plainly(error: &str, host: Option<&str>) -> String {
             "This host no longer accepts this computer.".to_owned()
         } else if ssh_sign_in_refused(error) {
             "The ssh sign-in was refused or cancelled.".to_owned()
+        } else if ssh_needs_person(error) {
+            // Past the sign-in, only a refused host key needs a person.
+            let host = host.unwrap_or("the host");
+            format!(
+                "ssh refused {host}'s host key. Check the key, update it if {host} was set up \
+                 again, then Retry."
+            )
         } else if lower.contains("refused") || lower.contains("no such file") {
             "The server isn't answering.".to_owned()
         } else if ["no answer", "did not answer", "timed out"]

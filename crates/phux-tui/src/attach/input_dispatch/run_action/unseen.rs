@@ -9,9 +9,9 @@ use crate::attach::sidebar_zones::resource_session;
 use super::ActionCall;
 
 /// Focus the next pane in the walk: panes waiting on a person (this
-/// session's in tab and pane order, then other sessions'), then panes with
-/// an unseen mark, oldest first. Landing shows the pane, which clears its
-/// mark. Saves one return origin, as `next-attention` does. Nothing to
+/// session's in tab and pane order, then other sessions'), then panes that
+/// finished or rang their bell, then panes that printed, oldest first within
+/// each. Landing shows the pane, which clears its mark. Saves one return origin, as `next-attention` does. Nothing to
 /// visit: bell.
 pub(in crate::attach) fn next_unseen(
     ActionCall {

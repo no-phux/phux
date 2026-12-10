@@ -8411,11 +8411,11 @@ Flags:
                         dividers, status bar) as dense structured cells. Unlike
                         the default read this attaches, without resizing;
                         `--cols` / `--rows` size the composite.
-      --format <FMT>    Render through the server's formatter: `html` for
-                        inline-styled markup, `vt` for re-playable escape
-                        sequences, written verbatim to stdout. `--json` emits
+      --format <FMT>    `text` is the default. `html` (inline-styled markup) and
+                        `vt` (re-playable escape sequences) render through the
+                        server's formatter, verbatim to stdout; `--json` emits
                         the document with `rendered` populated.
-                        [possible values: html, vt]
+                        [possible values: text, html, vt]
       --out <FILE>      Write a document resource's content to this file, as
                         `phux agent surface|doc snapshot --out` does; a pixel
                         surface needs it. A terminal refuses it: its screen

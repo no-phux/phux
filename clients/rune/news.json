@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-10",
+    "title": "Trackpad scrolling on the phone",
+    "body": "Scroll the terminal with a trackpad, and keep full-screen programs at their size while a sheet covers them."
+  },
+  {
+    "date": "2026-12-10",
+    "title": "A refused host key needs pairing",
+    "body": "Connection guidance distinguishes a refused host key from a computer that is not answering."
+  },
+  {
     "date": "2026-12-09",
     "title": "Follow macOS text size and go narrower",
     "body": "Rune follows the Mac's preferred text size and supports narrower windows. Keyboard Return and empty-session actions stay usable in constrained layouts."
@@ -387,31 +397,6 @@
   {
     "date": "2026-12-09",
     "title": "Let a stretched grid go when its finger is lost",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep a committed canvas swipe's speed through its focus change",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Name a held action in plain words",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Say pane and host, and never show Debug text",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Key sequences, key modes and a which-key panel",
-    "body": "In Rune 0.1.89."
-  },
-  {
-    "date": "2026-12-09",
-    "title": "Keep the history rail inert on the phone",
     "body": "In Rune 0.1.89."
   }
 ]

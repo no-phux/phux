@@ -140,9 +140,20 @@ pub(crate) fn deserialize_merged(
     user_input: &str,
     path: &Path,
 ) -> Result<Config, ConfigError> {
-    toml::Value::Table(merged)
-        .try_into()
-        .map_err(|e: toml::de::Error| ConfigError::parse(path, user_input, e.span(), e.message()))
+    serde_path_to_error::deserialize(toml::Value::Table(merged)).map_err(
+        |err: serde_path_to_error::Error<toml::de::Error>| {
+            // A merged stack has no span, so the key is the only "where".
+            let key = err.path().to_string();
+            let inner = err.inner();
+            let message = phux_config_core::plain_message(inner.message());
+            let message = if key == "." {
+                message
+            } else {
+                format!("{key}: {message}")
+            };
+            ConfigError::parse(path, user_input, inner.span(), message)
+        },
+    )
 }
 
 /// The merged layer stack as a TOML table, without deserializing: what

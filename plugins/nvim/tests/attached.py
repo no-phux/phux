@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -76,7 +77,10 @@ class Proof:
                         XDG_CONFIG_HOME=str(self.work / "config"),
                         XDG_DATA_HOME=str(self.work / "data"),
                         XDG_STATE_HOME=str(self.work / "state"), TERM="xterm-256color",
-                        SHELL="/bin/sh", ENV="/dev/null", TMPDIR="/tmp")
+                        SHELL="/bin/sh", ENV="/dev/null", TMPDIR="/tmp",
+                        # A released phux newer than this build puts up an
+                        # update toast that takes the first key typed.
+                        PHUX_NO_UPDATE_CHECK="1")
         shim = self.work / "shim"
         shim.mkdir()
         (shim / "phux").symlink_to(PHUX)
@@ -184,6 +188,9 @@ class Proof:
         for name, text in [("a.txt", "alpha"), ("b.txt", "bravo")]:
             (self.work / name).write_text(text + "\n")
         first = self.live()[0]
+        # As e2e.sh does: type only once the pane's shell prompts, or the
+        # command can reach it before it reads input.
+        self.wait(lambda: re.search(r"[#$%>] ", self.phux("snapshot", first)), "the pane's shell is ready")
         self.key(a, b"\r", .4)
         self.key(a, f"cd '{self.work}' && '{BIN}' --clean --cmd 'set splitright splitbelow' --listen '{self.nvim}' a.txt\r".encode())
         self.wait(lambda: "alpha" in self.phux("snapshot", first), "clean Neovim through real client A")

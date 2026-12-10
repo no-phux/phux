@@ -78,7 +78,17 @@ pub(crate) fn items(
         .take(SUGGESTED)
         .map(|command| action(command, native, super::sections::SUGGESTED_KIND))
         .collect();
-    out.extend(terminal_items(topology));
+    // A pane's id is for a command line, which a phone's palette isn't.
+    let panes = topology.into_iter().flat_map(|t| &t.panes);
+    out.extend(
+        terminal_items(topology)
+            .into_iter()
+            .zip(panes)
+            .map(|(item, pane)| Item {
+                detail: pane.session_name.clone(),
+                ..item
+            }),
+    );
     out.extend(session_items(topology, order));
     out.extend(
         first()

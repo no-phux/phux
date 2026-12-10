@@ -12,11 +12,11 @@ final class RuneView: UIView {
     var failed: ((String) -> Void)?
     var qualification: QualificationProbe?
     private var configuration: [String: Any]
-    private var bridge: NativeBridge?
+    private(set) var bridge: NativeBridge?
     private let tick = DisplayTick()
     private var displayLink: CADisplayLink?
     private var timer: DispatchWorkItem?
-    private var active = false
+    private(set) var active = false
     private var drawing = false
     private let keyboardEdge = KeyboardEdge()
     /// The keyboard is still on its way: draw every frame until it lands.
@@ -50,6 +50,7 @@ final class RuneView: UIView {
         layer.contentsGravity = .bottomLeft
         layer.masksToBounds = true
         addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched)))
+        addGestureRecognizer(PointerScroll())
         addGestureRecognizer(SecondaryClick { [weak self] in
             guard let self, bridge?.secondaryClick($0) == true else { return false }
             wake(); return true

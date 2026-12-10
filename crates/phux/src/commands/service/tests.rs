@@ -4,7 +4,7 @@ use super::unit::tests::plan;
 use super::{
     HubEnsure, Manager, Reconcile, config_home_from, dry_run_text, ensure_hub_in_unit,
     ensure_hub_in_wrapper, home_dir_from, render_launchd_plist, render_unit, render_wrapper_script,
-    report_policy_reach_with, resolve_plan, rewrite_unit_binary, status_report,
+    report_policy_reach_with, resolve_plan, rewrite_unit_binary, status_report, unit_socket,
     unit_socket_override, unit_supervises,
 };
 use std::path::Path;
@@ -404,8 +404,30 @@ fn the_socket_probed_is_the_one_the_unit_pins() {
         for manager in [Manager::Launchd, Manager::Systemd] {
             let body = render_unit(manager, &plan);
             assert_eq!(unit_socket_override(manager, &body), socket, "{manager:?}");
+            // Without a pin it is the profile's path, whatever `PHUX_SOCKET`
+            // the asking process carries.
+            assert_eq!(
+                unit_socket(manager, &body),
+                socket
+                    .clone()
+                    .unwrap_or_else(phux_config::socket::profile_socket_path),
+                "{manager:?}"
+            );
         }
     }
+}
+
+/// A socket moved by `--socket` or `PHUX_SOCKET` is written into the unit, or
+/// the server would come back after a reboot on another one.
+#[test]
+fn a_unit_pins_any_socket_but_its_own() {
+    use super::adoption::pinned_socket;
+    assert_eq!(
+        pinned_socket(&phux_config::socket::profile_socket_path()),
+        None
+    );
+    let moved = PathBuf::from("/tmp/custom/phux.sock");
+    assert_eq!(pinned_socket(&moved), Some(moved));
 }
 
 /// The installer's ambient `PATH` is never frozen into the unit; the init

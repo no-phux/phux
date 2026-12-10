@@ -101,6 +101,9 @@ pub(super) fn no_server_lines(
     if refusal.code == json_err::codes::NO_SERVER {
         lines.push(START_SERVER_REMEDY.to_owned());
     }
+    if let AttachError::Io(io_err) = err {
+        lines.extend(json_err::socket_denied_remedy(io_err, socket_path));
+    }
     lines.push(format!("server log: {}", server_log.display()));
     lines.push("run `phux doctor` for a health check".to_owned());
     lines
@@ -149,10 +152,16 @@ pub(super) fn attach_error_lines(
         AttachError::Refused(message) => {
             vec![format!("server refused attach: {message}")]
         }
-        AttachError::Io(io_err) => vec![
-            json_err::unreachable_socket_message("attach", io_err, socket_path),
-            "run `phux doctor` for a health check".to_owned(),
-        ],
+        AttachError::Io(io_err) => {
+            let mut lines = vec![json_err::unreachable_socket_message(
+                "attach",
+                io_err,
+                socket_path,
+            )];
+            lines.extend(json_err::socket_denied_remedy(io_err, socket_path));
+            lines.push("run `phux doctor` for a health check".to_owned());
+            lines
+        }
         AttachError::NotATty => {
             vec!["attach requires an interactive terminal (stdin is not a TTY).".to_owned()]
         }

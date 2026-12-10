@@ -1,5 +1,12 @@
 # Agent-state detection manifest for Claude Code (ADR-0046).
 #
+# Inside phux these rules are the FALLBACK. A current Claude Code answers
+# phux's OSC 7501 feature query and reports its own state over OSC 7501
+# (captured on 2.1.332), which outranks the title and screen in the evidence
+# order of `docs/agents.md`; while a pane has a 7501 record phux ignores these
+# rules. They still decide the state for older builds and for panes where the
+# query goes unanswered. See `docs/program-protocol.md`.
+#
 # Every predicate here is derived from the shipped CLI's own observable
 # output. Provenance for each is recorded on the rule, because a rule whose
 # provenance nobody can restate is a rule nobody can safely change.
@@ -38,7 +45,7 @@ label = "Claude"
 screen-token = "claude"
 priority = 40
 
-# --- Title rules (highest-value, cheapest signal) ---------------------------
+# --- Title rules (this manifest's strongest, cheapest signal) ---------------
 
 # While Claude Code is busy, it writes an ANIMATED prefix glyph into the OSC 0
 # title. When it is NOT busy the prefix is the static U+2733 (EIGHT SPOKED

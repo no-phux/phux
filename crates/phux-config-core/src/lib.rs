@@ -34,7 +34,7 @@ pub use client_tables::{
     ClientDefaults, ClientNotifications, ClipboardRead, ClipboardWrite, ExperimentalCfg,
     OrganizeCfg,
 };
-pub use error::{ConfigError, byte_offset_to_line_col};
+pub use error::{ConfigError, byte_offset_to_line_col, plain_message};
 pub use labs::{DeveloperCfg, LabsCfg};
 pub use layer::{
     ConfigProvenance, KeyOrigin, LayerSource, LoadedConfigSource, MAX_EXTENDS_DEPTH,

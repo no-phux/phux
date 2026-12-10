@@ -160,6 +160,7 @@ describe("native setup and rust icount", () => {
       "dev/zig-mirrors/build.zig.zon",
       "clients/phux-web/scripts/prepare-vt-wasm.mjs",
       "clients/phux-web/scripts/smoke-vt-wasm.mjs",
+      "plugins/nvim/**",
     ]);
     expect([...ICOUNT_PR_PATHS]).toEqual([
       "benchmarks/icount-baseline.json",

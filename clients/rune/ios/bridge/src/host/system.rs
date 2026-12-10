@@ -106,6 +106,32 @@ pub unsafe extern "C" fn phux_rune_ios_secondary_click(
     })
 }
 
+/// A trackpad's or wheel's scroll at (`x`, `y`): `dx`, `dy` points since the
+/// last, `phase` 0 began, 1 moved, 2 ended.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn phux_rune_ios_scroll(
+    pointer: *mut c_void,
+    phase: u32,
+    dx: f64,
+    dy: f64,
+    x: f64,
+    y: f64,
+) {
+    attempt(|| {
+        if ![dx, dy, x, y].iter().all(|value| value.is_finite()) {
+            return Err("Non-finite scroll.".into());
+        }
+        let phase = match phase {
+            0 => rune::GesturePhase::Began,
+            1 => rune::GesturePhase::Moved,
+            _ => rune::GesturePhase::Ended,
+        };
+        let rt = unsafe { host(pointer)? }.layer.runtime_mut();
+        mobile::scroll(rt, phase, [dx as f32, dy as f32], [x as f32, y as f32]);
+        Ok(())
+    });
+}
+
 /// Whether a hardware keyboard is attached.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_hardware_keyboard(pointer: *mut c_void, attached: bool) {

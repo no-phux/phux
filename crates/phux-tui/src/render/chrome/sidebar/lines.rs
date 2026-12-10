@@ -5,6 +5,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use phux_design::State;
+use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::style::Color;
 
 use crate::render::chrome::{mark, state_color};
@@ -53,20 +54,23 @@ impl SidebarPainter {
     }
 
     /// One window's row under its session: the needs-you mark when it
-    /// asks, else its agent badge, else `›` when active; then the label and
-    /// the branch right-aligned. The active row's bed is laid by
-    /// [`Self::compose`].
+    /// asks, else its agent badge, else `›` when active; then the label, its
+    /// unseen mark, and the branch right-aligned. The active row's bed is
+    /// laid by [`Self::compose`].
     pub(super) fn name_line(&self, index: usize, w: &WindowInfo, text_w: u16) -> Line<'static> {
         let (glyph, glyph_style) = self.window_glyph(w);
+        let unseen = self.unseen_suffix(w.unseen, &glyph);
         let exited = self.exit_suffix(w);
-        let exited_w = exited
-            .as_ref()
-            .map_or(0, |(marker, _)| display_width(marker));
-        // Reserve the retained-exit ` ×N` / ` –` marker's cells so a long
-        // label can't push it off the strip.
+        let markers_w = [&unseen, &exited]
+            .into_iter()
+            .flatten()
+            .map(|(marker, _)| display_width(marker))
+            .sum::<usize>();
+        // Reserve the unseen and retained-exit (` ×N` / ` –`) markers' cells
+        // so a long label can't push them off the strip.
         let label_w = usize::from(text_w)
             .saturating_sub(4) // nested indent + glyph + space
-            .saturating_sub(exited_w);
+            .saturating_sub(markers_w);
         // Two tabs with one name (both `home`) read as the same row; only
         // then does the label carry the strip's index, so unique names keep
         // their columns for the branch.
@@ -91,10 +95,10 @@ impl SidebarPainter {
             Span::styled(format!("{glyph} "), glyph_style),
             Span::styled(label.clone(), style),
         ];
-        if let Some((marker, style)) = exited {
+        for (marker, style) in [unseen, exited].into_iter().flatten() {
             left.push(Span::styled(marker, style));
         }
-        let used = 4 + display_width(&label) + exited_w;
+        let used = 4 + display_width(&label) + markers_w;
         let right =
             fitting_branch(w, usize::from(text_w).saturating_sub(used)).map_or_default(|branch| {
                 vec![Span::styled(
@@ -121,6 +125,42 @@ impl SidebarPainter {
             style = style.add_modifier(Modifier::BOLD);
         }
         Some((format!(" {}{code}", mark(&self.theme, state)), style))
+    }
+
+    /// A pane's unseen mark (`docs/scripting.md#unseen-marks`) as a row
+    /// suffix, strongest first: ` ✓` finished and ` •` bell in their tones,
+    /// ` ·` output faint. `None` with no mark, or a finish the row's `glyph`
+    /// already shows.
+    fn unseen_suffix(&self, unseen: Option<PaneUnseen>, glyph: &str) -> Option<(String, Style)> {
+        let ascii = self.theme.term.glyphs == crate::render::theme::Glyphs::Ascii;
+        let (text, style) = match unseen? {
+            PaneUnseen::Seen => return None,
+            PaneUnseen::Finished => {
+                let done = mark(&self.theme, State::Done);
+                if glyph == done {
+                    return None;
+                }
+                let mut style = Style::default().fg(state_color(&self.theme, State::Done));
+                if State::Done.mark().bold {
+                    style = style.add_modifier(Modifier::BOLD);
+                }
+                (done, style)
+            }
+            // A bell asks for you, as an ask does: the needs-you tone.
+            PaneUnseen::Bell => {
+                let bell = phux_design::tokens::STATUS
+                    .iter()
+                    .find(|m| m.state == "bell");
+                let text = bell.map_or("!", |m| if ascii { m.ascii } else { m.glyph });
+                (text, Style::default().fg(self.theme.attention))
+            }
+            // It printed, nothing more: a faint dot.
+            PaneUnseen::Output => (
+                if ascii { "." } else { "·" },
+                Style::default().fg(self.theme.dim),
+            ),
+        };
+        Some((format!(" {text}"), style))
     }
 
     /// A window row's glyph and its style.
@@ -182,9 +222,9 @@ impl SidebarPainter {
         )
     }
 
-    /// One agent row: attention-ladder glyph and locator left, name right. An
-    /// unseen `done` gets the bold check; a seen one relaxes to the idle
-    /// ring; `working` gets the half ring.
+    /// One agent row: attention-ladder glyph, locator and unseen mark left,
+    /// name right. An unseen `done` gets the bold check; a seen one relaxes
+    /// to the idle ring; `working` gets the half ring.
     pub(super) fn agent_line(&self, e: &AgentEntry, text_w: u16) -> Line<'static> {
         // ONE badge vocabulary for the whole chrome: the same call feeds
         // a pane's own title (`render::chrome::dividers`), so a working
@@ -196,9 +236,14 @@ impl SidebarPainter {
         } else {
             display_width(host_label).saturating_add(1)
         };
+        let unseen = self.unseen_suffix(e.unseen, badge.glyph);
+        let unseen_w = unseen
+            .as_ref()
+            .map_or(0, |(marker, _)| display_width(marker));
         let avail = usize::from(text_w)
             .saturating_sub(ICON_COLUMNS)
-            .saturating_sub(host_cols);
+            .saturating_sub(host_cols)
+            .saturating_sub(unseen_w);
         // A satellite row's locator is already the agent name (there is no
         // attachable session to name). Painting that name again as the
         // suffix would repeat it. The glyph still carries the live state.
@@ -232,6 +277,9 @@ impl SidebarPainter {
             ));
         }
         left.push(Span::styled(locator, Style::default().fg(self.theme.text)));
+        if let Some((marker, style)) = unseen {
+            left.push(Span::styled(marker, style));
+        }
         let right = if name.is_empty() {
             Vec::new()
         } else {
