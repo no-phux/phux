@@ -5,8 +5,9 @@ Back to [Native Rune on iOS](../README.md).
 The app is iPhone-only for now: a fixed portrait form, declared as such in
 the bundle (`UIDeviceFamily` 1) and its asset catalog. It opts out of the
 phone's 60 Hz display-link cap (`CADisableMinimumFrameDurationOnPhone`).
-Setup is dark on a light-mode phone too, alerts included, like the terminal
-behind it.
+Setup and its alerts take the app's appearance: the terminal theme's mode
+once a terminal has drawn, the phone's own before. Only the camera scanner
+stays dark.
 
 First run offers **Scan pairing QR**, **Paste pairing link**, and **Find with
 Tailscale**. On your computer, `phux pair --enroll` prints the code and link.

@@ -124,12 +124,11 @@ extension UITableViewCell {
 }
 
 extension UIAlertController {
-    /// An alert takes the window's appearance, not its presenter's. Setup is
-    /// one dark surface, so its alerts are dark on a light-mode phone too.
+    /// An alert takes the window's appearance, not its presenter's: the
+    /// terminal theme's once one has drawn (`RuneController.matchThemeMode`),
+    /// the system's before. Setup and its alerts match the app around them.
     @MainActor
-    static func dark(title: String, message: String) -> UIAlertController {
-        let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-        alert.overrideUserInterfaceStyle = .dark
-        return alert
+    static func alert(title: String, message: String) -> UIAlertController {
+        UIAlertController(title: title, message: message, preferredStyle: .alert)
     }
 }

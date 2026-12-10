@@ -35,7 +35,7 @@ enum SSHAccountPrompt {
     /// trimmed text, nil when it was cleared.
     static func jumpEditor(peer: TailnetPeer, current: String?,
                            save: @escaping (String?) -> Void) -> UIAlertController {
-        let alert = UIAlertController.dark(title: "Jump host for \(peer.name)",
+        let alert = UIAlertController.alert(title: "Jump host for \(peer.name)",
             message: "Rune signs in to this computer first and reaches \(peer.name) through it. Name a computer on your tailnet. Leave it empty to connect directly.")
         alert.addTextField { field in
             field.placeholder = "account@computer"
@@ -64,7 +64,7 @@ enum SSHAccountPrompt {
             ? "Enter your account name on this computer. Tailscale handles the sign-in."
             : "Use this computer's own login name and password, not your Tailscale or Apple ID sign-in. Rune uses them once to get a pairing code."
         if let jump { guidance += " Rune reaches it through \(jump.name)." }
-        let alert = UIAlertController.dark(title: "Sign in to \(peer.name)", message: guidance)
+        let alert = UIAlertController.alert(title: "Sign in to \(peer.name)", message: guidance)
         let submit = UIAlertAction(title: "Get Pairing Code", style: .default) { [weak alert] _ in
             let fields = alert?.textFields ?? []
             let user = name(fields.first)
@@ -116,7 +116,7 @@ enum SSHAccountPrompt {
     /// Try Again, so no password field follows.
     static func failure(peer: TailnetPeer, message: String, retry: (() -> Void)?,
                         back: @escaping () -> Void) -> UIAlertController {
-        let alert = UIAlertController.dark(title: "Couldn't get a code from \(peer.name)", message: message)
+        let alert = UIAlertController.alert(title: "Couldn't get a code from \(peer.name)", message: message)
         let again = retry.map { retry in UIAlertAction(title: "Try Again", style: .default) { _ in retry() } }
         if let again { alert.addAction(again) }
         let instead = UIAlertAction(title: "Scan or Paste Instead", style: .default) { _ in back() }

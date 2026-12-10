@@ -25,7 +25,6 @@ final class TailscaleSetupController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Find your computer"
-        overrideUserInterfaceStyle = .dark
         tableView.accessibilityIdentifier = "tailnet-computers"
         NotificationCenter.default.addObserver(self, selector: #selector(refresh),
             name: UIApplication.didBecomeActiveNotification, object: nil)
@@ -221,7 +220,7 @@ final class TailscaleSetupController: UITableViewController {
             [weak self] spec in
             guard let self else { return }
             if let spec, TailnetJumpHost.parse(spec, fallbackUser: "account", among: self.snapshot.peers) == nil {
-                let problem = UIAlertController.dark(title: "No computer named that",
+                let problem = UIAlertController.alert(title: "No computer named that",
                     message: "Name a computer on your tailnet, as account@computer or just the computer.")
                 problem.addAction(UIAlertAction(title: "OK", style: .cancel))
                 self.present(problem, animated: true)
@@ -254,7 +253,7 @@ final class TailscaleSetupController: UITableViewController {
 
     private func choose(_ peer: TailnetPeer) {
         guard TailnetPairing.hasSystemTunnel() else {
-            let alert = UIAlertController.dark(title: "Turn on Tailscale first",
+            let alert = UIAlertController.alert(title: "Turn on Tailscale first",
                 message: "Open the Tailscale app on this phone and connect it, then choose \(peer.name) again.")
             alert.addAction(UIAlertAction(title: "OK", style: .cancel))
             present(alert, animated: true)
@@ -264,7 +263,7 @@ final class TailscaleSetupController: UITableViewController {
     }
 
     private func signOut() {
-        let alert = UIAlertController.dark(title: "Sign out of Tailscale discovery?",
+        let alert = UIAlertController.alert(title: "Sign out of Tailscale discovery?",
             message: "Rune stops listing your computers. The Tailscale app stays signed in, and this phone stays paired.")
         alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
         alert.addAction(UIAlertAction(title: "Sign Out", style: .destructive) { [weak self] _ in
@@ -363,7 +362,7 @@ final class TailscaleSetupController: UITableViewController {
     private func checkBanner(_ banner: String) {
         guard checkURL == nil, pairing != nil, let url = Self.sshCheckURL(banner) else { return }
         checkURL = url
-        let alert = UIAlertController.dark(title: "Tailscale needs to check it's you",
+        let alert = UIAlertController.alert(title: "Tailscale needs to check it's you",
             message: "Your tailnet asks for a fresh sign-in before SSH. Approve it to continue pairing.")
         alert.addAction(UIAlertAction(title: "Cancel setup", style: .cancel) { [weak self] _ in self?.pairing?.cancel() })
         alert.addAction(UIAlertAction(title: "Approve", style: .default) { [weak self] _ in self?.openBrowser(url) })

@@ -179,7 +179,6 @@ final class ConnectionForm: UIViewController, UITextFieldDelegate {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Advanced setup"
-        overrideUserInterfaceStyle = .dark
         view.backgroundColor = .systemBackground
         let body = UIStackView(); body.axis = .vertical; body.spacing = 18
         body.translatesAutoresizingMaskIntoConstraints = false

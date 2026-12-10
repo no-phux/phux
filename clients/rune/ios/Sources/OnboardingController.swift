@@ -32,7 +32,6 @@ final class OnboardingController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = current == nil ? "Connect a computer" : "Change computer"
-        overrideUserInterfaceStyle = .dark
         navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel,
             primaryAction: UIAction { [weak self] _ in self?.cancel() })
         pasteConfiguration = UIPasteConfiguration(forAccepting: NSString.self)
@@ -48,12 +47,6 @@ final class OnboardingController: UITableViewController {
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _: UITraitCollection) in
             self.tableView.reloadData() // Header heights are not re-measured on their own.
         }
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        // The bar belongs to the sheet, not to this screen; keep both dark.
-        navigationController?.overrideUserInterfaceStyle = .dark
     }
 
     @discardableResult
@@ -342,7 +335,7 @@ final class OnboardingController: UITableViewController {
     private func show(_ problem: PairingFlow.Problem, settings: Bool = false) -> Bool {
         guard view.window != nil, presentedViewController == nil,
               navigationController.map({ $0.topViewController === self }) ?? true else { return false }
-        let alert = UIAlertController.dark(title: problem.title, message: problem.message)
+        let alert = UIAlertController.alert(title: problem.title, message: problem.message)
         if settings {
             alert.addAction(UIAlertAction(title: "Open Settings", style: .default) { _ in
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

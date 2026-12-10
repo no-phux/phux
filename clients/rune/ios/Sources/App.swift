@@ -122,10 +122,13 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     }
     /// UIKit's sheets, menus and alerts take the terminal theme's mode, as
     /// Rune's chrome does, not the system appearance: a light terminal is
-    /// not framed by dark system sheets. The surface still reads the
-    /// system's own appearance from its scene (`RuneView.systemDark`).
+    /// not framed by dark system sheets. With no terminal there is no theme,
+    /// only the launch ground, so first-run setup takes the system's. The
+    /// surface still reads the system's own appearance from its scene
+    /// (`RuneView.systemDark`).
     private func matchThemeMode() {
-        view.window?.overrideUserInterfaceStyle = groundIsDark ? .dark : .light
+        let themed: UIUserInterfaceStyle = groundIsDark ? .dark : .light
+        view.window?.overrideUserInterfaceStyle = surface == nil ? .unspecified : themed
     }
     private func showDisconnected() {
         if let refusal {
@@ -263,7 +266,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         } else { form.receive(link) }
     }
     private func show(_ message:String) {
-        let alert = UIAlertController.dark(title: "Phux Rune couldn't start", message: message)
+        let alert = UIAlertController.alert(title: "Phux Rune couldn't start", message: message)
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
@@ -304,6 +307,8 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
             // (`KeyboardEdge.swift`).
             surface.bottomAnchor.constraint(equalTo:view.safeAreaLayoutGuide.bottomAnchor)])
         self.surface = surface
+        // A theme whose ground is the launch ground repaints nothing.
+        matchThemeMode()
         if let link = pendingCard { pendingCard = nil; surface.openLink(link) }
         // Only once there is a computer to send to; a run before waits here.
         if probe == nil { DictationCenter.shared.present = { [weak self] in self?.dictate(to: $0) } }
