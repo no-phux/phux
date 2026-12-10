@@ -94,7 +94,9 @@ jobs:
     name: macos-arm64
     if: inputs.hosts == 'all' || inputs.hosts == 'macos'
     runs-on: macos-26
-    timeout-minutes: 60
+    # The repo's caches overrun GitHub's 10 GB cap, which can evict this one.
+    # A cold build finishes compiling near sixty minutes, before tests and packaging.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
