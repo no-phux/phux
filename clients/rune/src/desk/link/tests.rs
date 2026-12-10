@@ -476,6 +476,13 @@ fn transport_errors_read_as_words() {
         plainly("connect: Connection refused (os error 61)", None),
         "The server isn't answering."
     );
+    // A refused host key is named, not taken for a silent server.
+    let host_key = "ssh refused devbox's host key: ssh does not know devbox's host key yet\n\
+                    Host key verification failed.";
+    assert_eq!(
+        plainly(host_key, Some("devbox")),
+        "ssh refused devbox's host key. Check the key, update it if devbox was set up again, then Retry."
+    );
     // A silent server here promises nothing; one elsewhere is named.
     let silent = "connect: no answer within the initial budget";
     assert_eq!(
