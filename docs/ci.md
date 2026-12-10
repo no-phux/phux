@@ -69,8 +69,9 @@ tracked workflow is green again. Fix forward or revert the suspect.
 ## Native Apple qualification
 
 `ci.yml`'s `rune` lane is Linux. `rune-macos.yml` runs macOS and the iOS
-simulator on `main` pushes, nightly, and by dispatch. On a merge group and a
-Rune-affecting release PR, the `ci` aggregate calls `rune-macos.yml` and
+simulator on `main` pushes, nightly, and by dispatch; when iOS is selected the
+unsigned device bundle builds as a required parallel sibling. On a merge group
+and a Rune-affecting release PR, the `ci` aggregate calls `rune-macos.yml` and
 requires it; a skipped, failed or cancelled child fails `ci`. Other pull
 requests get a cheap standalone `rune-macos` check that covers no Apple work.
 The required child has read-only permissions and no signing secrets.
@@ -96,13 +97,16 @@ Missing or expired proof holds a draft; rerun the qualified push.
 - Pull requests: updates and the closing event share one latest-wins group
   keyed `<head repo>:refs/heads/<head ref>`, so a merged PR's close cancels
   its run in flight.
-- Dispatches: `<repo>:<ref>`, so a tag cannot cancel a same-named branch.
+- Dispatches: `<repo>:<ref>`, so a tag cannot cancel a same-named branch. In
+  `rune-macos.yml` they also sit in their own `dispatch:` namespace, so a
+  standalone pull request's ready/sync/close cannot cancel an exact-head
+  manual run; repeated dispatches on one ref still coalesce.
 - Merge groups: their own queue ref.
 
 Colons separate the parts because neither repository nor branch names allow
-them. `rune-macos.yml` prefixes its groups `required:` or `standalone:`, unlike
-the calling `ci`, so the required child cannot cancel itself or be cancelled
-by the cheap check.
+them. `rune-macos.yml` prefixes its groups `required:`, `standalone:` or
+`dispatch:`, unlike the calling `ci`, so the required child cannot cancel
+itself or be cancelled by the cheap check.
 
 ## Runners and caches
 

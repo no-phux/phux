@@ -11,8 +11,9 @@ import { str, table } from "../lib/value.ts";
 const MAIN = "refs/heads/main";
 
 /**
- * One series each. ios-native is the Rune simulator leg's rust-cache key;
- * web-vt and web-client are the browser lane's rust-cache keys.
+ * One series each. ios-native and ios-device are the Rune simulator and device
+ * legs' rust-cache keys; web-vt and web-client are the browser lane's rust-cache
+ * keys.
  */
 export const SWEEP = [
   "linux-arm64-mbx-phux-check-",
@@ -36,6 +37,7 @@ export const SWEEP = [
   "v0-rust-rune-linux-x86_64-Linux-",
   "v0-rust-rune-linux-aarch64-Linux-",
   "v0-rust-rune-ios-native-",
+  "v0-rust-rune-ios-device-",
 ] as const;
 
 export interface CacheEntry {

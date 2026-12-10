@@ -6,7 +6,8 @@ name: rune-macos
 # release bot's PR, ci calls the required qualifying PR child.
 # On the queue, ci.yml calls this workflow and requires its
 # result in the existing `ci` aggregate. A main push, a nightly run, and a dispatch
-# run macos-arm64 and the iOS simulator through rune-build.yml. A direct push
+# run macos-arm64, the iOS simulator and the unsigned device bundle through
+# rune-build.yml. A direct push
 # to main can land a red result: it blocks stable/Rune publication, not main.
 # Metadata release commits qualify BOTH legs on their own tree. A parent or
 # an intervening docs commit never stands in for the code that will ship.
@@ -34,8 +35,11 @@ concurrency:
   # docs-only work. Neither actor identity nor a later push waives its proof.
   # Prefix differs from the calling ci workflow, so it cannot cancel itself.
   # Colon-delimited modes cannot be confused with a fork's repository name.
+  # A dispatch gets its own `dispatch:` namespace: a standalone pull request's
+  # ready/sync/close cannot cancel an exact-head manual run, while repeated
+  # dispatches still coalesce on one ref.
   group: >-
-    rune-macos-${{ github.event_name == 'pull_request' && inputs.qualify && 'required:' || 'standalone:' }}${{ github.event_name == 'push' && github.sha
+    rune-macos-${{ github.event_name == 'pull_request' && inputs.qualify && 'required:' || github.event_name == 'workflow_dispatch' && 'dispatch:' || 'standalone:' }}${{ github.event_name == 'push' && github.sha
     || github.event_name == 'pull_request' && format('{0}:refs/heads/{1}', github.event.pull_request.head.repo.full_name, github.head_ref)
     || github.event_name == 'workflow_dispatch' && format('{0}:{1}', github.repository, github.ref)
     || github.ref }}
