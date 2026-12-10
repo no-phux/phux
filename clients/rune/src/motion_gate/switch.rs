@@ -177,7 +177,13 @@ fn key_next(after: u32) -> Recording {
     if chorded {
         s.press(Shortcut::NextSession, secs);
     } else {
-        s.act("NextSession", |rt| rt.update(|d, _| d.step_session(1)));
+        s.act("NextSession", |rt| {
+            rt.update(|d, tx| {
+                // As the palette's pick runs it: an animated commit.
+                tx.animated();
+                d.shortcut(Shortcut::NextSession, tx);
+            });
+        });
         s.play(secs);
     }
     shows(&s, 2);

@@ -254,8 +254,12 @@ fn retry_fails() -> Recording {
         rt.update(|d, _| d.retry_undialed(Arc::clone(&new)));
     });
     polled(&mut s, 0.3, &mut never_blank);
-    s.act("the server is still down", |_| {
+    s.act("the server is still down", |rt| {
         new.with_control(|control| control.fail("connect: no answer within the initial budget"));
+        // The link has been down since the drop: pin that on the wall
+        // clock the banner reads, as the drop above does, so a slow or
+        // fast runner never moves when it comes back.
+        rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
     polled(&mut s, 1.5, &mut never_blank);
     let d = &s.run.rt.state;

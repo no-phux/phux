@@ -114,7 +114,9 @@ pub(super) fn allow() -> Vec<AllowRow> {
              finger's speed on instead",
         )
         .max(16),
-        AllowRow::new("ink-overlap", "", "phone/sessions-", FROST_INK).max(89),
+        // Linux's fallback fonts set a few more grid runs under the frost
+        // than the Mac's: the cap is the larger count.
+        AllowRow::new("ink-overlap", "", "phone/sessions-", FROST_INK).max(93),
         AllowRow::new(
             "",
             "phone-s",
