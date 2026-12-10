@@ -11,6 +11,12 @@ check *ARGS: worktree-claim
     bun tools/main.ts check {{ARGS}}
 
 
+# Check the crate dependency direction without resolving or compiling dependencies.
+[group('gates')]
+crate-layers-check:
+    bun tools/main.ts crate-layers-check
+
+
 # Small pure-Rust loop: no Zig, Node, nextest, or browser tools.
 [group('gates')]
 core-check: (doctor "core") (crate-check "phux-core")

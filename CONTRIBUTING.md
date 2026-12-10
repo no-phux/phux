@@ -11,8 +11,9 @@ just doctor
 just check
 ```
 
-See [Development](./docs/development.md) for per-area setup and gates, and
-[Architecture](./docs/architecture.md) for crate boundaries.
+See [Development](./docs/development.md) for per-area setup and gates,
+[Architecture](./docs/architecture.md) for crate boundaries, and
+[crate layers](./ARCHITECTURE.md) for the crate map and its dependency rules.
 
 ## Judgment bar
 
