@@ -47,6 +47,8 @@ fn snap_at(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
 fn phone_opencode_visual_review_frames() {
     if default_journey() {
         responsive_journeys();
+        writing_journey("small-320x568-2x", SMALL, true);
+        writing_journey("light-393x852-2x", PHONE, false);
         looking();
         refused_empty();
         refused_with_history();
@@ -213,6 +215,42 @@ fn responsive_journeys() {
             "the live fixture timeline and composer at this phone size and type scale",
         );
     }
+}
+
+fn writing_journey(tag: &str, size: (f32, f32), dark: bool) {
+    let (_replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], size, dark, None);
+    assert!(open_from_sessions(&mut rt));
+    let (writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+    let prompt = rt.find("prompt").expect("the connected composer");
+    tap(&mut rt, prompt);
+    rt.paste("Review the notes before the reconnect.\nKeep the session open.");
+    settle(&mut rt);
+    assert!(rt.state.composer_edit().text.contains('\n'));
+    assert!(
+        writes.try_recv().is_err(),
+        "pasting a draft does not send it"
+    );
+    snap_at(
+        &mut rt,
+        &format!("composer-focused-{tag}"),
+        size,
+        "focused preview composer containing a two-line draft, before pressing Send",
+    );
+
+    read_request(&mut rt, &said);
+    assert!(rt.find("prompt").is_none());
+    for key in ["perm-deny", "perm-once", "perm-always"] {
+        assert!(rt.find(key).is_some(), "{tag}: {key} is reachable");
+    }
+    snap_at(
+        &mut rt,
+        &format!("permission-{tag}"),
+        size,
+        "the read request from OpenCode replaces the draft; all three decisions are available",
+    );
 }
 
 fn looking() {

@@ -387,18 +387,7 @@ fn phone_stop_interrupts_the_active_opencode_conversation() {
 #[test]
 fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
     let (replica, mut rt, writes, said) = phone_timeline();
-    said.send(Incoming::Event {
-        ty: "permission.asked".to_owned(),
-        data: serde_json::json!({
-            "id": "per_phone_read",
-            "sessionID": NATIVE,
-            "action": "read",
-            "resources": ["notes.txt"],
-            "message": "Read notes.txt"
-        }),
-    })
-    .unwrap();
-    settle(&mut rt);
+    read_request(&mut rt, &said);
     assert!(
         rt.find("prompt").is_none(),
         "the request takes the composer’s place"
@@ -425,6 +414,22 @@ fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
     assert!(writes.try_recv().is_err());
     crate::test_support::no_terminal_input(&rt.state);
     assert!(replica.client.take_outbound().is_empty());
+}
+
+fn read_request(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
+    said.send(Incoming::Event {
+        ty: "permission.asked".to_owned(),
+        data: serde_json::json!({
+            "id": "per_phone_read",
+            "sessionID": NATIVE,
+            "action": "read",
+            "resources": ["notes.txt"],
+            "message": "Read notes.txt",
+            "save": ["notes.txt"]
+        }),
+    })
+    .unwrap();
+    settle(rt);
 }
 
 #[test]
