@@ -77,7 +77,7 @@ Never ask a question: decide from evidence and state assumptions in the PR.
    and publishing. The primary fills this role unattended.
 2. **Neon** (`google-ai-plan/gemini-4-neon#high`) scopes and orchestrates
    slices, delegates to Flash, reviews code and visuals, and may write its
-   own assigned files. A different fresh Neon reviews a Neon-authored change.
+   own assigned files. A fresh Neon who did not author the change reviews it.
 3. **Flash** (`opencode-go/deepseek-v4.1-flash#high`) implements and tests an
    assigned write set; hands Neon the diff and exact evidence. No child
    publishes. Check model availability; disclose unavailable assignments.
@@ -88,8 +88,9 @@ result and cleans up delegated worktrees.
 
 ## Ground
 
-- Start checkout stays read-only. Work in `../worktrees/BRANCH` (replace
-  `/` with `-`); never touch the primary or another session's tree.
+- All `../` paths are relative to the read-only start checkout. Work in
+  `../worktrees/BRANCH` (`/` → `-`); never touch the primary or another
+  session's tree.
 - Write output under `../scratch/`; delete owned builds/targets/derived
   data before exit, keeping only cited captures and logs.
 - Isolate every dev `phux`/`phux-rune` command with
@@ -107,7 +108,8 @@ result and cleans up delegated worktrees.
 1. **Orient.** Read `../STEERING.md` first, then `../JOURNAL.md`. Run
    `git fetch -q origin` and `git -C ../rune.git fetch -q --prune`.
    Base work on fetched `origin/main`. Compare both pins with the latest
-   compatible upstream pair and list open `rune-*` PRs.
+   compatible upstream pair (read opencode-rune from a scratch bare clone;
+   see the job README) and list open `rune-*` PRs.
 2. **Finish open work first.** Reuse its worktree. Rebase an open
    `rune-upstream/` PR, advance to the compatible head and get it green
    before starting another. Finish a `rune-release/` PR through its tag
@@ -133,9 +135,10 @@ result and cleans up delegated worktrees.
    and after in fresh scratch dirs; new fixtures on baseline; paired live
    `1100x720` and `--phone --size 393x852` captures for changed layout,
    motion, input or rendering. Inspect all applicable whole frames,
-   light/dark/keyboard/2×. Fill `judgments.md`; get an independent Neon
-   image verdict and re-review fixes. Keep fixture, live, simulator and
-   device proof distinct; do not weaken assertions or delete hard cases.
+   light/dark/keyboard/2×. Fill `judgments.md`; get a fresh-context independent
+   Neon image regression verdict and re-review fixes. Keep fixture, live,
+   simulator and device proof distinct; do not weaken assertions or delete
+   hard cases.
 7. **Ship.** Use `fix(rune):`, `feat(rune):` or `perf(rune):` for the UX
    change. PR body: range, fixes, adoptions, category, judgments,
    independent verdict and exact checks; no private data. Open draft and

@@ -11,7 +11,7 @@ project or stall its turn. A shell remains one tap away when there is one.
 
 | Owner | Existing interface | Use it for |
 | --- | --- | --- |
-| Phux | `AgentSession` topology, its native ID and parent resource; `AGENT_SESSION_ENDPOINT` | Discover and address sessions, authorize access, and reach the correct host through the existing forward. Phux owns resource selection, split layout and the terminal fallback. |
+| Phux | `AgentSession` topology, its native ID and parent resource; `AGENT_SESSION_ENDPOINT` | Discover and address sessions, authorize access, and reach the connected host through the existing forward. Phux owns resource selection, split layout and the terminal fallback. |
 | OpenCode service | Session history, streaming, prompt receipts and tool requests | Remains the authority for the conversation and runs the agent in its project on the host. |
 | [`opencode-rune`](https://github.com/anomalyco/opencode-rune) | `session-view` and `opencode-kit` | Embed the actual timeline, composer and request widgets; use the upstream client and transcript model. Do not embed the standalone app shell or run the OpenCode service on the phone. |
 | Rune / iOS | Phux's `Desk`, native `LayerHost` and target-bound `UITextInput` bridge | Reuse the desktop feature adapter and phone stage. Let UIKit own native keyboard, safe areas and accessibility; use the shared Phux text-input path for the session editor. |
@@ -84,6 +84,6 @@ improvement, not become the project by itself.
   separate reviewer, record its verdict, and re-review changes after fixes.
 - Run the affected [Rune gates](./DEVELOP.md) and require genuine Ready CI
   and native receipts. Report fixture, isolated live-server, paired
-  simulator and installed-device evidence separately. The phone watcher
-  owns builds for delivery, signing, publication and the device; the
-  follower must not touch them.
+  simulator and installed-device evidence separately. The follower uses
+  native CI for iOS builds and simulator qualification. The phone watcher
+  alone builds for delivery, signs, publishes and manages the device.

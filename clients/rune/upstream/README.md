@@ -29,7 +29,7 @@ The home defaults to `rune-upstream` beside the primary checkout:
 | Path | Holds |
 | --- | --- |
 | `phux/` | The worktree a run starts in and loads the agent from, on a clean, detached `origin/main`. Nothing is edited here |
-| `worktrees/` | One linked worktree per change (`rune-upstream-abc1234`, `rune-release-VERSION`), removed once its PR merges |
+| `worktrees/` | Linked worktrees for changes (`rune-upstream-abc1234`, `rune-opencode-SLUG`, `rune-release-VERSION`) and delegated writes |
 | `opencode.jsonc` | Makes `rune-upstream` the default agent for OpenCode under the home only |
 | `STEERING.md` | Standing orders, read first on every run |
 | `JOURNAL.md` | The agent's memory between runs, and the first place a `BLOCKED:` line shows up |
@@ -66,8 +66,21 @@ may edit its own assigned files, in which case another Neon reviews the
 result. DeepSeek V4.1 Flash implements bounded write sets and runs focused
 tests. Start those worktrees from fresh `origin/main` or a named integration
 commit, agree on overlapping interfaces before parallel edits, and keep
-publishing with the primary. Model IDs and the handoff are in the
+publishing with the primary. Put each delegated worktree under the job
+home's `worktrees/`; the primary removes local-only worktrees after
+integration, because the tick can only detect merged PR branches.
+If the harness disallows nested delegation, the primary launches Flash
+with Neon's write set and acceptance checks; Neon still reviews the result.
+Model IDs are in the
 [agent spec](../../../.opencode/agents/rune-upstream.md#three-layers).
+
+## Read the paired upstream range
+
+`rune.git` is the persistent Rune mirror. For opencode-rune, clone
+`https://github.com/anomalyco/opencode-rune.git` with `git clone --bare`
+into the run's scratch directory, inspect `PIN..dev` with `git -C`, and
+remove that clone after inspection. Do not change the upstream repository
+or use the start checkout as a clone/build location.
 
 ## Visual/UX work on every tick
 
