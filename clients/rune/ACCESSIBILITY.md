@@ -44,6 +44,11 @@ theme, not only phux's own: a theme whose overlay is too light for that is
 deepened just enough (`phux_design::contrast_more`). Reduce Motion and Reduce
 Transparency are followed too.
 
+On a Mac the sidebar, tabs, palette and Settings also follow System Settings ▸
+Accessibility ▸ Display ▸ Text size, up to 140%, when Rune next comes to the
+front. A size under the default leaves them at 100%. The terminal keeps its
+own text size, and Interface size (Settings ▸ Appearance) scales on top.
+
 ## Not yet
 
 - A terminal's selection and scrollback are not offered to a reader.

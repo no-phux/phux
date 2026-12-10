@@ -42,7 +42,10 @@ snapshot is stale: later organization reads and writes refuse rather than
 resurrecting deleted sessions or members. This fence also detects writes by
 older binaries, but cannot stop those binaries themselves from writing.
 Keep one server per store; reopening it requires loading the committed records,
-not retrying the old transition. An upgrade checks the stored records as well
+not retrying the old transition. A cold start takes the store's lock file and
+refuses while another server holds it, which covers a second machine sharing
+the home; such a machine normally keeps its own state directory
+([file locations](./reference/files.md#state)). An upgrade checks the stored records as well
 as the handoff blob before replacing the running image. Inconsistent records
 refuse the upgrade while the live processes remain owned by that image.
 

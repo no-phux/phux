@@ -27,6 +27,10 @@ impl Desk {
             self.settings_ui.closed_at = Some(self.clock);
         }
         self.settings_open = false;
+        // One Escape closes the desktop's, search and all: it reopens whole.
+        if self.phone.is_none() {
+            self.settings_ui.query.clear();
+        }
         self.settings_ui.query.focused = false;
         self.settings_ui.back_from_themes = false;
     }

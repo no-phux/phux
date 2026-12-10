@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-09",
+    "title": "Follow macOS text size and go narrower",
+    "body": "Rune follows the Mac's preferred text size and supports narrower windows. Keyboard Return and empty-session actions stay usable in constrained layouts."
+  },
+  {
+    "date": "2026-12-09",
     "title": "Undo closing panes, tabs and sessions",
     "body": "Reopen what you just closed with Undo Close. The setting covers panes, tabs and whole sessions."
   },

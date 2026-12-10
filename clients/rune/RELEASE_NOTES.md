@@ -1,6 +1,7 @@
-**Phux Rune 0.1.91**: 51 changes since 0.1.90.
+**Phux Rune 0.1.91**: 52 changes since 0.1.90.
 
 - Keep terminal controls above the on-screen keyboard even when a hardware keyboard is attached
+- Follow macOS text size and work in narrower windows
 - Undo closing panes, tabs and sessions
 - Explain when a jump host or computer needs key sign-in and point to phux pair
 - Keep the retry-failure banner settled on slower machines

@@ -107,7 +107,7 @@ fn phone_categories_search_close_and_back_have_44_point_targets() {
 
 #[test]
 fn minimum_desktop_rail_reveals_every_destination_by_tab_and_activates_it() {
-    let mut rt = runtime((640.0, 360.0), false);
+    let mut rt = runtime((520.0, 360.0), false);
     assert!(rt.accessibility_action("settings-appearance", Action::Focus, None));
     for category in Category::ALL {
         rt.frame(1.0);
@@ -399,7 +399,7 @@ fn settings_native_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (phone, size, name) in [
         (false, (1100, 720), "desktop"),
-        (false, (640, 360), "desktop-min"),
+        (false, (520, 360), "desktop-min"),
         (true, (393, 852), "phone"),
         (true, (320, 568), "small"),
     ] {

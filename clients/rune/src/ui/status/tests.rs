@@ -22,7 +22,7 @@ fn startup_keeps_one_message_until_the_first_terminal_is_ready() {
 
     for (phone, size, sidebar) in [
         (false, (1100.0, 720.0), true),
-        (false, (640.0, 360.0), false),
+        (false, (520.0, 360.0), false),
         (true, (320.0, 568.0), false),
     ] {
         let replica = Replica::new(80, 24, 1);
@@ -330,7 +330,8 @@ fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.state.sidebar_open = true;
-    rt.set_viewport((500.0, 700.0), 1.0);
+    // The smallest window the desktop allows, so the fold is reachable.
+    rt.set_viewport((crate::DESKTOP_MIN_SIZE.0, 700.0), 1.0);
     crate::test_support::drive::settle(&mut rt);
     assert!(rt.state.sidebar_narrow());
     assert_eq!(width(&rt), 0.0);

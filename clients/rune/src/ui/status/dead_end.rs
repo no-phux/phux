@@ -61,6 +61,7 @@ pub(super) fn desktop(
     let buttons = row()
         .w_full()
         .center()
+        .flex_wrap()
         .gap(t.space.s2)
         .pt(t.space.icon_gap)
         .children(Act::prioritized(acts).map(|act| act.button(t)));

@@ -4,6 +4,7 @@
 
 use super::Page;
 
+mod elsewhere;
 mod plugins;
 
 /// Render `docs/reference/files.md`.
@@ -75,6 +76,8 @@ pub(crate) fn page() -> Page {
          unset or empty:\n\n\
          ```\n\
          $XDG_STATE_HOME/<profile-dir>/\n\
+         ├── machine-id          # the machine this directory belongs to\n\
+         ├── machines/<id>/      # another machine's state, when this home is shared\n\
          ├── server.log          # the ONE server log, both spawn paths\n\
          ├── server.log.1..4     # older generations, rotated while live\n\
          ├── server-starts.log   # one line per server start (crash-loop check)\n\
@@ -104,6 +107,18 @@ pub(crate) fn page() -> Page {
          ├── service-wrapper.sh  # `phux service install --restore` wrapper\n\
          └── workspace.json      # `--restore` archive, kept current by `--autosave`\n\
          ```\n\n\
+         - `machine-id` names the first machine to use the state \
+           directory: its host name and `/etc/machine-id` on Linux, its \
+           hardware UUID on macOS. Another machine sharing the home (a \
+           network home directory) keeps its whole state directory in \
+           `machines/<its id>/` instead, so two hosts never open one \
+           SQLite store; the server log and `phux doctor` say so. A \
+           directory without the file is adopted in place, and nothing is \
+           moved. A machine renamed after the fact is another machine: \
+           write its new id into `machine-id` to keep the shared \
+           directory. Each organization store also holds \
+           `org/<store>.lock` while a server runs, and a second server, \
+           even on another machine, refuses to start on it.\n\
          - `server.log` is the canonical server log regardless of how \
            the server was started: the auto-spawn path redirects the \
            daemon's stderr here, and the service unit points its log \
@@ -223,26 +238,9 @@ pub(crate) fn page() -> Page {
            `workspace.json.autosave.tmp` and an atomic rename a few \
            seconds after the workspace changes, so a crash or power loss \
            leaves the latest layout. An archive that fails to \
-           restore is copied to `workspace.json.unrestored` first.\n\n\
-         ## Server bundle (macOS)\n\n\
-         The install script and `phux update` keep the signed server app \
-         under `~/Library/Application Support/sh.phux/Server`: \
-         `Versions/<release>/phux Server.app` and `Versions/Current`, a \
-         symlink to the release in use. The previous release is kept for \
-         `phux update --rollback`; older ones are removed. Servers start \
-         through `Versions/Current` when it holds the same build as the \
-         CLI, so macOS privacy grants survive updates \
-         ([macOS permissions](../install.md#macos-permissions)). It is not \
-         profile-scoped: a development build never runs it.\n\n\
-         ## Decided: not built\n\n\
-         A `server.pid` file and a `journal/` directory of per-pane PTY \
-         output for crash recovery are decided: not built. \
-         Neither path exists today; a crash loses every pane's \
-         scrollback. The `EVENT` stream is a separate, memory-bounded \
-         journal that carries no PTY bytes. Workspace \
-         archives are written only where `phux archive export` or \
-         `phux server --autosave` is pointed.\n",
+           restore is copied to `workspace.json.unrestored` first.\n\n",
     );
+    body.push_str(elsewhere::sections());
 
     body.push('\n');
     body.push_str(plugins::section());

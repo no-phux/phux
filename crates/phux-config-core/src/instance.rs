@@ -272,9 +272,35 @@ fn host_name() -> String {
 /// credentials.
 ///
 /// `$XDG_STATE_HOME/phux[-<profile>]`, else `$HOME/.local/state/phux[-…]`.
+/// A home shared with another machine that used it first puts this
+/// machine's state in `machines/<identity>/` inside it ([`machine`]).
 #[must_use]
 #[cfg(not(windows))]
 pub fn state_dir() -> PathBuf {
+    let shared = shared_state_dir();
+    #[cfg(unix)]
+    let shared = machine::scope(shared);
+    shared
+}
+
+/// Why this machine's state is not in the shared state directory, when it
+/// is not: the directory names another machine sharing this home.
+#[must_use]
+#[cfg(unix)]
+pub fn foreign_state_note() -> Option<String> {
+    machine::note(&shared_state_dir())
+}
+
+/// Always `None`: only Unix homes are shared between machines here.
+#[must_use]
+#[cfg(not(unix))]
+pub const fn foreign_state_note() -> Option<String> {
+    None
+}
+
+/// [`state_dir`] before it is scoped to a machine.
+#[cfg(not(windows))]
+fn shared_state_dir() -> PathBuf {
     let base = std::env::var_os("XDG_STATE_HOME")
         .filter(|v| !v.is_empty())
         .map_or_else(
@@ -366,6 +392,8 @@ pub(crate) fn user_segment() -> String {
         .unwrap_or_else(|| DEFAULT_PROFILE.to_owned())
 }
 
+#[cfg(unix)]
+pub mod machine;
 mod ssh_control;
 pub use ssh_control::ssh_control_dir;
 

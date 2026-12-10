@@ -188,6 +188,14 @@ impl Desk {
             self.focus_settings_search();
             return;
         }
+        // Close means what's in front: Settings, never the pane under it.
+        if modal == Modal::Settings
+            && matches!(action, Shortcut::CloseTerminal | Shortcut::CloseTab)
+        {
+            self.close_settings();
+            tx.blur();
+            return;
+        }
         if modal == Modal::Palette {
             tx.blur();
         }
