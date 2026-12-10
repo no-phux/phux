@@ -258,8 +258,14 @@ fn retry_fails() -> Recording {
         new.with_control(|control| control.fail("connect: no answer within the initial budget"));
         // The link has been down since the drop: pin that on the wall
         // clock the banner reads, as the drop above does, so a slow or
-        // fast runner never moves when it comes back.
-        rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
+        // fast runner never moves when it comes back. The next automatic
+        // retry is on that clock too: 2 s of real time after the failure,
+        // which a loaded runner reaches inside this cell, changing the
+        // banner's words in its last half second. Pin it past the cell.
+        rt.update(|d, _| {
+            d.link.down_for(std::time::Duration::from_secs(2));
+            d.link.retry_in(std::time::Duration::from_secs(60));
+        });
     });
     polled(&mut s, 1.5, &mut never_blank);
     let d = &s.run.rt.state;

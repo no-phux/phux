@@ -178,6 +178,12 @@ impl Link {
         self.down_since = Some(Instant::now().checked_sub(ago).unwrap());
     }
 
+    /// Render fixtures: the next automatic retry comes `after` from now.
+    #[cfg(test)]
+    pub(crate) fn retry_in(&mut self, after: Duration) {
+        self.retry_at = Some(Instant::now() + after);
+    }
+
     fn is_down_for(&self, wait: Duration) -> bool {
         self.down_since.is_some_and(|since| since.elapsed() >= wait)
     }
