@@ -68,8 +68,8 @@ Maintain:
   logs        Show where the logs live, or tail one
   report      Capture or list local bug reports [aliases: bug]
   config      Inspect, scaffold, and reload the config file
-  update      Update phux, keeping sessions alive
-  upgrade     Hot-swap the running server to the installed binary
+  update      Download and install a phux release
+  upgrade     Switch the running server to the installed binary
   version     Show this client's and the server's versions
   lua         Run Rex Lua configuration, plugins, and scripts
 
@@ -9077,7 +9077,7 @@ Examples:
 ## `phux update`
 
 ```text
-Update phux, keeping sessions alive
+Download and install a phux release
 
 Updates to the latest stable or next release. Downloads the release archive for
 this platform, verifies its published checksum, replaces the binaries
@@ -9142,13 +9142,12 @@ installed.
 ## `phux upgrade`
 
 ```text
-Hot-swap the running server to the installed binary
+Switch the running server to the installed binary
 
 Asks the server to snapshot every pane, re-exec the on-disk binary, and take its
-running panes back, so every session survives a binary update. Clients briefly
-disconnect and reconnect. Downloads nothing: `phux update` puts a new binary
-there first. A refusal the server marks as a passing race is retried for about
-five seconds.
+running panes back. Clients briefly disconnect and reconnect. Use `phux update`
+to download and install a new release. A refusal the server marks as a passing
+race is retried for about five seconds.
 
 Usage: phux upgrade [--close-agent-sessions] [--json]
 

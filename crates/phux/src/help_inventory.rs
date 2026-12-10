@@ -209,6 +209,34 @@ fn root_page_lists_the_core_verbs_and_points_at_the_rest() {
 }
 
 #[test]
+fn maintenance_help_distinguishes_release_install_from_server_handoff() {
+    let root_help = root_long_help();
+    for (verb, summary) in [
+        ("update", "Download and install a phux release"),
+        (
+            "upgrade",
+            "Switch the running server to the installed binary",
+        ),
+    ] {
+        assert!(
+            root_help.lines().any(|line| {
+                line.trim_start()
+                    .split_once(' ')
+                    .is_some_and(|(name, about)| name == verb && about.trim_start() == summary)
+            }),
+            "root help is missing the summary for {verb}"
+        );
+        let command = Cli::command()
+            .subcommands
+            .iter()
+            .find(|command| command.name == verb)
+            .expect("maintenance command");
+        let help = Cli::render_help(command, true).expect("maintenance help");
+        assert_eq!(help.lines().next(), Some(summary));
+    }
+}
+
+#[test]
 fn root_long_help_fits_eighty_columns() {
     let long = root_long_help();
     for line in long.lines() {
