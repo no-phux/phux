@@ -9,6 +9,7 @@ import fcntl
 import json
 import os
 import pty
+import re
 import select
 import shutil
 import signal
@@ -187,6 +188,9 @@ class Proof:
         for name, text in [("a.txt", "alpha"), ("b.txt", "bravo")]:
             (self.work / name).write_text(text + "\n")
         first = self.live()[0]
+        # As e2e.sh does: type only once the pane's shell prompts, or the
+        # command can reach it before it reads input.
+        self.wait(lambda: re.search(r"[#$%>] ", self.phux("snapshot", first)), "the pane's shell is ready")
         self.key(a, b"\r", .4)
         self.key(a, f"cd '{self.work}' && '{BIN}' --clean --cmd 'set splitright splitbelow' --listen '{self.nvim}' a.txt\r".encode())
         self.wait(lambda: "alpha" in self.phux("snapshot", first), "clean Neovim through real client A")

@@ -100,6 +100,8 @@ export function eventHasLabel(event: unknown, label: string): boolean {
  * script and the mirror manifests it reads are inputs.
  * `clients/phux-web/vendor/ghostty-vt.wasm` is not: the fixture creates its
  * own empty stand-in. `just/setup.just` is not: the job calls bun, not just.
+ * The job also builds and drives the Neovim plugin (`plugins/nvim/tests/check.sh`),
+ * so the plugin and its tests are inputs.
  */
 export const NATIVE_SETUP_PATHS = [
   ".github/workflows/ci.yml",
@@ -127,6 +129,7 @@ export const NATIVE_SETUP_PATHS = [
   "dev/zig-mirrors/build.zig.zon",
   "clients/phux-web/scripts/prepare-vt-wasm.mjs",
   "clients/phux-web/scripts/smoke-vt-wasm.mjs",
+  "plugins/nvim/**",
 ] as const;
 
 /**
