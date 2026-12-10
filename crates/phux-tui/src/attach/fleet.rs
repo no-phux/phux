@@ -66,13 +66,7 @@ pub(super) fn collect_pane_meta(
         .map(|(id, slot)| {
             // The label the pane's rule draws (`pane_label`): an agent's
             // task, else what runs and where, never a shell's prompt.
-            let title = phux_client_core::pane_label::pane_label(
-                None,
-                Some(slot.last_title.as_str()),
-                slot.foreground.as_deref(),
-                slot.cwd.as_deref(),
-            )
-            .filter(|title| !title.is_empty());
+            let title = slot.display_label();
             // Prefer the live cwd (refined by cwd_changed events); fall
             // back to the snapshot-seeded index the sidebar branch uses.
             let branch = slot

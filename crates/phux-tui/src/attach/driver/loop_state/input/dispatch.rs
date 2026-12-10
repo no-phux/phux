@@ -117,6 +117,7 @@ impl super::super::SessionLoop {
             &mut self.mirror.predict,
             &mut self.mirror.panes,
             &mut ctx,
+            &mut self.lua.float,
         )
         .await?;
         self.focus_history = ctx.focus_history;

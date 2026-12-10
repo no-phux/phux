@@ -122,6 +122,8 @@ pub enum ClientOp {
     OpenUrl(String),
     /// Open a floating pane.
     Float(Float),
+    /// Open a floating layer and return its ids after the popup starts.
+    NewLayer(Float),
     /// Close a floating pane by its layer id.
     CloseLayer(String),
     /// An action this vocabulary doesn't know; the client decides.
@@ -244,7 +246,7 @@ pub fn from_method(method: &str, args: &Args) -> Option<ClientOp> {
         "session.focus_next_window" => ClientOp::NextTab,
         "session.focus_previous_window" => ClientOp::PreviousTab,
         "session.zoom_block" => ClientOp::Zoom(args.get("zoomed").and_then(Value::as_bool)),
-        "session.new_layer" => ClientOp::Float(layer(args)),
+        "session.new_layer" => ClientOp::NewLayer(layer(args)),
         "session.close_layer" => ClientOp::CloseLayer(text(args, "layer_id")?),
         _ => return None,
     })
@@ -355,7 +357,7 @@ mod tests {
             "layout": {"block": {"flavor": "x", "label": "file-picker",
                 "options": {"command": ["sh", "-c", "fzf"], "cwd": "/tmp"}}},
         }));
-        let Some(ClientOp::Float(float)) = from_method("session.new_layer", &request) else {
+        let Some(ClientOp::NewLayer(float)) = from_method("session.new_layer", &request) else {
             panic!("not a float");
         };
         assert_eq!(float.command, vec!["sh", "-c", "fzf"]);

@@ -1,28 +1,23 @@
 //! Following phux's events for `rex.on`.
 //!
-//! Each `listen` starts a thread with its own runtime and connections: one
-//! follows the server-wide watch stream, and a one-second poll reads each
-//! listened Terminal's foreground process, since phux has no event for a
-//! change of it. A newer `listen`, or dropping the host, retires the
-//! thread at its next tick; a lost server is redialled every second.
+//! Each `listen` follows lifecycle events and pane occupant metadata. A new
+//! listener or a dropped host cancels the old stream, including an idle read.
 
-use std::cell::Cell;
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use phux_client::agent_meta::{RESOURCE_PANE_OCCUPANT_KEY, parse_pane_occupant};
+use phux_client::attach::AttachError;
 use phux_client::attach::connection::Connection;
 use phux_client::layout_ops::LayoutOps;
-use phux_client::watch::{FleetSubscription, WatchEvent, WatchItem};
-use phux_protocol::ids::{ResourceId, SessionKey};
-use phux_protocol::wire::frame::{AgentEvent, ArrangementOwner, Scope};
+use phux_protocol::ids::{ResourceId, ResourceKind, SessionKey};
+use phux_protocol::wire::frame::{AgentEvent, ArrangementOwner, FrameKind, Scope};
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 use serde_json::json;
+use tokio::sync::oneshot;
 
 use crate::host::{ApiError, EventSink, HostEvent, Listen};
 
@@ -32,15 +27,15 @@ mod translate;
 
 use translate::{Filter, Windows, event, translate, window_events};
 
-/// How often the foreground process is read, and a lost server redialled.
-const TICK: Duration = Duration::from_secs(1);
+/// Delay before redialling a lost server.
+const RETRY: Duration = Duration::from_secs(1);
 /// How long `listen` waits for the first subscription.
 const READY_WAIT: Duration = Duration::from_secs(5);
 
 /// Starts and retires event threads.
 #[derive(Debug, Default)]
 pub(super) struct Listener {
-    generation: Arc<AtomicU64>,
+    cancel: RefCell<Option<oneshot::Sender<()>>>,
 }
 
 impl Listener {
@@ -53,212 +48,200 @@ impl Listener {
         listen: &Listen,
         sink: EventSink,
     ) -> Result<(), ApiError> {
-        let mine = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let live = Live {
-            current: Arc::clone(&self.generation),
-            mine,
-        };
+        let (cancel, cancelled) = oneshot::channel();
         let socket = socket.to_path_buf();
         let filter = Filter::new(listen);
         let (ready, subscribed) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("phux-lua-events".to_owned())
-            .spawn(move || follow(&socket, &filter, &sink, &live, &ready))
+            .spawn(move || follow(&socket, &filter, &sink, &ready, cancelled))
             .map_err(|error| errors::internal(format!("starting the event thread: {error}")))?;
+        self.cancel.replace(Some(cancel));
         let _ = subscribed.recv_timeout(READY_WAIT);
         Ok(())
     }
 }
 
-impl Drop for Listener {
-    fn drop(&mut self) {
-        self.generation.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-/// Whether a thread's subscription is still the latest.
-struct Live {
-    current: Arc<AtomicU64>,
-    mine: u64,
-}
-
-impl Live {
-    fn is_current(&self) -> bool {
-        self.current.load(Ordering::SeqCst) == self.mine
-    }
-}
-
-/// Why a subscription ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum End {
-    /// The script is gone or a newer `listen` replaced this one.
-    Stop,
-    /// The server went away; dial again.
-    Retry,
-}
-
-fn follow(socket: &Path, filter: &Filter, sink: &EventSink, live: &Live, ready: &Sender<()>) {
+fn follow(
+    socket: &Path,
+    filter: &Filter,
+    sink: &EventSink,
+    ready: &Sender<()>,
+    cancelled: oneshot::Receiver<()>,
+) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
         return;
     };
-    let local = tokio::task::LocalSet::new();
-    local.block_on(&runtime, async {
-        while live.is_current() {
-            if run(socket, filter, sink, live, ready).await == End::Stop {
-                return;
-            }
-            tokio::time::sleep(TICK).await;
+    runtime.block_on(async {
+        tokio::select! {
+            _ = cancelled => {}
+            () = async {
+                while watch(socket, filter, sink, ready).await.is_err() {
+                    tokio::time::sleep(RETRY).await;
+                }
+            } => {}
         }
     });
 }
 
-/// One connection's worth of following.
-async fn run(
-    socket: &Path,
-    filter: &Filter,
-    sink: &EventSink,
-    live: &Live,
-    ready: &Sender<()>,
-) -> End {
-    let Ok(fleet) = phux_client::watch::subscribe_fleet(socket).await else {
-        return End::Retry;
-    };
-    let mut lookup = Lookup::new(socket);
-    lookup.prime().await;
-    let _ = ready.send(());
-    let ended = Rc::new(Cell::new(None));
-    let watch = tokio::task::spawn_local(watch(
-        fleet,
-        lookup,
-        (filter.clone(), sink.clone()),
-        Rc::clone(&ended),
-    ));
-    let end = poll(socket, filter, sink, live, &ended).await;
-    watch.abort();
-    end
-}
-
-/// Forwards the watch stream until the script is gone or the stream ends.
+/// Follow lifecycle and occupant changes on one ordered connection. Subscribe
+/// before enumerating so spawns during the state read also enter the stream.
 async fn watch(
-    mut fleet: FleetSubscription,
-    mut lookup: Lookup,
-    (filter, sink): (Filter, EventSink),
-    ended: Rc<Cell<Option<End>>>,
-) {
-    loop {
-        let item = fleet.recv_item().await;
-        let Ok(Some(item)) = item else {
-            ended.set(Some(End::Retry));
-            return;
-        };
-        let WatchItem::Event(event) = item else {
-            continue;
-        };
-        for event in lookup.events(&event).await {
-            if filter.admits(&event) && !sink.send(event) {
-                ended.set(Some(End::Stop));
-                return;
-            }
-        }
-    }
-}
-
-/// Reads foreground processes every tick until something ends this run.
-async fn poll(
     socket: &Path,
     filter: &Filter,
     sink: &EventSink,
-    live: &Live,
-    ended: &Cell<Option<End>>,
-) -> End {
-    let mut processes = Processes::new(socket);
-    let mut tick = tokio::time::interval(TICK);
+    ready_signal: &Sender<()>,
+) -> Result<(), AttachError> {
+    let mut stream = Connection::connect(socket).await?;
+    let (view, interleaved) = phux_client::watch::subscribe_server_on(&mut stream, None).await?;
+    let snapshot = view.into_snapshot_ignoring_degradation();
+    let mut lookup = Lookup::new(socket);
+    lookup.prime(&snapshot).await;
+    let mut pending = VecDeque::from(interleaved);
+    let mut occupants = Occupants::default();
+    occupants
+        .prime(&mut stream, &snapshot, &mut pending)
+        .await?;
+    let _ = ready_signal.send(());
     loop {
-        tick.tick().await;
-        if !live.is_current() {
-            return End::Stop;
-        }
-        if let Some(end) = ended.get() {
-            return end;
-        }
-        let Some(events) = processes.changes(filter).await else {
-            return End::Retry;
+        let frame = match pending.pop_front() {
+            Some(frame) => frame,
+            None => stream.recv().await?,
         };
-        if events.into_iter().any(|event| !sink.send(event)) {
-            return End::Stop;
-        }
-    }
-}
-
-/// The last foreground process seen in each Terminal.
-struct Processes {
-    socket: PathBuf,
-    conn: Option<Connection>,
-    last: HashMap<ResourceId, String>,
-}
-
-impl Processes {
-    fn new(socket: &Path) -> Self {
-        Self {
-            socket: socket.to_path_buf(),
-            conn: None,
-            last: HashMap::new(),
-        }
-    }
-
-    /// `terminal.process_changed` for each listened Terminal whose
-    /// foreground process changed since the last tick; `None` when the
-    /// server can't be read.
-    async fn changes(&mut self, filter: &Filter) -> Option<Vec<HostEvent>> {
-        if self.conn.is_none() {
-            self.conn = Some(Connection::connect(&self.socket).await.ok()?);
-        }
-        let conn = self.conn.as_mut()?;
-        let Ok(state) = phux_client::state::get_state_on(conn).await else {
-            self.conn = None;
-            return None;
-        };
-        let snapshot = state.into_snapshot_ignoring_degradation();
-        let mut out = Vec::new();
-        for session in &snapshot.sessions {
-            let session_id = ids::session_id(session);
-            if !filter.hears(Some(&session_id)) {
-                continue;
+        let events = match frame {
+            FrameKind::Event {
+                terminal,
+                event: agent,
+                ..
+            } => {
+                occupants
+                    .lifecycle(&mut stream, terminal.as_ref(), &agent)
+                    .await?;
+                lookup.events(&agent, terminal.as_ref()).await
             }
-            for info in view::session_blocks(&snapshot, session) {
-                let Some(name) = foreground(conn, &info.id).await else {
+            FrameKind::MetadataChanged {
+                scope: Scope::Resource(id),
+                key,
+                value,
+                ..
+            } if key == RESOURCE_PANE_OCCUPANT_KEY => {
+                let Some(name) = occupants.change(&id, value.as_deref()) else {
                     continue;
                 };
-                let previous = self.last.insert(info.id.clone(), name.clone());
-                if previous.is_some_and(|previous| previous != name) {
-                    out.push(event(
-                        "terminal.process_changed",
-                        Some(session_id.clone()),
-                        Some(ids::block_id(&info.id)),
-                        json!({ "foreground": { "name": name } }),
-                    ));
-                }
+                let Some(session) = lookup.session_of(&id).await else {
+                    continue;
+                };
+                vec![event(
+                    "terminal.process_changed",
+                    Some(session),
+                    Some(ids::block_id(&id)),
+                    json!({ "foreground": { "name": name } }),
+                )]
+            }
+            _ => continue,
+        };
+        for event in events {
+            if filter.admits(&event) && !sink.send(event) {
+                return Ok(());
             }
         }
-        Some(out)
     }
 }
 
-/// A Terminal's foreground process name, from phux's occupant record.
-async fn foreground(conn: &mut Connection, id: &ResourceId) -> Option<String> {
-    let reply = conn
-        .request_metadata(
-            1,
-            Scope::Resource(id.clone()),
-            RESOURCE_PANE_OCCUPANT_KEY.to_owned(),
-        )
-        .await
-        .ok()?;
-    let bytes = reply.into_parts().0.ok()??;
-    parse_pane_occupant(&bytes).map(|occupant| occupant.foreground)
+#[derive(Default)]
+struct Occupants {
+    names: HashMap<ResourceId, Option<String>>,
+}
+
+impl Occupants {
+    async fn prime(
+        &mut self,
+        stream: &mut Connection,
+        snapshot: &SessionSnapshot,
+        pending: &mut VecDeque<FrameKind>,
+    ) -> Result<(), AttachError> {
+        for resource in snapshot
+            .resources
+            .iter()
+            .filter(|info| info.kind == ResourceKind::Terminal)
+        {
+            let id = &resource.id;
+            self.subscribe(stream, id).await?;
+            let (answer, frames) = stream
+                .request_metadata(
+                    1,
+                    Scope::Resource(id.clone()),
+                    RESOURCE_PANE_OCCUPANT_KEY.to_owned(),
+                )
+                .await?
+                .into_parts();
+            pending.extend(frames);
+            // This level supersedes occupant frames that precede its reply.
+            // Keep lifecycle and other events in arrival order.
+            pending.retain(|frame| {
+                !matches!(frame,
+                FrameKind::MetadataChanged { scope: Scope::Resource(pane), key, .. }
+                    if pane == id && key == RESOURCE_PANE_OCCUPANT_KEY)
+            });
+            let initial = answer
+                .ok()
+                .flatten()
+                .as_deref()
+                .and_then(parse_pane_occupant);
+            self.names
+                .insert(id.clone(), initial.map(|record| record.foreground));
+        }
+        Ok(())
+    }
+
+    async fn subscribe(
+        &mut self,
+        stream: &mut Connection,
+        id: &ResourceId,
+    ) -> Result<(), AttachError> {
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.names.entry(id.clone()) {
+            stream
+                .send(&FrameKind::SubscribeMetadata {
+                    scope: Scope::Resource(id.clone()),
+                    key: RESOURCE_PANE_OCCUPANT_KEY.to_owned(),
+                })
+                .await?;
+            entry.insert(None);
+        }
+        Ok(())
+    }
+
+    async fn lifecycle(
+        &mut self,
+        stream: &mut Connection,
+        terminal: Option<&ResourceId>,
+        agent: &AgentEvent,
+    ) -> Result<(), AttachError> {
+        let Some(id) = terminal else { return Ok(()) };
+        match agent {
+            AgentEvent::ResourceSpawned {
+                kind: ResourceKind::Terminal,
+                ..
+            } => {
+                self.subscribe(stream, id).await?;
+            }
+            AgentEvent::ResourceClosed { .. } => {
+                self.names.remove(id);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn change(&mut self, id: &ResourceId, bytes: Option<&[u8]>) -> Option<String> {
+        let last = self.names.get_mut(id)?;
+        let name = parse_pane_occupant(bytes?)?.foreground;
+        let previous = last.replace(name.clone())?;
+        (previous != name).then_some(name)
+    }
 }
 
 /// What the watch stream's events need looked up: the session of each
@@ -295,20 +278,23 @@ impl Lookup {
             return None;
         };
         let snapshot = state.into_snapshot_ignoring_degradation();
-        for session in &snapshot.sessions {
-            let id = ids::session_id(session);
-            for info in view::session_blocks(&snapshot, session) {
-                self.sessions.insert(info.id.clone(), id.clone());
-            }
-        }
+        self.note_sessions(&snapshot);
         Some(snapshot)
     }
 
+    fn note_sessions(&mut self, snapshot: &SessionSnapshot) {
+        self.sessions.clear();
+        for session in &snapshot.sessions {
+            let id = ids::session_id(session);
+            for info in view::session_blocks(snapshot, session) {
+                self.sessions.insert(info.id.clone(), id.clone());
+            }
+        }
+    }
+
     /// Notes every session's windows, so later changes can be told apart.
-    async fn prime(&mut self) {
-        let Some(snapshot) = self.refresh().await else {
-            return;
-        };
+    async fn prime(&mut self, snapshot: &SessionSnapshot) {
+        self.note_sessions(snapshot);
         for session in &snapshot.sessions {
             if let Some(windows) = self.read_windows(session).await {
                 self.windows.insert(ids::session_id(session), windows);
@@ -336,17 +322,21 @@ impl Lookup {
     }
 
     /// The Rex events one watch event means.
-    async fn events(&mut self, watched: &WatchEvent) -> Vec<HostEvent> {
-        let block = watched.terminal.as_ref().map(ids::block_id);
-        let session = match &watched.terminal {
+    async fn events(
+        &mut self,
+        watched: &AgentEvent,
+        terminal: Option<&ResourceId>,
+    ) -> Vec<HostEvent> {
+        let block = terminal.map(ids::block_id);
+        let session = match terminal {
             Some(terminal) => self.session_of(terminal).await,
             None => None,
         };
-        let mut out = translate(&watched.event, block.as_deref(), session.as_deref());
+        let mut out = translate(watched, block.as_deref(), session.as_deref());
         if let AgentEvent::ArrangementChanged {
             owner: ArrangementOwner::Session(key),
             ..
-        } = &watched.event
+        } = watched
         {
             out.extend(self.window_changes(key).await);
         }

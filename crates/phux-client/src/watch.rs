@@ -26,7 +26,7 @@ mod resume;
 mod tests;
 
 pub use event::{EVENT_NAMES, WatchEvent, event_json, event_name};
-pub use fleet::{FleetSubscription, subscribe_fleet, subscribe_fleet_after};
+pub use fleet::{FleetSubscription, subscribe_fleet, subscribe_fleet_after, subscribe_server_on};
 pub use metadata::{CONTROLLER_EVENT, ControllerUpdate, PORTS_EVENT, PortsUpdate};
 pub use resume::{WatchOutcome, watch_fleet_resumable, watch_live_async, watch_resumable};
 

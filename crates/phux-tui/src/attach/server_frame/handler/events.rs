@@ -156,6 +156,13 @@ fn fold_org_event<W: crate::attach::RenderSink>(
                 ..FrameOutcome::default()
             };
         }
+        // Arrangement reads also carry the durable labels of their members.
+        AgentEvent::ResourceRenamed { .. } => {
+            return FrameOutcome {
+                arrangement_changed: true,
+                ..FrameOutcome::default()
+            };
+        }
         // A journal gap may have swallowed renames and arrangement changes.
         // A `SOURCE_GAP` is one pane's dropped events, not organization's.
         AgentEvent::JournalGap { .. } => {

@@ -10,7 +10,9 @@ use phux_config::keybind::ResolvedAction;
 use phux_lua::client::{ClientOp, Direction, Float};
 use phux_lua::worker::Request;
 use phux_lua::{Answer, ApiError, Level, Prompt};
-use serde_json::Value;
+use phux_protocol::ResourceId;
+use phux_protocol::wire::frame::{Command, CommandResult, FrameKind};
+use serde_json::{Value, json};
 
 use super::{AttachError, Connection, Notice, SidebarReservation, Step};
 use crate::render::overlay::{PromptOverlay, SelectItem, SelectList};
@@ -27,11 +29,13 @@ pub(in crate::attach::driver::loop_state) struct LuaState {
     pub(in crate::attach::driver::loop_state) asking_until: Option<Instant>,
     /// A pane a Lua call waits to focus.
     pub(in crate::attach::driver::loop_state) focus: Option<PendingFocus>,
+    pub(super) float: Option<PendingFloat>,
 }
 
 /// How long a focus waits for a pane to reach this client's layout.
 const FOCUS_WAIT: Duration = Duration::from_secs(2);
 mod admission;
+mod placement;
 mod requests;
 
 impl LuaState {
@@ -44,6 +48,7 @@ impl LuaState {
         }
         self.held.clear();
         self.focus = None;
+        self.float = None;
         self.asking_until = None;
     }
 }
@@ -72,9 +77,28 @@ const fn prompt_timeout(prompt: &Prompt) -> f64 {
 
 /// A client op as the actions that carry it out, and where its result goes.
 pub(in crate::attach::driver::loop_state) struct LuaOp {
-    pub(in crate::attach::driver::loop_state) actions: Vec<ResolvedAction>,
+    kind: LuaOpKind,
     scope: phux_lua::Scope,
     pub(in crate::attach::driver::loop_state) reply: Sender<Result<Value, ApiError>>,
+}
+
+enum LuaOpKind {
+    Actions(Vec<ResolvedAction>),
+    Move(Direction),
+    Float(ResolvedAction),
+    CloseLayer(ResourceId),
+}
+
+pub(super) struct PendingFloat {
+    request: u32,
+    reply: Sender<Result<Value, ApiError>>,
+    operation: FloatOperation,
+}
+
+#[derive(Clone, Copy)]
+enum FloatOperation {
+    Open,
+    Close,
 }
 
 fn action(name: &str, args: &[(&str, toml::Value)]) -> ResolvedAction {
@@ -253,6 +277,7 @@ impl super::SessionLoop {
             ClientOp::Palette => one("command-palette"),
             ClientOp::Float(float) => Ok(vec![popup(float, phux_lua::shim::install().as_deref())]),
             ClientOp::Move(_)
+            | ClientOp::NewLayer(_)
             | ClientOp::RenamePane
             | ClientOp::CloseLayer(_)
             | ClientOp::SendKey(_) => Err(ApiError::unsupported(&format!("{op:?}"))),
@@ -334,7 +359,7 @@ impl super::SessionLoop {
         match self.focus_block(&pending.block) {
             Ok(actions) => {
                 self.lua.ops.push(LuaOp {
-                    actions,
+                    kind: LuaOpKind::Actions(actions),
                     scope: pending.scope,
                     reply: pending.reply,
                 });
@@ -422,6 +447,7 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
         crate::attach::pane_state::PaneSlot,
     >,
     ctx: &mut super::DispatchCtx<'_>,
+    float: &mut Option<PendingFloat>,
 ) -> Result<bool, AttachError> {
     let mut layout_changed = false;
     for op in ops {
@@ -449,21 +475,39 @@ pub(in crate::attach::driver::loop_state) async fn run_ops<W: crate::attach::Ren
             )));
             continue;
         }
+        let opening = matches!(op.kind, LuaOpKind::Float(_));
+        let actions = match op.kind {
+            LuaOpKind::Actions(actions) => actions,
+            LuaOpKind::Float(action) => match placement::can_open(ctx) {
+                Ok(()) => vec![action],
+                Err(error) => {
+                    let _ = op.reply.send(Err(error));
+                    continue;
+                }
+            },
+            LuaOpKind::Move(direction) => {
+                let moved =
+                    placement::move_pane(&op.scope, focused_resource.as_ref(), direction, ctx);
+                layout_changed |= moved.as_ref().is_ok_and(|changed| *changed);
+                let _ = op.reply.send(moved.map(|_| Value::Null));
+                continue;
+            }
+            LuaOpKind::CloseLayer(id) => {
+                placement::close_layer(id, op.reply, ctx, conn, panes, float).await?;
+                continue;
+            }
+        };
         let ran = super::dispatch_resolved_actions(
             out,
             conn,
-            &op.actions,
+            &actions,
             focused_resource,
             predict,
             panes,
             ctx,
         )
         .await;
-        let reply = match &ran {
-            Ok(_) => Ok(Value::Null),
-            Err(error) => Err(ApiError::new("failed", error.to_string())),
-        };
-        let _ = op.reply.send(reply);
+        placement::answer_actions(&ran, opening, op.reply, ctx, float);
         layout_changed |= ran?;
     }
     Ok(layout_changed)

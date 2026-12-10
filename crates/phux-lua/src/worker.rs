@@ -16,7 +16,9 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::client::{ClientOp, from_action, from_method};
-use crate::host::{Answer, ApiError, Args, EventSink, Host, Level, Listen, Prompt, Scope};
+use crate::host::{
+    Answer, ApiError, Args, EventSink, Host, Level, Listen, Prompt, PromptText, Scope,
+};
 use crate::keys::{Chord, KeySpec};
 use crate::runtime::{ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, Runtime};
 
@@ -191,6 +193,34 @@ impl ClientHost {
         Ok(Value::Null)
     }
 
+    fn rename_pane(&self, scope: &Scope) -> Result<Value, ApiError> {
+        let block = scope
+            .block_id
+            .as_ref()
+            .ok_or_else(|| ApiError::bad_request("pane.rename: no pane is focused"))?;
+        let mut args = Args::new();
+        if let Some(session) = &scope.session_id {
+            args.insert("session_id".into(), session.clone().into());
+        }
+        args.insert("block_id".into(), block.clone().into());
+        let view = self.server.call("session.describe_block", args.clone())?;
+        let prompt = Prompt::Input(PromptText {
+            title: "Rename pane".into(),
+            placeholder: None,
+            value: view
+                .pointer("/block/label")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            confirm: None,
+            timeout: 3600.0,
+        });
+        let Answer::Text(label) = self.prompt(&prompt, scope) else {
+            return Ok(Value::Null);
+        };
+        args.insert("label".into(), label.into());
+        self.server.call("session.set_block_label", args)
+    }
+
     fn ask_client(&self, op: ClientOp, scope: &Scope) -> Result<Value, ApiError> {
         let (reply, answer) = mpsc::channel();
         if !self.outbox.send(Request::Client {
@@ -208,30 +238,24 @@ impl ClientHost {
 
 impl Host for ClientHost {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
+        let mut scope = Scope::new(crate::host::Origin::Api);
+        scope.session_id = args
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         if let Some(op) = from_method(method, &args) {
-            let mut scope = Scope::new(crate::host::Origin::Api);
-            scope.session_id = args
-                .get("session_id")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
             return self.ask_client(op, &scope);
         }
-        let focus = method == "session.new_split"
-            && args.get("focus").and_then(Value::as_bool) == Some(true);
+        let requested_focus = args.get("focus").and_then(Value::as_bool);
+        let focus = match method {
+            "session.new_window" => requested_focus.unwrap_or(true),
+            "session.new_split" => requested_focus.unwrap_or(false),
+            _ => false,
+        };
         let result = self.server.call(method, args)?;
-        if focus
-            && let Some(block) = result
-                .get("block_ids")
-                .and_then(Value::as_array)
-                .and_then(|ids| ids.first())
-                .and_then(Value::as_str)
-        {
-            // A split made by the server leaves everyone's focus alone; the
-            // person who asked for focus gets it from their own client.
-            let _ = self.ask_client(
-                ClientOp::FocusBlock(block.to_owned()),
-                &Scope::new(crate::host::Origin::Api),
-            );
+        if focus && let Some(block) = result.pointer("/block_ids/0").and_then(Value::as_str) {
+            // The server commits the layout. Only the caller's client takes focus.
+            let _ = self.ask_client(ClientOp::FocusBlock(block.to_owned()), &scope);
         }
         Ok(result)
     }
@@ -239,6 +263,7 @@ impl Host for ClientHost {
     fn perform(&self, action: &str, args: Args, scope: &Scope) -> Result<Value, ApiError> {
         match from_action(action, &args) {
             ClientOp::SendKey(chord) => self.send_key(&chord, scope),
+            ClientOp::RenamePane => self.rename_pane(scope),
             ClientOp::OpenUrl(url) => open_url(&url),
             op => self.ask_client(op, scope),
         }

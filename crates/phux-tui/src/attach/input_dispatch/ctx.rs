@@ -192,7 +192,7 @@ impl DispatchCtx<'_> {
     }
 
     /// Take the next client request id, advancing the driver's counter.
-    pub(super) const fn take_request_id(&mut self) -> u32 {
+    pub(in crate::attach) const fn take_request_id(&mut self) -> u32 {
         let request_id = *self.next_request_id;
         *self.next_request_id = request_id.wrapping_add(1);
         request_id

@@ -236,8 +236,7 @@ fn block_ids(blocks: &[ResourceId]) -> Vec<String> {
     blocks.iter().map(ids::block_id).collect()
 }
 
-/// `session.new_window`. phux keeps which window shows client-local, so
-/// the new window doesn't become active.
+/// `session.new_window`: create the tab before the calling client activates it.
 pub(super) async fn new_window(ctx: &mut Ctx, args: &Args) -> Result<Value, ApiError> {
     let found = ctx.session(args).await?;
     let spec = spec(args)?;

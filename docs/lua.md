@@ -89,15 +89,18 @@ phux keeps focus, zoom, and floating panes in each client:
 | `session.focus_block` | `focus-pane` |
 | `pane.zoom`, `session.zoom_block` | `toggle-zoom` |
 | `pane.resize` | `resize-pane` |
+| `pane.move`, `pane.move.left` ... | move the pane by swapping it with its neighbor |
+| `pane.rename` | prompt for a pane label |
 | `pane.send_key` | the key's bytes, typed into the pane |
 | `client.tab.*`, `session.focus_window` | `new-tab`, `select-tab`, ... |
 | `session.select` | `switch-session` |
-| `session.new_layer` | `popup` running the layer's first block |
+| `session.new_window` | create a tab and activate it in the calling client unless `focus = false` |
+| `session.new_layer` | open one popup running the layer's first block and return its `layer_id` and `block_ids` |
+| `session.close_layer` | close the popup identified by the returned `layer_id` |
 | `client.url.open` | the system's opener |
 | `rex.ui.pick`, `rex.ui.input` | a list, or a one-line prompt |
 
-`pane.move`, `pane.rename`, and closing a layer by id are not available. A
-question waits until no other question is on screen. It answers
+A question waits until no other question is on screen. It answers
 `cancelled` when you dismiss it, and `timeout` after its timeout, when it
 leaves the screen. Errors from an action show on the status bar.
 
@@ -113,17 +116,16 @@ phux lua do -e 'return rex.call("session.list")'
 ```
 
 `phux lua do` runs a script against the server, with `rex.on`, `rex.wait`,
-timers, and events. Run from inside a pane, it starts in that pane's
-session. A script has no client, so client actions fail with `no_client`.
+timers, and events. `terminal.process_changed` follows server updates to
+the pane's foreground process. A script run inside a pane starts in that
+pane's session. A script has no client, so client actions fail with `no_client`.
 
 ## What differs from Rex
 
 - Ids are phux's: `session:<key>`, `window:<session>/<tab>`, `block:<N>`
   (the pane's `PHUX_TERMINAL_ID`).
-- `session.new_window` does not make the new tab active.
 - `session.new_split` places a block only beside another block, not beside a
   split.
-- `terminal.process_changed` comes from a once-a-second check.
 - The client runs the file's top level twice on each load: once to read
   its keys, once on the Lua thread that runs its actions. Server calls fail
   on the first run.

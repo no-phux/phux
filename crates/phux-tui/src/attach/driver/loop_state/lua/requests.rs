@@ -66,23 +66,27 @@ impl super::super::SessionLoop {
             let _ = reply.send(Err(error));
             return;
         }
-        match self.lua_actions(&op) {
-            Ok(actions) => self.lua.ops.push(LuaOp {
-                actions,
-                scope,
-                reply,
-            }),
-            Err(error) if error.code == "not_found" => {
-                if let ClientOp::FocusBlock(block) = op {
-                    self.lua.focus = Some(PendingFocus {
-                        block,
-                        scope,
-                        reply,
-                        until: Instant::now() + FOCUS_WAIT,
-                    });
-                } else {
-                    let _ = reply.send(Err(error));
-                }
+        let kind = match &op {
+            ClientOp::Move(direction) => Ok(LuaOpKind::Move(*direction)),
+            ClientOp::NewLayer(args) => Ok(LuaOpKind::Float(popup(
+                args,
+                phux_lua::shim::install().as_deref(),
+            ))),
+            ClientOp::CloseLayer(id) => placement::parse_layer(id).map(LuaOpKind::CloseLayer),
+            _ => self.lua_actions(&op).map(LuaOpKind::Actions),
+        };
+        match kind {
+            Ok(kind) => self.lua.ops.push(LuaOp { kind, scope, reply }),
+            Err(error)
+                if error.code == "not_found"
+                    && let ClientOp::FocusBlock(block) = op =>
+            {
+                self.lua.focus = Some(PendingFocus {
+                    block,
+                    scope,
+                    reply,
+                    until: Instant::now() + FOCUS_WAIT,
+                });
             }
             Err(error) => {
                 let _ = reply.send(Err(error));

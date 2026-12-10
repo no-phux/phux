@@ -88,6 +88,20 @@ impl super::SessionLoop {
                 (None, initial, false)
             }
         };
+        if let Some(placement) = self
+            .arrangement
+            .as_ref()
+            .and_then(|link| link.action_placement(conn))
+        {
+            for (id, title) in placement.pane_titles() {
+                if let Some(slot) = self.mirror.panes.get_mut(id)
+                    && &slot.user_title != title
+                {
+                    slot.user_title.clone_from(title);
+                    repaint.raise_full();
+                }
+            }
+        }
         if document.is_none() && !initial {
             if geometry_reset {
                 if let Some(previous) = prev_rects.as_ref() {

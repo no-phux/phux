@@ -363,3 +363,44 @@ fn a_missing_server_is_an_error_not_a_hang() {
     let error = PhuxHost::connect(Path::new("/nonexistent/phux.sock")).unwrap_err();
     assert_eq!(error.code, "internal");
 }
+
+#[test]
+fn lua_process_changed_follows_foreground_changes_on_a_live_pane() {
+    let server = Server::start();
+    let host = server.host();
+    let created = call(
+        &host,
+        "session.create",
+        json!({"label": "lua-process", "initial_windows": [{
+            "layout": {"block": {"options": {"command": ["/bin/sh", "-i"], "cwd": "/"}}},
+        }]}),
+    );
+    let session = created["session_id"].as_str().unwrap();
+    let block = created["initial_windows"][0]["block_ids"][0]
+        .as_str()
+        .unwrap();
+    eventually(
+        &host,
+        "com.superlogical.terminal.process",
+        &json!({"block_id": block}),
+        |process| process["foreground"]["name"] == "sh",
+    );
+
+    let (sender, events) = mpsc::channel();
+    host.listen(
+        &Listen::Sessions(vec![session.to_owned()]),
+        EventSink(sender),
+    )
+    .unwrap();
+    call(
+        &host,
+        "com.superlogical.terminal.write",
+        json!({"block_id": block, "data": "/bin/sleep 3\n"}),
+    );
+    let started = next_event(&events, "terminal.process_changed");
+    assert_eq!(started.session_id.as_deref(), Some(session));
+    assert_eq!(started.block_id.as_deref(), Some(block));
+    assert_eq!(started.fields["foreground"]["name"], "sleep");
+    let returned = next_event(&events, "terminal.process_changed");
+    assert_eq!(returned.fields["foreground"]["name"], "sh");
+}

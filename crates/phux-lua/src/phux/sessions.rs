@@ -52,7 +52,19 @@ pub(super) async fn list_blocks(ctx: &mut Ctx, args: &Args) -> Result<Value, Api
 pub(super) async fn describe_block(ctx: &mut Ctx, args: &Args) -> Result<Value, ApiError> {
     let found = ctx.session(args).await?;
     let info = find_block(&found.snapshot, args::required(args, "block_id")?)?;
-    let arranged = ctx.arranged(found.session.id).await?;
+    let arranged = ctx.read_arrangement(found.session.id).await?;
+    let doc = arranged.as_ref().map(|read| &read.document);
+    let empty = phux_client::layout::ArrangementDoc::default();
     let token = super::ids::session_token(&found.session);
-    Ok(json!({ "block": view::listed_block(info, &token, &arranged.doc) }))
+    let mut block = view::listed_block(info, &token, doc.unwrap_or(&empty));
+    if let Some(name) = arranged.as_ref().and_then(|read| {
+        read.members
+            .iter()
+            .find(|record| record.live.as_ref() == Some(&info.id))?
+            .name
+            .as_deref()
+    }) {
+        block["label"] = name.into();
+    }
+    Ok(json!({ "block": block }))
 }

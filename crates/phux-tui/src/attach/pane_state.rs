@@ -147,6 +147,8 @@ pub(super) struct PaneSlot {
     pub cwd: Option<String>,
     /// The last command's OSC-133 exit code, for the `exit` widget.
     pub last_exit: Option<i32>,
+    /// The user-set title from the resource inventory.
+    pub user_title: Option<String>,
     /// The cached OSC 0/2 title (empty ⇒ none): the only identity a plain
     /// agent CLI emits, diffed so a change refreshes the chrome.
     pub last_title: String,
@@ -214,6 +216,7 @@ impl PaneSlot {
             sync_output_dirty: false,
             cwd: None,
             last_exit: None,
+            user_title: None,
             last_title: String::new(),
             slot_tab: None,
             foreground: None,
@@ -225,6 +228,16 @@ impl PaneSlot {
             floating: None,
             input_origin: None,
         })
+    }
+
+    /// The name shown in pane chrome and lists.
+    pub(super) fn display_label(&self) -> Option<String> {
+        phux_client_core::pane_label::pane_label(
+            self.user_title.as_deref(),
+            Some(self.last_title.as_str()),
+            self.foreground.as_deref(),
+            self.cwd.as_deref(),
+        )
     }
 
     /// Start (or restart) the origin badge.
@@ -287,13 +300,7 @@ pub(super) fn pane_label<'a>(
     id: &ResourceId,
 ) -> Option<crate::render::chrome::dividers::PaneLabel<'a>> {
     let (key, slot) = panes.get_key_value(id)?;
-    let text = phux_client_core::pane_label::pane_label(
-        None,
-        Some(slot.last_title.as_str()),
-        slot.foreground.as_deref(),
-        slot.cwd.as_deref(),
-    )
-    .unwrap_or_default();
+    let text = slot.display_label().unwrap_or_default();
     Some(crate::render::chrome::dividers::PaneLabel {
         text: Cow::Owned(text),
         slot_tab: slot.slot_tab,
@@ -380,19 +387,13 @@ fn window_label(
     if !auto_named(name) {
         return name.to_owned();
     }
-    focus
-        .and_then(|fid| agent_meta.get(fid))
-        .map(|record| record.name.clone())
+    slot.and_then(|slot| slot.user_title.clone())
         .or_else(|| {
-            slot.and_then(|slot| {
-                phux_client_core::pane_label::pane_label(
-                    None,
-                    Some(slot.last_title.as_str()),
-                    slot.foreground.as_deref(),
-                    slot.cwd.as_deref(),
-                )
-            })
+            focus
+                .and_then(|fid| agent_meta.get(fid))
+                .map(|record| record.name.clone())
         })
+        .or_else(|| slot.and_then(PaneSlot::display_label))
         .unwrap_or_else(|| name.to_owned())
 }
 

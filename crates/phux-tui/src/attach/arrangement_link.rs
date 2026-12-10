@@ -62,6 +62,15 @@ pub(in crate::attach) struct ActionPlacement {
 }
 
 impl ActionPlacement {
+    /// User titles for live members of the arrangement's session.
+    pub(in crate::attach) fn pane_titles(
+        &self,
+    ) -> impl Iterator<Item = (&phux_protocol::ResourceId, &Option<String>)> {
+        self.members
+            .iter()
+            .filter_map(|pane| Some((pane.live.as_ref()?, &pane.name)))
+    }
+
     /// Cached presentation identity, never a grant of execution authority.
     pub(in crate::attach) fn matches_arrangement(
         &self,

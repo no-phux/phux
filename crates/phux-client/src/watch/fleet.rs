@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::{AgentEvent, FrameKind};
 use crate::agent_meta::AgentRecord;
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::state::get_state_on_with_interleaved;
+use crate::state::{StateView, get_state_on_with_interleaved};
 
 use super::metadata::{agent_update, server_record_item, subscribe_records};
 use super::{WatchEvent, WatchItem};
@@ -145,18 +145,31 @@ pub async fn subscribe_fleet_after(
     subscribe_fleet_on(Connection::connect(socket).await?, after_seq).await
 }
 
+/// Subscribe to server-wide events, then read the state without dropping
+/// events that arrive during enumeration.
+///
+/// # Errors
+///
+/// Returns [`AttachError`] if sending the subscription or reading state fails.
+pub async fn subscribe_server_on(
+    conn: &mut Connection,
+    after_seq: Option<u64>,
+) -> Result<(StateView, Vec<FrameKind>), AttachError> {
+    conn.send(&FrameKind::SubscribeEvents {
+        terminal: None,
+        after_seq,
+    })
+    .await?;
+    get_state_on_with_interleaved(conn).await
+}
+
 /// [`subscribe_fleet_after`] on a connection the caller already opened, so
 /// it can plan `after_seq` from that connection's server identity.
 pub(super) async fn subscribe_fleet_on(
     mut conn: Connection,
     after_seq: Option<u64>,
 ) -> Result<FleetSubscription, AttachError> {
-    conn.send(&FrameKind::SubscribeEvents {
-        terminal: None,
-        after_seq,
-    })
-    .await?;
-    let (view, interleaved) = get_state_on_with_interleaved(&mut conn).await?;
+    let (view, interleaved) = subscribe_server_on(&mut conn, after_seq).await?;
     let mut terminals: HashSet<ResourceId> = view
         .snapshot()
         .resources

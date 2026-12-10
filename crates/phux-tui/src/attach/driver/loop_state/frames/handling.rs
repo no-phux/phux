@@ -29,7 +29,11 @@ impl super::super::SessionLoop {
             defer_paint,
             previous_focus: self.focus_history.previous(),
         };
+        let float_result = self.lua.float_result(&frame);
         let mut outcome = handle_server_frame(&mut self.mirror, env, out, frame)?;
+        if let Some(answer) = float_result {
+            answer(&self.mirror.panes);
+        }
         self.plugin_sessions
             .observe_legacy_presentation(&self.mirror.workspace, &self.mirror.panes);
         if outcome.layout_replaced {

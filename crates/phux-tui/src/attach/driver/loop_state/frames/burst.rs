@@ -84,8 +84,11 @@ impl super::super::SessionLoop {
                 return Ok(exit);
             }
         }
-        self.finish_frame_burst(conn, out, sidebar, paint_now, &mut repaint)
-            .await
+        let result = self
+            .finish_frame_burst(conn, out, sidebar, paint_now, &mut repaint)
+            .await;
+        self.retry_lua_focus();
+        result
     }
 
     /// One frame of a burst: bind streams, fold peer replies, then apply it.
