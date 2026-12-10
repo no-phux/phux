@@ -290,4 +290,6 @@ pub fn is_addressable_agent_name(name: &str) -> bool {
 }
 
 #[cfg(test)]
+mod props;
+#[cfg(test)]
 mod tests;
