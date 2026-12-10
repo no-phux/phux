@@ -250,30 +250,27 @@ mod tests {
         );
     }
 
+    /// Labeled values, prefixed keys and flags lose the value, not the label.
     #[test]
     fn labeled_values_lose_the_value_not_the_label() {
-        assert_eq!(
-            redact("relay token=hunter2 refused"),
-            format!("relay token={REDACTED} refused")
-        );
-        assert_eq!(
-            redact(r#"{"secret": "s3cr3t", "name": "box"}"#),
-            format!(r#"{{"secret": "{REDACTED}", "name": "box"}}"#)
-        );
-        assert_eq!(
-            redact("Authorization: Bearer abc.def"),
-            format!("Authorization: Bearer {REDACTED}")
-        );
-        assert_eq!(redact("sent Bearer xyz"), format!("sent Bearer {REDACTED}"));
-        assert_eq!(
-            redact("PASSWORD=p4ss api_key: k"),
-            format!("PASSWORD={REDACTED} api_key: {REDACTED}")
-        );
-    }
-
-    #[test]
-    fn prefixed_keys_and_flags_lose_their_values() {
         for (line, expected) in [
+            (
+                "relay token=hunter2 refused",
+                "relay token=<redacted> refused",
+            ),
+            (
+                r#"{"secret": "s3cr3t", "name": "box"}"#,
+                r#"{"secret": "<redacted>", "name": "box"}"#,
+            ),
+            (
+                "Authorization: Bearer abc.def",
+                "Authorization: Bearer <redacted>",
+            ),
+            ("sent Bearer xyz", "sent Bearer <redacted>"),
+            (
+                "PASSWORD=p4ss api_key: k",
+                "PASSWORD=<redacted> api_key: <redacted>",
+            ),
             ("PHUX_WS_TOKENS=/etc/phux/ws", "PHUX_WS_TOKENS=<redacted>"),
             ("relay_token=abc123 ok", "relay_token=<redacted> ok"),
             (
@@ -283,13 +280,14 @@ mod tests {
             ("ran phux --token=abc123", "ran phux --token=<redacted>"),
             ("x-api-key: k3y", "x-api-key: <redacted>"),
             ("PHUX_TEST_TOKEN='t0k'", "PHUX_TEST_TOKEN='<redacted>'"),
+            ("café token=x ok", "café token=<redacted> ok"),
         ] {
             assert_eq!(redact(line), expected, "{line}");
         }
     }
 
     #[test]
-    fn keys_that_only_start_with_a_label_are_untouched() {
+    fn ordinary_diagnostics_and_lookalike_keys_are_untouched() {
         for line in [
             "tokens=3 pending",
             "token_count: 5",
@@ -297,40 +295,24 @@ mod tests {
             "--token-file /Users/me/.config/phux/box.token",
             "--token --verbose",
             "built from dec9d4550c1a2b3c4d5e6f708192a3b4c5d6e7f8",
-        ] {
-            assert_eq!(redact(line), line);
-        }
-    }
-
-    #[test]
-    fn registry_endpoint_passwords_are_hidden_but_routes_stay() {
-        assert_eq!(
-            redact("dial wss://user@realm:synthetic-secret@host:8787/x"),
-            format!("dial wss://{REDACTED}@host:8787/x")
-        );
-        assert_eq!(redact("ssh://alice@box:22"), "ssh://alice@box:22");
-        assert_eq!(redact("quic://host:8788"), "quic://host:8788");
-    }
-
-    #[test]
-    fn ordinary_diagnostics_are_untouched() {
-        for line in [
             "connection Attached -> Reconnecting epoch=3 error=None",
             "pairing token refused",
             "could not read token file /Users/me/.config/phux/box.token: denied",
             "server 0123456789abcdef0123456789abcdef attached",
             "phux_desktop::connection::reconnect_after_handoff_completed_cleanly",
             "/Users/me/Library/Application/Support/phux/very/deep/path/0123456789",
+            "ssh://alice@box:22",
+            "quic://host:8788",
         ] {
             assert_eq!(redact(line), line);
         }
     }
 
     #[test]
-    fn non_ascii_text_is_preserved() {
+    fn registry_endpoint_passwords_are_hidden_but_the_route_stays() {
         assert_eq!(
-            redact("café token=x ok"),
-            format!("café token={REDACTED} ok")
+            redact("dial wss://user@realm:synthetic-secret@host:8787/x"),
+            format!("dial wss://{REDACTED}@host:8787/x")
         );
     }
 }
