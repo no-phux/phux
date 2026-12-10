@@ -255,15 +255,7 @@ fn keyed_ceilings_survive_a_restart_from_the_persisted_store() {
     let mut after = ServerState::new();
     let mut store = SqliteOrgStore::open(&path).unwrap();
     let stored = store.load().unwrap().expect("persisted");
-    let org = phux_core::Org::restore(
-        stored.authority,
-        after.instance_id(),
-        stored.sessions,
-        stored.resources,
-        stored.arrangements,
-        stored.receipts,
-    )
-    .unwrap();
+    let org = stored.restore(after.instance_id()).unwrap();
     after.install_org(Box::new(store), org, true);
     let alpha = after.sessions().find_by_name("alpha").unwrap();
     assert!(

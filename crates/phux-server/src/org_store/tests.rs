@@ -99,18 +99,6 @@ fn reload(path: &Path) -> StoredOrg {
         .expect("written")
 }
 
-fn restore(stored: StoredOrg, instance: InstanceId) -> Org {
-    Org::restore(
-        stored.authority,
-        instance,
-        stored.sessions,
-        stored.resources,
-        stored.arrangements,
-        stored.receipts,
-    )
-    .unwrap()
-}
-
 #[test]
 fn intake_defaults_and_persisted_designation_names_keep_their_identity() {
     for name in ["intake", "inbox", "my queue"] {
@@ -178,7 +166,7 @@ fn a_fresh_file_loads_as_nothing_and_round_trips_commits() {
     let mut reopened = SqliteOrgStore::open(&path).unwrap();
     let stored = reopened.load().unwrap().expect("written");
     assert_eq!(stored.journal_seq, 7);
-    let back = restore(stored, registry.org().instance());
+    let back = stored.restore(registry.org().instance()).unwrap();
     assert_eq!(&back, registry.org());
 }
 
@@ -219,7 +207,7 @@ fn a_receipt_persists_env_hashes_not_plaintext() {
         .unwrap();
     assert!(record.contains("super-secret-value"));
     let reopened = reload(&path);
-    let back = restore(reopened, registry.org().instance());
+    let back = reopened.restore(registry.org().instance()).unwrap();
     let replay = phux_core::apply(&back, &create, &Actor::owner(), Stamp(1), &mut keys).unwrap();
     assert!(replay.replayed);
 }
@@ -388,7 +376,7 @@ fn an_undecodable_receipt_stays_claimed_and_stored_on_a_healthy_store() {
 
     // Whole-org writes and commits must not take the row away from the
     // binary that can read it.
-    let restored = restore(stored, registry.org().instance());
+    let restored = stored.restore(registry.org().instance()).unwrap();
     store.import(&restored).unwrap();
     store.commit(&Transition::default(), 9, Stamp(6)).unwrap();
     assert_eq!(store.count("receipts").unwrap(), 2);

@@ -71,7 +71,7 @@ fn a_stale_writer_cannot_resurrect_a_killed_session() {
         matches!(stale.load(), Err(StoreError::StaleWriter(_))),
         "a stale owner must reopen, not refresh itself"
     );
-    let back = restore(reload(&path), old.instance());
+    let back = reload(&path).restore(old.instance()).unwrap();
     assert!(back.session(&session.key).is_none());
     assert_eq!(&back, registry.org());
 }

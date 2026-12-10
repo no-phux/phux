@@ -214,15 +214,7 @@ fn install_loaded_sqlite(state: &mut ServerState, path: &std::path::Path) {
 
     let mut store = SqliteOrgStore::open(path).unwrap();
     let stored = store.load().unwrap().expect("populated");
-    let org = phux_core::Org::restore(
-        stored.authority,
-        state.instance_id(),
-        stored.sessions,
-        stored.resources,
-        stored.arrangements,
-        stored.receipts,
-    )
-    .unwrap();
+    let org = stored.restore(state.instance_id()).unwrap();
     state.install_org(Box::new(store), org, true);
 }
 

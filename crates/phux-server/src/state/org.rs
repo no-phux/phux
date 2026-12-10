@@ -234,15 +234,9 @@ impl ServerState {
             }
             return Ok(());
         };
-        Org::restore(
-            stored.authority,
-            self.instance_id(),
-            stored.sessions,
-            stored.resources,
-            stored.arrangements,
-            stored.receipts,
-        )
-        .map_err(|error| StoreError::Corrupt(error.to_string()))?;
+        stored
+            .restore(self.instance_id())
+            .map_err(|error| StoreError::Corrupt(error.to_string()))?;
         Ok(())
     }
 

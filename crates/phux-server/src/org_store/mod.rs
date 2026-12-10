@@ -18,7 +18,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use phux_core::{
-    Arrangement, Authority, OperationId, Org, Receipt, Resource, Session, Stamp, Transition,
+    Arrangement, Authority, InstanceId, InvariantViolation, OperationId, Org, Receipt, Resource,
+    Session, Stamp, Transition,
 };
 
 mod sqlite;
@@ -158,6 +159,24 @@ pub struct StoredOrg {
     pub unreadable_receipts: Vec<UnreadableReceipt>,
     /// The journal position of the last commit.
     pub journal_seq: u64,
+}
+
+impl StoredOrg {
+    /// Rebuild the organization these records describe for `instance`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvariantViolation`] when the records do not form a valid org.
+    pub fn restore(self, instance: InstanceId) -> Result<Org, InvariantViolation> {
+        Org::restore(
+            self.authority,
+            instance,
+            self.sessions,
+            self.resources,
+            self.arrangements,
+            self.receipts,
+        )
+    }
 }
 
 /// A stored receipt whose row this binary cannot decode, typically one a newer

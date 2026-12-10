@@ -137,15 +137,7 @@ fn a_hard_crash_cannot_recover_an_undurable_removal_intent() {
     let mut store = SqliteOrgStore::open(&dir.path().join("org.sqlite3")).unwrap();
     let stored = store.load().unwrap().unwrap();
     let mut restarted = ServerState::new();
-    let org = Org::restore(
-        stored.authority,
-        restarted.instance_id(),
-        stored.sessions,
-        stored.resources,
-        stored.arrangements,
-        stored.receipts,
-    )
-    .unwrap();
+    let org = stored.restore(restarted.instance_id()).unwrap();
     restarted.install_org(Box::new(store), org, true);
     restarted.reconcile_with(None, |_| panic!("settled activation must not probe"));
     restarted.retry_activation_reports();

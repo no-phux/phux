@@ -38,15 +38,7 @@ fn change_trigger(s: &mut ServerState, db: &rusqlite::Connection, sql: &str) {
     // Prove that before replacing the owner; never refresh a stale baseline.
     let mut store = SqliteOrgStore::open(std::path::Path::new(db.path().unwrap())).unwrap();
     let stored = store.load().unwrap().unwrap();
-    let org = phux_core::Org::restore(
-        stored.authority,
-        s.instance_id(),
-        stored.sessions,
-        stored.resources,
-        stored.arrangements,
-        stored.receipts,
-    )
-    .unwrap();
+    let org = stored.restore(s.instance_id()).unwrap();
     assert_eq!(&org, s.org());
     s.set_org_store(Box::new(store));
 }
