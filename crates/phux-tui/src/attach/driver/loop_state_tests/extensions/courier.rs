@@ -194,10 +194,18 @@ fn portable_real_pending_creation_is_owned_across_disable_and_drop_without_late_
                 drop(state);
             }
             assert_only_originals_remain(&mut control, &[&a, &b, &foreign]).await;
-            crate::attach::plugin_session::courier::recovery::run(socket.clone(), nonce).await;
-            tokio::time::timeout(Duration::from_secs(3), async {
+            // The dropped owner's spawned retirement can still hold its pin
+            // (it waits up to 2s for the session), and a recovery pass then
+            // correctly refuses a busy owner. Like each later attach, run
+            // another bounded pass until one finds the courier idle.
+            tokio::time::timeout(Duration::from_secs(10), async {
                 while path.exists() {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    crate::attach::plugin_session::courier::recovery::run(
+                        socket.clone(),
+                        nonce.clone(),
+                    )
+                    .await;
+                    tokio::time::sleep(Duration::from_millis(20)).await;
                 }
             })
             .await
