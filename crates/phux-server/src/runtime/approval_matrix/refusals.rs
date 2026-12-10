@@ -3,9 +3,11 @@
 
 use super::*;
 
+use crate::runtime::test_support::local;
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_viewer_or_non_signal_holder_cannot_decide() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = world(|_, beta| {
             vec![
                 (REQUESTER, vec!["observe,bind,?signal@global".to_owned()]),
@@ -65,26 +67,25 @@ async fn a_viewer_or_non_signal_holder_cannot_decide() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn local_mode_never_holds() {
-    LocalSet::new()
-        .run_until(async {
-            let state = SharedState::new();
-            state.with_mut(|s| {
-                s.config_mut().policy_engine = Arc::new(ScopedPolicy::local());
-                s.clients_mut().set_peer_identity(OBSERVER, owner_peer());
-            });
-            let owner = connect(&state, OBSERVER, TransportType::UnixSocket).await;
-            owner.send(&detach_all(HELD));
-            let result = owner.result(HELD).await;
-            assert!(matches!(result, CommandResult::OkWith(_)), "{result:?}");
-            assert!(state.with(|s| s.pending_approval_ids().is_empty()));
-            owner.finish().await;
-        })
-        .await;
+    local(async {
+        let state = SharedState::new();
+        state.with_mut(|s| {
+            s.config_mut().policy_engine = Arc::new(ScopedPolicy::local());
+            s.clients_mut().set_peer_identity(OBSERVER, owner_peer());
+        });
+        let owner = connect(&state, OBSERVER, TransportType::UnixSocket).await;
+        owner.send(&detach_all(HELD));
+        let result = owner.result(HELD).await;
+        assert!(matches!(result, CommandResult::OkWith(_)), "{result:?}");
+        assert!(state.with(|s| s.pending_approval_ids().is_empty()));
+        owner.finish().await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn pending_bound_refuses_the_65th_hold_with_resource_exhausted() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         let requester = connect(&world.state, REQUESTER, TransportType::Quic).await;
         for request_id in 1..=65 {
@@ -105,7 +106,7 @@ async fn pending_bound_refuses_the_65th_hold_with_resource_exhausted() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_held_signal_on_a_frame_is_refused_not_held() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         let requester = connect(&world.state, REQUESTER, TransportType::Quic).await;
         requester.send(&FrameKind::SetMetadata {
@@ -126,7 +127,7 @@ async fn a_held_signal_on_a_frame_is_refused_not_held() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn revocation_withdraws_the_requesters_holds() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         let watch = observer(&world.state).await;
         let requester = connect(&world.state, REQUESTER, TransportType::Quic).await;
@@ -146,7 +147,7 @@ async fn revocation_withdraws_the_requesters_holds() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_viewer_cannot_decide_a_held_close_tab_and_its_record_lists_the_terminals() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         let requester = connect(&world.state, REQUESTER, TransportType::Quic).await;
         let viewer = connect(&world.state, APPROVER, TransportType::Quic).await;
@@ -182,7 +183,7 @@ async fn a_viewer_cannot_decide_a_held_close_tab_and_its_record_lists_the_termin
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_server_wide_bound_refuses_with_resource_exhausted() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         world
             .state
@@ -208,7 +209,7 @@ async fn the_server_wide_bound_refuses_with_resource_exhausted() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_reaped_terminal_withdraws_its_holds_before_its_close() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let world = held_signal_world();
         let watch = observer(&world.state).await;
         let requester = connect(&world.state, REQUESTER, TransportType::Quic).await;

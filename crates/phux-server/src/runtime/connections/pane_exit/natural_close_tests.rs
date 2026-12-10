@@ -9,6 +9,7 @@ use crate::runtime::apps::terminal::test_support::{
     seeded_terminal, snapshot_bytes, vt,
 };
 use crate::runtime::handle_detach_terminal;
+use crate::runtime::test_support::local;
 use phux_protocol::caps::BootstrapStreamProfile;
 use phux_protocol::caps::{BootstrapLimits, ClientCapabilities};
 use phux_protocol::ids::BootstrapId;
@@ -220,28 +221,25 @@ async fn close_with_capacity(capacity: usize, limits: BootstrapLimits) {
 /// A fitting batch reserves the complete generation before publishing it.
 #[tokio::test(flavor = "current_thread")]
 async fn a_natural_close_captures_the_final_grid_before_close() {
-    tokio::task::LocalSet::new()
-        .run_until(close_with_capacity(8, BootstrapLimits::default()))
-        .await;
+    local(close_with_capacity(8, BootstrapLimits::default())).await;
 }
 
 /// A replacement larger than the mailbox streams several chunks; READY must
 /// still fence close, including a final marker split across codec chunks.
 #[tokio::test(flavor = "current_thread")]
 async fn an_oversized_final_generation_precedes_close() {
-    tokio::task::LocalSet::new()
-        .run_until(close_with_capacity(
-            1,
-            BootstrapLimits::new(7, 1024).unwrap(),
-        ))
-        .await;
+    local(close_with_capacity(
+        1,
+        BootstrapLimits::new(7, 1024).unwrap(),
+    ))
+    .await;
 }
 
 /// Poll the real pump into a blocked ordinary gap publication, then request
 /// natural close. Its old replacement must finish before the fresh EOF cut.
 #[tokio::test(flavor = "current_thread")]
 async fn close_waits_for_a_pump_parked_on_a_prior_gap_generation() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = Fixture::new();
         let (ctx, mut rx) = fixture.consumer(ClientId(1), 8);
         let client = ctx.client_id;
@@ -292,7 +290,7 @@ async fn close_waits_for_a_pump_parked_on_a_prior_gap_generation() {
 /// Closing one reader must not await an unrelated reader's full mailbox.
 #[tokio::test(flavor = "current_thread")]
 async fn a_healthy_subscriber_receives_final_close_while_another_is_blocked() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = Fixture::new();
         let (slow, mut slow_rx) = fixture.consumer(ClientId(1), 1);
         let (fast, mut fast_rx) = fixture.consumer(ClientId(2), 8);
@@ -323,7 +321,7 @@ async fn a_healthy_subscriber_receives_final_close_while_another_is_blocked() {
 /// fences a blocked final publisher, which must never add terminal frames.
 #[tokio::test(flavor = "current_thread")]
 async fn detaching_a_reaped_wire_aborts_final_publication_before_ack() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = Fixture::new();
         let client = ClientId(1);
         let (mut ctx, mut rx) = fixture.consumer(client, 1);
@@ -402,7 +400,7 @@ async fn detaching_a_reaped_wire_aborts_final_publication_before_ack() {
 /// label: decode its opaque payload and recover the actor's final title.
 #[tokio::test(flavor = "current_thread")]
 async fn a_native_final_checkpoint_is_decodable_before_close() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = Fixture::with_seed(b"FINAL_SCREEN\x1b]2;final-close-title\x07");
         let (mut ctx, mut rx) = fixture.consumer(ClientId(1), 1);
         ctx.profile = BootstrapStreamProfile::NativeState {

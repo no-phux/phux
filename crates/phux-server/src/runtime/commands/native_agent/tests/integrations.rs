@@ -1,5 +1,6 @@
 use super::*;
 use crate::runtime::test_support::error_code;
+use crate::runtime::test_support::local;
 
 fn launch(fx: &Fixture) -> NativeRequest {
     let session = fx.state.with(|s| {
@@ -19,7 +20,7 @@ fn launch(fx: &Fixture) -> NativeRequest {
 
 #[tokio::test(flavor = "current_thread")]
 async fn integration_revalidation_refuses_an_upgrade_sealed_during_resolution() {
-    tokio::task::LocalSet::new().run_until(async {
+    local(async {
     let fx = Fixture::new();
     let request = launch(&fx);
     let NativeRequest::LaunchIntegration { session, .. } = &request else {
@@ -38,7 +39,7 @@ async fn integration_revalidation_refuses_an_upgrade_sealed_during_resolution() 
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_integration_host_and_viewer_cannot_launch() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         let request = launch(&fx);
         let host = handle(&fx.context(fx.host), request.clone()).await;
@@ -56,7 +57,7 @@ async fn native_integration_host_and_viewer_cannot_launch() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn native_integration_stale_key_never_adopts_an_existing_session_name() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         let NativeRequest::LaunchIntegration {
             integration, cwd, ..

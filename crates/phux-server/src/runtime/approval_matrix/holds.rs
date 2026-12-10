@@ -218,16 +218,19 @@ async fn requester_disconnect_drops_its_holds() {
         let mut requester = connect(&world.state, REQUESTER, TransportType::Quic).await;
         requester.send(&kill(HELD, &world.alpha));
         requester.send(&detach_all(HELD + 1));
-        assert!(until_state(&world.state, |s| s.pending_approval_ids().len() == 2).await);
+        wait_until("two actions are held", || {
+            world.state.with(|s| s.pending_approval_ids().len() == 2)
+        })
+        .await;
         let ids = world
             .state
             .with(crate::state::ServerState::pending_approval_ids);
 
         requester.disconnect();
-        assert!(
-            until_state(&world.state, |s| s.pending_approval_ids().is_empty()).await,
-            "a disconnect withdraws every hold"
-        );
+        wait_until("a disconnect withdraws every hold", || {
+            world.state.with(|s| s.pending_approval_ids().is_empty())
+        })
+        .await;
         for id in ids {
             assert!(record(&world.state, id).is_none());
         }

@@ -1,8 +1,9 @@
 use super::*;
+use crate::runtime::test_support::local;
 
 #[tokio::test(flavor = "current_thread")]
 async fn routed_native_relaunch_retry_replays_without_rebinding_or_reexecuting() {
-    tokio::task::LocalSet::new().run_until(async {
+    local(async {
         let fx = Fixture::new();
         let operation = phux_protocol::ids::OperationId::new([97; 16]).unwrap();
         let (guardian, resource, expected) = fx.state.with_mut(|s| {
@@ -45,7 +46,7 @@ async fn routed_native_relaunch_retry_replays_without_rebinding_or_reexecuting()
 
 #[tokio::test(flavor = "current_thread")]
 async fn queued_is_not_admission_and_eventual_receipts_are_truthful() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         let generation = fx.ready().await;
         assert_eq!(
@@ -112,7 +113,7 @@ async fn queued_is_not_admission_and_eventual_receipts_are_truthful() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn revoked_queued_caller_is_refused_before_host_delivery_and_closed_source_stays_readable() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         fx.ready().await;
         assert_eq!(
@@ -153,7 +154,7 @@ async fn revoked_queued_caller_is_refused_before_host_delivery_and_closed_source
 
 #[tokio::test(flavor = "current_thread")]
 async fn provider_identity_is_durable_without_relaunch_or_lifetime_mutation() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         let before = fx
             .state
@@ -213,7 +214,7 @@ async fn provider_identity_is_durable_without_relaunch_or_lifetime_mutation() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn sealed_cut_refuses_new_input_and_preserves_same_publication_retry() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fx = Fixture::new();
         let generation = fx.ready().await;
         let before = fx.cut().await.base_seq;
@@ -248,7 +249,7 @@ async fn sealed_cut_refuses_new_input_and_preserves_same_publication_retry() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn generic_hooks_cannot_create_another_source_or_self_input_under_native_guardian() {
-    Box::pin(crate::runtime::test_support::local(async {
+    Box::pin(local(async {
         let fx = Fixture::new();
         fx.ready().await;
         assert_eq!(

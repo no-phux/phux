@@ -73,14 +73,12 @@ async fn a_held_terminate_runs_only_after_approval_and_never_after_denial() {
             !matches!(ran, CommandResult::Error { .. } | CommandResult::Refused(_)),
             "the approved kill ran: {ran:?}"
         );
-        assert!(
-            until_state(&world.state, |s| s
-                .registry()
-                .session_by_name("beta")
-                .is_none())
-            .await,
-            "the session is gone"
-        );
+        wait_until("the session is gone", || {
+            world
+                .state
+                .with(|s| s.registry().session_by_name("beta").is_none())
+        })
+        .await;
 
         requester.finish().await;
         approver.finish().await;

@@ -1,3 +1,4 @@
+use crate::runtime::test_support::local;
 use phux_protocol::forward::{
     ForwardDirection, ForwardListener, ForwardSpec, MAX_FORWARD_CLIENT_NAME_BYTES,
     MAX_FORWARD_LISTENERS_PER_CONNECTION,
@@ -84,71 +85,67 @@ fn an_announcement_names_where_it_listens_and_what_it_reaches() {
 
 #[tokio::test]
 async fn stopping_a_listener_from_another_connection_tells_its_owner() {
-    tokio::task::LocalSet::new()
-        .run_until(stopping_tells_the_owner())
-        .await;
+    local(stopping_tells_the_owner()).await;
 }
 
 /// The notice waits for room in the owner's mailbox rather than being lost.
 #[tokio::test]
 async fn a_stop_notice_waits_for_room_in_a_full_mailbox() {
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let state = SharedState::new();
-            let (out_tx, mut owner_events) = mpsc::channel(1);
-            let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
-            let (other, _) = client(&state, 2, "c");
-            let listener = announced(&owner, 8080);
-            out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
-            assert_eq!(stop(&other, listener.id), CommandResult::Ok);
-            assert!(matches!(
-                owner_events.recv().await,
-                Some(Outbound::Frame(FrameKind::Detach))
-            ));
-            assert!(matches!(
-                owner_events.recv().await,
-                Some(Outbound::Frame(FrameKind::Event {
-                    event: AgentEvent::ForwardStopped { .. },
-                    ..
-                }))
-            ));
-        })
-        .await;
+    local(async {
+        let state = SharedState::new();
+        let (out_tx, mut owner_events) = mpsc::channel(1);
+        let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
+        let (other, _) = client(&state, 2, "c");
+        let listener = announced(&owner, 8080);
+        out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
+        assert_eq!(stop(&other, listener.id), CommandResult::Ok);
+        assert!(matches!(
+            owner_events.recv().await,
+            Some(Outbound::Frame(FrameKind::Detach))
+        ));
+        assert!(matches!(
+            owner_events.recv().await,
+            Some(Outbound::Frame(FrameKind::Event {
+                event: AgentEvent::ForwardStopped { .. },
+                ..
+            }))
+        ));
+    })
+    .await;
 }
 
 /// However many listeners an owner loses while its mailbox is full, it has
 /// one delivery waiting, and hears of each in order once there is room.
 #[tokio::test]
 async fn stop_notices_to_one_owner_queue_behind_one_delivery() {
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let state = SharedState::new();
-            let (out_tx, mut owner_events) = mpsc::channel(1);
-            let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
-            let (other, _) = client(&state, 2, "c");
-            let ids: Vec<u64> = (1..=3).map(|port| announced(&owner, port).id).collect();
-            out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
-            for id in &ids {
-                assert_eq!(stop(&other, *id), CommandResult::Ok);
+    local(async {
+        let state = SharedState::new();
+        let (out_tx, mut owner_events) = mpsc::channel(1);
+        let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
+        let (other, _) = client(&state, 2, "c");
+        let ids: Vec<u64> = (1..=3).map(|port| announced(&owner, port).id).collect();
+        out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
+        for id in &ids {
+            assert_eq!(stop(&other, *id), CommandResult::Ok);
+        }
+        assert_eq!(super::owed_owners(&state), 1);
+        assert!(matches!(
+            owner_events.recv().await,
+            Some(Outbound::Frame(FrameKind::Detach))
+        ));
+        for id in &ids {
+            match owner_events.recv().await {
+                Some(Outbound::Frame(FrameKind::Event {
+                    event: AgentEvent::ForwardStopped { listener },
+                    ..
+                })) => assert_eq!(listener, *id),
+                other => panic!("expected forward_stopped, got {other:?}"),
             }
-            assert_eq!(super::owed_owners(&state), 1);
-            assert!(matches!(
-                owner_events.recv().await,
-                Some(Outbound::Frame(FrameKind::Detach))
-            ));
-            for id in &ids {
-                match owner_events.recv().await {
-                    Some(Outbound::Frame(FrameKind::Event {
-                        event: AgentEvent::ForwardStopped { listener },
-                        ..
-                    })) => assert_eq!(listener, *id),
-                    other => panic!("expected forward_stopped, got {other:?}"),
-                }
-            }
-            tokio::task::yield_now().await;
-            assert_eq!(super::owed_owners(&state), 0, "nothing is owed any more");
-        })
-        .await;
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(super::owed_owners(&state), 0, "nothing is owed any more");
+    })
+    .await;
 }
 
 async fn stopping_tells_the_owner() {

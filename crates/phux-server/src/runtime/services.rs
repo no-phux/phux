@@ -1,6 +1,7 @@
 //! Start server-owned background work and fold it into graceful shutdown.
 
 use crate::runtime::apps::InputLane;
+
 use crate::runtime::listeners::remote::connector_inner_tls;
 use crate::state::SharedState;
 use std::future::Future;
@@ -347,6 +348,7 @@ pub(in crate::runtime) async fn spawn_iroh_listener(
 mod tests {
     use super::drain_engines;
     use crate::runtime::apps::document::engine::{DocumentActor, TreeDocument};
+    use crate::runtime::test_support::local;
     use crate::state::SharedState;
     use std::cell::Cell;
     use std::rc::Rc;
@@ -396,15 +398,14 @@ mod tests {
                 });
             }
         };
-        tokio::task::LocalSet::new()
-            .run_until(async {
-                state.with_mut(|s| {
-                    s.spawn_resource_actor(first, first_bundle.handle, first_token, spawner)
-                        .unwrap();
-                });
-                drain_engines(&state).await;
-            })
-            .await;
+        local(async {
+            state.with_mut(|s| {
+                s.spawn_resource_actor(first, first_bundle.handle, first_token, spawner)
+                    .unwrap();
+            });
+            drain_engines(&state).await;
+        })
+        .await;
         assert!(torn_down.get(), "the late engine was not drained");
     }
 }

@@ -1,8 +1,9 @@
 use super::*;
+use crate::runtime::test_support::local;
 
 #[tokio::test(flavor = "current_thread")]
 async fn invalid_declared_custom_answer_does_not_reserve_the_question() {
-    tokio::task::LocalSet::new().run_until(async {
+    local(async {
         let fx = Fixture::new(); let generation = fx.ready().await;
         let mut ask = question("ask");
         ask.fields = serde_json::json!({"allow_custom_input":false});
@@ -20,86 +21,81 @@ async fn invalid_declared_custom_answer_does_not_reserve_the_question() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn local_answer_refusal_releases_only_its_exact_live_reservation() {
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            for case in [
-                "local",
-                "unknown",
-                "queued",
-                "admitted",
-                "completed",
-                "other-operation",
-                "other-activation",
-                "closed-question",
-                "submitted-then-unknown",
-            ] {
-                let fx = Fixture::new();
-                let generation = fx.ready().await;
-                fx.ask(generation, 2, "form").await;
-                let first = answer(serde_json::json!({"values":{"count":"1"}}));
-                assert_eq!(
-                    fx.disposition(fx.owner, 110, first.clone()).await,
-                    NativeDisposition::Queued
-                );
-                fx.receive(generation).await;
-                let complete = |disposition| fx.completion(generation, 110, disposition);
-                prepare_answer_reservation_case(&fx, generation, case).await;
-                if case != "unknown" {
-                    let receipt = fx
-                        .request(fx.host, complete(NativeDisposition::Refused))
-                        .await;
-                    if case == "completed" {
-                        assert!(matches!(receipt, CommandResult::Error { .. }));
-                    } else {
-                        assert_eq!(receipt, CommandResult::Ok);
-                    }
-                }
-                let corrected = answer(serde_json::json!({"values":{"count":1}}));
-                let result = fx.command(fx.owner, 111, corrected).await;
-                assert_eq!(
-                    result.disposition,
-                    if case == "local" {
-                        NativeDisposition::Queued
-                    } else {
-                        NativeDisposition::Refused
-                    },
-                    "{case}"
-                );
-                if case == "local" {
-                    // Replaying the old final refusal cannot remove the new responder.
-                    assert_eq!(
-                        fx.request(fx.host, complete(NativeDisposition::Refused))
-                            .await,
-                        CommandResult::Ok
-                    );
-                    assert_eq!(
-                        fx.disposition(fx.owner, 110, first).await,
-                        NativeDisposition::Refused
-                    );
-                    assert_eq!(
-                        fx.disposition(
-                            fx.owner,
-                            112,
-                            answer(serde_json::json!({"cancelled":true}))
-                        )
-                        .await,
-                        NativeDisposition::Refused
-                    );
-                    assert_eq!(
-                        fx.state
-                            .with(|s| s.native_agents().bindings[&fx.agent].answered["question-A"]),
-                        111
-                    );
+    local(async {
+        for case in [
+            "local",
+            "unknown",
+            "queued",
+            "admitted",
+            "completed",
+            "other-operation",
+            "other-activation",
+            "closed-question",
+            "submitted-then-unknown",
+        ] {
+            let fx = Fixture::new();
+            let generation = fx.ready().await;
+            fx.ask(generation, 2, "form").await;
+            let first = answer(serde_json::json!({"values":{"count":"1"}}));
+            assert_eq!(
+                fx.disposition(fx.owner, 110, first.clone()).await,
+                NativeDisposition::Queued
+            );
+            fx.receive(generation).await;
+            let complete = |disposition| fx.completion(generation, 110, disposition);
+            prepare_answer_reservation_case(&fx, generation, case).await;
+            if case != "unknown" {
+                let receipt = fx
+                    .request(fx.host, complete(NativeDisposition::Refused))
+                    .await;
+                if case == "completed" {
+                    assert!(matches!(receipt, CommandResult::Error { .. }));
                 } else {
-                    assert!(fx.state.with(|s| {
-                        s.native_agents().bindings[&fx.agent]
-                            .answered
-                            .contains_key("question-A")
-                    }));
+                    assert_eq!(receipt, CommandResult::Ok);
                 }
             }
-        })
-        .await;
+            let corrected = answer(serde_json::json!({"values":{"count":1}}));
+            let result = fx.command(fx.owner, 111, corrected).await;
+            assert_eq!(
+                result.disposition,
+                if case == "local" {
+                    NativeDisposition::Queued
+                } else {
+                    NativeDisposition::Refused
+                },
+                "{case}"
+            );
+            if case == "local" {
+                // Replaying the old final refusal cannot remove the new responder.
+                assert_eq!(
+                    fx.request(fx.host, complete(NativeDisposition::Refused))
+                        .await,
+                    CommandResult::Ok
+                );
+                assert_eq!(
+                    fx.disposition(fx.owner, 110, first).await,
+                    NativeDisposition::Refused
+                );
+                assert_eq!(
+                    fx.disposition(fx.owner, 112, answer(serde_json::json!({"cancelled":true})))
+                        .await,
+                    NativeDisposition::Refused
+                );
+                assert_eq!(
+                    fx.state
+                        .with(|s| s.native_agents().bindings[&fx.agent].answered["question-A"]),
+                    111
+                );
+            } else {
+                assert!(fx.state.with(|s| {
+                    s.native_agents().bindings[&fx.agent]
+                        .answered
+                        .contains_key("question-A")
+                }));
+            }
+        }
+    })
+    .await;
 }
 
 async fn prepare_answer_reservation_case(fx: &Fixture, generation: u64, case: &str) {

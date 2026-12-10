@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::test_support::local;
 use crate::state::SharedState;
 use phux_protocol::policy::{PeerIdentity, TransportType};
 
@@ -154,36 +155,35 @@ fn remote_delegated_disconnect_and_new_incarnation_cannot_reuse_a_proposal() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn exact_owner_approval_commits_once_and_identical_replay_never_starts_again() {
-    tokio::task::LocalSet::new()
-        .run_until(async {
-            let (ctx, resource, revision) = setup();
-            let approval = prepared(&ctx, resource, revision);
-            let first = approve(&ctx, &approval);
-            assert!(
-                matches!(
-                    first,
-                    CommandResult::Accepted { .. } | CommandResult::OkWith(_)
-                ),
-                "{first:?}"
-            );
-            let after = ctx.state.with(|s| {
-                s.org()
-                    .resource(&ow::core_resource_key(&resource))
-                    .unwrap()
-                    .clone()
-            });
-            assert!(matches!(
-                approve(&ctx, &approval),
-                CommandResult::Accepted { .. }
-            ));
-            assert_eq!(
-                ctx.state
-                    .with(|s| s.org().resource(&after.key).unwrap().clone()),
-                after
-            );
-            ctx.root_token.cancel();
-        })
-        .await;
+    local(async {
+        let (ctx, resource, revision) = setup();
+        let approval = prepared(&ctx, resource, revision);
+        let first = approve(&ctx, &approval);
+        assert!(
+            matches!(
+                first,
+                CommandResult::Accepted { .. } | CommandResult::OkWith(_)
+            ),
+            "{first:?}"
+        );
+        let after = ctx.state.with(|s| {
+            s.org()
+                .resource(&ow::core_resource_key(&resource))
+                .unwrap()
+                .clone()
+        });
+        assert!(matches!(
+            approve(&ctx, &approval),
+            CommandResult::Accepted { .. }
+        ));
+        assert_eq!(
+            ctx.state
+                .with(|s| s.org().resource(&after.key).unwrap().clone()),
+            after
+        );
+        ctx.root_token.cancel();
+    })
+    .await;
 }
 
 #[test]

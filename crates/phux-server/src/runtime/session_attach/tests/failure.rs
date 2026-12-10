@@ -2,9 +2,11 @@
 
 use super::*;
 
+use crate::runtime::test_support::local;
+
 #[tokio::test(flavor = "current_thread")]
 async fn oversized_document_rolls_back_every_kind_before_attached() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, true);
         let (agent, mut cuts) = agent_stub(&state, parent, session);
@@ -46,7 +48,7 @@ async fn oversized_document_rolls_back_every_kind_before_attached() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn malformed_explicit_agent_cut_refuses_without_stopping_documents() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, false);
         let (_, handle) = tree(&state, parent, session);
@@ -98,7 +100,7 @@ async fn malformed_explicit_agent_cut_refuses_without_stopping_documents() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn resource_closed_mid_capture_satisfies_the_barrier_without_stopping_documents() {
-    LocalSet::new().run_until(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, false);
         let (_, handle) = tree(&state, parent, session);

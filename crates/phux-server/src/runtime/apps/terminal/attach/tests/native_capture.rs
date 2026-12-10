@@ -1,6 +1,8 @@
 //! Native capture invalidation, vanished panes, and capacity failures.
 
 use super::*;
+
+use crate::runtime::test_support::local;
 use phux_terminal::actor::TerminalResource as _;
 
 /// A native capture the actor invalidates mid-flight (the last shell's
@@ -9,7 +11,7 @@ use phux_terminal::actor::TerminalResource as _;
 /// generation was lost or disconnected.
 #[tokio::test(flavor = "current_thread")]
 async fn an_invalidated_native_capture_waits_for_the_resync_instead_of_failing() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let (handle, _consumer_attach_rx, mut bootstrap_rx, mut publication_rx) =
             native_attach_handle();
         let (output, _keepalive) = tokio::sync::broadcast::channel(16);
@@ -102,7 +104,7 @@ async fn an_invalidated_native_capture_waits_for_the_resync_instead_of_failing()
 /// mapping disconnect `a_consumer_that_falls_behind...` mid-flood.
 #[tokio::test(flavor = "current_thread")]
 async fn a_pane_gone_before_its_replacement_publication_is_not_a_connection_fault() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let (handle, _consumer_attach_rx, mut bootstrap_rx, mut publication_rx) =
             native_attach_handle();
         let (output, _keepalive) = tokio::sync::broadcast::channel(16);
@@ -206,8 +208,6 @@ async fn native_capacity_failure_closes(attempts: &[bool]) {
 #[tokio::test(flavor = "current_thread")]
 async fn native_capacity_failure_on_a_fresh_or_replacement_attach_closes() {
     for attempts in [&[false][..], &[true, false]] {
-        tokio::task::LocalSet::new()
-            .run_until(native_capacity_failure_closes(attempts))
-            .await;
+        local(native_capacity_failure_closes(attempts)).await;
     }
 }

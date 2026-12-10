@@ -7,7 +7,6 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::policy::TransportType;
 use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
 use tokio::sync::mpsc;
-use tokio::task::LocalSet;
 use tokio_util::sync::CancellationToken;
 
 use super::dispatch::handle_client;

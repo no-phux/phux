@@ -87,6 +87,8 @@ mod tests {
 
     use super::*;
 
+    use crate::runtime::test_support::local;
+
     #[test]
     fn only_sgr_and_text_survive() {
         for (hostile, want) in [
@@ -130,45 +132,43 @@ mod tests {
         let terminal = phux_terminal_api::actor::TerminalResource::terminal(&bundle.handle)
             .expect("terminal")
             .clone();
-        tokio::task::LocalSet::new()
-            .run_until(async move {
-                tokio::task::spawn_local(bundle.actor.run());
-                terminal
-                    .resize
-                    .send(phux_terminal_api::actor::ResizeRequest {
-                        cols: 120,
-                        rows: 60,
-                        cell_px: None,
-                        resync_clients: false,
-                        resync_only: false,
-                        resync_for: None,
-                    })
-                    .await
-                    .expect("resize");
-                let (reply, screen) = oneshot::channel();
-                terminal
-                    .screen
-                    .send(phux_terminal_api::actor::ScreenRequest {
-                        pane: 1,
-                        scrollback: Some(0),
-                        cells: false,
-                        format: 0,
-                        reply,
-                    })
-                    .await
-                    .expect("request");
-                let Ok(phux_terminal_api::actor::ScreenReply::Projection(screen)) = screen.await
-                else {
-                    panic!("no screen");
-                };
-                assert_eq!(
-                    screen.scrollback,
-                    ["one", "two", "-- before the restart, now --"]
-                );
-                assert_eq!(screen.rows, 60);
-                assert!(screen.lines.iter().all(String::is_empty), "{screen:?}");
-                bundle.token.cancel();
-            })
-            .await;
+        local(async move {
+            tokio::task::spawn_local(bundle.actor.run());
+            terminal
+                .resize
+                .send(phux_terminal_api::actor::ResizeRequest {
+                    cols: 120,
+                    rows: 60,
+                    cell_px: None,
+                    resync_clients: false,
+                    resync_only: false,
+                    resync_for: None,
+                })
+                .await
+                .expect("resize");
+            let (reply, screen) = oneshot::channel();
+            terminal
+                .screen
+                .send(phux_terminal_api::actor::ScreenRequest {
+                    pane: 1,
+                    scrollback: Some(0),
+                    cells: false,
+                    format: 0,
+                    reply,
+                })
+                .await
+                .expect("request");
+            let Ok(phux_terminal_api::actor::ScreenReply::Projection(screen)) = screen.await else {
+                panic!("no screen");
+            };
+            assert_eq!(
+                screen.scrollback,
+                ["one", "two", "-- before the restart, now --"]
+            );
+            assert_eq!(screen.rows, 60);
+            assert!(screen.lines.iter().all(String::is_empty), "{screen:?}");
+            bundle.token.cancel();
+        })
+        .await;
     }
 }

@@ -1,13 +1,13 @@
 //! What a grant reports and inventories: `whoami`, `GET_STATE`, and
 //! `ATTACHED` snapshots.
 
+use crate::runtime::test_support::local;
 use bytes::BytesMut;
 use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ClientCapabilities, Compression};
 use phux_protocol::scope::TerminalScopeSet;
 use phux_protocol::wire::frame::{
     AttachTarget, Command, CommandResult, ErrorCode, FrameKind, TYPE_FRAME_COMPRESSED,
 };
-use tokio::task::LocalSet;
 
 use crate::policy::ConnectionGrant;
 use crate::runtime::test_support::{encode, hello, owner_peer};
@@ -20,7 +20,7 @@ use super::{
 
 #[tokio::test(flavor = "current_thread")]
 async fn whoami_reports_the_effective_grant() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["observe@global", "input@host:devbox"]);
         let outcome = exchange(
             &fixture.state,
@@ -45,7 +45,7 @@ async fn whoami_reports_the_effective_grant() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_narrowly_scoped_workload_reads_its_own_whoami() {
-    crate::runtime::test_support::local(async {
+    local(async {
         for (engine, ceiling) in [(Engine::Registry, None), (Engine::Fixed, Some(()))] {
             let fixture = fixture(engine, |t| match ceiling {
                 None => vec!["observe@host:x".to_owned()],
@@ -72,7 +72,7 @@ async fn a_narrowly_scoped_workload_reads_its_own_whoami() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn a_second_hello_on_a_paired_connection_still_closes() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["*@global"]);
         let outcome = exchange(
             &fixture.state,
@@ -88,7 +88,7 @@ async fn a_second_hello_on_a_paired_connection_still_closes() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn client_sent_frame_compressed_is_refused_at_decode() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["*@global"]);
         let inner = paste(&fixture.alpha, vec![b'a'; 16 * 1024]);
         let mut scratch = BytesMut::new();
@@ -119,24 +119,23 @@ async fn client_sent_frame_compressed_is_refused_at_decode() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn the_owner_socket_keeps_todays_behaviour() {
-    LocalSet::new()
-        .run_until(async {
-            // The default (`local`) engine gives the owner's socket the
-            // owner's grant: a wrong-direction frame still closes the
-            // connection, as it did before the guard existed.
-            let state = SharedState::new();
-            state.with_mut(|s| s.clients_mut().set_peer_identity(CLIENT, owner_peer()));
-            let outcome = exchange(
-                &state,
-                script(&[hello("scope-matrix"), FrameKind::Pong { nonce: 1 }]),
-                None,
-                |_| false,
-            )
-            .await;
-            assert!(outcome.closed);
-            assert_eq!(outcome.denials(None), 0, "{:?}", outcome.frames);
-        })
+    local(async {
+        // The default (`local`) engine gives the owner's socket the
+        // owner's grant: a wrong-direction frame still closes the
+        // connection, as it did before the guard existed.
+        let state = SharedState::new();
+        state.with_mut(|s| s.clients_mut().set_peer_identity(CLIENT, owner_peer()));
+        let outcome = exchange(
+            &state,
+            script(&[hello("scope-matrix"), FrameKind::Pong { nonce: 1 }]),
+            None,
+            |_| false,
+        )
         .await;
+        assert!(outcome.closed);
+        assert_eq!(outcome.denials(None), 0, "{:?}", outcome.frames);
+    })
+    .await;
 }
 
 /// `GET_STATE { SERVER }` over the client loop: a Group
@@ -144,7 +143,7 @@ async fn the_owner_socket_keeps_todays_behaviour() {
 /// and Terminal only; a grant without INVENTORY is refused.
 #[tokio::test(flavor = "current_thread")]
 async fn get_state_answers_with_only_what_the_grant_inventories() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = fixture(Engine::Fixed, |topology| {
             vec![format!("inventory@group:{}", topology.alpha_group)]
         });

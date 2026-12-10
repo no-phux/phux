@@ -1,3 +1,4 @@
+use crate::runtime::test_support::local;
 use std::time::Duration;
 
 use phux_protocol::forward::{ForwardChunk, ForwardDirection, ForwardListener, ForwardSpec};
@@ -14,11 +15,6 @@ use crate::runtime::test_support::expect_error_code as code;
 use crate::state::{ClientId, Outbound, SharedState};
 
 const IDLE: Duration = Duration::from_millis(50);
-
-/// Run `test` where the listener's accept tasks can be spawned.
-async fn local<F: Future<Output = ()>>(test: F) {
-    tokio::task::LocalSet::new().run_until(test).await;
-}
 
 fn client(state: &SharedState, id: u64) -> (CommandContext, mpsc::Receiver<Outbound>) {
     let (out_tx, out_rx) = mpsc::channel(8);

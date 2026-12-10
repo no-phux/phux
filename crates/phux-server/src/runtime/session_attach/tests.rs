@@ -1,12 +1,12 @@
 //! Actual HELLO/ATTACH dispatch with all four resource engines.
 
+use crate::runtime::test_support::local;
 use bytes::{Bytes, BytesMut};
 use phux_core::{Actor, LaunchSpec, SessionLifetime};
 use phux_protocol::caps::{BootstrapCapabilities, BootstrapStreamProfile};
 use phux_protocol::policy::TransportType;
 use std::io;
 use tokio::sync::{mpsc, oneshot};
-use tokio::task::LocalSet;
 
 use super::*;
 use crate::resource::{ResourceHandle, ResourceOutput};
@@ -309,7 +309,7 @@ async fn prefix(
 
 #[tokio::test(flavor = "current_thread")]
 async fn document_only_without_terminal_profile_and_reattach_are_live() {
-    LocalSet::new().run_until(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, false);
         state.with_mut(|s| s.config_mut().window_size = phux_config::WindowSize::Smallest);
@@ -340,7 +340,7 @@ async fn document_only_without_terminal_profile_and_reattach_are_live() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn mixed_four_kinds_defer_agent_stream_and_only_terminal_gets_a_lease() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, true);
         let (tree, handle) = tree(&state, parent, session);
@@ -427,7 +427,7 @@ async fn mixed_four_kinds_defer_agent_stream_and_only_terminal_gets_a_lease() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn mixed_without_terminal_profile_refuses_before_subscription_or_geometry() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, true);
         let (tree, _) = tree(&state, parent, session);
@@ -463,7 +463,7 @@ async fn mixed_without_terminal_profile_refuses_before_subscription_or_geometry(
 
 #[tokio::test(flavor = "current_thread")]
 async fn captured_document_output_waits_for_every_resource_ready() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, false);
         let (_, handle) = tree(&state, parent, session);

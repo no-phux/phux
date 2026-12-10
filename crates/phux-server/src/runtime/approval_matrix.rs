@@ -3,7 +3,7 @@
 //! observes the journal, as `phux watch` would.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_protocol::ids::{ApprovalId, ResourceId as WireResourceId};
 use phux_protocol::policy::TransportType;
@@ -12,11 +12,10 @@ use phux_protocol::wire::frame::{
     APPROVAL_APPROVE, APPROVAL_DENY, AgentEvent, ApprovalOutcome, CONFIG_RELOAD_KEY, Command,
     CommandResult, ErrorCode, FrameKind, Scope,
 };
-use tokio::task::LocalSet;
 use tokio_util::sync::CancellationToken;
 
 use super::test_support::{
-    Connection as Peer, PATIENCE, command, error_code, owner_peer, spawn_connection,
+    Connection as Peer, command, error_code, owner_peer, spawn_connection, wait_until,
     workload_identity,
 };
 use crate::policy::testing::{FnPolicy, scoped_grant};
@@ -200,27 +199,12 @@ fn decision(request_id: u32, id: ApprovalId, value: &[u8]) -> FrameKind {
     }
 }
 
-/// Whether `done` holds of the server state within the patience window.
-async fn until_state(
-    state: &SharedState,
-    done: impl Fn(&crate::state::ServerState) -> bool,
-) -> bool {
-    let deadline = Instant::now() + PATIENCE;
-    while Instant::now() < deadline {
-        if state.with(&done) {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    false
-}
-
 /// The one pending approval, once it exists.
 async fn the_pending_approval(state: &SharedState) -> ApprovalId {
-    assert!(
-        until_state(state, |s| s.pending_approval_ids().len() == 1).await,
-        "one action is held"
-    );
+    wait_until("one action is held", || {
+        state.with(|s| s.pending_approval_ids().len() == 1)
+    })
+    .await;
     state.with(|s| s.pending_approval_ids()[0])
 }
 

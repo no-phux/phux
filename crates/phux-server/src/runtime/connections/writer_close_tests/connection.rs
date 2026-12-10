@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::test_support::local;
 
 async fn client(
     reader: impl FrameReader + 'static,
@@ -26,7 +27,7 @@ async fn client(
 /// outlives it.
 #[tokio::test(flavor = "current_thread")]
 async fn eof_cancels_the_connection_token() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let token = CancellationToken::new();
         let eof = Feed::scripted_then_eof(Vec::new());
         client(eof, token.clone(), CancellationToken::new()).await;
@@ -55,20 +56,19 @@ async fn negotiated(frames: impl IntoIterator<Item = FrameKind>) -> (Vec<FrameKi
     };
     let feed = Feed::scripted_then_eof(script(std::iter::once(hello).chain(frames)));
     let recorder = Recorder::default();
-    LocalSet::new()
-        .run_until(Box::pin(handle_client(
-            feed,
-            recorder.clone(),
-            state,
-            client_id,
-            CancellationToken::new(),
-            CancellationToken::new(),
-            None,
-            TransportType::UnixSocket,
-            false,
-        )))
-        .await
-        .expect("clean close");
+    local(Box::pin(handle_client(
+        feed,
+        recorder.clone(),
+        state,
+        client_id,
+        CancellationToken::new(),
+        CancellationToken::new(),
+        None,
+        TransportType::UnixSocket,
+        false,
+    )))
+    .await
+    .expect("clean close");
     let decoded = recorder
         .slices()
         .iter()
@@ -136,7 +136,7 @@ impl FrameReader for PingBeforeHelloReader {
 /// which ends in ERROR, DETACHED, close.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn pre_hello_ping_cannot_reset_absolute_handshake_deadline() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let task = tokio::task::spawn_local(client(
             PingBeforeHelloReader { remaining: 8 },
             CancellationToken::new(),
@@ -159,7 +159,7 @@ async fn pre_hello_ping_cannot_reset_absolute_handshake_deadline() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn root_cancellation_flushes_server_shutdown_before_transport_close() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let root_token = CancellationToken::new();
         let task = tokio::task::spawn_local(client(
             Feed::scripted(Vec::new()),

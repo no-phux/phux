@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::runtime::test_support::local;
+
 fn watched_tree(
     state: &SharedState,
     parent: phux_core::ids::ResourceId,
@@ -128,28 +130,22 @@ async fn close_during_capture(kill: bool, cancel: bool) {
 
 #[tokio::test(flavor = "current_thread")]
 async fn actual_exit_watcher_waits_for_all_bootstraps_and_attach_ready() {
-    LocalSet::new()
-        .run_until(close_during_capture(false, false))
-        .await;
+    local(close_during_capture(false, false)).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn committed_kill_waits_for_aggregate_publication_without_delaying_its_reply() {
-    LocalSet::new()
-        .run_until(close_during_capture(true, false))
-        .await;
+    local(close_during_capture(true, false)).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn connection_cancellation_releases_close_fences_while_later_capture_is_parked() {
-    LocalSet::new()
-        .run_until(close_during_capture(false, true))
-        .await;
+    local(close_during_capture(false, true)).await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn cancellation_during_a_full_bootstrap_mailbox_releases_publication_fence() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let state = SharedState::new();
         let (session, parent) = parent(&state, false);
         let (_, handle) = watched_tree(&state, parent, session);

@@ -3,11 +3,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::runtime::test_support::local;
 use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
 use phux_protocol::policy::TransportType;
 use phux_protocol::wire::frame::{FrameKind, HistoryTombstoneReason};
-use tokio::task::LocalSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::hub::relay::{HubRelays, RelayHandle, RelayRequest};
@@ -105,7 +105,7 @@ async fn exchange_inspecting(
 
 #[tokio::test(flavor = "current_thread")]
 async fn local_focus_updates_activity_before_delivery_admission_but_after_authorization() {
-    crate::runtime::test_support::local(async {
+    local(async {
         for (leased, retained, authorized) in [
             (true, false, true),
             (false, false, true),
@@ -204,80 +204,78 @@ fn configure_focus_admission(
 
 #[tokio::test(flavor = "current_thread")]
 async fn satellite_frames_keep_scope_proxy_and_lease_gates_before_relay() {
-    LocalSet::new()
-        .run_until(async {
-            // Resize and ACK never acquire the input proxy/lease requirements.
-            for (scope, proxy, lease_holder, input_forwarded) in [
-                ("*@host:sat", false, None, false),
-                ("*@host:sat", false, Some(CLIENT), false),
-                ("*@host:sat", true, None, true),
-                ("*@host:sat", true, Some(CLIENT), true),
-                ("*@host:sat", true, Some(ClientId(22)), false),
-                ("*@host:other", true, None, false),
-            ] {
-                let state = SharedState::new();
-                let host = phux_protocol::ids::SatelliteHost::from("sat");
-                let (handle, mut mailbox) = RelayHandle::new(host.clone());
-                let relays = HubRelays::default();
-                relays.insert(handle);
-                state.with_mut(|s| {
-                    s.clients_mut().set_peer_identity(CLIENT, owner_peer());
-                    s.config_mut().policy_engine = Arc::new(FnPolicy::scoped(&[scope]));
-                    s.federation_mut().set_relays(relays);
-                    if proxy {
-                        s.federation_mut()
-                            .register_satellite_proxy_attach(CLIENT, host.clone(), 7);
-                    }
-                    if let Some(holder) = lease_holder {
-                        let (out, _rx) = tokio::sync::mpsc::channel(8);
-                        s.federation_mut()
-                            .set_satellite_lease(host.clone(), 7, holder, out);
-                    }
-                });
-                let output = exchange(
-                    &state,
-                    hello("resource-frame-host"),
-                    frames(ResourceId::satellite(host, 7)),
-                )
-                .await;
-                let forwarded = forwarded_frames(&mut mailbox, lease_holder);
-                let mut expected: Vec<_> =
-                    frames(ResourceId::local(7)).into_iter().take(3).collect();
-                if !input_forwarded {
-                    expected.remove(0);
+    local(async {
+        // Resize and ACK never acquire the input proxy/lease requirements.
+        for (scope, proxy, lease_holder, input_forwarded) in [
+            ("*@host:sat", false, None, false),
+            ("*@host:sat", false, Some(CLIENT), false),
+            ("*@host:sat", true, None, true),
+            ("*@host:sat", true, Some(CLIENT), true),
+            ("*@host:sat", true, Some(ClientId(22)), false),
+            ("*@host:other", true, None, false),
+        ] {
+            let state = SharedState::new();
+            let host = phux_protocol::ids::SatelliteHost::from("sat");
+            let (handle, mut mailbox) = RelayHandle::new(host.clone());
+            let relays = HubRelays::default();
+            relays.insert(handle);
+            state.with_mut(|s| {
+                s.clients_mut().set_peer_identity(CLIENT, owner_peer());
+                s.config_mut().policy_engine = Arc::new(FnPolicy::scoped(&[scope]));
+                s.federation_mut().set_relays(relays);
+                if proxy {
+                    s.federation_mut()
+                        .register_satellite_proxy_attach(CLIENT, host.clone(), 7);
                 }
-                // Normalization still happens before the satellite receives resize.
-                if let Some(FrameKind::ResizeTerminal { cell_px, .. }) = expected
-                    .iter_mut()
-                    .find(|frame| matches!(frame, FrameKind::ResizeTerminal { .. }))
-                {
-                    *cell_px = None;
+                if let Some(holder) = lease_holder {
+                    let (out, _rx) = tokio::sync::mpsc::channel(8);
+                    s.federation_mut()
+                        .set_satellite_lease(host.clone(), 7, holder, out);
                 }
-                if scope == "*@host:other" {
-                    expected.clear();
-                }
-                assert_eq!(
-                    forwarded, expected,
-                    "{scope}, proxy={proxy}, holder={lease_holder:?}"
-                );
-                if scope == "*@host:sat" {
-                    assert!(output.iter().any(|frame| matches!(
-                        frame,
-                        FrameKind::HistoryTombstone {
-                            reason: HistoryTombstoneReason::CodecFailure,
-                            ..
-                        }
-                    )));
-                    assert!(
-                        !output
-                            .iter()
-                            .any(|frame| matches!(frame, FrameKind::Error { .. })),
-                        "{output:?}"
-                    );
-                }
+            });
+            let output = exchange(
+                &state,
+                hello("resource-frame-host"),
+                frames(ResourceId::satellite(host, 7)),
+            )
+            .await;
+            let forwarded = forwarded_frames(&mut mailbox, lease_holder);
+            let mut expected: Vec<_> = frames(ResourceId::local(7)).into_iter().take(3).collect();
+            if !input_forwarded {
+                expected.remove(0);
             }
-        })
-        .await;
+            // Normalization still happens before the satellite receives resize.
+            if let Some(FrameKind::ResizeTerminal { cell_px, .. }) = expected
+                .iter_mut()
+                .find(|frame| matches!(frame, FrameKind::ResizeTerminal { .. }))
+            {
+                *cell_px = None;
+            }
+            if scope == "*@host:other" {
+                expected.clear();
+            }
+            assert_eq!(
+                forwarded, expected,
+                "{scope}, proxy={proxy}, holder={lease_holder:?}"
+            );
+            if scope == "*@host:sat" {
+                assert!(output.iter().any(|frame| matches!(
+                    frame,
+                    FrameKind::HistoryTombstone {
+                        reason: HistoryTombstoneReason::CodecFailure,
+                        ..
+                    }
+                )));
+                assert!(
+                    !output
+                        .iter()
+                        .any(|frame| matches!(frame, FrameKind::Error { .. })),
+                    "{output:?}"
+                );
+            }
+        }
+    })
+    .await;
 }
 
 fn forwarded_frames(
@@ -307,46 +305,43 @@ async fn unavailable_history_preserves_the_negotiated_codec_first_outcome() {
     use phux_protocol::caps::{
         BootstrapCapabilities, ClientCapabilities, EngineCodec, EngineFeatureSet,
     };
-    LocalSet::new()
-        .run_until(async {
-            for (caps, reason) in [
-                (
-                    ClientCapabilities::new(),
-                    HistoryTombstoneReason::CodecFailure,
-                ),
-                (
-                    ClientCapabilities::new().with_bootstrap(
-                        BootstrapCapabilities::new().with_native(
-                            EngineCodec::LibghosttySnapshotV1,
-                            EngineFeatureSet::required_native(),
-                        ),
-                    ),
-                    HistoryTombstoneReason::Released,
-                ),
-            ] {
-                let state = crate::runtime::apps::terminal::test_support::terminal_state();
-                state.with_mut(|s| s.clients_mut().set_peer_identity(CLIENT, owner_peer()));
-                let mut hello = hello("history-no-app");
-                if let FrameKind::Hello { client_caps, .. } = &mut hello {
-                    *client_caps = caps;
-                }
-                for id in [
-                    ResourceId::local(999),
-                    ResourceId::satellite("offline", 999),
-                ] {
-                    let history = frames(id.clone()).remove(3);
-                    let output = exchange(&state, hello.clone(), vec![history]).await;
-                    assert!(
-                        output.iter().any(|frame| matches!(frame,
-                            FrameKind::HistoryTombstone { terminal_id, reason: got, cursor, .. }
-                            if *terminal_id == id && *got == reason && cursor.as_ref() == b"cursor"
-                        )),
-                        "{output:?}"
-                    );
-                }
+    local(async {
+        for (caps, reason) in [
+            (
+                ClientCapabilities::new(),
+                HistoryTombstoneReason::CodecFailure,
+            ),
+            (
+                ClientCapabilities::new().with_bootstrap(BootstrapCapabilities::new().with_native(
+                    EngineCodec::LibghosttySnapshotV1,
+                    EngineFeatureSet::required_native(),
+                )),
+                HistoryTombstoneReason::Released,
+            ),
+        ] {
+            let state = crate::runtime::apps::terminal::test_support::terminal_state();
+            state.with_mut(|s| s.clients_mut().set_peer_identity(CLIENT, owner_peer()));
+            let mut hello = hello("history-no-app");
+            if let FrameKind::Hello { client_caps, .. } = &mut hello {
+                *client_caps = caps;
             }
-        })
-        .await;
+            for id in [
+                ResourceId::local(999),
+                ResourceId::satellite("offline", 999),
+            ] {
+                let history = frames(id.clone()).remove(3);
+                let output = exchange(&state, hello.clone(), vec![history]).await;
+                assert!(
+                    output.iter().any(|frame| matches!(frame,
+                        FrameKind::HistoryTombstone { terminal_id, reason: got, cursor, .. }
+                        if *terminal_id == id && *got == reason && cursor.as_ref() == b"cursor"
+                    )),
+                    "{output:?}"
+                );
+            }
+        }
+    })
+    .await;
 }
 
 /// `CLIPBOARD_REPLY` reaches the pane only from a client with input
@@ -355,7 +350,7 @@ async fn unavailable_history_preserves_the_negotiated_codec_first_outcome() {
 /// never by text.
 #[tokio::test(flavor = "current_thread")]
 async fn clipboard_replies_need_input_authority_and_a_known_selection() {
-    crate::runtime::test_support::local(async {
+    local(async {
         for (leased, authorized, selection, delivered) in [
             (false, true, b'c', true),
             (false, true, b'p', true),

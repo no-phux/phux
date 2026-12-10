@@ -150,10 +150,10 @@ async fn joins_past_the_per_connection_bound_are_refused_and_released_after() {
         requester.send(&keyed_kill(HELD, 0x7c));
         let id = the_pending_approval(&world.state).await;
         requester.send(&keyed_kill(HELD + 1, 0x7c));
-        assert!(
-            until_state(&world.state, |s| s.approvals_held_by(REQUESTER) == 2).await,
-            "the join counts"
-        );
+        wait_until("the join counts", || {
+            world.state.with(|s| s.approvals_held_by(REQUESTER) == 2)
+        })
+        .await;
         requester.send(&keyed_kill(HELD + 2, 0x7c));
         let refused = requester.result(HELD + 2).await;
         assert!(
@@ -169,10 +169,10 @@ async fn joins_past_the_per_connection_bound_are_refused_and_released_after() {
         approver.send(&decision(1, id, APPROVAL_APPROVE));
         let _ = requester.result(HELD).await;
         let _ = requester.result(HELD + 1).await;
-        assert!(
-            until_state(&world.state, |s| s.approvals_held_by(REQUESTER) == 0).await,
-            "every count is released"
-        );
+        wait_until("every count is released", || {
+            world.state.with(|s| s.approvals_held_by(REQUESTER) == 0)
+        })
+        .await;
         requester.finish().await;
         approver.finish().await;
     })

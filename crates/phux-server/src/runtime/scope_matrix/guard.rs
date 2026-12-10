@@ -1,13 +1,13 @@
 //! Denials at the guard: rate limits, the input lane, relays, and
 //! refusals that must not leak which check failed.
 
+use crate::runtime::test_support::local;
 use phux_protocol::ids::{InputOperationId, ResourceId as WireResourceId};
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::wire::frame::{
     Command, CommandResult, ErrorCode, FrameKind, MoveError, MoveResult, SpawnError, SpawnResult,
 };
-use tokio::task::LocalSet;
 
 use crate::runtime::test_support::hello;
 
@@ -18,7 +18,7 @@ use super::{
 
 #[tokio::test(flavor = "current_thread")]
 async fn denials_are_rate_limited_and_never_close_the_connection() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["observe@global"]);
         let mut frames = vec![hello("scope-matrix")];
         frames.extend((0..5).map(|_| paste(&fixture.alpha, b"x".to_vec())));
@@ -47,7 +47,7 @@ async fn denials_are_rate_limited_and_never_close_the_connection() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn apply_input_on_the_input_lane_is_guarded() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let apply = |terminal_id: WireResourceId| {
             command(
                 3,
@@ -97,7 +97,7 @@ async fn apply_input_on_the_input_lane_is_guarded() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn relayed_command_is_authorized_on_the_hub_before_forwarding() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let kill = command(
             5,
             Command::KillResource {
@@ -132,7 +132,7 @@ async fn relayed_command_is_authorized_on_the_hub_before_forwarding() {
 #[tokio::test(flavor = "current_thread")]
 async fn owner_addressed_spawn_with_disagreeing_payload_group_is_spawn_failed_after_authorization()
 {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = fixture(Engine::Fixed, |t| {
             vec![format!("create,bind@group:{}", t.alpha_group)]
         });
@@ -178,7 +178,7 @@ async fn owner_addressed_spawn_with_disagreeing_payload_group_is_spawn_failed_af
 
 #[tokio::test(flavor = "current_thread")]
 async fn denied_move_answers_with_its_own_refusal() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["observe@global"]);
         let moving = FrameKind::MoveResource {
             request_id: 6,
@@ -213,35 +213,34 @@ async fn denied_move_answers_with_its_own_refusal() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn absent_and_unauthorized_targets_get_the_same_denial() {
-    LocalSet::new()
-        .run_until(async {
-            let fixture = fixture(Engine::Fixed, |t| {
-                vec![format!("*@group:{}", t.alpha_group)]
-            });
-            let frames = [
-                hello("scope-matrix"),
-                get_screen(6, fixture.beta.clone()),
-                get_screen(7, WireResourceId::local(999)),
-            ];
-            let outcome = exchange(&fixture.state, script(&frames), None, |frames| {
-                has_result(6)(frames) && has_result(7)(frames)
-            })
-            .await;
-            let unauthorized = outcome.result(6);
-            let absent = outcome.result(7);
-            assert!(is_permission_denied(unauthorized), "{:?}", outcome.frames);
-            assert_eq!(
-                format!("{unauthorized:?}"),
-                format!("{absent:?}"),
-                "the reply must not tell an absent Terminal from a foreign one"
-            );
+    local(async {
+        let fixture = fixture(Engine::Fixed, |t| {
+            vec![format!("*@group:{}", t.alpha_group)]
+        });
+        let frames = [
+            hello("scope-matrix"),
+            get_screen(6, fixture.beta.clone()),
+            get_screen(7, WireResourceId::local(999)),
+        ];
+        let outcome = exchange(&fixture.state, script(&frames), None, |frames| {
+            has_result(6)(frames) && has_result(7)(frames)
         })
         .await;
+        let unauthorized = outcome.result(6);
+        let absent = outcome.result(7);
+        assert!(is_permission_denied(unauthorized), "{:?}", outcome.frames);
+        assert_eq!(
+            format!("{unauthorized:?}"),
+            format!("{absent:?}"),
+            "the reply must not tell an absent Terminal from a foreign one"
+        );
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "current_thread")]
 async fn handler_bypass_canary_unclassified_frame_is_denied() {
-    crate::runtime::test_support::local(async {
+    local(async {
         // Even every verb at Global does not open a default-deny row.
         let fixture = paired(&["*@global"]);
         let frames = [
@@ -264,7 +263,7 @@ async fn handler_bypass_canary_unclassified_frame_is_denied() {
 
 #[tokio::test(flavor = "current_thread")]
 async fn shutdown_is_denied_before_its_handler() {
-    crate::runtime::test_support::local(async {
+    local(async {
         let fixture = paired(&["signal@global"]);
         let outcome = exchange(
             &fixture.state,
