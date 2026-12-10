@@ -28,11 +28,21 @@ fn replay_with(
     residency: &mut KittyResidency,
     origin: (u16, u16),
 ) -> Vec<u8> {
+    replay_touched(source, residency, origin).1
+}
+
+/// One replay pass: whether it touched cells, and the bytes it wrote.
+fn replay_touched(
+    source: &GhosttyTerminal<'_, '_>,
+    residency: &mut KittyResidency,
+    origin: (u16, u16),
+) -> (bool, Vec<u8>) {
     let mut iter = PlacementIterator::new().expect("placement iterator");
     let mut out = Vec::new();
-    emit_kitty_graphics_replay(source, &mut iter, residency, &mut out, origin, (10, 5))
-        .expect("replay");
-    out
+    let touched =
+        emit_kitty_graphics_replay(source, &mut iter, residency, &mut out, origin, (10, 5))
+            .expect("replay");
+    (touched, out)
 }
 
 type ObservedPlacement = (u32, u32, bool, [u32; 8], i32, Option<(i32, i32)>);

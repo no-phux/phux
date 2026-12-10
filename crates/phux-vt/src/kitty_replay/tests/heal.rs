@@ -50,17 +50,7 @@ fn a_placeholder_only_resend_leaves_cells_alone() {
     ] {
         resend(&mut residency);
         assert!(sends(&residency).is_empty(), "owed, not held");
-        let mut iter = PlacementIterator::new().unwrap();
-        let mut out = Vec::new();
-        let touched = emit_kitty_graphics_replay(
-            &source,
-            &mut iter,
-            &mut residency,
-            &mut out,
-            (0, 0),
-            (10, 5),
-        )
-        .unwrap();
+        let (touched, out) = replay_touched(&source, &mut residency, (0, 0));
         assert!(!touched);
         assert_eq!(contains(&out, b"a=t,"), 1);
         assert_eq!(contains(&out, b"a=p,"), 1);
@@ -71,18 +61,7 @@ fn a_placeholder_only_resend_leaves_cells_alone() {
     source.vt_write(b"\x1b_Ga=p,i=8,c=1,r=1,C=1,q=2;\x1b\\");
     let _ = replay_with(&source, &mut residency, (0, 0));
     residency.resend(8);
-    let mut iter = PlacementIterator::new().unwrap();
-    let mut out = Vec::new();
-    assert!(
-        emit_kitty_graphics_replay(
-            &source,
-            &mut iter,
-            &mut residency,
-            &mut out,
-            (0, 0),
-            (10, 5)
-        )
-        .unwrap()
-    );
+    let (touched, out) = replay_touched(&source, &mut residency, (0, 0));
+    assert!(touched);
     assert_eq!(contains(&out, b"a=t,"), 1, "only the owed image");
 }

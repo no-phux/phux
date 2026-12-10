@@ -74,20 +74,8 @@ fn images_that_leave_the_pane_are_deleted_from_the_outer_terminal() {
     assert!(pixels(&target, 7).is_some() && pixels(&target, 8).is_some());
 
     source.vt_write(b"\x1b_Ga=d,d=I,i=7,q=2;\x1b\\\x1b_Ga=d,d=I,i=8,q=2;\x1b\\");
-    let mut iter = PlacementIterator::new().unwrap();
-    let mut out = Vec::new();
-    // Removing a classic placement reports that cells were touched.
-    assert!(
-        emit_kitty_graphics_replay(
-            &source,
-            &mut iter,
-            &mut residency,
-            &mut out,
-            (0, 0),
-            (10, 5)
-        )
-        .unwrap()
-    );
+    let (touched, out) = replay_touched(&source, &mut residency, (0, 0));
+    assert!(touched, "removing a classic placement touches cells");
     assert_eq!(contains(&out, b"a=d,d=I,i=7,"), 1);
     assert_eq!(contains(&out, b"a=d,d=I,i=8,"), 1);
     target.vt_write(&out);
