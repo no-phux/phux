@@ -19,9 +19,11 @@ mod regions;
 pub(super) mod selection;
 mod sequence;
 mod shortcuts;
+mod waiting;
 mod window_keys;
 pub(super) use list_nav::list_nav;
 pub(super) use modal::Modal;
+pub(super) use waiting::Waiting;
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
@@ -244,13 +246,16 @@ impl Desk {
 
     /// Send what a keyboard typed, drawn ahead of a remote server's echo.
     pub(super) fn send_typed(&mut self, typed: &Typed) {
-        if self.hold_typed(typed) {
+        if self.hold_typed(typed) || self.wait_behind(typed) {
             return;
         }
-        self.send_input(echo::guess(typed), |control, terminal| match typed {
+        let waits = self.send_input(echo::guess(typed), |control, terminal| match typed {
             Typed::Text(text) => control.send_text(terminal, text),
             Typed::Key(atom) => control.send_key(terminal, atom.clone()),
         });
+        if let Some(terminal) = waits {
+            self.start_waiting(terminal, typed);
+        }
     }
 
     /// Send typed input to the focused terminal, whole or not at all: it
@@ -261,20 +266,25 @@ impl Desk {
     /// `guess` is what the keys should put on screen. It is drawn at once
     /// on a terminal whose echo crosses a network (`[experimental]
     /// predictive-echo`), and the server's echo confirms or replaces it.
+    ///
+    /// The terminal when it only waits for its next generation (a resize's
+    /// replacement): nothing was sent or refused, and the caller may hold it.
+    #[must_use]
     pub(super) fn send_input(
         &mut self,
         guess: Option<&str>,
         send: impl Fn(&mut ControlPlane, &ResourceId) -> bool,
-    ) {
+    ) -> Option<ResourceId> {
         self.stop_coast();
         self.leave_copy_mode(false);
         if self.switch_covers() {
-            return self.say(NoticeKind::Info, INPUT_OPENING);
+            self.say(NoticeKind::Info, INPUT_OPENING);
+            return None;
         }
         let (Some(client), Some((terminal, Some(view)))) =
             (self.connection.client.clone(), self.keyboard())
         else {
-            return;
+            return None;
         };
         let terminal = terminal.clone();
         // Only this computer's server echoes inside a frame; anything else
@@ -290,8 +300,11 @@ impl Desk {
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());
         let delivered = client.with_control(|control| {
             if !control.input_ready(&terminal) {
+                if control.input_waits(&terminal) {
+                    return None;
+                }
                 client.trace_input(false);
-                return false;
+                return Some(false);
             }
             if behind {
                 let _ = control.scroll_view(view, Scroll::Bottom);
@@ -306,11 +319,15 @@ impl Desk {
                     send(control, other);
                 }
             }
-            delivered
+            Some(delivered)
         });
+        let Some(delivered) = delivered else {
+            return Some(terminal);
+        };
         if !delivered {
             self.input_refusals += 1;
-            return self.say(NoticeKind::Error, INPUT_PAUSED);
+            self.say(NoticeKind::Error, INPUT_PAUSED);
+            return None;
         }
         phux_perf::echo_hop::record("send");
         crate::perf::launch::key_sent();
@@ -326,6 +343,7 @@ impl Desk {
         {
             let _ = engine.clear_view_selection(view);
         }
+        None
     }
 
     /// Rune falls back to the app for IME when the focused control is not a
@@ -360,14 +378,9 @@ impl Desk {
             rune::Ime::Commit(text) => {
                 self.connection.preedit = None;
                 self.restart_blink();
-                // Composed text follows the rule typed keys do: during a
-                // switch it waits for the pane the switch lands on.
-                let typed = Typed::Text(text.clone());
-                if !self.hold_typed(&typed) {
-                    self.send_input(Some(text), |control, terminal| {
-                        control.send_text(terminal, text)
-                    });
-                }
+                // Composed text follows the rule typed keys do: it waits
+                // for the pane a switch lands on, or a resize's replacement.
+                self.send_typed(&Typed::Text(text.clone()));
             }
             // Select reconverts editable text, not server-owned terminal
             // output. Enabled/Disabled aren't terminal input either.

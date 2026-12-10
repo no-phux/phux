@@ -19,6 +19,8 @@ const SHOW_AFTER: f64 = 0.18;
 pub(in crate::desk) struct Opening {
     pub(in crate::desk) panes: HashMap<Option<ResourceId>, FirstFrame>,
     pub(in crate::desk) switch: super::switch::Switch,
+    /// Keys typed while the focused terminal swaps in its next generation.
+    pub(in crate::desk) waiting: Option<super::super::input::Waiting>,
 }
 
 #[derive(Debug)]

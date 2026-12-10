@@ -50,6 +50,7 @@ mod observation;
 mod paste;
 mod path_query;
 mod recovery;
+mod resize_wait;
 mod roster;
 mod spawns;
 #[cfg(feature = "engine")]
