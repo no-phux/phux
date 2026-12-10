@@ -39,6 +39,8 @@ pub mod runtime;
 pub mod session;
 pub mod session_order;
 pub mod target;
+#[cfg(test)]
+mod test_trace;
 
 pub use runtime::{
     Client, ClientOptions, ConnectOptions, Lane, Listener, PumpError, Runtime, Target, Transport,

@@ -134,10 +134,6 @@ async fn stalled_peer(
     (target, peer, receiver)
 }
 
-fn rows(recorded: &Recorded) -> Vec<serde_json::Value> {
-    recorded.0.lock().unwrap().clone()
-}
-
 async fn join_owned_peer<T>(
     mut peer: tokio::task::JoinHandle<T>,
     budget: Duration,
@@ -204,7 +200,8 @@ async fn expire_first_dial(
     wait_before_deadline(dial_deadline).await;
     assert!(running.as_mut().now_or_never().is_none());
     assert!(
-        !rows(recorded)
+        !recorded
+            .rows()
             .iter()
             .any(|row| row["phase"] == "dial_deadline")
     );
@@ -214,7 +211,8 @@ async fn expire_first_dial(
         running.as_mut().now_or_never().is_none(),
         "the first deadline walks backoff"
     );
-    let deadline = rows(recorded)
+    let deadline = recorded
+        .rows()
         .into_iter()
         .find(|row| row["phase"] == "dial_deadline")
         .unwrap();
@@ -271,7 +269,8 @@ async fn stage_deadlines(stall: Stall) {
     tokio::time::pause();
     assert!(running.as_mut().now_or_never().is_none());
     assert!(
-        rows(&recorded)
+        recorded
+            .rows()
             .iter()
             .any(|row| row["phase"] == "dial_plan_started"),
         "the frozen poll must construct the production dial timeout"
@@ -283,7 +282,7 @@ async fn stage_deadlines(stall: Stall) {
         Stall::Tls => "ws_tls_handshake",
         Stall::Upgrade => "ws_upgrade",
     };
-    assert_eq!(rows(&recorded).last().unwrap()["phase"], stage);
+    assert_eq!(recorded.rows().last().unwrap()["phase"], stage);
     expire_first_dial(running.as_mut(), first, options, &recorded).await;
     // Real sockets/crypto run only with the real clock. The second barrier
     // also acknowledges that cancellation closed the first socket.
@@ -300,18 +299,14 @@ async fn stage_deadlines(stall: Stall) {
         failure.contains("15s"),
         "the original dial error remains primary"
     );
-    assert_stalled_events(&rows(&recorded), first.connection, stall);
+    assert_stalled_events(&recorded.rows(), first.connection, stall);
     tokio::time::pause();
     let replacement = inventory_attempt(AttemptTrace::connection(), true).await;
     tokio::time::resume();
     assert!(lock(&replacement).attached_once());
     assert_eq!(lock(&shared).status(), Status::Failed);
     assert_eq!(lock(&shared).last_error(), Some(failure.as_str()));
-    assert!(
-        !serde_json::to_string(&rows(&recorded))
-            .unwrap()
-            .contains("private-")
-    );
+    assert!(!recorded.leaks_private());
 }
 
 fn assert_stalled_events(events: &[serde_json::Value], connection: u64, stall: Stall) {

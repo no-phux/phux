@@ -1,52 +1,6 @@
 use super::*;
-use std::sync::{Arc, Mutex};
-
-#[derive(Clone, Default)]
-struct Recorded(Arc<Mutex<Vec<serde_json::Value>>>);
-
-#[derive(Default)]
-struct Fields(serde_json::Map<String, serde_json::Value>);
-
-impl tracing::field::Visit for Fields {
-    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.into());
-    }
-    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
-        self.0.insert(field.name().to_owned(), value.into());
-    }
-    fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
-}
-
-impl tracing::Subscriber for Recorded {
-    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
-        metadata.is_event() && metadata.target() == "phux_client_runtime::connection_diagnostics"
-    }
-    fn event(&self, event: &tracing::Event<'_>) {
-        if self.enabled(event.metadata()) {
-            let mut fields = Fields::default();
-            event.record(&mut fields);
-            self.0.lock().unwrap().push(fields.0.into());
-        }
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
-}
-
-impl Recorded {
-    fn phases(&self) -> Vec<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|row| row["phase"].as_str().unwrap().to_owned())
-            .collect()
-    }
-}
+use crate::test_trace::Recorded;
+use std::sync::Arc;
 
 struct RefusingSigner {
     point: Vec<u8>,
@@ -82,11 +36,7 @@ fn invalid_public_keys_and_refused_csr_signing_leave_distinct_last_phases() {
         let phases = recorded.phases();
         assert_eq!(&phases[phases.len() - 2..], [last_phase, "enroll_failed"]);
         assert!(!phases.iter().any(|phase| phase == "enroll_prepare"));
-        assert!(
-            !serde_json::to_string(&*recorded.0.lock().unwrap())
-                .unwrap()
-                .contains("private-")
-        );
+        assert!(!recorded.leaks_private());
     }
 }
 
@@ -111,9 +61,9 @@ fn blocking_enrollment_records_setup_failures_without_a_consumer_scope_or_payloa
             "enroll_failed",
         ]
     );
-    let rows = recorded.0.lock().unwrap().clone();
+    let rows = recorded.rows();
     assert!(rows.iter().all(|row| row.as_object().unwrap().len() == 4));
-    assert!(!serde_json::to_string(&rows).unwrap().contains("private-"));
+    assert!(!recorded.leaks_private());
 }
 
 #[tokio::test(start_paused = true)]
@@ -145,11 +95,7 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
             "enroll_failed",
         ]
     );
-    assert!(
-        !serde_json::to_string(&*recorded.0.lock().unwrap())
-            .unwrap()
-            .contains("private-")
-    );
+    assert!(!recorded.leaks_private());
 }
 
 #[tokio::test]
@@ -202,10 +148,6 @@ async fn typed_exchange_errors_remain_distinct_before_redaction() {
             recorded.phases(),
             ["attempt_started", phase, "enroll_failed"]
         );
-        assert!(
-            !serde_json::to_string(&*recorded.0.lock().unwrap())
-                .unwrap()
-                .contains("private-")
-        );
+        assert!(!recorded.leaks_private());
     }
 }

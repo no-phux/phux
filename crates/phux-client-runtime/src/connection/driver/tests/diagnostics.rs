@@ -1,63 +1,10 @@
 //! The shipped initial-budget gate and pump, with an in-memory framed peer.
 use super::*;
+pub(super) use crate::test_trace::Recorded;
 use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::frame::{Command, CommandValue};
 use phux_protocol::wire::info::SessionSnapshot;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-#[derive(Clone, Default)]
-pub(super) struct Recorded(
-    pub(super) Arc<Mutex<Vec<serde_json::Value>>>,
-    pub(super) Arc<Mutex<Vec<AttemptTrace>>>,
-    Option<Duration>,
-);
-
-impl Recorded {
-    pub(super) fn delaying_dial(delay: Duration) -> Self {
-        Self(Arc::default(), Arc::default(), Some(delay))
-    }
-}
-
-#[derive(Default)]
-struct Fields(serde_json::Map<String, serde_json::Value>);
-
-impl tracing::field::Visit for Fields {
-    fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.into());
-    }
-    fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
-        self.0.insert(field.name().to_owned(), value.into());
-    }
-    fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
-}
-
-impl tracing::Subscriber for Recorded {
-    fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
-        metadata.is_event() && metadata.target() == "phux_client_runtime::connection_diagnostics"
-    }
-    fn event(&self, event: &tracing::Event<'_>) {
-        if self.enabled(event.metadata()) {
-            let mut fields = Fields::default();
-            event.record(&mut fields);
-            if fields.0["phase"] == "dial_started"
-                && let Some(delay) = self.2
-            {
-                std::thread::sleep(delay);
-            }
-            self.0.lock().unwrap().push(fields.0.into());
-            if let Some(current) = AttemptTrace::current() {
-                self.1.lock().unwrap().push(current);
-            }
-        }
-    }
-    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
-        tracing::span::Id::from_u64(1)
-    }
-    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
-    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
-    fn enter(&self, _: &tracing::span::Id) {}
-    fn exit(&self, _: &tracing::span::Id) {}
-}
 
 fn inventory_request(peer: &mut tokio::io::DuplexStream) -> u32 {
     let mut bytes = BytesMut::new();
@@ -152,7 +99,7 @@ async fn delayed_inventory_expires_and_a_replacement_cannot_erase_the_failure() 
     assert!(lock(&replacement).attached_once());
     assert_eq!(lock(&first).status(), Status::Failed);
     assert_eq!(lock(&first).last_error(), Some(error.as_str()));
-    let rows = recorded.0.lock().unwrap().clone();
+    let rows = recorded.rows();
     let deadline = rows
         .iter()
         .find(|row| row["phase"] == "initial_deadline")
@@ -368,7 +315,7 @@ async fn attach_then_type(prompt: bool) -> (Vec<serde_json::Value>, u64, Vec<Fra
         close.send(true).unwrap();
         assert!(matches!(running.await, ConnectionEnd::Closed));
     }
-    let rows = recorded.0.lock().unwrap().clone();
+    let rows = recorded.rows();
     (rows, connection, sent_to_server)
 }
 

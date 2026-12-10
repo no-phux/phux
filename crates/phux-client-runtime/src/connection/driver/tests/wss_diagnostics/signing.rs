@@ -27,7 +27,7 @@ async fn shared_held_signer_is_task_scoped_across_retries_and_refusals() {
         .unwrap()
         .sign(b"private-outside-scope")
         .unwrap();
-    assert!(rows(&recorded).is_empty());
+    assert!(recorded.rows().is_empty());
     let first = AttemptTrace::connection();
     let second = AttemptTrace::connection();
     let attempt = |connection, number| {
@@ -52,7 +52,8 @@ async fn shared_held_signer_is_task_scoped_across_retries_and_refusals() {
     b.await.unwrap();
     attempt(first, 2).await;
     for (connection, number) in [(first, 1), (second, 1), (first, 2)] {
-        let phases: Vec<_> = rows(&recorded)
+        let phases: Vec<_> = recorded
+            .rows()
             .into_iter()
             .filter(|row| row["connection"] == connection && row["attempt"] == number)
             .map(|row| row["phase"].as_str().unwrap().to_owned())
@@ -67,22 +68,19 @@ async fn shared_held_signer_is_task_scoped_across_retries_and_refusals() {
             ]
         );
     }
-    let count = rows(&recorded).len();
+    let count = recorded.rows().len();
     key.choose_scheme(&offered)
         .unwrap()
         .sign(b"private-after-scope")
         .unwrap();
-    assert_eq!(rows(&recorded).len(), count);
+    assert_eq!(recorded.rows().len(), count);
     assert!(
-        rows(&recorded)
+        recorded
+            .rows()
             .iter()
             .all(|row| row.as_object().unwrap().len() == 4)
     );
-    assert!(
-        !serde_json::to_string(&rows(&recorded))
-            .unwrap()
-            .contains("private-")
-    );
+    assert!(!recorded.leaks_private());
     assert_eq!(
         Arc::strong_count(&signer),
         2,
@@ -142,7 +140,7 @@ async fn synchronous_mtls_signing_can_overshoot_a_timeout_until_external_release
         if entered {
             std::thread::sleep(Duration::from_millis(1200));
         }
-        let before_release = rows(&watch);
+        let before_release = watch.rows();
         let _ = release.send(());
         (entered, before_release)
     });
@@ -177,7 +175,7 @@ async fn synchronous_mtls_signing_can_overshoot_a_timeout_until_external_release
         row["phase"].as_str().unwrap(),
         "tls_sign_returned" | "dial_deadline" | "initial_deadline"
     )));
-    let events = rows(&recorded);
+    let events = recorded.rows();
     let started = events
         .iter()
         .position(|row| row["phase"] == "tls_sign_started")
