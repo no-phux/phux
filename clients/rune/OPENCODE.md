@@ -27,7 +27,8 @@ terminal from it. With the lab off, or without the feature, every call in
 `features/opencode` answers as before (`off.rs`).
 
 ```sh
-cargo run --features opencode-view -- --socket /tmp/phux-test/s
+(cd clients/rune && env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  cargo run --features opencode-view -- --socket /tmp/phux-test/s)
 just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ```
 
@@ -72,10 +73,18 @@ scheme) wait until the pane is shown again or the connection changes. An
 event stream that stays down asks the server again, in case the service
 moved or stopped.
 
-To try it, run a dev server on a temp socket and an OpenCode background
-service as the same user (`opencode service start`), launch
-`phux launch opencode --acp --session work`, and open the agent session
-with the lab on.
+To try it, start the [isolated Phux dev server](./DEVELOP.md) on the same
+socket as the client above. The `opencode acp` process and its OpenCode
+background service must run as the same user and use the same service
+state directory. For qualification, use a disposable OpenCode service
+and state directory as well. From the repository root:
+
+```sh
+env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  target/debug/phux --socket /tmp/phux-test/s launch opencode --acp --session work
+```
+
+Open the agent session with the lab on.
 
 ## Writing
 
