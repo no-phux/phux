@@ -1,11 +1,14 @@
 //! What a connection's news means for the writing state: prompts taken or
 //! refused, requests raised and settled, Stop answered.
 
+use std::collections::HashMap;
+
 use opencode_kit::client::Incoming;
-use opencode_kit::model::Pending;
+use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::wire_error::{WireError, WireKind};
 use rune::TextEdit;
 use serde_json::Value;
+use session_view::composer::ComposerState;
 
 use super::{Compose, Outgoing};
 
@@ -27,15 +30,7 @@ impl Compose {
             let Outgoing::Sending { text, files, .. } = outgoing else {
                 continue;
             };
-            let draft = drafts.entry(session.clone()).or_default();
-            if draft.text.is_empty()
-                && attached.files(&session).is_empty()
-                && attached.paths(&session).is_empty()
-                && attached.uploading(&session).is_empty()
-            {
-                *draft = TextEdit::new(&text);
-                attached.restore(&session, files, Vec::new());
-            }
+            restore(&mut drafts, &mut attached, &session, &text, files);
             unconfirmed.insert(session);
         }
         *self = Self {
@@ -245,28 +240,22 @@ impl Compose {
     }
 
     fn send_failed(&mut self, session: &str, id: &str, error: &WireError) -> bool {
-        let sent = match self.outgoing.get(session) {
+        let (text, files) = match self.outgoing.get(session) {
             Some(Outgoing::Sending {
                 id: sent,
                 text,
                 files,
                 ..
-            }) if sent == id => Some((text.clone(), files.clone())),
-            Some(Outgoing::Queued { id: sent }) if sent == id => None,
+            }) if sent == id => (text.clone(), files.clone()),
+            // A late failure for a prompt OpenCode already took into its
+            // inbox: the queue stands, and the attempt was never refused.
+            Some(Outgoing::Queued { id: sent }) if sent == id => return false,
             _ => return false,
         };
-        // Its files go back on the prompt, beside any added since.
-        let (sent, files) = sent.unzip();
-        self.attached
-            .restore(session, files.unwrap_or_default(), Vec::new());
-        // Its words go back into the field, unless something new is there.
-        let draft = self.drafts.entry(session.to_owned()).or_default();
-        if let Some(text) = sent.filter(|_| draft.text.trim().is_empty()) {
-            let focused = draft.focused;
-            *draft = TextEdit::new(&text);
-            draft.focused = focused;
-        }
-        let why = failed_prompt(error);
+        // A prompt that may not have gone goes back only onto an untouched
+        // composer, and is never sent again on its own.
+        let back = restore(&mut self.drafts, &mut self.attached, session, &text, files);
+        let why = failed_prompt(error, back);
         self.outgoing
             .insert(session.to_owned(), Outgoing::Failed { why });
         true
@@ -328,16 +317,58 @@ fn reason(error: &WireError) -> String {
     }
 }
 
-/// Why a prompt didn't go, and what became of it.
-fn failed_prompt(error: &WireError) -> String {
-    match error.kind {
-        // The request may have arrived: never send it again unasked.
-        WireKind::TimedOut | WireKind::Dropped(_) => "OpenCode didn't confirm the prompt; it may \
-             have arrived. Check the timeline before sending it again."
-            .to_owned(),
-        _ => format!(
-            "Not sent: {}. Your prompt is back in the field.",
-            reason(error)
-        ),
+/// Why a prompt didn't go, and what became of it: `back` says whether its
+/// words and files returned to the field.
+fn failed_prompt(error: &WireError, back: bool) -> String {
+    if error.failed_for_sure() {
+        return if back {
+            format!(
+                "Not sent: {}. Your prompt is back in the field.",
+                reason(error)
+            )
+        } else {
+            format!("Not sent: {}.", reason(error))
+        };
     }
+    // The request may have arrived: never send it again unasked, and never
+    // add it to the words or files typed since.
+    if back {
+        "Delivery unconfirmed: it may have arrived. Your prompt is back in the field; check the \
+         timeline before sending again."
+            .to_owned()
+    } else {
+        "Delivery unconfirmed: it may have arrived. Your newer input was left as it is; check the \
+         timeline."
+            .to_owned()
+    }
+}
+
+/// Whether `session`'s composer holds nothing the person put there since
+/// their prompt left it: no words, files, paths or uploads.
+fn clear(draft: &TextEdit, attached: &ComposerState, session: &str) -> bool {
+    draft.text.is_empty()
+        && attached.files(session).is_empty()
+        && attached.paths(session).is_empty()
+        && attached.uploading(session).is_empty()
+}
+
+/// A prompt that may not have gone, back where it came from, unless the
+/// person has typed or attached something since. Never beside newer input,
+/// never replayed, and its focused state stays as the field has it.
+fn restore(
+    drafts: &mut HashMap<String, TextEdit>,
+    attached: &mut ComposerState,
+    session: &str,
+    text: &str,
+    files: Vec<Attachment>,
+) -> bool {
+    let draft = drafts.entry(session.to_owned()).or_default();
+    if !clear(draft, attached, session) {
+        return false;
+    }
+    let focused = draft.focused;
+    *draft = TextEdit::new(text);
+    draft.focused = focused;
+    attached.restore(session, files, Vec::new());
+    true
 }

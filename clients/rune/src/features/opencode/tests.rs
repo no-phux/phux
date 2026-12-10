@@ -172,6 +172,7 @@ mod on {
     mod media;
     mod phone;
     mod pickers;
+    mod recovery;
     mod source_identity;
     mod writes;
 

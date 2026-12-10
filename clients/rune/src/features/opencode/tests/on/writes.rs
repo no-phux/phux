@@ -83,7 +83,7 @@ fn sent(write: &Write) -> Option<(&str, &str)> {
     }
 }
 
-fn prompt_id(write: &Write) -> String {
+pub(super) fn prompt_id(write: &Write) -> String {
     match write {
         Write::Send { prompt, .. } => prompt.id.clone().expect("an id to tell it by"),
         other => panic!("not a prompt: {}", shape(other)),
@@ -258,7 +258,7 @@ fn a_refused_prompt_says_why_and_its_words_come_back() {
         d.composer_send(tx);
     });
     let id = prompt_id(&lanes.taken()[0]);
-    let error = refused(500, &format!("/api/session/{NATIVE}/prompt"));
+    let error = refused(400, &format!("/api/session/{NATIVE}/prompt"));
     lanes.say(
         &mut rt,
         Incoming::SendFailed {
