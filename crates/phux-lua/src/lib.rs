@@ -40,5 +40,6 @@ pub use phux::ids::{block_id, parse_block, session_id};
 #[cfg(feature = "phux")]
 pub use phux::{CLIENT_METHODS, PhuxHost, default_socket};
 pub use runtime::{
-    ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, RunError, Runtime, ScriptEnd,
+    ActionInfo, BindingInfo, Budget, Diagnostic, Exceeded, Kind, Mode, Options, RunError, Runtime,
+    ScriptEnd,
 };

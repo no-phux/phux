@@ -196,10 +196,13 @@ pub(crate) fn deliver(lua: &Lua, state: &State, handle: u64, stderr: bool, chunk
     let Ok(text) = lua.create_string(chunk) else {
         return;
     };
-    if let Err(e) = func.call::<()>(text) {
+    state.meter.enter();
+    let result = func.call::<()>(text);
+    state.meter.leave();
+    if let Err(e) = result {
         state
             .host
-            .log(crate::host::Level::Error, &crate::runtime::lua_message(&e));
+            .log(crate::host::Level::Error, &state.describe(&e));
     }
 }
 

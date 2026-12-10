@@ -5,7 +5,6 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc;
-use std::time::Instant;
 
 use mlua::{Function, Lua, Table, Value as LuaValue};
 use serde_json::Value;
@@ -15,9 +14,11 @@ use crate::host::{Args, Host, Level, Listen, Origin, Scope};
 use crate::json;
 use crate::keys::KeySpec;
 
+mod budget;
 mod script;
 mod types;
 
+pub use budget::{Budget, Exceeded};
 pub use types::*;
 
 /// A Lua state with the `rex` API, and what its files declared.
@@ -91,6 +92,7 @@ impl Runtime {
         } else {
             Listen::Sessions(options.session_id.iter().cloned().collect())
         };
+        let meter = budget::Meter::new(options.budget);
         let state = Rc::new(State {
             kind,
             loading: Cell::new(false),
@@ -117,11 +119,13 @@ impl Runtime {
             listening: Cell::new(false),
             options,
             deadline: Cell::new(None),
+            meter,
         });
         crate::api::install(&lua, &state)?;
         if let Some(dir) = &state.options.rex_bin {
             point_getenv(&lua, dir)?;
         }
+        state.meter.install(&lua, state.options.load_budget)?;
         Ok(Self { lua, state })
     }
 
@@ -164,40 +168,28 @@ impl Runtime {
         result.map_err(|e| self.report(&e))
     }
 
-    /// Starts the load budget, if there is one: a hook stops Lua that runs
-    /// past it, and `rex.exec` stops waiting.
+    /// Starts the load budget, if there is one: the meter stops Lua that
+    /// runs past it, and `rex.exec` stops waiting.
     fn start_budget(&self) {
-        let Some(budget) = self.state.options.load_budget else {
-            return;
-        };
-        let deadline = Instant::now() + budget;
-        self.state.deadline.set(Some(deadline));
-        let triggers = mlua::HookTriggers::new().every_nth_instruction(10_000);
-        let _ = self.lua.set_hook(triggers, move |_, _| {
-            if Instant::now() < deadline {
-                return Ok(mlua::VmState::Continue);
-            }
-            Err(mlua::Error::runtime(format!(
-                "loading took longer than {}s",
-                budget.as_secs_f64()
-            )))
-        });
-    }
-
-    fn end_budget(&self) {
-        if self.state.deadline.take().is_some() {
-            self.lua.remove_hook();
+        if let Some(budget) = self.state.options.load_budget {
+            let deadline = self.state.meter.start_deadline(budget);
+            self.state.deadline.set(Some(deadline));
         }
     }
 
+    fn end_budget(&self) {
+        self.state.deadline.set(None);
+        self.state.meter.end_deadline();
+    }
+
     fn report(&self, error: &mlua::Error) -> RunError {
-        let message = lua_message(error);
+        let run_error = self.state.run_error(error);
         self.state.diagnostics.borrow_mut().push(Diagnostic {
             level: Level::Error,
             source: None,
-            message: message.clone(),
+            message: run_error.to_string(),
         });
-        RunError::Lua(message)
+        run_error
     }
 
     fn add_search_dir(&self, dir: Option<&Path>) {
@@ -372,6 +364,7 @@ pub(crate) fn push_frame(
     queue: Option<Vec<(String, Args)>>,
     in_action: bool,
 ) {
+    state.meter.enter();
     state.frames.borrow_mut().push(Frame {
         scope,
         queue,
@@ -383,6 +376,7 @@ pub(crate) fn push_frame(
 /// Ends a frame, stopping the commands it started that weren't detached.
 pub(crate) fn pop_frame(state: &State) -> Option<Frame> {
     let mut frame = state.frames.borrow_mut().pop()?;
+    state.meter.leave();
     frame.children.stop_all();
     Some(frame)
 }
@@ -425,7 +419,7 @@ pub(crate) fn run_action(
         push_frame(state, scope.clone(), Some(Vec::new()), true);
         let out = run.call::<LuaValue>((ctx, lua_args));
         let frame = pop_frame(state);
-        let value = out.map_err(|e| RunError::Lua(lua_message(&e)))?;
+        let value = out.map_err(|e| state.run_error(&e))?;
         Ok((value, frame.and_then(|f| f.queue).unwrap_or_default()))
     });
     state.depth.set(depth);

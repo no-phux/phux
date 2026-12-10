@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use mlua::{Function, RegistryKey, Value as LuaValue};
 use serde_json::Value;
 
-use super::{Inbox, Runtime, ScriptEnd, lua_message};
+use super::{Inbox, Runtime, ScriptEnd};
 use crate::host::{HostEvent, Level, Listen, Origin, Scope};
 use crate::json;
 
@@ -51,7 +51,7 @@ impl Runtime {
                 return ScriptEnd {
                     code: 1,
                     result: Value::Null,
-                    error: Some(lua_message(&e)),
+                    error: Some(self.state.describe(&e)),
                 };
             }
         };
@@ -217,7 +217,7 @@ impl Runtime {
             return Some(code);
         }
         if let Err(e) = result {
-            self.state.host.log(Level::Error, &lua_message(&e));
+            self.state.host.log(Level::Error, &self.state.describe(&e));
             if self.state.options.fail_fast {
                 return Some(1);
             }

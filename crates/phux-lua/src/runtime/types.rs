@@ -15,6 +15,8 @@ use crate::exec::Children;
 use crate::host::{Args, EventSink, Host, HostEvent, Level, Listen, Origin, Scope};
 use crate::keys::KeySpec;
 
+use super::budget::{Budget, Meter};
+
 /// What the runtime runs: a configuration file or a script.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -48,6 +50,8 @@ pub struct Options {
     /// Lua reads it from `os.getenv("REX_BIN_DIR")`, and the commands it
     /// starts get it.
     pub rex_bin: Option<PathBuf>,
+    /// Limits on instructions and memory; none by default, as in Rex.
+    pub budget: Budget,
 }
 
 impl Options {
@@ -154,6 +158,9 @@ pub enum RunError {
     /// A queued client action failed.
     #[error("{0}")]
     Client(String),
+    /// The work ran out of its [`Budget`]: the message names which.
+    #[error("{0}")]
+    Budget(String),
 }
 
 /// How a script ended.
@@ -233,6 +240,8 @@ pub(crate) struct State {
     pub(crate) options: Options,
     /// When a budgeted load must stop.
     pub(crate) deadline: Cell<Option<Instant>>,
+    /// Counts the work running now against [`Options::budget`].
+    pub(crate) meter: Rc<Meter>,
 }
 
 impl std::fmt::Debug for State {
@@ -271,6 +280,22 @@ impl State {
             source,
             message,
         });
+    }
+
+    /// What stopped the work, naming the budget when one ran out.
+    pub(crate) fn describe(&self, error: &mlua::Error) -> String {
+        self.meter.exceeded(error).map_or_else(
+            || crate::runtime::lua_message(error),
+            |exceeded| exceeded.to_string(),
+        )
+    }
+
+    /// The error a host sees for `error`.
+    pub(crate) fn run_error(&self, error: &mlua::Error) -> RunError {
+        self.meter.exceeded(error).map_or_else(
+            || RunError::Lua(crate::runtime::lua_message(error)),
+            |exceeded| RunError::Budget(exceeded.to_string()),
+        )
     }
 
     pub(crate) fn sink(&self) -> EventSink {
