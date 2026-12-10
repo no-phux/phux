@@ -10,6 +10,8 @@ rune-check: worktree-claim
     # The shipping build links opencode-view; plugin-ui and native-qualification are opt-in.
     cargo clippy --locked --all-targets -- -D warnings
     cargo clippy --locked --all-targets --all-features -- -D warnings
+    # The opt-out build still compiles the feature-off seams.
+    cargo check --locked --no-default-features
     # The packaging, release and iOS drivers (`cargo xtask`).
     cargo clippy --locked --all-targets --package xtask -- -D warnings
     cargo test --locked --all-features
