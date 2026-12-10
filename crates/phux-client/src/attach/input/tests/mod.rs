@@ -44,4 +44,5 @@ fn one_paste(bytes: &[u8]) -> PasteEvent {
 }
 
 mod keys;
+mod props;
 mod streams;

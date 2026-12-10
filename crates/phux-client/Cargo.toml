@@ -66,6 +66,8 @@ phux-terminal.workspace = true
 # Wire-to-libghostty key conversions for the native encoder round trips.
 phux-vt.workspace = true
 libghostty-vt.workspace = true
+# Regression properties for fixed input, send-keys and target bugs.
+proptest.workspace = true
 tempfile.workspace = true
 # The scripted QUIC and WebSocket servers in `tests/connection`.
 quinn = { workspace = true }

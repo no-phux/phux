@@ -3943,6 +3943,7 @@ dependencies = [
  "phux-vt",
  "phux-wire-fixtures",
  "phux-work",
+ "proptest",
  "quinn",
  "regex",
  "rustix",
