@@ -114,6 +114,9 @@ fn fixture(
     let (writes, said) = lanes.expect("plugged lanes");
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
     rt.frame(0.25);
+    if phone {
+        crate::test_support::drive::settle_animations(&mut rt);
+    }
     let _ = replica.client.take_outbound();
     (replica, rt, writes, said)
 }

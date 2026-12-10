@@ -49,6 +49,8 @@ fn phone_opencode_visual_review_frames() {
         responsive_journeys();
         writing_journey("small-320x568-2x", SMALL, true);
         writing_journey("light-393x852-2x", PHONE, false);
+        native_keyboard_inset("small-320x568-2x", SMALL, true, 228.0);
+        native_keyboard_inset("light-393x852-2x", PHONE, false, 372.0);
         active_turn();
         looking();
         refused_empty();
@@ -300,6 +302,36 @@ fn assert_touch_target(rt: &Runtime<Desk>, key: &str) {
     let [_, _, w, h] = element.visible;
     assert!(w >= 44.0 && h >= 44.0, "{key}: visible target {w}×{h}");
     assert!(rt.find(key).is_some(), "{key} accepts a press");
+}
+
+fn native_keyboard_inset(tag: &str, size: (f32, f32), dark: bool, overlap: f32) {
+    let (_replica, mut rt) =
+        phone_window_full(endpoint_server(), true, true, &[], size, dark, None);
+    assert!(open_from_sessions(&mut rt));
+    let (writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+    crate::test_support::drive::press(&mut rt, "prompt", rune::TouchPhase::Ended);
+    assert!(rt.state.phone_keyboard_visible());
+    crate::mobile::keyboard(&mut rt, overlap, overlap);
+    for c in "Keep the session open.".chars() {
+        rt.update(|d, tx| d.soft(&Soft::Char(c), tx));
+    }
+    settle(&mut rt);
+    assert_eq!(rt.state.composer_edit().text, "Keep the session open.");
+    assert!(
+        writes.try_recv().is_err(),
+        "writing the draft does not send it"
+    );
+    assert_touch_target(&rt, "opencode-phone-send");
+    let send = crate::ui::element(&rt, "opencode-phone-send").visible;
+    assert!(send[1] + send[3] <= size.1 - overlap + 0.5);
+    snap_at(
+        &mut rt,
+        &format!("native-composer-inset-{tag}"),
+        size,
+        "phone stage with native host state and a system-keyboard inset; UIKit is not painted by the fixture",
+    );
 }
 
 fn looking() {

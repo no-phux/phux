@@ -246,8 +246,22 @@ fn old_store_cleanup_never_cancels_replacement_stores_preedit() {
 fn the_native_phone_dock_mounts_only_the_authorized_prompt_field() {
     let (replica, mut rt, writes, _said) = fixture(true, true);
     assert!(!rt.state.phone_keyboard_visible());
-    press(&mut rt, PROMPT_KEY);
-    rt.frame(0.5);
+    let (x, y) = rt.find(PROMPT_KEY).expect("visible native prompt");
+    let start = rt.clock + 0.01;
+    crate::mobile::touch(&mut rt, 1, rune::TouchPhase::Started, x, y, start);
+    crate::mobile::touch(&mut rt, 1, rune::TouchPhase::Ended, x, y, start + 0.05);
+    rt.frame(start + 0.06);
+    assert!(
+        rt.state.composer_edit().focused,
+        "tap at {x}, {y}; modal {:?}; field {:?}; focused {:?}",
+        rt.state.modal(),
+        rt.presented(PROMPT_KEY),
+        rt.elements()
+            .into_iter()
+            .filter(|e| e.focused)
+            .map(|e| e.key)
+            .collect::<Vec<_>>(),
+    );
     let mut bridge = Bridge::default();
     let snap = bridge.snapshot(&rt);
     assert_eq!(snap.kind, "field");
