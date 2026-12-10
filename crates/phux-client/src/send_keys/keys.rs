@@ -131,12 +131,15 @@ fn modified_char(c: char, mods: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The control byte a terminal sends for Ctrl plus `byte`: `@`, letters and
-/// `[ \ ] ^ _` drop to C0, `/` is `_` and `?` is DEL.
+/// `[ \ ] ^ _` drop to C0, `/` is `_` and `?` is DEL. Digits follow xterm:
+/// `2` is NUL, `3`-`7` are ESC to US and `8` is DEL.
 const fn ctrl_byte(byte: u8) -> Option<u8> {
     match byte.to_ascii_uppercase() {
         b @ b'@'..=b'_' => Some(b & 0x1f),
         b'/' => Some(0x1f),
-        b'?' => Some(0x7f),
+        b'?' | b'8' => Some(0x7f),
+        b'2' => Some(0x00),
+        b @ b'3'..=b'7' => Some(b - b'3' + 0x1b),
         _ => None,
     }
 }
@@ -280,6 +283,10 @@ mod tests {
             ("C-\\", b"\x1c"),
             ("C-/", b"\x1f"),
             ("C-?", b"\x7f"),
+            ("C-2", b"\x00"),
+            ("C-3", b"\x1b"),
+            ("C-7", b"\x1f"),
+            ("C-8", b"\x7f"),
         ] {
             let mut parser = StdinParser::default();
             let mut expected = parser.feed(bytes);
@@ -361,6 +368,7 @@ mod tests {
             "S-PageUpp",
             "C-\u{e9}",
             "C-1",
+            "C-9",
             "C-;",
         ] {
             let err = check_keys(&args(&["ok", spec])).expect_err(spec);
@@ -396,8 +404,8 @@ mod tests {
         }
     }
 
-    /// What a legacy pane's program reads for each Ctrl punctuation chord,
-    /// through the server's key encoder.
+    /// What a legacy pane's program reads for each Ctrl punctuation and
+    /// digit chord, through the server's key encoder.
     #[test]
     fn ctrl_punctuation_reaches_a_legacy_pane_as_its_control_byte() {
         let terminal = libghostty_vt::Terminal::new(80, 24).expect("terminal");
@@ -410,6 +418,13 @@ mod tests {
             ("C-_", 0x1f),
             ("C-/", 0x1f),
             ("C-@", 0x00),
+            ("C-2", 0x00),
+            ("C-3", 0x1b),
+            ("C-4", 0x1c),
+            ("C-5", 0x1d),
+            ("C-6", 0x1e),
+            ("C-7", 0x1f),
+            ("C-8", 0x7f),
         ] {
             let bytes: Vec<u8> = one(spec)
                 .iter()
