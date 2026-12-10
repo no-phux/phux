@@ -246,12 +246,12 @@ async fn a_held_identity_that_requires_pairing_refuses_a_server_that_did_not_ask
 
 /// A CA and a leaf it issued for server authentication, as rcgen
 /// certificates, plus the leaf's key.
-struct Issued {
-    chain: Vec<CertificateDer<'static>>,
-    key: rustls::pki_types::PrivateKeyDer<'static>,
+pub(crate) struct Issued {
+    pub(crate) chain: Vec<CertificateDer<'static>>,
+    pub(crate) key: rustls::pki_types::PrivateKeyDer<'static>,
 }
 
-fn authority() -> (
+pub(crate) fn authority() -> (
     rcgen::Issuer<'static, rcgen::KeyPair>,
     CertificateDer<'static>,
 ) {
@@ -264,7 +264,10 @@ fn authority() -> (
     (rcgen::Issuer::new(params, key), der)
 }
 
-fn issue(issuer: &rcgen::Issuer<'static, rcgen::KeyPair>, ca: &CertificateDer<'static>) -> Issued {
+pub(crate) fn issue(
+    issuer: &rcgen::Issuer<'static, rcgen::KeyPair>,
+    ca: &CertificateDer<'static>,
+) -> Issued {
     let mut params = rcgen::CertificateParams::new(vec!["localhost".to_owned()]).expect("params");
     params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
     let key = rcgen::KeyPair::generate().expect("key");

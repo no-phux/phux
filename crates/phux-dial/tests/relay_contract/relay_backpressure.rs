@@ -11,11 +11,43 @@ use phux_dial::testing::DropProxy;
 use tokio::time::{sleep, timeout};
 
 use crate::common::{
-    CONSUMER_TOKEN, WIRE_RECV_TIMEOUT, dial_consumer, dial_tunnel_raw, mint, read_preamble,
-    spawn_relay,
+    CONSUMER_TOKEN, RelayHandle, WIRE_RECV_TIMEOUT, dial_consumer, dial_tunnel_raw, mint,
+    read_preamble, spawn_relay,
 };
 
 const ROUTE: &str = "backpressure";
+
+/// The test holds the server side of the tunnel itself, writing with plain
+/// (untracked) quinn streams: only the relay's credit bounds it.
+type TunnelLeg = (quinn::Endpoint, quinn::SendStream, quinn::RecvStream);
+
+/// A relay with a live tunnel leg on [`ROUTE`]; the leg's endpoint and
+/// stream 0 come back to be held open.
+async fn live_tunnel(dir: &std::path::Path) -> (RelayHandle, quinn::Connection, TunnelLeg) {
+    let relay = spawn_relay(dir, DEFAULT_MAX_CONNS).await;
+    let token = mint(&relay.tokens_path, ROUTE);
+    let (endpoint, tunnel, send0, recv0) =
+        dial_tunnel_raw(relay.addr, &relay.fingerprint, ROUTE, Some(token))
+            .await
+            .expect("tunnel leg establishes");
+    relay.await_route_live(ROUTE).await;
+    (relay, tunnel, (endpoint, send0, recv0))
+}
+
+/// The next consumer's bridge stream on the tunnel, once its bearer has
+/// crossed the relay opaquely.
+async fn accept_bridge(tunnel: &quinn::Connection) -> (quinn::SendStream, quinn::RecvStream) {
+    let (send, mut recv) = timeout(WIRE_RECV_TIMEOUT, tunnel.accept_bi())
+        .await
+        .expect("bridge stream within deadline")
+        .expect("bridge stream");
+    assert_eq!(
+        read_preamble(&mut recv).await.as_deref(),
+        Some(CONSUMER_TOKEN),
+        "the consumer's bearer crosses the relay opaquely"
+    );
+    (send, recv)
+}
 
 /// Upper bound on what the server side of the tunnel may write into a stalled
 /// consumer: the tunnel stream's 64 KiB receive window at the relay, its
@@ -28,31 +60,14 @@ const MAX_STALLED_BACKLOG: usize = 256 * 1024;
 #[tokio::test]
 async fn a_stalled_consumer_blocks_the_server_after_a_bounded_backlog() {
     let dir = tempfile::tempdir().unwrap();
-    let relay = spawn_relay(dir.path(), DEFAULT_MAX_CONNS).await;
-    let token = mint(&relay.tokens_path, ROUTE);
-
-    // The test holds the server side of the tunnel itself, writing with a
-    // plain (untracked) quinn stream: only the relay's credit bounds it.
-    let (_endpoint, tunnel, _send0, _recv0) =
-        dial_tunnel_raw(relay.addr, &relay.fingerprint, ROUTE, Some(token))
-            .await
-            .expect("tunnel leg establishes");
-    relay.await_route_live(ROUTE).await;
+    let (relay, tunnel, _leg) = live_tunnel(dir.path()).await;
 
     // The consumer dials through a proxy that can cut relay-to-consumer.
     let proxy = DropProxy::start(relay.addr).await.expect("proxy");
     let consumer = dial_consumer(proxy.addr(), &relay.fingerprint, ROUTE)
         .await
         .expect("consumer dials through the proxy");
-    let (mut tun_send, mut tun_recv) = timeout(WIRE_RECV_TIMEOUT, tunnel.accept_bi())
-        .await
-        .expect("bridge stream within deadline")
-        .expect("bridge stream");
-    assert_eq!(
-        read_preamble(&mut tun_recv).await.as_deref(),
-        Some(CONSUMER_TOKEN),
-        "the consumer's bearer crosses the relay opaquely"
-    );
+    let (mut tun_send, _tun_recv) = accept_bridge(&tunnel).await;
 
     proxy.blackhole_downstream();
     let chunk = vec![0x5a_u8; 64 * 1024];
@@ -86,13 +101,7 @@ const MIN_CONSUMER_UPLOAD: usize = 2 * 1024 * 1024;
 #[tokio::test]
 async fn a_consumer_upload_is_not_held_to_the_tunnel_window() {
     let dir = tempfile::tempdir().unwrap();
-    let relay = spawn_relay(dir.path(), DEFAULT_MAX_CONNS).await;
-    let token = mint(&relay.tokens_path, ROUTE);
-    let (_endpoint, tunnel, _send0, _recv0) =
-        dial_tunnel_raw(relay.addr, &relay.fingerprint, ROUTE, Some(token))
-            .await
-            .expect("tunnel leg establishes");
-    relay.await_route_live(ROUTE).await;
+    let (relay, tunnel, _leg) = live_tunnel(dir.path()).await;
 
     let mut consumer = relay
         .consumer(ROUTE)
@@ -100,14 +109,7 @@ async fn a_consumer_upload_is_not_held_to_the_tunnel_window() {
         .expect("consumer dials the relay");
     // The server side reads the bearer preamble, then nothing more, but
     // keeps both halves open: the upload can only fill flow-control credit.
-    let (_tun_send, mut tun_recv) = timeout(WIRE_RECV_TIMEOUT, tunnel.accept_bi())
-        .await
-        .expect("bridge stream within deadline")
-        .expect("bridge stream");
-    assert_eq!(
-        read_preamble(&mut tun_recv).await.as_deref(),
-        Some(CONSUMER_TOKEN)
-    );
+    let (_tun_send, _tun_recv) = accept_bridge(&tunnel).await;
 
     let chunk = vec![0xa5_u8; 64 * 1024];
     let mut accepted = 0_usize;
@@ -166,32 +168,12 @@ const HEALTHY_WINDOW: Duration = Duration::from_secs(2);
 #[tokio::test]
 async fn a_stalled_consumer_does_not_freeze_another_on_the_same_route() {
     let dir = tempfile::tempdir().unwrap();
-    let relay = spawn_relay(dir.path(), DEFAULT_MAX_CONNS).await;
-    let token = mint(&relay.tokens_path, ROUTE);
-    let (_endpoint, tunnel, _send0, _recv0) =
-        dial_tunnel_raw(relay.addr, &relay.fingerprint, ROUTE, Some(token))
-            .await
-            .expect("tunnel leg establishes");
-    relay.await_route_live(ROUTE).await;
+    let (relay, tunnel, _leg) = live_tunnel(dir.path()).await;
 
     let stalled = relay.consumer(ROUTE).await.expect("stalled consumer dials");
-    let (stalled_send, mut stalled_recv) = timeout(WIRE_RECV_TIMEOUT, tunnel.accept_bi())
-        .await
-        .expect("first bridge within deadline")
-        .expect("first bridge stream");
-    assert_eq!(
-        read_preamble(&mut stalled_recv).await.as_deref(),
-        Some(CONSUMER_TOKEN)
-    );
+    let (stalled_send, _stalled_recv) = accept_bridge(&tunnel).await;
     let healthy = relay.consumer(ROUTE).await.expect("healthy consumer dials");
-    let (healthy_send, mut healthy_recv) = timeout(WIRE_RECV_TIMEOUT, tunnel.accept_bi())
-        .await
-        .expect("second bridge within deadline")
-        .expect("second bridge stream");
-    assert_eq!(
-        read_preamble(&mut healthy_recv).await.as_deref(),
-        Some(CONSUMER_TOKEN)
-    );
+    let (healthy_send, _healthy_recv) = accept_bridge(&tunnel).await;
 
     // The server side floods both consumers; only the healthy one reads.
     let stalled_written = Arc::new(AtomicUsize::new(0));

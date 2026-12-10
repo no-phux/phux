@@ -4,34 +4,7 @@ use rustls::pki_types::CertificateDer;
 use tokio::io::AsyncReadExt as _;
 
 use super::*;
-
-struct Issued {
-    chain: Vec<CertificateDer<'static>>,
-    key: rustls::pki_types::PrivateKeyDer<'static>,
-}
-
-fn authority() -> (
-    rcgen::Issuer<'static, rcgen::KeyPair>,
-    CertificateDer<'static>,
-) {
-    let mut params = rcgen::CertificateParams::new(vec!["phux-ca".to_owned()]).expect("params");
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    let key = rcgen::KeyPair::generate().expect("key");
-    let cert = params.self_signed(&key).expect("ca");
-    let der = cert.der().clone();
-    (rcgen::Issuer::new(params, key), der)
-}
-
-fn issue(issuer: &rcgen::Issuer<'static, rcgen::KeyPair>, ca: &CertificateDer<'static>) -> Issued {
-    let mut params = rcgen::CertificateParams::new(vec!["localhost".to_owned()]).expect("params");
-    params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
-    let key = rcgen::KeyPair::generate().expect("key");
-    let leaf = params.signed_by(&key, issuer).expect("leaf");
-    Issued {
-        chain: vec![leaf.der().clone(), ca.clone()],
-        key: rustls::pki_types::PrivateKeyDer::try_from(key.serialize_der()).expect("der"),
-    }
-}
+use crate::tls::tests::{Issued, authority, issue};
 
 /// A loopback iroh server presenting `presented` inside each stream: it
 /// reads one bearer preamble and answers with the token it read.
