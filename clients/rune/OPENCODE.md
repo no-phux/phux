@@ -27,9 +27,25 @@ terminal from it. With the lab off, or without the feature, every call in
 `features/opencode` answers as before (`off.rs`).
 
 ```sh
-cargo run --features opencode-view -- --socket /tmp/phux-test/s
+(cd clients/rune && env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  cargo run --features opencode-view -- --socket /tmp/phux-test/s)
 just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ```
+
+### Opening a timeline
+
+In the feature build, turn on **Settings → Labs → OpenCode timeline**.
+Choose the separate OpenCode session entry in the sidebar, not its
+terminal. It does not pop open or take over the terminal when a program starts.
+
+- **Existing OpenCode TUI:** Run it inside a Phux pane with the
+  [`@phux/opencode`](../../integrations/opencode-v2/README.md) terminal
+  companion enabled and open a conversation there. The companion reports
+  the exact session the TUI is displaying; the command name alone does
+  not identify a conversation. Keep using the shared service on the Phux
+  host for live access to that session.
+- **Start from Phux:** Use the [ACP launch](../../docs/acp.md). The agent
+  session becomes eligible when it reports its OpenCode session ID.
 
 ## Reaching OpenCode
 
@@ -72,10 +88,20 @@ scheme) wait until the pane is shown again or the connection changes. An
 event stream that stays down asks the server again, in case the service
 moved or stopped.
 
-To try it, run a dev server on a temp socket and an OpenCode background
-service as the same user (`opencode service start`), launch
-`phux launch opencode --acp --session work`, and open the agent session
-with the lab on.
+To try it, start the [isolated Phux dev server](./DEVELOP.md) on the same
+socket as the client above. The `opencode acp` process and its OpenCode
+background service must run as the same user and use the same service
+state directory. For qualification, use a disposable OpenCode service
+and state directory as well. From the repository root:
+
+```sh
+env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  target/debug/phux --socket /tmp/phux-test/s new --json -s work
+env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  target/debug/phux --socket /tmp/phux-test/s launch opencode --acp --session work
+```
+
+Open the agent session with the lab on.
 
 ## Writing
 
