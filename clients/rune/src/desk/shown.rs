@@ -37,18 +37,9 @@ impl Desk {
         }
     }
     pub(super) fn want(&mut self, terminal: ResourceId) {
-        let Some(client) = self.connection.client.as_ref() else {
+        if !self.intend(&terminal) {
             return;
-        };
-        let intent = super::view_intent::ViewIntent::new(
-            client,
-            &terminal,
-            self.connection.view_server.clone(),
-            self.connection.view_epoch,
-        );
-        self.connection
-            .view_intents
-            .insert(terminal.clone(), intent);
+        }
         self.connection.view_choice += 1;
         self.connection
             .opening
@@ -72,22 +63,29 @@ impl Desk {
     /// Recovery can show a fallback without replacing the person's last choice.
     pub(super) fn want_automatic(&mut self, terminal: ResourceId) {
         let returning = self.connection.resources.returning;
-        if !self.connection.view_intents.contains_key(&terminal) {
-            let Some(client) = self.connection.client.as_ref() else {
-                return;
-            };
-            let intent = super::view_intent::ViewIntent::new(
-                client,
-                &terminal,
-                self.connection.view_server.clone(),
-                self.connection.view_epoch,
-            );
-            self.connection
-                .view_intents
-                .insert(terminal.clone(), intent);
+        if !self.connection.view_intents.contains_key(&terminal) && !self.intend(&terminal) {
+            return;
         }
         self.request_terminal(terminal);
         self.connection.resources.returning = returning;
+    }
+
+    /// A fresh view intent for `terminal` on the current client; false
+    /// without one.
+    fn intend(&mut self, terminal: &ResourceId) -> bool {
+        let Some(client) = self.connection.client.as_ref() else {
+            return false;
+        };
+        let intent = super::view_intent::ViewIntent::new(
+            client,
+            terminal,
+            self.connection.view_server.clone(),
+            self.connection.view_epoch,
+        );
+        self.connection
+            .view_intents
+            .insert(terminal.clone(), intent);
+        true
     }
 
     pub(super) fn drop_shown(&mut self, client: &Client) -> Option<ResourceId> {
