@@ -139,6 +139,7 @@ struct QualificationProgress {
 enum QualificationEvidence {
     static let composerMarker = "RUNE_IOS_COMPOSER_OK"
     static let openCodeMarker = "SYNTHETIC-STUB-REPLY-OK: "
+    static let openCodeQuestionReply = "SYNTHETIC-STUB-QUESTION-ANSWERED-CEDAR"
 
     /// A pre-consumer failure report also acknowledges that synchronous seal
     /// cleanup returned. It is never rendered-input or lifecycle evidence.

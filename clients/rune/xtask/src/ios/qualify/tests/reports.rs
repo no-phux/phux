@@ -48,7 +48,7 @@ fn resumed_marker() -> String {
 }
 
 #[test]
-fn opencode_journey_receipt_requires_the_agent_field_send_and_echo() {
+fn opencode_journey_receipt_requires_the_agent_field_send_echo_and_answer() {
     let agent = "@3";
     let prompt = "RUNE-IOS-OPENCODE-20261210";
     let response = format!("{OPENCODE_MARKER} {prompt}");
@@ -57,6 +57,11 @@ fn opencode_journey_receipt_requires_the_agent_field_send_and_echo() {
         "input_kind": "field", "field_label": "OpenCode prompt",
         "send": "opencode-phone-send", "stop": "opencode-phone-stop",
         "stop_prompt": super::super::opencode::STOP_PROMPT,
+        "question_prompt": super::super::opencode::QUESTION_PROMPT,
+        "question_option": "q-opt-0", "question_label": "Cedar",
+        "question_selected": true, "question_submit": "q-next",
+        "question_submit_label": "Submit", "question_submit_presses": 1,
+        "question_response": super::super::opencode::QUESTION_REPLY,
     });
     validate_opencode(&receipt, agent, prompt).unwrap();
     for (field, value) in [
@@ -73,6 +78,14 @@ fn opencode_journey_receipt_requires_the_agent_field_send_and_echo() {
             json!(format!("{response} followed by something else")),
         ),
         ("frames", json!(0)),
+        ("question_prompt", json!("other")),
+        ("question_option", json!("q-opt-1")),
+        ("question_label", json!("Spruce")),
+        ("question_selected", json!(false)),
+        ("question_submit", json!("q-back")),
+        ("question_submit_label", json!("Next")),
+        ("question_submit_presses", json!(0)),
+        ("question_response", json!("not the answered stub")),
     ] {
         let bad = with(&receipt, field, value.clone());
         assert!(

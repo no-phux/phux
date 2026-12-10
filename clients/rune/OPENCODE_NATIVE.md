@@ -97,11 +97,23 @@ device build.
 `xtask/src/ios/qualify` has an independent OpenCode lane selected by
 `--opencode /absolute/path/to/opencode`. It starts a disposable real OpenCode
 service, its own state/config directories and a localhost deterministic
-OpenAI-compatible model; it launches an eligible ACP session on the paired
-phux server, turns the app's private lab config on, opens the agent from
-Sessions, types through the focused native field, presses
-`opencode-phone-send`, and requires the model's distinctive echo in the
-native tree. The terminal probe, its markers and receipts are untouched.
+OpenAI-compatible model, creates the native session through the service's own
+API, and binds it to an ordinary parent pane with
+`phux agent session open … --native-id ses_…`. No ACP client stands between
+the app's direct composer and the service. The parent pane runs a raw-byte
+sink; the lane requires zero input bytes there, then types a distinct
+positive control to prove that log carries real input. The terminal probe,
+its markers and receipts are untouched.
+
+The probe opens the agent from Sessions, types through the focused native
+field, presses `opencode-phone-send`, and requires the model's distinctive
+echo in the native tree. A dedicated prompt then makes the real service ask
+one native question; the probe selects the real `q-opt-0` Cedar card, waits
+for its selected state, presses the real Submit (`q-next`) exactly once, and
+requires the distinct answered reply. The lane proves the answer from the
+service itself: one matching `form.created`, exactly one `form.replied`, the
+form's answered `q0` state, the tool record's exact Cedar answer, one
+persisted marker per submitted prompt, and the interrupted turn after Stop.
 
 The CLI is never discovered from a user's HOME or PATH, and its exact
 version is required. CI checks the digest of the official OpenCode 2.5.1
@@ -111,7 +123,7 @@ independently.
 
 The journey also sends a deterministic long-stream prompt and uses the real
 Stop control; the loopback stub must record an interrupted stream. Not yet
-proved: request/permission replies, attachments, lifecycle/resume, and
+proved: permission replies, attachments, lifecycle/resume, and
 installed-device behaviour. Those remain separate writer and qualification
 slices; native CI must pass before any iOS OpenCode support is called
 working.

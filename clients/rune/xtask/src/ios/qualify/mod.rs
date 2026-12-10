@@ -14,6 +14,7 @@ mod reports;
 mod scene;
 mod server;
 mod simulator;
+pub(crate) mod sink;
 #[cfg(test)]
 mod tests;
 

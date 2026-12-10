@@ -180,6 +180,7 @@ impl Lane {
         configuration: &Value,
         agent: &str,
         prompt: &str,
+        question: &str,
     ) -> Result<u32> {
         let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
         self.simctl_with(&["install", &udid, &text(&self.app)], 120, 1)?;
@@ -209,6 +210,7 @@ impl Lane {
             "--qualification-configuration", "qualification-connection.json",
             "--qualification-session", SESSION,
             "--qualification-opencode", prompt,
+            "--qualification-opencode-question", question,
             "--qualification-opencode-agent", agent,
         ];
         let output = self.simctl_with(&launch, 120, 1)?;

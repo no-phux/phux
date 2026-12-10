@@ -87,13 +87,22 @@ pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) ->
 }
 
 /// The independent native journey: the supplied agent, a field-only prompt,
-/// the real Send control, and the loopback model's echoed response.
+/// the real Send control, one native question answer, and the loopback
+/// model's echoed and answered responses.
 pub(crate) fn validate_opencode(receipt: &Value, agent: &str, prompt: &str) -> Result<()> {
     let expected = json!({
         "schema": 1, "agent": agent, "prompt": prompt, "input_kind": "field",
         "field_label": "OpenCode prompt", "send": "opencode-phone-send",
         "stop": "opencode-phone-stop", "stop_prompt": super::opencode::STOP_PROMPT,
         "response": format!("{OPENCODE_MARKER} {prompt}"),
+        "question_prompt": super::opencode::QUESTION_PROMPT,
+        "question_option": "q-opt-0",
+        "question_label": super::opencode::QUESTION_OPTION,
+        "question_selected": true,
+        "question_submit": "q-next",
+        "question_submit_label": "Submit",
+        "question_submit_presses": 1,
+        "question_response": super::opencode::QUESTION_REPLY,
     });
     require(receipt, &expected, "OpenCode journey")?;
     frames(receipt).context("OpenCode journey drew no frames")?;

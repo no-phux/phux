@@ -30,6 +30,7 @@ final class QualificationProbe {
     private let command: String
     private let marker: String
     private let openCodePrompt: String?
+    private let openCodeQuestion: String?
     private let openCodeAgent: String?
     private(set) var progress = QualificationProgress()
     private var backgroundFrames: UInt64?
@@ -48,9 +49,10 @@ final class QualificationProbe {
     var probeSnapshot: NSDictionary?
     private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
     private lazy var openCodeJourney: QualificationOpenCode? = {
-        guard let prompt = openCodePrompt, let agent = openCodeAgent else { return nil }
-        return QualificationOpenCode(agent: agent, prompt: prompt) { [unowned self] in
-            try write($0, name: $1)
+        guard let prompt = openCodePrompt, let question = openCodeQuestion,
+              let agent = openCodeAgent else { return nil }
+        return QualificationOpenCode(agent: agent, prompt: prompt, question: question) {
+            [unowned self] in try write($0, name: $1)
         }
     }()
 
@@ -113,11 +115,13 @@ final class QualificationProbe {
         }
         guard let session = value("--qualification-session") else { return nil }
         let openCodePrompt = value("--qualification-opencode")
+        let openCodeQuestion = value("--qualification-opencode-question")
         let openCodeAgent = value("--qualification-opencode-agent")
         let command = value("--qualification-input") ?? ""
         let marker = value("--qualification-marker") ?? ""
         if openCodePrompt != nil {
-            guard let openCodeAgent, !openCodeAgent.isEmpty else { return nil }
+            guard let openCodeAgent, !openCodeAgent.isEmpty,
+                  let openCodeQuestion, !openCodeQuestion.isEmpty else { return nil }
         } else {
             guard !command.isEmpty, !marker.isEmpty else { return nil }
         }
@@ -125,6 +129,7 @@ final class QualificationProbe {
         self.command = command
         self.marker = marker
         self.openCodePrompt = openCodePrompt
+        self.openCodeQuestion = openCodeQuestion
         self.openCodeAgent = openCodeAgent
         resuming = arguments.contains("--qualification-resume")
         if resuming {

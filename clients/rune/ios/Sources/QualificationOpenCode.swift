@@ -1,36 +1,59 @@
 import UIKit
 
 /// The independent native OpenCode journey: open the authorized agent from
-/// Sessions, type into the system field, press the real Send control, and see
-/// the loopback model's response. No terminal input is sent on this path.
+/// Sessions, type into the system field, press the real Send control, see the
+/// loopback model's response, answer one native question, and stop a held
+/// stream. No terminal input is sent on this path.
+///
+/// A settled painted frame stops production drawing, so every branch below
+/// either performs a real action (which wakes the surface) or returns as
+/// waiting; no branch only changes `step` and waits for another frame.
 @MainActor
 final class QualificationOpenCode {
-    private enum Step {
-        case sessions, timeline, field, send, response, stopEdit, stopSend, stopWait, done
+    private enum Step: String {
+        case sessions, prompt, send, reply, questionSend, questionAwait, questionPick
+        case questionSubmit, stopSend, stopWait, done
     }
     private static let fieldLabel = "OpenCode prompt"
     private static let stopPrompt = "HOLD_STREAM_FOR_STOP-RUNE-IOS-20261210"
     private static let streamMarker = "SYNTHETIC-STUB-STREAMING-HOLD: waiting for Stop"
+    private static let optionKey = "q-opt-0"
+    private static let optionLabel = "Cedar"
+    private static let submitKey = "q-next"
+    private static let submitLabel = "Submit"
     private let agent: String
     private let prompt: String
+    private let questionPrompt: String
     private let write: ([String: Any], String) throws -> Void
     private var step = Step.sessions
+    private var started = false
     private var opened = false
     private var frames = 0
+    private var sawReply = false
+    private var selected = false
+    private var submitPresses = 0
+    private var sawQuestionReply = false
 
-    init(agent: String, prompt: String, write: @escaping ([String: Any], String) throws -> Void) {
+    init(agent: String, prompt: String, question: String,
+         write: @escaping ([String: Any], String) throws -> Void) {
         self.agent = agent
         self.prompt = prompt
+        self.questionPrompt = question
         self.write = write
     }
 
     func observe(surface: RuneView, input: RuneInput) throws {
         guard step != .done else { return }
         frames += 1
-        let row = element(surface, "phone-session-pane-\(agent)")
+        if !started {
+            started = true
+            record(step)
+        }
         switch step {
         case .sessions:
-            if row == nil && !opened {
+            let row = element(surface, "phone-session-pane-\(agent)")
+            if row == nil {
+                guard !opened else { return }
                 guard surface.nativeControlAvailability("phone-back") == .ready else { return }
                 guard surface.tapNativeControl("phone-back") == .queued else { return }
                 opened = true
@@ -40,31 +63,79 @@ final class QualificationOpenCode {
             guard row.accessibilityActivate() else {
                 throw NativeFailure.message("Rune refused the OpenCode Sessions row.")
             }
-            step = .timeline
-        case .timeline:
+            enter(.prompt)
+        case .prompt:
             guard element(surface, "opencode-phone-send") != nil,
                   try focusPrompt(surface, input) else { return }
-            step = .field
-        case .field:
-            guard input.context?.kind == "field",
-                  input.context?.label == Self.fieldLabel else { return }
             input.insertText(prompt)
-            step = .send
+            enter(.send)
         case .send:
             guard draftReady(input, prompt), press(surface, "opencode-phone-send") else { return }
-            step = .response
-        case .response:
-            guard element(surface, "opencode-phone-header") != nil,
-                  seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else { return }
-            step = .stopEdit
-        case .stopEdit:
-            guard try focusPrompt(surface, input), draftReady(input, "") else { return }
+            enter(.reply)
+        case .reply:
+            if !sawReply {
+                guard element(surface, "opencode-phone-header") != nil,
+                      seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else {
+                    return
+                }
+                sawReply = true
+            }
+            // The composer may need a focus tap after a reply; the reply can
+            // then scroll away, so the observation above is latched once.
+            guard try focusPrompt(surface, input) else { return }
+            input.insertText(questionPrompt)
+            enter(.questionSend)
+        case .questionSend:
+            guard draftReady(input, questionPrompt),
+                  press(surface, "opencode-phone-send") else { return }
+            enter(.questionAwait)
+        case .questionAwait:
+            guard submitPresses == 0,
+                  let option = element(surface, Self.optionKey),
+                  option.item?.label == Self.optionLabel,
+                  let next = element(surface, Self.submitKey),
+                  next.item?.label == Self.submitLabel else { return }
+            guard option.accessibilityActivate() else {
+                throw NativeFailure.message("Rune refused the Cedar answer.")
+            }
+            enter(.questionPick)
+        case .questionPick:
+            if !selected {
+                guard let option = element(surface, Self.optionKey),
+                      let states = option.item?.states,
+                      states.contains("checked") || states.contains("selected") else { return }
+                selected = true
+            }
+            guard submitPresses == 0 else { return }
+            guard let next = element(surface, Self.submitKey) else {
+                throw NativeFailure.message("The question closed before its Submit control.")
+            }
+            guard next.item?.label == Self.submitLabel,
+                  next.item?.states.contains("disabled") != true else { return }
+            guard next.accessibilityActivate() else {
+                throw NativeFailure.message("Rune refused the question Submit control.")
+            }
+            submitPresses = 1
+            enter(.questionSubmit)
+        case .questionSubmit:
+            if !sawQuestionReply {
+                // The answered form's dock leaves and the model's distinct
+                // final reply arrives; both are real service events that
+                // wake the app.
+                guard element(surface, Self.optionKey) == nil,
+                      element(surface, Self.submitKey) == nil,
+                      seesReply(surface, QualificationEvidence.openCodeQuestionReply) else {
+                    return
+                }
+                sawQuestionReply = true
+            }
+            guard try focusPrompt(surface, input) else { return }
             input.insertText(Self.stopPrompt)
-            step = .stopSend
+            enter(.stopSend)
         case .stopSend:
             guard draftReady(input, Self.stopPrompt),
                   press(surface, "opencode-phone-send") else { return }
-            step = .stopWait
+            enter(.stopWait)
         case .stopWait:
             // Stop can appear optimistically before the model has even
             // received this turn. Wait for its actual visible first chunk.
@@ -80,14 +151,33 @@ final class QualificationOpenCode {
                 "send": "opencode-phone-send",
                 "stop": "opencode-phone-stop",
                 "stop_prompt": Self.stopPrompt,
+                "question_prompt": questionPrompt,
+                "question_option": Self.optionKey,
+                "question_label": Self.optionLabel,
+                "question_selected": selected,
+                "question_submit": Self.submitKey,
+                "question_submit_label": Self.submitLabel,
+                "question_submit_presses": submitPresses,
+                "question_response": QualificationEvidence.openCodeQuestionReply,
                 "frames": frames,
                 "input": "UIKit insertText into the labelled OpenCode prompt",
             ]
             try write(receipt, "rune-opencode.json")
-            step = .done
+            enter(.done)
         case .done:
             break
         }
+    }
+
+    /// Record the stage for a timeout's diagnosis; never a success claim.
+    private func enter(_ next: Step) {
+        step = next
+        record(next)
+    }
+
+    private func record(_ stage: Step) {
+        try? write(["schema": 1, "stage": stage.rawValue, "frames": frames],
+                   "rune-opencode-stage.json")
     }
 
     private func focusPrompt(_ surface: RuneView, _ input: RuneInput) throws -> Bool {
