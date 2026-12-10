@@ -7,6 +7,60 @@ use crate::common;
 
 use std::path::{Path, PathBuf};
 
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn detailed_listing_includes_panes_without_agents() {
+    let server = common::ServerGuard::builder("ls-detail")
+        .seed_command("exec sleep 600")
+        .start();
+    let pane = server.json(&["ls", "--json"])["terminals"][0]
+        .as_str()
+        .expect("seed terminal")
+        .to_owned();
+    let listing = server.success(&["ls", "-l"]);
+    let mut lines = listing.lines().map(str::trim);
+    assert!(lines.any(|line| line.starts_with("work ")), "{listing}");
+    assert!(lines.any(|line| line == pane), "{listing}");
+}
+
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn session_listing_json_accepts_scope_and_detail() {
+    let server = common::ServerGuard::builder("ls-json")
+        .seed_command("exec sleep 600")
+        .start();
+    let original = server.json(&["ls", "--json"]);
+    assert!(original["sessions"][0].get("panes").is_none(), "{original}");
+    let pane = &original["terminals"][0];
+    let other = server.json(&["new", "-s", "other", "--json", "--", "/bin/sleep", "600"]);
+    for args in [
+        &["ls", "work", "--json"][..],
+        &["ls", "-l", "work", "--json"][..],
+    ] {
+        let scoped = server.json(args);
+        let [session] = scoped["sessions"].as_array().expect("sessions").as_slice() else {
+            panic!("{scoped}");
+        };
+        assert_eq!(session["name"], "work", "{scoped}");
+        assert_eq!(session["panes"][0]["id"], *pane, "{scoped}");
+        assert_eq!(scoped["terminals"], serde_json::json!([pane]), "{scoped}");
+        assert_eq!(scoped["resources"][0]["id"], *pane, "{scoped}");
+        assert_eq!(scoped["resources"].as_array().unwrap().len(), 1);
+        assert_eq!(scoped["hosts"][0]["sessions"].as_array().unwrap().len(), 1);
+    }
+    let detailed = server.json(&["ls", "-l", "--json"]);
+    assert_eq!(
+        detailed["sessions"][0]["panes"][0]["id"],
+        format!("@{}", other["terminal_id"])
+    );
+    assert_eq!(detailed["sessions"][1]["panes"][0]["id"], *pane);
+    let (code, stdout, stderr) = server.run(&["ls", "missing", "--json"]);
+    assert_eq!(code, 1, "{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    let error: serde_json::Value = serde_json::from_str(&stderr).expect("JSON error");
+    assert_eq!(error["error"]["code"], "no_such_target", "{error}");
+}
+
 fn session_names(socket: &Path) -> Vec<String> {
     let out = common::backstopped(socket, &["ls", "--json"]);
     assert!(

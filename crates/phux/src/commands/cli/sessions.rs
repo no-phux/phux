@@ -9,8 +9,8 @@ use usage::Args;
 /// you. Sessions that need you come first; on a terminal, past twenty
 /// lines the quiet ones collapse into a count (a pipe gets every line).
 /// `SESSION` lists that session's panes. Does not start a server: with
-/// none running it says so and exits non-zero. `--json` is always
-/// complete.
+/// none running it says so and exits non-zero. `--json` includes pane
+/// details when given `SESSION` or `--detail`.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux ls",
@@ -21,11 +21,11 @@ use usage::Args;
 )]
 pub(crate) struct LsArgs {
     /// List this session's panes.
-    #[usage(conflicts("--json", "--all"))]
+    #[usage(conflicts("--all"))]
     pub(crate) session: Option<String>,
 
     /// Show keys, lifetimes, tabs, and runs; never collapse.
-    #[usage(short = 'l', long, conflicts("--json"))]
+    #[usage(short = 'l', long)]
     pub(crate) detail: bool,
 
     /// Print only names, one per line: session names, a SESSION's pane

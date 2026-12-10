@@ -166,6 +166,10 @@ phux kill --yes @7       # end a pane
 phux rm --yes @7         # forget a pane whose process ended
 ```
 
+`phux ls work --json` limits the inventory to the `work` session and
+includes its `panes` array. `phux ls -l --json` includes that array for
+every local session.
+
 ### Child panes
 
 A pane spawned from inside another pane is its child: `phux spawn` records

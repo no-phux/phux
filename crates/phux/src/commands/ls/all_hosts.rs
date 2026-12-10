@@ -237,7 +237,7 @@ pub(super) fn render_listing(
 ) -> ExitCode {
     if json {
         // Not stderr: a `--json` consumer's channel is the document.
-        return print_sessions_json(&view);
+        return print_sessions_json(&view, depth);
     }
     let organization = view.organization().cloned();
     let (snapshot, degradation) = view.into_parts();

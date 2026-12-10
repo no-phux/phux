@@ -329,6 +329,7 @@ pub fn session_json(
             .map(str::to_owned),
         key: record.map(|record| record.key.to_string()),
         touched: s.touched,
+        panes: None,
     }
 }
 

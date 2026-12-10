@@ -4513,7 +4513,7 @@ Prints one line per session: how many panes run, and only what needs you.
 Sessions that need you come first; on a terminal, past twenty lines the quiet
 ones collapse into a count (a pipe gets every line). `SESSION` lists that
 session's panes. Does not start a server: with none running it says so and exits
-non-zero. `--json` is always complete.
+non-zero. `--json` includes pane details when given `SESSION` or `--detail`.
 
 Usage: phux ls [FLAGS] [SESSION]
 

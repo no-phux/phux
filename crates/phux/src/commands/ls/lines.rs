@@ -3,11 +3,13 @@
 
 use std::process::ExitCode;
 
+use phux_client::glance::{self, Sources};
 use phux_client::org::OrgInventory;
 use phux_client::resource;
+use phux_client::selector::format_terminal_id;
 use phux_client::state::StateView;
 use phux_core::activation::SessionLifetime;
-use phux_core::session_list::{ExecCounts, SessionJson, SessionListJson};
+use phux_core::session_list::{ExecCounts, PaneJson, SessionJson, SessionListJson};
 
 use phux_protocol::wire::info::{HostInventory, HostSessionInfo, SessionInfo, SessionSnapshot};
 
@@ -36,6 +38,11 @@ pub(super) fn local_session_rows(
     let mut sessions: Vec<_> = snapshot.sessions.iter().collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
     let names = organization.map(phux_client::org::KeyNames::of_inventory);
+    let sources = Sources {
+        snapshot,
+        organization,
+        agents: &std::collections::HashMap::new(),
+    };
     let mut rows: Vec<Row> = Vec::new();
     for session in sessions {
         let row = phux_client::session_list::session_json(snapshot, organization, session);
@@ -44,7 +51,7 @@ pub(super) fn local_session_rows(
             .zip(names.as_ref())
             .map(|(record, names)| names.display(*record.key.as_bytes()));
         rows.push(Row::Cells(detail_cells(&row, key.as_deref())));
-        rows.extend(agent_session_rows(snapshot, session));
+        rows.extend(pane_rows(sources, session, names.as_ref()));
         rows.extend(resume_rows(organization, session, resumes));
     }
     rows
@@ -116,11 +123,16 @@ pub(super) fn satellite_host_rows(snapshot: &SessionSnapshot, host: &HostInvento
     }
     let mut sessions: Vec<_> = host.sessions.iter().collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
-    rows.extend(
-        sessions
-            .into_iter()
-            .map(|s| Row::Cells(host_session_cells(s)).indented(1)),
-    );
+    for session in sessions {
+        rows.push(Row::Cells(host_session_cells(session)).indented(1));
+        rows.extend(
+            session
+                .members
+                .iter()
+                .filter(|id| resource::find(snapshot, id).is_some_and(resource::is_terminal))
+                .map(|id| Row::line(format_terminal_id(id)).indented(2)),
+        );
+    }
     rows.extend(
         satellite_pane_rows(snapshot, &host.host)
             .into_iter()
@@ -176,31 +188,36 @@ pub(super) fn flat_session_rows(snapshot: &SessionSnapshot, local: Vec<Row>) -> 
     rows
 }
 
-/// The nested lines under one session: `@7` for each of its panes that
-/// hosts an agent session, then `@9  agent session <provider> (<state>)`
-/// per session child, one level deeper.
-pub(super) fn agent_session_rows(snapshot: &SessionSnapshot, session: &SessionInfo) -> Vec<Row> {
+/// Every pane under its session, with agent sessions one level deeper.
+fn pane_rows(
+    sources: Sources<'_>,
+    session: &SessionInfo,
+    names: Option<&phux_client::org::KeyNames>,
+) -> Vec<Row> {
     let mut rows = Vec::new();
-    for pane in resource::terminals_in(snapshot, session.id) {
-        let children: Vec<_> = resource::children_of(snapshot, &pane.id).collect();
-        if children.is_empty() {
-            continue;
-        }
-        rows.push(Row::line(phux_client::selector::format_terminal_id(&pane.id)).indented(1));
-        for child in children {
-            let facet = child.agent.as_ref();
-            let provider = facet.map_or("agent session", |facet| facet.provider.as_str());
-            let state = facet.map_or("unknown", |facet| facet.state.as_str());
-            rows.push(
-                Row::line(format!(
-                    "{}  agent session {provider} ({state})",
-                    phux_client::selector::format_terminal_id(&child.id)
-                ))
-                .indented(2),
-            );
+    for pane in glance::members(sources, session) {
+        let address = match (&pane.live, pane.key.zip(names)) {
+            (Some(id), _) => format_terminal_id(id),
+            (None, Some((key, names))) => names.display(*key.as_bytes()),
+            (None, None) => pane.selector(),
+        };
+        rows.push(Row::line(address).indented(1));
+        if let Some(id) = &pane.live {
+            rows.extend(resource::children_of(sources.snapshot, id).map(agent_session_row));
         }
     }
     rows
+}
+
+fn agent_session_row(child: &phux_protocol::wire::info::ResourceInfo) -> Row {
+    let facet = child.agent.as_ref();
+    let provider = facet.map_or("agent session", |facet| facet.provider.as_str());
+    let state = facet.map_or("unknown", |facet| facet.state.as_str());
+    Row::line(format!(
+        "{}  agent session {provider} ({state})",
+        format_terminal_id(&child.id)
+    ))
+    .indented(2)
 }
 
 /// One session's [`detail_table`] cells from its [`SessionJson`] row: pane
@@ -281,7 +298,51 @@ pub(crate) fn clients_cell(clients: u16) -> String {
 /// Emit the session list as the stable [`SessionListJson`] contract, built
 /// by [`phux_client::session_list::view_document`] — the one builder the MCP
 /// `phux_ls` tool also returns, so the two surfaces cannot drift.
-pub(crate) fn print_sessions_json(view: &StateView) -> ExitCode {
-    let list: SessionListJson = phux_client::session_list::view_document(view);
+pub(super) fn print_sessions_json(view: &StateView, depth: &super::Depth) -> ExitCode {
+    let mut list = phux_client::session_list::view_document(view);
+    let snapshot = view.snapshot();
+    if let Some(name) = &depth.session {
+        let Some(session) = snapshot.sessions.iter().find(|s| &s.name == name) else {
+            return super::session_view::no_such_session(name, true);
+        };
+        scope_session(&mut list, snapshot, session);
+    }
+    if depth.detail || depth.session.is_some() {
+        let sources = Sources {
+            snapshot,
+            organization: view.organization(),
+            agents: &std::collections::HashMap::new(),
+        };
+        for row in &mut list.sessions {
+            if let Some(session) = snapshot.sessions.iter().find(|s| s.name == row.name) {
+                row.panes = Some(
+                    glance::members(sources, session)
+                        .into_iter()
+                        .map(|pane| PaneJson {
+                            id: pane.live.as_ref().map(format_terminal_id),
+                            key: pane.key.map(|key| key.to_string()),
+                            status: pane.status,
+                            title: pane.title,
+                            cwd: pane.cwd,
+                        })
+                        .collect(),
+                );
+            }
+        }
+    }
     crate::output::json(&list)
+}
+
+fn scope_session(list: &mut SessionListJson, snapshot: &SessionSnapshot, session: &SessionInfo) {
+    let ids: std::collections::HashSet<String> = resource::in_session(snapshot, session.id)
+        .map(|info| format_terminal_id(&info.id))
+        .collect();
+    list.sessions.retain(|row| row.name == session.name);
+    list.terminals.retain(|id| ids.contains(id));
+    list.resources.retain(|row| ids.contains(&row.id));
+    list.hosts.retain(|host| host.local);
+    for host in &mut list.hosts {
+        host.sessions.retain(|row| row.id == session.id.get());
+    }
+    list.hosts_complete = false;
 }

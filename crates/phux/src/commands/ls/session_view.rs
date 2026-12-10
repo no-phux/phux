@@ -18,18 +18,22 @@ use super::lines::{lifetime_label, panes_summary};
 /// `detail`), then one row per pane, exceptions first.
 pub(super) fn print_one_session(sources: Sources<'_>, name: &str, detail: bool) -> ExitCode {
     let Some(session) = sources.snapshot.sessions.iter().find(|s| s.name == name) else {
-        return json_err::Refusal::new(
-            codes::NO_SUCH_TARGET,
-            format!("no such session: {name}"),
-            "run `phux ls` to see sessions",
-            crate::exit_codes::EXIT_FAILURE,
-        )
-        .emit(false);
+        return no_such_session(name, false);
     };
     for line in one_session_lines(sources, session, detail) {
         outln!("{line}");
     }
     ExitCode::SUCCESS
+}
+
+pub(super) fn no_such_session(name: &str, json: bool) -> ExitCode {
+    json_err::Refusal::new(
+        codes::NO_SUCH_TARGET,
+        format!("no such session: {name}"),
+        "run `phux ls` to see sessions",
+        crate::exit_codes::EXIT_FAILURE,
+    )
+    .emit(json)
 }
 
 pub(super) fn one_session_lines(

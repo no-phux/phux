@@ -109,6 +109,24 @@ pub struct SessionJson {
     /// from a server that does not report it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub touched: Option<u64>,
+    /// Pane details for a scoped or detailed CLI listing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panes: Option<Vec<PaneJson>>,
+}
+
+/// One pane in a scoped or detailed session listing, including stopped records.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneJson {
+    /// Canonical @id, when one is available on this server.
+    pub id: Option<String>,
+    /// Full persistent resource key, when the server keeps records.
+    pub key: Option<String>,
+    /// Pane status as displayed in the session listing.
+    pub status: String,
+    /// User-set pane title.
+    pub title: Option<String>,
+    /// Last reported working directory.
+    pub cwd: Option<String>,
 }
 
 /// One resource's row in [`SessionListJson::resources`]: canonical selector,
@@ -338,6 +356,7 @@ mod tests {
             project_link: Some("phux".to_owned()),
             key: Some("0123456789ABCDEFGHJKMNPQRS".to_owned()),
             touched: None,
+            panes: None,
         }])
         .with_terminals(vec!["@7".to_owned(), "@9".to_owned()])
         .with_resources(vec![

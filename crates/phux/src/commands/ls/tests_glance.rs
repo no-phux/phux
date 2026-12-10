@@ -323,7 +323,7 @@ fn a_satellite_swarm_collapses_like_this_host() {
     let detail = session_lines(&snapshot, None, &std::collections::BTreeMap::new());
     assert_eq!(
         detail.len(),
-        1 + 2 + 1 + 500 + 500 + 1,
+        1 + 3 + 1 + 500 + 500 + 1,
         "-l keeps every line under its header"
     );
 }

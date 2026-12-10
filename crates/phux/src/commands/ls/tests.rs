@@ -230,8 +230,7 @@ fn rows_show_lifetime_panes_and_execution_states() {
     );
 }
 
-/// An agent session nests under its pane, under its session; panes with
-/// no session child print nothing, so the plain listing is unchanged.
+/// An agent session nests under its pane, and every pane has a row.
 #[test]
 fn agent_sessions_nest_under_their_pane() {
     use phux_protocol::ids::ResourceKind;
@@ -257,6 +256,7 @@ fn agent_sessions_nest_under_their_pane() {
             "work     3 (3 running)     1",
             "  @7",
             "    @9  agent session claude (working)",
+            "  @8",
         ]
     );
 }
@@ -321,6 +321,7 @@ fn grouped_listing_keeps_satellite_terminal_selectors() {
             "SESSION  PANES          TABS  CLIENTS",
             "This host",
             "  work   1 (1 running)     1",
+            "    @7",
             "edge",
             "  build  3                 2        1",
             "  edge/@9  satellite pane",
@@ -329,9 +330,8 @@ fn grouped_listing_keeps_satellite_terminal_selectors() {
     );
 }
 
-/// A satellite pane its session lists as a member is counted on that
-/// session's line and not repeated as its own row (#2051); one no session
-/// claims still gets a row.
+/// A claimed satellite pane is listed under its session exactly once.
+/// An unclaimed pane is listed under the host.
 #[test]
 fn claimed_satellite_terminals_are_not_listed_twice() {
     use phux_protocol::ids::SatelliteHost;
@@ -363,8 +363,10 @@ fn claimed_satellite_terminals_are_not_listed_twice() {
             "SESSION  PANES          TABS",
             "This host",
             "  work   1 (1 running)     1",
+            "    @7",
             "edge",
             "  build  1                 1",
+            "    edge/@9",
             "  edge/@12  satellite pane",
         ]
     );
