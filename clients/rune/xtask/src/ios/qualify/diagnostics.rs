@@ -275,7 +275,12 @@ impl Lane {
     }
 
     pub(crate) fn require_connection_diagnostics(&self) -> Result<()> {
-        if self.diagnostic_prefixes != ["", "resume-"] {
+        let expected: &[&str] = if self.opencode_bin.is_some() {
+            &[""]
+        } else {
+            &["", "resume-"]
+        };
+        if self.diagnostic_prefixes != expected {
             bail!("connection diagnostics did not cover both fixture processes");
         }
         let receipt = |prefix| self.diagnostic_receipts.get(prefix);
@@ -312,6 +317,11 @@ impl Lane {
         }
         if let Err(error) = self.stop_server() {
             errors.push(format!("server cleanup: {error:#}"));
+        }
+        if let Some(mut journey) = self.journey.take()
+            && let Err(error) = journey.stop()
+        {
+            errors.push(format!("OpenCode cleanup: {error:#}"));
         }
         self.failure_evidence_requested |= !errors.is_empty();
         if let Some(udid) = self.udid.clone() {

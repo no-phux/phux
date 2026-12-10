@@ -19,10 +19,10 @@ project or stall its turn. A shell remains one tap away when there is one.
 [Current implementation](./OPENCODE.md): desktop already has an optional lab
 including transcript, writes and request docks. Its adapter is in
 `src/features/opencode/`; the iOS bridge forwards `opencode-view` as an
-opt-in feature that the simulator qualification build enables. The phone starts with the same
-Desk but a different stage and input host. `src/desk/native_input/target.rs`
-admits only known, focused field owners. Enabling the Cargo feature alone
-cannot make that host's keyboard a session composer.
+opt-in feature that the simulator qualification build enables. The phone
+starts with the same Desk but a different stage and input host.
+`src/desk/native_input/target.rs` admits only known, focused field owners.
+Enabling the Cargo feature alone cannot make its keyboard a session composer.
 
 Reuse the existing endpoint route first. Its credential is service-wide,
 not a transcript-only grant: even a read-only *UI* must not relax the joint
@@ -92,30 +92,29 @@ are in the shipped notices. The device bundle is built without the feature.
 Linking the graph does not enable the lab or expose it in a release
 device build.
 
-### Native OpenCode journey hook (not present yet)
+### Native OpenCode journey
 
-`xtask/src/ios/qualify` has no isolated OpenCode service fixture. Its
-`server.rs` starts only a terminal `phux` server, and `scene.rs`/the
-`Qualification*` Swift probes drive the terminal lane. Do not add OpenCode
-assertions to those terminal markers or route its keys into the terminal
-input path. The exact write set for a real journey is:
+`xtask/src/ios/qualify` has an independent OpenCode lane selected by
+`--opencode /absolute/path/to/opencode`. It starts a disposable real OpenCode
+service, its own state/config directories and a localhost deterministic
+OpenAI-compatible model; it launches an eligible ACP session on the paired
+phux server, turns the app's private lab config on, opens the agent from
+Sessions, types through the focused native field, presses
+`opencode-phone-send`, and requires the model's distinctive echo in the
+native tree. The terminal probe, its markers and receipts are untouched.
 
-- `xtask/src/ios/qualify/server.rs`: a disposable OpenCode service/state
-  directory and an eligible `AgentSession` bound to the lane's terminal,
-  under the existing paired server; never the user's service.
-- `xtask/src/ios/qualify/reports.rs`, `scene.rs`, and the matching
-  `ios/Sources/Qualification*.swift` probes: a separate marker/receipt that
-  opens the session from Sessions, proves the transcript follows a live
-  turn, then exercises the composer Send/Stop and one request dock.
-- `ios/bridge/Cargo.toml`: already forwards the feature; keep it opt-in.
-- `src/features/opencode/view.rs` (resource and lab admission),
-  `src/desk/native_input/target.rs` (focused field ownership), and
-  `src/features/opencode/compose` (writable-resource authority): separate
-  writer slices. The shared terminal input lane and its markers stay
-  unchanged.
-- `.github/workflows/rune-build.yml`: run the new hook in both existing
-  transports (`--transport quic` and `--transport wss`) and require its
-  receipts alongside the terminal receipts.
+The CLI is never discovered from a user's HOME or PATH, and its exact
+version is required. CI checks the digest of the official OpenCode 2.5.1
+CLI archive and runs this lane over both QUIC and WSS. The service, phux
+server, loopback model and simulator are owned by that run and cleaned up
+independently.
+
+The journey also sends a deterministic long-stream prompt and uses the real
+Stop control; the loopback stub must record an interrupted stream. Not yet
+proved: request/permission replies, attachments, lifecycle/resume, and
+installed-device behaviour. Those remain separate writer and qualification
+slices; native CI must pass before any iOS OpenCode support is called
+working.
 
 ## What counts as done
 

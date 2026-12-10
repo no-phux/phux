@@ -54,7 +54,11 @@ impl Lane {
     /// fresh simulator imports.
     pub(crate) fn start_server(&mut self) -> Result<Value> {
         let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
-        let mut env = server_environment(&self.scratch)?;
+        let mut env = if let Some(opencode) = &self.opencode_bin {
+            super::opencode::environment(&self.scratch, opencode)?
+        } else {
+            server_environment(&self.scratch)?
+        };
         // Extra server phases are opt-in for this isolated fixture only.
         let log = "phux=info,warn,phux_server::publication_diagnostics=debug,\
                    phux_server::enrollment_diagnostics=debug";
@@ -70,7 +74,12 @@ impl Lane {
         let mut command = Command::new(&self.phux);
         command.args(["--socket", &address, "server", "--session", SESSION]);
         command.args(["--quic", "127.0.0.1:0", "--listen", "127.0.0.1:0"]);
-        command.env_clear().envs(&env).current_dir(&self.scratch);
+        let cwd = if self.opencode_bin.is_some() {
+            self.scratch.join("work")
+        } else {
+            self.scratch.clone()
+        };
+        command.env_clear().envs(&env).current_dir(cwd);
         command.stdin(Stdio::null());
         command.stdout(log.try_clone()?).stderr(log);
         let server = command.spawn().context("cannot start the dev server")?;

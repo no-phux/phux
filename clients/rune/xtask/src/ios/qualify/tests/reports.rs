@@ -48,6 +48,39 @@ fn resumed_marker() -> String {
 }
 
 #[test]
+fn opencode_journey_receipt_requires_the_agent_field_send_and_echo() {
+    let agent = "@3";
+    let prompt = "RUNE-IOS-OPENCODE-20261210";
+    let response = format!("{OPENCODE_MARKER} {prompt}");
+    let receipt = json!({
+        "schema": 1, "agent": agent, "prompt": prompt, "response": response, "frames": 8,
+        "input_kind": "field", "field_label": "OpenCode prompt",
+        "send": "opencode-phone-send", "stop": "opencode-phone-stop",
+        "stop_prompt": super::super::opencode::STOP_PROMPT,
+    });
+    validate_opencode(&receipt, agent, prompt).unwrap();
+    for (field, value) in [
+        ("agent", json!("@4")),
+        ("prompt", json!("other")),
+        ("input_kind", json!("terminal")),
+        ("field_label", json!("Terminal message")),
+        ("send", json!("phone-compose-send")),
+        ("stop", json!("phone-compose-send")),
+        ("stop_prompt", json!("other")),
+        ("response", json!("not the stub")),
+        ("response", json!(format!("{response} followed by something else"))),
+        ("frames", json!(0)),
+    ] {
+        let bad = with(&receipt, field, value.clone());
+        assert!(
+            validate_opencode(&bad, agent, prompt).is_err(),
+            "{field}={value}"
+        );
+    }
+    assert!(validate_opencode(&without(&receipt, "response"), agent, prompt).is_err());
+}
+
+#[test]
 fn ready_zero_snapshots_pass_for_both_transports_and_phases() {
     for transport in ["quic", "wss"] {
         for resumed in [false, true] {

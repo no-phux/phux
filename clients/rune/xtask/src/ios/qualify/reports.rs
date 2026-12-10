@@ -13,6 +13,7 @@ use super::lane::is_uuid;
 
 pub(crate) const SESSION: &str = "rune-ios-native";
 pub(crate) const COMPOSER_MARKER: &str = "RUNE_IOS_COMPOSER_OK";
+pub(crate) const OPENCODE_MARKER: &str = "SYNTHETIC-STUB-REPLY-OK:";
 pub(crate) const INPUT_GATE: &str = "rune-input-gate.json";
 #[rustfmt::skip]
 pub(crate) const INPUT_CONTRACTS: [&str; 23] = [
@@ -82,6 +83,20 @@ pub(crate) fn validate_report(report: &Value, transport: &str, resumed: bool) ->
     let key = report.get("key_id").and_then(Value::as_str);
     let key = key.is_some_and(is_uuid);
     ensure!(key, "qualification has no public device-key tag");
+    Ok(())
+}
+
+/// The independent native journey: the supplied agent, a field-only prompt,
+/// the real Send control, and the loopback model's echoed response.
+pub(crate) fn validate_opencode(receipt: &Value, agent: &str, prompt: &str) -> Result<()> {
+    let expected = json!({
+        "schema": 1, "agent": agent, "prompt": prompt, "input_kind": "field",
+        "field_label": "OpenCode prompt", "send": "opencode-phone-send",
+        "stop": "opencode-phone-stop", "stop_prompt": super::opencode::STOP_PROMPT,
+        "response": format!("{OPENCODE_MARKER} {prompt}"),
+    });
+    require(receipt, &expected, "OpenCode journey")?;
+    frames(receipt).context("OpenCode journey drew no frames")?;
     Ok(())
 }
 

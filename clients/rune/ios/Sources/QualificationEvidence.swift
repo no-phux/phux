@@ -138,6 +138,7 @@ struct QualificationProgress {
 /// Qualification's readiness file must describe the frame whose tree was saved.
 enum QualificationEvidence {
     static let composerMarker = "RUNE_IOS_COMPOSER_OK"
+    static let openCodeMarker = "SYNTHETIC-STUB-REPLY-OK: "
 
     /// A pre-consumer failure report also acknowledges that synchronous seal
     /// cleanup returned. It is never rendered-input or lifecycle evidence.
