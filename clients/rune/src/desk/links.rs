@@ -69,9 +69,10 @@ impl Desk {
         self.link_handler(&word.url).is_some().then_some(word)
     }
 
-    /// A path to an existing file, as compilers and agents print them. Only
-    /// a pane on this machine: another machine's path could name a local
-    /// file that merely shares it.
+    /// An existing file the output names, as compilers, agents and `ls`
+    /// print them: a path, or a bare name in the pane's directory, spaces
+    /// and all. Only a pane on this machine: another machine's path could
+    /// name a local file that merely shares it.
     fn file_at(
         &self,
         terminal: &ResourceId,
@@ -79,22 +80,38 @@ impl Desk {
         col: u16,
         row: u16,
     ) -> Option<Link> {
+        let (mut link, path) = self.local_file_at(terminal, frame, col, row)?;
+        link.url = url::Url::from_file_path(path).ok()?.to_string();
+        Some(link)
+    }
+
+    /// The existing file the text at a cell of a pane on this machine
+    /// names ([`links::path_at`]), resolved against the pane's directory.
+    pub(super) fn local_file_at(
+        &self,
+        terminal: &ResourceId,
+        frame: &GridFrame,
+        col: u16,
+        row: u16,
+    ) -> Option<(Link, std::path::PathBuf)> {
         if self.remote(terminal) {
             return None;
         }
-        let mut link = links::word_at(frame, col, row)?;
-        // A bare word could be any file in the cwd; a path has a slash.
-        if !link.url.contains('/') || link.url.contains("://") {
-            return None;
-        }
-        let cwd = self
-            .connection
-            .topology
-            .as_ref()
-            .and_then(|t| t.pane(terminal)?.cwd.clone());
-        let path = crate::quick_look::resolve(&link.url, cwd.as_deref().map(std::path::Path::new))?;
-        link.url = url::Url::from_file_path(path).ok()?.to_string();
-        Some(link)
+        let cwd = self.pane_cwd(terminal);
+        let cwd = cwd.as_deref().map(std::path::Path::new);
+        links::path_at(frame, col, row, |text| {
+            // A URL is a link's business, and `.` or `--` names no file.
+            let named = !text.contains("://") && text.chars().any(char::is_alphanumeric);
+            named
+                .then(|| crate::quick_look::resolve(text, cwd))
+                .flatten()
+        })
+    }
+
+    /// The pane's working directory, as its server last said.
+    pub(super) fn pane_cwd(&self, terminal: &ResourceId) -> Option<String> {
+        let topology = self.connection.topology.as_ref()?;
+        topology.pane(terminal)?.cwd.clone()
     }
 
     /// The cell the pointer last moved over: its pane, frame and cell.

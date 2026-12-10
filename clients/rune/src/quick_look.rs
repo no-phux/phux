@@ -1,44 +1,10 @@
-//! Which file a path in terminal output names, for Quick Look (⌘Y).
+//! Which file a path in terminal output names, for Quick Look (⌘Y) and
+//! ⌘-click.
 
 use std::path::{Path, PathBuf};
 
-use phux_client_runtime::publication::GridFrame;
-
-/// libghostty's `CellWide::SpacerTail`: the right half of a wide glyph.
-const WIDE_SPACER_TAIL: u8 = 2;
-
-/// The run of non-blank characters around `col` in `row`: the word under
-/// the pointer, as `ls` prints a file name.
-pub(crate) fn word_at(frame: &GridFrame, col: u16, row: u16) -> String {
-    let mut cells = Vec::new();
-    for c in 0..frame.cols {
-        let text = frame.cell_text(row, c);
-        if text.is_empty() {
-            let spacer = frame
-                .cell(row, c)
-                .is_some_and(|cell| cell.wide == WIDE_SPACER_TAIL);
-            if !spacer {
-                cells.push((' ', c));
-            }
-            continue;
-        }
-        cells.extend(String::from_utf8_lossy(text).chars().map(|ch| (ch, c)));
-    }
-    word(&cells, col)
-}
-
-fn word(cells: &[(char, u16)], col: u16) -> String {
-    let Some(at) = cells
-        .iter()
-        .position(|(ch, c)| *c == col && !ch.is_whitespace())
-    else {
-        return String::new();
-    };
-    let blank = |(ch, _): &&(char, u16)| ch.is_whitespace();
-    let start = at - cells[..at].iter().rev().take_while(|c| !blank(c)).count();
-    let end = at + cells[at..].iter().take_while(|c| !blank(c)).count();
-    cells[start..end].iter().map(|(ch, _)| ch).collect()
-}
+#[cfg(target_os = "macos")]
+pub(crate) mod panel;
 
 /// The existing file `token` names, relative to `cwd`. Quotes and brackets
 /// around it go, and so do a trailing `:line:col` and sentence punctuation,
@@ -80,19 +46,6 @@ fn absolute(token: &str, cwd: Option<&Path>) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn cells(line: &str) -> Vec<(char, u16)> {
-        line.chars().zip(0..).collect()
-    }
-
-    #[test]
-    fn the_word_under_the_column() {
-        let line = cells("Cargo.toml  README.md  src");
-        assert_eq!(word(&line, 14), "README.md");
-        assert_eq!(word(&line, 0), "Cargo.toml");
-        assert_eq!(word(&line, 25), "src");
-        assert_eq!(word(&line, 11), "");
-    }
 
     #[test]
     fn paths_resolve_against_the_cwd_and_shed_what_output_adds() {

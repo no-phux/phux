@@ -146,8 +146,10 @@ session (or `--session NAME`). It never creates a session on its own.
   see where it goes in the title bar; ⌘-click opens it. On the phone form a
   tap on a link opens it, and a drag across one still selects. URLs wrapped
   across rows count. Paths to files that exist count too, absolute, `~/` or
-  relative to the pane's directory, with or without a `:line:col` suffix;
-  ⌘-click opens the file with its default app. A pane on another host
+  relative to the pane's directory, with or without a `:line:col` suffix,
+  and so do bare names an `ls` prints and names with spaces in them;
+  ⌘-click opens the file with its default app, and ⌘Y shows it in Quick
+  Look's own panel (⌘Y or space again closes it). A pane on another host
   links paths only for a [handler](../../docs/plugins.md#link-handlers).
 - **Plugins.** Enabled [plugins](../../docs/plugins.md#what-each-client-draws)
   add their actions to the palette and, on Linux and macOS, their
