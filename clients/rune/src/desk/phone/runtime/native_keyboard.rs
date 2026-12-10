@@ -4,6 +4,13 @@ use super::*;
 
 mod behavior;
 
+fn ground_point(rt: &Runtime<Desk>) -> [f32; 2] {
+    let [left, top, _, height] = crate::test_support::drive::rect(rt, "phone-stage");
+    // The terminal's leading padding is ground, not glyphs, controls or
+    // the accessory's platform-dependent scroll cue.
+    [left + crate::ui::PHONE_PAD / 2.0, top + height / 2.0]
+}
+
 fn keyboard_fixture(
     size: (u16, u16),
     scale: u16,
@@ -27,6 +34,7 @@ fn keyboard_fixture(
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
         d.settings.theme = light.then(|| crate::theme::find("phux-light").unwrap());
+        d.apply_theme();
         d.set_accessibility(
             true,
             if large {
@@ -38,6 +46,28 @@ fn keyboard_fixture(
         tx.instant();
     });
     settle_ticks(&mut rt);
+    let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
+    let frame = client.acquire_view(view).expect("the shown fixture frame");
+    assert_eq!(frame.last_seq, 1, "the palette output must be applied");
+    let foreground = frame.colors.foreground;
+    let background = frame.colors.background;
+    assert_eq!(
+        [foreground.r, foreground.g, foreground.b],
+        if light {
+            [0x20, 0x21, 0x24]
+        } else {
+            [0xe2, 0xe3, 0xe8]
+        }
+    );
+    assert_eq!(
+        [background.r, background.g, background.b],
+        if light {
+            [0xf5, 0xf6, 0xf8]
+        } else {
+            [0x14, 0x15, 0x19]
+        }
+    );
+    assert!(frame.colors.has_foreground && frame.colors.has_background);
     (client, rt)
 }
 
@@ -107,11 +137,16 @@ fn phone_native_keyboard_visual_review_frames() {
                         );
                         let width = usize::from(size.0) * usize::from(scale);
                         let height = usize::from(size.1) * usize::from(scale);
-                        let ground = (width * (height - 10) + width / 2) * 4;
+                        let [x, y] = ground_point(&rt);
+                        let x = crate::num::sat_usize(x * f32::from(scale));
+                        let y = crate::num::sat_usize(y * f32::from(scale));
+                        assert!(x < width && y < height);
+                        let ground = (width * y + x) * 4;
                         assert_eq!(
                             pixels[ground] > 200,
                             light,
-                            "the {theme} fixture must paint its actual terminal ground"
+                            "{name}: terminal ground sample at ({x},{y}) is {:?}",
+                            &pixels[ground..ground + 4]
                         );
                     }
                 }

@@ -13,6 +13,19 @@ fn exports(rt: &Runtime<Desk>, id: &str) -> bool {
 }
 
 #[test]
+fn the_ground_sample_is_in_the_terminal_not_its_accessory() {
+    let (_client, mut rt) = keyboard_fixture((393, 852), 2, true, false);
+    crate::mobile::keyboard(&mut rt, 0.0, 0.0);
+    settle_ticks(&mut rt);
+    let [x, y] = ground_point(&rt);
+    let [left, top, width, height] = crate::test_support::drive::rect(&rt, "phone-stage");
+    assert!(
+        x >= left && x < left + width && y >= top && y < top + height,
+        "ground sample ({x},{y}) must be inside the terminal stage, not the accessory"
+    );
+}
+
+#[test]
 fn hardware_presence_and_software_overlap_are_independent() {
     let (client, mut rt) = keyboard_fixture((393, 852), 2, false, false);
     for (hardware, overlap, visible) in [
