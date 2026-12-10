@@ -229,14 +229,19 @@ mod enrollment_tests;
 mod tests {
     use super::*;
 
-    #[test]
-    fn establishment_stages_keep_the_closed_five_field_capture_and_seal() {
+    /// A fresh `rune-STEM-*.jsonl` path in the temporary directory.
+    fn unique_trace(stem: &str) -> std::path::PathBuf {
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("rune-stages-{}-{nonce}.jsonl", std::process::id()));
+        let name = format!("rune-{stem}-{}-{nonce}.jsonl", std::process::id());
+        std::env::temp_dir().join(name)
+    }
+
+    #[test]
+    fn establishment_stages_keep_the_closed_five_field_capture_and_seal() {
+        let path = unique_trace("stages");
         let capture = Capture::new(private_file(&path).unwrap(), &path);
         let state = Arc::clone(&capture.state);
         let phases = [
@@ -291,12 +296,7 @@ mod tests {
 
     #[test]
     fn only_allowlisted_connection_fields_reach_disk() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("rune-trace-{}-{nonce}.jsonl", std::process::id()));
+        let path = unique_trace("trace");
         let file = OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -365,29 +365,12 @@ mod tests {
             "a second subscriber must not replace the first"
         );
         std::thread::spawn(|| {
-            for phase in [
-                "attempt_started",
-                "dial_started",
-                "dial_connected",
-                "hello_sent",
-                "hello_received",
-                "hello_accepted",
-                "initial_deadline",
-                "session_ended",
-            ] {
+            let deadline = ["initial_deadline", "session_ended"];
+            for &phase in READY[..6].iter().chain(&deadline) {
                 tracing::info!(target: TARGET, connection = 1_u64, attempt = 1_u64,
                     elapsed_ms = 18_000_u64, phase);
             }
-            for phase in [
-                "attempt_started",
-                "dial_started",
-                "dial_connected",
-                "hello_sent",
-                "hello_received",
-                "hello_accepted",
-                "topology_received",
-                "topology_applied",
-            ] {
+            for &phase in READY {
                 tracing::info!(target: TARGET, connection = 2_u64, attempt = 1_u64,
                     elapsed_ms = 18_001_u64, phase);
             }
