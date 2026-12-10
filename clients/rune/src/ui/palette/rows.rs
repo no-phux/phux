@@ -199,7 +199,7 @@ impl Rows<'_> {
     /// no chords.
     fn shown_detail<'i>(&self, item: &'i Item) -> &'i str {
         let detail = item.detail.as_str();
-        if self.grid.phone && details_keys(item) {
+        if self.grid.phone && details_keys(item, &self.desk.features.keys) {
             return "";
         }
         match self.session(item) {
@@ -238,7 +238,7 @@ impl Rows<'_> {
     /// A command's chord (`⇧⌘P`) in the shortcut voice; other detail (a
     /// session, a pane id, what the row does) in the appropriate text voice.
     fn detail(&self, item: &Item, detail: &str, ink: rune::Color) -> El {
-        if details_keys(item) {
+        if details_keys(item, &self.desk.features.keys) {
             return shortcut_text(detail.to_owned(), self.t)
                 .truncate()
                 .shrink()
@@ -377,14 +377,17 @@ fn terminal_id(item: &Item) -> Option<&ResourceId> {
     }
 }
 
-/// Whether an item's detail is its command's chords, not words about it.
-pub(super) fn details_keys(item: &Item) -> bool {
+/// Whether an item's detail is its command's chords, not words about it:
+/// the built-in ones, or the ones `keys` (the window's `[rune.keys]`) gives.
+pub(super) fn details_keys(item: &Item, keys: &crate::keys::Keymap) -> bool {
     let Target::Action(action) = item.target else {
         return false;
     };
     let detail = &item.detail;
     !detail.is_empty()
-        && crate::keys::command(action).is_some_and(|c| *detail == c.hint() || *detail == c.hints())
+        && (crate::palette::built_in_keys(item)
+            || *detail == keys.hint(action)
+            || *detail == keys.hints(action))
 }
 
 /// A row's detail in its voices: the session's name in the ui face,

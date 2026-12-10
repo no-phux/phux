@@ -6,7 +6,11 @@ use crate::palette::{Item, Mode, Target};
 impl Desk {
     pub(super) fn effective_key_hints(&self, mut items: Vec<Item>) -> Vec<Item> {
         for item in &mut items {
-            if let Target::Action(action) = item.target {
+            // Words about a row ("every chord") are not its chords.
+            let keyed = item.detail.is_empty() || crate::palette::built_in_keys(item);
+            if let Target::Action(action) = item.target
+                && keyed
+            {
                 item.detail = if self.palette_mode == Mode::Essentials {
                     self.features.keys.hints(action)
                 } else {

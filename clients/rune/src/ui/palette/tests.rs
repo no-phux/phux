@@ -132,9 +132,14 @@ fn only_chords_are_drawn_as_shortcut_text() {
     use crate::palette as rows;
 
     let listed = rows::items(None, &[], &[]);
-    let chords = (listed.iter()).filter(|item| super::details_keys(item));
+    let chords =
+        (listed.iter()).filter(|item| super::details_keys(item, &crate::keys::Keymap::default()));
     assert!(chords.count() > 10, "commands show their keys");
-    assert!(rows::shortcut_items().iter().all(super::details_keys));
+    assert!(
+        rows::shortcut_items()
+            .iter()
+            .all(|item| super::details_keys(item, &crate::keys::Keymap::default()))
+    );
     let all = rows::essential_items().pop().expect("the last row");
     let worded = [
         rows::new_session_item(None, "work").expect("a session row"),
@@ -142,7 +147,10 @@ fn only_chords_are_drawn_as_shortcut_text() {
         all,
     ];
     for item in worded {
-        assert!(!super::details_keys(&item), "{item:?}");
+        assert!(
+            !super::details_keys(&item, &crate::keys::Keymap::default()),
+            "{item:?}"
+        );
     }
 }
 
@@ -229,7 +237,10 @@ fn phone_rows_draw_no_chords() {
             h.item.target == crate::palette::Target::Action(crate::keys::Shortcut::NewTerminal)
         })
         .expect("New tab is listed");
-    assert!(super::details_keys(&hits[at].item), "it has a chord");
+    assert!(
+        super::details_keys(&hits[at].item, &rt.state.features.keys),
+        "it has a chord"
+    );
     let chord = hits[at].item.detail.clone();
     assert!(
         !rt.elements()
@@ -240,4 +251,53 @@ fn phone_rows_draw_no_chords() {
     let row = crate::ui::element(&rt, &crate::ui::element_keys::palette_row(at)).rect;
     let line = phux_design::tokens::SPACE.touch_min;
     assert!(row[3] <= line + 0.5, "one line: {row:?}");
+}
+
+/// A chord set in `[rune.keys]` reads as a key, as the built-in one does:
+/// a phone drops it and a desktop draws it in the shortcut voice (#2955).
+#[test]
+fn a_rebound_chord_is_drawn_as_a_key() {
+    use crate::keys::{Keymap, Shortcut, command_id as id};
+    let rebound = Keymap::new(
+        &std::collections::BTreeMap::from([("ctrl+alt+x".to_owned(), id(Shortcut::NewTerminal))]),
+        true,
+    );
+    let new_tab = |rt: &mut Runtime<Desk>| {
+        rt.update(|d, _| {
+            d.palette_query.replace_text("new tab");
+            d.palette_edited();
+        });
+        rt.frame(0.0);
+        let hits = rt.state.palette_hits();
+        let at = (hits.iter())
+            .position(|h| h.item.target == crate::palette::Target::Action(Shortcut::NewTerminal))
+            .expect("New tab is listed");
+        hits[at].item.clone()
+    };
+    for phone in [true, false] {
+        let mut rt = palette(true, phone);
+        rt.update(|d, _| d.features.keys = rebound.clone());
+        let item = new_tab(&mut rt);
+        assert_eq!(item.detail, rebound.hint(Shortcut::NewTerminal));
+        let keys = &rt.state.features.keys;
+        assert!(super::details_keys(&item, keys), "{item:?} shows a chord");
+        let drawn = rt
+            .elements()
+            .iter()
+            .any(|e| e.text.as_deref() == Some(item.detail.as_str()));
+        assert_eq!(drawn, !phone, "phone {phone}: {:?}", item.detail);
+    }
+}
+
+/// The last essential row says what it opens, not its own chord.
+#[test]
+fn the_all_shortcuts_row_keeps_its_words() {
+    let mut rt = palette(true, false);
+    rt.update(|d, _| d.palette_mode = crate::palette::Mode::Essentials);
+    rt.frame(0.0);
+    let hits = rt.state.palette_hits();
+    let all = (hits.iter())
+        .find(|h| h.item.title == "All Keyboard Shortcuts")
+        .expect("the last essential row");
+    assert_eq!(all.item.detail, "every chord");
 }

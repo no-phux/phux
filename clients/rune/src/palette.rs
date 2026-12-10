@@ -334,6 +334,16 @@ pub(crate) fn shortcut_items() -> Vec<Item> {
         .collect()
 }
 
+/// Whether `item`'s detail is its command's built-in chords: one chord or
+/// all of them, as the command table spells them.
+pub(crate) fn built_in_keys(item: &Item) -> bool {
+    let Target::Action(action) = item.target else {
+        return false;
+    };
+    crate::keys::command(action)
+        .is_some_and(|c| item.detail == c.hint() || item.detail == c.hints())
+}
+
 /// `actions` in order, each with its chords beside it.
 pub(crate) fn action_items(actions: &[Shortcut]) -> Vec<Item> {
     actions
