@@ -288,3 +288,75 @@ fn outer_title_pushes_once_and_pops_on_reset() {
     assert!(out.starts_with(b"\x1b[22;2t\x1b]2;s: c\x07"), "{out:?}");
     assert!(out.ends_with(b"\x1b[23;2t"), "{out:?}");
 }
+
+/// A program-set cursor colour reaches the host once, a change rewrites it,
+/// losing it resets the host's, and the teardown resets it too. A client
+/// that never saw one writes nothing, even on teardown.
+#[test]
+fn outer_cursor_color_writes_on_change_and_resets_on_teardown() {
+    use libghostty_vt::color::Rgb;
+    let _guard = reset_lock();
+    *OUTER_CURSOR_COLOR.lock().expect("color") = None;
+    let mut out = Vec::new();
+    sync_outer_cursor_color(&mut out, None).expect("write");
+    write_terminal_reset(&mut out).expect("reset");
+    assert!(!out.windows(4).any(|w| w == b"\x1b]11"), "{out:?}");
+    out.clear();
+
+    let red = Some(Rgb {
+        r: 0xff,
+        g: 0,
+        b: 0,
+    });
+    let teal = Some(Rgb {
+        r: 0,
+        g: 0x80,
+        b: 0x80,
+    });
+    sync_outer_cursor_color(&mut out, red).expect("write");
+    sync_outer_cursor_color(&mut out, red).expect("write");
+    sync_outer_cursor_color(&mut out, teal).expect("write");
+    sync_outer_cursor_color(&mut out, None).expect("write");
+    sync_outer_cursor_color(&mut out, None).expect("write");
+    assert_eq!(
+        out,
+        b"\x1b]12;#ff0000\x07\x1b]12;#008080\x07\x1b]112\x07".as_slice()
+    );
+    out.clear();
+
+    sync_outer_cursor_color(&mut out, red).expect("write");
+    write_terminal_reset(&mut out).expect("reset");
+    assert!(out.starts_with(b"\x1b]12;#ff0000\x07"), "{out:?}");
+    assert_eq!(
+        out.windows(6).filter(|w| *w == b"\x1b]112\x07").count(),
+        1,
+        "{out:?}"
+    );
+    out.clear();
+    write_terminal_reset(&mut out).expect("reset again");
+    assert!(!out.windows(6).any(|w| w == b"\x1b]112\x07"), "{out:?}");
+}
+
+/// Only a colour the program set counts: not the theme's default, and not
+/// after the program resets it.
+#[test]
+fn program_cursor_color_ignores_the_theme_default() {
+    use libghostty_vt::color::Rgb;
+    let mut terminal = libghostty_vt::Terminal::new(10, 2).expect("terminal");
+    assert_eq!(program_cursor_color(&terminal), None);
+    terminal
+        .set_default_cursor_color(Some(Rgb { r: 1, g: 2, b: 3 }))
+        .expect("theme cursor");
+    assert_eq!(program_cursor_color(&terminal), None);
+    terminal.vt_write(b"\x1b]12;#ff0000\x07");
+    assert_eq!(
+        program_cursor_color(&terminal),
+        Some(Rgb {
+            r: 0xff,
+            g: 0,
+            b: 0
+        })
+    );
+    terminal.vt_write(b"\x1b]112\x07");
+    assert_eq!(program_cursor_color(&terminal), None);
+}

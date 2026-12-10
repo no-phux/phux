@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use libghostty_vt::color::Rgb;
 use phux_protocol::ids::ResourceId;
 use rustix::termios::{LocalModes, OptionalActions, Termios};
 
@@ -186,6 +187,40 @@ pub(super) fn sync_outer_title<W: Write>(out: &mut W, title: &str) -> io::Result
     out.flush()
 }
 
+/// The cursor colour this client set on the host (OSC 12), or `None` when
+/// it set none and owes no reset.
+static OUTER_CURSOR_COLOR: Mutex<Option<Rgb>> = Mutex::new(None);
+
+/// OSC 112: hand the host its own cursor colour back.
+const RESET_CURSOR_COLOR: &[u8] = b"\x1b]112\x07";
+
+/// The cursor colour a pane's program set (OSC 12), or `None` when it set
+/// none or reset it. A theme's default cursor colour is not the program's,
+/// so it reads as `None`.
+pub(super) fn program_cursor_color(terminal: &libghostty_vt::Terminal<'_, '_>) -> Option<Rgb> {
+    let effective = terminal.cursor_color().ok().flatten()?;
+    let default = terminal.default_cursor_color().ok().flatten();
+    (default != Some(effective)).then_some(effective)
+}
+
+/// Pass the focused pane's program-set cursor colour to the host (OSC 12),
+/// or reset it (OSC 112) when that pane has none. Writes only on change, so
+/// a client whose panes never set one writes nothing.
+pub(super) fn sync_outer_cursor_color<W: Write>(out: &mut W, color: Option<Rgb>) -> io::Result<()> {
+    let Ok(mut current) = OUTER_CURSOR_COLOR.lock() else {
+        return Ok(());
+    };
+    if *current == color {
+        return Ok(());
+    }
+    match color {
+        Some(Rgb { r, g, b }) => write!(out, "\x1b]12;#{r:02x}{g:02x}{b:02x}\x07")?,
+        None => out.write_all(RESET_CURSOR_COLOR)?,
+    }
+    *current = color;
+    out.flush()
+}
+
 /// Restore the outer terminal; idempotent. Every teardown (Drop, signal,
 /// panic hook, detach exit, switch-host hand-off) routes through here.
 pub fn write_terminal_reset<W: Write>(out: &mut W) -> io::Result<()> {
@@ -211,6 +246,15 @@ pub fn write_terminal_reset<W: Write>(out: &mut W) -> io::Result<()> {
         .is_some()
     {
         out.write_all(POP_TITLE)?;
+        out.flush()?;
+    }
+    if OUTER_CURSOR_COLOR
+        .try_lock()
+        .ok()
+        .and_then(|mut color| color.take())
+        .is_some()
+    {
+        out.write_all(RESET_CURSOR_COLOR)?;
         out.flush()?;
     }
     if ALT_SCREEN_ACTIVE.swap(false, Ordering::SeqCst) {

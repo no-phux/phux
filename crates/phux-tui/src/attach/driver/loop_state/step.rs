@@ -6,7 +6,10 @@ use super::{
     desired_mouse_capture, mark_focused_seen, peer_gone, sync_hover_tracking, sync_mouse_capture,
     update_which_key_deadline,
 };
-use crate::attach::driver::terminal::{outer_title, sync_outer_title, terminal_reset_on_signal};
+use crate::attach::driver::terminal::{
+    outer_title, program_cursor_color, sync_outer_cursor_color, sync_outer_title,
+    terminal_reset_on_signal,
+};
 
 mod kitty_heal;
 mod off_loop;
@@ -109,6 +112,16 @@ impl super::SessionLoop {
             &window,
         );
         sync_outer_title(out, &title).map_err(AttachError::Io)?;
+        // The host's cursor wears the focused pane's program-set colour.
+        let cursor_color = self
+            .mirror
+            .focused_resource
+            .as_ref()
+            .and_then(|id| {
+                crate::attach::pane_state::published_terminal(&self.mirror.engine_kernel, id)
+            })
+            .and_then(program_cursor_color);
+        sync_outer_cursor_color(out, cursor_color).map_err(AttachError::Io)?;
         self.repaint_after_resync(out, sidebar, needs_resync);
         crate::attach::render_prof::tick();
         Ok(())

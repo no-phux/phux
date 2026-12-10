@@ -107,6 +107,13 @@ another variable changes nothing. It lasts until changed or the server
 restarts, is published as `icon` in `phux.pane-occupant/v1`, and wins over
 [`[[icons]]`](./clients.md#pane-icons) config.
 
+## Cursor colour (OSC 12 and 112)
+
+A pane's `OSC 12` cursor colour shows while that pane has focus: Rune draws
+it, and the TUI passes it on to your terminal. `OSC 112`, moving focus to a
+pane that set none, and detaching hand your terminal's own colour back. A
+client whose panes never set one writes nothing.
+
 ## Notifications and the bell
 
 OSC 9 (other than `9;4`), OSC 777, and OSC 99 are ignored. With
