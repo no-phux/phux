@@ -4,13 +4,10 @@ What to do when a published Phux Rune build is broken. How Rune releases
 are cut is in [Releasing](../releasing.md#phux-rune).
 
 Clients refuse older versions, so nothing published can pull a bad build back
-off a machine that took it. **The way out is forward.** Two checks stand in
-front of that: qualification before upload, and from alpha.8 a launch check in
-the updater, which has the new binary draw one headless frame on the user's GPU
-before anything is swapped. Clients on alpha.7 and earlier have no such check:
-Linux runs `--version`, which exits before any GPU work, and macOS runs nothing
-from the new build. Neither check opens a real window on the user's machine, so
-a crash there still ships.
+off a machine that took it. **The way out is forward.** Qualification before
+upload and the updater's off-screen GPU launch check stand in front of that,
+but neither opens a real window on the user's machine, so a crash there can
+still ship.
 
 1. **Stop it spreading.** Put the last good feed back, so clients that haven't
    taken the bad version stop being offered it. Do this first.
@@ -34,7 +31,3 @@ a crash there still ships.
 4. **A build that won't start can't update itself.** Those users reinstall:
    `curl -fsSL https://phux.sh/install | sh -s -- --rune` takes whatever the feed
    names, even an older version, and keeps their settings and sessions.
-
-The first real update from each older client on macOS and Linux is the release
-evidence nothing here can replace: record alpha.6 to the next version, with
-Restart now, quit-install and the server handoff, before calling it good.

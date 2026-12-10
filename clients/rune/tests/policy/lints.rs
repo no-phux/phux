@@ -142,3 +142,50 @@ fn xtask_lints_are_runes() {
         "clients/rune/xtask/Cargo.toml [lints] must equal clients/rune/Cargo.toml [lints]"
     );
 }
+
+fn walk_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("reading {}: {e}", dir.display()))
+    {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            walk_rs(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// Ratchet: no new `#[allow(...)]` or `#[ignore...]` attributes in `clients/rune/src/`.
+/// Enforces the upstream-adaptation rule previously stated only in `.opencode/agents/rune-upstream.md`.
+/// Equal-only so removals must lower the ceiling.
+const SRC_ALLOW_CEILING: usize = 37;
+const SRC_IGNORE_CEILING: usize = 3;
+
+#[test]
+fn no_new_allows_or_ignored_tests_in_rune_src() {
+    let mut files = Vec::new();
+    walk_rs(&super::rune().join("src"), &mut files);
+    let mut allows = 0usize;
+    let mut ignores = 0usize;
+    for path in files {
+        for line in super::read(&path).lines() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("#[allow(") || trimmed.starts_with("#![allow(") {
+                allows += 1;
+            }
+            if trimmed.starts_with("#[ignore") {
+                ignores += 1;
+            }
+        }
+    }
+    assert_eq!(
+        allows, SRC_ALLOW_CEILING,
+        "clients/rune/src/ has {allows} #[allow] attributes (ceiling {SRC_ALLOW_CEILING}); \
+         fix the cause rather than adding #[allow], or lower SRC_ALLOW_CEILING when removing one"
+    );
+    assert_eq!(
+        ignores, SRC_IGNORE_CEILING,
+        "clients/rune/src/ has {ignores} #[ignore] tests (ceiling {SRC_IGNORE_CEILING}); \
+         do not skip tests, or lower SRC_IGNORE_CEILING when un-ignoring one"
+    );
+}

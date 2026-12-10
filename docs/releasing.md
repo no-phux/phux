@@ -174,7 +174,8 @@ until you do.
 ## Signing and verification
 
 `packaging/sign-release.sh` minisigns every CLI and Rune checksum and each
-channel manifest with `PHUX_MINISIGN_SECRET_KEY`, and checks the signature
+CLI channel manifest (`stable.json`, `next.json`, `lts.json`; `rune.json` is
+uploaded unsigned) with `PHUX_MINISIGN_SECRET_KEY`, and checks the signature
 against the public keys compiled into `scripts/install.sh` and `phux update`.
 A missing secret fails the release. On `lts` an invalid or missing manifest
 signature refuses; on `stable` and `next` it warns, and the signed checksum is

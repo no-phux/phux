@@ -30,7 +30,8 @@ activation is a different intent.
 
 The [server commit seam](../crates/phux-server/src/state/org.rs) separates
 `persist_command_from` from `mirror_persisted`; its
-`a_failed_store_write_refuses_and_leaves_memory_unchanged` test is the
+`a_failed_store_write_refuses_and_leaves_memory_unchanged` test in
+`crates/phux-server/src/state/org/tests.rs` is the
 regression boundary. The per-socket [SQLite organization store](../crates/phux-server/src/org_store/mod.rs)
 uses WAL and full synchronization. It stores organization/launch intent,
 receipts and journal position, not PTY output, scrollback or a recoverable
@@ -65,7 +66,7 @@ Unobserved outcome; its record carries `launch_interrupted`, so `phux restore`
 relaunches a Terminal in that state but never one whose launch failed. Lost means
 uncertainty, not an inactive pane: removal/relaunch is refused while it may
 still run. The current CLI cannot resolve every Lost activation; follow
-[the recovery limitation and escalation path](./troubleshooting.md#downgrading),
+[the recovery limitation and escalation path](./troubleshooting.md#after-a-crash-or-reboot),
 not an assumed PID-kill or relaunch sequence.
 
 `ExitPolicy::Remove` removes a normally exited resource (and an empty

@@ -2,8 +2,8 @@
 
 Rune's desktop adapter consumes `phux_plugin::catalog::CatalogSnapshot` and
 `phux_plugin::session::ActionSession`. A package needs no Rune-specific Rust
-branch. See [the platform contract](../../docs/extension-platform.md) and the
-shared Rust wire types for the stdio-v1 dialogue's normative field names.
+branch. See [portable action dialogue](../../docs/plugins.md#portable-action-dialogue)
+and the shared Rust wire types for the stdio-v1 dialogue's normative field names.
 
 ## Invoking and reloading
 

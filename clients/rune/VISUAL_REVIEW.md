@@ -1,7 +1,9 @@
 # Visual review
 
 How a Rune change shows it improved a real task, not just kept its pixels.
-[END_STATE](./END_STATE.md) says where every change is headed.
+Target feel: calm, native Mac/iOS ergonomics — nested radii, inset separators,
+no solid red blocks, no log-line copy, and phone controls at least 44×44 pt.
+Judge against a real live build whenever possible, not gallery frames alone.
 
 ```sh
 just rune-review /absolute/fresh/before

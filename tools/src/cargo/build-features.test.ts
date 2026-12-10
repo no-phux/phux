@@ -9,6 +9,7 @@ rustls v0.23.0|ring,std (*)
 `;
 
 const HOST = {
+  protocol: parseTree("phux-protocol v0.120.1|\n"),
   server: parseTree("phux-server v0.120.1|\nphux-config v0.120.1|\n"),
   terminalApi: parseTree("phux-terminal-api v0.120.1|\nphux-config v0.120.1|\n"),
   config: parseTree("phux-config v0.120.1|\n"),
@@ -82,4 +83,21 @@ test("the server production graph rejects client state", () => {
       server: parseTree("phux-client-core v1.0.0|\n"),
     }),
   ).toEqual(["server: production graph reaches client state"]);
+});
+
+test("phux-protocol rejects VT crates and optional features, and every production graph rejects phux-server-testkit", () => {
+  const lean = parseTree(CLEAN.replace(/^wtransport-proto.*\n/m, ""));
+  expect(
+    violations({
+      full: new Map(parseTree(CLEAN)).set("phux-server-testkit", new Set()),
+      lean,
+      mcp: lean,
+      ...HOST,
+      protocol: parseTree("phux-protocol v0.120.1|extra\nphux-vt v0.120.1|\n"),
+    }),
+  ).toEqual([
+    "phux-protocol must not compile phux-vt",
+    "phux-protocol must keep no optional Cargo features",
+    "full: production graph reaches dev-only phux-server-testkit",
+  ]);
 });

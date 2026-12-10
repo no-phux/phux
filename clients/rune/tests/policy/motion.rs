@@ -1,4 +1,4 @@
-//! Every animated transition honours Reduce Motion (`END_STATE.md`, Motion).
+//! Every animated transition honours Reduce Motion (`MOTION.md`).
 //!
 //! The tokens' spring pairs land at once under Reduce Motion
 //! (`MotionPairs::for_motion`), and `src/ui/motion.rs` gates the rest. That

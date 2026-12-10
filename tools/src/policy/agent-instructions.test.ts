@@ -10,12 +10,19 @@ import { repoPath, ROOT } from "../lib/repo.ts";
 /** Bytes. Raising it needs an ablation that shows the extra text pays. */
 const BUDGET = 512;
 
-/** Files agent harnesses load into every session on their own. */
+/** Files agent harnesses load into every session on their own (case-insensitive for APFS). */
 const AUTOLOADED =
-  /(^|\/)(AGENTS|CLAUDE|GEMINI)\.md$|(^|\/)\.cursorrules$|^\.cursor\/rules\/|^\.github\/copilot-instructions\.md$/;
+  /(^|\/)(agents|claude|gemini)\.md$|(^|\/)\.cursorrules$|^\.cursor\/rules\/|^\.github\/copilot-instructions\.md$/i;
 
 /** Product copies under these trees are shipped to users, not loaded here. */
 const SHIPPED = /^(distros|integrations|examples|packaging)\//;
+
+/**
+ * Published user guide whose filename collides case-insensitively with
+ * AGENTS.md on macOS APFS (docs.phux.sh/agents). Tracked explicitly so no
+ * other lowercase agents.md / claude.md / gemini.md slips into the tree.
+ */
+const CASE_COLLISION_ALLOWLIST = new Set(["docs/agents.md"]);
 
 test("AGENTS.md stays under its byte budget", () => {
   expect(readFileSync(repoPath("AGENTS.md")).byteLength).toBeLessThanOrEqual(BUDGET);
@@ -27,6 +34,10 @@ test("CLAUDE.md only imports AGENTS.md", () => {
 
 test("only the root carries auto-loaded agent instructions", () => {
   const listed = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "-z"]).stdout.toString();
-  const found = listed.split("\0").filter((path) => AUTOLOADED.test(path) && !SHIPPED.test(path));
+  const found = listed
+    .split("\0")
+    .filter(
+      (path) => AUTOLOADED.test(path) && !SHIPPED.test(path) && !CASE_COLLISION_ALLOWLIST.has(path),
+    );
   expect(found.toSorted()).toEqual(["AGENTS.md", "CLAUDE.md"]);
 });

@@ -1,7 +1,7 @@
 # Keys, lists and menus
 
 How the desktop app's lists, pickers and menus answer the keyboard and the
-pointer. The chords themselves are in the [README](./README.md) table and in
+pointer. The chords themselves are in [Desktop app shortcuts](../../docs/reference/app-keys.md) and in
 **Keyboard Shortcuts** in the palette.
 
 ## Moving through a list

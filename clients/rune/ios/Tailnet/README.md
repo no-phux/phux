@@ -63,13 +63,13 @@ owns all token, certificate, CA and enrollment validation before persistence.
 
 ## Direct build integration
 
-`xtask/src/ios/build/tailnet` exports:
+`xtask/src/ios/build/tailnet.rs` exports:
 
 ```rust
-prepare(helper, out: &Path, env: &Env, target: &str, release: bool) -> Result<Payload>
+prepare(host: &mut impl Host, out: &Path, env: &Env, sim: bool, release: bool) -> Result<Payload>
 ```
 
-`target` is `device` or `simulator`. Append its `swift_flags` directly to
+`sim` selects simulator vs device. Append its `swift_flags` directly to
 the app's `swiftc` command. It includes the static NIO/SSH dependency closure,
 Swift modules, C shim module maps, framework search path and app rpath.
 Copy its `frameworks` into the app's `Frameworks` directory and sign each

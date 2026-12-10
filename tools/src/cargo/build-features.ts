@@ -9,7 +9,7 @@ import { ROOT } from "../lib/repo.ts";
 type FeatureGraph = ReadonlyMap<string, ReadonlySet<string>>;
 
 export type Graphs = Readonly<
-  Record<"full" | "lean" | "mcp" | "server" | "terminalApi" | "config", FeatureGraph>
+  Record<"full" | "lean" | "mcp" | "protocol" | "server" | "terminalApi" | "config", FeatureGraph>
 >;
 
 /** Parse `cargo tree --prefix none --format {p}|{f}` output. */
@@ -20,7 +20,7 @@ export function parseTree(output: string): FeatureGraph {
       .filter(Boolean)
       .map((line) => {
         const [pkg = "", features = ""] = line.replace(/ \(\*\)$/, "").split("|");
-        return [pkg.split(" ")[0] ?? "", new Set(features.split(","))];
+        return [pkg.split(" ")[0] ?? "", new Set(features.split(",").filter(Boolean))];
       }),
   );
 }
@@ -34,6 +34,7 @@ export function readGraphs(root = ROOT): Graphs {
     full: tree("-p", "phux"),
     lean: tree("-p", "phux", "-p", "phux-mcp", "--no-default-features"),
     mcp: tree("-p", "phux-mcp"),
+    protocol: tree("-p", "phux-protocol"),
     server: tree("-p", "phux-server"),
     terminalApi: tree("-p", "phux-terminal-api"),
     config: tree("-p", "phux-config"),
@@ -47,7 +48,15 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 }
 
 /** Every violated boundary, as a message; empty when all hold. */
-export function violations({ full, lean, mcp, server, terminalApi, config }: Graphs): string[] {
+export function violations({
+  full,
+  lean,
+  mcp,
+  protocol,
+  server,
+  terminalApi,
+  config,
+}: Graphs): string[] {
   const expect = new Expectations();
   expect.that(full.has("wtransport-proto"), "the default executable must retain browser HTTP/3");
   expect.that(
@@ -67,6 +76,25 @@ export function violations({ full, lean, mcp, server, terminalApi, config }: Gra
   expect.that(!mcp.has("ratatui"), "headless MCP must not compile TUI chrome");
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
     expect.that(!mcp.has(dependency), `headless MCP must not compile ${dependency}`);
+    expect.that(!protocol.has(dependency), `phux-protocol must not compile ${dependency}`);
+  }
+  expect.that(
+    (protocol.get("phux-protocol")?.size ?? 0) === 0,
+    "phux-protocol must keep no optional Cargo features",
+  );
+  for (const [name, graph] of Object.entries({
+    full,
+    lean,
+    mcp,
+    protocol,
+    server,
+    terminalApi,
+    config,
+  })) {
+    expect.that(
+      !graph.has("phux-server-testkit"),
+      `${name}: production graph reaches dev-only phux-server-testkit`,
+    );
   }
   for (const [name, graph] of Object.entries({ full, lean, mcp })) {
     expect.that(!graph.has("ratatui-crossterm"), `${name}: unused terminal backend`);

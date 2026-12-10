@@ -6,12 +6,12 @@ app using upstream Rune's `embed::LayerHost` and Metal layer. No Rune fork
 is required. See [Native iOS](./ios/README.md) for building and qualification.
 `--phone` runs the phone form: a 393×852 window over the same runtime as the
 desktop, with every piece of the phone UI working against a live server.
-Whatever Rune can't do on a phone yet is drawn by the app instead, and each
-of those stand-ins is listed below with the upstream capability that
-replaces it. The [Rune upstream follower](upstream/README.md)
-reads this file on every run: it swaps a stand-in out as soon as upstream
-ships what it waits for, and builds the next piece from the last table when
-upstream is quiet.
+Whatever Rune can't do on a phone yet is drawn by the app instead; those
+stand-ins and remaining work live in [MOBILE_GAPS](./MOBILE_GAPS.md). The
+[Rune upstream follower](upstream/README.md) reads both files on every run: it
+swaps a stand-in out as soon as upstream ships what it waits for, and takes
+from [MOBILE_GAPS](./MOBILE_GAPS.md#next-no-upstream-needed) when upstream is
+quiet.
 
 Run it against a dev server on a temp socket, never the installed one
 (see [Develop](./README.md#develop)):
@@ -34,15 +34,15 @@ desktop one, so every CI build and release proves it draws a session.
 | Native iOS app: signed simulator bundle with real terminal rendering; a linked device bundle is built in CI, not device-qualified | `xtask/src/ios/build`, `xtask/src/ios/qualify`, `ios/Sources/`, `ios/bridge/` |
 | System text input through UIKit `UITextInput`; the desktop-hosted phone keeps its drawn keyboard | `ios/Sources/RuneInput.swift`, `src/desk/native_input/` |
 | Composer on iPhone, available in Pane actions or from the pencil while typing. Return adds a line and the up arrow sends; a draft with line breaks asks first, and a refused or uncertain send keeps the draft. Panes on the connected server only; federated panes use direct input | `src/ui/phone/composer.rs`, `src/desk/phone/composer.rs` |
-| Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `xtask/src/ios/build/swift.rs` (`Metadata.appintents`) |
-| Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator. The surface keeps its size as the system keyboard moves: the layout takes the keyboard's settled room at once (one terminal refit a show or hide), and the key bar, composer, find and notices ride the keyboard's drawn edge every frame on its own curve, the key bar riding it back down before it goes | `ios/Sources/App.swift`, `ios/Sources/KeyboardEdge.swift`, `src/desk/phone/ride.rs`, `src/ui/phone/riding.rs`, `src/mobile/host.rs`, `xtask/src/ios/build/resources.rs` (`compile_assets`) |
+| Action Button dictation: in Settings › Action Button choose Shortcut › Phux › Dictate. The words go to the named session's focused terminal (`commander` until you change it in Shortcuts) as one line and Enter, or are appended to a draft already in its composer; a missing session is refused aloud | `ios/Sources/Dictation.swift`, `src/desk/phone/dictation.rs`, `xtask/src/ios/build/steps.rs` (`Metadata.appintents`) |
+| Safe areas and keyboard avoidance from UIKit layout guides; the surface colour runs under the status bar and home indicator. The surface keeps its size as the system keyboard moves: the layout takes the keyboard's settled room at once (one terminal refit a show or hide), and the key bar, composer, find and notices ride the keyboard's drawn edge every frame on its own curve, the key bar riding it back down before it goes | `ios/Sources/App.swift`, `ios/Sources/KeyboardEdge.swift`, `src/desk/phone/ride.rs`, `src/ui/phone/riding.rs`, `src/mobile/host.rs`, `xtask/src/ios/build/steps.rs` |
 | Host services an embedded runtime cannot reach: pasteboard, attachment pickers, links, haptics (Rune's `Tx::haptic`, played in order on generators prepared at touch-down), and a retryable failed surface | `src/mobile/host.rs`, `src/desk/phone/attach.rs`, `src/desk/phone/haptics.rs`, `ios/Sources/RuneView.swift` (`serve`), `ios/Sources/Haptics.swift`, `ios/Sources/Attachments.swift`, `ios/Sources/App.swift` |
 | Direct QUIC/WSS connection with an iOS-held key, pinned certificates and a Keychain token | `src/mobile.rs`, `ios/Sources/NativeIdentity.swift`, `ios/Sources/ConnectionForm.swift` |
 | Update over the earlier Swift app (`dev.phux.mobile`), carrying its last used computer | `ios/Sources/EarlierApp.swift`, `ios/Sources/EarlierHosts.swift` |
-| Direct-install (ad-hoc OTA) packaging without TestFlight | `xtask/src/ios/build/ota`, `ios/README.md` |
+| Direct-install (ad-hoc OTA) packaging without TestFlight | `xtask/src/ios/build/ota.rs`, `ios/README.md` |
 | First-run pairing: Scan QR, Paste, or Tailscale discovery | `ios/Sources/OnboardingController.swift`, `ios/Sources/PairingFlow.swift`, `ios/Sources/TailscaleSetupController.swift`, `ios/Tailnet/`, `src/mobile.rs` |
 | The terminal on its own ground, framed by 44-point controls in its theme's tokens. The grid sits 8 points inside the screen's edges, so column 1 clears the rounded corner, on 15-point lines at 13-point text unless Settings says otherwise | `src/ui/phone.rs` (`surface`), `src/ui/spatial.rs`, `src/ui.rs` (`PHONE_PAD`), `src/desk/phone.rs` (`LINE_HEIGHT`) |
-| Liquid Glass on iOS for the top bar, the pages' close, and the Sessions footer, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `xtask/src/ios/qualify/glass.rs` |
+| Liquid Glass on iOS for the top bar, the pages' close, and the Sessions footer, drawn by UIKit over boxes Rune lays out | `src/ui/phone.rs` (`hosted`), `src/mobile/host.rs` (`controls`, `press`), `ios/Sources/NativeControls.swift`, `xtask/src/ios/qualify/scene.rs` |
 | VoiceOver, Switch Control and Voice Control over Rune's own pages: Rune's accessibility tree as UIKit elements in reading order, with activation, adjustable values, rotor actions, scrolling, page swipes and escape going back to Rune by key | `ios/Sources/RuneAccessibility.swift`, `ios/Sources/RuneAccessibilityTree.swift`, `src/mobile/accessibility.rs`, `xtask/src/ios/qualify/reader.rs` |
 | Every pane of the active split tab in its real arrangement, with a spring camera on the focused pane | `src/desk/layout.rs`, `src/ui/spatial.rs` |
 | Thumb swipes move between splits and briefly reveal a small pane map over the canvas. Pane actions offers a named pane picker | `src/desk/phone/spatial.rs`, `src/ui/spatial.rs` |

@@ -112,10 +112,10 @@ secrets travel through a private app-container file, not launch arguments,
 logs or evidence artifacts. It injects a command through the actual UIKit
 `insertText` entry, requires
 the returned marker in a real terminal grid and presented frame. The initial
-[composer Send](./COMPOSER_QUALIFICATION.md) must settle delivered, clear its
+[composer Send](./connection-diagnostics.md) must settle delivered, clear its
 draft and show closed output in that same selected-grid tree. It is never
 retried once queued. Qualification records the element tree/report/screenshot
-and twenty-two UIKit contract groups, and
+and all UIKit contract groups (`INPUT_CONTRACTS` in `xtask/src/ios/qualify/reports.rs`), and
 publishes success only while the terminal is currently input-ready, with zero raw
 refusals and any claimed composer receipt empty and nonpending. Retained traces
 validate every raw injection's same-attempt readiness; lifecycle receipts require

@@ -1,5 +1,5 @@
 //! Feature-owned state, presentation, and views, and the registry the shell
-//! reaches them through ([FEATURES.md](../FEATURES.md)).
+//! reaches them through.
 //!
 //! Each feature under `src/features/` implements [`Feature`] for the seams
 //! it uses and is listed once in [`ALL`]. The shell asks the free functions

@@ -452,7 +452,7 @@ export function sourceFiles(root: string): string[] {
 
 const COMMENT_LINE = new RegExp(`^${SPACE}*(\\*|#)`);
 const URL = /[a-z][a-z0-9+.-]*:\/\/[^ )>`"]*/g;
-const DOC_PATH = /docs\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.md(#[A-Za-z0-9_-]+)?/;
+const DOC_PATH = /(?:docs|clients\/rune)\/[A-Za-z0-9_./-]*[A-Za-z0-9_-]\.md(#[A-Za-z0-9_-]+)?/;
 const RETIRED =
   /(^|[^A-Za-z0-9_/.-])(spec\/)?(L[0-9]|proto|input|workload-auth|appendix-[a-z]+|tui)\.md/;
 

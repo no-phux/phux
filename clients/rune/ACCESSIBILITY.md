@@ -31,11 +31,7 @@ None of the screen's words are built while no reader runs:
 
 ## Keyboard
 
-| Keys (macOS) | Linux | Does |
-|---|---|---|
-| ⌃F6 / ⌃⇧F6 | Ctrl-F6 / Ctrl-Shift-F6 | Focus the next / previous region: sidebar, tabs, terminal |
-| ⌃⌘← / ⌃⌘→ | Ctrl-Alt-Shift-PgUp / PgDn | Move the tab a place left / right |
-| ⌃⌘↑ / ⌃⌘↓ | palette | Move the session a place up / down |
+See [Desktop app shortcuts](../../docs/reference/app-keys.md) for the generated shortcut table (including region focus `⌃F6`/`⌃⇧F6` and tab/session reordering).
 
 ## Display
 
@@ -52,8 +48,7 @@ own text size, and Interface size (Settings ▸ Appearance) scales on top.
 ## Not yet
 
 - A terminal's selection and scrollback are not offered to a reader.
-- On a phone VoiceOver reaches only the native controls
-  ([MOBILE_GAPS.md](MOBILE_GAPS.md)).
+- On a phone, VoiceOver works over Rune's accessibility tree in simulator qualification; a physical-device pass remains ([MOBILE_GAPS.md](MOBILE_GAPS.md)).
 - On a Mac the sidebar's rows carry no index, level or open state, and no
   button says it is expanded: Rune's AccessKit adapter for macOS does not
   answer `AXIndex`, `AXDisclosureLevel`, `AXDisclosing`, `AXExpanded` or

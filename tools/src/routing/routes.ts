@@ -35,7 +35,7 @@ const DOC_INPUTS: Record<string, Surface[]> = {
 /** Shipped agent skills are product inputs, not documentation. */
 const PRODUCT_PROSE = [
   "distros/crew/**",
-  ".agents/skills/{using-phux,using-phux-mcp}/**",
+  ".agents/skills/{using-phux,using-phux-mcp,using-phux-tools}/**",
   "integrations/*/skills/**",
   "integrations/muse/SKILL.md",
 ];
@@ -93,6 +93,7 @@ const ROUTES: Record<string, Surface[]> = {
   "tools/src/policy/npm-audit-*": ["integrations"],
   "tools/src/cargo/build-features.ts": ["phux"],
   ".agents/skills/{using-phux,using-phux-mcp}/**": ["phux"],
+  ".agents/skills/using-phux-tools/**": ["integrations"],
   ".agents/lib/**": ["integrations"],
   "clients/phux-web/**": ["web"],
   // The Rune client has its own workspace, lock and lane (rune-build.yml).

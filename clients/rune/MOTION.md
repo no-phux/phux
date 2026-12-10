@@ -101,13 +101,9 @@ Its quicker steps past the house's jerk and fade-snap pace are allowed in
 
 ## The cells
 
-`chrome`, `overlays`, `panes`, `phone`, `sheets`, `sidebar` and `tabs` under
-`src/motion_gate/`. The daily surfaces: the find bar stepping matches
-(`find/`), the popup's prompt (`popup/`), copy mode (`copy-mode/`), renaming
-a tab (`rename/`), the machines sheet (`machines/`), the keyboard shortcuts
-(`help/`), and a trackpad flung with macOS momentum past the top of history
-and back past the live tail (`panes/trackpad-fling`). A command with no
-chord is run as a person runs it, from the palette (`Stage::pick`).
+Scenario modules live under `src/motion_gate/` (desktop chrome, overlays, panes,
+phone, sheets, sidebar, tabs, gestures, history, launch, switching and window).
+A command with no chord is run as a person runs it, from the palette (`Stage::pick`).
 
 ## The loop
 

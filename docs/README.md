@@ -85,8 +85,6 @@ Generated from the code: the `phux` binary, and the desktop app's command table.
 ## Work on phux
 
 - [Architecture](./architecture.md): process model, crates, clients, and rule ownership.
-- [Architecture end state](./architecture-end-state.md): the accepted implementation target and what must pass before it ships, not a shipping-status claim.
-- [Architecture materialization](./architecture-materialization.md): backward prerequisites, ownership tracks, and required exits.
 - [Decisions](./decisions.md): the constraints the code keeps.
 - [Organization](./organization.md): how the server owns sessions.
 - [Organization store](./organization-store.md): durability, and how sessions are restored after a restart.

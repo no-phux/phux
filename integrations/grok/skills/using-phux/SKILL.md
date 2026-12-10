@@ -21,5 +21,5 @@ The `phux` MCP server from this plugin is the tool catalog. When
 that copy when it disagrees with this file.
 
 A kill or destructive signal needs the exact target, a snapshot, and
-affirmative confirmation. `phux` refuses `--yes` when it has no terminal to
+affirmative confirmation. `phux` refuses without `--yes` when it has no terminal to
 ask. You cannot approve your own grant.

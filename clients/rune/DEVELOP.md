@@ -182,7 +182,7 @@ Shared chrome belongs in `ui`; test fixtures in `test_support`.
 `Connection` gain no field: new state goes under `src/features/`, reached
 through `Desk::features`. No feature imports a sibling. Shared code names
 phone and feature modules no more often; it asks the
-[feature registry](./FEATURES.md). Lower a ceiling you beat.
+[feature registry](./src/features.rs). Lower a ceiling you beat.
 
 ## Design tokens
 
@@ -278,4 +278,4 @@ The gallery's states page paints each, so a kit bump is reviewed.
 | Kit button heights are fixed | Kit buttons get `.min_h(line + pad)` so they grow with the text size | buttons that size from their type |
 | Kit `Switch` carries no row semantics | The setting row carries the switch role, name, description and state; the kit control inside it is `focusable(false)` and hidden from assistive tech | a switch row |
 | Kit `Checkbox` label uses the kit's small type | Accepted | label type from `k.ty` roles |
-| Kit `Select` needs its own open state | `Desk` holds it (`select_open`, `toggle_select`); the font setting stays a cycling row until it adopts one | — |
+| Kit `Select` needs its own open state | `Desk` holds it (`select_open`, `toggle_select`) | — |
