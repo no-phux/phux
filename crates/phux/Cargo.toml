@@ -106,6 +106,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 # what it paints through a libghostty oracle.
 portable-pty.workspace = true
 libghostty-vt.workspace = true
+# Regression properties for fixed send-keys bugs.
+proptest.workspace = true
 # Unique per-test socket directories.
 tempfile.workspace = true
 # Integration-test cleanup calls kill(2) directly.

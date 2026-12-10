@@ -257,6 +257,9 @@ fn is_enter_spec(arg: &str) -> bool {
 }
 
 #[cfg(test)]
+mod props;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

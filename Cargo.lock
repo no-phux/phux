@@ -3850,6 +3850,7 @@ dependencies = [
  "phux-usage",
  "phux-work",
  "portable-pty",
+ "proptest",
  "qrcode",
  "rcgen",
  "ring",

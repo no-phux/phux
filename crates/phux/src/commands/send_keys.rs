@@ -18,9 +18,7 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
     let (target, keys, json) = (args.target, args.keys, args.json.json);
     ctx::run_local(socket, json, |ctx| {
-        trailing_flag(&keys)
-            .map_or_else(|| phux_client::send_keys::check_keys(&keys), Err)
-            .map_err(|err| key_spec_refusal(&err))?;
+        check_send_keys(&keys).map_err(|err| key_spec_refusal(&err))?;
         let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             // Keys reach a Terminal only; a document's input is typed intents.
@@ -40,6 +38,12 @@ pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) 
             Ok(report_receipt(json, &panes, events))
         })
     })
+}
+
+/// Refuse `keys` before anything is sent: a flag typed after TARGET, or an
+/// argument that looks like a key but is none.
+fn check_send_keys(keys: &[String]) -> Result<(), phux_client::send_keys::KeySpecError> {
+    trailing_flag(keys).map_or_else(|| phux_client::send_keys::check_keys(keys), Err)
 }
 
 /// A key spelled like a long flag (`--json`, `--yes`). Flags are read only
@@ -129,6 +133,9 @@ const fn input_recovery(delivered: usize, err: &AttachError) -> Recovery {
     };
     Recovery::new(ScopeKind::InputServerIncarnation, None, certainty, next)
 }
+
+#[cfg(test)]
+mod props;
 
 #[cfg(test)]
 mod tests {
