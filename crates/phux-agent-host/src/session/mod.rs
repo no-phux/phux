@@ -681,6 +681,11 @@ pub(crate) mod tests {
     fn sink_with_mode(transcript_mode: common::TranscriptMode) -> Sink {
         new_sink("a", "acp", transcript_mode)
     }
+    /// Record a result for `operation_id` on `sink`.
+    fn settle(sink: &Sink, operation_id: u64, disposition: NativeDisposition, text: &str) {
+        sink.result(common::result(operation_id, disposition, text))
+            .unwrap();
+    }
     #[test]
     fn identity_is_provider_supplied_and_activation_fenced() {
         let sink = sink();
@@ -705,18 +710,18 @@ pub(crate) mod tests {
             intent: NativeIntent::Prompt { text: "hi".into() },
         };
         sink.0.ledger.lock().reserve(&command).unwrap();
-        sink.result(common::result(
+        settle(
+            &sink,
             u64::MAX,
             NativeDisposition::Completed,
             "actual SDK completion",
-        ))
-        .unwrap();
-        sink.result(common::result(
+        );
+        settle(
+            &sink,
             u64::MAX,
             NativeDisposition::Queued,
             "stale queue stage",
-        ))
-        .unwrap();
+        );
         assert_eq!(sink.0.backlog.lock().rows.len(), 1);
         let receipt = sink.0.ledger.lock().reserve(&command).unwrap().unwrap();
         assert_eq!(receipt.disposition, NativeDisposition::Completed);
@@ -813,26 +818,11 @@ pub(crate) mod tests {
                 .unwrap();
         }
         sink.0.responders.lock().insert("q".into(), 2);
-        sink.result(common::result(
-            1,
-            NativeDisposition::Refused,
-            "old rejection",
-        ))
-        .unwrap();
+        settle(&sink, 1, NativeDisposition::Refused, "old rejection");
         assert_eq!(sink.0.responders.lock().get("q"), Some(&2));
-        sink.result(common::result(
-            2,
-            NativeDisposition::Unknown,
-            "ambiguous dispatch",
-        ))
-        .unwrap();
+        settle(&sink, 2, NativeDisposition::Unknown, "ambiguous dispatch");
         assert_eq!(sink.0.responders.lock().get("q"), Some(&2));
-        sink.result(common::result(
-            2,
-            NativeDisposition::Refused,
-            "not admitted",
-        ))
-        .unwrap();
+        settle(&sink, 2, NativeDisposition::Refused, "not admitted");
         assert_eq!(sink.0.responders.lock().get("q"), Some(&2));
         let command = NativeCommand {
             operation_id: 3,
@@ -844,12 +834,12 @@ pub(crate) mod tests {
         };
         sink.0.ledger.lock().reserve(&command).unwrap();
         sink.0.responders.lock().insert("correctable".into(), 3);
-        sink.result(common::result(
+        settle(
+            &sink,
             3,
             NativeDisposition::Refused,
             "local schema rejection",
-        ))
-        .unwrap();
+        );
         assert!(!sink.0.responders.lock().contains_key("correctable"));
     }
 }
