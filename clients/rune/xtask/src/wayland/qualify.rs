@@ -20,7 +20,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 
 use crate::cli::Exit;
-use crate::isolated::{Clean, Owned, cat, logged, shell_code, which};
+use crate::isolated::{self, Clean, Owned, cat, logged, shell_code, which};
 
 const SESSION: &str = "rune-wayland";
 const SIZE: (u32, u32) = (1280, 800);
@@ -35,14 +35,8 @@ fn path(p: &Path) -> String {
 }
 
 /// Run to completion; a nonzero status ends the run with it (`set -e`).
-fn checked(mut command: Command) -> Result<()> {
-    let status = command
-        .status()
-        .map_err(|e| fail(format!("{}: {e}", command.get_program().to_string_lossy())))?;
-    match shell_code(status) {
-        0 => Ok(()),
-        code => Err(Exit(u8::try_from(code).unwrap_or(1)).into()),
-    }
+fn checked(command: Command) -> Result<()> {
+    isolated::checked(command, fail)
 }
 
 /// The columns of the last `pane=N COLSxROWS` a screen reports.

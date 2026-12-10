@@ -11,12 +11,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 
-use crate::cli::Exit;
-use crate::isolated::{Clean, Owned, absolute, cat, is_socket, logged, poll, shell_code, which};
+use crate::isolated::{self, Clean, absolute, serve, which};
 
 const USAGE: &str = "usage: cargo xtask demo PHUX [OUT_DIR]";
 
@@ -59,14 +57,8 @@ fn fail(message: impl std::fmt::Display) -> anyhow::Error {
     anyhow!(format!("demo: {message}"))
 }
 
-fn checked(mut command: Command) -> Result<()> {
-    let status = command
-        .status()
-        .map_err(|e| fail(format!("{}: {e}", command.get_program().to_string_lossy())))?;
-    match shell_code(status) {
-        0 => Ok(()),
-        code => Err(Exit(u8::try_from(code).unwrap_or(1)).into()),
-    }
+fn checked(command: Command) -> Result<()> {
+    isolated::checked(command, fail)
 }
 
 pub(crate) fn main(args: &[String]) -> Result<u8> {
@@ -113,29 +105,8 @@ pub(crate) fn main(args: &[String]) -> Result<u8> {
     ]);
 
     let socket = root.join("s");
-    let mut server = clean.command(&[path(&phux)]);
-    server
-        .arg("--socket")
-        .arg(&socket)
-        .args(["server", "--session", "demo"]);
-    logged(&mut server, &root.join("server.log"))?;
-    let mut server = Owned::spawn(server)?;
     let log = root.join("server.log");
-    let listening = poll(
-        150,
-        Duration::from_millis(100),
-        || is_socket(&socket),
-        || {
-            if server.alive() {
-                Ok(())
-            } else {
-                Err(fail(format!("the server exited: {}", cat(&log))))
-            }
-        },
-    )?;
-    if !listening {
-        return Err(fail("the server never listened"));
-    }
+    let mut server = serve(&clean, &phux, &socket, "demo", &log, fail)?;
 
     let script = path(&here.join("demo/themes.json"));
     let window = |tail: &[String]| {

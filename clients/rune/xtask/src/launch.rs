@@ -16,13 +16,12 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use serde::Deserialize;
 
 use crate::cli::Exit;
-use crate::isolated::{Clean, Owned, absolute, cat, is_socket, logged, poll};
+use crate::isolated::{Clean, Owned, absolute, cat, logged, serve};
 
 const USAGE: &str = "usage: cargo xtask launch BINARY PHUX [RUNS] [OUT_DIR]";
 const SESSION: &str = "rune-launch";
@@ -104,30 +103,8 @@ impl Launch<'_> {
     }
 
     fn server(&self, socket: &Path) -> Result<Owned> {
-        let mut command = self.clean.command(&[self.phux.display().to_string()]);
-        command
-            .arg("--socket")
-            .arg(socket)
-            .args(["server", "--session", SESSION]);
         let log = self.s("server.log");
-        logged(&mut command, &log)?;
-        let mut server = Owned::spawn(command)?;
-        let listening = poll(
-            150,
-            Duration::from_millis(100),
-            || is_socket(socket),
-            || {
-                if server.alive() {
-                    Ok(())
-                } else {
-                    Err(fail(format!("the server exited: {}", cat(&log))))
-                }
-            },
-        )?;
-        if !listening {
-            return Err(fail("the server never listened"));
-        }
-        Ok(server)
+        serve(&self.clean, &self.phux, socket, SESSION, &log, fail)
     }
 
     /// One headless launch: its marks.

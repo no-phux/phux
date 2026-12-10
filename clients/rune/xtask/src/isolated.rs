@@ -129,6 +129,53 @@ pub(crate) fn poll(
     Ok(ready())
 }
 
+/// Start `phux --socket SOCKET server --session SESSION` in `clean`,
+/// logging to `log`, and wait for it to listen. `fail` words its errors.
+pub(crate) fn serve(
+    clean: &Clean,
+    phux: &Path,
+    socket: &Path,
+    session: &str,
+    log: &Path,
+    fail: impl Fn(String) -> anyhow::Error,
+) -> Result<Owned> {
+    let mut command = clean.command(&[phux.display().to_string()]);
+    command
+        .arg("--socket")
+        .arg(socket)
+        .args(["server", "--session", session]);
+    logged(&mut command, log)?;
+    let mut server = Owned::spawn(command)?;
+    let listening = poll(
+        150,
+        Duration::from_millis(100),
+        || is_socket(socket),
+        || {
+            if server.alive() {
+                Ok(())
+            } else {
+                Err(fail(format!("the server exited: {}", cat(log))))
+            }
+        },
+    )?;
+    if !listening {
+        return Err(fail("the server never listened".to_owned()));
+    }
+    Ok(server)
+}
+
+/// Run to completion; a nonzero status ends the run with it (`set -e`).
+/// `fail` words a command that cannot start.
+pub(crate) fn checked(mut command: Command, fail: impl Fn(String) -> anyhow::Error) -> Result<()> {
+    let status = command
+        .status()
+        .map_err(|e| fail(format!("{}: {e}", command.get_program().to_string_lossy())))?;
+    match shell_code(status) {
+        0 => Ok(()),
+        code => Err(crate::cli::Exit(u8::try_from(code).unwrap_or(1)).into()),
+    }
+}
+
 /// Whether `path` is a Unix socket (`[[ -S path ]]`).
 pub(crate) fn is_socket(path: &Path) -> bool {
     use std::os::unix::fs::FileTypeExt as _;

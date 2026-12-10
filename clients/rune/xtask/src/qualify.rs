@@ -25,7 +25,9 @@ mod applescript;
 pub(crate) use applescript::sdef;
 
 use crate::cli::Exit;
-use crate::isolated::{Clean, Owned, absolute, cat, is_socket, logged, poll, shell_code, which};
+use crate::isolated::{
+    self, Clean, Owned, absolute, cat, is_socket, logged, poll, serve, shell_code, which,
+};
 
 /// What the scratch directory hands to `EVIDENCE_DIR`: its top-level files
 /// with these extensions.
@@ -104,10 +106,7 @@ fn status(mut command: Command) -> Result<i32> {
 
 /// Run to completion; a nonzero status ends the run with it (`set -e`).
 fn checked(command: Command) -> Result<()> {
-    match status(command)? {
-        0 => Ok(()),
-        code => Err(Exit(u8::try_from(code).unwrap_or(1)).into()),
-    }
+    isolated::checked(command, fail)
 }
 
 fn sh<S: AsRef<str>>(argv: &[S]) -> Result<()> {
@@ -259,30 +258,8 @@ impl Run<'_> {
     }
 
     fn server(&self, socket: &Path) -> Result<Owned> {
-        let mut command = self.clean.command(&[path(&self.phux)]);
-        command
-            .arg("--socket")
-            .arg(socket)
-            .args(["server", "--session", MARKER]);
-        logged(&mut command, &self.s("server.log"))?;
-        let mut server = Owned::spawn(command)?;
         let log = self.s("server.log");
-        let listening = poll(
-            150,
-            Duration::from_millis(100),
-            || is_socket(socket),
-            || {
-                if server.alive() {
-                    Ok(())
-                } else {
-                    Err(fail(format!("the server exited: {}", cat(&log))))
-                }
-            },
-        )?;
-        if !listening {
-            return Err(fail("the server never listened"));
-        }
-        Ok(server)
+        serve(&self.clean, &self.phux, socket, MARKER, &log, fail)
     }
 
     /// A headless frame of `form` that shows the session.
