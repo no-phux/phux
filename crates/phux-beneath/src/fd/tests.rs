@@ -45,6 +45,13 @@ impl Scratch {
         }
     }
 
+    /// A scratch share and its root opened without following links.
+    fn opened() -> (Self, std::os::fd::OwnedFd) {
+        let scratch = Self::new();
+        let root = open_nofollow_absolute(&scratch.root).unwrap();
+        (scratch, root)
+    }
+
     fn canary_intact(&self) {
         assert_eq!(fs::read(&self.canary).unwrap(), b"canary");
     }
@@ -75,8 +82,7 @@ fn descriptor_stat_preserves_modification_nanoseconds() {
 
 #[test]
 fn lexical_refusals_match_the_walk() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     for path in ["../canary", "/etc/passwd", "a//b", "a/./b", "a/", "a/\0b"] {
         assert!(relative(path).is_err(), "{path}");
         scratch.canary_intact();
@@ -125,8 +131,7 @@ fn a_symlink_swapped_in_after_the_check_is_refused() {
 
 #[test]
 fn a_fifo_and_a_hard_link_are_refused_for_writes() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     fs::hard_link(scratch.root.join("note"), scratch.root.join("alias")).unwrap();
@@ -149,8 +154,7 @@ fn a_fifo_and_a_hard_link_are_refused_for_writes() {
 
 #[test]
 fn a_kill_before_rename_leaves_the_old_bytes() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     let temp = stage_without_publish(root.as_fd(), &file, b"new").unwrap();
@@ -161,8 +165,7 @@ fn a_kill_before_rename_leaves_the_old_bytes() {
 
 #[test]
 fn a_later_chunk_extends_the_temporary_file() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let rel = relative("note").unwrap();
     let staged = stage_in_parent(root.as_fd(), &rel).unwrap();
     staged.append_at(0, b"hello").unwrap();
@@ -191,8 +194,7 @@ fn staged_bytes(root: &std::path::Path) -> Vec<u8> {
 
 #[test]
 fn if_absent_does_not_replace() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", true).unwrap();
     let error = write_file(root.as_fd(), &file, b"new", true).unwrap_err();
@@ -202,8 +204,7 @@ fn if_absent_does_not_replace() {
 
 #[test]
 fn replacing_a_file_keeps_its_mode() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     let created = fs::metadata(scratch.root.join("note"))
@@ -235,8 +236,7 @@ fn replacing_a_file_keeps_its_mode() {
 
 #[test]
 fn a_dir_fsync_failure_after_rename_still_publishes() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     fail_dir_fsync(true);
@@ -248,8 +248,7 @@ fn a_dir_fsync_failure_after_rename_still_publishes() {
 
 #[test]
 fn a_dir_fsync_failure_still_fails_stage_without_publish() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (_scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     fail_dir_fsync(true);
     let staged = stage_without_publish(root.as_fd(), &file, b"new");
@@ -259,8 +258,7 @@ fn a_dir_fsync_failure_still_fails_stage_without_publish() {
 
 #[test]
 fn a_file_fsync_failure_before_rename_keeps_the_old_bytes() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     fail_file_fsync(true);
@@ -272,8 +270,7 @@ fn a_file_fsync_failure_before_rename_keeps_the_old_bytes() {
 
 #[test]
 fn an_orphaned_temp_is_removed_on_open_and_on_write() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"old", false).unwrap();
     let temp = stage_without_publish(root.as_fd(), &file, b"staged").unwrap();
@@ -300,8 +297,7 @@ fn an_orphaned_temp_is_removed_on_open_and_on_write() {
 
 #[test]
 fn an_in_flight_temp_and_a_live_pid_are_not_swept() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let live = format!(".phux-tmp-{}-7", std::process::id());
     fs::write(scratch.root.join(&live), b"live").unwrap();
     let guard = sweep::hold(&root, &live);
@@ -346,8 +342,7 @@ fn fd_count() -> usize {
 
 #[test]
 fn ten_thousand_requests_do_not_grow_the_fd_table() {
-    let scratch = Scratch::new();
-    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let (scratch, root) = Scratch::opened();
     let file = relative("note").unwrap();
     write_file(root.as_fd(), &file, b"x", false).unwrap();
     let before = fd_count();
@@ -377,8 +372,7 @@ proptest! {
     #[test]
     fn random_paths_stay_inside_the_root(raw in proptest::collection::vec(any::<u8>(), 0..48)) {
         let raw = String::from_utf8_lossy(&raw).into_owned();
-        let scratch = Scratch::new();
-        let root = open_nofollow_absolute(&scratch.root).unwrap();
+        let (scratch, root) = Scratch::opened();
         if let Ok(rel) = relative(&raw) {
             let _ = open_file(&scratch.root, &rel);
             let _ = write_file(root.as_fd(), &rel, b"x", false);
@@ -393,8 +387,7 @@ proptest! {
 
     #[test]
     fn random_sizes_and_orders_stay_inside_the_root(steps in arb_steps()) {
-        let scratch = Scratch::new();
-        let root = open_nofollow_absolute(&scratch.root).unwrap();
+        let (scratch, root) = Scratch::opened();
         let root_canon = scratch.root.canonicalize().unwrap();
         for (parts, len, op) in steps {
             let path = parts.join("/");
