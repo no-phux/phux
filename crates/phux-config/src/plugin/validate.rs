@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::path::{Component, Path};
 
 use super::PluginManifestError;
 
@@ -44,7 +45,10 @@ pub(super) fn normalize_id(
 /// A dot-only id (`.` or `..`) escapes that directory. `server` collides
 /// with files the supervisor writes beside the sidecar.
 fn reserved_path_id(value: &str, label: &str) -> bool {
-    if label != "plugin id" && label != "plugin startup id" {
+    if !matches!(
+        label,
+        "plugin id" | "plugin startup id" | "plugin lua script name"
+    ) {
         return false;
     }
     value.eq_ignore_ascii_case("server") || value.chars().all(|ch| ch == '.')
@@ -73,6 +77,62 @@ pub(super) fn reject_duplicate_ids<'a>(
         if id.len() > ENTRY_ID_MAX_CHARS || !seen.insert(id) {
             return Err(PluginManifestError::Invalid(format!(
                 "duplicate {label} id '{id}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `entry` is a relative, `/`-separated path to a `.{extension}` file under the
+/// root, every step of it a real directory or file: a symlink is refused,
+/// as the loaders skip one.
+pub(super) fn check_plugin_file(
+    entry: &str,
+    plugin_root: &Path,
+    extension: &str,
+    label: &str,
+) -> Result<(), PluginManifestError> {
+    let path = Path::new(entry);
+    let plain = !entry.is_empty()
+        && !entry.contains('\\')
+        && path
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        && entry.split('/').all(|part| !part.is_empty());
+    if !plain {
+        return Err(PluginManifestError::Invalid(format!(
+            "{label} {} must be a relative path under the plugin root",
+            phux_protocol::text::quoted(entry)
+        )));
+    }
+    if path.extension().and_then(|ext| ext.to_str()) != Some(extension) {
+        return Err(PluginManifestError::Invalid(format!(
+            "{label} {} must be a .{extension} file",
+            phux_protocol::text::quoted(entry)
+        )));
+    }
+    let mut at = plugin_root.to_path_buf();
+    let steps: Vec<_> = path.components().collect();
+    for (index, step) in steps.iter().enumerate() {
+        at.push(step);
+        let last = index + 1 == steps.len();
+        let kind = std::fs::symlink_metadata(&at).map(|meta| meta.file_type());
+        let fits = match &kind {
+            Ok(kind) if last => kind.is_file(),
+            Ok(kind) => kind.is_dir(),
+            Err(_) => false,
+        };
+        if !fits {
+            let why = match kind {
+                Ok(kind) if kind.is_symlink() => "is a symlink",
+                Ok(_) if last => "is not a regular file",
+                Ok(_) => "is not a directory",
+                Err(_) => "does not exist",
+            };
+            return Err(PluginManifestError::Invalid(format!(
+                "{label} {}: {} {why}",
+                phux_protocol::text::quoted(entry),
+                at.display()
             )));
         }
     }

@@ -1,0 +1,17 @@
+id = "com.phux.example.lua-journal"
+name = "Lua journal"
+version = "0.1.0"
+min_phux_version = "0.0.2"
+description = "A Lua event script the server keeps running: one log line per session opened or closed and per bell."
+platforms = ["linux", "macos"]
+
+# The script runs as its own process, restarted when it fails. It hears
+# every session, including ones created later.
+[[lua.scripts]]
+name = "journal"
+path = "lua/journal.lua"
+
+# Nothing outside the rex API by default. This journal only prints, so it
+# asks for nothing; a script that runs a program would list it here:
+# [lua.capabilities]
+# exec = ["notify-send"]

@@ -375,6 +375,23 @@ pub(crate) enum LuaAction {
         json: bool,
     },
 
+    /// Run a plugin's `[[lua.scripts]]` event script until it stops
+    ///
+    /// The server starts this for each script a `phux-plugin.toml` declares
+    /// and restarts it when it exits. The script hears every session,
+    /// including later ones, and may reach only what `--capabilities`
+    /// grants, plus reading the folder it runs in (the plugin's).
+    #[usage(hide)]
+    Script {
+        /// The script's path.
+        #[usage(value_name = "SCRIPT")]
+        path: std::path::PathBuf,
+
+        /// What it may reach, as `[lua.capabilities]` in JSON.
+        #[usage(long, value_name = "JSON")]
+        capabilities: Option<String>,
+    },
+
     /// List the actions the Lua configuration defines
     Actions {
         /// The file to load instead of the configured one.

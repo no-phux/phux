@@ -411,6 +411,44 @@ command = ["bun", "server.ts"]
 **A sidecar has owner-level access to `PHUX_SOCKET`**, and while connected
 it keeps an idle server alive.
 
+## Lua event scripts
+
+A `[[lua.scripts]]` entry is a [Lua](./lua.md) event script, as a Rex
+`rex-plugin.toml` declares one for rexd: `rex.on` handlers the server keeps
+running.
+
+```toml
+[[lua.scripts]]
+name = "notify"
+path = "lua/notify.lua"
+
+[lua.capabilities]
+exec = ["notify-send"]
+```
+
+```lua
+rex.on("terminal.bell", function(ctx)
+  rex.exec{ "notify-send", "bell in " .. ctx.block_id }
+end)
+print("listening")
+```
+
+- Each script is a [startup sidecar](#startup-sidecars) named by `name`:
+  the same limits, environment, log, restarts, and `phux plugin inspect`
+  row. `phux plugin log --startup notify` prints its log.
+- The server runs it with its own `phux`, as `phux lua do SCRIPT --all`
+  would: it hears every session, including later ones, from the plugin's
+  folder. `print` lines are stamped with the time and written at once.
+- A handler error is logged and the script keeps going. So is a handler
+  that runs past 50 million Lua instructions; the script's Lua may hold at
+  most 64 MiB. An error at the top
+  of the file, or the process dying, is a failure and restarts it. A script
+  with no handlers, or one that calls `rex.stop(0)`, stops.
+- It reaches only what `[lua.capabilities]` grants: `exec`, `read`, and
+  `write` take a list or `true`, and `network` takes `true` or `false`.
+  The default is nothing, except reading the plugin's own folder. What is
+  refused fails with `capability denied: ...`.
+
 ## Listing a plugin
 
 Give the repository the [GitHub topic `phux-plugin`](https://github.com/topics/phux-plugin)

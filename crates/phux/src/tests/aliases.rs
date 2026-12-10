@@ -87,6 +87,9 @@ fn no_unregistered_hidden_cli_surface() {
         // Far end of `phux attach --ssh`: machine-invoked
         // over ssh, same reasoning as stdio-bridge.
         "phux bootstrap",
+        // A plugin's `[[lua.scripts]]` event script: the server starts it
+        // as a `[[startup]]` sidecar; people run `phux lua do`.
+        "phux lua script",
         // Auto-spawn / upgrade plumbing on `phux server`.
         "phux server --daemonize",
         "phux server --seed-command",

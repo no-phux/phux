@@ -137,6 +137,61 @@
         }
       ]
     },
+    "PluginLuaCapabilities": {
+      "additionalProperties": false,
+      "description": "`[lua.capabilities]`: what a plugin's Lua may reach outside the Lua\nstate. Nothing by default; the script may always read its own plugin.",
+      "properties": {
+        "exec": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Programs `rex.exec` and new panes may start, by the name or path\ngiven as the first argument; `true` for any. Typing into a terminal\nalso needs `true`."
+        },
+        "network": {
+          "default": false,
+          "description": "Other servers, through `rex.server`, and URLs, through\n`client.url.open`.",
+          "type": "boolean"
+        },
+        "read": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Files and folders the Lua may read, `require`, or load; `true` for\nany. `~/` is the home folder; a relative path is under the plugin."
+        },
+        "write": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Files and folders the Lua may write, create, remove, or rename;\n`true` for any."
+        }
+      },
+      "type": "object"
+    },
+    "PluginLuaGrant": {
+      "anyOf": [
+        {
+          "description": "`true`: every one; `false`: none.",
+          "type": "boolean"
+        },
+        {
+          "description": "Only these.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "`true` for every one, `false` or a list for only those."
+    },
     "PluginPanePlacement": {
       "description": "Placement requested by a plugin pane entrypoint.",
       "oneOf": [
@@ -568,6 +623,82 @@
       ],
       "type": "object"
     },
+    "RawPluginManifestLua": {
+      "additionalProperties": false,
+      "description": "`[lua]` as written.",
+      "properties": {
+        "capabilities": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaCapabilities"
+            }
+          ],
+          "default": {
+            "exec": false,
+            "network": false,
+            "read": false,
+            "write": false
+          },
+          "description": "What the plugin's Lua may reach. Nothing by default."
+        },
+        "scripts": {
+          "description": "Event scripts the server keeps running, each as its own process.",
+          "items": {
+            "$ref": "#/definitions/RawPluginManifestLuaScript"
+          },
+          "type": "array"
+        },
+        "scripts-append": {
+          "description": "Event scripts the server keeps running, each as its own process.",
+          "items": {
+            "$ref": "#/definitions/RawPluginManifestLuaScript"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "RawPluginManifestLuaScript": {
+      "additionalProperties": false,
+      "description": "One `[[lua.scripts]]` entry as written.",
+      "properties": {
+        "name": {
+          "description": "Names the script in `phux plugin health` and its log. Same rules as\na `[[startup]]` id, and unique among them.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The `.lua` file, relative to the plugin root.",
+          "type": "string"
+        },
+        "platforms": {
+          "default": null,
+          "description": "Only on these platforms. Every one when omitted.",
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "platforms-append": {
+          "default": null,
+          "description": "Only on these platforms. Every one when omitted.",
+          "items": {
+            "$ref": "#/definitions/PluginPlatform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    },
     "RawPluginManifestPane": {
       "additionalProperties": false,
       "properties": {
@@ -973,6 +1104,17 @@
         "$ref": "#/definitions/RawPluginManifestLinkHandler"
       },
       "type": "array"
+    },
+    "lua": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/RawPluginManifestLua"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Lua event scripts the server keeps running (`[[lua.scripts]]`), and\nwhat they may reach (`[lua.capabilities]`)."
     },
     "min_phux_version": {
       "type": "string"

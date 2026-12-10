@@ -3,7 +3,7 @@
 //! `.js` file under the plugin root, a contract whose major this phux
 //! implements, and capabilities it knows.
 
-use std::path::{Component, Path};
+use std::path::Path;
 
 use super::{PluginManifestError, PluginManifestUi, UI_CAPABILITIES, UI_CONTRACT};
 
@@ -40,7 +40,7 @@ pub(super) fn normalize_ui(
     plugin_root: &Path,
 ) -> Result<PluginManifestUi, PluginManifestError> {
     let entry = entry.trim().to_owned();
-    check_entry(&entry, plugin_root)?;
+    super::validate::check_plugin_file(&entry, plugin_root, "js", "plugin [ui] entry")?;
     let contract = contract.trim().to_owned();
     let Some((major, _)) = parse_ui_contract(&contract) else {
         return Err(invalid(format!(
@@ -76,57 +76,6 @@ pub(super) fn normalize_ui(
         contract,
         capabilities,
     })
-}
-
-/// The entry is a relative, `/`-separated path to a `.js` file under the
-/// root, every step of it a real directory or file: a symlink is refused,
-/// as the client's loader skips one.
-fn check_entry(entry: &str, plugin_root: &Path) -> Result<(), PluginManifestError> {
-    let path = Path::new(entry);
-    let plain = !entry.is_empty()
-        && !entry.contains('\\')
-        && path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-        && entry.split('/').all(|part| !part.is_empty());
-    if !plain {
-        return Err(invalid(format!(
-            "plugin [ui] entry {} must be a relative path under the plugin root",
-            phux_protocol::text::quoted(entry)
-        )));
-    }
-    if path.extension().and_then(|ext| ext.to_str()) != Some("js") {
-        return Err(invalid(format!(
-            "plugin [ui] entry {} must be a .js file",
-            phux_protocol::text::quoted(entry)
-        )));
-    }
-    let mut at = plugin_root.to_path_buf();
-    let steps: Vec<_> = path.components().collect();
-    for (index, step) in steps.iter().enumerate() {
-        at.push(step);
-        let last = index + 1 == steps.len();
-        let kind = std::fs::symlink_metadata(&at).map(|meta| meta.file_type());
-        let fits = match &kind {
-            Ok(kind) if last => kind.is_file(),
-            Ok(kind) => kind.is_dir(),
-            Err(_) => false,
-        };
-        if !fits {
-            let why = match kind {
-                Ok(kind) if kind.is_symlink() => "is a symlink",
-                Ok(_) if last => "is not a regular file",
-                Ok(_) => "is not a directory",
-                Err(_) => "does not exist",
-            };
-            return Err(invalid(format!(
-                "plugin [ui] entry {}: {} {why}",
-                phux_protocol::text::quoted(entry),
-                at.display()
-            )));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

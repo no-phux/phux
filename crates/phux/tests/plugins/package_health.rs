@@ -1,8 +1,10 @@
 //! Actual CLI consumers of common owner-sourced extension health.
 use std::path::{Path, PathBuf};
-use std::process::{Child, Stdio};
+
 use std::time::{Duration, Instant};
 
+#[cfg(unix)]
+use crate::support::PrivateServer;
 use crate::support::{TestHome, write_fixture_plugin};
 
 fn install(home: &TestHome, id: &str) -> PathBuf {
@@ -267,75 +269,6 @@ fn legacy_lock_is_unknown_until_exact_snapshot_adoption() {
         inspected(&home, id)["health"]["plugins"][0]["package"]["value"]["state"],
         "installed"
     );
-}
-
-#[cfg(unix)]
-struct PrivateServer {
-    child: Child,
-    pid: u32,
-    socket: PathBuf,
-    tmp: tempfile::TempDir,
-}
-#[cfg(unix)]
-impl PrivateServer {
-    fn start(home: &TestHome) -> Self {
-        let tmp = tempfile::Builder::new()
-            .prefix("phux-pkg-health-")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let socket = tmp.path().join("phux/phux.sock");
-        std::fs::create_dir(socket.parent().unwrap()).unwrap();
-        let log = std::fs::File::create(tmp.path().join("server.log")).unwrap();
-        let child = home
-            .command(&[
-                "server",
-                "--no-seed",
-                "--exit-after-idle",
-                "120",
-                "--socket",
-                socket.to_str().unwrap(),
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap();
-        let pid = child.id();
-        Self {
-            child,
-            pid,
-            socket,
-            tmp,
-        }
-    }
-    fn inspect(&self, home: &TestHome) -> serde_json::Value {
-        let (code, output, err) = home.run_with(&["plugin", "inspect", "--json"], |cmd| {
-            cmd.env("PHUX_SOCKET", &self.socket);
-        });
-        assert_eq!(code, 0, "{err}");
-        serde_json::from_str(&output).unwrap()
-    }
-}
-#[cfg(unix)]
-impl Drop for PrivateServer {
-    fn drop(&mut self) {
-        if self.child.try_wait().ok().flatten().is_some() {
-            return;
-        }
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(i32::try_from(self.pid).unwrap()),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if self.child.try_wait().ok().flatten().is_some() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
 }
 
 #[cfg(unix)]

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::commands::{LuaAction, LuaArgs};
 
+mod plugin_script;
 mod types;
 
 /// The verb `phux lua <action>` names when it needs no server socket.
@@ -23,7 +24,7 @@ pub(crate) const fn socketless(action: &LuaAction) -> Option<&'static str> {
         LuaAction::Actions { .. } => Some("lua actions"),
         LuaAction::Keymap { .. } => Some("lua keymap"),
         LuaAction::Types { .. } => Some("lua types"),
-        LuaAction::Do { .. } => None,
+        LuaAction::Do { .. } | LuaAction::Script { .. } => None,
     }
 }
 
@@ -34,6 +35,9 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
         LuaAction::Actions { config, json } => actions(config, json),
         LuaAction::Keymap { config, json } => keymap(config, json),
         LuaAction::Types { check } => types::run(check.as_deref()),
+        LuaAction::Script { path, capabilities } => {
+            plugin_script::run(&path, capabilities.as_deref(), socket)
+        }
         LuaAction::Do {
             target,
             pairs,

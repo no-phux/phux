@@ -161,7 +161,7 @@ fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: 
             plugin_name: manifest.name.clone(),
             plugin_version: manifest.version.clone(),
             startup_id: startup.id.clone(),
-            command: startup.command.clone(),
+            command: command_for(startup),
             plugin_root: manifest.plugin_root.clone(),
             manifest_hash: hash,
         };
@@ -171,6 +171,19 @@ fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: 
             catalog.skipped_cap.push(spec);
         }
     }
+}
+
+/// The entry's argv. A `[[lua.scripts]]` entry runs on this server's own
+/// `phux`, so the script runs the Lua runtime that matches the server, not
+/// whichever `phux` comes first on `PATH`.
+fn command_for(startup: &plugin::PluginManifestStartup) -> Vec<String> {
+    let mut command = startup.command.clone();
+    if startup.lua.is_some()
+        && let (Some(program), Ok(own)) = (command.first_mut(), std::env::current_exe())
+    {
+        *program = own.to_string_lossy().into_owned();
+    }
+    command
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -231,6 +244,28 @@ mod tests {
         assert_eq!(catalog.skipped_cap.len(), 1);
         assert_eq!(catalog.skipped_cap[0].startup_id, "b3");
         assert_eq!(catalog.skipped_cap[0].plugin_id, "plug.b");
+    }
+
+    #[test]
+    fn lua_scripts_run_on_the_servers_own_binary() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("lua");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("watch.lua"), "rex.on('terminal.bell', print)\n").unwrap();
+        let body = format!(
+            "{}[[lua.scripts]]\nname = \"watch\"\npath = \"watch.lua\"\n",
+            startup("web", "")
+        );
+        let plugin = write_plugin(&dir, "plug.lua", &body);
+        let catalog = catalog_from_plugins(tmp.path(), &[plugin]);
+        let [web, watch] = catalog.admitted.as_slice() else {
+            panic!("two sidecars: {:?}", catalog.admitted);
+        };
+        assert_eq!(web.command, ["sleep", "30"]);
+        let own = std::env::current_exe().unwrap();
+        assert_eq!(watch.startup_id, "watch");
+        assert_eq!(watch.command[0], own.to_string_lossy());
+        assert_eq!(watch.command[1..3], ["lua".to_owned(), "script".to_owned()]);
     }
 
     #[test]

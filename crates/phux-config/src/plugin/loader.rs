@@ -57,6 +57,10 @@ pub(super) struct RawPluginManifest {
     /// with only the capabilities listed.
     #[serde(default)]
     ui: Option<RawPluginManifestUi>,
+    /// Lua event scripts the server keeps running (`[[lua.scripts]]`), and
+    /// what they may reach (`[lua.capabilities]`).
+    #[serde(default)]
+    lua: Option<super::lua::RawPluginManifestLua>,
 }
 
 /// `[ui]` as written.
@@ -239,7 +243,7 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         themes.iter().map(|theme| theme.name.as_str()),
         "plugin theme",
     )?;
-    let startup = normalize_startup_section(raw.startup, &id)?;
+    let startup = normalize_startup_section(raw.startup, raw.lua, &plugin_root, &id)?;
     let ui = raw
         .ui
         .map(|ui| super::ui::normalize_ui(&ui.entry, &ui.contract, &ui.capabilities, &plugin_root))
@@ -352,16 +356,25 @@ const fn id_of_startup(entry: &PluginManifestStartup) -> &str {
     entry.id.as_str()
 }
 
-/// Every `[[startup]]` entry, at most [`MAX_STARTUP_ENTRIES`] of them.
+/// Every `[[startup]]` entry, then one per `[[lua.scripts]]` entry, with
+/// unique ids and at most [`MAX_STARTUP_ENTRIES`] of them.
 fn normalize_startup_section(
     raw: Vec<RawPluginManifestStartup>,
+    lua: Option<super::lua::RawPluginManifestLua>,
+    plugin_root: &Path,
     id: &str,
 ) -> Result<Vec<PluginManifestStartup>, PluginManifestError> {
-    let startup =
-        normalize_unique_section(raw, normalize_startup, id_of_startup, "plugin startup")?;
+    let mut startup = raw
+        .into_iter()
+        .map(normalize_startup)
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(lua) = lua {
+        startup.extend(super::lua::startup_entries(lua, plugin_root)?);
+    }
+    reject_duplicate_ids(startup.iter().map(id_of_startup), "plugin startup")?;
     if startup.len() > MAX_STARTUP_ENTRIES {
         return Err(PluginManifestError::Invalid(format!(
-            "plugin {id} declares {} [[startup]] entries; at most {MAX_STARTUP_ENTRIES} are allowed",
+            "plugin {id} declares {} [[startup]] and [[lua.scripts]] entries; at most {MAX_STARTUP_ENTRIES} are allowed",
             startup.len()
         )));
     }
@@ -375,6 +388,7 @@ fn normalize_startup(
         id: normalize_id(&raw.id, false, "plugin startup id")?,
         platforms: raw.platforms,
         command: normalize_command(&raw.command)?,
+        lua: None,
     })
 }
 

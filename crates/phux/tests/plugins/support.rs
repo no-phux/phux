@@ -155,3 +155,74 @@ command = ["true"]
     .expect("write manifest");
     std::fs::write(dir.join("payload.txt"), "payload").expect("write payload");
 }
+
+#[cfg(unix)]
+/// `phux server` on its own socket, with `home`'s config and state.
+pub struct PrivateServer {
+    child: std::process::Child,
+    pub pid: u32,
+    pub socket: PathBuf,
+    pub tmp: TempDir,
+}
+#[cfg(unix)]
+impl PrivateServer {
+    pub fn start(home: &TestHome) -> Self {
+        let tmp = tempfile::Builder::new()
+            .prefix("phux-plugin-server-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let socket = tmp.path().join("phux/phux.sock");
+        std::fs::create_dir(socket.parent().unwrap()).unwrap();
+        let log = std::fs::File::create(tmp.path().join("server.log")).unwrap();
+        let child = home
+            .command(&[
+                "server",
+                "--no-seed",
+                "--exit-after-idle",
+                "120",
+                "--socket",
+                socket.to_str().unwrap(),
+            ])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        Self {
+            child,
+            pid,
+            socket,
+            tmp,
+        }
+    }
+    /// `phux plugin inspect --json` against this server.
+    pub fn inspect(&self, home: &TestHome) -> serde_json::Value {
+        let (code, output, err) = home.run_with(&["plugin", "inspect", "--json"], |cmd| {
+            cmd.env("PHUX_SOCKET", &self.socket);
+        });
+        assert_eq!(code, 0, "{err}");
+        serde_json::from_str(&output).unwrap()
+    }
+}
+#[cfg(unix)]
+impl Drop for PrivateServer {
+    fn drop(&mut self) {
+        if self.child.try_wait().ok().flatten().is_some() {
+            return;
+        }
+        let _ = nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(i32::try_from(self.pid).unwrap()),
+            nix::sys::signal::Signal::SIGTERM,
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::time::Instant::now() < deadline {
+            if self.child.try_wait().ok().flatten().is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

@@ -14,6 +14,7 @@ mod runner;
 #[path = "../common/ambient.rs"]
 mod common;
 
+mod lua_scripts;
 mod package_alias;
 mod package_health;
 mod package_health_io;

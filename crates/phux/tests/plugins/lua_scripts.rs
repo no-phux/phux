@@ -1,0 +1,201 @@
+//! `[[lua.scripts]]`: the example plugin's event script runs under the
+//! server's sidecar supervision, hears events, survives its process being
+//! killed, and shows in `phux plugin inspect`.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use crate::support::{PrivateServer, TestHome, repo_root};
+
+const ID: &str = "com.phux.example.lua-journal";
+
+fn example() -> PathBuf {
+    repo_root().join("examples/plugins/lua-journal")
+}
+
+fn log_path(home: &TestHome) -> PathBuf {
+    phux_plugin::startup_log::log_path(&home.scratch.join("state/phux"), ID, "journal")
+}
+
+/// The `journal` row of `phux plugin inspect`.
+fn journal(server: &PrivateServer, home: &TestHome) -> serde_json::Value {
+    let value = server.inspect(home);
+    value["health"]["plugins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|plugin| plugin["plugin_id"] == ID)
+        .flat_map(|plugin| plugin["runtime"].as_array().cloned().unwrap_or_default())
+        .find(|row| row["entry_id"] == "journal")
+        .unwrap_or(serde_json::Value::Null)
+}
+
+fn wait_for<T>(what: &str, mut probe: impl FnMut() -> Option<T>, detail: impl Fn() -> String) -> T {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Some(value) = probe() {
+            return value;
+        }
+        assert!(Instant::now() < deadline, "{what}\n{}", detail());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The pid of the running script, once it differs from `not`.
+fn running_pid(server: &PrivateServer, home: &TestHome, not: Option<i64>) -> i64 {
+    wait_for(
+        "the journal script never ran",
+        || {
+            let row = journal(server, home);
+            let pid = row["observed"]["pid"].as_i64()?;
+            (row["activation"]["value"] == "running" && Some(pid) != not).then_some(pid)
+        },
+        || dump(server, home),
+    )
+}
+
+fn log_text(home: &TestHome) -> String {
+    std::fs::read_to_string(log_path(home)).unwrap_or_default()
+}
+
+fn wait_for_lines(server: &PrivateServer, home: &TestHome, needle: &str, count: usize) {
+    wait_for(
+        &format!("the log never had {count} lines with {needle:?}"),
+        || (log_text(home).matches(needle).count() >= count).then_some(()),
+        || dump(server, home),
+    );
+}
+
+fn dump(server: &PrivateServer, home: &TestHome) -> String {
+    format!(
+        "journal: {}\nlog:\n{}\nserver log:\n{}",
+        journal(server, home),
+        log_text(home),
+        std::fs::read_to_string(server.tmp.path().join("server.log")).unwrap_or_default()
+    )
+}
+
+fn new_session(server: &PrivateServer, home: &TestHome, name: &str) {
+    let (code, _, error) = home.run_with(&["new", "--empty", "--json", "-s", name], |cmd| {
+        cmd.env("PHUX_SOCKET", &server.socket);
+    });
+    assert_eq!(code, 0, "phux new -s {name}: {error}");
+}
+
+fn kill(pid: i64) {
+    let pid = i32::try_from(pid).expect("a pid");
+    // SAFETY: `kill` has no memory-safety preconditions, and a positive pid
+    // names one process: the script's, which the server just reported.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+}
+
+fn link(home: &TestHome, dir: &Path) {
+    let (code, _, error) = home.run(&["plugin", "link", dir.to_str().unwrap()]);
+    assert_eq!(code, 0, "{error}");
+}
+
+#[test]
+fn the_example_event_script_runs_restarts_after_a_crash_and_shows_in_inspect() {
+    let home = TestHome::new();
+    let (code, out, error) = home.run(&["plugin", "validate", example().to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{error}");
+    link(&home, &example());
+    let server = PrivateServer::start(&home);
+
+    let first = running_pid(&server, &home, None);
+    wait_for_lines(&server, &home, "listening", 1);
+    new_session(&server, &home, "lua-one");
+    wait_for_lines(&server, &home, "session created lua-one", 1);
+
+    kill(first);
+    let second = running_pid(&server, &home, Some(first));
+    wait_for_lines(&server, &home, "listening", 2);
+    new_session(&server, &home, "lua-two");
+    wait_for_lines(&server, &home, "session created lua-two", 1);
+    // A fresh process: its count starts over.
+    assert!(
+        log_text(&home).contains("#1 session created lua-two"),
+        "{}",
+        dump(&server, &home)
+    );
+    assert_ne!(first, second);
+
+    let (code, text, error) = home.run_with(&["plugin", "inspect", ID], |cmd| {
+        cmd.env("PHUX_SOCKET", &server.socket);
+    });
+    assert_eq!(code, 0, "{error}");
+    assert!(
+        text.contains("journal") && text.contains("running"),
+        "{text}"
+    );
+
+    let (code, text, error) = home.run(&["plugin", "log", "--startup", "journal"]);
+    assert_eq!(code, 0, "{error}");
+    assert!(text.contains("session created lua-two"), "{text}");
+}
+
+#[test]
+fn a_script_that_fails_at_load_backs_off_and_one_that_stops_stays_stopped() {
+    let home = TestHome::new();
+    let dir = home.scratch.join("lua-fail");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.lua"), "error('broken on purpose')\n").unwrap();
+    std::fs::write(
+        dir.join("done.lua"),
+        "rex.on('session_created', print)\nrex.stop(0)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("denied.lua"),
+        "local result, err = rex.exec({ 'true' })\nprint(result, err)\nrex.stop(0)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("phux-plugin.toml"),
+        "id = \"example.lua-fail\"\nname = \"Fail\"\nversion = \"0.1.0\"\n\
+         min_phux_version = \"0.0.2\"\n\
+         [[lua.scripts]]\nname = \"broken\"\npath = \"broken.lua\"\n\
+         [[lua.scripts]]\nname = \"done\"\npath = \"done.lua\"\n\
+         [[lua.scripts]]\nname = \"denied\"\npath = \"denied.lua\"\n",
+    )
+    .unwrap();
+    link(&home, &dir);
+    let server = PrivateServer::start(&home);
+    let status = |entry: &str| {
+        let value = server.inspect(&home);
+        value["health"]["plugins"][0]["runtime"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["entry_id"] == entry).cloned())
+            .map(|row| row["activation"]["value"].clone())
+    };
+    wait_for(
+        "broken never backed off and done/denied never stopped",
+        || {
+            (status("broken")? == "backoff"
+                && status("done")? == "stopped"
+                && status("denied")? == "stopped")
+                .then_some(())
+        },
+        || format!("{}", server.inspect(&home)),
+    );
+    let state = home.scratch.join("state/phux");
+    let log = |entry| {
+        std::fs::read_to_string(phux_plugin::startup_log::log_path(
+            &state,
+            "example.lua-fail",
+            entry,
+        ))
+        .unwrap_or_default()
+    };
+    assert!(
+        log("broken").contains("broken on purpose"),
+        "{}",
+        log("broken")
+    );
+    assert!(
+        log("denied").contains("capability denied: exec"),
+        "{}",
+        log("denied")
+    );
+}

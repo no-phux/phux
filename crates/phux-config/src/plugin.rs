@@ -5,6 +5,7 @@ mod invocation;
 mod lint;
 pub use invocation::{ActionProtocol, Capability};
 mod loader;
+mod lua;
 mod profile;
 mod ui;
 mod validate;
@@ -127,6 +128,61 @@ pub struct PluginManifestStartup {
     /// Command argv. A shell string is not accepted; the author writes
     /// `["sh", "-c", "..."]`.
     pub command: Vec<String>,
+    /// Set when the entry is a `[[lua.scripts]]` event script. Its
+    /// `command` is `phux lua script ...`, and the server runs it with its
+    /// own `phux` binary rather than the one on `PATH`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lua: Option<PluginManifestLuaScript>,
+}
+
+/// One `[[lua.scripts]]` event script: a Lua file the server keeps running
+/// as a `[[startup]]` sidecar, as rexd runs a `rex-plugin.toml` script.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PluginManifestLuaScript {
+    /// The script, an absolute path under the plugin root.
+    pub path: PathBuf,
+    /// What the script may reach (`[lua.capabilities]`).
+    pub capabilities: PluginLuaCapabilities,
+}
+
+/// `[lua.capabilities]`: what a plugin's Lua may reach outside the Lua
+/// state. Nothing by default; the script may always read its own plugin.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PluginLuaCapabilities {
+    /// Programs `rex.exec` and new panes may start, by the name or path
+    /// given as the first argument; `true` for any. Typing into a terminal
+    /// also needs `true`.
+    #[serde(default)]
+    pub exec: PluginLuaGrant,
+    /// Files and folders the Lua may read, `require`, or load; `true` for
+    /// any. `~/` is the home folder; a relative path is under the plugin.
+    #[serde(default)]
+    pub read: PluginLuaGrant,
+    /// Files and folders the Lua may write, create, remove, or rename;
+    /// `true` for any.
+    #[serde(default)]
+    pub write: PluginLuaGrant,
+    /// Other servers, through `rex.server`, and URLs, through
+    /// `client.url.open`.
+    #[serde(default)]
+    pub network: bool,
+}
+
+/// `true` for every one, `false` or a list for only those.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum PluginLuaGrant {
+    /// `true`: every one; `false`: none.
+    Every(bool),
+    /// Only these.
+    Only(Vec<String>),
+}
+
+impl Default for PluginLuaGrant {
+    fn default() -> Self {
+        Self::Every(false)
+    }
 }
 
 /// One `[[themes]]` entry: a catalog name and the directory, under the
