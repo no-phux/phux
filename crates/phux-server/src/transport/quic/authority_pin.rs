@@ -28,12 +28,7 @@ struct State {
 
 impl State {
     fn provisioned() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(
-            dir.path(),
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )
-        .unwrap();
+        let dir = crate::test_support::private_tempdir();
         let state = Self {
             paths: WorkloadPaths::in_dir(dir.path()),
             cert: dir.path().join("remote-cert.pem"),

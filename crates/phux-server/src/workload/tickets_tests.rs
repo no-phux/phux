@@ -1,12 +1,7 @@
 use super::*;
 
 fn store() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    std::fs::set_permissions(
-        dir.path(),
-        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-    )
-    .unwrap();
+    let dir = crate::test_support::private_tempdir();
     let path = dir.path().join(TICKETS_FILE);
     (dir, path)
 }

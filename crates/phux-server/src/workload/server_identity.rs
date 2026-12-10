@@ -301,22 +301,12 @@ mod tests {
             .unwrap()
     }
 
-    fn state_dir() -> tempfile::TempDir {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(
-            dir.path(),
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )
-        .unwrap();
-        dir
-    }
-
     /// The issued chain is leaf then CA, the leaf verifies under the CA for
     /// server authentication, and the authority a client reads off it is the
     /// fingerprint `phux workload authority` prints.
     #[test]
     fn an_issued_server_certificate_chains_to_the_authority_it_names() {
-        let dir = state_dir();
+        let dir = crate::test_support::private_tempdir();
         let paths = paths(dir.path());
         let issued = issue_server_identity(&paths, &["localhost".to_owned()]).unwrap();
         let certs = chain(issued.chain_pem());
@@ -337,7 +327,7 @@ mod tests {
     /// old leaf's names, and keeps every replaced file owner-only.
     #[test]
     fn rotation_replaces_the_authority_and_the_server_certificate() {
-        let dir = state_dir();
+        let dir = crate::test_support::private_tempdir();
         let paths = paths(dir.path());
         let cert = dir.path().join("remote-cert.pem");
         let key = dir.path().join("remote-key.pem");
@@ -392,7 +382,7 @@ mod tests {
     /// There is nothing to rotate before an authority exists.
     #[test]
     fn rotation_needs_an_existing_authority() {
-        let dir = state_dir();
+        let dir = crate::test_support::private_tempdir();
         assert!(matches!(
             rotate_authority(&paths(dir.path()), None),
             Err(WorkloadError::AuthorityMissing)

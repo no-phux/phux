@@ -26,12 +26,7 @@ struct Paired {
 
 impl Paired {
     fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(
-            dir.path(),
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o700),
-        )
-        .unwrap();
+        let dir = crate::test_support::private_tempdir();
         let paths = WorkloadPaths::in_dir(dir.path());
         let cert = dir.path().join("remote-cert.pem");
         let key = dir.path().join("remote-key.pem");

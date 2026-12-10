@@ -1,5 +1,16 @@
 //! Explicit native composition used only by host unit fixtures.
 
+/// A fresh owner-only (0700) temporary directory.
+#[cfg(test)]
+pub(crate) fn private_tempdir() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap()
+}
+
 /// A base for owned configured-share fixtures, outside Darwin's refused /private tree.
 #[cfg(test)]
 pub(crate) fn share_test_dir() -> std::path::PathBuf {
