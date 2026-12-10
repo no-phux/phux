@@ -88,7 +88,9 @@ impl Lane {
         self.create_opencode_session()?;
         self.bind_parent_sink()?;
         let before = self.parent_input()?;
-        let (receipt, events) = self.run_opencode_app(&configuration)?;
+        let (receipt, events) = self
+            .run_opencode_app(&configuration)
+            .inspect_err(|_| self.retain_model_failure())?;
         let after = self.parent_input()?;
         ensure!(after == before, "the app wrote bytes to the parent PTY");
         for marker in [PROMPT, QUESTION_PROMPT, STOP_PROMPT] {
@@ -122,6 +124,15 @@ impl Lane {
             serde_json::to_string_pretty(&evidence)? + "\n",
         )?;
         Ok(())
+    }
+
+    /// The model is owned by the qualifier and receives only fixture text.
+    /// Even without an app receipt, keep what reached it for diagnosis.
+    fn retain_model_failure(&self) {
+        let Ok(fixture) = self.fixture() else { return };
+        if let Ok(bytes) = serde_json::to_vec_pretty(&fixture.calls()) {
+            let _ = fs::write(self.out.join("opencode-model-failure.json"), bytes);
+        }
     }
 
     /// The parent pane's raw stdin log, read without touching the pane.
