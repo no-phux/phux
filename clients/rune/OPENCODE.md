@@ -190,8 +190,13 @@ place until it is ready, and a press opens the viewer. Any other file
 shows as a card with its name and type. The window asks OpenCode for
 files inline, never by reference, so it fetches no media separately.
 
-The native iOS app does not yet enable `opencode-view`. The phone preview
-above is not an iPhone feature.
+The native iOS view/input gate still excludes OpenCode: the phone preview
+above is not an iPhone surface. The iOS bridge forwards `opencode-view` as
+an opt-in Cargo feature (`ios/bridge/Cargo.toml`), and the simulator
+qualification build enables it to prove the link, symbols and notices while
+a plain device build stays off. A native iPhone timeline, composer and
+request dock remain separate writer and qualification work; this is not a
+read-only iPhone release.
 
 Bumping opencode-rune: set the new commit on both entries, run
 `cargo update --manifest-path clients/rune/Cargo.toml -p session-view`,

@@ -185,11 +185,28 @@ jobs:
           cargo fmt --manifest-path clients/rune/Cargo.toml --all --check
           cargo clippy --locked --manifest-path clients/rune/Cargo.toml -p phux-rune-ios \
             --target aarch64-apple-ios-sim -- -D warnings
+          cargo clippy --locked --manifest-path clients/rune/Cargo.toml -p phux-rune-ios \
+            --target aarch64-apple-ios-sim --features opencode-view -- -D warnings
       - name: Build native simulator app and device bundle
         run: |
           cd clients/rune
-          cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios
+          # The simulator qualification app links the opt-in OpenCode graph so
+          # its symbols and notices are CI-proven. The native view/input gate
+          # stays closed: this is not a read-only iPhone release. The device
+          # build stays on the ordinary default graph.
+          cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios --features opencode-view
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
+      - name: Assert native OpenCode bridge link and notices
+        run: |
+          app="$RUNNER_TEMP/ios-simulator/Phux Rune.app"
+          report="$RUNNER_TEMP/ios-simulator/build.json"
+          grep -Fq '"features": "opencode-view"' "$report"
+          grep -Fq 'session-view' "$app/THIRD-PARTY-NOTICES.txt"
+          grep -Fq 'opencode-kit' "$app/THIRD-PARTY-NOTICES.txt"
+          if grep -Fq '"features": "opencode-view"' "$RUNNER_TEMP/ios-device/build.json"; then
+            echo "device build unexpectedly enabled opencode-view" >&2
+            exit 1
+          fi
       - name: Test native tailnet trust, SSH and cancellation
         run: |
           helper="$RUNNER_TEMP/ios-simulator/tailnet"

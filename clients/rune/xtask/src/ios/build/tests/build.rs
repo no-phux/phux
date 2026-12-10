@@ -385,6 +385,25 @@ fn build_commands_real_staticlib_and_swift_link() {
     );
 }
 
+#[test]
+fn opencode_feature_is_opt_in_for_the_bridge_and_its_notices() {
+    let (_dir, root) = temporary();
+    let out = root.join("out");
+    let mut host = linking_host(&root);
+    let preview = identity(&[], "1.2.3");
+    let mut build = Build::new(&mut host, &out, true, false).unwrap();
+    build.features = "opencode-view".into();
+    let app = build.app(&preview).unwrap();
+    let rust = host.command(|c| c.starts_with(&["cargo".into(), "rustc".into()]));
+    assert_eq!(after(&rust, "--features"), "opencode-view");
+    let metadata = host.command(|c| c.starts_with(&["cargo".into(), "metadata".into()]));
+    assert_eq!(after(&metadata, "--features"), "opencode-view");
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(out.join("build.json")).unwrap()).unwrap();
+    assert_eq!(report["features"], "opencode-view");
+    assert!(app.join("THIRD-PARTY-NOTICES.txt").is_file());
+}
+
 /// The App Intents metadata step, and the evidence and bundle CI uploads.
 fn assert_evidence(host: &Fake, swift: &[String], out: &Path, app: &Path) {
     // The Action Button's shortcut: constant values, then their metadata.
@@ -405,6 +424,7 @@ fn assert_evidence(host: &Fake, swift: &[String], out: &Path, app: &Path) {
         (Some("abc123"), Some(true))
     );
     assert_eq!(report["identity"]["version"], "1.2.3");
+    assert_eq!(report["features"], "");
     let info: Dictionary = plist::from_file(app.join("Info.plist")).unwrap();
     assert_eq!(
         info.get("UIAppFonts"),

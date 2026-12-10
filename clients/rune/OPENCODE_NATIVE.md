@@ -18,8 +18,9 @@ project or stall its turn. A shell remains one tap away when there is one.
 
 [Current implementation](./OPENCODE.md): desktop already has an optional lab
 including transcript, writes and request docks. Its adapter is in
-`src/features/opencode/`; `view.rs` deliberately excludes phone form and the
-iOS bridge does not enable `opencode-view`. The phone starts with the same
+`src/features/opencode/`; `view.rs` deliberately excludes the native host,
+and the bridge forwards `opencode-view` only as an opt-in feature that the
+simulator qualification build enables. The phone starts with the same
 Desk but a different stage and input host. `src/desk/native_input/target.rs`
 admits only known, focused field owners. Enabling the Cargo feature alone
 cannot make that host's keyboard a session composer.
@@ -70,6 +71,52 @@ Split a milestone at a real user task; do not claim the milestone finished
 on a patch that only makes the feature compile. An upstream pin and its
 opencode-rune partner move together; a bump must still ship a visible UX
 improvement, not become the project by itself.
+
+## Native build seam
+
+`clients/rune/ios/bridge/Cargo.toml` forwards the existing desktop
+`opencode-view` feature to `phux-rune`. It is off by default: an ordinary
+device build, and the phone watcher that invokes it, stay on the terminal
+graph. The simulator qualification app opts in explicitly:
+
+```sh
+cargo xtask ios build --out /absolute/scratch/ios-sim --target simulator \
+  --features opencode-view
+```
+
+`ios build` adds that feature list to the bridge's `cargo rustc` staticlib
+and to the bridge-manifest `cargo metadata` that renders
+`THIRD-PARTY-NOTICES.txt`; `build.json` records it. CI builds the simulator
+app this way in the existing native lane, then runs the same paired QUIC and
+WSS simulator qualification, and asserts `session-view` and `opencode-kit`
+are in the shipped notices. The device bundle is built without the feature.
+The native view gate is unchanged, so linking the graph does not expose a
+read-only iPhone surface or a release feature.
+
+### Native OpenCode journey hook (not present yet)
+
+`xtask/src/ios/qualify` has no isolated OpenCode service fixture. Its
+`server.rs` starts only a terminal `phux` server, and `scene.rs`/the
+`Qualification*` Swift probes drive the terminal lane. Do not add OpenCode
+assertions to those terminal markers or route its keys into the terminal
+input path. The exact write set for a real journey is:
+
+- `xtask/src/ios/qualify/server.rs`: a disposable OpenCode service/state
+  directory and an eligible `AgentSession` bound to the lane's terminal,
+  under the existing paired server; never the user's service.
+- `xtask/src/ios/qualify/reports.rs`, `scene.rs`, and the matching
+  `ios/Sources/Qualification*.swift` probes: a separate marker/receipt that
+  opens the session from Sessions, proves the transcript follows a live
+  turn, then exercises the composer Send/Stop and one request dock.
+- `ios/bridge/Cargo.toml`: already forwards the feature; keep it opt-in.
+- `src/features/opencode/view.rs` (native host gate),
+  `src/desk/native_input/target.rs` (focused field ownership), and
+  `src/features/opencode/compose` (writable-resource authority): separate
+  writer slices. The shared terminal input lane and its markers stay
+  unchanged.
+- `.github/workflows/rune-build.yml`: run the new hook in both existing
+  transports (`--transport quic` and `--transport wss`) and require its
+  receipts alongside the terminal receipts.
 
 ## What counts as done
 

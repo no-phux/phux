@@ -176,6 +176,49 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
 }
 
 #[test]
+fn opencode_bridge_feature_is_opt_in_and_ci_uses_it_for_the_simulator() {
+    let manifest = fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap();
+    let manifest: toml::Table = toml::from_str(&manifest).unwrap();
+    let features = manifest
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .expect("bridge features");
+    let default = features.get("default");
+    assert!(
+        default.is_none_or(|v| v.as_array().is_some_and(Vec::is_empty)),
+        "the native bridge must not enable opencode-view by default"
+    );
+    let opencode = features
+        .get("opencode-view")
+        .and_then(toml::Value::as_array)
+        .expect("the bridge's opencode-view feature");
+    assert!(
+        opencode
+            .iter()
+            .any(|v| v.as_str() == Some("phux-rune/opencode-view"))
+    );
+
+    let workflow =
+        fs::read_to_string(paths::repo().join(".github/workflows/rune-build.yml")).unwrap();
+    let simulator = workflow
+        .lines()
+        .find(|line| line.contains("--target simulator"))
+        .expect("the simulator build");
+    assert!(
+        simulator.contains("--features opencode-view"),
+        "the simulator qualification app links the bridge feature: {simulator}"
+    );
+    let device = workflow
+        .lines()
+        .find(|line| line.contains("--target device"))
+        .expect("the device build");
+    assert!(
+        !device.contains("--features opencode-view"),
+        "a plain device build stays off: {device}"
+    );
+}
+
+#[test]
 fn privacy_manifest_covers_first_party_preferences_and_embedded_runtime() {
     let manifest: Dictionary =
         plist::from_file(paths::ios().join("Tailnet/PrivacyInfo.xcprivacy")).unwrap();

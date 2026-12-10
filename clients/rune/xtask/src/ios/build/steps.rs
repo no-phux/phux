@@ -17,6 +17,8 @@ use super::run::{Arg, Env, Host, Layout, Step, clear, cmd, copy, copy_into, glob
 use super::tailnet::Payload;
 use crate::paths;
 
+mod notices;
+
 /// The directory clippy already uses, so rust-cache can keep
 /// libghostty-vt-sys: a caller's `CARGO_TARGET_DIR`, or the Rune workspace
 /// target. CI must not set it: rust-cache hashes the job environment.
@@ -55,6 +57,10 @@ pub(crate) struct Build<'a, H> {
     pub sim: bool,
     pub release: bool,
     pub layout: Layout,
+    /// Optional bridge features, comma-separated for Cargo and its notice
+    /// metadata. Empty by default: an ordinary app build does not enable
+    /// the native `OpenCode` graph.
+    pub features: String,
 }
 
 impl<'a, H: Host> Build<'a, H> {
@@ -72,6 +78,7 @@ impl<'a, H: Host> Build<'a, H> {
             sim,
             release,
             layout,
+            features: String::new(),
         })
     }
 
@@ -163,7 +170,7 @@ impl<'a, H: Host> Build<'a, H> {
             &json!({
                 "schema": 1, "app": app, "target": triple, "minimum_ios": MIN_IOS,
                 "profile": profile, "revision": revision, "native_static_flags": flags,
-                "signed": self.sim, "identity": identity,
+                "signed": self.sim, "identity": identity, "features": &self.features,
             }),
         )?;
         Ok(app)
@@ -181,10 +188,20 @@ impl<'a, H: Host> Build<'a, H> {
             fs::remove_file(&produced)?;
         }
         let line = "cargo rustc --manifest-path {} -p phux-rune-ios --lib --locked \
-            --target {} {} -- --print native-static-libs";
+            --target {} {}";
         let manifest = self.layout.rune.join("Cargo.toml");
         let release = pick(self.release, "--release", "");
-        let output = self.step("rust", 2400, cmd(line, &[&manifest, &triple, &release]))?;
+        let mut command = cmd(line, &[&manifest, &triple, &release]);
+        if !self.features.is_empty() {
+            command.push("--features".into());
+            command.push(self.features.clone());
+        }
+        command.extend(
+            ["--", "--print", "native-static-libs"]
+                .into_iter()
+                .map(str::to_owned),
+        );
+        let output = self.step("rust", 2400, command)?;
         let flags = native_static_flags(&output)?;
         if !produced.is_file() {
             bail!("cargo did not produce {}", produced.display());
@@ -305,56 +322,6 @@ impl<'a, H: Host> Build<'a, H> {
             bail!("the App Intents metadata was not written");
         }
         Ok(())
-    }
-
-    /// Licenses, fonts and the bridge's third-party notices; the font names.
-    pub(crate) fn copy_resources(&mut self, app: &Path, triple: &str) -> Result<Vec<String>> {
-        let (repo, rune) = (&self.layout.repo, &self.layout.rune);
-        let fonts = glob(&rune.join("assets/fonts"), |name| {
-            has_extension(name, "ttf")
-        });
-        if fonts.is_empty() {
-            bail!("no bundled fonts");
-        }
-        let licenses = glob(&rune.join("assets/fonts"), |name| {
-            name.ends_with("-OFL.txt")
-        });
-        for source in [repo.join("LICENSE"), repo.join("NOTICE")]
-            .iter()
-            .chain(&fonts)
-            .chain(&licenses)
-        {
-            copy_into(source, app)?;
-        }
-        // Resolve from the bridge manifest: the desktop root graph can omit
-        // native bridge-only dependencies. Reuse the packaging notice renderer.
-        let script = |name: &str| serde_json::to_string(&rune.join("scripts").join(name));
-        let (renderer, reader) = (script("third-party.ts")?, script("notice-texts.ts")?);
-        let line =
-            "cargo metadata --locked --format-version 1 --filter-platform {} --manifest-path {}";
-        let bridge = self.layout.ios.join("bridge/Cargo.toml");
-        let metadata = self.read("notice-metadata", line, &[&triple, &bridge])?;
-        let path = self.out.join("notice-metadata.json");
-        fs::write(&path, metadata)?;
-        let script = format!(
-            "
-import {{ canonicalLicenses, renderNotices, shippedCrates }} from {renderer};
-import {{ identityNotices, runeNoticeReader }} from {reader};
-const crates = shippedCrates(await Bun.file(process.argv[1]).text());
-if (!crates.some(c => c.name === 'phux-rune-ios')) throw new Error('missing bridge notices');
-const read = runeNoticeReader(crates, canonicalLicenses());
-process.stdout.write(renderNotices(crates, read, 'Phux Rune') + identityNotices());
-"
-        );
-        let notices = self.read("third-party-notices", "bun -e {} {}", &[&script, &path])?;
-        if notices.trim().is_empty() {
-            bail!("empty third-party notices");
-        }
-        fs::write(app.join("THIRD-PARTY-NOTICES.txt"), notices)?;
-        Ok(fonts
-            .iter()
-            .filter_map(|font| Some(font.file_name()?.arg()))
-            .collect())
     }
 
     /// The home-screen icon, a launch colour matching the terminal so a

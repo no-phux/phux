@@ -8,6 +8,13 @@ license = "Apache-2.0"
 [lib]
 crate-type = ["staticlib"]
 
+[features]
+default = []
+# The native app's opt-in link to the existing desktop OpenCode feature.
+# The native view/input gate stays closed, and plain device builds leave this
+# off; the simulator qualification app enables it explicitly in CI.
+opencode-view = ["phux-rune/opencode-view"]
+
 [dependencies]
 phux-rune = { path = "../.." }
 serde_json = "1"
