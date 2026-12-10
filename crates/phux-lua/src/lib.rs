@@ -42,7 +42,23 @@ pub use host::{
 pub use phux::ids::{block_id, parse_block, session_id};
 #[cfg(feature = "phux")]
 pub use phux::{CLIENT_METHODS, PhuxHost, default_socket};
+/// The revision of the `rex` API this crate implements.
+///
+/// A plugin manifest's
+/// `rex_api` names the revision its Lua needs; phux refuses a plugin that
+/// needs a newer one (`phux_config::plugin::CURRENT_REX_API`, the same
+/// number, is where that is checked).
+pub const API_REVISION: u32 = 1;
+
 pub use runtime::{
     ActionInfo, BindingInfo, Budget, Diagnostic, Exceeded, Kind, Mode, Options, RunError, Runtime,
     ScriptEnd,
 };
+
+#[cfg(all(test, feature = "phux"))]
+mod api_revision_tests {
+    #[test]
+    fn the_manifest_gate_checks_the_revision_this_crate_implements() {
+        assert_eq!(super::API_REVISION, phux_config::plugin::CURRENT_REX_API);
+    }
+}

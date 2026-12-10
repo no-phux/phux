@@ -1168,6 +1168,16 @@
       },
       "type": "array"
     },
+    "rex_api": {
+      "default": null,
+      "description": "The Lua API revision the plugin's Lua was written for, as Rex's\n`rex_api`. phux refuses a plugin that needs a newer one.",
+      "format": "uint32",
+      "minimum": 1,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "sidebar": {
       "items": {
         "$ref": "#/definitions/RawPluginManifestSidebar"

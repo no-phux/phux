@@ -183,6 +183,54 @@ fn install_rejects_future_min_phux_version() {
     assert!(!config.contains("example.install-future"), "{config}");
 }
 
+/// The `rex_api` gate refuses a plugin whose Lua needs a newer API revision
+/// than this phux runs, names both, and leaves no trace; the current
+/// revision installs.
+#[test]
+fn install_gates_rex_api_on_the_lua_api_revision() {
+    let home = TestHome::new();
+    let future = home.scratch.join("future");
+    let newer = phux_config::plugin::CURRENT_REX_API + 1;
+    write_fixture_plugin(
+        &future,
+        "example.install-rex-future",
+        "0.1.0",
+        "0.0.1",
+        &format!("rex_api = {newer}"),
+    );
+
+    let (code, stdout, stderr) = home.run(&[
+        "plugin",
+        "install",
+        future.to_str().expect("utf-8 path"),
+        "--json",
+    ]);
+
+    assert_ne!(code, 0, "a newer rex_api must fail the install");
+    assert!(stdout.is_empty(), "no JSON on failure: {stdout}");
+    assert!(
+        stderr.contains(&format!("needs Lua API revision {newer}"))
+            && stderr.contains(&format!(
+                "runs revision {}",
+                phux_config::plugin::CURRENT_REX_API
+            )),
+        "{stderr}"
+    );
+    assert!(!home.plugins_dir().join("revisions").exists());
+    assert!(!home.lockfile().exists());
+
+    let current = home.scratch.join("current");
+    write_fixture_plugin(
+        &current,
+        "example.install-rex-current",
+        "0.1.0",
+        "0.0.1",
+        &format!("rex_api = {}", phux_config::plugin::CURRENT_REX_API),
+    );
+    let (code, _, stderr) = home.run(&["plugin", "install", current.to_str().expect("utf-8")]);
+    assert_eq!(code, 0, "the current rex_api installs: {stderr}");
+}
+
 #[test]
 fn install_build_failure_surfaces_and_does_not_link() {
     let home = TestHome::new();

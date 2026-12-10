@@ -109,6 +109,7 @@ fn check(config: Option<PathBuf>, json: bool) -> ExitCode {
     if json {
         let doc = json!({
             "file": loaded.path,
+            "rex_api": phux_lua::API_REVISION,
             "actions": loaded.actions.len(),
             "bindings": loaded.bindings.len(),
             "modes": loaded.modes.len(),

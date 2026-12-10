@@ -1,5 +1,6 @@
-//! `min_phux_version` gate, enforced by [`super::load_plugin_manifest`] so
-//! every consumer that loads a manifest is covered.
+//! `min_phux_version` and `rex_api` gates, enforced by
+//! [`super::load_plugin_manifest`] so every consumer that loads a manifest
+//! (install, update, validate, the server, every client) is covered.
 
 use super::PluginManifestError;
 
@@ -36,6 +37,41 @@ pub(super) fn enforce_min_phux_version(
     Ok(())
 }
 
+/// The revision of the Rex-compatible Lua API (`docs/lua.md`) phux runs.
+///
+/// A manifest's `rex_api` names the revision its Lua was written for, as a
+/// Rex `rex-plugin.toml` does. Bump it when a Lua plugin written
+/// for the new API would misbehave on the old one; `phux_lua::API_REVISION`
+/// is the same number.
+pub const CURRENT_REX_API: u32 = 1;
+
+/// The oldest `rex_api` this phux still runs. Raise it, with a note in
+/// `docs/lua.md`, only when the API drops something an older plugin uses.
+pub const OLDEST_REX_API: u32 = 1;
+
+/// Reject a manifest whose `rex_api` is outside `oldest..=current`, naming
+/// the revision it needs and the ones this phux runs.
+pub(super) fn enforce_rex_api(
+    plugin_id: &str,
+    rex_api: u32,
+    oldest: u32,
+    current: u32,
+) -> Result<(), PluginManifestError> {
+    if rex_api > current {
+        return Err(PluginManifestError::Invalid(format!(
+            "plugin {plugin_id} needs Lua API revision {rex_api} (rex_api), but this phux \
+             runs revision {current}; upgrade phux"
+        )));
+    }
+    if rex_api < oldest {
+        return Err(PluginManifestError::Invalid(format!(
+            "plugin {plugin_id} was written for Lua API revision {rex_api} (rex_api), but this \
+             phux runs revisions {oldest} to {current}; update the plugin"
+        )));
+    }
+    Ok(())
+}
+
 /// Parse `"X"`, `"X.Y"`, or `"X.Y.Z"` (missing components are zero).
 pub(crate) fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
     let mut parts = [0_u64; 3];
@@ -52,7 +88,23 @@ pub(crate) fn parse_version(text: &str) -> Option<(u64, u64, u64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_version;
+    use super::{enforce_rex_api, parse_version};
+
+    #[test]
+    fn rex_api_runs_only_the_revisions_this_phux_has() {
+        assert!(enforce_rex_api("p", 2, 2, 3).is_ok());
+        assert!(enforce_rex_api("p", 3, 2, 3).is_ok());
+        let newer = enforce_rex_api("p", 4, 2, 3).unwrap_err().to_string();
+        assert!(
+            newer.contains("needs Lua API revision 4") && newer.contains("upgrade phux"),
+            "{newer}"
+        );
+        let older = enforce_rex_api("p", 1, 2, 3).unwrap_err().to_string();
+        assert!(
+            older.contains("revisions 2 to 3") && older.contains("update the plugin"),
+            "{older}"
+        );
+    }
 
     #[test]
     fn versions_parse_as_one_to_three_numeric_components() {

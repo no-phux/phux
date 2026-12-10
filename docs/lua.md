@@ -128,6 +128,22 @@ session. A script has no client, so client actions fail with `no_client`.
   its keys, once on the Lua thread that runs its actions. Server calls fail
   on the first run.
 
+## Which Lua a plugin needs
+
+A plugin manifest names the revision of this Lua API its code was written
+for, as Rex's `rex-plugin.toml` does:
+
+```toml
+# phux-plugin.toml
+rex_api = 1
+```
+
+phux runs revision 1. `phux plugin install`, `update`, and `validate`
+refuse a plugin that needs a newer revision, and say to upgrade phux; an
+update that would need one keeps the installed copy. The revision changes
+only when Lua written for the new API would misbehave on an older phux.
+`phux lua check --json` prints it as `rex_api`.
+
 ## Plugins that run `rex`
 
 Some plugins run the Rex command-line tool from their helper scripts, such

@@ -17,7 +17,7 @@ pub use lint::{DeadPluginEvent, dead_event, dead_events};
 pub use loader::load_plugin_manifest;
 use serde::{Deserialize, Serialize};
 pub use ui::{parse_ui_contract, ui_contract_is_newer};
-pub use version::CURRENT_PHUX_VERSION;
+pub use version::{CURRENT_PHUX_VERSION, CURRENT_REX_API, OLDEST_REX_API};
 
 /// The editor schema's root for `phux-plugin.toml`: a manifest as written.
 pub(crate) fn manifest_schema() -> serde_json::Value {

@@ -25,6 +25,11 @@ pub(super) struct RawPluginManifest {
     name: String,
     version: String,
     min_phux_version: String,
+    /// The Lua API revision the plugin's Lua was written for, as Rex's
+    /// `rex_api`. phux refuses a plugin that needs a newer one.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    rex_api: Option<u32>,
     #[serde(default)]
     description: Option<String>,
     #[serde(default)]
@@ -197,6 +202,14 @@ pub fn load_plugin_manifest(path: &Path) -> Result<PluginManifest, PluginManifes
         &min_phux_version,
         super::version::CURRENT_PHUX_VERSION,
     )?;
+    if let Some(rex_api) = raw.rex_api {
+        super::version::enforce_rex_api(
+            &id,
+            rex_api,
+            super::version::OLDEST_REX_API,
+            super::version::CURRENT_REX_API,
+        )?;
+    }
 
     // Workspaces resolve references into the sections before them.
     let build = raw
