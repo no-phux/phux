@@ -64,6 +64,18 @@ impl<R> TerminalState<R> {
         Ok(())
     }
 
+    /// The staged cut of `generation`; any other generation is a mismatch.
+    fn staged_mut<E>(
+        &mut self,
+        terminal_id: &phux_protocol::ResourceId,
+        generation: super::GenerationId,
+    ) -> Result<&mut Staging<R>, KernelError<E>> {
+        self.staging
+            .as_mut()
+            .filter(|staging| generation_of(&staging.key) == generation)
+            .ok_or_else(|| mismatch_error(terminal_id, generation))
+    }
+
     /// Bootstrap is replay into staging: publication supplies damage, and
     /// statuses and jobs wait for it.
     fn buffer_bootstrap_effects(staging: &mut Staging<R>, engine_effects: &mut EngineEffectBuffer) {
@@ -101,11 +113,7 @@ impl<R> TerminalState<R> {
         let terminal_id = cx.resource_id;
         let generation = frame.generation;
         self.retired.reject(terminal_id, generation)?;
-        let staging = self
-            .staging
-            .as_ref()
-            .filter(|staging| generation_of(&staging.key) == generation)
-            .ok_or_else(|| mismatch_error(terminal_id, generation))?;
+        let staging = self.staged_mut(terminal_id, generation)?;
         if staging.engine_ready {
             return Err(KernelError::ChunkAfterEngineReady);
         }
@@ -124,11 +132,6 @@ impl<R> TerminalState<R> {
             }
             return Err(error);
         }
-        let staging = self
-            .staging
-            .as_mut()
-            .filter(|staging| generation_of(&staging.key) == generation)
-            .ok_or_else(|| mismatch_error(terminal_id, generation))?;
 
         cx.engine_effects.clear();
         let progress = match cx.adapter.apply_bootstrap_chunk(
@@ -173,11 +176,7 @@ impl<R> TerminalState<R> {
         let terminal_id = cx.resource_id;
         let generation = frame.generation;
         self.retired.reject(terminal_id, generation)?;
-        let staging = self
-            .staging
-            .as_ref()
-            .filter(|staging| generation_of(&staging.key) == generation)
-            .ok_or_else(|| mismatch_error(terminal_id, generation))?;
+        let staging = self.staged_mut(terminal_id, generation)?;
         if staging.protocol_ready {
             return Err(KernelError::DuplicateProtocolReady);
         }
@@ -185,11 +184,6 @@ impl<R> TerminalState<R> {
             self.retire_for_limit(terminal_id, generation, effects);
             return Err(KernelError::BootstrapStagingLimitExceeded);
         }
-        let staging = self
-            .staging
-            .as_mut()
-            .filter(|staging| generation_of(&staging.key) == generation)
-            .ok_or_else(|| mismatch_error(terminal_id, generation))?;
         cx.engine_effects.clear();
         let progress = match cx
             .adapter
