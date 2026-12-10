@@ -101,30 +101,11 @@ mod tests {
 
     #[test]
     fn mobile_approval_listing_and_decision_use_the_runtime_metadata_lane() {
-        use phux_protocol::caps::{
-            BootstrapLimits, BootstrapProfile, ServerCapabilities, ServerFeature, ServerFeatureSet,
-        };
-        let mut remote = RemoteClient::new("unused".into(), 0, 0, None, None);
-        let runtime = Runtime::embedded(phux_client_runtime::control::ControlOptions {
-            automatic_lifecycle: false,
-            ..phux_client_runtime::control::ControlOptions::default()
-        });
-        *Arc::get_mut(&mut remote).unwrap().client.get_mut().unwrap() = Some(runtime.clone());
-        runtime.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
-        drop(runtime.take_outbound());
-        runtime
-            .feed(FrameKind::HelloOk {
-                protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-                protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-                protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
-                server_caps: ServerCapabilities::new()
-                    .with_features(ServerFeatureSet::with(&[ServerFeature::Approvals])),
-                server_id: vec![0xAB; 16],
-                selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-                bootstrap_limits: BootstrapLimits::default(),
-            })
-            .unwrap();
-        drop(runtime.take_outbound());
+        use phux_protocol::caps::{ServerCapabilities, ServerFeature, ServerFeatureSet};
+        let (remote, runtime) = super::super::test_support::remote_hello(
+            ServerCapabilities::new()
+                .with_features(ServerFeatureSet::with(&[ServerFeature::Approvals])),
+        );
         remote.watch_approvals();
         let frames = runtime.take_outbound();
         let list_id = frames

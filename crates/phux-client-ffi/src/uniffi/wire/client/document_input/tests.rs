@@ -315,9 +315,7 @@ fn a_stale_wake_projects_nothing_and_the_newer_one_projects_once() {
 /// A sans-IO runtime attached to `main` with a bootstrapped terminal and an
 /// accessibility tree whose bootstrap wake is still undrained.
 fn attached_tree() -> (Arc<RemoteClient>, Client, ResourceId) {
-    use phux_protocol::caps::{
-        BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, ServerCapabilities,
-    };
+    use phux_protocol::caps::{BootstrapStreamProfile, ServerCapabilities};
     use phux_protocol::ids::{BootstrapId, ClientId, StreamId};
     use phux_protocol::wire::frame::AttachTarget;
     use phux_protocol::wire::info::{SessionInfo, WindowInfo};
@@ -330,15 +328,7 @@ fn attached_tree() -> (Arc<RemoteClient>, Client, ResourceId) {
     client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
     let _ = client.take_outbound();
     client
-        .feed(FrameKind::HelloOk {
-            protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-            protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-            protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new(),
-            server_id: vec![0xAB; 16],
-            selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-            bootstrap_limits: BootstrapLimits::default(),
-        })
+        .feed(phux_wire_fixtures::HelloOk::new([0xAB; 16], ServerCapabilities::new()).build())
         .expect("HELLO_OK");
     let attach_id = client
         .take_outbound()

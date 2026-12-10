@@ -3,32 +3,11 @@ use phux_protocol::wire::frame::{FrameKind, RESOURCE_AGENT_KEY, RolePolicy, Scop
 
 #[test]
 fn native_json_is_validated_before_scheduling() {
-    use phux_protocol::caps::{
-        BootstrapLimits, BootstrapProfile, ServerCapabilities, ServerFeatureExt,
-        ServerFeatureExtSet,
-    };
-    let mut remote = RemoteClient::new("unused".into(), 0, 0, None, None);
-    let runtime =
-        phux_client_runtime::Runtime::embedded(phux_client_runtime::control::ControlOptions {
-            automatic_lifecycle: false,
-            ..phux_client_runtime::control::ControlOptions::default()
-        });
-    *Arc::get_mut(&mut remote).unwrap().client.get_mut().unwrap() = Some(runtime.clone());
-    runtime.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
-    drop(runtime.take_outbound());
-    runtime
-        .feed(FrameKind::HelloOk {
-            protocol_major: phux_protocol::PROTOCOL_VERSION.major,
-            protocol_minor: phux_protocol::PROTOCOL_VERSION.minor,
-            protocol_patch: phux_protocol::PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new()
-                .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::NativeAgent])),
-            server_id: vec![0xAB; 16],
-            selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-            bootstrap_limits: BootstrapLimits::default(),
-        })
-        .unwrap();
-    drop(runtime.take_outbound());
+    use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
+    let (remote, runtime) = super::test_support::remote_hello(
+        ServerCapabilities::new()
+            .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::NativeAgent])),
+    );
     for json in [
         r#"{"type":"prompt","text":" "}"#.to_owned(),
         r#"{"type":"interrupt","turn_id":""}"#.to_owned(),

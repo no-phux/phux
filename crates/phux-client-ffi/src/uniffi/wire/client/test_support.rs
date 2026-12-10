@@ -18,6 +18,26 @@ fn bootstrap(client: &Client, terminal_id: ResourceId, bytes: &[u8]) {
     }
 }
 
+/// A `RemoteClient` over an unattached, manually driven sans-IO runtime that
+/// has greeted a server advertising `caps`, with every queued frame drained.
+pub(super) fn remote_hello(
+    caps: phux_protocol::caps::ServerCapabilities,
+) -> (Arc<RemoteClient>, Client) {
+    let runtime = Runtime::embedded(ControlOptions {
+        automatic_lifecycle: false,
+        ..ControlOptions::default()
+    });
+    runtime.with_control(ControlPlane::connection_opened);
+    let _ = runtime.take_outbound();
+    runtime
+        .feed(HelloOk::new([0xAB; 16], caps).build())
+        .expect("HELLO_OK");
+    let _ = runtime.take_outbound();
+    let remote = RemoteClient::new("unused".into(), 0, 0, None, None);
+    *remote.client.lock().unwrap() = Some(runtime.clone());
+    (remote, runtime)
+}
+
 /// A `RemoteClient` over a sans-IO runtime client attached to `panes`, each
 /// bootstrapped with its bytes. No socket: frames are fed directly.
 pub(super) fn remote_with(panes: &[(u32, Vec<u8>)]) -> Arc<RemoteClient> {

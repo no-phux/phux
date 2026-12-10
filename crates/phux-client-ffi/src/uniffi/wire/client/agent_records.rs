@@ -2,14 +2,11 @@
 //! them, and their records reach a phone as `WireEvent::AgentRecords`.
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane};
-use phux_protocol::caps::{
-    BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, Layer, LayerSet, ServerCapabilities,
-    ServerFeatureExt, ServerFeatureExtSet, ServerFeatureSet,
-};
+use phux_protocol::caps::{BootstrapStreamProfile, ServerFeatureExt, ServerFeatureExtSet};
 use phux_protocol::ids::{BootstrapId, ClientId, SessionId, StreamId, WindowId};
 use phux_protocol::wire::frame::{CloseReason, Command, CommandResult, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
-use phux_protocol::{AgentFacet, PROTOCOL_VERSION, ResourceKind};
+use phux_protocol::{AgentFacet, ResourceKind};
 
 use super::*;
 

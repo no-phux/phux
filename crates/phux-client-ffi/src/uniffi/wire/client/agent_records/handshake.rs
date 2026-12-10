@@ -24,18 +24,11 @@ pub(super) fn handshake_capabilities(client: &Client, server_id: u8, supports_re
         ServerFeatureExtSet::with(&[ServerFeatureExt::Organization])
     };
     client
-        .feed(FrameKind::HelloOk {
-            protocol_major: PROTOCOL_VERSION.major,
-            protocol_minor: PROTOCOL_VERSION.minor,
-            protocol_patch: PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new()
-                .with_layers(LayerSet::with(&[Layer::L3]))
-                .with_features(ServerFeatureSet::new())
-                .with_features_ext(features_ext),
-            server_id: vec![server_id; 16],
-            selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-            bootstrap_limits: BootstrapLimits::default(),
-        })
+        .feed(
+            phux_wire_fixtures::HelloOk::new([server_id; 16], phux_wire_fixtures::l3_caps())
+                .features_ext(features_ext)
+                .build(),
+        )
         .expect("HELLO_OK");
     let queued = outgoing(client);
     seed_organization(client, &queued);
