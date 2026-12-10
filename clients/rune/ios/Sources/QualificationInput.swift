@@ -2,9 +2,9 @@ import UIKit
 
 extension QualificationProbe {
     /// Open input through the visible UIKit controls on the resting canvas.
-    func openKeyboard() {
+    func openKeyboard(input: RuneInput, report: [String: Any]) {
         guard let control = keyboardControl else { return }
-        switch surface?.tapNativeControl(control) ?? .unavailable {
+        switch tapQualificationControl(control, input: input, report: report) {
         case .queued: keyboardControl = control == "phone-more" ? "phone-show-keyboard" : nil
         case .unavailable: break
         case .rejected: failure("Rune rejected the control that opens terminal input.")

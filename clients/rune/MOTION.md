@@ -76,8 +76,9 @@ its reason, as an allow row does. The phone's cells are printed here and
 held by `just rune-motion`'s own budget above. The times are each frame's
 thread CPU time, which a busy machine still slows (shared caches, clock
 speed), so the recipe refuses to judge (exit 3) on a machine whose load is
-past its core count; CI runs it on the macOS host without blocking
-until its baseline has held for a week.
+past its core count; CI runs it in an independent macOS job without blocking
+until its baseline has held for a week. The complete optimized pass keeps its
+own job budget so a cold compile cannot consume packaging's clock.
 
 ## Animation styles
 

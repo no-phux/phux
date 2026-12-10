@@ -87,7 +87,6 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let fallback = Phone::default();
     let phone = desk.phone.as_ref().unwrap_or(&fallback);
     let ride = |e: El| riding::ride(e, phone);
-    let keyboard_visible = desk.phone_keyboard_visible();
     // The controls beside the terminal, which may not have taken a newly
     // chosen theme yet: their ink contrasts with the ground actually drawn.
     let drawn = ground_look(desk);
@@ -124,26 +123,6 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .children(composer::view(desk, controls).map(ride))
         // Find docks over the key bar, out of the terminal it searches.
         .children((!desk.settings_open).then(|| find::view(desk, controls)).flatten().map(ride));
-    // Sessions and Actions are lists, not a terminal: no key bar, and their
-    // search keyboard's Return is its Done. Settings keeps the bar only for
-    // its search's Done.
-    let native_editor = desk.native.is_some() && crate::desk::native_input::editing(desk);
-    let bar = desk.phone_page().is_none()
-        && match desk.native {
-            // It rides a lowering keyboard out rather than leaving it bare.
-            Some(_) if phone.ride.lowering() => true,
-            // A hardware keyboard's keys stand in for it, unless the system
-            // shows its own keyboard anyway: a simulator with the Mac's keys,
-            // or a phone whose keyboard is attached but put away.
-            Some(ref native)
-                if native.hardware_keyboard && phone.ride.inset() < form::on_screen_keyboard() =>
-            {
-                false
-            }
-            Some(_) if native_editor => crate::desk::native_input::field_focused(desk),
-            Some(_) => desk.phone_typing(),
-            None => keyboard_visible,
-        };
     let fill = edge_fill(desk, &p);
     let (floating, mut frames) = surfaces(desk, &p, top, cx);
     let content = overlays(
@@ -161,15 +140,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     // where the dock stands. The background keeps its own copy, so nothing
     // behind the modal moves, inert with the terminal it serves. Each copy
     // is built afresh: what one strip's scroll drives is its own.
-    let dock = || {
-        riding::dock(phone)
-            .children(bar.then(|| accessory(desk, phone, controls)))
-            .children(
-                desk.native
-                    .is_none()
-                    .then(|| keyboard(phone, keyboard_visible, controls)),
-            )
-    };
+    let dock = || keyboard_dock(desk, phone, controls);
     let idle_focus = || {
         desk.native.is_some().then(|| {
             super::questions::retirement_target(
@@ -205,6 +176,41 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .child(behind)
         .children(idle);
     riding::room(root, phone, fill)
+}
+
+/// Sessions and Actions own their search keyboards; Settings keeps the
+/// accessory only while its search field has focus.
+fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
+    if desk.phone_page().is_some() {
+        return false;
+    }
+    match desk.native {
+        // It rides a lowering keyboard out rather than leaving it bare.
+        Some(_) if phone.ride.lowering() => true,
+        // Preserve main's distinction between iOS's short hardware-keyboard
+        // shortcuts strip and a full software keyboard needing our controls.
+        Some(ref native)
+            if native.hardware_keyboard && phone.ride.inset() < form::on_screen_keyboard() =>
+        {
+            false
+        }
+        Some(_) if crate::desk::native_input::editing(desk) => {
+            crate::desk::native_input::field_focused(desk)
+        }
+        Some(_) => desk.phone_typing(),
+        None => desk.phone_keyboard_visible(),
+    }
+}
+
+/// Build each surface's dock afresh so its strip has its own scroll state.
+fn keyboard_dock(desk: &Desk, phone: &Phone, controls: &Look) -> El {
+    riding::dock(phone)
+        .children(accessory_visible(desk, phone).then(|| accessory(desk, phone, controls)))
+        .children(
+            desk.native
+                .is_none()
+                .then(|| keyboard(phone, desk.phone_keyboard_visible(), controls)),
+        )
 }
 
 /// The terminal's own ground runs under everything, as on a phone. Before

@@ -100,7 +100,26 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
 
 #[test]
 fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
-    let (client, mut rt) = phone((393.0, 480.0), false);
+    staged_submission(false);
+}
+
+#[test]
+fn staged_input_with_both_keyboards_only_reaches_its_pane_on_send() {
+    staged_submission(true);
+}
+
+fn staged_submission(hardware: bool) {
+    let size = if hardware {
+        (393.0, 852.0)
+    } else {
+        (393.0, 480.0)
+    };
+    let (client, mut rt) = phone(size, false);
+    if hardware {
+        crate::mobile::set_hardware_keyboard(&mut rt, true);
+        crate::mobile::keyboard(&mut rt, 372.0, 372.0);
+        settle_ticks(&mut rt);
+    }
     let mut bridge = Bridge::default();
     let raw = bridge.snapshot(&rt);
     assert_eq!(raw.kind, "terminal");
@@ -121,7 +140,7 @@ fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
         .sending
         .as_ref()
         .unwrap()
-        .0;
+        .id;
     let batches: Vec<_> = client
         .take_outbound()
         .into_iter()
@@ -152,7 +171,9 @@ fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
     assert_eq!(paste.trust, PasteTrust::Untrusted);
     assert_eq!(paste.data, "printf 'hello 🦊'".as_bytes());
     assert_eq!(enter.key, phux_protocol::input::key::PhysicalKey::Enter);
-    rt.update(|d, _| assert!(d.composer_delivered(id, DeliveryOutcome::Refused, "test refusal")));
+    rt.update(|d, _| {
+        assert!(d.composer_delivered(id, DeliveryOutcome::Refused, None, "test refusal"));
+    });
     settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "printf 'hello 🦊'");
     tap(&mut rt, "phone-native-done", 0.5);
@@ -290,7 +311,7 @@ fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
         .sending
         .as_ref()
         .unwrap()
-        .0;
+        .id;
     let _ = client.take_outbound();
     write(&mut bridge, &mut rt, "A newer draft");
     assert!(rt.find("phone-compose-progress").is_some());
@@ -302,7 +323,7 @@ fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
         } | FrameKind::InputKey { .. }
             | FrameKind::InputPaste { .. }
     )));
-    rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, "")));
+    rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, None, "")));
     settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).text, "A newer draft");
     assert!(rt.find("phone-compose-progress").is_none());

@@ -1,6 +1,6 @@
 //! Window-level retry scheduling; transport reconnect remains runtime-owned.
 
-use super::{BANNER_AFTER, Desk, ENSURE_AFTER, ENSURE_EVERY, Instant};
+use super::{BANNER_AFTER, Desk, ENSURE_AFTER, ENSURE_EVERY, Instant, now};
 use rune::Tx;
 use std::time::Duration;
 
@@ -36,7 +36,7 @@ impl Desk {
             self.link.up();
             return was_down | self.restore_on_return();
         }
-        let now = Instant::now();
+        let now = now(&self.link);
         if self.link.down_since.is_none() {
             self.link.down_since = Some(now);
             tx.wake_after(BANNER_AFTER);
@@ -70,13 +70,14 @@ impl Desk {
         if self.phone.is_none() || !self.focused || self.link.is_down_for(HURRY_FOR) {
             return;
         }
+        let now = now(&self.link);
         if self
             .link
             .hurried
-            .is_none_or(|at| at.elapsed() >= HURRY_EVERY)
+            .is_none_or(|at| now.saturating_duration_since(at) >= HURRY_EVERY)
         {
             client.nudge();
-            self.link.hurried = Some(Instant::now());
+            self.link.hurried = Some(now);
         }
         tx.wake_after(HURRY_EVERY);
     }
@@ -105,7 +106,10 @@ impl Desk {
     /// local server may need starting.
     pub(super) fn tend_dialing(&mut self) {
         let local = self.machines.current.is_none() && self.launch.can_ensure();
-        let since = self.link.last_ensure.map(|at| at.elapsed());
+        let since = self
+            .link
+            .last_ensure
+            .map(|at| now(&self.link).saturating_duration_since(at));
         let due = since.is_none_or(|since| since >= ENSURE_EVERY);
         if local && due && self.link.is_down_for(ENSURE_AFTER) {
             self.find_server();
@@ -123,6 +127,47 @@ mod tests {
         assert_eq!(backoff(3), Duration::from_secs(16));
         assert_eq!(backoff(9), RETRY_CEILING);
         assert_eq!(backoff(u32::MAX), RETRY_CEILING);
+    }
+
+    #[test]
+    fn controlled_clock_retries_a_failed_client_at_the_exact_deadline() {
+        use crate::launch::Resolved;
+        use phux_client_runtime::Runtime;
+        use phux_client_runtime::control::{ControlOptions, Status};
+        use std::sync::Arc;
+
+        let mut desk = Desk::with_preferences(
+            &Resolved::embedded(None),
+            None,
+            rune::prefs::Prefs::memory(),
+        );
+        let failed = Arc::new(Runtime::embedded(ControlOptions::default()));
+        failed.with_control(|control| control.fail("connect: no answer"));
+        desk.connection.client = Some(Arc::clone(&failed));
+        desk.connection.status = Status::Failed;
+        // Real time is already an hour beyond this fixture's deadline.
+        let epoch = Instant::now()
+            .checked_sub(Duration::from_secs(3600))
+            .unwrap();
+        desk.link.use_clock(epoch);
+        let mut tx = Tx::default();
+        desk.tend_link(&mut tx);
+        assert_eq!(desk.link.retry_at, Some(epoch + backoff(0)));
+        assert_eq!(desk.link.tries, 0);
+
+        desk.set_clock(2.0 - 1e-9);
+        desk.tend_link(&mut tx);
+        assert!(Arc::ptr_eq(
+            desk.connection.client.as_ref().unwrap(),
+            &failed
+        ));
+        assert_eq!(desk.link.tries, 0);
+
+        desk.set_clock(2.0);
+        desk.tend_link(&mut tx);
+        assert!(desk.connection.client.is_none());
+        assert_eq!(desk.link.retry_at, None);
+        assert_eq!(desk.link.tries, 1);
     }
 
     #[test]

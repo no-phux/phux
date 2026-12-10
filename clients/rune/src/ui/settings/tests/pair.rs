@@ -7,7 +7,11 @@ use super::*;
 #[test]
 fn settings_pair_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for (size, name) in [((1100, 720), "pair"), ((520, 360), "pair-min")] {
+    for (size, name) in [
+        ((1100, 720), "pair"),
+        ((640, 360), "pair-min"),
+        ((520, 360), "pair-narrow"),
+    ] {
         let mut rt = runtime((size.0 as f32, size.1 as f32), false);
         let mut camera = Camera::new(gpu, size, name);
         rt.update(|d, tx| {

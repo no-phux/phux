@@ -466,6 +466,10 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
         "input_ready": input_ready, "input_refusals": state.input_refusals,
         "composer": composer,
         "composer_delivery": composer_report::delivery(state),
+        "hardware_keyboard": state.native.as_ref().is_some_and(|native| native.hardware_keyboard),
+        "keyboard_overlap": state.phone.as_ref().map_or(0.0, |phone| phone.ride.inset()),
+        "accessory_present": rt.find("phone-accessory").is_some(),
+        "composer_owner_present": state.composer_owner().is_some(),
         "session": state.selected_session_name(), "terminal_id": state.shown_resource().map(ToString::to_string),
         // Frames carry no soft-wrap flag, so a marker that wraps a row also counts.
         "marker_seen": !marker.is_empty() && (text.contains(marker) || text.replace('\n', "").contains(marker)),

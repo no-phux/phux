@@ -22,13 +22,15 @@ pub(super) fn delivery(state: &State) -> Value {
             "outcome": outcome,
             "same_text": result.same_text,
             "composing": result.composing,
+            "code": result.code,
+            "ready_before_submit": result.ready_before_submit,
             // The exact reset branch at settlement, not today's draft emptiness.
             "cleared": result.outcome == DeliveryOutcome::Delivered
                 && result.same_text && !result.composing,
         })
     });
     json!({
-        "pending_id": draft.sending.as_ref().map(|(id, _)| id),
+        "pending_id": draft.sending.as_ref().map(|submission| submission.id),
         "last_result": result,
     })
 }

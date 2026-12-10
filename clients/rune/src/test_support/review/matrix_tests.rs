@@ -12,7 +12,12 @@ use super::tests::{prefixed, stem};
 
 #[test]
 fn each_matrix_keeps_its_size_and_exporter() {
-    let matrices: [(&str, usize, &str); 19] = [
+    let matrices: [(&str, usize, &str); 20] = [
+        (
+            "navigation/native-keyboard-",
+            64,
+            "phone_native_keyboard_visual_review_frames",
+        ),
         (
             "navigation/titles-",
             72,
@@ -87,7 +92,7 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
         (
             "settings/machine-colour-",
-            72,
+            76,
             "machine_colour_visual_review_frames",
         ),
         (
@@ -102,14 +107,39 @@ fn each_matrix_keeps_its_size_and_exporter() {
         ),
     ];
     for (prefix, count, exporter) in matrices {
-        let cases = prefixed(prefix);
-        assert_eq!(cases.len(), count, "{prefix}");
-        for path in cases.keys() {
-            let family = path.split('/').next().unwrap();
-            assert_eq!(exporter_for(family, stem(path)), exporter, "{path}");
-        }
+        assert_matrix(prefix, count, exporter);
     }
     assert_eq!(prefixed("settings/machine-retry-").len(), 112);
+}
+
+#[test]
+fn narrower_desktop_cases_extend_rather_than_replace_the_maintained_sizes() {
+    let cases = inventory::required();
+    for width in [640, 520] {
+        for theme in ["dark", "light"] {
+            let name = format!("inbox/desktop-question-{theme}-{width}x360-1x.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+    }
+    for (form, width) in [("desktop-min", 640), ("desktop-narrow", 520)] {
+        for suffix in ["", "-terminal", "-about-revealed"] {
+            let name = format!("settings/{form}{suffix}.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+        for theme in ["dark", "light"] {
+            let name = format!("settings/machine-colour-{form}-ordinary-{theme}-1x.png");
+            assert_eq!(cases[&name], g(width, 360, 1));
+        }
+    }
+}
+
+fn assert_matrix(prefix: &str, count: usize, exporter: &str) {
+    let cases = prefixed(prefix);
+    assert_eq!(cases.len(), count, "{prefix}");
+    for path in cases.keys() {
+        let family = path.split('/').next().unwrap();
+        assert_eq!(exporter_for(family, stem(path)), exporter, "{path}");
+    }
 }
 
 #[test]

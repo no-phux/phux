@@ -129,6 +129,7 @@ fn phone_inbox_visual_review_frames() {
     let gpu = crate::test_support::gpu();
     for (phone, size, scale) in [
         (false, (1100, 720), 1),
+        (false, (640, 360), 1),
         (false, (520, 360), 1),
         (true, (393, 852), 1),
         (true, (320, 568), 1),

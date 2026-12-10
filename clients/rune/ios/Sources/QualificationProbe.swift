@@ -29,20 +29,21 @@ final class QualificationProbe {
     private let session: String
     private let command: String
     private let marker: String
-    private var progress = QualificationProgress()
+    private(set) var progress = QualificationProgress()
     private var backgroundFrames: UInt64?
     private var backgroundTerminal: String?
     private var foregroundMarker = ""
     private var foregroundInputSent = false
     private var composerCloseQueued = false
     var keyboardControl: String? = "phone-more"
+    var controlProbe: [String: String] = [:]
     private var inputContracts: [String] = []
     private var imported = false
     private var keyID: String?
     private var connectedEndpoint: String?
     /// The last input gate written to `rune-input-gate.json`.
     private var inputGate: Bool?
-    private var probeSnapshot: NSDictionary?
+    var probeSnapshot: NSDictionary?
     private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
 
     func testInputContracts() async throws {
@@ -213,41 +214,6 @@ final class QualificationProbe {
         if progress.finished { recordProbe(report, input: input, afterAction: true) }
     }
 
-    /// Bounded, payload-free forensic state, not qualification input. Action
-    /// results use the report read BEFORE that action; only a later frame's
-    /// observation can witness its pending/cleared composer state.
-    func recordProbe(_ report: [String: Any], input: RuneInput, afterAction: Bool = false) {
-        #if targetEnvironment(simulator)
-        let composer = report["composer"] as? [String: Any]
-        var value: [String: Any] = [
-            "schema": 1, "composer_step": composerStep.rawValue,
-            "send_queued": composerStep == .receipt,
-            "input_injected": progress.injected, "qualification_finished": progress.finished,
-            "report_before_action": afterAction,
-            "connected": report["connected"] as? Bool ?? false,
-            "input_ready": report["input_ready"] as? Bool ?? false,
-            "initial_marker_seen": report["marker_seen"] as? Bool ?? false,
-            "composer_present": composer != nil,
-            "composer_pending": composer?["pending"] as? Bool ?? false,
-            "composer_draft_empty": composer?["draft_empty"] as? Bool ?? false,
-            "editor_present": input.context != nil,
-            "editor_is_first_responder": input.isFirstResponder,
-            "editor_is_composer": input.context?.label == "Terminal message",
-            "editor_draft_empty": input.context?.text.isEmpty == true,
-        ]
-        // Fixed delivery facts only; never the submitted text or raw errors.
-        value["composer_delivery"] = ComposerDeliveryEvidence.snapshot(report["composer_delivery"])
-        let snapshot = value as NSDictionary
-        guard !snapshot.isEqual(probeSnapshot) else { return }
-        probeSnapshot = snapshot
-        // Counters do not cause per-frame writes of an otherwise unchanged state.
-        value["observed_report_frames"] = report["frames"] as? UInt64 ?? 0
-        value["system_uptime_ms"] = UInt64(ProcessInfo.processInfo.systemUptime * 1000)
-        do { try write(value, name: "rune-probe-state.json") }
-        catch { NSLog("Qualification probe state could not be recorded.") }
-        #endif
-    }
-
     private func recordResumedFrame(_ bridge: NativeBridge, input: RuneInput) throws {
         guard let backgroundFrames, let backgroundTerminal else { return }
         let expected = foregroundInputSent ? foregroundMarker : marker
@@ -276,7 +242,7 @@ final class QualificationProbe {
         if let composer = report["composer"] as? [String: Any] {
             guard !composerCloseQueued, composer["draft_empty"] as? Bool == true,
                   composer["pending"] as? Bool == false else { return }
-            switch surface?.tapNativeControl("phone-compose") ?? .unavailable {
+            switch tapQualificationControl("phone-compose", input: input, report: report) {
             case .queued: composerCloseQueued = true
             case .unavailable: break
             case .rejected: throw NativeFailure.message("Rune rejected the resumed composer toggle.")
@@ -287,14 +253,17 @@ final class QualificationProbe {
               input.context?.kind == "terminal", input.context?.wanted == true, input.isFirstResponder else { return }
         foregroundInputSent = true
         typeCommand(Self.markerCommand(foregroundMarker), input: input, bridge: bridge)
-        try write(["schema": 1, "foreground_marker": foregroundMarker, "input_through_native": true],
+        // Keep the last control dispatch with the already-collected scene
+        // receipt too; probe-state files are retained only on failed runs.
+        try write(["schema": 1, "foreground_marker": foregroundMarker, "input_through_native": true,
+                   "control_dispatch": controlProbe],
                   name: "rune-foreground.json")
     }
 
     private func injectInput(_ report: [String: Any], input: RuneInput, bridge: NativeBridge) {
         if !progress.injected, report["input_ready"] as? Bool == true,
            report["session"] as? String == session, input.context == nil {
-            openKeyboard()
+            openKeyboard(input: input, report: report)
             return
         }
         let shown = report["connected"] as? Bool == true &&
@@ -368,7 +337,7 @@ final class QualificationProbe {
         guard progress.claimFailure() else { return }
         try? write(["schema":1, "error":message], name:"rune-qualification.json")
     }
-    private func write(_ object: [String: Any], name: String) throws {
+    func write(_ object: [String: Any], name: String) throws {
         let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                     appropriateFor: nil, create: true)
         let bytes = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted,.sortedKeys])

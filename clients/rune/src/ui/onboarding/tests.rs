@@ -52,11 +52,41 @@ fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.find(key).is_some()
 }
 
+/// These fixtures have a no-op image waker: virtual settle frames do not
+/// wait for the decoder workers. Resolve pinned art before reading pixels.
+fn prepare_snapshot(rt: &mut Runtime<Desk>) {
+    for image in [
+        rt.state.fox_image().expect("the onboarding fox"),
+        rt.state.badge_image().expect("the onboarding badge"),
+    ] {
+        let [width, height] = image.wait().expect("pinned onboarding art decodes");
+        assert!(width > 0 && height > 0);
+        assert_eq!(image.pixels().size(), (width, height));
+    }
+    // Commit the resolved pixels even though this fixture's waker is inert.
+    rt.update(|_, tx| tx.instant());
+    rt.frame(0.0);
+}
+
+#[test]
+fn onboarding_snapshots_wait_for_decoded_brand_art() {
+    for step in [Step::Welcome, Step::Done] {
+        let mut rt = house(step, (1100.0, 720.0), false, true, 1.0);
+        prepare_snapshot(&mut rt);
+        for image in [rt.state.fox_image(), rt.state.badge_image()] {
+            let image = image.expect("the snapshot's pinned art");
+            assert!(image.is_ready());
+            assert!(image.error().is_none());
+        }
+    }
+}
+
 /// Painted, as `onboarding/<name>.png`, only under `RUNE_SNAP_DIR`.
 fn snap(rt: &mut Runtime<Desk>, name: &str) {
     if crate::test_support::snap::dir("onboarding").is_none() {
         return;
     }
+    prepare_snapshot(rt);
     let (w, h) = (num::sat_u32(SIZE.0 * SCALE), num::sat_u32(SIZE.1 * SCALE));
     let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
@@ -412,6 +442,7 @@ fn onboarding_modes_visual_review_frames() {
                         step.id()
                     );
                     assert!(has(&rt, &format!("onboarding-{}", step.id())), "{tag}");
+                    prepare_snapshot(&mut rt);
                     let (w, h) = (num::sat_u32(size.0), num::sat_u32(size.1));
                     let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
                     crate::test_support::snap::png("onboarding", &tag, (w, h), &pixels);

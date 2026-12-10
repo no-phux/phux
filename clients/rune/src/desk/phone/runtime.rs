@@ -12,6 +12,7 @@ mod composer;
 mod dictation;
 mod ergonomics;
 mod native_glass;
+mod native_keyboard;
 mod navigation;
 mod settings;
 mod sheets;

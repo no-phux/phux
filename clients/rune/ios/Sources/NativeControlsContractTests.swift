@@ -69,9 +69,13 @@ enum NativeControlsContractTests {
         let keyWindow = scene.keyWindow
         let window = UIWindow(windowScene: scene)
         let host = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 568))
-        window.addSubview(host)
         let controls = NativeControls(host: host)
         controls.update(specs(["a"]))
+        try require(controls.availability("missing") == .missing, "Missing control was not distinguished")
+        try require(controls.availability("a") == .noWindow, "Detached control was not distinguished")
+        try require(controls.tap("a") == .unavailable, "Detached control dispatched input")
+        window.addSubview(host)
+        try require(controls.availability("a") == .ready, "Mounted enabled control was not ready")
         try require(controls.tap("a") == .rejected, "Missing callback claimed Rune queue acceptance")
         var calls = 0
         var admit = true
@@ -84,8 +88,10 @@ enum NativeControlsContractTests {
         var disabled = specs(["a"])
         disabled[0]["enabled"] = false
         controls.update(disabled)
+        try require(controls.availability("a") == .disabled, "Disabled control was not distinguished")
         try require(controls.tap("a") == .unavailable && calls == 2, "Disabled control dispatched input")
         controls.removeAll()
+        try require(controls.availability("a") == .missing, "Removed control was not distinguished")
         try require(controls.tap("a") == .unavailable && calls == 2, "Removed control dispatched input")
         try require(scene.keyWindow === keyWindow, "Control contract stole the key window")
     }

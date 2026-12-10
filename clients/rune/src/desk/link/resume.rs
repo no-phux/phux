@@ -1,11 +1,11 @@
 //! Coming back to a link that sat unused: the phone app returning to the
 //! foreground, and typing into a connection that may have died unnoticed.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_client_runtime::Client;
 
-use super::Desk;
+use super::{Desk, now};
 
 /// The server reaps a connection this quiet (its QUIC idle timeout). Away
 /// that long, the socket is gone whatever this side still believes.
@@ -45,7 +45,7 @@ impl Desk {
             // An ended client is replaced on the next poll, unless only a
             // person can change the answer.
             if !self.stuck() {
-                self.link.retry_at = Some(Instant::now());
+                self.link.retry_at = Some(now(&self.link));
             }
             return;
         };
@@ -72,6 +72,7 @@ impl Desk {
 mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
+    use std::time::Instant;
 
     use phux_client_runtime::Runtime;
     use phux_client_runtime::control::{ControlOptions, Status};

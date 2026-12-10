@@ -327,14 +327,14 @@ impl Desk {
             Event::InputDelivery {
                 delivery_id,
                 outcome,
+                code,
                 message,
-                ..
             } => {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if self.plugin_paste_delivered(delivery_id, outcome) {
                     return true;
                 }
-                self.composer_delivered(delivery_id, outcome, &message)
+                self.composer_delivered(delivery_id, outcome, code, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
             Event::Attached { .. } => {

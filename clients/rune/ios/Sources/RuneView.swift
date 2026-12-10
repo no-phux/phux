@@ -23,7 +23,7 @@ final class RuneView: UIView {
     private var keyboardMoving = false
     private var fingers = TouchIdentities()
     private var cadence = FrameCadence()
-    private var controls: NativeControls?
+    private(set) var controls: NativeControls?
     private let attachments = Attachments()
     private let heldMenu = HeldMenu()
     private let pasteMenu = PasteMenu()
@@ -331,11 +331,6 @@ final class RuneView: UIView {
         controls = made
         return made
     }
-
-    /// Simulator qualification: the Liquid Glass controls on screen now.
-    var glassEvidence: [[String: Any]] { controls?.evidence ?? [] }
-    /// Simulator qualification: tap `id`'s real UIKit button.
-    func tapNativeControl(_ id: String) -> NativeControls.TapResult { controls?.tap(id) ?? .unavailable }
 
     /// VoiceOver, Switch Control and Voice Control: Rune's tree as elements.
     private(set) lazy var reader: RuneAccessibility = {

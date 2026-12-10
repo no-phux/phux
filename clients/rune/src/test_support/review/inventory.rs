@@ -71,9 +71,10 @@ pub(crate) fn terminal() -> Inventory {
 }
 
 pub(crate) fn inbox() -> Inventory {
-    const VIEWPORTS: [(&str, u32, u32, u32); 6] = [
+    const VIEWPORTS: [(&str, u32, u32, u32); 7] = [
         ("desktop", 1100, 720, 1),
         ("desktop", 640, 360, 1),
+        ("desktop", 520, 360, 1),
         ("phone", 393, 852, 1),
         ("phone", 320, 568, 1),
         ("phone", 393, 852, 2),
@@ -215,7 +216,8 @@ pub(crate) fn settings() -> Inventory {
         ("small", 320, 568),
     ];
     let mut cases = Inventory::new();
-    for (form, w, h) in VIEWPORTS {
+    let narrow = ("desktop-narrow", 520, 360);
+    for (form, w, h) in VIEWPORTS.into_iter().chain([narrow]) {
         for suffix in [
             "",
             "-terminal",
@@ -227,8 +229,8 @@ pub(crate) fn settings() -> Inventory {
             cases.insert(format!("settings/{form}{suffix}.png"), g(w, h, 1));
         }
     }
-    for (form, w, h) in &VIEWPORTS[..2] {
-        cases.insert(format!("settings/{form}-about-revealed.png"), g(*w, *h, 1));
+    for (form, w, h) in VIEWPORTS[..2].iter().copied().chain([narrow]) {
+        cases.insert(format!("settings/{form}-about-revealed.png"), g(w, h, 1));
     }
     for (form, w, h) in &VIEWPORTS[2..] {
         for state in ["before", "chooser", "cancel", "accepted"] {
@@ -323,6 +325,7 @@ pub(crate) fn machine_colour() -> Inventory {
     let forms = [
         ("desktop", 1100, 720, 1),
         ("desktop-min", 640, 360, 1),
+        ("desktop-narrow", 520, 360, 1),
         ("phone", 393, 852, 1),
         ("small", 320, 568, 1),
         ("phone", 393, 852, 2),

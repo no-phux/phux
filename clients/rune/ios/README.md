@@ -112,10 +112,9 @@ secrets travel through a private app-container file, not launch arguments,
 logs or evidence artifacts. It injects a command through the actual UIKit
 `insertText` entry, requires
 the returned marker in a real terminal grid and presented frame. The initial
-composer send also requires its closed output marker in that same selected-grid
-tree before readiness is written; a live delivery receipt or encoded command
-echo cannot replace presented output. Send waits for a fresh input-ready observation;
-once queued, it is never retried. It records the element tree/report/screenshot
+[composer Send](./COMPOSER_QUALIFICATION.md) must settle delivered, clear its
+draft and show closed output in that same selected-grid tree. It is never
+retried once queued. Qualification records the element tree/report/screenshot
 and twenty-two UIKit contract groups, and
 publishes success only while the terminal is currently input-ready, with zero raw
 refusals and any claimed composer receipt empty and nonpending. Retained traces
