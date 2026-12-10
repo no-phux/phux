@@ -46,14 +46,11 @@ fn committed_contains(state: &SessionLoop, pane: &ResourceId, needle: &str) -> b
 #[test]
 fn portable_real_reads_keep_original_cwd_host_and_committed_screen_after_focus() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("reads.sock");
-        let root = temp.path().join("captured-cwd");
+        let (server, socket) = Server::start("reads.sock").await;
+        let root = server.temp.path().join("captured-cwd");
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("unique-captured-🦀.txt"), "captured host file").unwrap();
         let root = root.canonicalize().unwrap();
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
         let (a, b, _) = seed_at(&socket, Some(&root)).await;
         let package = Package::new(vec![
             Effect::FocusPane {
@@ -76,10 +73,7 @@ fn portable_real_reads_keep_original_cwd_host_and_committed_screen_after_focus()
         .await;
         assert_eq!(state.mirror.panes[&a].cwd.as_deref(), root.to_str());
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         let replies = package.replies();
         assert_eq!(replies.len(), 3, "{replies:?}");
         let EffectResult::Success {
@@ -109,18 +103,15 @@ fn portable_real_reads_keep_original_cwd_host_and_committed_screen_after_focus()
         );
         assert_eq!(state.mirror.focused_resource, Some(b));
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_pending_path_reply_cannot_cross_catalog_replacement() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("stale-path.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
-        seed_at(&socket, Some(temp.path())).await;
+        let (server, socket) = Server::start("stale-path.sock").await;
+        seed_at(&socket, Some(server.temp.path())).await;
         let package = Package::new(vec![Effect::ListPaths {
             query: String::new(),
         }]);
@@ -157,17 +148,14 @@ fn portable_real_pending_path_reply_cannot_cross_catalog_replacement() {
         );
         state.retire_extensions().await;
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_last_working_stdio_declaration_survives_invalid_manifest_reload() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("snapshot.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("snapshot.sock").await;
         seed(&socket).await;
         let package = Package::new(vec![pick()]);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -181,20 +169,14 @@ fn portable_real_last_working_stdio_declaration_survives_invalid_manifest_reload
         assert!(state.settings.reload_in_place(&package.config).is_err());
         assert_eq!(state.settings.catalog.generation, generation);
         palette_find(&mut state, &mut client, &mut out, "portableproof").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         key(&mut state, &mut client, &mut out, "Escape").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(matches!(
             package.replies()[0].result,
             EffectResult::Cancelled { .. }
         ));
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

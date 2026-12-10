@@ -81,10 +81,7 @@ async fn hold_sidecar(
 #[test]
 fn portable_real_invocation_couriers_are_isolated_and_pinned_through_pane_cleanup() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("courier.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("courier.sock").await;
         let (a, b, _) = seed(&socket).await;
         let package = sidecar_package();
         let (mut first, mut first_client, mut first_out) = Box::pin(open(&socket)).await;
@@ -135,7 +132,7 @@ fn portable_real_invocation_couriers_are_isolated_and_pinned_through_pane_cleanu
             "only invocation-created sidecars retired"
         );
         drop((first, second, first_client, second_client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -143,10 +140,7 @@ fn portable_real_invocation_couriers_are_isolated_and_pinned_through_pane_cleanu
 fn portable_real_pending_creation_is_owned_across_disable_and_drop_without_late_presentation() {
     phux_server_testkit::run_local(async {
         for drop_owner in [false, true] {
-            let temp = tempfile::tempdir().unwrap();
-            let socket = temp.path().join("pending-create.sock");
-            let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-            drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+            let (server, socket) = Server::start("pending-create.sock").await;
             let (a, b, foreign) = seed(&socket).await;
             let package = sidecar_package();
             let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -194,10 +188,7 @@ fn portable_real_pending_creation_is_owned_across_disable_and_drop_without_late_
                     &mut state.sidebar_painter,
                     &package.config
                 ));
-                drive(&mut state, &mut client, &mut out, |state| {
-                    !state.plugin_sessions.busy()
-                })
-                .await;
+                until_idle(&mut state, &mut client, &mut out).await;
                 assert!(!state.overlays.asking());
                 assert!(crate::attach::floating::floating_pane(&state.mirror.panes).is_none());
                 drop(state);
@@ -218,7 +209,7 @@ fn portable_real_pending_creation_is_owned_across_disable_and_drop_without_late_
                 }
             )));
             drop((client, control));
-            join_after_shutdown(shutdown, server).await;
+            server.stop().await;
         }
     });
 }
@@ -301,10 +292,7 @@ fn assert_admitted_before_native_exec(
 #[test]
 fn portable_real_unknown_retirement_preserves_same_path_and_recovery_retries_cleanup_only() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("uncertain-retirement.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("uncertain-retirement.sock").await;
         let originals = seed(&socket).await;
         let package = sidecar_package();
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -397,17 +385,14 @@ fn portable_real_unknown_retirement_preserves_same_path_and_recovery_retries_cle
                 .all(|id| inventory.resource_by_live(id).is_some())
         );
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_preservation_refusal_prevents_native_creation_dispatch() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("preserve-refusal.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("preserve-refusal.sock").await;
         seed(&socket).await;
         let package = Package::new(vec![Effect::OpenPane {
             pane: "board".into(),
@@ -438,10 +423,7 @@ fn portable_real_preservation_refusal_prevents_native_creation_dispatch() {
             )
             .unwrap();
         std::fs::remove_file(hold).unwrap();
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(
             matches!(&package.replies()[0].result, EffectResult::Refused { reason } if reason.contains("not dispatched"))
         );
@@ -476,6 +458,6 @@ fn portable_real_preservation_refusal_prevents_native_creation_dispatch() {
         .await
         .expect("no-creation courier pins released");
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

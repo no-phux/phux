@@ -123,6 +123,28 @@ async fn settle_layout(
     state.drain_repaint(out, None, &mut repaint);
 }
 
+/// Settle an owed arrangement read with no repaint to drain.
+async fn settle_read(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u8>) {
+    state
+        .settle_arrangement_read(client, out, None, &mut RepaintAccumulator::default())
+        .await
+        .unwrap();
+}
+
+/// Dispatch `events` against the loop's own sidebar.
+async fn dispatch(
+    state: &mut SessionLoop,
+    client: &mut Connection,
+    out: &mut Vec<u8>,
+    events: Vec<InputEvent>,
+) {
+    let sidebar = state.sidebar();
+    state
+        .dispatch_batch(client, out, sidebar, events)
+        .await
+        .expect("dispatch");
+}
+
 /// The in-memory record [`settle_layout`] installed.
 fn stored_layout(state: &SessionLoop) -> &crate::attach::arrangement_link::Memory {
     state.arrangement.as_ref().expect("a link").stored()

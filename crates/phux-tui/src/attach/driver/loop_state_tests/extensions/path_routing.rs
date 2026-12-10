@@ -4,8 +4,8 @@ use super::*;
 #[test]
 fn portable_real_path_search_and_native_picker_replies_are_independent() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("routing.sock");
+        let (server, socket) = Server::start("routing.sock").await;
+        let temp = &server.temp;
         let marker = "coexist-native-row.txt";
         std::fs::write(temp.path().join(marker), "native row").unwrap();
         std::fs::write(
@@ -14,8 +14,6 @@ fn portable_real_path_search_and_native_picker_replies_are_independent() {
         )
         .unwrap();
         let root = temp.path().canonicalize().unwrap();
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
         seed_at(&socket, Some(&root)).await;
         let package = Package::new(vec![Effect::ListPaths {
             query: "portable-only-proof-file".into(),
@@ -72,6 +70,6 @@ fn portable_real_path_search_and_native_picker_replies_are_independent() {
         key(&mut state, &mut client, &mut out, "Escape").await;
         state.retire_extensions().await;
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

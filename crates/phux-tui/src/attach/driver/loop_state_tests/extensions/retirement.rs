@@ -5,19 +5,13 @@ use super::*;
 #[test]
 fn portable_real_target_retirement_cancels_dialog_without_retargeting() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("target.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("target.sock").await;
         let (a, b, _) = seed(&socket).await;
         let package = Package::new(vec![pick()]);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         let mut control = Connection::connect(&socket).await.unwrap();
         let inventory = phux_client::org::fetch(
             &mut control,
@@ -36,10 +30,7 @@ fn portable_real_target_retirement_cancels_dialog_without_retargeting() {
         phux_client::org::request(&mut control, 401, command)
             .await
             .unwrap();
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(!state.overlays.asking());
         assert!(
             package.replies().is_empty(),
@@ -58,17 +49,14 @@ fn portable_real_target_retirement_cancels_dialog_without_retargeting() {
             "no replacement-focus resource may be killed"
         );
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_attach_shutdown_reaps_only_owned_disposable_execution() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("shutdown.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("shutdown.sock").await;
         let (a, b, _) = seed(&socket).await;
         let package = Package::new(vec![
             Effect::OpenPane {
@@ -83,10 +71,7 @@ fn portable_real_attach_shutdown_reaps_only_owned_disposable_execution() {
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         let owned = state
             .plugin_sessions
             .active
@@ -128,17 +113,14 @@ fn portable_real_attach_shutdown_reaps_only_owned_disposable_execution() {
         .await
         .expect("owned exact activation stopped without an orphan");
         drop((state, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_input_escape_returns_cancellation() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("input.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("input.sock").await;
         seed(&socket).await;
         let package = Package::new(vec![Effect::Input {
             title: "Cancel input".into(),
@@ -147,20 +129,14 @@ fn portable_real_input_escape_returns_cancellation() {
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         key(&mut state, &mut client, &mut out, "Escape").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(matches!(
             package.replies()[0].result,
             EffectResult::Cancelled { .. }
         ));
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

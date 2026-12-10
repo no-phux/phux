@@ -32,16 +32,7 @@ async fn resize_pane_resizes_the_panes_whose_tiles_moved() {
     // Layout actions wait for the initial shared layout read.
     state.layout_read_complete = true;
     // The loop's own sidebar, so only the resize can change the geometry.
-    let sidebar = state.sidebar();
-    state
-        .dispatch_batch(
-            &mut client,
-            &mut out,
-            sidebar,
-            vec![press("C-a"), press("H")],
-        )
-        .await
-        .expect("dispatch");
+    dispatch(&mut state, &mut client, &mut out, vec![press("C-a"), press("H")]).await;
 
     let resized: Vec<ResourceId> = frames_sent(&mut client, &mut server)
         .await

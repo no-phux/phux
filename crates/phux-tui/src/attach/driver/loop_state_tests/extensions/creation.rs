@@ -5,10 +5,7 @@ use super::*;
 #[test]
 fn portable_committed_without_live_target_remains_inspectable_after_retirement() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("receipt.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("receipt.sock").await;
         let _ = seed(&socket).await;
         let package = Package::new(vec![Effect::Input {
             title: "Hold receipt".into(),
@@ -17,10 +14,7 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         let invocation = state.plugin_sessions.active.as_mut().unwrap();
         let target = &invocation.context.target;
         let authority = target.authority.as_deref().unwrap().parse().unwrap();
@@ -83,17 +77,14 @@ fn portable_committed_without_live_target_remains_inspectable_after_retirement()
             "all immutable receipt fields survive without a live target"
         );
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_created_execution_retired_before_result_admission_is_not_opened() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("retired-create.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("retired-create.sock").await;
         let (a, b, foreign) = seed(&socket).await;
         let package = Package::new(vec![Effect::OpenPane {
             pane: "board".into(),
@@ -152,10 +143,7 @@ fn portable_real_created_execution_retired_before_result_admission_is_not_opened
         .await
         .unwrap();
         assert_only_originals_remain(&mut control, &[&a, &b, &foreign]).await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(
             matches!(
                 package.replies()[0].result,
@@ -169,6 +157,6 @@ fn portable_real_created_execution_retired_before_result_admission_is_not_opened
             "proven exact retirement releases the original courier"
         );
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

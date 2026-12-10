@@ -13,17 +13,8 @@ async fn closing_the_floating_overlay_clears_its_box() {
         .expect("floating slot")
         .floating = Some("Float Box".into());
 
-    let sidebar = state.sidebar();
     out.clear();
-    state
-        .dispatch_batch(
-            &mut client,
-            &mut out,
-            sidebar,
-            vec![chord_press("C-a"), chord_press("x")],
-        )
-        .await
-        .expect("dispatch");
+    dispatch(&mut state, &mut client, &mut out, vec![chord_press("C-a"), chord_press("x")]).await;
 
     assert!(
         !state.mirror.panes.contains_key(&float),

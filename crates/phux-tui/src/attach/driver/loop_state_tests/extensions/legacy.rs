@@ -128,10 +128,7 @@ async fn start(
 #[test]
 fn portable_legacy_retains_captured_a_and_cancels_on_accepted_disable() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("legacy-intent.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("legacy-intent.sock").await;
         seed(&socket).await;
         let package = LegacyPackage::new(true, 0);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -166,24 +163,18 @@ fn portable_legacy_retains_captured_a_and_cancels_on_accepted_disable() {
         );
         package.replace_disk(true, false);
         assert!(native_reload(&mut state, &package.package.config));
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         retired(pids).await;
         assert!(state.plugin_sessions.legacy.is_empty());
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_legacy_window_close_and_attach_drop_cancel_only_owned_groups() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("legacy-lifetime.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("legacy-lifetime.sock").await;
         seed(&socket).await;
         let package = LegacyPackage::new(true, 0);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -192,10 +183,7 @@ fn portable_legacy_window_close_and_attach_drop_cancel_only_owned_groups() {
         let pids = package.pids();
         key(&mut state, &mut client, &mut out, "C-a").await;
         key(&mut state, &mut client, &mut out, "v").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         retired(pids).await;
         let second = LegacyPackage::new(true, 0);
         second.package.install(&mut state);
@@ -209,17 +197,14 @@ fn portable_legacy_window_close_and_attach_drop_cancel_only_owned_groups() {
         key(&mut fresh, &mut fresh_client, &mut fresh_out, "C-a").await;
         assert!(fresh.settings.resolver.is_pending());
         drop((fresh, fresh_client, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_legacy_concurrent_actions_keep_independent_owned_groups() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("legacy-concurrent.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("legacy-concurrent.sock").await;
         seed(&socket).await;
         let package = LegacyPackage::new(true, 0);
         let other = package.package.dir.path().join("other.json");
@@ -247,30 +232,24 @@ fn portable_legacy_concurrent_actions_keep_independent_owned_groups() {
         retired(first).await;
         retired(second).await;
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_legacy_failure_completion_reaches_same_native_caller() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("legacy-failure.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("legacy-failure.sock").await;
         seed(&socket).await;
         let package = LegacyPackage::new(false, 7);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.package.install(&mut state);
         start(&package, &mut state, &mut client, &mut out).await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         let text = String::from_utf8_lossy(&out);
         assert!(text.contains("exit code 7") && text.contains("legacy failure stderr"));
         retired(package.pids()).await;
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

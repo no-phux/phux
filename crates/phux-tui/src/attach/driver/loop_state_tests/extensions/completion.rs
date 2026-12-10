@@ -5,10 +5,7 @@ use super::*;
 #[test]
 fn portable_real_retired_child_failure_is_drained_and_visible_to_the_same_caller() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("failed-child.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("failed-child.sock").await;
         seed(&socket).await;
         let package = Package::new(Vec::new());
         std::fs::write(package.dir.path().join("action.py"), "import json, sys\njson.loads(sys.stdin.readline())\nsys.stderr.write('native-child-exit-failure')\nsys.exit(17)\n").unwrap();
@@ -25,17 +22,14 @@ fn portable_real_retired_child_failure_is_drained_and_visible_to_the_same_caller
             "actual runtime failure, never fabricated success or a silent drop"
         );
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_late_ack_is_not_a_retired_plugin_reply_and_keeps_unrelated_user_input() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("late-ack.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("late-ack.sock").await;
         let (a, b, _) = seed(&socket).await;
         let package = Package::new(vec![Effect::Paste {
             text: "committed-old-paste".into(),
@@ -109,6 +103,6 @@ fn portable_real_late_ack_is_not_a_retired_plugin_reply_and_keeps_unrelated_user
         assert_screen_contains(&mut control, &a, "committed-old-paste").await;
         assert_screen_contains(&mut control, &b, "ordinary-user-paste").await;
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

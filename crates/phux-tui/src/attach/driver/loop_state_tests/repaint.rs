@@ -77,17 +77,8 @@ async fn selecting_a_same_shaped_window_never_clears_the_screen() {
     drop(frames_sent(&mut client, &mut server).await);
 
     let press = chord_press;
-    let sidebar = state.sidebar();
     out.clear();
-    state
-        .dispatch_batch(
-            &mut client,
-            &mut out,
-            sidebar,
-            vec![press("C-a"), press("1")],
-        )
-        .await
-        .expect("dispatch");
+    dispatch(&mut state, &mut client, &mut out, vec![press("C-a"), press("1")]).await;
 
     assert_eq!(state.mirror.workspace.active, 1, "window 1 is now active");
     assert_eq!(state.mirror.focused_resource, Some(b.clone()));
@@ -141,17 +132,8 @@ async fn focusing_another_pane_never_clears_the_screen() {
     drop(frames_sent(&mut client, &mut server).await);
 
     let press = chord_press;
-    let sidebar = state.sidebar();
     out.clear();
-    state
-        .dispatch_batch(
-            &mut client,
-            &mut out,
-            sidebar,
-            vec![press("C-a"), press("o")],
-        )
-        .await
-        .expect("dispatch");
+    dispatch(&mut state, &mut client, &mut out, vec![press("C-a"), press("o")]).await;
 
     assert_eq!(
         state.mirror.focused_resource,

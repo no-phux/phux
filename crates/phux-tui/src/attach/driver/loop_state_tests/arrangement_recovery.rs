@@ -15,15 +15,7 @@ async fn an_unreachable_arrangement_link_is_a_failed_read_that_releases_the_fenc
         "the link is set without connecting"
     );
     assert!(state.arrangement_read_owed);
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
     assert!(
         state.layout_read_complete,
         "the failed read releases the fence"
@@ -75,15 +67,7 @@ async fn a_failed_first_arrangement_read_never_overwrites_the_stored_record() {
     state.subscribe_bootstrap(&mut client, true).await.unwrap();
     // The peer reader dials the same socket; this test serves one link.
     state.peer_reader = None;
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
     assert!(state.layout_read_complete, "the fence is released");
     assert!(
         !state.arrangement.as_ref().unwrap().loaded(),
@@ -106,15 +90,7 @@ async fn a_failed_first_arrangement_read_never_overwrites_the_stored_record() {
         state.arrangement_read_owed,
         "an unsaved edit owes the read again"
     );
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
     assert!(
         state.arrangement.as_ref().unwrap().loaded(),
         "the retried read loads the record"
@@ -173,15 +149,7 @@ async fn an_empty_arrangement_keeps_the_bootstrap_pane_unarranged() {
     state.mirror.focused_resource = Some(pane.clone());
     state.mirror.members = HashSet::from([pane.clone()]);
     state.subscribe_bootstrap(&mut client, true).await.unwrap();
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
 
     assert!(state.layout_read_complete);
     assert!(state.mirror.workspace.groups.is_empty());

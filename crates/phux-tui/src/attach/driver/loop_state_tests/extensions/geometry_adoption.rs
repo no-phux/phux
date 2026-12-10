@@ -150,10 +150,7 @@ async fn focus(
 #[test]
 fn portable_geometry_arrangement_read_retires_old_motion_and_preserves_metadata_slot_ratios() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("geometry-read.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("geometry-read.sock").await;
         let (a, b, _) = seed(&socket).await;
         let c = add_third(&socket).await;
         let package = Package::new(Vec::new());
@@ -198,7 +195,7 @@ fn portable_geometry_arrangement_read_retires_old_motion_and_preserves_metadata_
         assert!(state.drag.is_none());
         prove_metadata_and_slots(&socket, &mut state, &mut client, &mut out, [&a, &b, &c]).await;
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
@@ -270,10 +267,7 @@ async fn prove_metadata_and_slots(
 #[test]
 fn portable_geometry_async_bound_move_then_old_motion_same_batch_is_not_reinterpreted() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("geometry-move.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("geometry-move.sock").await;
         let (a, b, _) = seed(&socket).await;
         let c = add_third(&socket).await;
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -342,6 +336,6 @@ fn portable_geometry_async_bound_move_then_old_motion_same_batch_is_not_reinterp
         .await;
         assert!(state.drag.is_none());
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

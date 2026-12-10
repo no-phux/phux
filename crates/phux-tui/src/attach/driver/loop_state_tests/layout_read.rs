@@ -54,15 +54,7 @@ async fn queued_rename_cannot_write_before_the_initial_layout_read_settles() {
     assert_eq!(stored_layout(&state).writes, 0, "written before the read");
     assert_eq!(state.mirror.workspace, before);
     assert!(!state.layout_read_complete);
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
     assert!(state.layout_read_complete);
     // #1207: the absent record is first re-seeded with the bootstrap.
     assert_eq!(
@@ -173,15 +165,7 @@ async fn deferred_edits_survive_a_failed_arrangement_read_and_are_saved_on_recov
         state.peer_reader = None;
         state.deferred_arrangement_edits.push(edit.clone());
         let before = state.mirror.workspace.clone();
-        state
-            .settle_arrangement_read(
-                &mut client,
-                &mut out,
-                None,
-                &mut RepaintAccumulator::default(),
-            )
-            .await
-            .unwrap();
+        settle_read(&mut state, &mut client, &mut out).await;
         assert_eq!(state.deferred_arrangement_edits, vec![edit]);
         assert_eq!(state.mirror.workspace, before, "the fallback is not edited");
 

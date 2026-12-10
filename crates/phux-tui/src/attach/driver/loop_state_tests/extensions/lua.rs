@@ -38,10 +38,7 @@ rex.bind("ctrl+alt+x", "foreign")
 #[test]
 fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and_attach() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("lua-owner.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("lua-owner.sock").await;
         let (a, b, foreign) = seed(&socket).await;
         let package = lua_package();
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
@@ -58,25 +55,16 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
             "Lua affects only its invoking client"
         );
         key(&mut state, &mut client, &mut out, "C-M-v").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         assert!(String::from_utf8_lossy(&out).contains("Live native host"));
         key(&mut state, &mut client, &mut out, "Escape").await;
         key(&mut state, &mut client, &mut out, "C-M-x").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         assert!(String::from_utf8_lossy(&out).contains("Foreign scope refused"));
         assert_eq!(state.mirror.focused_resource, Some(b));
         key(&mut state, &mut client, &mut out, "Escape").await;
         key(&mut state, &mut client, &mut out, "C-M-p").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         let old = state.lua.owner.token();
         state.settings.catalog.generation += 1;
         state
@@ -94,10 +82,7 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
             "cancelled old-worker continuation cannot open a fresh caller's palette"
         );
         key(&mut state, &mut client, &mut out, "C-M-p").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         let old = state.lua.owner.token();
         // Real reconnect/session-switch lifetime: the old attach retires and
         // its connection closes BEFORE a fresh attach selects another session.
@@ -120,6 +105,6 @@ fn portable_real_lua_owner_preserves_native_actions_and_fences_scope_catalog_and
         );
         state.retire_extensions().await;
         drop((state, client, observer, observer_client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

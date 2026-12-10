@@ -7,10 +7,7 @@ use super::*;
 #[test]
 fn portable_real_captured_presentation_retirement_never_falls_back_to_another_view() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("presentation.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("presentation.sock").await;
         let (a, _, _) = seed(&socket).await;
         let package = Package::new(vec![
             Effect::ResizePane {
@@ -65,15 +62,7 @@ fn portable_real_captured_presentation_retirement_never_falls_back_to_another_vi
             Some(captured)
         );
         state.arrangement_read_owed = true;
-        state
-            .settle_arrangement_read(
-                &mut client,
-                &mut out,
-                None,
-                &mut RepaintAccumulator::default(),
-            )
-            .await
-            .unwrap();
+        settle_read(&mut state, &mut client, &mut out).await;
         state
             .dispatch_batch(&mut client, &mut out, None, Vec::new())
             .await
@@ -97,6 +86,6 @@ fn portable_real_captured_presentation_retirement_never_falls_back_to_another_vi
         .unwrap();
         assert_eq!(inventory.resources.len(), 3, "no late disposable execution");
         drop((state, client, control));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

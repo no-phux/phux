@@ -139,10 +139,7 @@ async fn prove_retained_child(state: &mut SessionLoop, client: &mut Connection, 
 #[test]
 fn portable_real_native_health_reports_registrations_rejection_and_independent_callers() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("health.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("health.sock").await;
         seed(&socket).await;
         let package = health_package();
         let manifest = package.dir.path().join("phux-plugin.toml");
@@ -230,6 +227,6 @@ fn portable_real_native_health_reports_registrations_rejection_and_independent_c
         first.retire_extensions().await;
         second.retire_extensions().await;
         drop((first, second, first_client, second_client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

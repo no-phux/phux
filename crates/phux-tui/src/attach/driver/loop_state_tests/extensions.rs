@@ -7,7 +7,8 @@ use phux_plugin::wire::{
 };
 use phux_protocol::wire::frame::{LaunchMode, LaunchSpec, SessionLifetime};
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, join_after_shutdown, spawn_server_seed_pty_no_cmd, wait_for_raw_socket,
+    SOCKET_CONNECT_DEADLINE, ServerHandles, join_after_shutdown, spawn_server_seed_pty_no_cmd,
+    wait_for_raw_socket,
 };
 #[path = "extensions/completion.rs"]
 mod completion;
@@ -37,6 +38,27 @@ mod qualification;
 mod reads;
 #[path = "extensions/retirement.rs"]
 mod retirement;
+
+/// A disposable server listening on a socket in its own temp dir.
+struct Server {
+    temp: tempfile::TempDir,
+    handles: ServerHandles,
+}
+impl Server {
+    /// Start a server on `temp/<socket>` and wait until it accepts.
+    async fn start(socket: &str) -> (Self, std::path::PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let socket = temp.path().join(socket);
+        let handles = spawn_server_seed_pty_no_cmd(socket.clone(), None);
+        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        (Self { temp, handles }, socket)
+    }
+
+    async fn stop(self) {
+        let (shutdown, server) = self.handles;
+        join_after_shutdown(shutdown, server).await;
+    }
+}
 
 struct Package {
     dir: tempfile::TempDir,
@@ -259,15 +281,7 @@ async fn open_target(socket: &std::path::Path, name: &str) -> (SessionLoop, Conn
     })
     .await;
     state.arrangement_read_owed = true;
-    state
-        .settle_arrangement_read(
-            &mut client,
-            &mut out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut state, &mut client, &mut out).await;
     (state, client, out)
 }
 
@@ -296,6 +310,16 @@ async fn drive_with_output(
             }
         }
     }).await.unwrap_or_else(|_| panic!("portable attach did not reach expected state; busy={}, asking={}, output={}", state.plugin_sessions.busy(), state.overlays.asking(), String::from_utf8_lossy(out)));
+}
+
+/// Drive until a plugin dialog is asking.
+async fn until_asking(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u8>) {
+    drive(state, client, out, |state| state.overlays.asking()).await;
+}
+
+/// Drive until no plugin session is busy.
+async fn until_idle(state: &mut SessionLoop, client: &mut Connection, out: &mut Vec<u8>) {
+    drive(state, client, out, |state| !state.plugin_sessions.busy()).await;
 }
 
 async fn assert_screen_contains(control: &mut Connection, id: &ResourceId, text: &str) {
@@ -377,20 +401,14 @@ fn pick() -> Effect {
 #[test]
 fn portable_real_attach_keys_dialogs_scope_and_disposable_panes() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("portable.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("portable.sock").await;
         let (a, b, foreign) = seed(&socket).await;
         let package = Package::new(qualification::effects(&b, &foreign));
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         let (mut observer, mut observer_client, mut observer_out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         key(&mut state, &mut client, &mut out, "b").await;
         key(&mut state, &mut client, &mut out, "Enter").await;
         drive(&mut state, &mut client, &mut out, |state| {
@@ -405,25 +423,14 @@ fn portable_real_attach_keys_dialogs_scope_and_disposable_panes() {
         );
         key(&mut state, &mut client, &mut out, "x").await;
         key(&mut state, &mut client, &mut out, "Enter").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         qualification::assert_replies(&package, &a);
         assert_eq!(first_group_panes(&state), 2);
         assert!(crate::attach::floating::floating_pane(&state.mirror.panes).is_none());
         assert_eq!(state.mirror.focused_resource, Some(b.clone()));
         // The real second client adopts the latest shared layout without adopting focus.
         observer.arrangement_read_owed = true;
-        observer
-            .settle_arrangement_read(
-                &mut observer_client,
-                &mut observer_out,
-                None,
-                &mut RepaintAccumulator::default(),
-            )
-            .await
-            .unwrap();
+        settle_read(&mut observer, &mut observer_client, &mut observer_out).await;
         assert_eq!(observer.mirror.focused_resource, Some(a.clone()));
         let mut control = Connection::connect(&socket).await.unwrap();
         let inventory = phux_client::org::fetch(
@@ -469,40 +476,28 @@ fn portable_real_attach_keys_dialogs_scope_and_disposable_panes() {
             control,
             package.dir,
         ));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
 
 #[test]
 fn portable_real_attach_escape_and_catalog_retirement_remove_only_owned_dialogs() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("cancel.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("cancel.sock").await;
         seed(&socket).await;
         let package = Package::new(vec![pick()]);
         let (mut state, mut client, mut out) = Box::pin(open(&socket)).await;
         package.install(&mut state);
         palette_find(&mut state, &mut client, &mut out, "portableproof").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         key(&mut state, &mut client, &mut out, "Escape").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            !state.plugin_sessions.busy()
-        })
-        .await;
+        until_idle(&mut state, &mut client, &mut out).await;
         assert!(matches!(
             package.replies()[0].result,
             EffectResult::Cancelled { .. }
         ));
         key(&mut state, &mut client, &mut out, "C-M-f").await;
-        drive(&mut state, &mut client, &mut out, |state| {
-            state.overlays.asking()
-        })
-        .await;
+        until_asking(&mut state, &mut client, &mut out).await;
         state.settings.catalog.generation += 1;
         state
             .dispatch_batch(&mut client, &mut out, None, Vec::new())
@@ -511,6 +506,6 @@ fn portable_real_attach_escape_and_catalog_retirement_remove_only_owned_dialogs(
         assert!(!state.plugin_sessions.busy() && !state.overlays.asking());
         assert_eq!(first_group_panes(&state), 2);
         drop((state, client));
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

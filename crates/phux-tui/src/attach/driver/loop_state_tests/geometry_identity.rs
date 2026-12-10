@@ -97,15 +97,7 @@ async fn control_redial_proven_incarnation_resets_before_adopt_not_on_failed_rea
     std::fs::remove_file(&socket).unwrap(); // Only this test's closed disposable socket.
     rig.state.arrangement = Some(link);
     rig.state.arrangement_read_owed = true;
-    rig.state
-        .settle_arrangement_read(
-            &mut main,
-            &mut rig.out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut rig.state, &mut main, &mut rig.out).await;
     assert_eq!(
         rig.state.mirror.geometry.project(&canonical).as_ref(),
         &private,
@@ -119,15 +111,7 @@ async fn control_redial_proven_incarnation_resets_before_adopt_not_on_failed_rea
     );
     assert_eq!(replacement, socket);
     rig.state.arrangement_read_owed = true;
-    rig.state
-        .settle_arrangement_read(
-            &mut main,
-            &mut rig.out,
-            None,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_read(&mut rig.state, &mut main, &mut rig.out).await;
     assert_eq!(
         main.server_id(),
         Some(b"S1".as_slice()),

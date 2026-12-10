@@ -289,10 +289,7 @@ impl Proof {
 #[test]
 fn portable_geometry_is_private_for_keyboard_mouse_plugin_and_later_topology() {
     phux_server_testkit::run_local(async {
-        let temp = tempfile::tempdir().unwrap();
-        let socket = temp.path().join("geometry.sock");
-        let (shutdown, server) = spawn_server_seed_pty_no_cmd(socket.clone(), None);
-        drop(wait_for_raw_socket(&socket, SOCKET_CONNECT_DEADLINE).await);
+        let (server, socket) = Server::start("geometry.sock").await;
         let (a, b, _) = seed(&socket).await;
         let mut proof = Proof::new(&socket, a, b).await;
         proof.keyboard().await;
@@ -301,6 +298,6 @@ fn portable_geometry_is_private_for_keyboard_mouse_plugin_and_later_topology() {
         proof.captured_plugin_and_reload().await;
         proof.topology().await;
         drop(proof);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }
