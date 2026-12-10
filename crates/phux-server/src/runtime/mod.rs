@@ -14,6 +14,7 @@ use tracing::trace;
 mod actor_conformance;
 mod agent_endpoint;
 mod api;
+pub use api::public_api_operations;
 pub(crate) mod apps;
 mod checklist;
 pub(crate) mod clipboard;

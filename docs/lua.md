@@ -30,6 +30,34 @@ phux lua keymap           # its keys, and each in phux's key syntax
 
 Every flag is in the [CLI reference](./reference/cli.md#phux-lua).
 
+## Set up Lua Language Server
+
+Run this in the workspace where you edit your Lua files:
+
+```sh
+phux lua types > rex.d.lua
+```
+
+LuaLS reads the definition file for completion and diagnostics. Keep it in
+the workspace or add its directory to `Lua.workspace.library`. Set
+`Lua.runtime.version` to `Lua 5.1`. In scripts that use script-only methods,
+give a local alias the script type:
+
+```lua
+local script = rex --[[@as Rex.Script]]
+script.sleep(0.5)
+```
+
+The file also describes the JSON documents for `phux api call` as
+`PhuxApi.<operation>.Input` and `PhuxApi.<operation>.Output`. For example,
+`PhuxApi.execution.result.Input` describes the request to
+`phux api call execution.result`. `rex.call` takes the Rex methods provided
+by its host, such as `session.list`.
+
+`phux lua types --check rex.d.lua` exits 1 if the file is stale. The
+workspace tests check the copy in `crates/phux/lua/rex.d.lua`. Regenerate
+it with `target/debug/phux lua types > crates/phux/lua/rex.d.lua`.
+
 ## In the terminal client
 
 `phux attach` loads the file. Its actions are in the command palette, and its

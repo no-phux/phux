@@ -280,6 +280,16 @@ pub(crate) struct LuaArgs {
 /// `phux lua <action>`.
 #[derive(Debug, Subcommands)]
 pub(crate) enum LuaAction {
+    /// Print Lua Language Server definitions for Rex and the phux API
+    ///
+    /// Run `phux lua types > rex.d.lua` in your Lua workspace. This command
+    /// works without a server or Lua configuration.
+    Types {
+        /// Check the file against current definitions. Exits 1 on drift.
+        #[usage(long, value_name = "FILE")]
+        check: Option<std::path::PathBuf>,
+    },
+
     /// Load the Lua configuration and report what it found
     ///
     /// Runs the file top to bottom, as a client does when it loads it, and

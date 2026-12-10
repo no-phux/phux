@@ -4566,6 +4566,7 @@ Commands:
   check    Load the Lua configuration and report what it found
   do       Perform an action from the Lua configuration, or run a Lua script
   keymap   List the keys the Lua configuration binds, and how phux binds them
+  types    Print Lua Language Server definitions for Rex and the phux API
   help     Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -4682,6 +4683,26 @@ Usage: phux lua keymap [--config <FILE>] [--json]
 Flags:
       --config <FILE>  The file to load instead of the configured one.
       --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
+## `phux lua types`
+
+```text
+Print Lua Language Server definitions for Rex and the phux API
+
+Run `phux lua types > rex.d.lua` in your Lua workspace. This command works
+without a server or Lua configuration.
+
+Usage: phux lua types [--check <FILE>]
+
+Flags:
+      --check <FILE>   Check the file against current definitions. Exits 1 on
+                       drift.
   -h, --help           Print help
 
 Global flags:

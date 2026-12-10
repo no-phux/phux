@@ -98,6 +98,7 @@ const NO_JSON: &[(&str, &str)] = &[
         "phux host minimal watch",
         "a service loop that runs until stopped",
     ),
+    ("phux lua types", "prints Lua Language Server definitions"),
     ("phux man", "prints a man page"),
     ("phux mcp", "speaks MCP over stdio"),
     ("phux mission keeper", "the work store's background process"),

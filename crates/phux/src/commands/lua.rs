@@ -1,5 +1,5 @@
 //! `phux lua`: check the Rex-compatible Lua configuration, list what it
-//! defines, and run its actions and scripts from a shell.
+//! defines, run its actions and scripts, and export editor definitions.
 
 use std::cell::RefCell;
 use std::io::Read;
@@ -14,12 +14,15 @@ use serde_json::{Value, json};
 
 use crate::commands::{LuaAction, LuaArgs};
 
+mod types;
+
 /// The verb `phux lua <action>` names when it needs no server socket.
 pub(crate) const fn socketless(action: &LuaAction) -> Option<&'static str> {
     match action {
         LuaAction::Check { .. } => Some("lua check"),
         LuaAction::Actions { .. } => Some("lua actions"),
         LuaAction::Keymap { .. } => Some("lua keymap"),
+        LuaAction::Types { .. } => Some("lua types"),
         LuaAction::Do { .. } => None,
     }
 }
@@ -30,6 +33,7 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
         LuaAction::Check { config, json } => check(config, json),
         LuaAction::Actions { config, json } => actions(config, json),
         LuaAction::Keymap { config, json } => keymap(config, json),
+        LuaAction::Types { check } => types::run(check.as_deref()),
         LuaAction::Do {
             target,
             pairs,
