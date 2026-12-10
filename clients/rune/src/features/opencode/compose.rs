@@ -108,6 +108,11 @@ impl Compose {
     pub(super) fn sending(&self, session: &str) -> bool {
         matches!(self.outgoing.get(session), Some(Outgoing::Sending { .. }))
     }
+
+    #[cfg(test)]
+    pub(super) fn draft_for(&self, session: &str) -> Option<&str> {
+        self.drafts.get(session).map(|edit| edit.text.as_str())
+    }
 }
 
 /// The pane in front, its session and its write lane, while it holds an

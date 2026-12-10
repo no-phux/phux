@@ -165,6 +165,7 @@ mod on {
 
     mod attach;
     mod e2e;
+    mod lifecycle;
     mod looking;
     mod media;
     mod phone;

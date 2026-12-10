@@ -10,6 +10,8 @@ use phux_protocol::ids::ResourceId;
 use super::{Desk, NoticeKind, Shown, WANTED_GRACE, input, sessions};
 
 pub(super) mod opening;
+#[cfg(feature = "opencode-view")]
+mod retire;
 pub(super) mod switch;
 
 // View leases end with their window, including an embedded native host.

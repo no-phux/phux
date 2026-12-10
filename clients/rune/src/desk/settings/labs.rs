@@ -46,6 +46,7 @@ impl Desk {
         self.labs = labs;
         self.predictive_echo = predictive_echo;
         crate::perf::show_hud(developer_mode);
+        crate::features::before_poll(self);
     }
 
     /// The explicit choice, including the legacy predictive-echo key.
@@ -76,6 +77,7 @@ impl Desk {
         if lab.id == PREDICTIVE_ECHO {
             self.predictive_echo = Some(on);
         }
+        crate::features::before_poll(self);
     }
 
     /// Write one boolean key of config.toml (`None` removes it), keeping the

@@ -10,8 +10,8 @@ use serde_json::Value;
 use super::{Compose, Outgoing};
 
 impl Compose {
-    /// Drop what came through another phux connection: the person's own
-    /// drafts and files stay.
+    /// Drop what came through another phux connection on the same machine:
+    /// the person's own drafts and files stay.
     pub(in crate::features::opencode) fn forget(&mut self) {
         *self = Self {
             drafts: std::mem::take(&mut self.drafts),
@@ -19,6 +19,13 @@ impl Compose {
             reads: std::mem::take(&mut self.reads),
             ..Self::default()
         };
+    }
+
+    /// Drop everything, including unsent drafts, attachments, and in-flight
+    /// file reads: the window left this machine for another, so nothing may
+    /// carry over by native session id.
+    pub(in crate::features::opencode) fn forget_machine(&mut self) {
+        *self = Self::default();
     }
 
     /// Whether `session` is `top` or a subagent somewhere under it.

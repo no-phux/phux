@@ -42,6 +42,8 @@ mod compose;
 #[cfg(feature = "opencode-view")]
 mod host;
 #[cfg(feature = "opencode-view")]
+mod lifecycle;
+#[cfg(feature = "opencode-view")]
 mod live;
 #[cfg(feature = "opencode-view")]
 mod state;
@@ -53,6 +55,8 @@ mod view;
 mod why;
 
 #[cfg(feature = "opencode-view")]
+pub(crate) use lifecycle::{before_poll, shutdown};
+#[cfg(feature = "opencode-view")]
 pub(crate) use state::OpenCode;
 #[cfg(feature = "opencode-view")]
 pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
@@ -60,13 +64,23 @@ pub(crate) use view::{key, listen, overlays, owns_keys, pane, poll, shows};
 #[cfg(not(feature = "opencode-view"))]
 mod off;
 #[cfg(not(feature = "opencode-view"))]
-pub(crate) use off::{OpenCode, key, listen, overlays, owns_keys, pane, poll, shows};
+pub(crate) use off::{
+    OpenCode, before_poll, key, listen, overlays, owns_keys, pane, poll, shows, shutdown,
+};
 
 /// The timeline's seams: its pane and overlays, the keyboard while its
 /// composer or a dock has it, and following its sessions each poll.
 pub(crate) struct Hooks;
 
 impl crate::features::Feature for Hooks {
+    fn before_poll(&self, desk: &mut Desk) -> bool {
+        before_poll(desk)
+    }
+
+    fn shutdown(&self, desk: &mut Desk) {
+        shutdown(desk);
+    }
+
     fn listen(&self, desk: &mut Desk, waker: &Waker) {
         listen(desk, waker);
     }

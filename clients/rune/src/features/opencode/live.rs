@@ -137,6 +137,8 @@ pub(super) fn credential(auth: EndpointAuth) -> Result<Option<EndpointSecret>, W
 pub(crate) struct Live {
     /// The phux client the answers came through; another one starts over.
     client: Option<Weak<Client>>,
+    /// The server incarnation (`HELLO` server id) on [`Self::client`].
+    server: Option<Vec<u8>>,
     panes: HashMap<ResourceId, Pane>,
     /// Open connections, by the URL they reach from here.
     conns: HashMap<String, Conn>,
@@ -151,6 +153,7 @@ impl Default for Live {
     fn default() -> Self {
         Self {
             client: None,
+            server: None,
             panes: HashMap::new(),
             conns: HashMap::new(),
             answers: channel(),
@@ -170,26 +173,58 @@ impl std::fmt::Debug for Live {
 }
 
 impl Live {
-    /// Start over when the window's phux client is not the one the held
-    /// state came through: every credential and connection drops. True
-    /// whenever the client changes, even if all timeline panes are hidden:
-    /// the caller must also retire retained transcripts and connection state.
-    pub(super) fn keep(&mut self, client: Option<&Arc<Client>>) -> bool {
-        let same = match (&self.client, client) {
+    /// Start over when the window's phux client or its server incarnation is
+    /// not the one the held state came through: every connection, credential,
+    /// and queued endpoint answer drops immediately. `None -> Some(server)` on
+    /// the same client adopts the initial `HELLO` identity without retiring
+    /// state, and a transient `None` server id keeps the held incarnation.
+    /// True whenever the connection or incarnation changed, even if all
+    /// timeline panes are hidden: the caller must also retire retained
+    /// transcripts and connection state.
+    pub(super) fn keep(&mut self, client: Option<&Arc<Client>>, server: Option<&[u8]>) -> bool {
+        let same_client = match (&self.client, client) {
             (Some(held), Some(client)) => std::ptr::eq(held.as_ptr(), Arc::as_ptr(client)),
             (None, None) => true,
             _ => false,
         };
-        if same {
-            return false;
+        if same_client {
+            if client.is_none() {
+                return false;
+            }
+            if self.server.is_none() {
+                self.server = server.map(<[u8]>::to_vec);
+                return false;
+            }
+            if server.is_none() || self.server.as_deref() == server {
+                return false;
+            }
         }
         *self = Self {
             client: client.map(Arc::downgrade),
-            answers: std::mem::replace(&mut self.answers, channel()),
+            server: client.and(server).map(<[u8]>::to_vec),
+            answers: channel(),
             next_ask: self.next_ask,
             ..Self::default()
         };
         true
+    }
+
+    /// Drop every connection, credential, tracked pane, and queued answer.
+    pub(super) fn reset(&mut self) {
+        *self = Self {
+            next_ask: self.next_ask,
+            ..Self::default()
+        };
+    }
+
+    /// Whether `id` is currently tracked by this live connection.
+    pub(super) fn tracks(&self, id: &ResourceId) -> bool {
+        self.panes.contains_key(id)
+    }
+
+    /// Whether any pane is currently tracked by this live connection.
+    pub(super) fn has_panes(&self) -> bool {
+        !self.panes.is_empty()
     }
 
     /// The panes on screen are `shown` (each resource and its OpenCode
@@ -217,7 +252,13 @@ impl Live {
             self.panes.insert(id.clone(), pane);
             changed = true;
         }
+        let asks_before = self.asks.len();
         self.asks.retain(|id, _| self.panes.contains_key(id));
+        if asks_before > 0 && self.asks.is_empty() {
+            // No pane awaits an endpoint answer: replace the channel so any
+            // queued stale credential drops and zeroizes immediately.
+            self.answers = channel();
+        }
         self.prune();
         changed
     }
@@ -439,6 +480,12 @@ impl Live {
     #[cfg(test)]
     pub(super) fn holds_credential(&self) -> bool {
         !self.conns.is_empty()
+    }
+
+    /// Count and drain any raw queued answers sitting in the answer channel.
+    #[cfg(test)]
+    pub(super) fn drain_queued_answers(&self) -> usize {
+        self.answers.1.try_iter().count()
     }
 
     /// What arrived since the last drain, each with the sessions its

@@ -60,7 +60,7 @@ fn wall_ms() -> i64 {
 
 /// The timeline panes on screen and their OpenCode sessions, the
 /// keyboard's first.
-fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
+pub(super) fn on_screen(desk: &Desk) -> Vec<(ResourceId, String)> {
     let shown = desk.shown_resource();
     // A phone paints one resource. Its retained group is not asked for: only
     // the timeline on screen connects.
@@ -93,14 +93,12 @@ const LEAST_WAKE: Duration = Duration::from_millis(100);
 /// the answers, and wake for the next retry. True when anything drawn may
 /// have changed.
 pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = super::lifecycle::sync_source(desk);
+    changed |= super::lifecycle::retire_undrawn(desk);
     let panes = on_screen(desk);
     let now = Instant::now();
     let client = desk.connection.client.clone();
     let oc = &mut desk.features.opencode;
-    let mut changed = oc.live.keep(client.as_ref());
-    if changed {
-        oc.forget();
-    }
     changed |= oc.live.show(&panes, now);
     if panes.is_empty() && oc.active.is_none() && oc.sessions.is_empty() {
         return changed;

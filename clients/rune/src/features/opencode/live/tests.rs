@@ -126,9 +126,68 @@ fn the_credential_is_never_printed_and_drops_with_the_pane_or_the_client() {
     assert!(live.holds_credential());
     // The answers came through a client the window no longer has.
     live.client = Some(Weak::new());
-    assert!(live.keep(None));
+    assert!(live.keep(None, None));
     assert!(!live.holds_credential(), "the client changed");
     assert!(live.seen(&agent(1)).is_none());
+}
+
+#[test]
+fn keep_drops_queued_stale_answers_and_retires_on_server_incarnation_change() {
+    use phux_protocol::agent_endpoint::ProviderEndpoint;
+
+    let client = Arc::new(phux_client_runtime::Runtime::embedded(
+        phux_client_runtime::control::ControlOptions::default(),
+    ));
+    let mut live = Live::default();
+    let now = Instant::now();
+    // Initial client attach without HELLO yet, then HELLO establishes server 1.
+    assert!(live.keep(Some(&client), None));
+    live.show(&[(agent(1), "ses_1".into())], now);
+    let (id, ask) = live.due(now).remove(0);
+    assert!(
+        !live.keep(Some(&client), Some(&[1; 16])),
+        "initial HELLO identity adopts without retiring"
+    );
+    assert!(
+        !live.keep(Some(&client), None),
+        "transient missing server id keeps held incarnation"
+    );
+    assert!(
+        !live.keep(Some(&client), Some(&[1; 16])),
+        "same server incarnation keeps held state"
+    );
+
+    let endpoint = || {
+        Ok(EndpointAnswer::Endpoint(ProviderEndpoint {
+            provider: "opencode".to_owned(),
+            url: "http://127.0.0.1:9".to_owned(),
+            port: 9,
+            auth: EndpointAuth::Basic {
+                username: "opencode".to_owned(),
+                password: secret("queued-secret"),
+            },
+        }))
+    };
+    let already_queued = live.answerer(id.clone(), ask);
+    let arrives_late = live.answerer(id, ask);
+    already_queued(endpoint());
+    assert!(live.answers.1.try_recv().is_ok());
+    // Re-queue one answer that sits unread when the incarnation changes.
+    let queued_before_reset = live.answerer(agent(1), ask);
+    queued_before_reset(endpoint());
+
+    // Server incarnation change on the same Arc<Client> resets Live and drops
+    // the old answer channel immediately.
+    assert!(live.keep(Some(&client), Some(&[2; 16])));
+    assert_eq!(
+        live.drain_queued_answers(),
+        0,
+        "queued stale credential dropped immediately on reset"
+    );
+    // An in-flight worker from before the reset cannot queue into the new channel.
+    arrives_late(endpoint());
+    assert_eq!(live.drain_queued_answers(), 0);
+    assert!(live.answers().is_empty());
 }
 
 #[test]
