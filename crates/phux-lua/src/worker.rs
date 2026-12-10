@@ -308,15 +308,13 @@ fn run(connect: Connect, jobs: &Receiver<Job>, outbox: Outbox) {
     while let Ok(job) = jobs.recv() {
         match job {
             Job::Load(path) => {
-                let (loaded, fresh) = load(
-                    &host,
-                    &path,
-                    Options {
-                        load_budget: Some(LOAD_BUDGET),
-                        ..Options::default()
-                    }
-                    .with_rex_bin(),
-                );
+                let options = Options {
+                    load_budget: Some(LOAD_BUDGET),
+                    ..Options::default()
+                };
+                #[cfg(feature = "phux")]
+                let options = options.with_rex_bin();
+                let (loaded, fresh) = load(&host, &path, options);
                 runtime = fresh;
                 outbox.send(Request::Loaded(Box::new(loaded)));
             }

@@ -52,6 +52,7 @@ pub struct Options {
 
 impl Options {
     /// These options, with phux's `rex` command for plugins that run one.
+    #[cfg(feature = "phux")]
     #[must_use]
     pub fn with_rex_bin(mut self) -> Self {
         self.rex_bin = crate::shim::install();

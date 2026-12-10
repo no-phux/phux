@@ -7,6 +7,7 @@
 //! Lua starts, and to the panes it floats, as `REX_BIN_DIR`.
 
 use std::path::{Path, PathBuf};
+#[cfg(feature = "phux")]
 use std::sync::OnceLock;
 
 /// The environment variable plugins find the `rex` command through.
@@ -21,21 +22,28 @@ const BINARY_LINE: &str = "PHUX=${PHUX:-phux}";
 
 /// The directory holding phux's `rex`, written on first use. `None` when
 /// it can't be written; plugins then find whatever `rex` is installed.
+#[cfg(feature = "phux")]
 #[must_use]
 pub fn install() -> Option<PathBuf> {
     static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
-    DIR.get_or_init(|| {
-        let phux = std::env::current_exe().ok()?;
-        let dir = phux_config::instance::state_dir().join("rex-bin");
-        match write(&dir, &phux) {
-            Ok(()) => Some(dir),
-            Err(error) => {
-                tracing::warn!(dir = %dir.display(), %error, "lua: can't write the rex command");
-                None
-            }
+    DIR.get_or_init(|| install_in(&phux_config::instance::state_dir()))
+        .clone()
+}
+
+/// Writes phux's `rex` to `rex-bin/` in `state_dir`, running the program
+/// that called this, and returns that directory. `None` when it can't be
+/// written. For hosts that keep their own state folder.
+#[must_use]
+pub fn install_in(state_dir: &Path) -> Option<PathBuf> {
+    let phux = std::env::current_exe().ok()?;
+    let dir = state_dir.join("rex-bin");
+    match write(&dir, &phux) {
+        Ok(()) => Some(dir),
+        Err(error) => {
+            tracing::warn!(dir = %dir.display(), %error, "lua: can't write the rex command");
+            None
         }
-    })
-    .clone()
+    }
 }
 
 /// Writes `dir/rex` running `phux`, unless it already does.

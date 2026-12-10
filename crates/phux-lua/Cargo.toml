@@ -12,6 +12,14 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[features]
+# `PhuxHost`, which maps Rex's server methods onto a phux server through the
+# phux client library. A host that brings its own `Host` (Rune, the server)
+# turns it off and gets the runtime core alone: the Lua state, the `rex`
+# table, its phase rules, capabilities and budgets.
+default = ["phux"]
+phux = ["dep:base64", "dep:phux-client", "dep:phux-config", "dep:phux-protocol", "dep:tokio"]
+
 [dependencies]
 # Rex runs gopher-lua, a Lua 5.1. PUC Lua 5.1, vendored, keeps setfenv,
 # unpack, loadstring and module, which Rex plugins call.
@@ -20,11 +28,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 # `PhuxHost`: Rex's server methods over the phux client library. Without
 # the native terminal engine, as the MCP adapter builds it.
-base64.workspace = true
-phux-client = { path = "../phux-client", default-features = false }
-phux-config.workspace = true
-phux-protocol.workspace = true
-tokio.workspace = true
+base64 = { workspace = true, optional = true }
+phux-client = { path = "../phux-client", default-features = false, optional = true }
+phux-config = { workspace = true, optional = true }
+phux-protocol = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
 tracing.workspace = true
 
 [target.'cfg(unix)'.dependencies]

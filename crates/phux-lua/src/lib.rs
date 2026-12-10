@@ -8,6 +8,12 @@
 //! maps those onto phux: [`PhuxHost`] covers what a phux server can do, and
 //! a client adds what only a client can, such as focus, zoom, floating
 //! panes, and prompts.
+//!
+//! The runtime core (the Lua state, the `rex` table and its phase rules)
+//! knows phux only through [`Host`]. [`PhuxHost`] and phux's `rex` command
+//! sit behind the default `phux` feature; a host that brings its own
+//! [`Host`], such as Rune or the server, turns it off and builds without
+//! the phux client library.
 
 #![deny(missing_docs)]
 #![deny(unsafe_code)]
@@ -19,6 +25,7 @@ mod exec;
 pub mod host;
 pub mod json;
 pub mod keys;
+#[cfg(feature = "phux")]
 mod phux;
 mod runtime;
 pub mod shim;
@@ -28,7 +35,9 @@ pub use host::{
     Answer, ApiError, Args, EventSink, Host, HostEvent, Level, Listen, Origin, PickItem, Prompt,
     PromptText, Scope,
 };
+#[cfg(feature = "phux")]
 pub use phux::ids::{block_id, parse_block, session_id};
+#[cfg(feature = "phux")]
 pub use phux::{CLIENT_METHODS, PhuxHost, default_socket};
 pub use runtime::{
     ActionInfo, BindingInfo, Diagnostic, Kind, Mode, Options, RunError, Runtime, ScriptEnd,
