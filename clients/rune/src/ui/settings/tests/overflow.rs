@@ -32,7 +32,7 @@ fn wheel(rt: &mut Runtime<Desk>, viewport: &str, delta: f32) {
 
 #[test]
 fn overflowing_settings_fade_only_the_hidden_edges_in_both_forms() {
-    for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
+    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
         rt.update(|d, tx| {
             tx.instant();
@@ -74,7 +74,7 @@ fn short_settings_and_phone_categories_have_no_fade() {
 #[test]
 fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
     let targets = ["copy-diagnostics", "set-copy-select", "settings-theme"];
-    for (phone, size) in [(false, (640.0, 360.0)), (true, (320.0, 568.0))] {
+    for (phone, size) in [(false, (520.0, 360.0)), (true, (320.0, 568.0))] {
         let mut rt = runtime(size, phone);
         rt.update(|d, tx| {
             tx.instant();
@@ -125,7 +125,7 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
 
 #[test]
 fn minimum_desktop_category_rail_has_directional_overflow_cues() {
-    let mut rt = runtime((640.0, 360.0), false);
+    let mut rt = runtime((520.0, 360.0), false);
     settle_frames(&mut rt, 2, 1.0);
     assert_edges(&rt, "settings-navigation", 0.0, -24.0);
     wheel(&mut rt, "settings-navigation", -40.0);
@@ -146,7 +146,7 @@ fn edges(rt: &Runtime<Desk>) -> (bool, bool) {
 
 #[test]
 fn a_changed_search_starts_at_its_first_result_in_both_forms() {
-    for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
+    for (phone, size) in [(false, (520.0, 360.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
@@ -172,7 +172,12 @@ fn a_changed_search_starts_at_its_first_result_in_both_forms() {
             "typed: first result, first frame"
         );
         scroll_down(&mut rt);
-        rt.key(crate::keys::plain(rune::Key::Escape));
+        // Escape clears on a phone; on the desktop it closes Settings.
+        if phone {
+            rt.key(crate::keys::plain(rune::Key::Escape));
+        } else {
+            rt.update(Desk::clear_settings_search);
+        }
         rt.frame(0.0);
         assert_eq!(rt.state.settings_ui.query.text, "");
         assert!(!edges(&rt).0, "cleared: back at the top, first frame");

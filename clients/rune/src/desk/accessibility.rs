@@ -7,8 +7,10 @@
 //!   wakes the window.
 //! - iOS: the host bridge reports `UIAccessibility.isReduceTransparencyEnabled`
 //!   and the `UIContentSizeCategory` through [`Desk::set_accessibility`].
-//! - Desktop text size: the chrome's own `TextSize` preference, one factor
-//!   over every chrome role. The grid font has its own setting.
+//! - Desktop text size: macOS's Accessibility ▸ Display ▸ Text size, read
+//!   with the above and whenever the app comes to the front, or the chrome's
+//!   own `TextSize` preference when that is larger: one factor over every
+//!   chrome role. The grid font has its own setting.
 //!
 //! `Tokens` hashes both into `tokens.version`, so a memo keyed on it
 //! repaints when either changes.
@@ -74,6 +76,18 @@ impl ContentSize {
         }
     }
 
+    /// The size macOS stores as `raw` (`XXXL`, `DEFAULT`): iOS's short
+    /// names, with the accessibility sizes spelled `AX1` to `AX5`. They all
+    /// pass the chrome's largest step, so the first stands for each.
+    #[cfg(any(target_os = "macos", test))]
+    fn from_macos(raw: &str) -> Self {
+        if raw.starts_with("AX") {
+            Self::AccessibilityMedium
+        } else {
+            Self::from_category(raw)
+        }
+    }
+
     /// The body text factor `UIFontMetrics` applies at this size: the body
     /// style's point size here over its 17 points at the default.
     pub fn factor(self) -> f32 {
@@ -109,6 +123,8 @@ pub(crate) struct Accessibility {
     content_size: ContentSize,
     /// The desktop chrome's text size, one of `TEXT_SCALES`.
     text_scale: f32,
+    /// macOS's Text size as one of `TEXT_SCALES`; 1.0 elsewhere.
+    system_scale: f32,
     /// The display-options change count last read (macOS); `None` before
     /// the first read.
     read: Option<u64>,
@@ -123,6 +139,7 @@ impl Accessibility {
             bold_text: false,
             content_size: ContentSize::default(),
             text_scale: snap(prefs.get::<f32>(TEXT_SCALE_PREF).unwrap_or(1.0)),
+            system_scale: 1.0,
             read: None,
             reading: Reading::load(prefs),
         }
@@ -155,14 +172,28 @@ impl Desk {
     }
 
     /// The one factor over every chrome type role (`Tokens::type_scale`):
-    /// the phone's content size, capped beside the grid, else the
-    /// desktop's text-size setting.
+    /// the phone's content size, capped beside the grid, else the larger of
+    /// the desktop's text-size setting and the system's.
     pub fn type_scale(&self) -> f32 {
         if self.phone.is_some() {
             self.content_size().grid_capped()
         } else {
-            self.text_scale()
+            self.text_scale().max(self.accessibility.system_scale)
         }
+    }
+
+    /// The system's text size on the desktop; true when its step changed.
+    /// Sizes under the default keep the chrome at 100%.
+    fn set_system_text_size(&mut self, size: ContentSize) -> bool {
+        let scale = snap(size.factor());
+        #[expect(clippy::float_cmp, reason = "both sides are snapped to the same steps")]
+        let unchanged = scale == self.accessibility.system_scale;
+        if unchanged {
+            return false;
+        }
+        self.accessibility.system_scale = scale;
+        self.generation += 1;
+        true
     }
 
     /// Choose the chrome text size; it snaps to a step and is remembered.
@@ -227,111 +258,28 @@ impl Desk {
         if cfg!(test) || self.native.is_some() {
             return false;
         }
-        let Some((changes, reduce)) = platform::read(self.waker.as_ref(), self.accessibility.read)
+        let Some((changes, reduce, size)) =
+            platform::read(self.waker.as_ref(), self.accessibility.read)
         else {
             return false;
         };
         self.accessibility.read = Some(changes);
-        self.set_reduce_transparency(reduce)
+        let resized = self.set_system_text_size(size);
+        self.set_reduce_transparency(reduce) || resized
     }
 }
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-mod platform {
-    use std::cell::{Cell, OnceCell, RefCell};
+mod platform;
 
-    use objc2::rc::Retained;
-    use objc2::runtime::{AnyObject, NSObject};
-    use objc2::{MainThreadMarker, MainThreadOnly, class, define_class, msg_send, sel};
-    use objc2_foundation::NSString;
-    use rune::Waker;
-
-    /// `AppKit`'s name for the notification, `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`.
-    const CHANGED: &str = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
-
-    thread_local! {
-        /// The observer AppKit holds weakly, set once on the main thread.
-        static OBSERVER: OnceCell<Retained<Observer>> = const { OnceCell::new() };
-        /// Display-option changes AppKit has posted since launch.
-        static CHANGES: Cell<u64> = const { Cell::new(0) };
-        /// Each window's waker, woken by a change.
-        static WAKERS: RefCell<Vec<Waker>> = const { RefCell::new(Vec::new()) };
-    }
-
-    define_class!(
-        #[unsafe(super(NSObject))]
-        #[thread_kind = MainThreadOnly]
-        #[name = "PhuxRuneDisplayOptions"]
-        struct Observer;
-
-        impl Observer {
-            #[unsafe(method(displayOptionsChanged:))]
-            fn display_options_changed(&self, _note: &AnyObject) {
-                CHANGES.set(CHANGES.get() + 1);
-                WAKERS.with_borrow(|wakers| wakers.iter().for_each(|wake| wake()));
-            }
-        }
-    );
-
-    /// Start listening, once per process, on the main thread.
-    fn observe(mtm: MainThreadMarker) {
-        OBSERVER.with(|cell| {
-            if cell.get().is_some() {
-                return;
-            }
-            // Safety: `Observer` declares no ivars, so `NSObject`'s `init` is
-            // its initializer; `alloc` on the main thread is checked by `mtm`.
-            let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
-            let name = NSString::from_str(CHANGED);
-            // Safety: the shared workspace and its notification center live
-            // for the process; the observer is kept in `OBSERVER` for as
-            // long, and this runs on the main thread (checked by `mtm`).
-            unsafe {
-                let workspace: Retained<AnyObject> =
-                    msg_send![class!(NSWorkspace), sharedWorkspace];
-                let center: Retained<AnyObject> = msg_send![&workspace, notificationCenter];
-                let _: () = msg_send![
-                    &center,
-                    addObserver: &*observer,
-                    selector: sel!(displayOptionsChanged:),
-                    name: &*name,
-                    object: std::ptr::null::<AnyObject>()
-                ];
-            }
-            let _ = cell.set(observer);
-        });
-    }
-
-    /// The change count and the setting, when it may differ from what was
-    /// last `read`. Registers `waker` for the next change.
-    pub(super) fn read(waker: Option<&Waker>, read: Option<u64>) -> Option<(u64, bool)> {
-        let mtm = MainThreadMarker::new()?;
-        observe(mtm);
-        if let Some(waker) = waker {
-            WAKERS.with_borrow_mut(|wakers| {
-                if !wakers.iter().any(|w| std::sync::Arc::ptr_eq(w, waker)) {
-                    wakers.push(waker.clone());
-                }
-            });
-        }
-        let changes = CHANGES.get();
-        if read == Some(changes) {
-            return None;
-        }
-        // Safety: a documented `NSWorkspace` getter, on the main thread.
-        let reduce: bool = unsafe {
-            let workspace: Retained<AnyObject> = msg_send![class!(NSWorkspace), sharedWorkspace];
-            msg_send![&workspace, accessibilityDisplayShouldReduceTransparency]
-        };
-        Some((changes, reduce))
-    }
-}
-
-/// Elsewhere the desktop has no read: transparency stays as it is.
+/// Elsewhere the desktop has no read: transparency and text stay as they are.
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    pub(super) fn read(_waker: Option<&rune::Waker>, _read: Option<u64>) -> Option<(u64, bool)> {
+    pub(super) fn read(
+        _waker: Option<&rune::Waker>,
+        _read: Option<u64>,
+    ) -> Option<(u64, bool, super::ContentSize)> {
         None
     }
 }
@@ -407,6 +355,27 @@ mod tests {
         assert!((xl - 19.0 / 17.0).abs() < 1e-6);
         assert!(ContentSize::AccessibilityMedium.factor() > GRID_CAP);
         assert_eq!(ContentSize::AccessibilityMedium.grid_capped(), GRID_CAP);
+    }
+
+    #[test]
+    fn the_desktop_follows_the_macos_text_size() {
+        let mut desk = desk();
+        for (raw, scale) in [
+            ("XXXL", 1.4),
+            ("XL", 1.1),
+            ("AX3", 1.4),
+            ("XXXS", 1.0),
+            ("DEFAULT", 1.0),
+        ] {
+            desk.set_system_text_size(ContentSize::from_macos(raw));
+            assert_eq!(desk.type_scale(), scale, "{raw}");
+        }
+        let before = version(&desk);
+        assert!(desk.set_system_text_size(ContentSize::from_macos("XXL")));
+        assert_ne!(version(&desk), before, "the type roles grew");
+        assert!(!desk.set_system_text_size(ContentSize::from_macos("XXL")));
+        assert!(desk.set_text_scale(1.4), "the larger of the two wins");
+        assert_eq!(desk.type_scale(), 1.4);
     }
 
     #[test]

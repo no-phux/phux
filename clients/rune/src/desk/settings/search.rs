@@ -55,8 +55,10 @@ impl Desk {
         }
     }
 
+    /// Escape in the search field. A phone clears the search first; on the
+    /// desktop one press closes Settings, whatever was typed or focused.
     pub fn settings_escape(&mut self, tx: &mut Tx) {
-        if self.settings_ui.query.text.is_empty() {
+        if self.phone.is_none() || self.settings_ui.query.text.is_empty() {
             self.settings_dismiss();
         } else {
             self.clear_settings_search(tx);

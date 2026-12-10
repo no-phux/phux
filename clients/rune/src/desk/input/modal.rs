@@ -52,7 +52,12 @@ impl Modal {
                 Shortcut::Copy | Shortcut::Paste | Shortcut::Screenshot | Shortcut::CloseTerminal
             ),
             Self::Onboarding => matches!(action, Shortcut::Palette) || action.works_over_sheets(),
-            Self::Settings => matches!(action, Shortcut::Find) || action.works_over_sheets(),
+            Self::Settings => {
+                matches!(
+                    action,
+                    Shortcut::Find | Shortcut::CloseTerminal | Shortcut::CloseTab
+                ) || action.works_over_sheets()
+            }
             Self::Inbox | Self::Galaxy => action.works_over_sheets(),
             Self::ContextMenu
             | Self::Machines
