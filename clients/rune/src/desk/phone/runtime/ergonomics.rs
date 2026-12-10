@@ -1,12 +1,6 @@
 //! The real phone tree, not a second keyboard layout model.
 use super::*;
-
-fn element(rt: &Runtime<Desk>, key: &str) -> rune::ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("no {key}"))
-}
+use crate::ui::element;
 
 #[test]
 fn ergonomics_pins_arrows_while_special_keys_scroll_and_honors_preferences() {

@@ -1,5 +1,6 @@
 //! Recovery actions remain whole in the Machines sheet, not off its edge.
 use super::*;
+use crate::test_support::drive::inside;
 
 const REMOTE: &str = "studio — builds and reviews";
 const SIZES: [((u32, u32), bool); 4] = [
@@ -75,17 +76,7 @@ fn complete(rt: &Runtime<Desk>, key: &str) {
         .collect();
     assert!(!labels.is_empty(), "must check the actual {key} label");
     for child in labels {
-        contained(child.rect, e.rect);
-    }
-}
-
-fn contained(inner: [f32; 4], outer: [f32; 4]) {
-    for axis in [0, 1] {
-        assert!(
-            inner[axis] >= outer[axis] - 0.5
-                && inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5,
-            "{inner:?} outside {outer:?}"
-        );
+        inside(child.rect, e.rect);
     }
 }
 
@@ -93,7 +84,7 @@ fn reachable(rt: &Runtime<Desk>, key: &str) {
     let e = crate::ui::element(rt, key);
     // Rune hits its presented, clipped rect, not the unscrolled layout target.
     assert!(e.rect[2] >= 44.0 && e.rect[3] >= 44.0, "{e:?}");
-    contained(e.rect, crate::ui::element(rt, "machines-body").visible);
+    inside(e.rect, crate::ui::element(rt, "machines-body").visible);
     for x in [0.5, e.rect[2] / 2.0, e.rect[2] - 0.5] {
         for y in [0.5, e.rect[3] / 2.0, e.rect[3] - 0.5] {
             assert!(rt.contains(key, e.rect[0] + x, e.rect[1] + y));

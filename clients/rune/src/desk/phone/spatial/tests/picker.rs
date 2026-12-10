@@ -1,5 +1,6 @@
 //! Real pane-picker compositions; the same exporter runs before and after.
 use super::*;
+use crate::test_support::drive::within;
 use rune::Runtime;
 
 const LONG_NAME: &str = "Review authentication and reconnect behavior on the build workstation";
@@ -125,13 +126,6 @@ fn reveal(rt: &mut Runtime<Desk>, key: &str) {
     settle_springs(rt);
 }
 
-fn contained(inner: [f32; 4], outer: [f32; 4]) -> bool {
-    inner[0] >= outer[0] - 0.5
-        && inner[1] >= outer[1] - 0.5
-        && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
-        && inner[1] + inner[3] <= outer[1] + outer[3] + 0.5
-}
-
 fn whole_control(rt: &Runtime<Desk>, key: &str) {
     let button = geometry(rt, key);
     let text = geometry(rt, &format!("{key}-text"));
@@ -140,15 +134,15 @@ fn whole_control(rt: &Runtime<Desk>, key: &str) {
         "{key}: {button:?}"
     );
     assert!(
-        contained(text.rect, button.rect),
+        within(text.rect, button.rect),
         "{key}: text {text:?} outside {button:?}"
     );
     assert!(
-        contained(button.rect, button.visible),
+        within(button.rect, button.visible),
         "{key}: incomplete target {button:?}"
     );
     assert!(
-        contained(text.rect, text.visible),
+        within(text.rect, text.visible),
         "{key}: incomplete text {text:?}"
     );
     // A pinned Done sits under the list, in the panel; the rows scroll in it.
@@ -187,7 +181,7 @@ fn picker_rows_fit_and_reveal_whole_targets_without_shrinking_requested_text() {
                     // a whole row to pick as it opens, keyboard or not.
                     let first = geometry(&rt, "phone-pick-@1");
                     assert!(
-                        contained(first.rect, first.visible),
+                        within(first.rect, first.visible),
                         "{size:?}: no whole row above the pinned controls: {first:?}"
                     );
                 }

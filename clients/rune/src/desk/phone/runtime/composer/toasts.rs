@@ -1,5 +1,6 @@
 use super::*;
 use crate::desk::NoticeKind;
+use crate::test_support::drive::within;
 
 const WARNING: &str = "Draft kept. Check the pane before sending again. \
     Read the complete result before repeating a command; an uncertain reply \
@@ -26,22 +27,15 @@ fn arrange(size: (f32, f32), light: bool, large: bool) -> (std::sync::Arc<Client
     (client, rt)
 }
 
-fn contains(outer: [f32; 4], inner: [f32; 4]) -> bool {
-    (0..2).all(|axis| {
-        inner[axis] >= outer[axis] - 0.5
-            && inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5
-    })
-}
-
 fn complete(rt: &Runtime<Desk>, key: &str) {
     let target = element(rt, key);
     assert!(
         target.rect[2] >= 44.0 && target.rect[3] >= 44.0,
         "{target:?}"
     );
-    assert!(contains(target.visible, target.rect), "clipped {target:?}");
+    assert!(within(target.rect, target.visible), "clipped {target:?}");
     assert!(
-        contains(element(rt, "phone-stage").rect, target.rect),
+        within(target.rect, element(rt, "phone-stage").rect),
         "{target:?}"
     );
 }
@@ -110,11 +104,11 @@ fn check_layout(size: (f32, f32), light: bool, large: bool) {
             d.say(kind, WARNING);
         });
         settle_ticks(&mut rt);
-        assert!(contains(stage, element(&rt, "toast").rect));
+        assert!(within(element(&rt, "toast").rect, stage));
         complete(&rt, "toast-close");
         let words = element(&rt, "toast-words");
         assert!(
-            words.rect[3] > 0.0 && contains(stage, words.rect),
+            words.rect[3] > 0.0 && within(words.rect, stage),
             "{words:?}"
         );
         rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
@@ -247,8 +241,8 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
         .into_iter()
         .find(|e| e.text.as_deref() == Some("Turn off notifications"))
         .unwrap();
-    assert!(contains(offer, label.rect), "{label:?}");
-    assert!(contains(label.visible, label.rect), "{label:?}");
+    assert!(within(label.rect, offer), "{label:?}");
+    assert!(within(label.rect, label.visible), "{label:?}");
     let mut bridge = Bridge::default();
     let draft = bridge.snapshot(&rt).text;
     rt.update(|_, tx| tx.focus("toast-offer", false));
@@ -318,13 +312,13 @@ fn phone_toast_reading_position_belongs_to_one_notice_not_the_shared_slot() {
     let first = format!("{}: {WARNING}", crate::machines::LOCAL);
     rt.update(|d, _| d.say(NoticeKind::Error, &first));
     settle_ticks(&mut rt);
-    assert!(contains(
-        element(&rt, "toast").rect,
-        element(&rt, "toast-error").rect
+    assert!(within(
+        element(&rt, "toast-error").rect,
+        element(&rt, "toast").rect
     ));
-    assert!(contains(
-        element(&rt, "toast").rect,
-        element(&rt, "toast-machine").rect
+    assert!(within(
+        element(&rt, "toast-machine").rect,
+        element(&rt, "toast").rect
     ));
     let id = rt.state.toasts().front().unwrap().id;
     rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));

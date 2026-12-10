@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use phux_client_core::grid::{CELL_BOLD, COLOR_KIND_PALETTE, COLOR_KIND_RGB};
-use phux_client_runtime::control::SessionDescriptor;
 use phux_client_runtime::publication::FrameColors;
 use phux_protocol::ids::ResourceId;
 
 use super::screen::{colors, screen_frame};
 use super::{KEPT, Preview, PreviewKey, Previews, typed_spaces};
+use crate::test_support::server::bare_session as session;
 
 fn theme() -> phux_client_runtime::engine::TerminalTheme {
     phux_client_runtime::engine::TerminalTheme {
@@ -25,25 +25,6 @@ fn read(json: &serde_json::Value) -> Arc<phux_client_runtime::publication::GridF
         colors(None, &theme()),
     )
     .expect("a screen")
-}
-
-fn session(id: u32, name: &str) -> SessionDescriptor {
-    SessionDescriptor {
-        id,
-        name: name.into(),
-        attached_client_count: 0,
-        keep_empty: false,
-        created_at_unix_secs: 0,
-        key: None,
-        touched: None,
-        lifetime: None,
-        revision: None,
-        members: 0,
-        arrangement: None,
-        awaiting_organization: false,
-        project: None,
-        project_link: None,
-    }
 }
 
 #[test]

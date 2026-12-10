@@ -481,7 +481,7 @@ mod test_support;
 #[cfg(test)]
 pub(crate) use test_support::{
     element, glass_panels, keyed, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
-    shows,
+    seen, shows,
 };
 
 #[cfg(test)]

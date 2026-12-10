@@ -17,6 +17,18 @@ mod swipe;
 mod switcher;
 mod wheel;
 
+/// The session a swipe went to: the one on its way to the screen, else the
+/// one on it. The bars keep naming the session on screen until its grid
+/// lands.
+fn heading(rt: &Runtime<Desk>) -> Option<String> {
+    let desk = &rt.state;
+    let pending = desk.pending_switch().and_then(|(session, _)| {
+        let topology = desk.connection.topology.as_ref()?;
+        Some(topology.session(session)?.name.clone())
+    });
+    pending.or_else(|| desk.selected_session_name())
+}
+
 /// Whether local session `id` is folded in the view's fold store.
 fn folded(rt: &Runtime<Desk>, id: u32) -> bool {
     crate::ui::sidebar_session_fold(&rt.state, id).is_some_and(|(_, folded)| folded)

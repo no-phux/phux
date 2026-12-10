@@ -7,7 +7,9 @@ use rune::{Env, Runtime};
 
 use crate::desk::updates::Work;
 use crate::desk::{Desk, SettingsCategory};
+use crate::test_support::play;
 use crate::ui::delay::SHOW_AFTER;
+use crate::ui::seen;
 
 fn about() -> Runtime<Desk> {
     let mut rt = crate::test_support::runtime(
@@ -26,19 +28,8 @@ fn about() -> Runtime<Desk> {
     rt
 }
 
-fn play(rt: &mut Runtime<Desk>, seconds: f64) {
-    crate::test_support::play(rt, seconds);
-}
-
 fn top(rt: &Runtime<Desk>, key: &str) -> f32 {
     crate::ui::element(rt, key).rect[1]
-}
-
-fn seen(rt: &Runtime<Desk>, key: &str) -> Option<f32> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .map(|e| e.opacity)
 }
 
 #[test]

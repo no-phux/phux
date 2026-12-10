@@ -1,6 +1,7 @@
 //! Checklist actions in the real Machines sheet, not a button-only harness.
 use super::*;
 use crate::desk::machines::checklist::{Item, Verdict};
+use crate::test_support::drive::inside;
 use crate::test_support::drive::settle_ticks;
 
 mod readability;
@@ -99,25 +100,15 @@ fn fixture(case: Case) -> Runtime<Desk> {
     rt
 }
 
-fn contained(inner: [f32; 4], outer: [f32; 4]) {
-    for axis in [0, 1] {
-        assert!(
-            inner[axis] >= outer[axis] - 0.5
-                && inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5,
-            "{inner:?} outside {outer:?}"
-        );
-    }
-}
-
 fn complete(rt: &Runtime<Desk>, key: &str, case: Case, words: &str) {
     let e = crate::ui::element(rt, key);
     assert!(e.focusable && !e.inert, "{e:?}");
     if case.phone() {
         assert!(e.rect[2] >= 44.0 && e.rect[3] >= 44.0, "{e:?}");
-        contained(e.rect, crate::ui::element(rt, "machines-body").visible);
+        inside(e.rect, crate::ui::element(rt, "machines-body").visible);
     }
-    contained(e.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
-    contained(e.rect, e.visible);
+    inside(e.rect, [0.0, 0.0, rt.viewport.0, rt.viewport.1]);
+    inside(e.rect, e.visible);
     hit_bounds(rt, key);
     labels_fit(rt, key, words);
 }
@@ -157,8 +148,8 @@ fn labels_fit(rt: &Runtime<Desk>, key: &str, words: &str) {
         "must inspect the actual {words} label"
     );
     for label in labels {
-        contained(label.rect, e.rect);
-        contained(label.rect, label.visible);
+        inside(label.rect, e.rect);
+        inside(label.rect, label.visible);
     }
 }
 

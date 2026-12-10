@@ -421,14 +421,14 @@ mod tests {
     use super::*;
     use crate::desk::input::selection::Selected;
 
-    fn press(rt: &mut rune::Runtime<Desk>, keys: &str) {
+    pub(super) fn press(rt: &mut rune::Runtime<Desk>, keys: &str) {
         for c in keys.chars() {
             rt.key(crate::keys::plain(Key::Text(c.to_string())));
             rt.frame(0.0);
         }
     }
 
-    fn selected(rt: &rune::Runtime<Desk>) -> Option<String> {
+    pub(super) fn selected(rt: &rune::Runtime<Desk>) -> Option<String> {
         match rt.state.selected() {
             Selected::Text(text) => Some(text),
             _ => None,

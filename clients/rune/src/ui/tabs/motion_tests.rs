@@ -3,18 +3,9 @@
 
 use super::*;
 use crate::test_support::drive::{TICK, run_frames};
+use crate::test_support::tab;
 use phux_config_core::rune::TabBar;
 use rune::Runtime;
-
-fn tab(i: u8, active: bool) -> Tab {
-    Tab {
-        locked: false,
-        id: [i; 16],
-        name: format!("tab {i}"),
-        resources: Vec::new(),
-        active,
-    }
-}
 
 /// A wide window with `count` tabs in the title bar, the first active,
 /// settled; with Reduce Motion when `still`.

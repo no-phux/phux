@@ -1,6 +1,7 @@
 //! The sideways thumb, painted: a page mid-swipe naming where it goes, the
 //! drawer in the finger's hand, and the drawer open over the blur.
 use super::*;
+use crate::test_support::drive::poll_at;
 use rune::TouchPhase::{Cancelled, Moved, Started};
 
 /// A release batched with several moves: the drawer must follow the final
@@ -69,18 +70,12 @@ fn batched_frames(
     };
     capture(&mut rt, &mut renderer, "idle", 0);
     rt.touch(9, Started, 4.0, y, 1.0);
-    rt.update(|d, tx| {
-        d.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 1.0);
     capture(&mut rt, &mut renderer, "start", 1);
     rt.touch(9, Moved, 24.0, y, 1.016);
     rt.touch(9, Moved, 244.0, y, 1.020);
     rt.touch(9, rune::TouchPhase::Ended, 244.0, y, 1.024);
-    rt.update(|d, tx| {
-        d.poll(1.032, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 1.032);
     capture(&mut rt, &mut renderer, "release", 2);
     run_frames(&mut rt, 6);
     capture(&mut rt, &mut renderer, "release-plus-100ms", 8);
@@ -104,10 +99,7 @@ fn frames(gpu: &rune::render::Gpu, theme: Option<&'static crate::theme::Theme>, 
     let y = stage[1] + stage[3] * 0.5;
     let held = |rt: &mut Runtime<Desk>, from: f32, to: f32, at: f64| {
         rt.touch(9, Started, from, y, at);
-        rt.update(|d, tx| {
-            d.poll(at, tx);
-        });
-        rt.frame(1.0 / 60.0);
+        poll_at(rt, at);
         rt.touch(9, Moved, to, y, at + 0.016);
         rt.update(|d, tx| {
             d.poll(at + 0.016, tx);

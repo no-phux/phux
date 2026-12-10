@@ -10,10 +10,7 @@ use rune::TouchPhase::{Ended, Moved, Started};
 
 fn at(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32, clock: f64) {
     rt.touch(9, phase, x, y, clock);
-    rt.update(|d, tx| {
-        d.poll(clock, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(rt, clock);
 }
 
 #[test]
@@ -28,10 +25,7 @@ fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
     rt.touch(9, Moved, x - 20.0, y, 1.016);
     rt.touch(9, Moved, x - 240.0, y, 1.020);
     rt.touch(9, Ended, x - 240.0, y, 1.024);
-    rt.update(|d, tx| {
-        d.poll(1.032, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 1.032);
     poll(&mut rt);
     settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(5));

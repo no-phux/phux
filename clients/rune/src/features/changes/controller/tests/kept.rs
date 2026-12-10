@@ -8,22 +8,12 @@
 use std::fmt::Write as _;
 
 use super::*;
+use crate::test_support::play;
 use crate::ui::delay::SHOW_AFTER;
+use crate::ui::seen;
 
 fn sheet_h(rt: &Runtime<Desk>) -> f32 {
     crate::ui::element(rt, "changes").rect[3]
-}
-
-/// How visible the element keyed `key` is: `None` when it isn't there.
-fn seen(rt: &Runtime<Desk>, key: &str) -> Option<f32> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .map(|e| e.opacity)
-}
-
-fn play(rt: &mut Runtime<Desk>, seconds: f64) {
-    crate::test_support::play(rt, seconds);
 }
 
 /// The sheet open on two files, the first one's diff shown.

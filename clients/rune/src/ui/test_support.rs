@@ -10,6 +10,15 @@ pub(crate) fn element(rt: &rune::Runtime<Desk>, key: &str) -> rune::ElementInfo 
         .unwrap_or_else(|| panic!("no {key}"))
 }
 
+/// How visible the element keyed `key` is in `rt`'s last frame: `None`
+/// when it isn't there or is on its way out.
+pub(crate) fn seen(rt: &rune::Runtime<Desk>, key: &str) -> Option<f32> {
+    rt.elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .map(|e| e.opacity)
+}
+
 /// Whether any element of `rt`'s last frame says `words`.
 pub(crate) fn shows(rt: &rune::Runtime<Desk>, words: &str) -> bool {
     rt.elements()
@@ -70,23 +79,7 @@ pub(crate) fn offscreen<S>(
     size: (u32, u32),
 ) -> Vec<u8> {
     let target = rune::render::Offscreen::new(&gpu.device, size.0, size.1);
-    renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
-    renderer.prepare(
-        &gpu.device,
-        &gpu.queue,
-        &mut rt.text.atlas,
-        &rt.instances,
-        size,
-    );
-    #[expect(
-        clippy::default_trait_access,
-        reason = "wgpu is not our dependency, so its descriptor is unnamed"
-    )]
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(&mut encoder, &target.view, [0.0; 4]);
-    target.copy(&mut encoder);
-    renderer.submit(&gpu.queue, encoder);
-    target.read(&gpu.device)
+    paint(gpu, renderer, rt, &target, size, [0.0; 4])
 }
 
 /// `rt`'s last frame as the app paints it: blended in sRGB (`App::srgb_blend`,
@@ -117,6 +110,20 @@ pub(crate) fn offscreen_as_app_with_renderer<S>(
 ) -> Vec<u8> {
     let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
     let target = rune::render::Offscreen::with_format(&gpu.device, size.0, size.1, format);
+    let clear = rt.clear_color();
+    paint(gpu, renderer, rt, &target, size, clear)
+}
+
+/// Upload, prepare and draw `rt`'s last frame into `target` over `clear`,
+/// then read it back as RGBA.
+fn paint<S>(
+    gpu: &rune::render::Gpu,
+    renderer: &mut rune::render::Renderer,
+    rt: &mut rune::Runtime<S>,
+    target: &rune::render::Offscreen,
+    size: (u32, u32),
+    clear: [f32; 4],
+) -> Vec<u8> {
     renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
     renderer.prepare(
         &gpu.device,
@@ -130,7 +137,7 @@ pub(crate) fn offscreen_as_app_with_renderer<S>(
         reason = "wgpu is not our dependency, so its descriptor is unnamed"
     )]
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(&mut encoder, &target.view, rt.clear_color());
+    renderer.draw(&mut encoder, &target.view, clear);
     target.copy(&mut encoder);
     renderer.submit(&gpu.queue, encoder);
     target.read(&gpu.device)

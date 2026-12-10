@@ -1,5 +1,6 @@
 //! Whole targets and field-owned touch, not merely 44-point visible fragments.
 use super::*;
+use crate::test_support::drive::inside;
 use crate::ui::element;
 
 fn accessory_scene(
@@ -33,19 +34,6 @@ fn accessory_scene(
     }
     settle_for_snapshot(&mut rt);
     (client, rt)
-}
-
-fn inside(inner: [f32; 4], outer: [f32; 4]) {
-    for axis in [0, 1] {
-        assert!(
-            inner[axis] >= outer[axis] - 0.5,
-            "{inner:?} outside {outer:?}"
-        );
-        assert!(
-            inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5,
-            "{inner:?} outside {outer:?}"
-        );
-    }
 }
 
 fn whole_accessory(rt: &Runtime<Desk>, key: &str) {

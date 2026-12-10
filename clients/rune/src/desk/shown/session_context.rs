@@ -2,6 +2,7 @@
 use super::*;
 use crate::test_support::{
     self,
+    drive::poll_at,
     terminal::{Replica, organized},
 };
 use crate::wire_fixture::outbound;
@@ -59,20 +60,10 @@ fn complete(replica: &Replica, desk: Desk, request: u32) -> rune::Runtime<Desk> 
         })
         .unwrap();
     let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-    rt.update(|desk, tx| {
-        desk.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.shown_resource(), Some(&id(2)));
     assert!(rt.state.connection.pending_spawns.is_empty());
     rt
-}
-
-fn poll(rt: &mut rune::Runtime<Desk>) {
-    rt.update(|desk, tx| {
-        desk.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
 }
 
 #[test]
@@ -172,7 +163,7 @@ fn a_delayed_spawn_after_an_explicit_choice_does_not_steal_session_context() {
         })
         .unwrap();
     let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-    poll(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.shown_resource(), Some(&id(1)));
     assert_eq!(rt.state.selected_session_name().as_deref(), Some("budget"));
     assert!(rt.state.connection.pending_spawns.is_empty());
@@ -202,7 +193,7 @@ fn a_refused_or_old_epoch_spawn_cannot_adopt_a_session() {
             );
         }
         let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-        poll(&mut rt);
+        poll_at(&mut rt, 1.0);
         assert_ne!(rt.state.shown_resource(), Some(&id(2)));
         assert_eq!(replica.client.selected_session(), Some(1));
         assert!(rt.state.connection.pending_spawns.is_empty());
@@ -280,7 +271,7 @@ fn an_unstreamed_spawn_selects_then_opens_its_own_admitted_stream() {
         })
         .unwrap();
     let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-    poll(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(replica.client.selected_session(), Some(2));
     assert_eq!(
         rt.state.connection.wanted.as_ref().map(|(id, _)| id),
@@ -293,7 +284,7 @@ fn an_unstreamed_spawn_selects_then_opens_its_own_admitted_stream() {
         "a successful spawn already admits its stream; no redundant attach"
     );
     crate::wire_fixture::bootstrap(&replica.client, &id(3), [9; 2], [80, 24], b"new terminal");
-    poll(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.shown_resource(), Some(&id(3)));
     assert_eq!(rt.state.selected_session_name().as_deref(), Some("s2"));
 }
@@ -374,7 +365,7 @@ fn retained_and_shown_old_intents_cannot_select_after_an_epoch_replacement() {
         let focused_choice = choice + u64::from(!already_shown);
         assert_eq!(desk.connection.view_choice, focused_choice);
         let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
-        poll(&mut rt);
+        poll_at(&mut rt, 1.0);
         assert_eq!(replica.client.selected_session(), Some(1));
         assert_eq!(rt.state.connection.view_choice, focused_choice);
         assert_no_target_attach(&replica.client);

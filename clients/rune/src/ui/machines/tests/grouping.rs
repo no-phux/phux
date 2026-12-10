@@ -1,5 +1,6 @@
 //! A second host's colour choices stay associated with that host.
 use super::*;
+use crate::test_support::drive::inside;
 
 const REMOTE: &str = "studio — builds and reviews";
 const FORMS: [(&str, (u32, u32), u32); 6] = [
@@ -112,21 +113,11 @@ fn phone_palette_targets_align_with_and_belong_to_their_host() {
                     assert!(choice.rect[2] >= 44.0 && choice.rect[3] >= 44.0);
                     assert_eq!(choice.rect, choice.visible, "{key} is fully revealed");
                     assert!(choice.focused && choice.focus_visible && !choice.inert);
-                    enclosed(choice.rect, group.rect);
+                    inside(choice.rect, group.rect);
                     let [x, y, w, h] = choice.rect;
                     assert!(rt.contains(&key, x + w / 2.0, y + h / 2.0));
                 }
             }
         }
-    }
-}
-
-fn enclosed(inner: [f32; 4], outer: [f32; 4]) {
-    for axis in [0, 1] {
-        assert!(inner[axis] >= outer[axis] - 0.5, "{inner:?}, {outer:?}");
-        assert!(
-            inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5,
-            "{inner:?}, {outer:?}"
-        );
     }
 }

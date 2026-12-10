@@ -70,7 +70,6 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Instant;
 
@@ -78,19 +77,7 @@ mod tests {
     use phux_client_runtime::control::{ControlOptions, Status};
 
     use super::*;
-    use crate::launch::{self, Options};
-
-    fn desk() -> Desk {
-        let options = Options {
-            socket: Some(PathBuf::from("/nowhere/phux.sock")),
-            ..Options::default()
-        };
-        Desk::with_preferences(
-            &launch::resolve(&options),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::desk::link::tests::desk;
 
     #[test]
     fn a_long_absence_redials_and_a_short_one_probes() {

@@ -134,30 +134,7 @@ impl Painter<'_> {
 
     /// `rt`'s last frame, built with `set_srgb_blend(true)`.
     fn as_app(&mut self, rt: &mut Runtime<Desk>, size: (u32, u32)) -> Vec<u8> {
-        let (gpu, renderer) = (self.gpu, &mut self.renderer);
-        let target = rune::render::Offscreen::with_format(
-            &gpu.device,
-            size.0,
-            size.1,
-            rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix(),
-        );
-        renderer.upload_images(&gpu.device, &gpu.queue, &mut rt.images);
-        renderer.prepare(
-            &gpu.device,
-            &gpu.queue,
-            &mut rt.text.atlas,
-            &rt.instances,
-            size,
-        );
-        #[expect(
-            clippy::default_trait_access,
-            reason = "wgpu is not our dependency, so its descriptor is unnamed"
-        )]
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        renderer.draw(&mut encoder, &target.view, rt.clear_color());
-        target.copy(&mut encoder);
-        renderer.submit(&gpu.queue, encoder);
-        target.read(&gpu.device)
+        crate::ui::offscreen_as_app_with_renderer(self.gpu, &mut self.renderer, rt, size)
     }
 }
 

@@ -81,7 +81,7 @@ fn checklist_feedback_and_exact_commands_fit_without_smaller_type() {
         }
         reveal_text(&mut rt, FIX);
         let command = words(&rt, FIX);
-        contained(command.rect, command.visible);
+        inside(command.rect, command.visible);
     }
 }
 

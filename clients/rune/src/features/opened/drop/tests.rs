@@ -8,7 +8,8 @@ use phux_config_core::rune::{TabBar, TitleBar};
 use rune::Runtime;
 
 use super::super::At;
-use crate::desk::{Desk, Tab};
+use crate::desk::Desk;
+use crate::test_support::tab;
 
 /// A folder of its own for `tag`, with a file in it.
 fn scratch(tag: &str) -> PathBuf {
@@ -16,16 +17,6 @@ fn scratch(tag: &str) -> PathBuf {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("notes.txt"), "").unwrap();
     dir
-}
-
-fn tab(i: u8, active: bool) -> Tab {
-    Tab {
-        locked: false,
-        id: [i; 16],
-        name: format!("tab {i}"),
-        resources: Vec::new(),
-        active,
-    }
 }
 
 /// A wide window, its sidebar docked when `sidebar`, else two tabs in the

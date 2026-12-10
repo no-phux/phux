@@ -25,7 +25,8 @@ mod timing;
 const QUIC_REFUSED: &str =
     "mini refused the pairing token (unauthorized); re-pair it with `phux host add mini`";
 
-fn desk() -> Desk {
+/// A window on a socket nothing answers.
+pub(super) fn desk() -> Desk {
     let options = Options {
         socket: Some(PathBuf::from("/nowhere/phux.sock")),
         ..Options::default()

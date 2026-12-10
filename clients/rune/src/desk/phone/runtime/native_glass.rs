@@ -5,6 +5,7 @@
 use super::*;
 use crate::desk::phone::navigation::Page;
 use crate::num;
+use crate::ui::element;
 use serde_json::Value;
 
 const TOP: [&str; 2] = ["phone-back", "phone-more"];
@@ -41,13 +42,6 @@ fn control(rt: &Runtime<Desk>, id: &str) -> Value {
         .into_iter()
         .find(|c| c["id"] == id)
         .unwrap_or_else(|| panic!("no native {id}"))
-}
-
-fn element(rt: &Runtime<Desk>, key: &str) -> rune::ElementInfo {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("no element {key}"))
 }
 
 #[test]

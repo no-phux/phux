@@ -6,13 +6,6 @@ use super::*;
 use rune::Runtime;
 use rune::TouchPhase::{Ended, Moved, Started};
 
-fn tick(rt: &mut Runtime<Desk>, clock: f64) {
-    rt.update(|d, tx| {
-        d.poll(clock, tx);
-    });
-    rt.frame(1.0 / 60.0);
-}
-
 /// A point a few cells into the focused terminal's grid.
 fn in_grid(rt: &Runtime<Desk>) -> (f32, f32) {
     let [x, y] = rt.state.connection.origins[&id(1)];
@@ -42,7 +35,7 @@ fn a_host_timed_coast_keeps_the_display_link_running_until_it_stops() {
         // 1250 pt/s, one host touch every 8 ms, while frames run late.
         let at = (x, y + 10.0 * f32::from(u8::try_from(k).unwrap()));
         host(&mut rt, Moved, at, stamp + 0.008 * f64::from(k));
-        tick(&mut rt, 1.0 + 0.03 * f64::from(k));
+        poll_at(&mut rt, 1.0 + 0.03 * f64::from(k));
     }
     assert!(
         crate::mobile::wants_frames(&rt),
@@ -54,7 +47,7 @@ fn a_host_timed_coast_keeps_the_display_link_running_until_it_stops() {
     let mut clock = 1.2;
     while coasting(&rt) && clock < 8.0 {
         clock += 1.0 / 120.0;
-        tick(&mut rt, clock);
+        poll_at(&mut rt, clock);
         assert_eq!(crate::mobile::wants_frames(&rt), coasting(&rt));
     }
     assert!(!coasting(&rt), "friction or the top of history ends it");

@@ -12,6 +12,7 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 
 use crate::desk::{Desk, input};
 use crate::launch::Resolved;
+use crate::test_support::drive::poll_at;
 
 mod motion;
 
@@ -67,14 +68,6 @@ fn stream(client: &Client, round: u64, says: &str) {
     bootstrap(client, &terminal(), [round; 2], [80, 24], says.as_bytes());
 }
 
-/// One poll and one frame, as the window runs them.
-fn step(rt: &mut rune::Runtime<Desk>) {
-    rt.update(|desk, tx| {
-        desk.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
-}
-
 /// The first row of the terminal on screen, or `None` with nothing painted.
 fn on_screen(rt: &rune::Runtime<Desk>, client: &Client) -> Option<String> {
     let view = rt.state.connection.shown.as_ref()?.view?;
@@ -113,7 +106,7 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 1.0);
     old.with_control(ControlPlane::connection_opened);
     greet(&old);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     rt.update(|desk, tx| {
         desk.poll(12.0, tx);
     });
@@ -128,9 +121,9 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     rt.state.connection.client = Some(replacement.clone());
     replacement.with_control(ControlPlane::connection_opened);
     greet(&replacement);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     stream(&replacement, 2, "recovered");
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &replacement).as_deref(), Some("recovered"));
 }
 
@@ -148,19 +141,16 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
 
     client.with_control(ControlPlane::connection_opened);
     greet(&client);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &client), None, "nothing is streamed yet");
     assert!(rt.find("placeholder-refresh").is_none());
-    rt.update(|desk, tx| {
-        desk.poll(12.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 12.0);
     assert!(
         rt.find("placeholder-refresh").is_some(),
         "a silent stream offers recovery"
     );
     stream(&client, 1, "one");
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
     assert!(
         rt.find("placeholder-refresh").is_none(),
@@ -169,7 +159,7 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
 
     // The socket drops. The screen stays, and input says it can't land.
     client.with_control(|control| control.connection_lost(None));
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.connection.status, Status::Connecting);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
     type_x(&mut rt);
@@ -179,16 +169,16 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     // A new connection: its epoch reopens the view in the same poll, on the
     // replica the runtime kept, so no frame is drawn without the terminal.
     client.with_control(ControlPlane::connection_opened);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
     greet(&client);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(rt.state.connection.status, Status::Attached);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
 
     // The stream resumes into what is on screen, and typing reaches it.
     stream(&client, 2, "\x1b[2J\x1b[Htwo");
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("two"));
     let _ = client.take_outbound();
     type_x(&mut rt);

@@ -10,14 +10,8 @@ use phux_protocol::wire::frame::{Command, CommandValue, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 use crate::desk::Desk;
+use crate::test_support::drive::poll_at;
 use crate::wire_fixture::{answer, outbound as sent};
-
-fn step(rt: &mut rune::Runtime<Desk>) {
-    rt.update(|desk, tx| {
-        desk.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
-}
 
 /// The selected session's inventory, listing `terminals`.
 fn inventory_of(terminals: &[&ResourceId]) -> SessionSnapshot {
@@ -76,7 +70,7 @@ fn listed_but_unstreamed() -> (Arc<phux_client_runtime::Client>, rune::Runtime<D
         inventory.expect("an inventory"),
         CommandValue::State(inventory_of(&[&one])),
     );
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     // The server lists a second terminal, but never streams it here.
     let refresh = client
         .with_control(ControlPlane::refresh_topology)
@@ -86,7 +80,7 @@ fn listed_but_unstreamed() -> (Arc<phux_client_runtime::Client>, rune::Runtime<D
         refresh,
         CommandValue::State(inventory_of(&[&one, &two])),
     );
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     (client, rt)
 }
 
@@ -99,20 +93,17 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         "listed, never streamed"
     );
     rt.update(|desk, _| desk.show(&two.clone(), "work"));
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     let requests = attaches(&client);
     let [(id, request)] = requests.as_slice() else {
         panic!("one stream request: {requests:?}")
     };
     assert_eq!(id, &two);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
     assert!(attaches(&client).is_empty(), "asked once, not every drain");
     // Even a quiet, connected server cannot leave the window in an
     // actionless first-frame wait. Exercise the desktop render path.
-    rt.update(|desk, tx| {
-        desk.poll(10.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(&mut rt, 10.0);
     assert!(rt.find("placeholder-choose-terminal").is_some());
     client
         .feed(FrameKind::CommandResult {
@@ -123,8 +114,8 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
             },
         })
         .unwrap();
-    step(&mut rt);
-    step(&mut rt);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.0);
     assert!(
         attaches(&client).iter().all(|(id, _)| id != &two),
         "draining after a refusal must not resubmit the same request"

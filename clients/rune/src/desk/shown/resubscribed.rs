@@ -11,6 +11,7 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 use crate::desk::Desk;
+use crate::test_support::drive::poll_at;
 use crate::wire_fixture::{answer, bootstrap, outbound as sent};
 
 fn id(n: u32) -> ResourceId {
@@ -81,10 +82,7 @@ fn serve(client: &Client, round: u64, listed: &SessionSnapshot) {
 fn settle(rt: &mut rune::Runtime<Desk>, client: &Client, round: u64, listed: &SessionSnapshot) {
     for _ in 0..4 {
         serve(client, round, listed);
-        rt.update(|desk, tx| {
-            desk.poll(1.0, tx);
-        });
-        rt.frame(1.0 / 60.0);
+        poll_at(rt, 1.0);
     }
 }
 

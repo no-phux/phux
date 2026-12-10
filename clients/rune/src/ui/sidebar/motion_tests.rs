@@ -371,44 +371,18 @@ fn under_reduce_motion_the_selection_moves_at_once() {
 
 /// Session `n` of two, named `s{n}`, with terminals `2n - 1` and `2n`.
 fn session(n: u32) -> (SessionDescriptor, Vec<PaneDescriptor>) {
-    let key = SessionKey::new([u8::try_from(n).unwrap_or_default(); 16]);
+    let key = u8::try_from(n).unwrap_or_default();
     let descriptor = SessionDescriptor {
-        id: n,
-        name: format!("s{n}"),
-        attached_client_count: 1,
-        keep_empty: true,
-        created_at_unix_secs: 0,
-        key,
         touched: None,
-        lifetime: None,
-        revision: None,
-        members: 0,
-        arrangement: None,
-        awaiting_organization: false,
-        project: None,
-        project_link: None,
+        ..crate::test_support::server::session(n, format!("s{n}"), key)
     };
     let panes = [2 * n - 1, 2 * n]
         .into_iter()
         .map(|id| PaneDescriptor {
-            terminal_id: ResourceId::local(id),
-            session_id: n,
-            session_name: format!("s{n}"),
-            cols: 80,
-            rows: 24,
             title: Some(format!("pane {id}")),
-            cwd: None,
             is_focused: id == 1,
-            key: None,
-            revision: None,
             name: Some(format!("pane {id}")),
-            activation: None,
-            exec: None,
-            foreground: None,
-            icon: None,
-            unseen: None,
-            ports: None,
-            parent: None,
+            ..crate::test_support::server::bare_pane(id, n, &format!("s{n}"))
         })
         .collect();
     (descriptor, panes)

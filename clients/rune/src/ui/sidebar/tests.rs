@@ -51,43 +51,18 @@ fn listed_with(dark: bool, parents: &[(u32, u32)]) -> rune::Runtime<Desk> {
     );
     rt.frame(0.0);
     let session = phux_client_runtime::control::SessionDescriptor {
-        id: 1,
-        name: "work".to_owned(),
-        attached_client_count: 1,
-        keep_empty: true,
-        created_at_unix_secs: 0,
-        key: SessionKey::new([1; 16]),
         touched: None,
-        lifetime: None,
-        revision: None,
-        members: 0,
-        arrangement: None,
-        awaiting_organization: false,
-        project: None,
-        project_link: None,
+        ..crate::test_support::server::session(1, "work", 1)
     };
     let panes = (1..=4)
         .map(|id| phux_client_runtime::control::PaneDescriptor {
-            terminal_id: ResourceId::local(id),
-            session_id: 1,
-            session_name: "work".to_owned(),
-            cols: 80,
-            rows: 24,
             title: Some(format!("pane {id}")),
-            cwd: None,
             is_focused: id == 1,
-            key: None,
-            revision: None,
             name: Some(format!("pane {id}")),
-            activation: None,
-            exec: None,
-            foreground: None,
-            icon: None,
-            unseen: None,
-            ports: None,
             parent: (parents.iter())
                 .find(|(child, _)| *child == id)
                 .map(|(_, parent)| ResourceId::local(*parent)),
+            ..crate::test_support::server::bare_pane(id, 1, "work")
         })
         .collect();
     let mut topology = crate::desk::topology(vec![session], panes);

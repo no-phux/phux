@@ -3,7 +3,9 @@
 //! until it takes long enough to notice.
 
 use crate::machines::{Glance, Host};
+use crate::test_support::play;
 use crate::ui::delay::LIST_AFTER;
+use crate::ui::seen;
 use crate::ui::sidebar::tests::listed;
 
 fn host(name: &str, paused: bool) -> Host {
@@ -13,17 +15,6 @@ fn host(name: &str, paused: bool) -> Host {
         ssh_only: false,
         paused,
     }
-}
-
-fn seen(rt: &rune::Runtime<crate::desk::Desk>, key: &str) -> Option<f32> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .map(|e| e.opacity)
-}
-
-fn play(rt: &mut rune::Runtime<crate::desk::Desk>, seconds: f64) {
-    crate::test_support::play(rt, seconds);
 }
 
 #[test]

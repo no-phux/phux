@@ -1,21 +1,7 @@
 use rune::Key;
 
 use super::*;
-use crate::desk::input::selection::Selected;
-
-fn press(rt: &mut rune::Runtime<Desk>, keys: &str) {
-    for c in keys.chars() {
-        rt.key(crate::keys::plain(Key::Text(c.to_string())));
-        rt.frame(0.0);
-    }
-}
-
-fn selected(rt: &rune::Runtime<Desk>) -> Option<String> {
-    match rt.state.selected() {
-        Selected::Text(text) => Some(text),
-        _ => None,
-    }
-}
+use crate::desk::copy_mode::tests::{press, selected};
 
 /// Type `query` in the field `/` or `?` opened, and press Return.
 fn search(rt: &mut rune::Runtime<Desk>, query: &str) {

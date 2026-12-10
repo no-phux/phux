@@ -5,6 +5,7 @@
 use super::*;
 use crate::desk::phone::haptics::Feedback;
 use crate::desk::phone::swipe::Swipe;
+use crate::test_support::drive::poll_at;
 use rune::TouchPhase::{Ended, Moved, Started};
 
 fn scene() -> (std::sync::Arc<Client>, Runtime<Desk>) {
@@ -14,13 +15,6 @@ fn scene() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     (client, rt)
-}
-
-fn tick(rt: &mut Runtime<Desk>, clock: f64) {
-    rt.update(|d, tx| {
-        d.poll(clock, tx);
-    });
-    rt.frame(1.0 / 60.0);
 }
 
 /// Mid-stage, clear of the left edge.
@@ -34,17 +28,17 @@ fn middle(rt: &Runtime<Desk>) -> (f32, f32) {
 fn drag(rt: &mut Runtime<Desk>, (x, y): (f32, f32), steps: &[f32], rest: f64) -> f64 {
     let mut clock = 1.0;
     rt.touch(9, Started, x, y, clock);
-    tick(rt, clock);
+    poll_at(rt, clock);
     for dx in steps {
         clock += 0.016;
         rt.touch(9, Moved, x + dx, y, clock);
-        tick(rt, clock);
+        poll_at(rt, clock);
     }
     clock += rest;
-    tick(rt, clock);
+    poll_at(rt, clock);
     let last = steps.last().copied().unwrap_or_default();
     rt.touch(9, Ended, x + last, y, clock);
-    tick(rt, clock + 0.016);
+    poll_at(rt, clock + 0.016);
     clock
 }
 
@@ -62,12 +56,12 @@ fn batched_moves_release_at_the_last_position_for_sessions_and_the_drawer() {
         let x = if edge { 4.0 } else { middle };
         let sign = if edge { 1.0 } else { -1.0 };
         rt.touch(9, Started, x, y, 1.0);
-        tick(&mut rt, 1.0);
+        poll_at(&mut rt, 1.0);
         // Both moves reach the handlers in one frame, sharing Desk::clock.
         rt.touch(9, Moved, x + sign * 20.0, y, 1.016);
         rt.touch(9, Moved, x + sign * 240.0, y, 1.020);
         rt.touch(9, Ended, x + sign * 240.0, y, 1.024);
-        tick(&mut rt, 1.032);
+        poll_at(&mut rt, 1.032);
         if edge {
             assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
             assert_eq!(heading(&rt), first);
@@ -100,7 +94,7 @@ fn batched_withdrawals_and_cancelled_swipes_do_not_navigate() {
 
 fn at_batched_release(rt: &mut Runtime<Desk>, x: f32, y: f32, sign: f32, cancelled: bool) {
     rt.touch(9, Started, x, y, 1.0);
-    tick(rt, 1.0);
+    poll_at(rt, 1.0);
     let (first, last) = if cancelled {
         (20.0, 240.0)
     } else {
@@ -114,7 +108,7 @@ fn at_batched_release(rt: &mut Runtime<Desk>, x: f32, y: f32, sign: f32, cancell
         Ended
     };
     rt.touch(9, phase, x + sign * last, y, 1.024);
-    tick(rt, 1.032);
+    poll_at(rt, 1.032);
 }
 
 #[test]
@@ -127,9 +121,9 @@ fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
         .expect("a session after the first");
     let (x, y) = middle(&rt);
     rt.touch(9, Started, x, y, 1.0);
-    tick(&mut rt, 1.0);
+    poll_at(&mut rt, 1.0);
     rt.touch(9, Moved, x - 60.0, y, 1.016);
-    tick(&mut rt, 1.016);
+    poll_at(&mut rt, 1.016);
     assert!(swipe(&rt).paging);
     assert!(
         (swipe(&rt).page + 36.0).abs() < 0.01,
@@ -142,21 +136,21 @@ fn past_the_last_tab_a_heavier_pull_steps_over_into_the_next_session() {
     );
     assert!(rt.find("phone-session-peek").is_none(), "no big pill");
     rt.touch(9, Moved, x - 150.0, y, 1.032);
-    tick(&mut rt, 1.032);
+    poll_at(&mut rt, 1.032);
     assert_eq!(
         crate::desk::phone::haptics::Feedback::taken(&mut rt),
         None,
         "a tab's distance is not enough to leave the session"
     );
     rt.touch(9, Moved, x - 240.0, y, 1.048);
-    tick(&mut rt, 1.048);
+    poll_at(&mut rt, 1.048);
     assert_eq!(
         crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Threshold),
         "a firmer detent where lifting crosses over"
     );
     rt.touch(9, Ended, x - 240.0, y, 1.3);
-    tick(&mut rt, 1.3);
+    poll_at(&mut rt, 1.3);
     assert_eq!(heading(&rt).as_deref(), Some(&*next));
     assert_ne!(first, next);
     assert!(!swipe(&rt).paging);
@@ -193,15 +187,15 @@ fn the_first_session_gives_like_a_rubber_band_and_stays() {
     );
     let (x, y) = middle(&rt);
     rt.touch(9, Started, x, y, 1.0);
-    tick(&mut rt, 1.0);
+    poll_at(&mut rt, 1.0);
     rt.touch(9, Moved, x + 200.0, y, 1.016);
-    tick(&mut rt, 1.016);
+    poll_at(&mut rt, 1.016);
     let page = swipe(&rt).page;
     assert!(page > 0.0 && page < 120.0, "{page}: resists past the end");
     assert!(rt.find("phone-page-peek").is_none());
     assert_eq!(crate::desk::phone::haptics::Feedback::taken(&mut rt), None);
     rt.touch(9, Ended, x + 200.0, y, 1.032);
-    tick(&mut rt, 1.032);
+    poll_at(&mut rt, 1.032);
     assert_eq!(heading(&rt), Some(first));
     assert_eq!(swipe(&rt).page, 0.0);
     no_terminal_input(&client);
@@ -213,9 +207,9 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let first = heading(&rt).unwrap();
     let (_, y) = middle(&rt);
     rt.touch(9, Started, 4.0, y, 1.0);
-    tick(&mut rt, 1.0);
+    poll_at(&mut rt, 1.0);
     rt.touch(9, Moved, 64.0, y, 1.016);
-    tick(&mut rt, 1.016);
+    poll_at(&mut rt, 1.016);
     assert_eq!(swipe(&rt).pull, Some(60.0));
     assert!(!swipe(&rt).paging, "the edge pulls, it does not page");
     let list = crate::ui::element(&rt, "phone-navigation-page");
@@ -233,7 +227,7 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
     let thin = frost.opacity;
     assert_eq!(rt.state.phone_page(), None, "not open until lifted");
     rt.touch(9, Moved, 204.0, y, 1.032);
-    tick(&mut rt, 1.032);
+    poll_at(&mut rt, 1.032);
     let thick = crate::ui::element(&rt, "phone-drawer-frost").opacity;
     assert!(thin > 0.0 && thin < thick, "{thin} thickens to {thick}");
     assert_eq!(
@@ -241,7 +235,7 @@ fn the_left_edge_pulls_the_sessions_drawer_in_over_the_terminal() {
         Some(Feedback::Detent)
     );
     rt.touch(9, Ended, 204.0, y, 1.3);
-    tick(&mut rt, 1.3);
+    poll_at(&mut rt, 1.3);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(swipe(&rt).pull, None);
     assert!(!crate::ui::element(&rt, "phone-navigation-page").inert);
@@ -258,12 +252,12 @@ fn a_short_edge_pull_slides_back_and_an_edge_scroll_still_scrolls() {
     assert_eq!(swipe(&rt).pull, None);
     // Down from the edge is a scroll, not the drawer.
     rt.touch(9, Started, 4.0, y, 3.0);
-    tick(&mut rt, 3.0);
+    poll_at(&mut rt, 3.0);
     rt.touch(9, Moved, 10.0, y + 80.0, 3.016);
-    tick(&mut rt, 3.016);
+    poll_at(&mut rt, 3.016);
     assert_eq!(swipe(&rt).pull, None);
     rt.touch(9, Ended, 10.0, y + 80.0, 3.032);
-    tick(&mut rt, 3.5);
+    poll_at(&mut rt, 3.5);
     assert_eq!(rt.state.phone_page(), None);
     no_terminal_input(&client);
 }
@@ -277,15 +271,15 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
         let x = if edge { 4.0 } else { middle };
         let dx = if edge { 200.0 } else { -200.0 };
         rt.touch(9, Started, x, y, 1.0);
-        tick(&mut rt, 1.0);
+        poll_at(&mut rt, 1.0);
         rt.touch(9, Moved, x + dx, y, 1.016);
-        tick(&mut rt, 1.016);
+        poll_at(&mut rt, 1.016);
         assert!(swipe(&rt).paging || swipe(&rt).pull.is_some());
         rt.update(|d, _| assert!(d.reopen_after_reconnect(&client)));
-        tick(&mut rt, 1.1);
+        poll_at(&mut rt, 1.1);
         rt.touch(9, Moved, x + dx, y, 1.2);
         rt.touch(9, Ended, x + dx, y, 1.3);
-        tick(&mut rt, 1.3);
+        poll_at(&mut rt, 1.3);
         assert_eq!(heading(&rt), first, "old page touch");
         assert_eq!(rt.state.phone_page(), None, "old drawer touch");
         assert_eq!(swipe(&rt), &Swipe::default());
@@ -295,11 +289,11 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
         // settled terminal, not on the gap exposed by that animation.
         run_frames(&mut rt, 90);
         rt.touch(10, Started, x, y, 2.0);
-        tick(&mut rt, 2.0);
+        poll_at(&mut rt, 2.0);
         rt.touch(10, Moved, x + dx, y, 2.016);
-        tick(&mut rt, 2.016);
+        poll_at(&mut rt, 2.016);
         rt.touch(10, Ended, x + dx, y, 2.3);
-        tick(&mut rt, 2.3);
+        poll_at(&mut rt, 2.3);
         if edge {
             assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
         } else {
@@ -383,11 +377,11 @@ fn closing_sessions_fades_the_frost_and_the_list_without_flattening_the_glass() 
     let (_client, mut rt) = scene();
     let (_, y) = middle(&rt);
     drag(&mut rt, (4.0, y), &[60.0, 140.0, 220.0], 1.0);
-    tick(&mut rt, 3.0);
+    poll_at(&mut rt, 3.0);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(crate::ui::glass_panels(&rt), 1, "open: one full glass");
     rt.update(|d, _| d.close_phone_navigation());
-    tick(&mut rt, 3.05);
+    poll_at(&mut rt, 3.05);
     for e in rt.elements() {
         if let Some(k @ ("phone-drawer" | "phone-drawer-frost" | "phone-navigation-page")) =
             e.key.as_deref()
@@ -398,7 +392,7 @@ fn closing_sessions_fades_the_frost_and_the_list_without_flattening_the_glass() 
             );
         }
     }
-    tick(&mut rt, 4.0);
+    poll_at(&mut rt, 4.0);
     assert!(rt.find("phone-drawer-frost").is_none(), "gone once settled");
 }
 
@@ -413,12 +407,12 @@ fn the_edge_reaches_a_thumb_landing_just_inside_the_screen() {
     rt.update(|d, _| d.close_phone_navigation());
     run_frames(&mut rt, 90);
     rt.touch(9, Started, 40.0, y, 3.0);
-    tick(&mut rt, 3.0);
+    poll_at(&mut rt, 3.0);
     rt.touch(9, Moved, 100.0, y, 3.016);
-    tick(&mut rt, 3.016);
+    poll_at(&mut rt, 3.016);
     assert!(swipe(&rt).pull.is_none() && swipe(&rt).paging);
     rt.touch(9, rune::TouchPhase::Cancelled, 100.0, y, 3.032);
-    tick(&mut rt, 3.032);
+    poll_at(&mut rt, 3.032);
 }
 
 /// Rebuilds of the view while one finger from `(x, y)` moves 30 times by
@@ -461,16 +455,4 @@ fn a_dragged_page_and_a_pulled_drawer_follow_without_rebuilding() {
     assert!(paging <= 5, "{paging} rebuilds over 30 moves of a page");
     let pulling = rebuilds_over(&mut rt, edge, 4.0, 7.0);
     assert!(pulling <= 5, "{pulling} rebuilds over 30 moves of a pull");
-}
-
-/// The session a swipe went to: the one on its way to the screen, else the
-/// one on it. The bars keep naming the session on screen until its grid
-/// lands.
-fn heading(rt: &Runtime<Desk>) -> Option<String> {
-    let desk = &rt.state;
-    let pending = desk.pending_switch().and_then(|(session, _)| {
-        let topology = desk.connection.topology.as_ref()?;
-        Some(topology.session(session)?.name.clone())
-    });
-    pending.or_else(|| desk.selected_session_name())
 }

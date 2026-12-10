@@ -7,13 +7,6 @@ use phux_protocol::input::mouse::{MouseAction, MouseButton};
 use phux_protocol::wire::frame::FrameKind;
 use rune::Runtime;
 
-fn tick(rt: &mut Runtime<Desk>, clock: f64) {
-    rt.update(|d, tx| {
-        d.poll(clock, tx);
-    });
-    rt.frame(1.0 / 60.0);
-}
-
 /// A point a few cells into the focused terminal's grid.
 fn in_grid(rt: &Runtime<Desk>) -> (f32, f32) {
     let [x, y] = rt.state.connection.origins[&id(1)];
@@ -29,27 +22,27 @@ fn offset(client: &phux_client_runtime::Client, rt: &Runtime<Desk>) -> u64 {
 /// lifted at `lift` on the clock and timed by one more poll.
 fn swipe(rt: &mut Runtime<Desk>, (x, y): (f32, f32), dy: f32, lift: f64) {
     touch(rt, Started, x, y);
-    tick(rt, 1.0);
+    poll_at(rt, 1.0);
     touch(rt, Moved, x, y + dy / 2.0);
-    tick(rt, 1.016);
+    poll_at(rt, 1.016);
     touch(rt, Moved, x, y + dy);
-    tick(rt, 1.032);
+    poll_at(rt, 1.032);
     touch(rt, Ended, x, y + dy);
-    tick(rt, lift);
+    poll_at(rt, lift);
 }
 
 /// As `swipe`, but the finger rests a second before it lifts at `lift`:
 /// a lift's speed is the touches' own, so only a rest throws nothing.
 fn swipe_and_rest(rt: &mut Runtime<Desk>, (x, y): (f32, f32), dy: f32, lift: f64) {
     touch(rt, Started, x, y);
-    tick(rt, 1.0);
+    poll_at(rt, 1.0);
     touch(rt, Moved, x, y + dy / 2.0);
-    tick(rt, 1.016);
+    poll_at(rt, 1.016);
     touch(rt, Moved, x, y + dy);
-    tick(rt, 1.032);
-    tick(rt, 2.032);
+    poll_at(rt, 1.032);
+    poll_at(rt, 2.032);
     touch(rt, Ended, x, y + dy);
-    tick(rt, lift);
+    poll_at(rt, lift);
 }
 
 fn coasting(rt: &Runtime<Desk>) -> bool {
@@ -78,7 +71,7 @@ fn a_drag_scrolls_history_and_a_quick_lift_coasts_on_then_stops() {
     let mut clock = 1.04;
     while coasting(&rt) && clock < 6.0 {
         clock += 0.016;
-        tick(&mut rt, clock);
+        poll_at(&mut rt, clock);
     }
     assert!(!coasting(&rt), "friction or the top of history ends it");
     assert!(
@@ -95,16 +88,16 @@ fn a_rest_forgets_the_drags_speed_whatever_the_lift_adds() {
     let (client, mut rt) = fixture(true);
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
-    tick(&mut rt, 1.0);
+    poll_at(&mut rt, 1.0);
     touch(&mut rt, Moved, x, y + 40.0);
-    tick(&mut rt, 1.016);
+    poll_at(&mut rt, 1.016);
     touch(&mut rt, Moved, x, y + 80.0);
-    tick(&mut rt, 1.032);
+    poll_at(&mut rt, 1.032);
     // A second at rest, then the roll-off a lifting finger makes.
-    tick(&mut rt, 2.0);
+    poll_at(&mut rt, 2.0);
     touch(&mut rt, Moved, x, y + 82.0);
     touch(&mut rt, Ended, x, y + 82.0);
-    tick(&mut rt, 2.016);
+    poll_at(&mut rt, 2.016);
     assert!(!coasting(&rt));
     no_input(&client);
 }
@@ -120,7 +113,7 @@ fn a_touch_that_catches_a_coast_stops_it_and_is_not_a_tap() {
     assert!(!coasting(&rt));
     let caught = offset(&client, &rt);
     touch(&mut rt, Ended, at.0, at.1);
-    tick(&mut rt, 1.2);
+    poll_at(&mut rt, 1.2);
     assert_eq!(offset(&client, &rt), caught);
     assert!(
         !rt.state.phone.as_ref().unwrap().keyboard,
@@ -196,15 +189,15 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     let (client, mut rt) = fixture(true);
     let (x, y) = in_grid(&rt);
     touch(&mut rt, Started, x, y);
-    tick(&mut rt, 1.0);
-    tick(&mut rt, 1.2);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.2);
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
     let engine = client.engine().unwrap();
     assert!(
         engine.view_selection_text(view).is_err(),
         "not held long enough yet"
     );
-    tick(&mut rt, 1.4);
+    poll_at(&mut rt, 1.4);
     assert_eq!(
         crate::desk::phone::haptics::Feedback::taken(&mut rt),
         Some(Feedback::Hold)
@@ -217,7 +210,7 @@ fn a_hold_selects_by_words_and_lifting_copies_the_selection() {
     // A long stationary hold must keep the terminal's selection gesture,
     // not become a second, competing context-menu gesture.
     rt.frame(0.65);
-    tick(&mut rt, 1.7);
+    poll_at(&mut rt, 1.7);
     assert!(rt.state.pointer.menu.is_none());
     let tail = offset(&client, &rt);
     touch(&mut rt, Moved, x + 90.0, y + 17.0);
@@ -243,8 +236,8 @@ fn a_hold_on_a_url_copies_it_with_its_scheme() {
     let m = rt.state.metrics();
     let (x, y) = (x + 14.5 * m.cell_w, y + 0.5 * m.cell_h);
     touch(&mut rt, Started, x, y);
-    tick(&mut rt, 1.0);
-    tick(&mut rt, 1.4);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.4);
     touch(&mut rt, Ended, x, y);
     let copied = rt.copy_request.take().expect("lifting copies");
     assert_eq!(copied.content().text(), "https://phux.sh/a");
@@ -260,11 +253,11 @@ fn a_hold_hands_a_tracking_program_its_drag_unless_shift_is_latched() {
     poll(&mut rt);
     let (x, y) = in_grid(&rt);
     let hold_and_drag = |rt: &mut Runtime<Desk>, at: f64| {
-        tick(rt, at);
+        poll_at(rt, at);
         touch(rt, Started, x, y);
-        tick(rt, at + 0.4);
+        poll_at(rt, at + 0.4);
         rt.frame(0.65);
-        tick(rt, at + 0.7);
+        poll_at(rt, at + 0.7);
         assert!(rt.state.pointer.menu.is_none());
         touch(rt, Moved, x + 90.0, y + 17.0);
         touch(rt, Ended, x + 90.0, y + 17.0);
@@ -297,8 +290,8 @@ fn reconnect_releases_selection_and_program_holds_once_without_copying() {
         }
         let (x, y) = in_grid(&rt);
         touch(&mut rt, Started, x, y);
-        tick(&mut rt, 1.0);
-        tick(&mut rt, 1.4);
+        poll_at(&mut rt, 1.0);
+        poll_at(&mut rt, 1.4);
         let before = mice(&outbound(&client));
         if tracking {
             assert_eq!(before, [(MouseAction::Press, MouseButton::Left)]);
@@ -322,7 +315,7 @@ fn reconnect_releases_selection_and_program_holds_once_without_copying() {
         assert_eq!(released, expected);
         touch(&mut rt, Moved, x + 90.0, y + 17.0);
         touch(&mut rt, Ended, x + 90.0, y + 17.0);
-        tick(&mut rt, 1.7);
+        poll_at(&mut rt, 1.7);
         assert!(rt.copy_request.is_none(), "a cancelled hold copies nothing");
         no_input(&client);
     }
@@ -363,7 +356,7 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
     let held = |rt: &mut Runtime<Desk>| crate::desk::phone::haptics::Feedback::taken(rt);
     // The first poll after the touch is already past the hold.
     touch(&mut rt, Started, x, y);
-    tick(&mut rt, 1.36);
+    poll_at(&mut rt, 1.36);
     assert!(held(&mut rt).is_some());
     // Left mid-hold (the app resigned, a sheet took the pointer): the
     // selection ends where it was, and nothing is copied.
@@ -375,10 +368,10 @@ fn a_hold_is_timed_from_the_touch_and_never_fires_for_a_finger_that_is_gone() {
 
     // Its pane left the screen under a still finger: Rune drops the press
     // without a release, and the hold must not fire on the pane behind.
-    tick(&mut rt, 2.0);
+    poll_at(&mut rt, 2.0);
     touch(&mut rt, Started, x, y);
     rt.update(|d, _| d.focus_pane(&id(2)));
-    tick(&mut rt, 2.5);
+    poll_at(&mut rt, 2.5);
     assert_eq!(held(&mut rt), None);
     assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
     assert_eq!(focus(&rt), id(2));
@@ -422,10 +415,10 @@ fn a_holds_lift_offers_paste_there_even_over_blank_cells() {
     // Far right of a blank row: nothing to copy, still somewhere to paste.
     let (x, y) = (left + 300.0, top + 400.0);
     touch(&mut rt, Started, x, y);
-    tick(&mut rt, 1.0);
-    tick(&mut rt, 1.4);
+    poll_at(&mut rt, 1.0);
+    poll_at(&mut rt, 1.4);
     touch(&mut rt, Ended, x, y);
-    tick(&mut rt, 1.5);
+    poll_at(&mut rt, 1.5);
     assert!(rt.copy_request.take().is_none(), "blank cells copy nothing");
     let [mx, my] = rt
         .state

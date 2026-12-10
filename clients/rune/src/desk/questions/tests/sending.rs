@@ -3,21 +3,12 @@
 
 use super::*;
 use crate::activity::Ask;
+use crate::test_support::play;
 use crate::ui::delay::{SHOW_AFTER, SLOW_AFTER};
-
-fn opacity(rt: &rune::Runtime<Desk>, key: &str) -> Option<f32> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .map(|e| e.opacity)
-}
+use crate::ui::seen;
 
 fn width(rt: &rune::Runtime<Desk>, key: &str) -> f32 {
     crate::ui::element(rt, key).rect[2]
-}
-
-fn run(rt: &mut rune::Runtime<Desk>, seconds: f64) {
-    crate::test_support::play(rt, seconds);
 }
 
 #[test]
@@ -42,7 +33,7 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         (480.0, 400.0),
         rune::Env::new(true, crate::test_support::SCALE),
     );
-    run(&mut rt, 0.5);
+    play(&mut rt, 0.5);
     let owner = rt
         .state
         .inbox
@@ -63,7 +54,7 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
         questions.status.insert(owner.clone(), SUBMITTING.into());
         questions.sent_from.insert(owner, from);
     });
-    run(&mut rt, 0.05);
+    play(&mut rt, 0.05);
     assert_eq!(
         crate::ui::element(&rt, &yes).label.as_deref(),
         Some("Sending…")
@@ -75,24 +66,20 @@ fn the_button_that_sent_an_answer_says_so_in_its_place() {
     );
     let spinner = format!("{yes}-sending");
     assert_eq!(
-        opacity(&rt, &spinner),
+        seen(&rt, &spinner),
         Some(0.0),
         "no spinner for a quick answer"
     );
-    assert_eq!(opacity(&rt, "question-sending-slow"), Some(0.0));
-    run(&mut rt, SHOW_AFTER + 0.3);
+    assert_eq!(seen(&rt, "question-sending-slow"), Some(0.0));
+    play(&mut rt, SHOW_AFTER + 0.3);
     assert!(
-        opacity(&rt, &spinner).is_some_and(|o| o > 0.9),
+        seen(&rt, &spinner).is_some_and(|o| o > 0.9),
         "then the spinner"
     );
-    assert_eq!(
-        opacity(&rt, "question-sending-slow"),
-        Some(0.0),
-        "no line yet"
-    );
-    run(&mut rt, SLOW_AFTER);
+    assert_eq!(seen(&rt, "question-sending-slow"), Some(0.0), "no line yet");
+    play(&mut rt, SLOW_AFTER);
     assert!(
-        opacity(&rt, "question-sending-slow").is_some_and(|o| o > 0.9),
+        seen(&rt, "question-sending-slow").is_some_and(|o| o > 0.9),
         "a slow agent earns a line"
     );
     assert!(!crate::ui::shows(&rt, "ACP"), "no protocol names");

@@ -1,5 +1,6 @@
 //! A whole readable row, its actual hit path and unchanged action ownership.
 use super::*;
+use crate::test_support::drive::inside;
 use crate::ui::element;
 
 const ACTIONS: [&str; 14] = [
@@ -18,19 +19,6 @@ const ACTIONS: [&str; 14] = [
     "phone-action-CloseTab",
     "phone-action-CloseSession",
 ];
-
-fn inside(inner: [f32; 4], outer: [f32; 4]) {
-    for axis in [0, 1] {
-        assert!(
-            inner[axis] >= outer[axis] - 0.5,
-            "{inner:?} outside {outer:?}"
-        );
-        assert!(
-            inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5,
-            "{inner:?} outside {outer:?}"
-        );
-    }
-}
 
 fn readable(rt: &Runtime<Desk>, key: &str) {
     let control = element(rt, key);

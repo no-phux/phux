@@ -168,6 +168,17 @@ pub(crate) fn settings_window() -> Desk {
     desk
 }
 
+/// An empty, unlocked tab `i`, named after it.
+pub(crate) fn tab(i: u8, active: bool) -> crate::desk::Tab {
+    crate::desk::Tab {
+        locked: false,
+        id: [i; 16],
+        name: format!("tab {i}"),
+        resources: Vec::new(),
+        active,
+    }
+}
+
 pub(crate) fn input_fixture() -> (Arc<Client>, Runtime<Desk>) {
     input_fixture_showing("")
 }

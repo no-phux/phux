@@ -198,14 +198,12 @@ pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
+/// One poll at the fixture's clock, then a frame.
 pub(super) fn poll(rt: &mut Runtime<Desk>) {
-    rt.update(|d, tx| {
-        d.poll(1.0, tx);
-    });
-    rt.frame(1.0 / 60.0);
+    poll_at(rt, 1.0);
 }
 
-pub(super) use crate::test_support::drive::settle_springs;
+pub(super) use crate::test_support::drive::{poll_at, settle_springs};
 
 pub(super) fn focus(rt: &Runtime<Desk>) -> ResourceId {
     rt.state.connection.shown.as_ref().unwrap().resource.clone()

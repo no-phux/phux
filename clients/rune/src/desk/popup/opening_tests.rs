@@ -4,22 +4,11 @@
 
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
-use rune::Runtime;
 
-use crate::desk::Desk;
+use crate::test_support::play;
 use crate::test_support::terminal::Replica;
 use crate::ui::delay::SHOW_AFTER;
-
-fn play(rt: &mut Runtime<Desk>, seconds: f64) {
-    crate::test_support::play(rt, seconds);
-}
-
-fn seen(rt: &Runtime<Desk>, key: &str) -> Option<f32> {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .map(|e| e.opacity)
-}
+use crate::ui::seen;
 
 #[test]
 fn the_box_opens_on_the_panes_card_and_its_grid_fades_in() {

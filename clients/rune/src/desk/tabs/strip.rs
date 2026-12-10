@@ -135,18 +135,8 @@ fn tab_in_strip([x, y, w, h]: [f32; 4], [left, top, width, height]: [f32; 4]) ->
 
 #[cfg(test)]
 mod tests {
-    use crate::desk::tabs::Tab;
+    use crate::test_support::tab;
     use phux_config_core::rune::TabBar;
-
-    fn tab(i: u8, active: bool) -> Tab {
-        Tab {
-            locked: false,
-            id: [i; 16],
-            name: format!("tab {i}"),
-            resources: Vec::new(),
-            active,
-        }
-    }
 
     #[test]
     fn the_panes_ride_the_drawer_only_while_the_row_moves() {

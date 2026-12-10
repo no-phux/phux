@@ -28,6 +28,15 @@ pub(crate) fn run_frames(rt: &mut Runtime<Desk>, n: u32) {
     settle_frames(rt, n, TICK);
 }
 
+/// The window's poll at `clock`, then one 60 Hz frame, as the window runs
+/// them.
+pub(crate) fn poll_at(rt: &mut Runtime<Desk>, clock: f64) {
+    rt.update(|d, tx| {
+        d.poll(clock, tx);
+    });
+    rt.frame(TICK);
+}
+
 /// Two 60 Hz frames: a touch or a key lands and its view is rebuilt.
 pub(crate) fn settle_ticks(rt: &mut Runtime<Desk>) {
     run_frames(rt, 2);
@@ -55,6 +64,20 @@ pub(crate) fn settle_layout(rt: &mut Runtime<Desk>) {
         rt.update(|_, _| {});
         rt.frame(1.0);
     }
+}
+
+/// Whether `inner` lies within `outer`, give or take half a point of
+/// rounding.
+pub(crate) fn within(inner: [f32; 4], outer: [f32; 4]) -> bool {
+    (0..2).all(|axis| {
+        inner[axis] >= outer[axis] - 0.5
+            && inner[axis] + inner[axis + 2] <= outer[axis] + outer[axis + 2] + 0.5
+    })
+}
+
+/// Assert [`within`].
+pub(crate) fn inside(inner: [f32; 4], outer: [f32; 4]) {
+    assert!(within(inner, outer), "{inner:?} outside {outer:?}");
 }
 
 /// Where `key` was drawn in the last frame.
