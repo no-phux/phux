@@ -58,9 +58,10 @@ pub(crate) struct SnapshotArgs {
     #[usage(long, conflicts("--cells", "--scrollback", "--tail", "--unwrap"))]
     pub(crate) rendered: bool,
 
-    /// Render through the server's formatter: `html` for inline-styled
-    /// markup, `vt` for re-playable escape sequences, written verbatim to
-    /// stdout. `--json` emits the document with `rendered` populated.
+    /// `text` is the default. `html` (inline-styled markup) and `vt`
+    /// (re-playable escape sequences) render through the server's formatter,
+    /// verbatim to stdout; `--json` emits the document with `rendered`
+    /// populated.
     #[usage(
         long,
         value_enum,

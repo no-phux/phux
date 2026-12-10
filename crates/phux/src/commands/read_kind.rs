@@ -156,12 +156,9 @@ pub(crate) async fn wait_document(
             outln!("{}", read::document_json(&document));
             ExitCode::SUCCESS
         }
-        Ok(DocumentWait::TimedOut { reads }) => json_err::Refusal::new(
+        Ok(DocumentWait::TimedOut { .. }) => json_err::Refusal::new(
             codes::TIMED_OUT,
-            format!(
-                "wait timed out after {reads} {} of {id}",
-                if reads == 1 { "document" } else { "documents" }
-            ),
+            format!("wait timed out: {}", super::wait::missed(&id, condition)),
             "raise `--timeout`, or read it with `phux snapshot` to see why the condition \
                  never held",
             EXIT_WAIT_TIMEOUT,

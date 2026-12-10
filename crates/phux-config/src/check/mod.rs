@@ -178,7 +178,7 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
             Fault::BadValue
         };
         let key_path = err.path().to_string();
-        let message = message.to_owned();
+        let message = phux_config_core::plain_message(message);
 
         // An unremovable finding would be rediscovered forever: stop instead.
         if !remove_at(&mut merged, &segments) {

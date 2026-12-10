@@ -76,7 +76,7 @@ pub(crate) fn run_snapshot(
     let cells = read.cells;
     let unwrap = read.unwrap;
     let tail = read.tail;
-    let format = read.format;
+    let format = rendered_format(read);
 
     rt.block_on(async move {
         let terminal_id = match terminal_or_document(&socket_path, &selector, read, json).await {
@@ -137,6 +137,11 @@ pub(crate) fn run_snapshot(
     })
 }
 
+/// The server-side rendering asked for; `--format text` is the plain read.
+fn rendered_format(read: &ReadOpts) -> Option<SnapshotFormat> {
+    read.format.filter(|format| *format != SnapshotFormat::Text)
+}
+
 /// Resolve the target and dispatch on its kind ([`phux_client::read`]):
 /// `Continue` with a Terminal to read as a screen, or `Break` once a
 /// document is read or the target is refused.
@@ -159,7 +164,7 @@ async fn terminal_or_document(
         ("--cells", read.cells),
         ("--tail", read.tail.is_some()),
         ("--unwrap", read.unwrap),
-        ("--format", read.format.is_some()),
+        ("--format", rendered_format(read).is_some()),
     ];
     if let Err(err) = phux_client::read::terminal_only(&resolved, route, &terminal_flags) {
         return ControlFlow::Break(read_kind::terminal_only(json, &err));

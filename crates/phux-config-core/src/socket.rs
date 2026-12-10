@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use crate::{guard, instance};
 
+mod denied;
 mod path_len;
+pub use denied::denied_remedy;
 pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 
 /// Resolve the default Unix-domain-socket path.
@@ -32,8 +34,7 @@ pub use path_len::{MAX_SOCKET_PATH_LEN, path_too_long, path_too_long_message};
 #[cfg(not(windows))]
 pub fn default_socket_path() -> PathBuf {
     let dev = instance::build_kind() == instance::BuildKind::Dev;
-    inherited_socket(std::env::var_os("PHUX_SOCKET"), dev)
-        .unwrap_or_else(|| instance::runtime_dir().join("phux.sock"))
+    inherited_socket(std::env::var_os("PHUX_SOCKET"), dev).unwrap_or_else(profile_socket_path)
 }
 
 /// A native Windows runtime path, not an inherited Linux coordinator socket.
@@ -41,7 +42,21 @@ pub fn default_socket_path() -> PathBuf {
 #[must_use]
 #[cfg(windows)]
 pub fn default_socket_path() -> PathBuf {
+    profile_socket_path()
+}
+
+/// This profile's socket with no `$PHUX_SOCKET`: where a server started by
+/// the init system listens unless its unit pins another path.
+#[must_use]
+pub fn profile_socket_path() -> PathBuf {
     instance::runtime_dir().join("phux.sock")
+}
+
+/// Whether two paths name one socket, through symlinked directories (`/tmp`
+/// is `/private/tmp` on macOS).
+#[must_use]
+pub fn same_socket(a: &Path, b: &Path) -> bool {
+    guard::same_path(a, b)
 }
 
 #[cfg(not(windows))]

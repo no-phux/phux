@@ -16,9 +16,15 @@ mod machine_policy;
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the server log.
 pub(super) fn broken_config_message(path: &Path, err: &impl std::fmt::Display) -> String {
+    let path = path.display().to_string();
+    let err = err.to_string();
+    // Most config errors open with the path the first line already names.
+    let detail = err
+        .strip_prefix(&path)
+        .and_then(|rest| rest.strip_prefix(": "))
+        .unwrap_or(&err);
     format!(
-        "server: cannot start: config at {} failed to load\n  {err}\nrun `phux config check`",
-        path.display()
+        "server: cannot start: config at {path} failed to load\n  {detail}\nrun `phux config check`"
     )
 }
 
