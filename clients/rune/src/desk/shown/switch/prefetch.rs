@@ -45,8 +45,9 @@ impl Desk {
     pub fn hover_session(&mut self, name: &str, over: bool, tx: &mut Tx) {
         let ahead = &mut self.connection.opening.switch.ahead;
         if over {
-            // Coming on only starts the dwell: nothing drawn changes.
-            tx.live_only();
+            // Coming on only starts the dwell. Not live-only: a stream's
+            // frame can land in the same commit and change what the stage
+            // draws, which the live-only check reads as this handler's doing.
             ahead.hover = Some((name.to_owned(), self.clock));
             tx.wake_after(Duration::from_secs_f64(DWELL));
             return;
