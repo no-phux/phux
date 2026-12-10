@@ -79,7 +79,21 @@ test("the split preserves real native, trust, transport and signed-byte qualific
     '"$PWD/target/debug/phux"',
   ])
     expect(ios).toContain(command);
-  expect(ios.match(/cargo xtask ios qualify/g)?.length).toBe(2);
+  const journeys = ios
+    .replaceAll("\\\n", " ")
+    .split("\n")
+    .filter((line) => line.trimStart().startsWith("cargo xtask ios qualify "))
+    .map((line) => ({
+      openCode: line.includes('--opencode "$opencode"'),
+      wss: line.includes("--transport wss"),
+      out: line.match(/--out "\$RUNNER_TEMP\/ios-qualification\/([^"]+)"/)?.[1],
+    }));
+  expect(journeys).toEqual([
+    { openCode: false, wss: false, out: "quic" },
+    { openCode: false, wss: true, out: "wss" },
+    { openCode: true, wss: false, out: "opencode-quic" },
+    { openCode: true, wss: true, out: "opencode-wss" },
+  ]);
   const desktop = steps(action("rune-host")).map(run).join("\n");
   for (const command of [
     "cargo test --locked --all-features",
