@@ -101,6 +101,24 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
     }
 }
 
+/// `phux pair --json` reports a mint it refuses (here: no server to ask
+/// which listener is bound) as the contract line, not prose.
+#[test]
+fn pair_json_refuses_with_one_contract_line() {
+    let tmp = TempDir::new().expect("tempdir");
+    let sock = &abandoned_socket(tmp.path());
+    let tokens = tmp.path().join("tokens");
+    let tokens = tokens.to_str().expect("utf-8 temp path");
+    let args = ["pair", "--json", "--tokens", tokens, "--socket", sock];
+    let doc = assert_json_error_contract(&args, None, "cli_error", 1);
+    assert!(
+        doc["error"]["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("pair: ")),
+        "{doc}"
+    );
+}
+
 #[test]
 fn ctx_verbs_keep_their_prose_without_json() {
     let tmp = TempDir::new().expect("tempdir");

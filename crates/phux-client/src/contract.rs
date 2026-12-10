@@ -230,11 +230,7 @@ pub fn transport_refusal(
 /// so scripts that match the code keep working.
 #[must_use]
 pub fn awaiting_restore(target: &str, session: &str) -> Refusal {
-    let restore = if session.contains(char::is_whitespace) {
-        format!("phux restore '{session}'")
-    } else {
-        format!("phux restore {session}")
-    };
+    let restore = format!("phux restore {}", session_arg(session));
     Refusal::new(
         codes::NO_SUCH_TARGET,
         format!(
@@ -243,6 +239,55 @@ pub fn awaiting_restore(target: &str, session: &str) -> Refusal {
         ),
         format!("run `{restore}` to start its panes again, then retry"),
     )
+}
+
+/// The refusal for a target in a session none of whose panes runs.
+///
+/// The session is still listed ([`crate::org::OrgInventory::stopped_session`]),
+/// so "no such target" would contradict `phux ls`. Still `no_such_target`,
+/// so scripts that match the code keep working. `pane` is a pane
+/// `phux relaunch` can start again, when the session kept one.
+#[must_use]
+pub fn no_running_pane(session: &str, pane: Option<&crate::org::StoppedPane>) -> Refusal {
+    let arg = session_arg(session);
+    let (why, remedy) = pane.map_or_else(
+        || {
+            (
+                "its program exited",
+                format!(
+                    "remove it with `phux rm {arg}`, then start a new one with `phux new -s {arg}`"
+                ),
+            )
+        },
+        |pane| {
+            (
+                if pane.failed {
+                    "its program failed to start"
+                } else {
+                    "its program exited"
+                },
+                format!(
+                    "start it again with `phux relaunch {}`, or close the session with \
+                     `phux kill {arg} --yes`",
+                    pane.key
+                ),
+            )
+        },
+    );
+    Refusal::new(
+        codes::NO_SUCH_TARGET,
+        format!("session {session} has no running pane ({why})"),
+        remedy,
+    )
+}
+
+/// A session name as one shell word: quoted only when it has whitespace.
+fn session_arg(session: &str) -> String {
+    if session.contains(char::is_whitespace) {
+        format!("'{session}'")
+    } else {
+        session.to_owned()
+    }
 }
 
 /// The refusal for a selector that matched nothing; `target` is `None` for

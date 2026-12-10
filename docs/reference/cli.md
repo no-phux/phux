@@ -9336,7 +9336,8 @@ Flags:
                             usage error (exit 2).
       --timeout <DURATION>  Give up after this long (exit 124). A bare number is
                             seconds. Subscribing always gets at least 2s.
-                            Default: stream until EOF or Ctrl-C.
+                            Default: stream until Ctrl-C (exit 0); a server that
+                            stops or restarts ends the watch with exit 1.
       --after <CURSOR>      Resume from the cursor a previous run printed as its
                             last stderr line: events the server still holds
                             since then are replayed first.
