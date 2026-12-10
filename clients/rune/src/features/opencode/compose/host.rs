@@ -6,7 +6,7 @@ use opencode_kit::model::{Attachment, Pending};
 use opencode_kit::prompt::Prompt;
 use rune::{El, FileDialogOptions, Key, KeyEvent, TextEdit, Tx, col, row, spacer, text};
 use session_view::TimelineHost;
-use session_view::composer::{ComposerHost, attach_button};
+use session_view::composer::{self, ComposerHost, attach_button};
 use session_view::dock::{self, DockHost};
 use session_view::palette::Pal;
 use session_view::pickers::PickerHost;
@@ -116,7 +116,7 @@ impl ComposerHost for Desk {
     /// `+`, then the agent, model and effort the next prompt runs with.
     fn composer_toolbar_items(&self, p: &Pal, _scope: &str, _queues: bool) -> Vec<El> {
         if self.phone.is_some() {
-            return Vec::new();
+            return phone_actions(self, p);
         }
         let mut items = vec![attach_button::<Self>(p)];
         items.extend(session_view::pickers::view::triggers(self, p));
@@ -262,6 +262,56 @@ impl ComposerHost for Desk {
 
     fn composer_face_transition(&self) -> rune::Transition {
         dock::face_transition(self.knobs())
+    }
+}
+
+fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
+    let Some(session) = desk.active_session_id() else {
+        return Vec::new();
+    };
+    let compose = &desk.features.opencode.compose;
+    let can_send = composer::ready(desk) && !compose.sending(session);
+    let mut items = vec![spacer()];
+    if desk.composer_busy() {
+        items.push(phone_action(
+            p,
+            "opencode-phone-stop",
+            "Stop",
+            dock::Variant::Neutral,
+            !compose.stopping(session),
+            composer::stop_from_click::<Desk>,
+        ));
+    }
+    items.push(phone_action(
+        p,
+        "opencode-phone-send",
+        "Send",
+        dock::Variant::Submit,
+        can_send,
+        |d, tx| {
+            composer::record_send_click(d);
+            d.composer_send(tx);
+        },
+    ));
+    items
+}
+
+fn phone_action(
+    p: &Pal,
+    key: &str,
+    label: &str,
+    variant: dock::Variant,
+    enabled: bool,
+    action: fn(&mut Desk, &mut Tx),
+) -> El {
+    let touch_min = phux_design::tokens::SPACE.touch_min;
+    let button = dock::button(p, key, label, variant, None, enabled)
+        .min_w(touch_min)
+        .h(touch_min);
+    if enabled {
+        button.on_press_tx(action)
+    } else {
+        button
     }
 }
 

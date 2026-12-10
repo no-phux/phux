@@ -156,10 +156,6 @@ pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
     acp(desk, id).is_some_and(|(_, asking, turn)| asking || turn)
 }
 
-pub(super) fn acp_question_open(desk: &Desk, id: &ResourceId) -> bool {
-    acp(desk, id).is_some_and(|(_, asking, _)| asking)
-}
-
 /// phux's own question for this pane's session, drawn where the dock
 /// goes: the same draft, buttons and receipts as its Inbox row.
 pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {

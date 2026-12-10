@@ -378,7 +378,8 @@ fn phone_stop_interrupts_the_active_opencode_conversation() {
     let stop = rt.find("opencode-phone-stop").expect("Stop");
     tap(&mut rt, stop);
     assert!(matches!(writes.try_recv(), Ok(Write::Interrupt(id)) if id == NATIVE));
-    assert!(writes.try_recv().is_err());
+    tap(&mut rt, stop);
+    assert!(writes.try_recv().is_err(), "Stop waits for its receipt");
     crate::test_support::no_terminal_input(&rt.state);
     assert!(replica.client.take_outbound().is_empty());
 }

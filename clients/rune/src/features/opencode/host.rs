@@ -53,6 +53,22 @@ impl TimelineHost for Desk {
         self.features.opencode.titles.get(session).cloned()
     }
 
+    fn user_menu(
+        &self,
+        p: &session_view::palette::Pal,
+        _session: &str,
+        id: &str,
+        body: &str,
+        _pending: bool,
+    ) -> Option<rune::El> {
+        // The desktop corner action overlays the first line instead of
+        // reserving space. Keep long commands readable on the phone.
+        if self.phone.is_some() {
+            return None;
+        }
+        session_view::timeline::default_user_menu(self, p, id, body)
+    }
+
     fn is_session_stopped(&self, session: &str) -> bool {
         self.features.opencode.compose.stopping(session)
     }

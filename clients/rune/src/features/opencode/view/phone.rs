@@ -1,15 +1,14 @@
 //! Phone-preview chrome around session-view's own scrollable timeline.
 
 use phux_protocol::ids::ResourceId;
-use rune::{El, Tx, col, row, text};
-use rune_kit::ButtonVariant;
-use session_view::{TimelineHost, composer, composer::ComposerHost, dock, palette::Pal};
+use rune::{El, col, row, text};
+use session_view::{TimelineHost, palette::Pal};
 
 use super::{Seen, Stream, open_terminal, write_dock};
 use crate::desk::Desk;
 use crate::features::opencode::compose;
+use crate::ui::Size;
 use crate::ui::tokens::{Paint, Tokens, Voice, phone::page_margin};
-use crate::ui::{Button, Size, button};
 
 pub(super) fn timeline(
     desk: &Desk,
@@ -21,7 +20,11 @@ pub(super) fn timeline(
 ) -> El {
     let title = desk
         .session_title(native)
-        .filter(|title| !title.trim().is_empty());
+        .filter(|title| !title.trim().is_empty())
+        .filter(|title| {
+            desk.addressable_of(id)
+                .is_none_or(|row| row.label != *title)
+        });
     let writes = compose::writable(desk, id);
     let header = row()
         .key("opencode-phone-header")
@@ -63,7 +66,7 @@ pub(super) fn timeline(
             Vec::new(),
             Some(header),
         ))
-        .children(writes.then(|| phone_dock(desk, id, native, p, t)).flatten())
+        .children(writes.then(|| phone_dock(desk, id, p, t)).flatten())
 }
 
 fn connection(seen: Seen<'_>, writes: bool) -> String {
@@ -80,49 +83,9 @@ fn connection(seen: Seen<'_>, writes: bool) -> String {
     }
 }
 
-fn phone_dock(desk: &Desk, id: &ResourceId, native: &str, p: &Pal, t: &Tokens) -> Option<El> {
+fn phone_dock(desk: &Desk, id: &ResourceId, p: &Pal, t: &Tokens) -> Option<El> {
     let phone = desk.phone.as_ref()?;
-    let has_request = dock::shown(desk).is_some() || compose::acp_question_open(desk, id);
-    Some(
-        col()
-            .key("opencode-phone-dock")
-            .w_full()
-            .child(write_dock(desk, id, p, t))
-            .children((!has_request).then(|| actions(desk, native, t)))
-            .live_offset(phone.ride.lag()),
-    )
-}
-
-fn actions(desk: &Desk, native: &str, t: &Tokens) -> El {
-    let can_send = composer::ready(desk) && !desk.features.opencode.compose.sending(native);
-    let size = Size::SMALL.touch(true);
-    let send = Button::new("opencode-phone-send", "Send", ButtonVariant::Submit, size)
-        .disabled(!can_send)
-        .build(t);
-    let send = if can_send {
-        send.on_press_tx(|d: &mut Desk, tx: &mut Tx| {
-            composer::record_send_click(d);
-            d.composer_send(tx);
-        })
-    } else {
-        send
-    };
-    row()
-        .w_full()
-        .justify_end()
-        .px(page_margin())
-        .gap(t.space.s2)
-        .children(desk.composer_busy().then(|| {
-            button(
-                "opencode-phone-stop",
-                "Stop",
-                ButtonVariant::Outline,
-                size,
-                t,
-            )
-            .on_press_tx(composer::stop_from_click::<Desk>)
-        }))
-        .child(send)
+    Some(write_dock(desk, id, p, t).live_offset(phone.ride.lag()))
 }
 
 fn status(words: &str, t: &Tokens) -> El {
