@@ -143,24 +143,8 @@ impl Row {
                 fmt_unit(h.percentile(99), m.unit),
                 fmt_unit(h.max, m.unit),
             ],
-            MetricValue::Counter(n) => [
-                fmt_unit(*n, m.unit),
-                rate(*n),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-            ],
-            MetricValue::Gauge(n) => [
-                fmt_unit(*n, m.unit),
-                "gauge".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-                "-".to_owned(),
-            ],
+            MetricValue::Counter(n) => scalar(fmt_unit(*n, m.unit), rate(*n)),
+            MetricValue::Gauge(n) => scalar(fmt_unit(*n, m.unit), "gauge".to_owned()),
         };
         Self {
             name: m.name.clone(),
@@ -168,6 +152,14 @@ impl Row {
             starts_group: false,
         }
     }
+}
+
+/// A single-value metric's columns: its value and rate, the rest blank.
+fn scalar(value: String, rate: String) -> [String; 7] {
+    let mut cols = std::array::from_fn(|_| "-".to_owned());
+    cols[0] = value;
+    cols[1] = rate;
+    cols
 }
 
 fn fmt_unit(v: u64, unit: Unit) -> String {
