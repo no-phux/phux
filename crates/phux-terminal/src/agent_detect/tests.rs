@@ -249,6 +249,7 @@ fn occupied(kind: &str, pgid: i32) -> Harness {
 
 mod launch;
 mod occupancy;
+mod password;
 mod pgid;
 mod ports;
 mod publish;

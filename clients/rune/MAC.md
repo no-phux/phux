@@ -47,6 +47,13 @@ bundle's `Info.plist`.
   leave the quick terminal out (`[rune] quick-terminal-private`, on by
   default; Settings → Terminal). This is the system's best effort, not a
   guarantee against every capture tool.
+- **Secure keyboard entry at password prompts.** While the pane in front
+  waits on a password (`sudo`, `ssh`, `read -s`: echo off in line mode, as
+  the server reads the pane's tty), macOS stops other apps reading the
+  keyboard, and a lock marked **Secure input** sits on the pane. It lets go
+  when the prompt ends, the window loses focus, or the pane closes; a
+  full-screen program that turns echo off never counts. Settings → Terminal
+  (`[rune] secure-input`, on by default) turns it off.
 - **Dock menu.** **New Window**, **New Tab**, **New Session** and the front
   window's sessions, or **Open Inbox** when there are none.
 - **Menu bar icon.** Settings → Notifications → **Show in menu bar**

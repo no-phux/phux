@@ -368,6 +368,7 @@ async fn the_icon_rides_the_occupant_record() {
                 foreground: fg.to_owned(),
                 is_pane_shell: false,
                 background: false,
+                password: false,
                 icon: None,
             })
         };

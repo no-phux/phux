@@ -243,6 +243,29 @@ impl TerminalActor {
         }
     }
 
+    /// The PTY master's fd, while the actor has one.
+    fn master_fd(&self) -> Option<std::os::fd::RawFd> {
+        let pty = self.process.pty.as_ref()?;
+        pty.master.lock().ok()?.as_raw_fd()
+    }
+
+    /// Read the tty's modes when output arrives: `sudo` and `ssh` turn echo
+    /// off before they print their prompt, so the prompt's own bytes reveal
+    /// it far sooner than the detector's next tick, before the first key of
+    /// the password. One `tcgetattr` per output batch; no rate limit, since
+    /// a skipped batch could be the prompt itself.
+    pub(super) fn probe_password_on_output(&mut self) {
+        let Some(mut detector) = self.agent_detect.take() else {
+            return;
+        };
+        let reading = self
+            .master_fd()
+            .and_then(phux_resource::proc_query::password_mode);
+        detector.observe_password(reading);
+        self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
+        self.agent_detect = Some(detector);
+    }
+
     /// One detector tick; returns the interval to re-arm at. The
     /// detector is taken out of its `Option` for the borrow and always put
     /// back.
@@ -264,11 +287,7 @@ impl TerminalActor {
         } else {
             None
         };
-        let master_fd = self
-            .process
-            .pty
-            .as_ref()
-            .and_then(|p| p.master.lock().ok().and_then(|m| m.as_raw_fd()));
+        let master_fd = self.master_fd();
         let pane_child_pid = self
             .process
             .pty
@@ -282,6 +301,7 @@ impl TerminalActor {
             &self.last_progress,
             screen.as_deref(),
         );
+        detector.observe_password(master_fd.and_then(phux_resource::proc_query::password_mode));
         let next = detector.interval();
         self.flush_icon();
         self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
@@ -319,6 +339,7 @@ impl TerminalActor {
         // Unconditional, even with no listener: the detector reads the title.
         let title_changed = self.refresh_title();
         self.observe_effects(&effects);
+        self.probe_password_on_output();
         if self.event_sink.is_none() {
             return;
         }

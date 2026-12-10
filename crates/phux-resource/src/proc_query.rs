@@ -17,6 +17,24 @@
 
 use std::os::fd::RawFd;
 
+/// Whether the tty behind `master_fd` is reading a password.
+///
+/// That is echo off in canonical (line) mode, as `sudo`, `ssh` and `read -s`
+/// set it. A full-screen program that turns echo off also leaves canonical
+/// mode, so it never reads as one. `None` when the modes can't be read.
+#[must_use]
+pub fn password_mode(master_fd: RawFd) -> Option<bool> {
+    use nix::sys::termios::LocalFlags;
+    if master_fd < 0 {
+        return None;
+    }
+    // SAFETY: as in `foreground_pgid`: the actor's own live master fd,
+    // borrowed for this call only; a bad fd is `EBADF`, mapped to `None`.
+    let borrowed = unsafe { std::os::fd::BorrowedFd::borrow_raw(master_fd) };
+    let modes = nix::sys::termios::tcgetattr(borrowed).ok()?.local_flags;
+    Some(modes.contains(LocalFlags::ICANON) && !modes.contains(LocalFlags::ECHO))
+}
+
 /// Foreground process group of the tty behind `master_fd`, or `None`.
 #[must_use]
 pub fn foreground_pgid(master_fd: RawFd) -> Option<i32> {

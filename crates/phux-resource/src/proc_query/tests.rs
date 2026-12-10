@@ -1,6 +1,6 @@
 //! argv, environment, and foreground-group queries.
 
-use super::{argv0_name, foreground_pgid, process_argv};
+use super::{argv0_name, foreground_pgid, password_mode, process_argv};
 
 #[test]
 fn argv0_name_is_the_basename_without_a_login_dash() {
@@ -24,6 +24,37 @@ fn foreground_pgid_on_a_non_tty_is_none() {
     use std::os::fd::AsRawFd;
     let file = tempfile::tempfile().expect("temp file");
     assert_eq!(foreground_pgid(file.as_raw_fd()), None);
+}
+
+/// The master reads the modes the slave's program set: a `sudo` prompt
+/// (echo off, line mode) is a password; a full-screen program that turned
+/// echo off with line mode is not, and neither is a plain shell line.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn password_mode_reads_the_slaves_echo_and_line_modes() {
+    use nix::sys::termios::{LocalFlags, SetArg, tcgetattr, tcsetattr};
+    use std::os::fd::AsRawFd;
+    let pty = nix::pty::openpty(None, None).expect("openpty");
+    let master = pty.master.as_raw_fd();
+    let set = |echo: bool, canonical: bool| {
+        let mut modes = tcgetattr(&pty.slave).expect("tcgetattr");
+        modes.local_flags.set(LocalFlags::ECHO, echo);
+        modes.local_flags.set(LocalFlags::ICANON, canonical);
+        tcsetattr(&pty.slave, SetArg::TCSANOW, &modes).expect("tcsetattr");
+    };
+    set(true, true);
+    assert_eq!(password_mode(master), Some(false), "a shell's line");
+    set(false, true);
+    assert_eq!(password_mode(master), Some(true), "a password prompt");
+    set(false, false);
+    assert_eq!(
+        password_mode(master),
+        Some(false),
+        "raw mode, as a TUI runs"
+    );
+    let file = tempfile::tempfile().expect("temp file");
+    assert_eq!(password_mode(file.as_raw_fd()), None, "not a tty");
+    assert_eq!(password_mode(-1), None);
 }
 
 /// The test binary can read its own argv back from the kernel.

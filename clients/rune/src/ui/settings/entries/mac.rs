@@ -1,5 +1,6 @@
-//! The Mac's own rows: the quick terminal kept out of captures, the menu
-//! bar icon, and opening at login.
+//! The Mac's own rows: the quick terminal kept out of captures, secure
+//! keyboard entry at password prompts, the menu bar icon, and opening at
+//! login.
 use super::{Category, Desk, QUICK_ALIASES, Row, Spec, controls, desktop_only, never, quick};
 
 /// Only a Mac keeps windows out of captures and has a menu bar.
@@ -21,6 +22,23 @@ pub(super) const QUICK_PRIVATE: Spec = Spec {
         key: "set-quick-private",
         on: |d| d.settings.mac.quick_terminal_private,
         press: Desk::toggle_quick_terminal_private,
+    },
+};
+
+pub(super) const SECURE_INPUT: Spec = Spec {
+    category: Category::Terminal,
+    title: "Secure keyboard entry at password prompts",
+    detail: |_| {
+        "While a password prompt such as sudo's waits in the pane in front, other apps can't \
+         read what you type. A lock shows on the pane meanwhile."
+    },
+    aliases: "secure input keyboard password sudo ssh keylogger privacy",
+    shown: mac,
+    managed: |d| d.file.secure_input.is_some(),
+    row: Row::Switch {
+        key: "set-secure-input",
+        on: |d| d.settings.mac.secure_input,
+        press: Desk::toggle_secure_input,
     },
 };
 

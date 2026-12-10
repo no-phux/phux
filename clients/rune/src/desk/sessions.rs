@@ -417,6 +417,8 @@ impl Desk {
     pub fn focus_changed(&mut self, focused: bool) {
         self.place_focus_changed(focused);
         self.focused = focused;
+        // Let go before another app takes the keyboard, not at the next poll.
+        self.sync_secure_input();
         self.chief.disarm();
         if !focused {
             crate::handoff::offer(None);

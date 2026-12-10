@@ -1995,6 +1995,14 @@
             "null"
           ]
         },
+        "secure-input": {
+          "default": null,
+          "description": "macOS: hold the keyboard away from other apps while you type at a\npassword prompt (`sudo`, `ssh`) in the pane in front. On when unset.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "sidebar-width": {
           "default": null,
           "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264. Dragging the\nsidebar's edge sets it too; this key wins when a window opens.",
@@ -3288,6 +3296,7 @@
         "quick-terminal-private": null,
         "quick-terminal-size": null,
         "recent-first": null,
+        "secure-input": null,
         "sidebar-width": null,
         "smooth-scroll": null,
         "ssh-agent": null,

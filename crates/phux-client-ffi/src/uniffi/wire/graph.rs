@@ -478,6 +478,7 @@ mod tests {
                 parent: None,
                 unseen: None,
                 ports: None,
+                password: false,
             }],
             agent_sessions: vec![AgentSessionDescriptor {
                 id: ResourceId::local(8),

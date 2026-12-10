@@ -8,6 +8,10 @@ pub struct PaneOccupant {
     pub foreground: String,
     pub is_pane_shell: bool,
     pub background: bool,
+    /// The tty is reading a password (echo off, line mode): a client holds
+    /// the keyboard away from other apps while it types into this pane.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub password: bool,
     /// The icon a program in the pane set; the server fills it in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,

@@ -27,7 +27,7 @@ use ergonomics::{
     ACCESSORY_NAVIGATION, ACCESSORY_SYMBOLS, GLASS, MOTION, PIN_ARROWS, SESSION_ACTIONS,
     SESSION_INDICATORS, SQUARE_CORNERS,
 };
-use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE};
+use mac::{LOGIN_ITEM, MENU_BAR_ICON, QUICK_PRIVATE, SECURE_INPUT};
 use pointer::{SMOOTH_SCROLL, TRACKPAD_GESTURES, WHEEL_ARROWS};
 use reading::READ_OUTPUT;
 use terminal::{
@@ -373,7 +373,7 @@ const UPDATES: Spec = Spec {
 };
 
 /// Every fixed row, in the order Settings shows them.
-static SPECS: [&Spec; 45] = [
+static SPECS: [&Spec; 46] = [
     &THEME,
     &SYSTEM_ACCENT,
     &GLASS,
@@ -400,6 +400,7 @@ static SPECS: [&Spec; 45] = [
     &UNDO_CLOSE,
     &LAST_TAB,
     &OPTION_META,
+    &SECURE_INPUT,
     &WHEEL_ARROWS,
     &SMOOTH_SCROLL,
     &TRACKPAD_GESTURES,

@@ -25,6 +25,14 @@ impl<T: PartialEq> Edge<T> {
         self.pending = (self.sent.as_ref() != Some(&value)).then_some(value);
     }
 
+    /// The newest value: the one waiting to be sent, else the last sent.
+    pub(crate) const fn latest(&self) -> Option<&T> {
+        match &self.pending {
+            Some(value) => Some(value),
+            None => self.sent.as_ref(),
+        }
+    }
+
     /// Take the observation waiting to be sent.
     pub(crate) const fn take(&mut self) -> Option<T> {
         self.pending.take()

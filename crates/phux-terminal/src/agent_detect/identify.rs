@@ -147,6 +147,7 @@ fn pane_occupant(pgid: i32, pane_child_pid: Option<i32>, argv: &[String]) -> Pan
             && argv.iter().skip(1).all(|arg| interactive_flag(arg)),
         foreground,
         background: false,
+        password: false,
         icon: None,
     }
 }

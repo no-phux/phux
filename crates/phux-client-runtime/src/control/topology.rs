@@ -102,6 +102,10 @@ pub struct PaneDescriptor {
     /// unless followed (`ControlPlane::follow_ports`), until read, when the
     /// server has no answer, and for a satellite pane.
     pub ports: Option<Vec<phux_core::process::ListeningPort>>,
+    /// Its tty is reading a password (echo off, line mode), from the
+    /// `phux.pane-occupant/v1` record's `password`; `false` until read, from
+    /// an older server, and for a satellite pane.
+    pub password: bool,
 }
 
 /// One `AgentSession` resource: a record stream bound to a Terminal.
@@ -248,6 +252,7 @@ impl Topology {
                     parent: None,
                     unseen: None,
                     ports: None,
+                    password: false,
                 }
             })
             .collect();

@@ -90,13 +90,32 @@ impl AgentDetector {
         let (found, occupant) = self
             .identity
             .observe(master_fd, pane_child_pid, &self.rules);
-        if let Some(occupant) = occupant {
+        if let Some(mut occupant) = occupant {
+            occupant.password = self.password;
             self.occupant.observe(occupant);
         }
         // The ports ride the same cadence: a full recheck, never a tick.
         let ports = self.identity.listening_ports(pane_child_pid);
         self.observe_ports(ports);
         self.apply_identity(now, found)
+    }
+
+    /// Offer a reading of the tty's modes ([`proc_query::password_mode`]):
+    /// a change rewrites the occupant record with the new `password` at
+    /// once, without waiting for the next identity recheck. An unreadable
+    /// tty changes nothing; before the first identity there is no record to
+    /// rewrite, and the reading joins it then.
+    ///
+    /// [`proc_query::password_mode`]: phux_resource::proc_query::password_mode
+    pub(crate) fn observe_password(&mut self, reading: Option<bool>) {
+        let Some(password) = reading.filter(|p| *p != self.password) else {
+            return;
+        };
+        self.password = password;
+        if let Some(mut occupant) = self.occupant.latest().cloned() {
+            occupant.password = password;
+            self.occupant.observe(occupant);
+        }
     }
 
     /// Offer a port sample. A failed query is held once (a root caught

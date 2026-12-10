@@ -30,6 +30,34 @@ fn the_foreground_names_the_pane_and_follows_it() {
     );
 }
 
+/// The record's `password` marks a pane whose tty reads a password, keeps
+/// it through a refresh, and a record without it (an older server's, or
+/// the prompt's end) clears it.
+#[test]
+fn a_password_prompt_marks_the_pane_and_survives_a_refresh() {
+    let mut plane = settled();
+    let password = |plane: &ControlPlane| {
+        plane
+            .topology()
+            .unwrap()
+            .pane(&terminal())
+            .unwrap()
+            .password
+    };
+    assert!(!password(&plane));
+    let record = br#"{"foreground":"sudo","is_pane_shell":false,"password":true}"#;
+    metadata_changed(&mut plane, RESOURCE_PANE_OCCUPANT_KEY, Some(record));
+    assert!(password(&plane));
+    assert!(
+        (plane.take_events().iter()).any(|event| matches!(event, Event::BackgroundWork { .. })),
+        "windows re-read the topology on it"
+    );
+    let _ = refresh_after_settling(&mut plane, snapshot());
+    assert!(password(&plane), "a refresh keeps it");
+    occupant_changed(&mut plane, "sudo");
+    assert!(!password(&plane), "the prompt ended");
+}
+
 /// `phux.parent/v1` names the pane a pane was started from, and a refresh
 /// keeps it as it keeps the foreground.
 #[test]

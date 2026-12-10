@@ -370,6 +370,8 @@ impl ControlPlane {
                     // re-read the topology on this event.
                     pane.foreground = foreground;
                     pane.icon = icon;
+                    pane.password =
+                        field("password").and_then(serde_json::Value::as_bool) == Some(true);
                 }
                 Event::BackgroundWork {
                     terminal_id,

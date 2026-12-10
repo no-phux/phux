@@ -31,6 +31,10 @@ pub struct PaneOccupantRecord {
     /// from an older server's record.
     #[serde(default)]
     pub background: bool,
+    /// The tty is reading a password (echo off, line mode). Absent from an
+    /// older server's record, and while no prompt waits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub password: bool,
     /// The icon a program in the pane set (`OSC 1337 ; SetUserVar=phux_icon`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
@@ -385,12 +389,14 @@ mod tests {
             foreground: "zsh".to_owned(),
             is_pane_shell: true,
             background: false,
+            password: false,
             icon: None,
         };
         let busy = PaneOccupantRecord {
             foreground: "vim".to_owned(),
             is_pane_shell: false,
             background: false,
+            password: false,
             icon: None,
         };
         assert_eq!(

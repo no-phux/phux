@@ -168,6 +168,7 @@ sidebar-width = 280               # points, 160 to 480; unset follows the window
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
 quick-terminal-private = true     # macOS: keep it out of screen sharing (default)
 menu-bar-icon = true              # macOS: a menu bar icon counting what waits on you
+secure-input = false              # macOS: no secure keyboard entry at password prompts
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
 smooth-scroll = false             # wheel notches and Page Up/Down land whole rows

@@ -21,6 +21,7 @@ pub(crate) mod lua;
 pub(crate) mod opencode;
 pub(crate) mod opened;
 pub(crate) mod plugins;
+pub(crate) mod secure_input;
 pub(crate) mod status_item;
 
 /// Every feature, in the order each seam asks them: where one answer is
@@ -34,6 +35,7 @@ const ALL: &[&dyn Feature] = &[
     &opened::Hooks,
     &status_item::Hooks,
     &lua::Hooks,
+    &secure_input::Hooks,
 ];
 
 /// One feature's hooks into the window. Every method answers as the window
@@ -555,4 +557,6 @@ pub(crate) struct Features {
     pub(crate) status_item: status_item::StatusItem,
     /// `[lua] init`'s worker and what the file declared.
     pub(crate) lua: lua::Lua,
+    /// This window's hold on secure keyboard entry at a password prompt.
+    pub(crate) secure_input: secure_input::SecureInput,
 }
