@@ -261,7 +261,23 @@ fn retry_fails() -> Recording {
         // fast runner never moves when it comes back.
         rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
-    polled(&mut s, 1.5, &mut never_blank);
+    // DIAGNOSTIC (not for merge): what the banner does to the end of the cell.
+    let began = std::time::Instant::now();
+    for frame in 0..crate::num::sat_usize((1.5 / s.run.dt).round()) {
+        s.run.rt.update(|d, tx| {
+            let clock = d.app_clock();
+            d.poll(clock, tx);
+        });
+        s.step();
+        never_blank(&s.run.rt);
+        let d = &s.run.rt.state;
+        eprintln!(
+            "DIAG retry-fails f{frame} real={:.3}s banner={:?} pose={:?}",
+            began.elapsed().as_secs_f64(),
+            d.banner(),
+            s.run.rt.presented("reconnect-feedback"),
+        );
+    }
     let d = &s.run.rt.state;
     assert!(d.link.stage.held.is_some(), "the picture stays through it");
     assert!(
