@@ -74,7 +74,7 @@ final class QualificationOpenCode {
             enter(.reply)
         case .reply:
             if !sawReply {
-                guard element(surface, "opencode-phone-header") != nil,
+                guard seesAction(surface, "opencode-open-terminal", "Open terminal"),
                       seesReply(surface, QualificationEvidence.openCodeMarker + prompt) else {
                     return
                 }
@@ -222,6 +222,17 @@ final class QualificationOpenCode {
         _ = surface.reader.current()
         return surface.reader.reading.items.contains {
             $0.whole && $0.role == "label" && $0.label == text
+        }
+    }
+
+    /// A projected action a reader can take now. The phone's sticky header is
+    /// an unnamed group the reader flattens rather than a stop, so the real
+    /// Open terminal button inside it is the visible proof the timeline is
+    /// front and fully drawn.
+    private func seesAction(_ surface: RuneView, _ key: String, _ label: String) -> Bool {
+        _ = surface.reader.current()
+        return surface.reader.reading.items.contains {
+            $0.key == key && $0.role == "button" && $0.label == label && $0.whole
         }
     }
 }
