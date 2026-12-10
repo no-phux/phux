@@ -98,6 +98,9 @@ impl ComposerHost for Desk {
         let Some((session, lane)) = lane(self) else {
             return;
         };
+        if self.features.opencode.compose.stopping(&session) {
+            return;
+        }
         if lane.send(Write::Interrupt(session.clone())).is_ok() {
             let compose = &mut self.features.opencode.compose;
             compose.note.remove(&session);
@@ -290,10 +293,7 @@ fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
             dock::Variant::Neutral
         },
         can_send,
-        |d, tx| {
-            composer::record_send_click(d);
-            d.composer_send(tx);
-        },
+        Desk::composer_send,
     );
     let actions = row()
         .key("opencode-phone-actions")
@@ -305,7 +305,9 @@ fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
                 "Stop",
                 dock::Variant::Neutral,
                 !compose.stopping(session),
-                composer::stop_from_click::<Desk>,
+                // On desktop, Stop replaces Send and guards its second
+                // click. On phone these are separate touch targets.
+                Desk::composer_stop,
             )
         }))
         .child(send);

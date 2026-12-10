@@ -53,7 +53,7 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
     let at = |name: &str| text(&scratch.join(name));
     let path = opencode.parent().context("OpenCode has no directory")?;
     let path = format!("{}:/usr/bin:/bin", text(path));
-    let pairs: [(&str, String); 12] = [
+    let pairs: [(&str, String); 14] = [
         ("HOME", at("home")),
         ("XDG_CONFIG_HOME", at("config")),
         ("XDG_STATE_HOME", at("state")),
@@ -66,6 +66,10 @@ pub(crate) fn environment(scratch: &Path, opencode: &Path) -> Result<Env> {
         ("TERM", "xterm-256color".into()),
         ("LANG", "en_US.UTF-8".into()),
         ("PHUX_WS_SECURE", "1".into()),
+        // The lane config defines the only model it uses. Neither startup
+        // nor first admission should depend on the public catalog or updater.
+        ("OPENCODE_DISABLE_MODELS_FETCH", "1".into()),
+        ("OPENCODE_DISABLE_AUTOUPDATE", "1".into()),
     ];
     Ok(pairs
         .into_iter()

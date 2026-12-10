@@ -32,14 +32,14 @@ phux-protocol = { path = "../../crates/phux-protocol" }
 # Packaged qualification and the updater's GPU launch check use headless tooling.
 # `x11` is opt-in since Rune 6dbd757: without it a Linux window opens only on
 # Wayland, and qualification's Xvfb launch fails.
-rune = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
-rune-notify = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-rune-perf = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2", default-features = false, features = ["accessibility", "dbus", "metal-backend", "ogg-audio", "svg", "tooling", "x11"] }
+rune-notify = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+rune-perf = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
 # Least-squares lift velocity for the phone's gestures (`VelocityTracker`);
 # already in Rune's graph, which does not re-export it.
-rune-motion = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+rune-motion = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
 # The quick terminal's shortcut recorder in Settings.
-rune-kit ={ git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+rune-kit ={ git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
 # Never called directly: Rune's decoder guesses the format, so these
 # features (unified with Rune's png/jpeg) let typed documents draw GIF/WebP.
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
@@ -67,10 +67,10 @@ qrcode = { version = "0.14", default-features = false }
 # MIT, from opencode-rune at one commit whose Rune pin must equal ours
 # (tests/policy/pins.rs); a git dependency because `opencode-ui` embeds a
 # file from outside its crate. Bump both pins together.
-session-view = { git = "https://github.com/anomalyco/opencode-rune", rev = "0272a28b7b5fb93bea3b6b77eecb5de5d66c492e", optional = true }
-opencode-kit = { git = "https://github.com/anomalyco/opencode-rune", rev = "0272a28b7b5fb93bea3b6b77eecb5de5d66c492e", optional = true }
+session-view = { git = "https://github.com/anomalyco/opencode-rune", rev = "222839d9f7175877d6b710cdc156cfe60f0b391d", optional = true }
+opencode-kit = { git = "https://github.com/anomalyco/opencode-rune", rev = "222839d9f7175877d6b710cdc156cfe60f0b391d", optional = true }
 # `TimelineHost::knobs`: the timeline's tuning values, at their defaults.
-rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451", optional = true }
+rune-knobs = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2", optional = true }
 
 [features]
 # The shipping graph links OpenCode's timeline, so the ordinary desktop and
@@ -98,7 +98,7 @@ phux-plugin = { path = "../../crates/phux-plugin" }
 # of Rune's workspace at our Rune pin, with psychoscript from the commit
 # that Rune revision names (tests/policy/pins.rs). No `watch`: its `notify`
 # is CC0-1.0, which deny.toml refuses, so the tier polls file stamps.
-rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451", optional = true }
+rune-psychoscript = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2", optional = true }
 
 # Catching SIGXFSZ, so a write past RLIMIT_FSIZE fails instead of killing
 # the app (src/file_size.rs); already in the graph.
@@ -128,15 +128,15 @@ skrifa = "0.44"
 # Git dependencies do not inherit Rune's workspace patches. Track all nine
 # at the same upstream revision: IME, frame corners, shaping/bidi, GPU
 # (wgpu-hal, naga's constant folding) and AX (Windows, macOS, AT-SPI).
-winit = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-parley_engine = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-naga = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
-accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "4f71f794681774c7887a323f9800516368c8e451" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+accesskit_windows = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+accesskit_macos = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+accesskit_atspi_common = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
+accesskit_unix = { git = "https://github.com/anomalyco/rune", rev = "fd4e8ec44ad06d9e2a908705c64f7d5b67ed32e2" }
 # The root's: iroh's netwatch without noq-udp's `tracing-log` default, which
 # turns on `tracing/log` across the whole graph.
 netwatch = { git = "https://github.com/no-phux/net-tools", rev = "23db133e62ccf367e8670ede4c7e6d27c6311659" }

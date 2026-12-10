@@ -142,3 +142,38 @@ impl OpenCode {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opencode_kit::model::{Part, parse_messages};
+    use serde_json::json;
+
+    #[test]
+    fn an_inbox_refresh_keeps_the_first_live_reply_delta() {
+        let id = "ses_stream_after_inbox_refresh";
+        let reply = "msg_stream_after_inbox_refresh";
+        let on = HashSet::from([id.to_owned()]);
+        let data = json!({"sessionID": id, "assistantMessageID": reply, "ordinal": 0});
+        let mut oc = OpenCode::default();
+        oc.merge(id.to_owned(), Vec::new());
+        assert!(oc.apply("session.step.started", &data, &on));
+        assert!(oc.apply("session.text.started", &data, &on));
+
+        // The inbox-delivered page returns the empty persisted part before
+        // the first SSE delta. It must not turn a followed step into a gap.
+        oc.merge(
+            id.to_owned(),
+            parse_messages(&json!({"data": [{
+                "id": reply, "type": "assistant", "time": {"created": 1},
+                "content": [{"type": "text", "text": ""}],
+            }]})),
+        );
+        let mut delta = data;
+        delta["delta"] = json!("Still working; you can stop this turn.");
+        assert!(oc.apply("session.text.delta", &delta, &on));
+        let transcript = &oc.sessions[id].transcript;
+        let body = transcript.open_reply().unwrap().parts.first().unwrap();
+        assert!(matches!(body, Part::Text { text } if text == delta["delta"].as_str().unwrap()));
+    }
+}
