@@ -2,7 +2,7 @@
 
 use crate::{common, listeners, paired};
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
@@ -10,7 +10,6 @@ use phux_client::layout_ops::{LayoutOps, LayoutOpsError};
 use phux_protocol::ids::ResourceId;
 
 const SESSION: &str = "work";
-const POLL: Duration = Duration::from_millis(50);
 const DEADLINE: Duration = Duration::from_secs(20);
 
 const ATTACH_PTY: (u16, u16) = (100, 24);
@@ -87,11 +86,12 @@ impl QuicServer {
             "kill {selector}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let deadline = Instant::now() + DEADLINE;
-        while self.pane_size(pane).is_some() {
-            assert!(Instant::now() < deadline, "{selector} outlived its kill");
-            std::thread::sleep(POLL);
-        }
+        common::await_value(
+            &format!("{selector} to exit"),
+            DEADLINE,
+            || self.pane_size(pane),
+            Option::is_none,
+        );
     }
 
     /// Save `workspace` as the session's arrangement, the way an attached
@@ -119,6 +119,35 @@ impl QuicServer {
         })
     }
 
+    fn wait_for_input(&self, client: &mut common::PtyAttach, pane: &ResourceId) {
+        common::await_value(
+            "raw input and the live pane's full content rect",
+            DEADLINE,
+            || {
+                let painted = attached_screen(client);
+                (client.terminal_is_cooked(), self.pane_size(pane), painted)
+            },
+            |(cooked, size, _)| !cooked && *size == Some(full_content_rect()),
+        );
+    }
+
+    fn wait_for_layout(
+        &self,
+        client: &mut common::PtyAttach,
+        description: &str,
+        ready: impl Fn(&ArrangementDoc) -> bool,
+    ) {
+        common::await_value(
+            description,
+            DEADLINE,
+            || {
+                let painted = attached_screen(client);
+                (self.read_layout().expect("persisted arrangement"), painted)
+            },
+            |(layout, _)| ready(layout),
+        );
+    }
+
     /// `phux attach --quic` to this server's listener on a PTY. Config and
     /// state both resolve inside the tempdir, so the attach never reads the
     /// real config or dials the running server.
@@ -141,6 +170,24 @@ impl QuicServer {
 
 fn local_pane(id: &serde_json::Value) -> ResourceId {
     ResourceId::local(u32::try_from(id.as_u64().expect("pane id")).expect("pane id fits u32"))
+}
+
+fn tab_has_name(layout: &ArrangementDoc, index: usize, name: &str) -> bool {
+    layout
+        .groups
+        .get(index)
+        .is_some_and(|group| group.name.ends_with(name))
+}
+
+#[test]
+fn a_tab_rename_is_observed_only_on_the_expected_tab() {
+    let mut layout = ArrangementDoc::single(ResourceId::local(1));
+    layout.groups[0].name = "first-job".into();
+    layout.add_group("shell".into(), ResourceId::local(2));
+
+    assert!(!tab_has_name(&layout, 1, "first-job"));
+    layout.groups[1].name = "sh · first-job".into();
+    assert!(tab_has_name(&layout, 1, "first-job"));
 }
 
 /// The content rect a default-config attach leaves for panes on
@@ -183,51 +230,28 @@ fn quic_attach_survives_a_layout_naming_a_dead_pane() {
 
     // With the dead leaf folded out, the live pane owns the whole content
     // rect; half of it would mean the dead leaf was still being laid out.
-    let want = full_content_rect();
-    let deadline = Instant::now() + DEADLINE;
-    let mut seen = server.pane_size(&live);
-    while seen != Some(want) {
-        assert_attach_up(&mut client);
-        assert!(
-            Instant::now() < deadline,
-            "the live pane never reached the full content rect {want:?} (last {seen:?}):\n{}",
-            client.painted()
-        );
-        std::thread::sleep(POLL);
-        seen = server.pane_size(&live);
-    }
+    server.wait_for_input(&mut client, &live);
 
     // The client re-persists the pruned tree: one leaf, the live pane.
-    let deadline = Instant::now() + DEADLINE;
-    loop {
-        assert_attach_up(&mut client);
-        let tree = server
-            .read_layout()
-            .expect("persisted layout")
-            .groups
-            .first()
-            .and_then(|window| window.state.tree.clone());
-        if tree == Some(LayoutNode::Leaf(live.clone())) {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the dead leaf {dead:?} was never pruned from the persisted layout: {tree:?}"
-        );
-        std::thread::sleep(POLL);
-    }
-    assert_attach_up(&mut client);
+    let live_leaf = LayoutNode::Leaf(live);
+    server.wait_for_layout(
+        &mut client,
+        "a persisted layout without the dead pane",
+        |layout| {
+            layout.groups.len() == 1 && layout.groups[0].state.tree.as_ref() == Some(&live_leaf)
+        },
+    );
 }
 
-/// The attach is still running and has not reported a Terminal frame with
-/// no QUIC stream.
-fn assert_attach_up(client: &mut common::PtyAttach) {
+/// Read the transcript from a running attach with a live QUIC binding.
+fn attached_screen(client: &mut common::PtyAttach) -> String {
     let running = client.is_running();
     let painted = client.painted();
     assert!(
         running && !painted.contains(UNBOUND_TERMINAL),
         "the QUIC attach did not survive restoring the layout (running: {running}):\n{painted}"
     );
+    painted
 }
 
 #[test]
@@ -235,71 +259,33 @@ fn assert_attach_up(client: &mut common::PtyAttach) {
 fn quic_tui_created_tabs_survive_detach_and_reattach() {
     let server = QuicServer::start();
     let mut client = server.attach_over_quic();
-    let deadline = Instant::now() + DEADLINE;
-    while server.pane_size(&server.seed_pane()) != Some(full_content_rect()) {
-        assert_attach_up(&mut client);
-        assert!(Instant::now() < deadline, "initial client did not settle");
-        std::thread::sleep(POLL);
-    }
+    let seed = server.seed_pane();
+    // Wait for the TUI's terminal mode as well as the pane resize before
+    // sending a prefix chord. A cooked PTY can consume its control byte.
+    server.wait_for_input(&mut client, &seed);
     for (count, name) in [(2, "first-job"), (3, "second-job")] {
         client.send(b"\x01c");
-        let deadline = Instant::now() + DEADLINE;
-        loop {
-            assert_attach_up(&mut client);
-            let layout = server
-                .read_layout()
-                .expect("read arrangement after new tab");
-            if layout.groups.len() == count {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "new tab was not persisted: {layout:?}\n{}",
-                client.painted()
-            );
-            std::thread::sleep(POLL);
-        }
+        server.wait_for_layout(&mut client, "a persisted new tab", |layout| {
+            layout.groups.len() == count
+        });
         client.send(format!("\x01,{name}\r").as_bytes());
-        let deadline = Instant::now() + DEADLINE;
-        while !server
-            .read_layout()
-            .expect("read renamed tab")
-            .groups
-            .iter()
-            .any(|group| group.name.ends_with(name))
-        {
-            assert_attach_up(&mut client);
-            assert!(
-                Instant::now() < deadline,
-                "tab rename was not persisted\n{}",
-                client.painted()
-            );
-            std::thread::sleep(POLL);
-        }
+        server.wait_for_layout(&mut client, &format!("the renamed tab {name}"), |layout| {
+            tab_has_name(layout, count - 1, name)
+        });
     }
     let before = server.read_layout().expect("saved tabs before detach");
     let members = server.inner.json(&["ls", "--json"])["terminals"].clone();
     client.send(b"\x01d");
-    let deadline = Instant::now() + DEADLINE;
-    while client.is_running() {
-        assert!(Instant::now() < deadline, "detach did not finish");
-        std::thread::sleep(POLL);
-    }
+    let status = client.wait_exit(DEADLINE);
+    assert!(status.success(), "detach failed: {status}");
     drop(client);
     let mut restored = server.attach_over_quic();
-    let deadline = Instant::now() + DEADLINE;
-    loop {
-        assert_attach_up(&mut restored);
-        let painted = restored.painted();
-        if painted.contains("first-job") && painted.contains("second-job") {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "reattach did not restore tabs:\n{painted}"
-        );
-        std::thread::sleep(POLL);
-    }
+    common::await_value(
+        "both restored tab names on the reattached screen",
+        DEADLINE,
+        || attached_screen(&mut restored),
+        |painted| painted.contains("first-job") && painted.contains("second-job"),
+    );
     let after = server.read_layout().expect("restored arrangement");
     assert_eq!(before.groups, after.groups);
     assert_eq!(members, server.inner.json(&["ls", "--json"])["terminals"]);
