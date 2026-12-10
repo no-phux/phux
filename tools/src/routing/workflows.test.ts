@@ -5,12 +5,12 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runInNewContext } from "node:vm";
 import { repoPath } from "../lib/repo.ts";
 import { capture } from "../lib/process.ts";
 import { list, str, table } from "../lib/value.ts";
 import {
   action,
+  evaluate,
   job,
   jobs,
   needs,
@@ -254,10 +254,12 @@ test("every draft skips qualification and reports only a draft notice, including
       const context = {
         github: { head_ref: head, event: { action: "synchronize", pull_request: { draft } } },
       };
-      const evaluate = (value: unknown): unknown =>
-        runInNewContext(String(value).replace(/^\$\{\{\s*|\s*\}\}$/g, ""), context);
-      expect([head, draft, evaluate(job(CI, "plan")["if"])]).toEqual([head, draft, !draft]);
-      expect(evaluate(job(CI, "ci")["name"])).toBe(draft ? "ci (draft)" : "ci");
+      expect([head, draft, evaluate(job(CI, "plan")["if"], context)]).toEqual([
+        head,
+        draft,
+        !draft,
+      ]);
+      expect(evaluate(job(CI, "ci")["name"], context)).toBe(draft ? "ci (draft)" : "ci");
     }
   }
 });

@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { Classifier } from "./classify.ts";
 import { LANES, plan, planOutputs } from "./plan.ts";
-import { job, needs, run, steps, workflow } from "../policy/workflows.ts";
+import { evaluate, job, needs, run, steps, workflow } from "../policy/workflows.ts";
 import { table } from "../lib/value.ts";
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { capture } from "../lib/process.ts";
 import { repoPath } from "../lib/repo.ts";
 import { classifyDetection } from "./detect.ts";
-import { runInNewContext } from "node:vm";
 
 function fixture(ref = "topic", headRepo = "no-phux/phux") {
   const dir = mkdtempSync(join(tmpdir(), "pr-policy-"));
@@ -90,8 +89,7 @@ function planRunePullRequest(ref: string, headRepo?: string): Record<string, str
 }
 
 function appleAdmitted(output: Record<string, string>): boolean {
-  const appleGate = job(workflow("ci.yml"), "queue-apple")["if"];
-  return runInNewContext(String(appleGate), {
+  return evaluate(job(workflow("ci.yml"), "queue-apple")["if"], {
     github: { event_name: "pull_request" },
     needs: { plan: { outputs: output } },
   }) as boolean;

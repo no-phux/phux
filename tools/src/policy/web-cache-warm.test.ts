@@ -1,9 +1,18 @@
 import { expect, test } from "bun:test";
-import { runInNewContext } from "node:vm";
-import { str, table, type Table } from "../lib/value.ts";
+import { table } from "../lib/value.ts";
 import { classifyEvent } from "../routing/detect.ts";
 import { plan, planOutputs, reused } from "../routing/plan.ts";
-import { action, job, needs, run, steps, uses, withInput, workflow } from "./workflows.ts";
+import {
+  action,
+  evaluate,
+  job,
+  needs,
+  run,
+  steps,
+  uses,
+  withInput,
+  workflow,
+} from "./workflows.ts";
 
 const WEB = ["web-vt", "web-client"];
 const CI = workflow("ci.yml");
@@ -15,14 +24,6 @@ const MAIN = {
   ref: "refs/heads/main",
   repository: "no-phux/phux",
 };
-
-function evaluate(value: unknown, context: Table): unknown {
-  const expression = (str(value) ?? "")
-    .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
-    .replaceAll("inputs.record-main-cache", 'inputs["record-main-cache"]');
-  const result: unknown = runInNewContext(expression, context);
-  return result;
-}
 
 test("the nightly dispatch can populate web caches even when main reuses a queue receipt", () => {
   const c = classifyEvent("workflow_dispatch", undefined);

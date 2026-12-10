@@ -1,5 +1,6 @@
 // Read-only views of .github for the workflow policy tests.
 import { readFileSync, readdirSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import { repoPath } from "../lib/repo.ts";
 import { list, str, table, type Table } from "../lib/value.ts";
 
@@ -59,4 +60,32 @@ export const withInput = (step: Table, name: string): unknown => table(step["wit
 export function needs(job: Table): string[] {
   const value = job["needs"];
   return typeof value === "string" ? [value] : list(value).map(String);
+}
+
+/** GitHub's `format('{0}-{1}', a, b)`, for expressions that build strings. */
+function format(pattern: string, ...args: unknown[]): string {
+  return pattern.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)]));
+}
+
+/**
+ * Evaluate one workflow expression, with or without its `${{ }}`, against
+ * `context`. Not a general GitHub interpreter: the workflows deliberately keep
+ * their expressions JS-compatible, so this only rewrites hyphenated input
+ * names (`inputs.linux-only`) into bracket lookups and supplies `format`.
+ */
+export function evaluate(value: unknown, context: Table): unknown {
+  if (typeof value !== "string") return value;
+  const expression = value
+    .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
+    .replace(/\binputs\.(\w+(?:-\w+)+)/g, 'inputs["$1"]');
+  const result: unknown = runInNewContext(expression, { format, ...context });
+  return result;
+}
+
+/** A workflow's or job's concurrency group with every `${{ }}` evaluated. */
+export function concurrencyGroup(owner: Table, context: Table): string {
+  const group = str(table(owner["concurrency"])["group"]) ?? "";
+  return group.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) =>
+    String(evaluate(body, context)),
+  );
 }

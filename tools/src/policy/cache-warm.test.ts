@@ -1,18 +1,21 @@
 import { expect, test } from "bun:test";
-import { runInNewContext } from "node:vm";
 import { capture } from "../lib/process.ts";
 import { str, table, type Table } from "../lib/value.ts";
-import { action, job, needs, run, steps, uses, withInput, workflow } from "./workflows.ts";
+import {
+  action,
+  concurrencyGroup,
+  evaluate as evaluateIn,
+  job,
+  needs,
+  run,
+  steps,
+  uses,
+  withInput,
+  workflow,
+} from "./workflows.ts";
 
-function evaluate(value: unknown, github: Table, inputs: Table = {}): unknown {
-  // GitHub permits hyphens in input names; JavaScript needs brackets.
-  const expression = (str(value) ?? "")
-    .replace(/^\$\{\{\s*|\s*\}\}$/g, "")
-    .replaceAll("inputs.record-main-cache", 'inputs["record-main-cache"]')
-    .replaceAll("inputs.linux-only", 'inputs["linux-only"]');
-  const result: unknown = runInNewContext(expression, { github, inputs });
-  return result;
-}
+const evaluate = (value: unknown, github: Table, inputs: Table = {}): unknown =>
+  evaluateIn(value, { github, inputs });
 
 const LINUX = ["rust-lint", "rust-test", "rust-uniffi", "rust-icount"];
 const WARM = workflow("cache-warm.yml");
@@ -118,22 +121,16 @@ test("a Linux-only dispatch never enters Rune or recursively dispatches itself",
 });
 
 test("the Linux warm cannot replace or wait behind a pending Rune warm", () => {
-  const owner = table(WARM["concurrency"]);
   const key = (event: string, schedule: string, linux: boolean) =>
-    (str(owner["group"]) ?? "").replace(/\$\{\{(.*?)\}\}/g, (_, expression: string) =>
-      String(
-        evaluate(
-          expression,
-          { event_name: event, ref: "refs/heads/main", event: { schedule } },
-          { "linux-only": linux },
-        ),
-      ),
-    );
+    concurrencyGroup(WARM, {
+      github: { event_name: event, ref: "refs/heads/main", event: { schedule } },
+      inputs: { "linux-only": linux },
+    });
   const rune = key("schedule", "17 6 * * *", false);
   const dispatcher = key("schedule", "10 0 * * *", false);
   const linux = key("workflow_dispatch", "", true);
   expect(new Set([rune, dispatcher, linux]).size).toBe(3);
-  expect(owner["cancel-in-progress"]).toBe(false);
+  expect(table(WARM["concurrency"])["cancel-in-progress"]).toBe(false);
 });
 
 test("cache eviction happens only after post-step uploads, never on save eligibility", () => {

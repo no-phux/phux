@@ -2,11 +2,10 @@
 // This is not a general GitHub expression interpreter: these fixtures use
 // only boolean operators, format(), and populated contexts.
 import { expect, test } from "bun:test";
-import { runInNewContext } from "node:vm";
-import { str, table, type Table } from "../lib/value.ts";
+import { table, type Table } from "../lib/value.ts";
 import { Classifier } from "../routing/classify.ts";
 import { plan, planOutputs } from "../routing/plan.ts";
-import { workflow } from "./workflows.ts";
+import { concurrencyGroup, evaluate, workflow } from "./workflows.ts";
 
 function context(event: string, overrides: Table = {}): Table {
   return {
@@ -28,21 +27,7 @@ function context(event: string, overrides: Table = {}): Table {
   };
 }
 
-function evaluate(value: unknown, github: Table): unknown {
-  if (typeof value !== "string") return value;
-  const body = value.replace(/^\$\{\{\s*|\s*\}\}$/g, "");
-  const result: unknown = runInNewContext(body, {
-    github,
-    format: (pattern: string, ...args: string[]) =>
-      pattern.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])),
-  });
-  return result;
-}
-
-function group(owner: Table, github: Table): string {
-  const value = str(table(owner["concurrency"])["group"]) ?? "";
-  return value.replace(/\$\{\{(.*?)\}\}/g, (_, body: string) => String(evaluate(body, github)));
-}
+const group = (owner: Table, github: Table): string => concurrencyGroup(owner, { github });
 
 const CI = workflow("ci.yml");
 
@@ -59,7 +44,7 @@ test("every main SHA retains its routed work and exact-SHA CI; no push cancels",
   }
   const bot = { ...push, actor: "phux-release-bot[bot]" };
   expect(group(CI, bot)).toBe(group(CI, push));
-  expect(evaluate(table(CI["concurrency"])["cancel-in-progress"], push)).toBe(false);
+  expect(evaluate(table(CI["concurrency"])["cancel-in-progress"], { github: push })).toBe(false);
 });
 
 test.each<[string, string, string]>([
@@ -98,6 +83,8 @@ test("PR updates, close and dispatch share a group without crossing repo/ref bou
     group(CI, { ...dispatch, ref_name: "foo-bar", ref: "refs/heads/foo-bar" }),
   );
   for (const event of ["pull_request", "workflow_dispatch", "merge_group"]) {
-    expect(evaluate(table(CI["concurrency"])["cancel-in-progress"], context(event))).toBe(true);
+    expect(
+      evaluate(table(CI["concurrency"])["cancel-in-progress"], { github: context(event) }),
+    ).toBe(true);
   }
 });

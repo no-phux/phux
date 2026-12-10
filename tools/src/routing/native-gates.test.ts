@@ -2,12 +2,13 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { runInNewContext } from "node:vm";
 import { capture } from "../lib/process.ts";
 import { repoPath } from "../lib/repo.ts";
 import { str, table, type Table } from "../lib/value.ts";
 import {
   action,
+  concurrencyGroup,
+  evaluate as evaluateIn,
   job,
   jobs,
   needs,
@@ -22,25 +23,22 @@ import { Classifier } from "./classify.ts";
 import { runeMacosPlan } from "./rune-macos.ts";
 import { LANES } from "./plan.ts";
 
-function evaluate(value: unknown, github: Table, extra: Table = {}): unknown {
-  if (typeof value !== "string") return value;
-  return runInNewContext(value.replace(/^\$\{\{\s*|\s*\}\}$/g, ""), {
+/** The expression context: an unqualified run with auto-release on, overridable per case. */
+function context(github: Table, extra: Table): Table {
+  return {
     github,
     inputs: { qualify: false },
     vars: { RUNE_AUTO_RELEASE: "true" },
     cancelled: () => false,
-    format: (pattern: string, ...args: string[]) =>
-      pattern.replace(/\{(\d+)\}/g, (_, index: string) => String(args[Number(index)])),
     ...extra,
-  });
+  };
 }
 
-function group(file: string, github: Table, extra: Table = {}): string {
-  const value = str(table(workflow(file)["concurrency"])["group"]) ?? "";
-  return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (_, body: string) =>
-    String(evaluate(body, github, extra)),
-  );
-}
+const evaluate = (value: unknown, github: Table, extra: Table = {}): unknown =>
+  evaluateIn(value, context(github, extra));
+
+const group = (file: string, github: Table, extra: Table = {}): string =>
+  concurrencyGroup(workflow(file), context(github, extra));
 
 const push: Table = {
   event_name: "push",
