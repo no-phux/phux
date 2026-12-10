@@ -242,6 +242,7 @@ fn badge_windows_marks_the_focused_agent() {
         attention: false,
         host: None,
         seen: true,
+        unseen: None,
     }];
     let theme = crate::render::Theme::default();
     badge_windows(&mut infos, &workspace, &agents, &theme);
@@ -265,4 +266,49 @@ fn badge_windows_marks_the_focused_agent() {
     badge_windows(&mut infos, &workspace, &[reviewed], &theme);
     let badge = infos[0].badge.as_ref().expect("badged");
     assert_eq!(badge.glyph, "○");
+}
+
+/// A tab takes the strongest unseen mark among its panes and an agent row
+/// its own pane's; the look that clears the marks clears both rows.
+#[test]
+fn unseen_marks_reach_the_tab_and_agent_rows_until_seen() {
+    use crate::layout::{LayoutNode, LayoutState, SplitDir};
+    use phux_protocol::wire::frame::PaneUnseen;
+    let (agent, other) = (ResourceId::local(1), ResourceId::local(2));
+    let mut workspace = ArrangementDoc::single(agent.clone());
+    workspace.groups[0].state = LayoutState {
+        tree: Some(LayoutNode::Split {
+            dir: SplitDir::Horizontal,
+            ratio: 0.5,
+            left: Box::new(LayoutNode::Leaf(agent.clone())),
+            right: Box::new(LayoutNode::Leaf(other.clone())),
+        }),
+        focus: Some(agent.clone()),
+    };
+    let mut windows = vec![crate::render::chrome::status_bar::widgets::WindowInfo::default()];
+    let mut agents = vec![AgentEntry {
+        session: None,
+        session_id: None,
+        resource: None,
+        window: 0,
+        window_name: "1".to_owned(),
+        pane: Some(0),
+        name: "claude".to_owned(),
+        state: AgentMetaState::Working,
+        attention: false,
+        host: None,
+        seen: true,
+        unseen: None,
+    }];
+    let mut unseen = UnseenMarks::default();
+    unseen.set(agent.clone(), Some(b"output"));
+    unseen.set(other.clone(), Some(b"bell"));
+    mark_unseen(&mut windows, &mut agents, &workspace, &unseen);
+    assert_eq!(windows[0].unseen, Some(PaneUnseen::Bell));
+    assert_eq!(agents[0].unseen, Some(PaneUnseen::Output));
+
+    unseen.set(agent, Some(b"seen"));
+    unseen.set(other, Some(b"seen"));
+    mark_unseen(&mut windows, &mut agents, &workspace, &unseen);
+    assert_eq!((windows[0].unseen, agents[0].unseen), (None, None));
 }

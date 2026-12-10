@@ -67,7 +67,9 @@ throughout, so a theme recolours it with the rest of the chrome.
 machine. Click a row to go there. <kbd>C-a</kbd> <kbd>b</kbd> toggles it for
 the rest of the attach; <kbd>C-a</kbd> <kbd>a</kbd> steps the filter, which
 is remembered across attaches. Plugins can add fixed sections between the
-two panels.
+two panels. A tab or agent row whose pane nobody has seen carries its
+[unseen mark](./scripting.md#unseen-marks) after the name: `✓` it finished,
+`•` it rang its bell, a faint `·` it printed.
 
 Hidden, the sidebar folds to a three-column rail: how many agents need you
 (click for the agents list), one dot per session colored like its Sessions

@@ -45,7 +45,7 @@ impl super::SessionLoop {
                 if self.unseen.reads.contains_key(&request_id) =>
             {
                 if let Some(id) = self.unseen.reads.remove(&request_id) {
-                    self.unseen.set(id, value.as_deref());
+                    self.fold_unseen(id, value.as_deref());
                 }
                 None
             }
@@ -59,10 +59,17 @@ impl super::SessionLoop {
                 value,
                 ..
             } if key == RESOURCE_UNSEEN_KEY => {
-                self.unseen.set(id, value.as_deref());
+                self.fold_unseen(id, value.as_deref());
                 None
             }
             other => Some(other),
+        }
+    }
+
+    /// The sidebar draws the mark, so a change repaints the chrome.
+    fn fold_unseen(&mut self, pane: ResourceId, value: Option<&[u8]>) {
+        if self.unseen.set(pane, value) {
+            self.peer_presentation.chrome_dirty = true;
         }
     }
 

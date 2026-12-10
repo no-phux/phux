@@ -127,6 +127,7 @@ fn focusing_an_unreviewed_done_pane_flips_seen_and_dirties_the_chrome() {
             panes,
             focused: Some(&done),
             zoomed: None,
+            unseen: &crate::attach::unseen::UnseenMarks::default(),
         };
         refresh_window_chrome(
             &mut chrome,

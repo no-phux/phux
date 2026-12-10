@@ -106,4 +106,6 @@ pub(super) struct PaneScene<'a> {
     pub(super) focused: Option<&'a ResourceId>,
     /// The zoomed leaf, when a pane fills its window.
     pub(super) zoomed: Option<&'a ResourceId>,
+    /// The server's unseen marks, drawn on the tab and agent rows.
+    pub(super) unseen: &'a crate::attach::unseen::UnseenMarks,
 }

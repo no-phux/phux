@@ -92,6 +92,7 @@ impl super::SessionLoop {
             panes: &self.mirror.panes,
             focused: self.mirror.focused_resource.as_ref(),
             zoomed: self.mirror.zoomed.as_ref(),
+            unseen: &self.unseen,
         };
         let (changed, agents) = refresh_window_chrome(
             &mut chrome,

@@ -2,6 +2,7 @@ use super::*;
 use crate::test_util::window as win;
 
 use crate::render::chrome::status_bar::widgets::WindowInfo;
+use phux_protocol::wire::frame::PaneUnseen;
 use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 
@@ -60,6 +61,7 @@ fn agent(window: usize, window_name: &str, name: &str, state: AgentMetaState) ->
         attention: false,
         host: None,
         seen: false,
+        unseen: None,
     }
 }
 

@@ -97,6 +97,7 @@ fn agent(window: usize, name: &str, state: AgentMetaState, seen: bool) -> AgentE
         attention: false,
         host: None,
         seen,
+        unseen: None,
     }
 }
 

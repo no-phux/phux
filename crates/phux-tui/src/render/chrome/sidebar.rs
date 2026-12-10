@@ -9,6 +9,7 @@
 use crate::render::chrome::sidebar_sections::PluginShape;
 use phux_client::agent_meta::AgentMetaState;
 use phux_protocol::ids::{ResourceId, SessionId};
+use phux_protocol::wire::frame::PaneUnseen;
 
 pub(crate) mod agent_filter;
 mod projects;
@@ -101,6 +102,9 @@ pub(crate) struct AgentEntry {
     /// not yet looked at reads "look at me". Part of the cache key; the
     /// change timestamp deliberately is not (it would repaint every frame).
     pub(crate) seen: bool,
+    /// The pane's unseen mark (`phux.unseen/v1`); `None` once anyone looked,
+    /// or when this client cannot watch it.
+    pub(crate) unseen: Option<PaneUnseen>,
 }
 
 impl AgentEntry {
