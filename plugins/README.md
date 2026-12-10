@@ -13,7 +13,9 @@ the server. The [starter distro](../distros/starter/README.md) enables this set:
 one Neovim behind many panes, with `:split` opening a real pane. Install it
 with `phux plugin install no-phux/phux/plugins/nvim`. Nor does it enable
 [agent-stats](./agent-stats/README.md): tasks finished and time worked per
-agent, published for every client.
+agent, published for every client. Or [agent-panes](./agent-panes/README.md):
+a sidecar beside each coding agent and a crab pond of every agent in the
+session.
 
 Keep `plugins/` beside `distros/` when copying the bundle. Existing configs
 extending the starter layer pick up its manifest paths automatically. Plugin
