@@ -10,6 +10,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -63,6 +64,17 @@ def assert_launch_identity(proof, root, state):
     print("ok   actual declared-pane launch identity", observed)
 
 
+def insert(proof, client, pane, text):
+    """Type `text` in Insert mode. A just-painted Neovim can still be reading
+    its terminal's answers and swallow the first key, so press `i` until
+    Insert mode shows; a repeat only types a stray `i` before `text`."""
+    end = time.monotonic() + 8
+    while "-- INSERT --" not in proof.phux("snapshot", pane):
+        assert time.monotonic() < end, "Neovim never entered Insert mode"
+        proof.key(client, b"i")
+    proof.key(client, text + b"\x1b")
+
+
 def launch_declared_editor(proof, root, state):
     config = Path(proof.env["XDG_CONFIG_HOME"]) / "phux/config.toml"
     # Match the ordinary palette/native action args: plugin + pane (not the
@@ -114,7 +126,7 @@ def main():
             assert state.resolve().is_relative_to(Path(work).resolve()), state
             (state / "sentinel").write_text("persistent-user-state")
             client, pane, baseline = launch_declared_editor(proof, old, state)
-            proof.key(client, b"iold-code-live\x1b")
+            insert(proof, client, pane, b"old-code-live")
             proof.wait(lambda: "old-code-live" in proof.phux("snapshot", pane), "F5 focused the declared editor; old code edits")
             assert all("old-code-live" not in proof.phux("snapshot", seed) for seed in baseline), "input hit seed shell"
             main_rs = source / "src/main.rs"
