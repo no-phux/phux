@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import { UsageError, type Command } from "../lib/command.ts";
 import { commitMsgCheck } from "./commit-msg.ts";
 import { fileTokensCheck, mergeBase } from "./file-tokens.ts";
+import { lintDebt } from "./lint-debt.ts";
 import { mainRed } from "./main-red.ts";
 import { npmAuditGate } from "./npm-audit-gate.ts";
 
@@ -29,6 +30,24 @@ export const commands: Record<string, Command> = {
       const cwd = process.cwd();
       const ref = values["merge-base"];
       return fileTokensCheck(cwd, ref === undefined ? values.base : mergeBase(cwd, ref));
+    },
+  },
+  "lint-debt": {
+    summary: "Ratchet per-crate Rust allow, unwrap and expect counts.",
+    usage: "[--print | --merge-base REF]",
+    help: "Check the worktree's source against the baseline. Use --print to record reductions, or --merge-base to reject baseline increases.",
+    run(args) {
+      const { values } = parseArgs({
+        args,
+        options: { print: { type: "boolean" }, "merge-base": text },
+      });
+      const ref = values["merge-base"];
+      if (values.print && ref !== undefined)
+        throw new UsageError("--print and --merge-base are exclusive");
+      return lintDebt(
+        values.print ?? false,
+        ref === undefined ? undefined : mergeBase(process.cwd(), ref),
+      );
     },
   },
   "main-red": {

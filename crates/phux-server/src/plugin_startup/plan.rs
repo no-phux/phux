@@ -199,20 +199,19 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 mod tests {
     use super::*;
 
-    fn write_plugin(dir: &Path, id: &str, body: &str) -> PluginConfigEntry {
-        std::fs::create_dir_all(dir).unwrap();
+    fn write_plugin(dir: &Path, id: &str, body: &str) -> std::io::Result<PluginConfigEntry> {
+        std::fs::create_dir_all(dir)?;
         let path = dir.join("phux-plugin.toml");
         std::fs::write(
             &path,
             format!(
                 "id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\nmin_phux_version = \"0.0.2\"\n{body}"
             ),
-        )
-        .unwrap();
-        PluginConfigEntry {
+        )?;
+        Ok(PluginConfigEntry {
             manifest: path,
             enabled: true,
-        }
+        })
     }
 
     fn startup(id: &str, platforms: &str) -> String {
@@ -220,8 +219,8 @@ mod tests {
     }
 
     #[test]
-    fn global_cap_follows_plugin_order_and_skips_the_rest() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn global_cap_follows_plugin_order_and_skips_the_rest() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let mut a = String::new();
         for n in 0..5 {
             a.push_str(&startup(&format!("a{n}"), ""));
@@ -231,8 +230,8 @@ mod tests {
             b.push_str(&startup(&format!("b{n}"), ""));
         }
         let plugins = vec![
-            write_plugin(&tmp.path().join("a"), "plug.a", &a),
-            write_plugin(&tmp.path().join("b"), "plug.b", &b),
+            write_plugin(&tmp.path().join("a"), "plug.a", &a)?,
+            write_plugin(&tmp.path().join("b"), "plug.b", &b)?,
         ];
         let catalog = catalog_from_plugins(tmp.path(), &plugins);
         let ids: Vec<_> = catalog
@@ -244,45 +243,48 @@ mod tests {
         assert_eq!(catalog.skipped_cap.len(), 1);
         assert_eq!(catalog.skipped_cap[0].startup_id, "b3");
         assert_eq!(catalog.skipped_cap[0].plugin_id, "plug.b");
+        Ok(())
     }
 
     #[test]
-    fn lua_scripts_run_on_the_servers_own_binary() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn lua_scripts_run_on_the_servers_own_binary() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let dir = tmp.path().join("lua");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("watch.lua"), "rex.on('terminal.bell', print)\n").unwrap();
+        std::fs::create_dir_all(&dir)?;
+        std::fs::write(dir.join("watch.lua"), "rex.on('terminal.bell', print)\n")?;
         let body = format!(
             "{}[[lua.scripts]]\nname = \"watch\"\npath = \"watch.lua\"\n",
             startup("web", "")
         );
-        let plugin = write_plugin(&dir, "plug.lua", &body);
+        let plugin = write_plugin(&dir, "plug.lua", &body)?;
         let catalog = catalog_from_plugins(tmp.path(), &[plugin]);
         let [web, watch] = catalog.admitted.as_slice() else {
             panic!("two sidecars: {:?}", catalog.admitted);
         };
         assert_eq!(web.command, ["sleep", "30"]);
-        let own = std::env::current_exe().unwrap();
+        let own = std::env::current_exe()?;
         assert_eq!(watch.startup_id, "watch");
         assert_eq!(watch.command[0], own.to_string_lossy());
         assert_eq!(watch.command[1..3], ["lua".to_owned(), "script".to_owned()]);
+        Ok(())
     }
 
     #[test]
-    fn disabled_plugins_do_not_consume_the_cap() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut disabled = write_plugin(&tmp.path().join("off"), "plug.off", &startup("off", ""));
+    fn disabled_plugins_do_not_consume_the_cap() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut disabled = write_plugin(&tmp.path().join("off"), "plug.off", &startup("off", ""))?;
         disabled.enabled = false;
-        let on = write_plugin(&tmp.path().join("on"), "plug.on", &startup("on", ""));
+        let on = write_plugin(&tmp.path().join("on"), "plug.on", &startup("on", ""))?;
         let catalog = catalog_from_plugins(tmp.path(), &[disabled, on]);
         assert_eq!(catalog.admitted.len(), 1);
         assert_eq!(catalog.admitted[0].startup_id, "on");
         assert!(catalog.skipped_cap.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn entry_platforms_are_anded_with_the_manifest() {
-        let tmp = tempfile::tempdir().unwrap();
+    fn entry_platforms_are_anded_with_the_manifest() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
         let this = if cfg!(target_os = "linux") {
             "linux"
         } else if cfg!(target_os = "macos") {
@@ -302,8 +304,8 @@ mod tests {
             startup("manifest-blocks", &format!("platforms = [\"{this}\"]\n")),
         );
         let plugins = vec![
-            write_plugin(&tmp.path().join("ok"), "plug.ok", &body),
-            write_plugin(&tmp.path().join("no"), "plug.no", &wrong_manifest),
+            write_plugin(&tmp.path().join("ok"), "plug.ok", &body)?,
+            write_plugin(&tmp.path().join("no"), "plug.no", &wrong_manifest)?,
         ];
         let catalog = catalog_from_plugins(tmp.path(), &plugins);
         let ids: Vec<_> = catalog
@@ -313,23 +315,26 @@ mod tests {
             .collect();
         assert_eq!(ids, ["both", "manifest-only"]);
         assert!(catalog.skipped_cap.is_empty());
+        Ok(())
     }
 
     #[test]
-    fn invalid_enabled_manifest_rejects_replacement_but_disabled_does_not() {
-        let tmp = tempfile::tempdir().unwrap();
-        let valid = write_plugin(&tmp.path().join("valid"), "plug.valid", &startup("web", ""));
-        let mut broken = write_plugin(&tmp.path().join("broken"), "plug.broken", "invalid = [");
+    fn invalid_enabled_manifest_rejects_replacement_but_disabled_does_not()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tmp = tempfile::tempdir()?;
+        let valid = write_plugin(&tmp.path().join("valid"), "plug.valid", &startup("web", ""))?;
+        let mut broken = write_plugin(&tmp.path().join("broken"), "plug.broken", "invalid = [")?;
         assert!(prepare_catalog(tmp.path(), &[valid.clone(), broken.clone()]).is_err());
         broken.enabled = false;
-        let prepared = prepare_catalog(tmp.path(), &[valid, broken]).unwrap();
+        let prepared = prepare_catalog(tmp.path(), &[valid, broken])?;
         assert_eq!(prepared.admitted.len(), 1);
+        Ok(())
     }
 
     #[test]
-    fn normalized_manifest_hash_is_stable_and_semantic_changes_replace_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let plugin = write_plugin(&tmp.path().join("p"), "plug.p", &startup("web", ""));
+    fn normalized_manifest_hash_is_stable_and_semantic_changes_replace_it() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let plugin = write_plugin(&tmp.path().join("p"), "plug.p", &startup("web", ""))?;
         let first = catalog_from_plugins(tmp.path(), std::slice::from_ref(&plugin));
         let second = catalog_from_plugins(tmp.path(), std::slice::from_ref(&plugin));
         assert_eq!(
@@ -337,17 +342,18 @@ mod tests {
             second.admitted[0].manifest_hash
         );
         let path = tmp.path().join("p").join("phux-plugin.toml");
-        let mut text = std::fs::read_to_string(&path).unwrap();
+        let mut text = std::fs::read_to_string(&path)?;
         text.push_str("\n# whitespace is not a new normalized generation\n");
-        std::fs::write(&path, &text).unwrap();
+        std::fs::write(&path, &text)?;
         let unchanged = catalog_from_plugins(tmp.path(), std::slice::from_ref(&plugin));
         assert_eq!(first.admitted, unchanged.admitted);
         text = text.replace("\"sleep\", \"30\"", "\"sleep\", \"31\"");
-        std::fs::write(&path, text).unwrap();
+        std::fs::write(&path, text)?;
         let third = catalog_from_plugins(tmp.path(), &[plugin]);
         assert_ne!(
             first.admitted[0].manifest_hash,
             third.admitted[0].manifest_hash
         );
+        Ok(())
     }
 }

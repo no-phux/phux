@@ -1,0 +1,37 @@
+import { expect, test } from "bun:test";
+import { countDebt, debtChanges } from "./lint-debt.ts";
+
+test("counts Rust calls and lint allowances across comments and whitespace", () => {
+  const source = String.raw`
+    #![allow(clippy::unwrap_used)]
+    #[cfg_attr(test, allow(clippy::expect_used))]
+    #[cfg_attr(all(test, unix), allow(dead_code), allow(unused))]
+    fn run() {
+      // let _ = x.unwrap();
+      /* outer /* nested */ x.expect(""); #[allow(dead_code)] */
+      let _ = "escaped quote: \" then .unwrap()";
+      let _ = cr##"raw quote: " then .unwrap() #[allow(dead_code)]"##;
+      let _ = br#".unwrap()"#;
+      let _ = '"';
+      let _ = x. /* gap */ r#unwrap
+        ();
+      let _ = x.expect("message");
+      let _ = values.map(Option :: unwrap);
+      let _ = Result::expect(x, "message");
+      let _ = x.unwrap_or_default();
+    }
+  `;
+  expect(countDebt(source)).toEqual({ allow: 4, unwrap: 2, expect: 2 });
+});
+
+test("compares every metric within its own crate and requires lower budgets to be recorded", () => {
+  const old = { a: { allow: 2, unwrap: 4, expect: 0 }, b: { allow: 0, unwrap: 1, expect: 0 } };
+  const next = { a: { allow: 3, unwrap: 2, expect: 0 }, c: { allow: 0, unwrap: 0, expect: 1 } };
+  expect(debtChanges(old, next, false)).toEqual([
+    "a allow: 2 → 3",
+    "a unwrap: 4 → 2",
+    "b unwrap: 1 → 0",
+    "c expect: 0 → 1",
+  ]);
+  expect(debtChanges(old, next, true)).toEqual(["a allow: 2 → 3", "c expect: 0 → 1"]);
+});

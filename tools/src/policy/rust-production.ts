@@ -68,7 +68,8 @@ function spanAt(source: string, at: number): Span | undefined {
   if (char === '"') return literal(stringEnd(source, at));
   if (char === "'") return literal(charEnd(source, at));
   const before = source[at - 1] ?? "";
-  const starts = !WORD.test(before) || (before === "b" && !WORD.test(source[at - 2] ?? ""));
+  const prefixed = (before === "b" || before === "c") && !WORD.test(source[at - 2] ?? "");
+  const starts = !WORD.test(before) || prefixed;
   return char === "r" && starts ? literal(rawStringEnd(source, at)) : undefined;
 }
 
@@ -92,6 +93,11 @@ function masked(source: string): { kept: string[]; bare: string } {
     at = Math.max(span.to, at + 1);
   }
   return { kept, bare: bare.join("") };
+}
+
+/** Rust with comments and literals blanked, including test code. */
+export function rustCode(source: string): string {
+  return masked(source).bare;
 }
 
 /** The index after the bracket group opening at `at` in `bare`. */
