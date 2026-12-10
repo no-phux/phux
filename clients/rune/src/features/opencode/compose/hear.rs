@@ -16,6 +16,7 @@ impl Compose {
         *self = Self {
             drafts: std::mem::take(&mut self.drafts),
             attached: std::mem::take(&mut self.attached),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             reads: std::mem::take(&mut self.reads),
             ..Self::default()
         };

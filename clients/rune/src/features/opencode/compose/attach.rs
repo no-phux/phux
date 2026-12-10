@@ -6,7 +6,10 @@
 //! pane already writes to. Nothing else receives them, and nothing is kept
 //! once the prompt has gone.
 
-use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use std::path::Path;
+use std::path::PathBuf;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use opencode_kit::model::Attachment;
@@ -29,17 +32,20 @@ const MB: usize = 1 << 20;
 const _: () = assert!(MOST_MB * MB == kit::MAX_BYTES, "OpenCode's limit moved");
 
 /// One batch of files read for a session.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct Read {
     session: String,
     files: Vec<Result<Attachment, Unattached>>,
 }
 
 /// Where batches read off the window's thread land.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) struct Reads {
     to: Sender<Read>,
     from: Receiver<Read>,
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Default for Reads {
     fn default() -> Self {
         let (to, from) = channel();
@@ -49,6 +55,7 @@ impl Default for Reads {
 
 /// A file from disk, read whole when it is one the prompt can carry.
 /// Blocks: off the window's thread only.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn load(path: &Path) -> Result<Attachment, Unattached> {
     let name = kit::name_of(path);
     let unreadable = || Unattached::Unreadable(name.clone());
@@ -107,12 +114,13 @@ pub(in crate::features::opencode) fn paths(desk: &Desk, paths: &[PathBuf]) -> bo
 
 /// Files are read only on the desktop.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(in crate::features::opencode) fn paths(_desk: &Desk, _paths: &[PathBuf]) -> bool {
+pub(in crate::features::opencode) const fn paths(_desk: &Desk, _paths: &[PathBuf]) -> bool {
     false
 }
 
 /// Each poll: what was read joins its session's prompt, and the first
 /// file that couldn't says why. True when any landed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn drain(desk: &mut Desk) -> bool {
     let reads: Vec<Read> = desk
         .features
@@ -133,6 +141,11 @@ pub(super) fn drain(desk: &mut Desk) -> bool {
         say(desk, &read.session, why.as_ref());
     }
     landed
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub(super) const fn drain(_desk: &mut Desk) -> bool {
+    false
 }
 
 /// `a` onto `session`'s prompt, or why not.

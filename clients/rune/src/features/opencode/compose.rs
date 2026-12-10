@@ -86,6 +86,7 @@ pub(super) struct Compose {
     /// keeping: only its `files` are used).
     pub(super) attached: ComposerState,
     /// Files read off the window's thread, as they land.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     reads: attach::Reads,
     /// Files are being dragged over the pane that writes.
     pub(super) drop_over: bool,
