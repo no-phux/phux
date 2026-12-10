@@ -114,20 +114,8 @@ impl<L> LayoutNode<L> {
     /// The same tree shape with every leaf passed through `f`.
     #[must_use]
     pub fn map<M>(&self, f: &mut impl FnMut(&L) -> M) -> LayoutNode<M> {
-        match self {
-            Self::Leaf(l) => LayoutNode::Leaf(f(l)),
-            Self::Split {
-                dir,
-                ratio,
-                left,
-                right,
-            } => LayoutNode::Split {
-                dir: *dir,
-                ratio: *ratio,
-                left: Box::new(left.map(f)),
-                right: Box::new(right.map(f)),
-            },
-        }
+        let Ok(mapped) = self.try_map(&mut |l| Ok::<_, std::convert::Infallible>(f(l)));
+        mapped
     }
 
     /// Like [`Self::map`], stopping at the first leaf `f` rejects.
