@@ -71,6 +71,7 @@ Maintain:
   update      Update phux, keeping sessions alive
   upgrade     Hot-swap the running server to the installed binary
   version     Show this client's and the server's versions
+  lua         Run Rex Lua configuration, plugins, and scripts
 
 Scripting:
   api         Discover and call this server's public operations

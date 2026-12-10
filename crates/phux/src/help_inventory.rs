@@ -67,7 +67,24 @@ const GROUPS: &[&str] = &[
 
 /// The most verbs the root page may list. The rest are on the extended
 /// surface: `phux help all` lists them, and each keeps its page.
-const ROOT_PAGE_MAX: usize = 46;
+const ROOT_PAGE_MAX: usize = 47;
+
+#[test]
+fn only_internal_commands_are_hidden_from_the_inventory() {
+    let mut hidden: Vec<_> = Cli::spec()
+        .root
+        .subcommands
+        .iter()
+        .filter(|sub| sub.hide && sub.cmd.name != "help")
+        .map(|sub| sub.cmd.name)
+        .collect();
+    hidden.sort_unstable();
+    assert_eq!(
+        hidden,
+        ["bootstrap", "gen-reference-docs", "idea", "stdio-bridge"],
+        "a root command disappeared from the public inventory"
+    );
+}
 
 #[test]
 fn every_visible_verb_declares_one_of_the_root_groups() {
@@ -165,6 +182,10 @@ fn help_all_has_one_complete_grouped_inventory() {
 fn root_page_lists_the_core_verbs_and_points_at_the_rest() {
     let long = root_long_help();
     let (mut listed, headings_seen) = listed_verbs(&long);
+    assert!(
+        listed.iter().any(|verb| verb == "lua"),
+        "the root page must advertise `phux lua`"
+    );
     assert_eq!(
         headings_seen, GROUPS,
         "root groups are missing, duplicated, or out of order"
