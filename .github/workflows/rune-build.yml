@@ -94,9 +94,9 @@ jobs:
     name: macos-arm64
     if: inputs.hosts == 'all' || inputs.hosts == 'macos'
     runs-on: macos-26
-    # The repo's caches overrun GitHub's 10 GB cap, which can evict this one.
-    # A cold build finishes compiling near sixty minutes, before tests and packaging.
-    timeout-minutes: 90
+    # Keep the original qualification bound. The separate optimized motion
+    # profile has its own clock below, not another 22 minutes on this job's.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,6 +110,36 @@ jobs:
           apple_notary_key_p8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
           apple_notary_key_id: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           apple_notary_issuer_id: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+
+  # `just rune-motion-budget`: the full unchanged optimized advisory,
+  # including every phone cell, without consuming packaging's cold budget.
+  # Advisory until a week of main runs shows the baseline holds.
+  macos-motion:
+    name: macos-motion-budget
+    if: inputs.hosts == 'all' || inputs.hosts == 'macos'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Toolchains
+        shell: bash
+        run: |
+          bun tools/main.ts setup-rust core
+          bun tools/main.ts install-zig "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+      - name: Motion gate frame budget (advisory)
+        continue-on-error: true
+        shell: bash
+        working-directory: clients/rune
+        run: |
+          out="$RUNNER_TEMP/motion-gate"
+          status=0
+          MOTION_GATE_OUT="$out" MOTION_GATE_TIMES=strict \
+            cargo test --locked --profile motion-budget --lib --quiet motion_gate::motion_gate >/dev/null 2>&1 || status=$?
+          grep -v '  phone/' "$out.times" | sort -k 12 || true
+          exit $status
 
   ios-native:
     name: ios-native-simulator
