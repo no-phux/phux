@@ -32,6 +32,21 @@ terminal from it. With the lab off, or without the feature, every call in
 just rune-snap /tmp/rune-frames opencode_   # gallery/opencode-*.png
 ```
 
+### Opening a timeline
+
+In the feature build, turn on **Settings → Labs → OpenCode timeline**.
+Choose the separate OpenCode session entry in the sidebar, not its
+terminal. It does not pop open or take over the terminal when a program starts.
+
+- **Existing OpenCode TUI:** Run it inside a Phux pane with the
+  [`@phux/opencode`](../../integrations/opencode-v2/README.md) terminal
+  companion enabled and open a conversation there. The companion reports
+  the exact session the TUI is displaying; the command name alone does
+  not identify a conversation. Keep using the shared service on the Phux
+  host for live access to that session.
+- **Start from Phux:** Use the [ACP launch](../../docs/acp.md). The agent
+  session becomes eligible when it reports its OpenCode session ID.
+
 ## Reaching OpenCode
 
 A transcript comes from the OpenCode server behind the session, which the
@@ -80,6 +95,8 @@ state directory. For qualification, use a disposable OpenCode service
 and state directory as well. From the repository root:
 
 ```sh
+env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
+  target/debug/phux --socket /tmp/phux-test/s new --json -s work
 env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
   target/debug/phux --socket /tmp/phux-test/s launch opencode --acp --session work
 ```
