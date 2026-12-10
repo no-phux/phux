@@ -31,6 +31,7 @@ pub(crate) fn run_plugin(action: &PluginAction) -> ExitCode {
             PluginAction::Install { .. }
                 | PluginAction::Update { .. }
                 | PluginAction::Restore { .. }
+                | PluginAction::Remove { .. }
         )) {
             Ok(writer) => Some(writer),
             Err(err) => return fail(json, &err),
@@ -59,7 +60,8 @@ fn dispatch(action: &PluginAction) -> ExitCode {
         } => log::run_log(*limit, *failed, *json, startup.as_ref().map(String::as_str)),
         PluginAction::Install { .. }
         | PluginAction::Update { .. }
-        | PluginAction::Restore { .. } => run_package_action(action),
+        | PluginAction::Restore { .. }
+        | PluginAction::Remove { .. } => run_package_action(action),
         PluginAction::Link { .. }
         | PluginAction::Unlink { .. }
         | PluginAction::Enable { .. }
@@ -93,6 +95,7 @@ fn run_package_action(action: &PluginAction) -> ExitCode {
         PluginAction::Restore { name, yes, json } => {
             install::run_restore(name.as_deref(), *yes, *json)
         }
+        PluginAction::Remove { id, json } => install::run_remove(id, *json),
         _ => fail(false, "not a managed package operation"),
     }
 }
@@ -116,6 +119,7 @@ const fn mutation_json(action: &PluginAction) -> Option<bool> {
         PluginAction::Install { json, .. }
         | PluginAction::Update { json, .. }
         | PluginAction::Restore { json, .. }
+        | PluginAction::Remove { json, .. }
         | PluginAction::Link { json, .. }
         | PluginAction::Unlink { json, .. }
         | PluginAction::Enable { json, .. }
@@ -309,7 +313,7 @@ fn dead_entry_problems(entries: &[RegistryEntry]) -> Vec<String> {
 /// Ring the config-reload doorbell so a running server reconciles
 /// `[[startup]]` sidecars. A missing server is quiet: enable and disable
 /// still succeed, and the next server start reads the file.
-fn signal_startup_reload(json: bool) {
+pub(super) fn signal_startup_reload(json: bool) {
     let socket_path = phux_config::socket::default_socket_path();
     let Ok(rt) = crate::commands::cli_runtime() else {
         return;

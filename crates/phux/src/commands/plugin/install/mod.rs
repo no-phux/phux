@@ -5,6 +5,8 @@ mod fetch;
 mod git;
 mod observation;
 pub(in crate::commands) use observation::{PackageEvidence, observe_packages};
+mod remove;
+pub(super) use remove::run_remove;
 mod restore;
 mod source;
 mod store;

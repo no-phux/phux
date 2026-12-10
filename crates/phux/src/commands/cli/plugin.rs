@@ -141,10 +141,28 @@ pub(crate) enum PluginAction {
         json: bool,
     },
 
-    /// Remove a configured plugin by id
-    // `rm` / `remove` are the registry alias spellings. A code comment, not
-    // a doc comment: `help_inventory` keeps policy ids out of `--help`.
-    #[usage(visible_aliases = ["rm", "remove"])]
+    /// Remove a plugin: unlink it and forget its install
+    ///
+    /// Drops its `[[plugins]]` entry from `config.toml` and its
+    /// `plugins.lock` entry, so `update` and `restore` stop fetching it, and
+    /// asks a running server to stop its sidecars and Lua scripts. Installed
+    /// revisions stay on disk, as old revisions do after an update; `install`
+    /// brings it back. A plugin `link` registered is only unlinked.
+    // `rm` is the registry alias spelling. A code comment, not a doc
+    // comment: `help_inventory` keeps policy ids out of `--help`.
+    #[usage(visible_aliases = ["rm"])]
+    Remove {
+        /// Plugin id from its manifest.
+        id: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Unregister a plugin from `config.toml`, keeping its install
+    ///
+    /// `update` and `restore` still fetch an installed plugin; `remove`
+    /// forgets it.
     Unlink {
         /// Plugin id from its manifest.
         id: String,

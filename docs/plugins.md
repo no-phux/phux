@@ -30,6 +30,8 @@ phux config reload
 `install` copies the plugin, runs its `[[build]]` steps, and adds a
 `[[plugins]]` entry to your config; sources, `plugins.lock`, and `update`
 are in the [CLI reference](./reference/cli.md#phux-plugin-install).
+`phux plugin remove ID` unlinks it and drops it from `plugins.lock`, so
+`update` stops fetching it; `unlink` only takes it out of your config.
 
 Trust is explicit. A git install or update with `[[build]]` steps prints
 them and asks `[y/N]` (`--yes` skips; without a terminal it refuses).

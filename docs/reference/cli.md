@@ -6080,9 +6080,10 @@ Commands:
               health [aliases: ls]
   log         Show recent plugin action and hook runs, oldest first
   new         Write a minimal plugin directory
+  remove      Remove a plugin: unlink it and forget its install [aliases: rm]
   restore     Restore exact locked package content and config pointers
   state-path  Print/create private persistent state for a manifest
-  unlink      Remove a configured plugin by id [aliases: rm, remove]
+  unlink      Unregister a plugin from `config.toml`, keeping its install
   update      Re-fetch, rebuild, and revalidate installed plugins
   validate    Validate one manifest, or every configured manifest when omitted
   help        Print this message or the help of the given subcommand(s)
@@ -6287,6 +6288,31 @@ Global flags:
       --color <WHEN>   Colour: auto (default), always, never
 ```
 
+## `phux plugin remove`
+
+```text
+Remove a plugin: unlink it and forget its install
+
+Drops its `[[plugins]]` entry from `config.toml` and its `plugins.lock` entry,
+so `update` and `restore` stop fetching it, and asks a running server to stop
+its sidecars and Lua scripts. Installed revisions stay on disk, as old revisions
+do after an update; `install` brings it back. A plugin `link` registered is only
+unlinked.
+
+Usage: phux plugin remove [--json] <ID>
+
+Arguments:
+  <ID>  Plugin id from its manifest.
+
+Flags:
+      --json           Print JSON instead of text (`phux help json`).
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket (default: `$PHUX_SOCKET`)
+      --color <WHEN>   Colour: auto (default), always, never
+```
+
 ## `phux plugin restore`
 
 ```text
@@ -6336,7 +6362,9 @@ Global flags:
 ## `phux plugin unlink`
 
 ```text
-Remove a configured plugin by id
+Unregister a plugin from `config.toml`, keeping its install
+
+`update` and `restore` still fetch an installed plugin; `remove` forgets it.
 
 Usage: phux plugin unlink [--json] <ID>
 

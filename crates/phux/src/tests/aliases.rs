@@ -20,8 +20,7 @@ fn aliases_parse_to_the_canonical_variants() {
         ("phux theme ls", "phux theme list"),
         ("phux worktree rm feat", "phux worktree remove feat"),
         ("phux tag remove . build", "phux tag rm . build"),
-        ("phux plugin rm x.y", "phux plugin unlink x.y"),
-        ("phux plugin remove x.y", "phux plugin unlink x.y"),
+        ("phux plugin rm x.y", "phux plugin remove x.y"),
         ("phux theme rm nord", "phux theme remove nord"),
         ("phux plugin log --limit 5", "phux plugin log -n 5"),
     ] {
@@ -35,6 +34,12 @@ fn aliases_parse_to_the_canonical_variants() {
         parsed("phux plugin unlink x.y"),
         Command::Plugin(crate::commands::PluginArgs {
             action: crate::commands::PluginAction::Unlink { .. }
+        })
+    ));
+    assert!(matches!(
+        parsed("phux plugin remove x.y"),
+        Command::Plugin(crate::commands::PluginArgs {
+            action: crate::commands::PluginAction::Remove { .. }
         })
     ));
 }
