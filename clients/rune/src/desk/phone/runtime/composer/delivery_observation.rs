@@ -1,5 +1,6 @@
 //! Real wire receipts distinguish a guarded clear from an ambiguous execution.
 use super::*;
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 use serde_json::{Value, json};
 
@@ -135,34 +136,47 @@ fn no_submission(client: &Client) {
     );
 }
 
+/// A phone draft, its Send pressed but not yet run (queue acceptance is
+/// deliberately separated from the next-frame handler), and its terminal.
+fn pressed_send(rt: &mut Runtime<Desk>, client: &Client) -> (Bridge, ResourceId) {
+    let mut bridge = Bridge::default();
+    press_host_button(rt, "phone-compose");
+    write(&mut bridge, rt, SECRET);
+    let terminal = rt.state.active_composer().unwrap().terminal().clone();
+    let _ = client.take_outbound();
+    assert!(client.input_ready(&terminal));
+    assert!(crate::mobile::press(rt, "phone-compose-send"));
+    assert!(observation(rt)["pending_id"].is_null());
+    no_submission(client);
+    (bridge, terminal)
+}
+
+fn submissions(client: &Client) -> Vec<u32> {
+    crate::wire_fixture::outbound(client)
+        .iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                request_id,
+                command: Command::ApplyInput { .. },
+            } => Some(*request_id),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A resize (the keyboard rising) replaces the terminal's generation just
+/// as Send runs. The line waits out the swap on the live attach and goes
+/// exactly once; it is not refused as if the link were down.
 #[test]
-fn queued_send_observes_readiness_loss_and_keeps_the_refusal_after_recovery() {
+fn queued_send_across_a_resize_replacement_goes_once() {
     use phux_protocol::caps::BootstrapStreamProfile;
     use phux_protocol::ids::{BootstrapId, StreamId};
     use phux_protocol::wire::frame::TombstoneReason;
 
     let (client, mut rt) = phone((393.0, 480.0), false);
-    let mut bridge = Bridge::default();
-    press_host_button(&mut rt, "phone-compose");
-    write(&mut bridge, &mut rt, SECRET);
-    let owner = rt.state.active_composer().unwrap().clone();
-    let terminal = owner.terminal().clone();
     let epoch = client.connection_epoch();
+    let (mut bridge, terminal) = pressed_send(&mut rt, &client);
     let published = client.acquire(&terminal).unwrap();
-    let _ = client.take_outbound();
-    assert_eq!(crate::mobile::report(&rt, 1, "")["input_ready"], true);
-    assert!(client.input_ready(&terminal));
-    assert!(
-        crate::mobile::controls(&rt)
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|control| control["id"] == "phone-compose-send" && control["enabled"] == true)
-    );
-    // Queue acceptance is deliberately separated from the next-frame handler.
-    assert!(crate::mobile::press(&mut rt, "phone-compose-send"));
-    assert!(observation(&rt)["pending_id"].is_null());
-    no_submission(&client);
     client
         .feed(FrameKind::BootstrapTombstone {
             terminal_id: terminal.clone(),
@@ -173,25 +187,10 @@ fn queued_send_observes_readiness_loss_and_keeps_the_refusal_after_recovery() {
         })
         .unwrap();
     assert!(!client.input_ready(&terminal));
-    assert_eq!(client.connection_epoch(), epoch);
-    assert_eq!(rt.state.active_composer(), Some(&owner));
+    assert!(client.input_waits(&terminal));
     settle_ticks(&mut rt);
     let id = observation(&rt)["pending_id"].as_u64().unwrap();
-    rt.update(|d, tx| {
-        d.poll(0.0, tx);
-    });
-    settle_ticks(&mut rt);
-    let refused = expected(
-        id,
-        "refused",
-        true,
-        false,
-        Some(ErrorCode::InvalidCommand.as_wire()),
-        false,
-    );
-    assert_eq!(observation(&rt), refused);
-    assert_eq!(bridge.snapshot(&rt).text, SECRET);
-    no_submission(&client);
+    let mut sent = submissions(&client);
 
     let [begin, chunk, ready] = crate::wire_fixture::bootstrap_frames(
         &terminal,
@@ -200,23 +199,65 @@ fn queued_send_observes_readiness_loss_and_keeps_the_refusal_after_recovery() {
         [published.cols, published.rows],
         b"restored",
     );
-    client.feed(begin).unwrap();
-    client.feed(chunk).unwrap();
-    assert!(!client.input_ready(&terminal), "staging is not publication");
-    assert_eq!(observation(&rt), refused);
-    client.feed(ready).unwrap();
+    for frame in [begin, chunk, ready] {
+        client.feed(frame).unwrap();
+    }
     for _ in 0..2 {
         rt.update(|d, tx| {
             d.poll(0.0, tx);
         });
         settle_ticks(&mut rt);
-        assert!(client.input_ready(&terminal));
-        assert_eq!(client.connection_epoch(), epoch);
-        assert_eq!(rt.state.active_composer(), Some(&owner));
-        assert_eq!(bridge.snapshot(&rt).text, SECRET);
-        assert_eq!(observation(&rt), refused);
-        no_submission(&client);
+        sent.extend(submissions(&client));
     }
+    assert!(client.input_ready(&terminal));
+    assert_eq!(client.connection_epoch(), epoch);
+    let [request] = sent[..] else {
+        panic!("the line goes exactly once: {sent:?}");
+    };
+    receipt(&client, &mut rt, request, CommandResult::Ok);
+    assert_eq!(
+        observation(&rt),
+        expected(id, "delivered", true, false, None, false)
+    );
+    assert_eq!(bridge.snapshot(&rt).text, "");
+    no_submission(&client);
+}
+
+/// An attach that ends before Send runs is no wait: the line is refused,
+/// the draft kept, and nothing goes out.
+#[test]
+fn queued_send_after_the_attach_ends_is_refused_and_kept() {
+    use phux_protocol::wire::frame::DetachReason;
+
+    let (client, mut rt) = phone((393.0, 480.0), false);
+    let (mut bridge, terminal) = pressed_send(&mut rt, &client);
+    client
+        .feed(FrameKind::Detached {
+            reason: Some(DetachReason::AuthorizationRevoked),
+            message: String::new(),
+        })
+        .unwrap();
+    assert!(!client.input_ready(&terminal));
+    assert!(!client.input_waits(&terminal));
+    settle_ticks(&mut rt);
+    let id = observation(&rt)["pending_id"].as_u64().unwrap();
+    rt.update(|d, tx| {
+        d.poll(0.0, tx);
+    });
+    settle_ticks(&mut rt);
+    assert_eq!(
+        observation(&rt),
+        expected(
+            id,
+            "refused",
+            true,
+            false,
+            Some(ErrorCode::InvalidCommand.as_wire()),
+            false,
+        )
+    );
+    assert_eq!(bridge.snapshot(&rt).text, SECRET);
+    no_submission(&client);
 }
 
 #[test]

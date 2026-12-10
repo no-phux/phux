@@ -92,8 +92,10 @@ impl Client {
     ) -> phux_client_core::input_replay::InputSubmission {
         use phux_client_core::input_replay::InputSubmission;
         let result = self.inner.with(|control| {
+            // A terminal swapping in a resize's replacement takes the paste:
+            // its ordering and receipt don't depend on the client's replica.
             if epoch.is_none_or(|epoch| epoch == control.connection_epoch())
-                && control.input_ready(terminal_id)
+                && (control.input_ready(terminal_id) || control.input_waits(terminal_id))
             {
                 control.apply_user_paste(terminal_id, text)
             } else {
@@ -112,6 +114,13 @@ impl Client {
     #[must_use]
     pub fn input_ready(&self, terminal_id: &ResourceId) -> bool {
         lock(&self.inner.control).input_ready(terminal_id)
+    }
+
+    /// Whether input the terminal can't take now only waits for its next
+    /// generation on this live attach; see [`ControlPlane::input_waits`].
+    #[must_use]
+    pub fn input_waits(&self, terminal_id: &ResourceId) -> bool {
+        lock(&self.inner.control).input_waits(terminal_id)
     }
 
     /// Whether the terminal is fenced behind an unknown delivery.
