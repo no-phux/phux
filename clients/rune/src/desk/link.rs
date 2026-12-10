@@ -56,6 +56,9 @@ type Found = (u64, Result<Resolved, String>);
     reason = "independent facts about the hovered link, not states of one machine"
 )]
 pub struct Link {
+    /// Render fixtures alone can run the link on the window's virtual clock.
+    #[cfg(test)]
+    clock: Option<(Instant, Instant)>,
     /// The network path a remote attach rides, watched for a move.
     path: path::Path,
     /// Bumped by each search for the server: only the latest answer counts.
@@ -125,6 +128,8 @@ pub struct Link {
 impl Default for Link {
     fn default() -> Self {
         Self {
+            #[cfg(test)]
+            clock: None,
             path: path::Path::default(),
             attempt: 0,
             found: channel(),
@@ -172,14 +177,28 @@ pub(super) enum SessionUncertainty {
 }
 
 impl Link {
+    /// Opt a fixture into virtual time, before any link timers are started.
+    #[cfg(test)]
+    pub(crate) const fn use_clock(&mut self, epoch: Instant) {
+        self.clock = Some((epoch, epoch));
+    }
+
+    #[cfg(test)]
+    pub(super) fn set_clock(&mut self, seconds: f64) {
+        if let Some((epoch, now)) = &mut self.clock {
+            *now = *epoch + Duration::from_secs_f64(seconds);
+        }
+    }
+
     /// Render fixtures: the link went down `ago`.
     #[cfg(test)]
     pub(crate) fn down_for(&mut self, ago: Duration) {
-        self.down_since = Some(Instant::now().checked_sub(ago).unwrap());
+        self.down_since = Some(now(self).checked_sub(ago).unwrap());
     }
 
     fn is_down_for(&self, wait: Duration) -> bool {
-        self.down_since.is_some_and(|since| since.elapsed() >= wait)
+        self.down_since
+            .is_some_and(|since| now(self).saturating_duration_since(since) >= wait)
     }
 
     fn up(&mut self) {
@@ -195,8 +214,7 @@ impl Link {
     }
 
     fn handing_off(&self) -> bool {
-        self.handoff_until
-            .is_some_and(|until| Instant::now() < until)
+        self.handoff_until.is_some_and(|until| now(self) < until)
     }
 
     /// What was true of the last server, for a window that has left it.
@@ -215,6 +233,17 @@ impl Link {
         self.uncertain_session = None;
         self.nudged = None;
     }
+}
+
+/// Link timers use real monotonic time unless a render fixture opts in.
+fn now(link: &Link) -> Instant {
+    #[cfg(test)]
+    if let Some((_, now)) = link.clock {
+        return now;
+    }
+    #[cfg(not(test))]
+    let _ = link;
+    Instant::now()
 }
 
 /// The server's words from a protocol refusal, when `error` is one.
@@ -363,7 +392,7 @@ impl Desk {
         if self.machines.current.is_some() || self.link_is_up() {
             return;
         }
-        self.link.handoff_until = Some(Instant::now() + HANDOFF_PATIENCE);
+        self.link.handoff_until = Some(now(&self.link) + HANDOFF_PATIENCE);
         self.reconnect();
     }
 
@@ -427,7 +456,7 @@ impl Desk {
             client.nudge();
         }
         if self.link.retry_at.is_some() {
-            self.link.retry_at = Some(Instant::now());
+            self.link.retry_at = Some(now(&self.link));
         }
     }
 

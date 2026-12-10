@@ -6,6 +6,7 @@
 //! dimmed, until the new connection's own lands. No frame is blank.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery};
 use phux_client_runtime::{Client, Runtime};
@@ -93,6 +94,14 @@ fn launched(client: &Arc<Client>) -> Stage {
     // No first-run tour over the terminal.
     desk.heard_before();
     desk.attach_undialed(Arc::clone(client));
+    // Every live frame, including Stage::act, advances Desk::set_clock.
+    // Start far behind real time so a leaked elapsed()/now() is not a
+    // load-dependent race: the link must follow the recording's clock.
+    desk.link.use_clock(
+        Instant::now()
+            .checked_sub(Duration::from_secs(3600))
+            .unwrap(),
+    );
     let rt = live::live(desk, SIZE, Env::new(true, SCALE));
     let mut run = Run::new(rt, HZ);
     let film = film::Film::start(&mut run);
@@ -142,6 +151,8 @@ fn stream(client: &Client, round: u64, says: &str) {
 fn polled(s: &mut Stage, secs: f64, check: &mut impl FnMut(&rune::Runtime<Desk>)) {
     for _ in 0..crate::num::sat_usize((secs / s.run.dt).round()) {
         s.run.rt.update(|d, tx| {
+            // Actions and full polls run at the last recorded frame's time;
+            // step's live poll advances both clocks before presenting next.
             let clock = d.app_clock();
             d.poll(clock, tx);
         });
@@ -256,18 +267,20 @@ fn retry_fails() -> Recording {
     polled(&mut s, 0.3, &mut never_blank);
     s.act("the server is still down", |rt| {
         new.with_control(|control| control.fail("connect: no answer within the initial budget"));
-        // The link has been down since the drop: pin that on the wall
-        // clock the banner reads, as the drop above does, so a slow or
-        // fast runner never moves when it comes back.
-        rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
+        // The replacement has failed during the same, already visible outage.
+        rt.update(|d, _| d.link.down_for(Duration::from_secs(2)));
     });
-    polled(&mut s, 1.5, &mut never_blank);
-    let d = &s.run.rt.state;
-    assert!(d.link.stage.held.is_some(), "the picture stays through it");
-    assert!(
-        s.run.rt.presented("reconnect-feedback").is_some(),
-        "the banner says so"
-    );
+    polled(&mut s, 1.5, &mut |rt| {
+        never_blank(rt);
+        let d = &rt.state;
+        assert!(Arc::ptr_eq(d.connection.client.as_ref().unwrap(), &new));
+        assert_eq!(new.status(), phux_client_runtime::control::Status::Failed);
+        assert!(d.link.stage.held.is_some(), "the picture stays through it");
+        assert!(
+            rt.presented("reconnect-feedback").is_some(),
+            "the banner says so"
+        );
+    });
     s.done()
 }
 

@@ -187,6 +187,23 @@ fn stale(client: Arc<Client>) -> Desk {
 }
 
 #[test]
+fn controlled_clock_shows_the_banner_at_the_exact_outage_threshold() {
+    let mut desk = stale(embedded());
+    let epoch = Instant::now()
+        .checked_sub(Duration::from_secs(3600))
+        .unwrap();
+    desk.link.use_clock(epoch);
+    desk.link.down_since = Some(epoch);
+    desk.set_clock(super::BANNER_AFTER.as_secs_f64() - 1e-9);
+    assert!(desk.banner().is_none());
+    desk.set_clock(super::BANNER_AFTER.as_secs_f64());
+    assert!(matches!(desk.banner(), Some(Banner::Reconnecting(_))));
+    desk.link.down_for(super::BANNER_AFTER);
+    assert_eq!(desk.link.down_since, Some(epoch));
+    assert!(matches!(desk.banner(), Some(Banner::Reconnecting(_))));
+}
+
+#[test]
 fn a_stale_window_says_when_it_has_stopped_trying() {
     let mut desk = stale(embedded());
     assert!(matches!(desk.banner(), Some(Banner::Reconnecting(_))));

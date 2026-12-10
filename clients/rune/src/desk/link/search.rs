@@ -1,11 +1,9 @@
 //! Finding the local server off the UI thread (installing phux first when
 //! asked), and adopting what the search found.
 
-use std::time::Instant;
-
 use phux_client_runtime::{Client, Target};
 
-use super::{Desk, Replacement};
+use super::{Desk, Replacement, now};
 use crate::launch::Resolved;
 
 impl Desk {
@@ -30,7 +28,7 @@ impl Desk {
     fn search(&mut self, install: bool) {
         self.link.attempt += 1;
         self.link.finding = true;
-        self.link.last_ensure = Some(Instant::now());
+        self.link.last_ensure = Some(now(&self.link));
         let attempt = self.link.attempt;
         let launch = self.launch.clone();
         let sender = self.link.found.0.clone();

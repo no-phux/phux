@@ -5,7 +5,7 @@ use phux_client_runtime::connection::ssh_sign_in_refused;
 use phux_client_runtime::control::Status;
 use phux_client_runtime::reconnect::{AUTHORITY_CHANGED, NOT_LISTENING, is_fatal_refusal_detail};
 
-use super::{BANNER_AFTER, Desk, Instant, incompatible};
+use super::{BANNER_AFTER, Desk, incompatible, now};
 
 /// How long the phone's own restore may take before Restore is offered.
 const RESTORE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -279,7 +279,7 @@ impl Desk {
         if !matches!(self.inventory(), Standing::Ended(_)) {
             return false;
         }
-        self.link.restoring = Some((epoch, Instant::now()));
+        self.link.restoring = Some((epoch, now(&self.link)));
         self.restore_session();
         true
     }
@@ -288,7 +288,8 @@ impl Desk {
     /// [`RESTORE_PATIENCE`] the Restore button comes back.
     fn restoring(&self) -> bool {
         self.link.restoring.is_some_and(|(epoch, since)| {
-            epoch == self.connection.view_epoch && since.elapsed() < RESTORE_PATIENCE
+            epoch == self.connection.view_epoch
+                && now(&self.link).saturating_duration_since(since) < RESTORE_PATIENCE
         })
     }
 
