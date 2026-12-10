@@ -1,0 +1,250 @@
+//! The phone OpenCode review frames: the real keyboard-up terminal, the
+//! Sessions row and its real search keyboard, the live timeline through the
+//! test's fixture lanes, the delayed and refused states, and the same
+//! terminal on return. The export branches on the actual row so the same
+//! fixture also runs on a build with no phone timeline.
+
+use std::time::Instant;
+
+use phux_protocol::agent_endpoint::{EndpointAnswer, EndpointRefusalCode as Code};
+use phux_protocol::wire::frame::CommandValue;
+use phux_wire_fixtures::command_value;
+
+use super::*;
+use crate::test_support::{PHONE, SCALE};
+
+/// A small phone, still at 2x: the narrow case the phone's rows must fit.
+const SMALL: (f32, f32) = (320.0, 568.0);
+
+/// The largest accessibility content size, for the increased-type frame.
+const LARGE_TEXT: &str = "UICTContentSizeCategoryAccessibilityXXXL";
+
+fn phone_stopped(desk: &Desk) -> bool {
+    matches!(
+        desk.features.opencode.live.seen(&agent()),
+        Some(crate::features::opencode::live::Seen::Stopped(_))
+    )
+}
+
+fn snap_at(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
+    let gpu = crate::test_support::gpu();
+    rt.set_srgb_blend(true);
+    let pixels_size = (
+        crate::num::sat_u32(size.0 * SCALE),
+        crate::num::sat_u32(size.1 * SCALE),
+    );
+    let pixels = crate::ui::offscreen_as_app(gpu, rt, pixels_size);
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
+    crate::test_support::snap::frame("opencode-phone", name, rt, pixels_size, &pixels, what);
+}
+
+/// The review frames: the real keyboard-up terminal, Sessions (search and
+/// drawn keys included), the live timeline through the fixture lanes, the
+/// delayed and refused states, and the same terminal on return, at 393x852
+/// 2x dark/light and 320x568 / increased type. A build with no OpenCode row
+/// exports only the honest Sessions and original terminal.
+#[test]
+fn phone_opencode_visual_review_frames() {
+    let (replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], PHONE, true, None);
+    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    settle(&mut rt);
+    assert!(rt.find("phone-keyboard").is_some());
+    assert!(rt.find("phone-back").is_some());
+    let terminal = replica.terminal.clone();
+    snap_at(
+        &mut rt,
+        "terminal-keyboard-up-dark-393x852-2x",
+        PHONE,
+        "the phone's original terminal, keyboard up, before the lab's row is opened",
+    );
+
+    sessions(&mut rt);
+    if agent_row(&rt).is_none() {
+        // The old build has no OpenCode row and no timeline to show. Keep
+        // its unchanged Sessions page and original terminal, never a fake
+        // timeline frame.
+        snap_at(
+            &mut rt,
+            "baseline-sessions-dark-393x852-2x",
+            PHONE,
+            "baseline build with the lab on but no OpenCode row on the phone: the parent terminal is all Sessions lists",
+        );
+        rt.update(|d, _| d.close_phone_navigation());
+        settle(&mut rt);
+        assert_eq!(rt.state.shown_resource(), Some(&terminal));
+        assert!(rt.find("phone-back").is_some());
+        snap_at(
+            &mut rt,
+            "baseline-terminal-dark-393x852-2x",
+            PHONE,
+            "the original terminal the baseline phone returns to, with its Sessions control",
+        );
+        return;
+    }
+
+    snap_at(
+        &mut rt,
+        "sessions-dark-393x852-2x",
+        PHONE,
+        "Sessions with the real OpenCode row under a long session title, dark 393x852 at 2x",
+    );
+    assert!(
+        texts(&rt).contains(TITLE),
+        "the row is named by the phux topology title: {}",
+        texts(&rt)
+    );
+    search(&mut rt, "timeline");
+    assert!(
+        agent_row(&rt).is_some(),
+        "the long title still matches the search"
+    );
+    snap_at(
+        &mut rt,
+        "sessions-search-keyboard-dark-393x852-2x",
+        PHONE,
+        "real search focus and the drawn phone keyboard over Sessions",
+    );
+
+    let at = agent_row(&rt).expect("the filtered row");
+    tap(&mut rt, at);
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert!(!rt.state.phone_keyboard_visible());
+    let (_writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+    assert!(
+        texts(&rt).contains("Can another Rune app render an OpenCode session"),
+        "the fixture transcript is drawn"
+    );
+    assert!(
+        rt.find("opencode-phone-header").is_some(),
+        "the sticky read-only header is drawn"
+    );
+    snap_at(
+        &mut rt,
+        "timeline-live-dark-393x852-2x",
+        PHONE,
+        "the phone following the fixture transcript through the test's live lanes, not a remote service",
+    );
+
+    let (rect, _) = rt
+        .presented("opencode-open-terminal")
+        .expect("the parent terminal fallback");
+    assert!(rect[3] >= 44.0);
+    let at = rt.find("opencode-open-terminal").expect("the fallback");
+    tap(&mut rt, at);
+    assert_eq!(rt.state.shown_resource(), Some(&terminal));
+    assert!(rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-back").is_some());
+    snap_at(
+        &mut rt,
+        "terminal-returned-dark-393x852-2x",
+        PHONE,
+        "the same terminal after returning from the timeline, keyboard and Sessions control restored",
+    );
+
+    for (tag, size, dark, large) in [
+        ("light-393x852-2x", PHONE, false, None),
+        ("small-320x568-2x", SMALL, true, None),
+        ("large-text-393x852-2x", PHONE, true, Some(LARGE_TEXT)),
+    ] {
+        let (_replica, mut rt) =
+            phone_window_full(endpoint_server(), true, false, &[], size, dark, large);
+        sessions(&mut rt);
+        assert!(
+            agent_row(&rt).is_some(),
+            "{tag}: the OpenCode row is listed"
+        );
+        if large.is_some() {
+            assert!(rt.state.type_scale() > 1.0, "{tag}: the type is larger");
+        }
+        snap_at(
+            &mut rt,
+            &format!("sessions-{tag}"),
+            size,
+            "Sessions with the OpenCode row at this phone size and type scale",
+        );
+        let at = agent_row(&rt).expect("the row");
+        tap(&mut rt, at);
+        assert_eq!(rt.state.shown_resource(), Some(&agent()));
+        let (_writes, said) = plug(&mut rt);
+        session_info(&mut rt, &said);
+        transcript(&mut rt, &said);
+        snap_at(
+            &mut rt,
+            &format!("timeline-live-{tag}"),
+            size,
+            "the live fixture timeline read-only at this phone size and type scale",
+        );
+    }
+
+    // Delayed looking: the endpoint has been asked but has not answered.
+    let (_replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], PHONE, true, None);
+    assert!(open_from_sessions(&mut rt));
+    settle(&mut rt);
+    settle(&mut rt);
+    assert!(
+        texts(&rt).contains("Looking for this session's OpenCode server."),
+        "{}",
+        texts(&rt)
+    );
+    snap_at(
+        &mut rt,
+        "looking-delayed-dark-393x852-2x",
+        PHONE,
+        "the phone timeline after the look has taken long enough to say so",
+    );
+
+    // Refused with no transcript: the pane has nothing but why.
+    let (replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], PHONE, true, None);
+    assert!(open_from_sessions(&mut rt));
+    settle(&mut rt);
+    let request = asked(&replica)[0];
+    let answer = EndpointAnswer::refused(Code::Stale, "");
+    replica
+        .client
+        .feed(command_value(
+            request,
+            CommandValue::AgentEndpoint(Box::new(answer)),
+        ))
+        .expect("the refusal");
+    until(&mut rt, phone_stopped);
+    assert!(
+        texts(&rt).contains("stopped"),
+        "the refusal is said: {}",
+        texts(&rt)
+    );
+    snap_at(
+        &mut rt,
+        "refused-empty-dark-393x852-2x",
+        PHONE,
+        "a refused endpoint before any transcript: the pane says why and keeps the parent terminal",
+    );
+
+    // Refused with a held transcript: the pane keeps the timeline and says
+    // why above it.
+    let (_replica, mut rt) =
+        phone_window_full(endpoint_server(), true, false, &[], PHONE, true, None);
+    assert!(open_from_sessions(&mut rt));
+    let (_writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+    rt.update(|d, _| {
+        d.features.opencode.live.stop(
+            &agent(),
+            crate::features::opencode::why::Why::Refused(Code::Stale),
+            Instant::now(),
+        );
+    });
+    settle(&mut rt);
+    assert!(phone_stopped(&rt.state));
+    snap_at(
+        &mut rt,
+        "refused-held-dark-393x852-2x",
+        PHONE,
+        "a refused endpoint with a held transcript: the timeline stays and says why above it",
+    );
+}

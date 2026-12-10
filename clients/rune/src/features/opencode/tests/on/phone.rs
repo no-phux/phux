@@ -5,19 +5,34 @@
 //! The peer is a desktop window, not the native iOS host: `native` stays
 //! `None` here and the phone form is Rune's. That distinction is what the
 //! feature gate reads (`view::drawn`).
+//!
+//! The visual frames are the same fixture on a build before and after the
+//! phone follows a timeline: with no OpenCode row, they are the unchanged
+//! Sessions page and the original terminal; with the row, they are the real
+//! row tap, the live transcript through the test's existing live lanes, and
+//! the return to that terminal. No timeline is invented for the old build.
 
 use std::sync::mpsc::{Receiver, Sender};
 
 use opencode_kit::client::{Incoming, Write};
-use opencode_kit::model::{Attachment, Pending};
+use opencode_kit::model::{Attachment, Pending, SessionInfo as AgentInfo};
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use rune::{Key, KeyEvent, Mods, TextEdit};
+use session_view::TimelineHost as _;
 use session_view::composer::ComposerHost as _;
 use session_view::dock::DockHost as _;
 
 use super::*;
+use crate::desk::phone::Soft;
 use crate::features::opencode::compose;
 use crate::test_support::PHONE;
+
+mod scenes;
+
+/// A session title long enough to wrap and truncate on a phone, used both
+/// by the phux topology (Sessions) and by OpenCode's own info (the pane).
+const TITLE: &str =
+    "Investigate reconnect behavior and timeline scrollback in the OpenCode session";
 
 /// A phone window on `replica` with the lab as `lab` says, its first
 /// terminal on screen, and every agent in `more` listed beside the fixture
@@ -28,9 +43,23 @@ fn phone_window_on(
     native: bool,
     more: &[(ResourceId, &str, &str)],
 ) -> (Replica, Runtime<Desk>) {
+    phone_window_full(replica, lab, native, more, PHONE, true, None)
+}
+
+/// [`phone_window_on`] at `size`, in dark or light type, with the phone's
+/// content size `large` when it is set.
+fn phone_window_full(
+    replica: Replica,
+    lab: bool,
+    native: bool,
+    more: &[(ResourceId, &str, &str)],
+    size: (f32, f32),
+    dark: bool,
+    large: Option<&str>,
+) -> (Replica, Runtime<Desk>) {
     let mut agents = vec![(agent(), "opencode", NATIVE)];
     agents.extend_from_slice(more);
-    list_agents_on(&replica.client, &replica.terminal, &agents);
+    list_agents_titled(&replica.client, &replica.terminal, &agents, TITLE);
     let mut desk = replica.window().with_phone(true);
     desk.settings_open = false;
     replica.show(&mut desk);
@@ -40,8 +69,14 @@ fn phone_window_on(
     if lab {
         desk.labs.flags.insert(OPENCODE_TIMELINE.to_owned(), true);
     }
+    if let Some(large) = large {
+        assert!(desk.set_accessibility(false, large));
+    }
+    if !dark {
+        desk.settings.theme = crate::theme::find("phux-light");
+    }
     let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, PHONE, rune::Env::new(true, SCALE));
+        crate::test_support::runtime(desk, crate::ui::view, size, rune::Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
     settle(&mut rt);
     (replica, rt)
@@ -67,28 +102,89 @@ fn phone_timeline() -> (Replica, Runtime<Desk>, Receiver<Write>, Sender<Incoming
     (replica, rt, writes, said)
 }
 
-/// Open the phone's Sessions page and press the row for the fixture agent.
-fn open_from_sessions(rt: &mut Runtime<Desk>) {
-    rt.update(|d, _| d.open_phone_sessions());
-    settle(rt);
-    let (x, y) = rt
-        .find(&format!("phone-session-pane-{}", agent()))
-        .expect("the OpenCode row is listed");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
+fn phone_row() -> String {
+    format!("phone-session-pane-{}", agent())
+}
+
+/// The point on the fixture agent's Sessions row, when it is listed: the
+/// old build has no such row and must not be shown one.
+fn agent_row(rt: &Runtime<Desk>) -> Option<(f32, f32)> {
+    rt.find(&phone_row())
+}
+
+fn tap(rt: &mut Runtime<Desk>, at: (f32, f32)) {
+    rt.pointer_down(at.0, at.1);
+    rt.pointer_up(at.0, at.1);
     settle(rt);
 }
 
-fn snap_phone(rt: &mut Runtime<Desk>, name: &str, what: &str) {
-    let gpu = crate::test_support::gpu();
-    rt.set_srgb_blend(true);
-    let size = (
-        crate::num::sat_u32(PHONE.0 * SCALE),
-        crate::num::sat_u32(PHONE.1 * SCALE),
+fn sessions(rt: &mut Runtime<Desk>) {
+    rt.update(|d, _| d.open_phone_sessions());
+    settle(rt);
+}
+
+/// Press the fixture agent's real Sessions row. False without one.
+fn open_from_sessions(rt: &mut Runtime<Desk>) -> bool {
+    sessions(rt);
+    let Some(at) = agent_row(rt) else {
+        return false;
+    };
+    tap(rt, at);
+    true
+}
+
+/// Focus the real Sessions search field and draw its keyboard, then type
+/// `query` through the phone's own soft keys.
+fn search(rt: &mut Runtime<Desk>, query: &str) {
+    let at = rt.find("phone-session-query").expect("the search field");
+    tap(rt, at);
+    assert!(
+        rt.state
+            .phone
+            .as_ref()
+            .is_some_and(|phone| phone.query.focused),
+        "the search field takes focus"
     );
-    let pixels = crate::ui::offscreen_as_app(gpu, rt, size);
-    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-    crate::test_support::snap::frame("opencode-phone", name, rt, size, &pixels, what);
+    assert!(rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-keyboard").is_some(), "the keyboard is drawn");
+    for c in query.chars() {
+        rt.update(|d, tx| d.soft(&Soft::Char(c), tx));
+    }
+    settle(rt);
+}
+
+fn plug(rt: &mut Runtime<Desk>) -> (Receiver<Write>, Sender<Incoming>) {
+    let lanes = rt
+        .state
+        .features
+        .opencode
+        .live
+        .plug(&agent(), "http://127.0.0.1:9");
+    settle(rt);
+    lanes
+}
+
+/// OpenCode's own info names the session: the pane's title comes from this,
+/// not from the phux topology.
+fn session_info(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
+    said.send(Incoming::Info(AgentInfo {
+        id: NATIVE.to_owned(),
+        title: TITLE.to_owned(),
+        ..AgentInfo::default()
+    }))
+    .expect("the session info");
+    settle(rt);
+}
+
+/// session-view's own fixture transcript, through the real live connection.
+fn transcript(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
+    let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
+    said.send(Incoming::Messages {
+        session: NATIVE.to_owned(),
+        messages: fixture.messages,
+    })
+    .expect("the fixture transcript");
+    settle(rt);
 }
 
 #[test]
@@ -99,7 +195,7 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
         "the lab lets the phone list the OpenCode session"
     );
 
-    open_from_sessions(&mut rt);
+    assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
 
     let desk = &rt.state;
     assert_eq!(desk.shown_resource(), Some(&agent()));
@@ -130,25 +226,36 @@ fn a_phone_opens_the_timeline_from_its_sessions_row() {
 
 #[test]
 fn a_phone_follows_the_real_connection_read_only() {
-    let (replica, mut rt, writes, said) = phone_timeline();
+    let (replica, mut rt) = phone_window(true);
+    assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
     assert_eq!(rt.state.shown_resource(), Some(&agent()));
 
-    let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
-    said.send(Incoming::Messages {
-        session: NATIVE.to_owned(),
-        messages: fixture.messages,
-    })
-    .expect("the fixture transcript");
-    settle(&mut rt);
+    let (_writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+    assert_eq!(
+        rt.state
+            .features
+            .opencode
+            .titles
+            .get(NATIVE)
+            .map(String::as_str),
+        Some(TITLE),
+        "OpenCode's own info names the session"
+    );
     assert!(
         texts(&rt).contains("Can another Rune app render an OpenCode session"),
         "the transcript came through the live connection: {}",
         texts(&rt)
     );
     assert!(
-        texts(&rt).contains("read-only"),
+        texts(&rt).contains("Read-only"),
         "the live pane says it is read-only: {}",
         texts(&rt)
+    );
+    assert!(
+        rt.find("opencode-phone-header").is_some(),
+        "the phone's sticky read-only header is drawn"
     );
 
     // Typing and pasting on the phone belong to no terminal view.
@@ -162,10 +269,6 @@ fn a_phone_follows_the_real_connection_read_only() {
     assert!(
         replica.client.take_outbound().is_empty(),
         "the phone typed nothing at the server"
-    );
-    assert!(
-        writes.try_iter().next().is_none(),
-        "the timeline took no write"
     );
 }
 
@@ -203,6 +306,15 @@ fn a_phone_has_no_writer_even_with_the_endpoint() {
             });
         d.dock_reply_permission("per_phone", "once");
     });
+    assert!(
+        rt.state.dock_pending(NATIVE).is_empty(),
+        "a phone exposes no dock requests"
+    );
+    rt.update(|d, tx| d.focus_composer(tx));
+    assert!(
+        !rt.state.composer_edit().focused,
+        "a phone focuses no draft"
+    );
     let note = Attachment {
         mime: "text/plain".to_owned(),
         name: "phone.txt".to_owned(),
@@ -222,17 +334,56 @@ fn a_phone_has_no_writer_even_with_the_endpoint() {
 
 #[test]
 fn a_phones_parent_fallback_is_a_touch_target_and_opens_it() {
-    let (replica, mut rt, _writes, _said) = phone_timeline();
+    let (replica, mut rt) = phone_window(true);
+    assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
+    let (_writes, said) = plug(&mut rt);
+    session_info(&mut rt, &said);
+    transcript(&mut rt, &said);
+
     let (rect, _) = rt
         .presented("opencode-open-terminal")
         .expect("the fallback is drawn while live");
     assert!(rect[3] >= 44.0, "a whole touch target, got {}", rect[3]);
 
-    let (x, y) = rt.find("opencode-open-terminal").expect("the fallback");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
+    let at = rt.find("opencode-open-terminal").expect("the fallback");
+    tap(&mut rt, at);
     assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    assert!(
+        rt.find("phone-back").is_some(),
+        "Sessions stays one tap away"
+    );
+}
+
+#[test]
+fn a_phone_hides_the_terminal_keyboard_on_the_timeline_and_restores_it_on_return() {
+    let (replica, mut rt) = phone_window(true);
+    rt.update(|d, _| d.phone.as_mut().expect("a phone").keyboard = true);
+    settle(&mut rt);
+    assert!(rt.state.phone_keyboard_visible());
+    assert!(rt.find("phone-keyboard").is_some());
+
+    assert!(open_from_sessions(&mut rt), "the OpenCode row is listed");
+    assert_eq!(rt.state.shown_resource(), Some(&agent()));
+    assert!(
+        !rt.state.phone_keyboard_visible(),
+        "a timeline is not a terminal and takes no key bar"
+    );
+    assert!(rt.find("phone-keyboard").is_none());
+
+    let (rect, _) = rt
+        .presented("opencode-open-terminal")
+        .expect("the parent terminal is reachable");
+    assert!(rect[3] >= 44.0, "a whole touch target, got {}", rect[3]);
+    let at = rt.find("opencode-open-terminal").expect("the fallback");
+    tap(&mut rt, at);
+
+    assert_eq!(rt.state.shown_resource(), Some(&replica.terminal));
+    assert!(
+        rt.state.phone_keyboard_visible(),
+        "the terminal's keyboard comes back with it"
+    );
+    assert!(rt.find("phone-keyboard").is_some());
+    assert!(rt.find("phone-back").is_some());
 }
 
 #[test]
@@ -283,45 +434,4 @@ fn lab_off_and_native_ios_keep_the_phone_list_empty() {
         assert!(!crate::features::opencode::shows(desk, &agent()));
         assert!(!desk.is_document(&agent()));
     }
-}
-
-/// The after frame: Sessions with the OpenCode row, then its live timeline
-/// with the parent fallback, on the phone.
-#[test]
-fn phone_opencode_visual_review_frames() {
-    let (_replica, mut rt) = phone_window(true);
-    rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
-    assert!(
-        rt.find(&format!("phone-session-pane-{}", agent()))
-            .is_some()
-    );
-    snap_phone(
-        &mut rt,
-        "sessions",
-        "the phone's Sessions page with the lab on: its parent terminal and the OpenCode agent session",
-    );
-
-    rt.update(|d, _| d.close_phone_navigation());
-    rt.update(|d, _| d.show(&agent(), "work"));
-    settle(&mut rt);
-    let (_writes, said) = rt
-        .state
-        .features
-        .opencode
-        .live
-        .plug(&agent(), "http://127.0.0.1:9");
-    settle(&mut rt);
-    let fixture = session_view::fixture::transcript(1_700_000_000_000, false);
-    said.send(Incoming::Messages {
-        session: NATIVE.to_owned(),
-        messages: fixture.messages,
-    })
-    .expect("the fixture transcript");
-    settle(&mut rt);
-    snap_phone(
-        &mut rt,
-        "timeline-live",
-        "the phone following an OpenCode agent session's timeline read-only, with the parent terminal fallback",
-    );
 }

@@ -37,6 +37,16 @@ fn list_agent_on(client: &Client, terminal: &ResourceId, provider: &str, native:
 /// Tell `client` the server lists one agent session per `(id, provider,
 /// native)`, each bound to `terminal`, through the real topology refresh.
 fn list_agents_on(client: &Client, terminal: &ResourceId, agents: &[(ResourceId, &str, &str)]) {
+    list_agents_titled(client, terminal, agents, "Embed the timeline");
+}
+
+/// [`list_agents_on`] with the resource title each agent is listed under.
+fn list_agents_titled(
+    client: &Client,
+    terminal: &ResourceId,
+    agents: &[(ResourceId, &str, &str)],
+    title: &str,
+) {
     use phux_client_runtime::control::ControlPlane;
     use phux_protocol::wire::frame::CommandValue;
     use phux_wire_fixtures::command_value;
@@ -50,7 +60,7 @@ fn list_agents_on(client: &Client, terminal: &ResourceId, agents: &[(ResourceId,
             AgentFacet::new(*provider, "working").with_native_id(Some((*native).to_owned()));
         ResourceInfo::resource(id.clone(), ResourceKind::AgentSession)
             .with_session(Some(session))
-            .with_title(Some("Embed the timeline".into()))
+            .with_title(Some(title.to_owned()))
             .with_parent(Some(terminal.clone()))
             .with_agent(Some(facet))
     }));
