@@ -1,16 +1,16 @@
-//! Native `UITextInput` target binding for OpenCode's `session-view` controls:
-//! the prompt composer (`"prompt"`) and text-bearing question inputs
-//! (`"q-input"`).
+//! Native `UITextInput` binding for OpenCode `session-view` prompt (`"prompt"`)
+//! and custom-answer question (`"q-input"`) controls.
 //!
-//! Every target carries the full source identity (connection tuple, transcript
-//! store source id, writable resource, native session id, endpoint URL, and
-//! question request/field key when applicable) and edits `session-view`'s own
-//! `TextEdit` in place with no second store. Stale, read-only, busy,
-//! minimized, or replaced targets fail closed without falling back to a
-//! terminal.
+//! Targets carry full source identity (connection tuple, transcript source id,
+//! writable resource, native session id, endpoint URL + connection generation,
+//! and question form generation/hash/field key) and edit `session-view`'s own
+//! `TextEdit` in place with no second store. Stale, disconnected, terminal,
+//! read-only, busy, minimized, ambiguous, or replaced targets fail closed with
+//! no terminal fallback.
 
 use std::collections::HashSet;
 
+use opencode_kit::model::FieldKind;
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, TextEdit, Tx};
 use session_view::TimelineHost as _;
@@ -18,14 +18,22 @@ use session_view::composer::ComposerHost as _;
 use session_view::dock::{self, DockHost as _};
 use session_view::pickers::PickerHost as _;
 
+mod drafts;
+
+pub(super) use drafts::{blur, cancel_composition, needs_retire_unmounted, retire_unmounted};
+
 use super::compose;
 use crate::desk::Desk;
-use crate::desk::native_input::{IDLE_FIELD_FOCUS, connection_key, feature_input_allowed};
+use crate::desk::native_input::{
+    IDLE_FIELD_FOCUS, connection_key, feature_input_allowed, live_client_current,
+};
 
 /// `session_view::composer` prompt editor key.
 pub(super) const PROMPT_KEY: &str = "prompt";
 /// `session_view::dock::question` custom-answer editor key.
 pub(super) const QUESTION_INPUT_KEY: &str = "q-input";
+/// Custom-answer entry controls that enable `q-input`'s `TextEdit` on press.
+const QUESTION_ENTRY_KEYS: [&str; 2] = ["q-custom", "q-custom-mark"];
 
 /// Which `session-view` text control a native responder is bound to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +41,8 @@ enum Slot {
     Prompt,
     Question {
         form_id: String,
+        form_gen: u64,
+        form_hash: u64,
         field_key: String,
         tab: usize,
     },
@@ -46,6 +56,7 @@ struct Front {
     resource: ResourceId,
     native_id: String,
     endpoint: String,
+    conn_generation: u64,
 }
 
 /// Source-qualified handle for a bound OpenCode `UITextInput` field.
@@ -56,6 +67,7 @@ pub(crate) struct NativeField {
     resource: ResourceId,
     native_id: String,
     endpoint: String,
+    conn_generation: u64,
     slot: Slot,
 }
 
@@ -63,16 +75,18 @@ impl NativeField {
     pub(super) fn identity(&self) -> String {
         match &self.slot {
             Slot::Prompt => format!(
-                "opencode:{}:{}:{}:{}:prompt",
-                self.source_id, self.resource, self.native_id, self.endpoint
+                "opencode:{}:{}:{}:{}:{}:prompt",
+                self.source_id, self.resource, self.native_id, self.endpoint, self.conn_generation,
             ),
             Slot::Question {
                 form_id,
+                form_gen,
+                form_hash,
                 field_key,
                 tab,
             } => format!(
-                "opencode:{}:{}:{}:{}:question:{form_id}:{tab}:{field_key}",
-                self.source_id, self.resource, self.native_id, self.endpoint
+                "opencode:{}:{}:{}:{}:{}:question:{form_id}:{form_gen}:{form_hash}:{tab}:{field_key}",
+                self.source_id, self.resource, self.native_id, self.endpoint, self.conn_generation,
             ),
         }
     }
@@ -91,35 +105,66 @@ impl NativeField {
     }
 }
 
-/// Whether phux's own ACP question panel stands in place of `session-view`'s
-/// composer/dock for resource `id`.
-fn acp_question_active(desk: &Desk, id: &ResourceId) -> bool {
-    if desk.inbox.open {
-        return false;
+/// Deterministic structural fingerprint for a question form (no credentials or
+/// typed user text).
+fn form_fingerprint(id: &str, fields: &[opencode_kit::model::Field]) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mix = |hash: &mut u64, bytes: &[u8]| {
+        for &b in bytes {
+            *hash = (*hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+        *hash = (*hash ^ 0xff).wrapping_mul(0x0100_0000_01b3);
+    };
+    mix(&mut hash, id.as_bytes());
+    for field in fields {
+        mix(&mut hash, field.key.as_bytes());
+        mix(&mut hash, field.title.as_bytes());
+        mix(&mut hash, field.description.as_bytes());
+        let kind_tag: u8 = match field.kind {
+            FieldKind::Text => 1,
+            FieldKind::Multi => 2,
+            FieldKind::Boolean => 3,
+            FieldKind::Number => 4,
+        };
+        mix(
+            &mut hash,
+            &[kind_tag, u8::from(field.custom), u8::from(field.required)],
+        );
+        for opt in &field.options {
+            mix(&mut hash, opt.value.as_bytes());
+            mix(&mut hash, opt.label.as_bytes());
+            mix(&mut hash, opt.description.as_bytes());
+        }
     }
-    let Some(topology) = desk.connection.topology.as_ref() else {
-        return false;
-    };
-    let Some(terminal) = topology
-        .agent_sessions
-        .iter()
-        .find(|agent| &agent.id == id)
-        .and_then(|agent| agent.parent.as_ref())
-    else {
-        return false;
-    };
-    desk.inbox
-        .questions
-        .views
-        .get(terminal)
-        .is_some_and(|(session, view)| {
-            session == id && view.connected && !view.questions.is_empty()
-        })
+    hash
 }
 
-/// The currently shown writable OpenCode front, if it holds an active endpoint
-/// and is not obscured by an ACP question panel or picker overlay.
+/// Pre-poll source guard: rejects absent/terminal clients, unobserved client
+/// epoch or `HELLO` changes, and unobserved machine switches.
+fn live_source_valid(desk: &Desk) -> bool {
+    if !live_client_current(desk) {
+        return false;
+    }
+    let Some(client) = desk.connection.client.as_ref() else {
+        return false;
+    };
+    let live_server = client.server().map(|info| info.id);
+    let oc = &desk.features.opencode;
+    if !oc.live.matches_source(client, live_server.as_deref()) {
+        return false;
+    }
+    let current_machine = (desk.machine_generation(), desk.machines.current.clone());
+    oc.machine
+        .as_ref()
+        .is_none_or(|held| held == &current_machine)
+}
+
+/// Currently shown writable OpenCode front when its client is live/current and
+/// no ACP panel or picker overlay obscures it.
 fn qualified_front(desk: &Desk, connection: &str) -> Option<Front> {
+    if !live_source_valid(desk) {
+        return None;
+    }
     let resource = compose::writable_front(desk)?.clone();
     if desk.shown_resource() != Some(&resource) {
         return None;
@@ -132,7 +177,8 @@ fn qualified_front(desk: &Desk, connection: &str) -> Option<Front> {
         .to_owned();
     oc.live.writer(&resource)?;
     let endpoint = oc.live.url(&resource)?.to_owned();
-    if acp_question_active(desk, &resource) || desk.pickers().open().is_some() {
+    let conn_generation = oc.live.conn_generation(&resource)?;
+    if compose::acp_showing(desk, &resource).is_some() || desk.pickers().open().is_some() {
         return None;
     }
     Some(Front {
@@ -141,13 +187,15 @@ fn qualified_front(desk: &Desk, connection: &str) -> Option<Front> {
         resource,
         native_id,
         endpoint,
+        conn_generation,
     })
 }
 
-/// The active question dock's focused custom-answer field, reusing upstream
-/// `dock::question::can_insert_text` while rejecting minimized Classic docks
-/// and preset-only questions.
-fn active_question_field(desk: &Desk) -> Option<(String, String, usize)> {
+/// The active question dock's exact, unambiguous focused custom-answer slot,
+/// reusing upstream `dock::question::can_insert_text` while rejecting minimized
+/// Classic docks, preset-only questions, duplicate field keys, and multi-tab
+/// focus ambiguity.
+fn active_question_field(desk: &Desk) -> Option<Slot> {
     if !dock::question::can_insert_text(desk) {
         return None;
     }
@@ -155,27 +203,43 @@ fn active_question_field(desk: &Desk) -> Option<(String, String, usize)> {
     if dock::question::classic(desk) && desk.dock().minimized {
         return None;
     }
-    let tab = focused_question_tab(desk, &form)?;
+    let tab = unique_focused_question_tab(desk, &form)?;
     let field = form.fields.get(tab)?;
     if !dock::question::has_custom(field) {
         return None;
     }
-    Some((form.id, field.key.clone(), tab))
+    let duplicate_key = form
+        .fields
+        .iter()
+        .filter(|other| other.key == field.key)
+        .count()
+        != 1;
+    if duplicate_key {
+        return None;
+    }
+    let form_gen = desk.features.opencode.compose.form_generation(&form.id);
+    let form_hash = form_fingerprint(&form.id, &form.fields);
+    Some(Slot::Question {
+        form_id: form.id,
+        form_gen,
+        form_hash,
+        field_key: field.key.clone(),
+        tab,
+    })
 }
 
-fn focused_question_tab(desk: &Desk, form: &dock::question::Form) -> Option<usize> {
-    let clamped = desk.dock().tab.min(form.fields.len().saturating_sub(1));
-    let is_focused = |tab: usize| {
-        let key = format!("{}/{}", form.id, form.fields[tab].key);
-        desk.dock().typed.get(&key).is_some_and(|edit| edit.focused)
-    };
-    if is_focused(clamped) {
-        Some(clamped)
-    } else if clamped != 0 && is_focused(0) {
-        Some(0)
-    } else {
-        None
-    }
+/// Sole focused tab in `form`, failing closed on 0 or >= 2 focused tabs.
+fn unique_focused_question_tab(desk: &Desk, form: &dock::question::Form) -> Option<usize> {
+    let mut focused = form.fields.iter().enumerate().filter_map(|(tab, field)| {
+        let key = format!("{}/{}", form.id, field.key);
+        desk.dock()
+            .typed
+            .get(&key)
+            .is_some_and(|edit| edit.focused)
+            .then_some(tab)
+    });
+    let tab = focused.next()?;
+    focused.next().is_none().then_some(tab)
 }
 
 /// Resolve widget `key` against a supplied qualified `front`.
@@ -187,14 +251,7 @@ fn resolve_on_front(desk: &Desk, front: &Front, key: &str) -> Option<NativeField
             }
             Slot::Prompt
         }
-        QUESTION_INPUT_KEY => {
-            let (form_id, field_key, tab) = active_question_field(desk)?;
-            Slot::Question {
-                form_id,
-                field_key,
-                tab,
-            }
-        }
+        QUESTION_INPUT_KEY => active_question_field(desk)?,
         _ => return None,
     };
     Some(NativeField {
@@ -203,6 +260,7 @@ fn resolve_on_front(desk: &Desk, front: &Front, key: &str) -> Option<NativeField
         resource: front.resource.clone(),
         native_id: front.native_id.clone(),
         endpoint: front.endpoint.clone(),
+        conn_generation: front.conn_generation,
         slot,
     })
 }
@@ -237,8 +295,44 @@ pub(super) fn focused(desk: &Desk) -> bool {
     active(desk, &connection).is_some()
 }
 
+/// Whether `focused` is a custom-answer entry control (`q-custom` or
+/// `q-custom-mark`) whose tap enabled `q-input`, so Rune runtime focus should
+/// move onto `q-input`. Abstains when not custom, minimized, busy, or stale.
+pub(super) fn focus_target(
+    desk: &Desk,
+    mounted: &HashSet<String>,
+    focused: Option<&str>,
+) -> Option<&'static str> {
+    if !mounted.contains(QUESTION_INPUT_KEY)
+        || !focused.is_some_and(|key| QUESTION_ENTRY_KEYS.contains(&key))
+        || !feature_input_allowed(desk)
+    {
+        return None;
+    }
+    let connection = connection_key(desk);
+    qualified_front(desk, &connection)?;
+    active_question_field(desk)?;
+    Some(QUESTION_INPUT_KEY)
+}
+
+/// Poll-time companion to [`focus_target`] for desktop `--phone` and native
+/// polls when a custom-answer entry control enabled `q-input`.
+pub(super) fn sync_question_focus(desk: &Desk, tx: &mut Tx) {
+    if !tx
+        .focused()
+        .is_some_and(|key| QUESTION_ENTRY_KEYS.contains(&key))
+        || !feature_input_allowed(desk)
+    {
+        return;
+    }
+    let connection = connection_key(desk);
+    if qualified_front(desk, &connection).is_some() && active_question_field(desk).is_some() {
+        tx.focus(QUESTION_INPUT_KEY, false);
+    }
+}
+
 /// Verify that a previously captured `owner` still matches the exact live
-/// writable front, connection, store, endpoint, and control slot.
+/// writable front, connection, store, endpoint generation, and control slot.
 fn matches_current(desk: &Desk, owner: &NativeField) -> bool {
     if !feature_input_allowed(desk) {
         return false;
@@ -252,18 +346,13 @@ fn matches_current(desk: &Desk, owner: &NativeField) -> bool {
         || front.resource != owner.resource
         || front.native_id != owner.native_id
         || front.endpoint != owner.endpoint
+        || front.conn_generation != owner.conn_generation
     {
         return false;
     }
     match &owner.slot {
         Slot::Prompt => dock::shown(desk).is_none(),
-        Slot::Question {
-            form_id,
-            field_key,
-            tab,
-        } => active_question_field(desk).is_some_and(|(id, key, cur_tab)| {
-            id == *form_id && key == *field_key && cur_tab == *tab
-        }),
+        Slot::Question { .. } => active_question_field(desk).as_ref() == Some(&owner.slot),
     }
 }
 
@@ -294,52 +383,6 @@ pub(super) fn edit_mut<'a>(desk: &'a mut Desk, owner: &NativeField) -> Option<&'
     }
 }
 
-/// Cancel transient IME preedit (and optionally blur) on `native_id`'s prompt
-/// draft without allocating a draft entry or touching any other session.
-fn clear_prompt_draft(desk: &mut Desk, native_id: &str, blur: bool) -> bool {
-    let prev = desk.features.opencode.active.take();
-    let spare_ptr: *const TextEdit = desk.composer_edit();
-    desk.features.opencode.active = Some(native_id.to_owned());
-    let is_session_draft = !std::ptr::eq(desk.composer_edit(), spare_ptr);
-    let cleared = if is_session_draft
-        && (desk.composer_edit().is_composing() || (blur && desk.composer_edit().focused))
-    {
-        let edit = desk.composer_edit_mut();
-        edit.cancel_composition();
-        if blur {
-            edit.focused = false;
-        }
-        true
-    } else {
-        false
-    };
-    desk.features.opencode.active = prev;
-    cleared
-}
-
-/// Lifecycle-only preedit cleanup for a captured target, even after it stops
-/// being editable, without touching any replacement connection/store or
-/// different session/request.
-pub(super) fn cancel_composition(desk: &mut Desk, owner: &NativeField) {
-    if desk.transcript_source_id() != owner.source_id {
-        return;
-    }
-    match &owner.slot {
-        Slot::Prompt => {
-            let blur = desk.features.opencode.active.as_deref() != Some(owner.native_id.as_str());
-            clear_prompt_draft(desk, &owner.native_id, blur);
-        }
-        Slot::Question {
-            form_id, field_key, ..
-        } => {
-            let k = format!("{form_id}/{field_key}");
-            if let Some(edit) = desk.dock_mut().typed.get_mut(&k) {
-                edit.cancel_composition();
-            }
-        }
-    }
-}
-
 /// Notify `session-view` after a native edit changed the bound `TextEdit`.
 pub(super) fn changed(desk: &mut Desk, owner: &NativeField, tx: &mut Tx) {
     if !matches_current(desk, owner) {
@@ -353,9 +396,11 @@ pub(super) fn changed(desk: &mut Desk, owner: &NativeField, tx: &mut Tx) {
             let k = format!("{form_id}/{field_key}");
             let saved = desk.dock().typed.get(&k).cloned();
             if saved.as_ref().is_some_and(|edit| !edit.text.is_empty())
-                && let Some(edit) = dock::question::active_input_mut(desk)
+                && dock::question::active_input_mut(desk).is_some()
+                && !dock::question::classic(desk)
                 && let Some(saved) = saved
-                && edit.text != saved.text
+                && let Some(edit) = desk.dock_mut().typed.get_mut(&k)
+                && edit.text.is_empty()
             {
                 *edit = saved;
             }
@@ -398,102 +443,6 @@ pub(super) fn key(desk: &mut Desk, owner: &NativeField, event: &KeyEvent, tx: &m
         }
     }
     true
-}
-
-/// Blur and cancel preedit on every OpenCode text field while preserving
-/// committed draft text (used by the phone accessory's Done control).
-pub(super) fn blur(desk: &mut Desk) {
-    let mut sessions: Vec<String> = desk.features.opencode.sessions.keys().cloned().collect();
-    if let Some(active) = desk.features.opencode.active.clone()
-        && !sessions.iter().any(|id| id == &active)
-    {
-        sessions.push(active);
-    }
-    for session in sessions {
-        clear_prompt_draft(desk, &session, true);
-    }
-    let prev = desk.features.opencode.active.take();
-    if desk.composer_edit().focused || desk.composer_edit().is_composing() {
-        let edit = desk.composer_edit_mut();
-        edit.cancel_composition();
-        edit.focused = false;
-    }
-    desk.features.opencode.active = prev;
-    for edit in desk.dock_mut().typed.values_mut() {
-        edit.cancel_composition();
-        edit.focused = false;
-    }
-}
-
-/// Live question storage key that may legitimately retain focus right now.
-fn mounted_question_key(desk: &Desk, mounted: &HashSet<String>) -> Option<String> {
-    if !mounted.contains(QUESTION_INPUT_KEY) || !feature_input_allowed(desk) {
-        return None;
-    }
-    let connection = connection_key(desk);
-    qualified_front(desk, &connection)?;
-    let (form_id, field_key, _) = active_question_field(desk)?;
-    Some(format!("{form_id}/{field_key}"))
-}
-
-/// Active native session id whose prompt may legitimately retain focus right now.
-fn mounted_prompt_session(desk: &Desk, mounted: &HashSet<String>) -> Option<String> {
-    if !mounted.contains(PROMPT_KEY) || !feature_input_allowed(desk) || dock::shown(desk).is_some()
-    {
-        return None;
-    }
-    let connection = connection_key(desk);
-    let front = qualified_front(desk, &connection)?;
-    Some(front.native_id)
-}
-
-/// Whether any OpenCode text field holds focus or preedit while unmounted.
-pub(super) fn needs_retire_unmounted(desk: &Desk, mounted: &HashSet<String>) -> bool {
-    let live_question = mounted_question_key(desk, mounted);
-    if desk.dock().typed.iter().any(|(k, edit)| {
-        (edit.focused || edit.is_composing()) && live_question.as_deref() != Some(k.as_str())
-    }) {
-        return true;
-    }
-    let live_prompt = mounted_prompt_session(desk, mounted);
-    let active_edit = desk.composer_edit();
-    (active_edit.focused || active_edit.is_composing())
-        && (live_prompt.is_none() || desk.features.opencode.active != live_prompt)
-}
-
-/// Clear focus and preedit on any OpenCode text field whose widget is no
-/// longer mounted, preserving committed draft text.
-pub(super) fn retire_unmounted(desk: &mut Desk, mounted: &HashSet<String>) -> bool {
-    let live_question = mounted_question_key(desk, mounted);
-    let mut retired = false;
-    for (k, edit) in &mut desk.dock_mut().typed {
-        if (edit.focused || edit.is_composing()) && live_question.as_deref() != Some(k.as_str()) {
-            edit.focused = false;
-            edit.cancel_composition();
-            retired = true;
-        }
-    }
-    let live_prompt = mounted_prompt_session(desk, mounted);
-    let mut sessions: Vec<String> = desk.features.opencode.sessions.keys().cloned().collect();
-    if let Some(active) = desk.features.opencode.active.clone()
-        && !sessions.iter().any(|id| id == &active)
-    {
-        sessions.push(active);
-    }
-    for session in sessions {
-        if live_prompt.as_deref() != Some(session.as_str()) {
-            retired |= clear_prompt_draft(desk, &session, true);
-        }
-    }
-    let prev = desk.features.opencode.active.take();
-    if desk.composer_edit().focused || desk.composer_edit().is_composing() {
-        let edit = desk.composer_edit_mut();
-        edit.focused = false;
-        edit.cancel_composition();
-        retired = true;
-    }
-    desk.features.opencode.active = prev;
-    retired
 }
 
 #[cfg(test)]

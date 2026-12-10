@@ -22,6 +22,8 @@ use crate::desk::native_input::{
 use crate::test_support::{PHONE, SCALE, SIZE, terminal::Replica};
 
 mod lifecycle;
+mod review_blockers;
+mod review_blockers_forms;
 
 const NATIVE: &str = "ses_native_input";
 const URL: &str = "http://127.0.0.1:9";

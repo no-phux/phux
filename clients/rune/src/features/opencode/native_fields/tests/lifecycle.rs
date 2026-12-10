@@ -8,6 +8,47 @@ use super::*;
 use crate::desk::native_input::{Action, Bridge, done, feature_field_focused};
 use crate::desk::phone::Soft;
 
+/// Re-plug the endpoint, re-focus `q-input`, then replace the client without
+/// polling: the old handle is rejected and the unsynced successor fails
+/// closed before `Desk::poll`.
+fn reject_successor_client_before_poll(rt: &mut Runtime<Desk>, bridge: &mut Bridge) {
+    rt.update(|d, _| {
+        d.features
+            .opencode
+            .live
+            .show(&[(agent(), NATIVE.to_owned())], std::time::Instant::now());
+        let _ = d.features.opencode.live.plug(&agent(), URL);
+    });
+    rt.frame(0.85);
+    assert!(rt.accessibility_action(QUESTION_INPUT_KEY, Accessibility::Focus, None));
+    rt.frame(0.86);
+    let fresh_snap = bridge.snapshot(rt);
+    assert_eq!(fresh_snap.kind, "field");
+    let other = endpoint_server();
+    rt.update(|d, _| {
+        other.attach(d);
+        d.show(&agent(), "work");
+    });
+    rt.frame(0.9);
+    assert!(
+        !submit(
+            bridge,
+            rt,
+            &fresh_snap,
+            Action::Text {
+                text: "old conn".into(),
+            },
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        bridge.snapshot(rt).kind,
+        "none",
+        "unsynced successor client fails closed before Desk::poll"
+    );
+    assert!(rt.state.dock().typed["frm_1/second"].text.is_empty());
+}
+
 #[test]
 fn stale_connection_store_form_tab_busy_and_unwritable_events_are_rejected_without_terminal_fallback()
  {
@@ -70,39 +111,17 @@ fn stale_connection_store_form_tab_busy_and_unwritable_events_are_rejected_witho
     );
     assert!(rt.state.dock().typed["frm_1/second"].text.is_empty());
 
-    // Connection replacement invalidates the bound token.
-    let tab1_snap = bridge.snapshot(&rt);
-    assert_eq!(tab1_snap.kind, "field");
-    let other = endpoint_server();
-    rt.update(|d, _| {
-        other.attach(d);
-        d.show(&agent(), "work");
-    });
-    rt.frame(0.8);
-    assert!(
-        !submit(
-            &mut bridge,
-            &mut rt,
-            &tab1_snap,
-            Action::Text {
-                text: "old conn".into(),
-            },
-        )
-        .unwrap()
-    );
-    assert!(rt.state.dock().typed["frm_1/second"].text.is_empty());
-
     // Losing the endpoint makes the pane unwritable: snapshot is "none",
     // never "terminal", and stale edits fail closed.
-    let fresh_snap = bridge.snapshot(&rt);
-    assert_eq!(fresh_snap.kind, "field");
+    let tab1_snap = bridge.snapshot(&rt);
+    assert_eq!(tab1_snap.kind, "field");
     rt.update(|d, _| {
         d.features
             .opencode
             .live
             .show(&[], std::time::Instant::now());
     });
-    rt.frame(0.9);
+    rt.frame(0.8);
     let closed_snap = bridge.snapshot(&rt);
     assert_eq!(closed_snap.kind, "none", "never falls back to terminal");
     assert!(!closed_snap.wanted);
@@ -110,13 +129,15 @@ fn stale_connection_store_form_tab_busy_and_unwritable_events_are_rejected_witho
         !submit(
             &mut bridge,
             &mut rt,
-            &fresh_snap,
+            &tab1_snap,
             Action::Text {
                 text: "after close".into(),
             },
         )
         .unwrap()
     );
+
+    reject_successor_client_before_poll(&mut rt, &mut bridge);
     assert!(writes.try_iter().next().is_none());
     assert!(replica.client.take_outbound().is_empty());
 }

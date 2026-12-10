@@ -17,6 +17,9 @@ use crate::features::opencode::why::Why;
 
 /// One OpenCode server, and the sessions this window follows on it.
 pub(super) struct Conn {
+    /// Monotonic local generation identifying this connection instance without
+    /// exposing any credential.
+    pub(super) generation: u64,
     /// The credential it was opened with, to tell a changed one.
     pub(super) secret: Option<EndpointSecret>,
     pub(super) req: Sender<Request>,
@@ -198,7 +201,12 @@ impl Conn {
 }
 
 /// A connection to `target`, following `sessions` already.
-pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> Conn {
+pub(super) fn open(
+    generation: u64,
+    target: Target,
+    sessions: HashSet<String>,
+    waker: &Waker,
+) -> Conn {
     let mut server = Server::anonymous(&target.url);
     if let Some(secret) = &target.secret {
         server = server.with_password(secret.expose());
@@ -208,6 +216,7 @@ pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> 
     }
     let (req, write, inbox) = client::connect(server.clone(), waker.clone());
     Conn {
+        generation,
         secret: target.secret,
         req,
         write,
@@ -227,11 +236,15 @@ pub(super) fn open(target: Target, sessions: HashSet<String>, waker: &Waker) -> 
 /// A connection with no workers: the test reads its writes and speaks for
 /// OpenCode.
 #[cfg(test)]
-pub(super) fn plugged(sessions: HashSet<String>) -> (Conn, Receiver<Write>, Sender<Incoming>) {
+pub(super) fn plugged(
+    generation: u64,
+    sessions: HashSet<String>,
+) -> (Conn, Receiver<Write>, Sender<Incoming>) {
     let (req, _) = std::sync::mpsc::channel();
     let (write, writes) = std::sync::mpsc::channel();
     let (said, inbox) = std::sync::mpsc::channel();
     let conn = Conn {
+        generation,
         secret: None,
         req,
         write,

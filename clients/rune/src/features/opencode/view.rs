@@ -95,6 +95,15 @@ const LEAST_WAKE: Duration = Duration::from_millis(100);
 pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = super::lifecycle::sync_source(desk);
     changed |= super::lifecycle::retire_undrawn(desk);
+    if desk.connection_terminal() || desk.connection.client.is_none() {
+        return changed;
+    }
+    // Never follow or query panes against a cached topology whose qualified
+    // `view_server` disagrees with the runtime's newer `HELLO` server id.
+    let live_server = desk.live_server_identity();
+    if live_server.is_some() && live_server.as_deref() != desk.qualified_server_identity() {
+        return changed;
+    }
     let panes = on_screen(desk);
     let now = Instant::now();
     let client = desk.connection.client.clone();
@@ -117,7 +126,9 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
     oc.front = front;
     oc.clock = clock;
     oc.now_ms = wall_ms();
-    ask(desk, client.as_ref(), now);
+    if desk.opencode_source_qualified() {
+        ask(desk, client.as_ref(), now);
+    }
     changed |= settle(desk, now);
     let oc = &mut desk.features.opencode;
     for (heard, on) in oc.live.drain(now) {
@@ -132,8 +143,11 @@ pub(crate) fn poll(desk: &mut Desk, clock: f64, tx: &mut Tx) -> bool {
 
 /// Send each ask that is due to the phux server; each answer comes back
 /// on a worker and wakes the window. Nothing is sent to a server that
-/// doesn't advertise the request.
+/// doesn't advertise the request or whose source is not qualified.
 fn ask(desk: &mut Desk, client: Option<&Arc<Client>>, now: Instant) {
+    if !desk.opencode_source_qualified() {
+        return;
+    }
     let oc = &mut desk.features.opencode;
     for (id, number) in oc.live.due(now) {
         let Some(client) = client else {

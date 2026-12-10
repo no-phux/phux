@@ -56,6 +56,7 @@ impl Desk {
             self.leave_machine_ui();
         }
         self.reset_connection_interactions(policy);
+        crate::features::before_poll(self);
         self.generation += 1;
     }
 
