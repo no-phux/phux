@@ -68,25 +68,31 @@ fn manifest() -> Table {
     super::toml(&super::rune().join("Cargo.toml"))
 }
 
-/// The manifest's entries that pin upstream Rune.
-fn rune_entries(manifest: &Table) -> BTreeMap<&str, Vec<&Table>> {
+/// The manifest's entries that pin `url`.
+fn entries_of<'a>(manifest: &'a Table, url: &str) -> BTreeMap<&'a str, Vec<&'a Table>> {
     let mut all = BTreeMap::new();
     git_entries(manifest, &mut all);
     all.retain(|_, specs| {
         specs
             .iter()
-            .any(|spec| spec.get("git").and_then(Value::as_str) == Some(UPSTREAM))
+            .any(|spec| spec.get("git").and_then(Value::as_str) == Some(url))
     });
     all
 }
 
-/// Every `rev` the manifest pins Rune at (`None` for an entry without one).
-fn manifest_revs(manifest: &Table) -> BTreeSet<Option<String>> {
-    rune_entries(manifest)
+/// The one `rev` every entry pinning `url` names.
+fn one_rev(manifest: &Table, url: &str) -> String {
+    let revs: BTreeSet<Option<&str>> = entries_of(manifest, url)
         .values()
         .flatten()
-        .map(|spec| spec.get("rev").and_then(Value::as_str).map(str::to_owned))
-        .collect()
+        .map(|spec| spec.get("rev").and_then(Value::as_str))
+        .collect();
+    assert_eq!(revs.len(), 1, "{url} pins disagree: {revs:?}");
+    revs.into_iter()
+        .next()
+        .flatten()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 /// The lockfile's `[[package]]` tables.
@@ -115,7 +121,7 @@ fn names(list: &[&'static str]) -> BTreeSet<&'static str> {
 #[test]
 fn manifest_pins_exactly_the_expected_crates() {
     let manifest = manifest();
-    let pinned: BTreeSet<&str> = rune_entries(&manifest).into_keys().collect();
+    let pinned: BTreeSet<&str> = entries_of(&manifest, UPSTREAM).into_keys().collect();
     assert_eq!(
         pinned,
         &names(DIRECT) | &names(PATCHES),
@@ -156,9 +162,7 @@ fn removed_pins_never_return() {
 #[test]
 fn every_manifest_pin_is_one_immutable_rev() {
     let manifest = manifest();
-    let revs = manifest_revs(&manifest);
-    assert_eq!(revs.len(), 1, "Rune pins disagree: {revs:?}");
-    let rev = revs.into_iter().next().flatten().unwrap_or_default();
+    let rev = one_rev(&manifest, UPSTREAM);
     assert!(
         rev.len() == 40
             && rev
@@ -166,7 +170,7 @@ fn every_manifest_pin_is_one_immutable_rev() {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
         "pin a full commit, not a branch or tag: {rev:?}"
     );
-    for (name, specs) in rune_entries(&manifest) {
+    for (name, specs) in entries_of(&manifest, UPSTREAM) {
         for spec in specs {
             assert!(
                 !spec.contains_key("branch") && !spec.contains_key("tag"),
@@ -185,44 +189,12 @@ fn lockfile_resolves_every_rune_crate_to_the_pin() {
         .filter(|source| source.starts_with(&prefix))
         .map(str::to_owned)
         .collect();
-    let wanted: BTreeSet<String> = manifest_revs(&manifest())
-        .into_iter()
-        .map(|rev| {
-            let rev = rev.unwrap_or_default();
-            format!("{prefix}?rev={rev}#{rev}")
-        })
-        .collect();
+    let rev = one_rev(&manifest(), UPSTREAM);
+    let wanted = BTreeSet::from([format!("{prefix}?rev={rev}#{rev}")]);
     assert_eq!(
         sources, wanted,
         "run `cargo update --manifest-path clients/rune/Cargo.toml -p rune`"
     );
-}
-
-/// The manifest's entries that pin `url`.
-fn entries_of<'a>(manifest: &'a Table, url: &str) -> BTreeMap<&'a str, Vec<&'a Table>> {
-    let mut all = BTreeMap::new();
-    git_entries(manifest, &mut all);
-    all.retain(|_, specs| {
-        specs
-            .iter()
-            .any(|spec| spec.get("git").and_then(Value::as_str) == Some(url))
-    });
-    all
-}
-
-/// The one `rev` every entry pinning `url` names.
-fn one_rev(manifest: &Table, url: &str) -> String {
-    let revs: BTreeSet<Option<&str>> = entries_of(manifest, url)
-        .values()
-        .flatten()
-        .map(|spec| spec.get("rev").and_then(Value::as_str))
-        .collect();
-    assert_eq!(revs.len(), 1, "{url} pins disagree: {revs:?}");
-    revs.into_iter()
-        .next()
-        .flatten()
-        .unwrap_or_default()
-        .to_owned()
 }
 
 /// The commit a lockfile `source` (`git+URL?rev=R#R`) or a dependency's
@@ -367,7 +339,7 @@ fn psychoscript_is_the_commit_our_rune_names() {
         "name psychoscript only through rune-psychoscript: Rune's workspace pins it"
     );
     let ours = one_rev(&manifest, UPSTREAM);
-    let specs = rune_entries(&manifest)
+    let specs = entries_of(&manifest, UPSTREAM)
         .remove("rune-psychoscript")
         .unwrap_or_default();
     assert!(

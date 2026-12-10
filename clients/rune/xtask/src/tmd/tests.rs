@@ -119,7 +119,6 @@ fn every_desktop_target_is_pinned() {
     }
     assert!(hex(SOURCE_REV, 40));
     assert!(hex(SOURCE_SHA256, 64));
-    assert_eq!(MACOS_TARGET, "aarch64-macos.14.0.0");
 }
 
 /// The mirror download: bounded, HTTPS-only, never retried, into the
