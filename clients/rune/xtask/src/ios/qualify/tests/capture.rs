@@ -62,6 +62,12 @@ pub(super) fn seed_default(fixture: &Fixture) {
     seed(&fixture.documents(), Some(FIRST_FAILURE), Some(TREE));
 }
 
+/// The receipt of a forensic capture that must happen.
+pub(super) fn preserved(fixture: &mut Fixture) -> Value {
+    let receipt = fixture.lane.preserve_failure_evidence(true).unwrap();
+    receipt.expect("a forensic capture")
+}
+
 pub(super) fn retained(fixture: &Fixture, name: &str) -> PathBuf {
     fixture.out(DIRECTORY).join(name)
 }
@@ -166,11 +172,7 @@ fn symlink_hardlink_directory_fifo_sources_are_rejected_without_credentials() {
                     .unwrap();
             }
         }
-        let receipt = fixture
-            .lane
-            .preserve_failure_evidence(true)
-            .unwrap()
-            .unwrap();
+        let receipt = preserved(&mut fixture);
         assert_eq!(rows(&receipt)[0]["status"], "rejected", "{kind}");
         assert!(!retained(&fixture, "rune-qualification.json").exists());
         assert_private_allowlist(&fixture);
@@ -194,11 +196,7 @@ fn symlinked_container_or_ancestor_is_rejected() {
         } else {
             alias
         });
-        let receipt = fixture
-            .lane
-            .preserve_failure_evidence(true)
-            .unwrap()
-            .unwrap();
+        let receipt = preserved(&mut fixture);
         assert!(limitation(&receipt).contains("unsafe"));
         assert!(all_rejected(&receipt));
     }
@@ -260,11 +258,7 @@ fn copy_error_for_one_file_does_not_discard_other_native_bytes() {
     seed_default(&fixture);
     let report = fixture.documents().join("rune-qualification.json");
     fs::set_permissions(&report, fs::Permissions::from_mode(0o000)).unwrap();
-    let receipt = fixture
-        .lane
-        .preserve_failure_evidence(true)
-        .unwrap()
-        .unwrap();
+    let receipt = preserved(&mut fixture);
     assert_eq!(
         row(&receipt, "rune-qualification.json")["status"],
         "rejected"
@@ -304,11 +298,7 @@ fn changed_source_is_rejected_instead_of_labelled_a_final_capture() {
 fn missing_container_is_explicit_and_unowned_launch_has_no_forensic_capture() {
     let mut fixture = inert("");
     fixture.lane.documents = None;
-    let receipt = fixture
-        .lane
-        .preserve_failure_evidence(true)
-        .unwrap()
-        .unwrap();
+    let receipt = preserved(&mut fixture);
     assert!(limitation(&receipt).contains("container unavailable"));
     assert!(all_rejected(&receipt));
     let mut fixture = inert("");

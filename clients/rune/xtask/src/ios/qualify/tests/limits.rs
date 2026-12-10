@@ -37,11 +37,7 @@ fn small_and_exact_boundary_sources_keep_all_bytes_and_correct_hashes() {
         let mut fixture = inert("");
         let data: Vec<u8> = (0..=250_u8).cycle().take(size).collect();
         fs::write(fixture.documents().join("rune-tree.json"), &data).unwrap();
-        let receipt = fixture
-            .lane
-            .preserve_failure_evidence(true)
-            .unwrap()
-            .unwrap();
+        let receipt = preserved(&mut fixture);
         let tree = row(&receipt, "rune-tree.json");
         assert_eq!(
             (tree["status"].as_str(), tree["bytes"].as_u64()),
@@ -280,11 +276,7 @@ fn source_container_ancestor_and_leaf_aliases_remain_rejected() {
         };
         symlink(target, &alias).unwrap();
         fixture.lane.documents = Some(documents);
-        let receipt = fixture
-            .lane
-            .preserve_failure_evidence(true)
-            .unwrap()
-            .unwrap();
+        let receipt = preserved(&mut fixture);
         assert!(all_rejected(&receipt), "{leaf}");
         assert!(!retained(&fixture, "rune-qualification.json").exists());
     }
