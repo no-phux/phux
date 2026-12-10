@@ -17,6 +17,9 @@ pub(super) fn timeline(
     p: &Pal,
     t: &Tokens,
 ) -> El {
+    let title = desk
+        .session_title(native)
+        .filter(|title| !title.trim().is_empty());
     let header = row()
         .key("opencode-phone-header")
         .w_full()
@@ -28,8 +31,14 @@ pub(super) fn timeline(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .child(status("Read-only", t))
-                .child(status(connection(seen), t)),
+                .children(title.map(|title| {
+                    text(title)
+                        .font(t.phone.caption.semibold())
+                        .color(t.roles.text.text.paint())
+                        .min_w(0.0)
+                        .truncate()
+                }))
+                .child(status(&format!("Read-only · {}", connection(seen)), t)),
         )
         .children(open_terminal(desk, id, Size::SMALL, t));
     session_view::diagram::prepare(desk);
