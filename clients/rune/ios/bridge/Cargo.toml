@@ -10,9 +10,8 @@ crate-type = ["staticlib"]
 
 [features]
 default = []
-# The native app's opt-in link to the existing desktop OpenCode feature.
-# The native view/input gate stays closed, and plain device builds leave this
-# off; the simulator qualification app enables it explicitly in CI.
+# The native app's opt-in link to the shared OpenCode feature. The phone
+# still needs the lab; the simulator qualification app links it explicitly.
 opencode-view = ["phux-rune/opencode-view"]
 
 [dependencies]

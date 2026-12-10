@@ -190,10 +190,8 @@ jobs:
       - name: Build native simulator app and device bundle
         run: |
           cd clients/rune
-          # The simulator qualification app links the opt-in OpenCode graph so
-          # its symbols and notices are CI-proven. The native view/input gate
-          # stays closed: this is not a read-only iPhone release. The device
-          # build stays on the ordinary default graph.
+          # Link the opt-in graph in the simulator so CI checks its symbols
+          # and notices. The device bundle stays on the default graph.
           cargo xtask ios build --out "$RUNNER_TEMP/ios-simulator" --target simulator --app-group group.sh.phux.rune.ios --features opencode-view
           cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios
       - name: Assert native OpenCode bridge link and notices

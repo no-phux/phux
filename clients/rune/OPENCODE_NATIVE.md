@@ -18,9 +18,8 @@ project or stall its turn. A shell remains one tap away when there is one.
 
 [Current implementation](./OPENCODE.md): desktop already has an optional lab
 including transcript, writes and request docks. Its adapter is in
-`src/features/opencode/`; `view.rs` deliberately excludes the native host,
-and the bridge forwards `opencode-view` only as an opt-in feature that the
-simulator qualification build enables. The phone starts with the same
+`src/features/opencode/`; the iOS bridge forwards `opencode-view` as an
+opt-in feature that the simulator qualification build enables. The phone starts with the same
 Desk but a different stage and input host. `src/desk/native_input/target.rs`
 admits only known, focused field owners. Enabling the Cargo feature alone
 cannot make that host's keyboard a session composer.
@@ -90,8 +89,8 @@ and to the bridge-manifest `cargo metadata` that renders
 app this way in the existing native lane, then runs the same paired QUIC and
 WSS simulator qualification, and asserts `session-view` and `opencode-kit`
 are in the shipped notices. The device bundle is built without the feature.
-The native view gate is unchanged, so linking the graph does not expose a
-read-only iPhone surface or a release feature.
+Linking the graph does not enable the lab or expose it in a release
+device build.
 
 ### Native OpenCode journey hook (not present yet)
 
@@ -109,7 +108,7 @@ input path. The exact write set for a real journey is:
   opens the session from Sessions, proves the transcript follows a live
   turn, then exercises the composer Send/Stop and one request dock.
 - `ios/bridge/Cargo.toml`: already forwards the feature; keep it opt-in.
-- `src/features/opencode/view.rs` (native host gate),
+- `src/features/opencode/view.rs` (resource and lab admission),
   `src/desk/native_input/target.rs` (focused field ownership), and
   `src/features/opencode/compose` (writable-resource authority): separate
   writer slices. The shared terminal input lane and its markers stay
