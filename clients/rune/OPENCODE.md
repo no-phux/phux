@@ -14,17 +14,19 @@ without the feature, nothing changes.
 The rest of this page describes the feature build. In the phone form, open a
 conversation from Sessions. **Open terminal** returns to the original pane.
 When the view is authorized to write, **Send** and **Stop** go to OpenCode,
-not the terminal. Return adds a line on phone. A permission or question
-gets the composer’s place until it is answered.
+not the terminal. On phone, Return adds a line, and **Done** lowers the
+keyboard without sending. A permission or question takes the composer’s
+place until it is answered; **Allow once** and **Allow always** are separate.
 
 See
 [Native OpenCode sessions](./OPENCODE_NATIVE.md) for the desktop and iOS
 integration milestones and what proves each one.
 
-The `opencode-view` Cargo feature (off by default; desktop only) links
+The `opencode-view` Cargo feature (off by default) links
 `session-view` and `opencode-kit` from opencode-rune at the commit
-`Cargo.toml` pins. `Desk` implements session-view's `TimelineHost`
-(`src/features/opencode/host.rs`), and the timeline paints with a `phux` theme
+`Cargo.toml` pins. Desktop builds and the simulator qualification build can
+opt in; ordinary iPhone builds do not link it. `Desk` implements session-view's
+`TimelineHost` (`src/features/opencode/host.rs`), and the timeline paints with a `phux` theme
 registered from the window's tokens, again whenever their version moves
 (`theme.rs`). With `[labs] opencode-timeline` on, an `AgentSession` whose
 provider is `opencode` and that has a native id is addressable. Its pane is
@@ -113,8 +115,9 @@ Open the agent session with the lab on.
 
 The pane in front (the one with the keyboard) draws session-view's own
 composer under the timeline, and writes on the connection it reads from
-(`src/features/opencode/compose.rs`). Return sends the prompt through
-OpenCode's API with a message id of its own. The line under the field says
+(`src/features/opencode/compose.rs`). Return on desktop or **Send** on phone
+submits the prompt through OpenCode's API with a message ID of its own.
+The line under the field says
 **Sending…** until OpenCode takes it, **Queued** while it waits behind the
 running turn, and why when OpenCode turns it away; the words then come
 back into the field. A send whose answer never came says it may have
