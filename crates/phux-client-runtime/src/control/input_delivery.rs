@@ -1,20 +1,55 @@
 //! The acknowledged-input journal's delivery fences, retry deadlines, and
 //! replay reports.
 
+use super::subscriptions::{Origin, RIDES_SHARED_PUMP};
 use super::{
     ControlPlane, DeliveryOutcome, ErrorCode, Event, INPUT_RETRY_HORIZON, InputEvent, Instant,
     PasteTrust, ReplayDisposition, ReplayReport, ResourceId, mint_input_operation_id,
 };
 use phux_client_core::input_replay::operation_id_hex;
+use phux_client_core::session::{InputBlockReason, InputEligibility};
 
 impl ControlPlane {
     /// Submit an editor draft and Enter as one batch. The server rejects
     /// unsafe paste before writing either event.
     pub fn apply_composed_line(&mut self, terminal_id: &ResourceId, text: &str) -> u64 {
-        if !self.input_ready(terminal_id) {
+        if !self.input_ready(terminal_id) && !self.input_waits(terminal_id) {
             return self.refuse_acknowledged_input("the terminal is not ready for input");
         }
         self.apply_line_with_trust(terminal_id, text, PasteTrust::Untrusted)
+    }
+
+    /// Whether raw input this terminal can't take right now only waits for
+    /// its next published generation on this live attach: a resize's
+    /// replacement replica (a phone keyboard rising resizes the grid), its
+    /// first replica, or the attach barrier. Input in that gap is held and
+    /// sent in order once [`Self::input_ready`], never refused as if the
+    /// link were down. A closed terminal, a dropped or ended attach, or an
+    /// unknown delivery fence is no such wait.
+    #[must_use]
+    pub fn input_waits(&self, terminal_id: &ResourceId) -> bool {
+        if self.input_ready(terminal_id)
+            || self.status != super::Status::Attached
+            || self.attach_ended
+            || self.delivery_fenced(terminal_id)
+        {
+            return false;
+        }
+        let subscribed = self.subscriptions.has_any(terminal_id, RIDES_SHARED_PUMP)
+            || self.subscriptions.has(terminal_id, Origin::AttachResource);
+        subscribed
+            && self.engine.as_ref().is_some_and(|engine| {
+                matches!(
+                    engine.input_eligibility(terminal_id),
+                    // Eligible yet not ready: its own re-attach is in flight.
+                    InputEligibility::Eligible { .. }
+                        | InputEligibility::Ineligible(
+                            InputBlockReason::FrozenReplica
+                                | InputBlockReason::AwaitingReplica
+                                | InputBlockReason::AwaitingAttachReady
+                        )
+                )
+            })
     }
 
     /// Whether the terminal is fenced behind an acknowledged input whose
