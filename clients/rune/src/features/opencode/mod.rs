@@ -114,6 +114,11 @@ impl crate::features::Feature for Hooks {
         owns_keys(desk)
     }
 
+    #[cfg(feature = "opencode-view")]
+    fn inline_phone_keyboard_controls(&self, desk: &Desk) -> bool {
+        compose::inline_phone_controls(desk)
+    }
+
     fn key(&self, desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
         key(desk, event, tx)
     }

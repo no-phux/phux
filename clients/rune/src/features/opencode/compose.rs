@@ -168,6 +168,18 @@ pub(super) fn acp_holds(desk: &Desk, id: &ResourceId) -> bool {
     acp(desk, id).is_some_and(|(_, asking, turn)| asking || turn)
 }
 
+/// The prompt handles Done in its own toolbar. Any other foreground
+/// surface, including an ACP question, keeps its own keyboard controls.
+pub(super) fn inline_phone_controls(desk: &Desk) -> bool {
+    if !crate::desk::native_input::feature_input_allowed(desk) {
+        return false;
+    }
+    let Some(id) = writable_front(desk) else {
+        return false;
+    };
+    dock::question::id(desk).is_none() && !acp(desk, id).is_some_and(|(_, asking, _)| asking)
+}
+
 /// phux's own question for this pane's session, drawn where the dock
 /// goes: the same draft, buttons and receipts as its Inbox row.
 pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {

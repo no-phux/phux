@@ -2,6 +2,8 @@
 //! `Desk::features.opencode`; these are its accessors and the callbacks
 //! the timeline uses. The composer and the docks are `compose`'s.
 
+use std::collections::HashMap;
+
 use opencode_kit::model::Transcript;
 use rune::Tx;
 use rune_knobs::Knobs;
@@ -67,6 +69,24 @@ impl TimelineHost for Desk {
             return None;
         }
         session_view::timeline::default_user_menu(self, p, id, body)
+    }
+
+    fn wrap_code_blocks(&self) -> bool {
+        self.phone.is_some()
+    }
+
+    fn code_wrap_overrides(&self) -> Option<&HashMap<String, bool>> {
+        let overrides = &self.features.opencode.code_wrap;
+        (!overrides.is_empty()).then_some(overrides)
+    }
+
+    fn set_code_wrap_override(&mut self, key: String, wrap: Option<bool>) {
+        let overrides = &mut self.features.opencode.code_wrap;
+        if let Some(wrap) = wrap {
+            overrides.insert(key, wrap);
+        } else {
+            overrides.remove(&key);
+        }
     }
 
     fn is_session_stopped(&self, session: &str) -> bool {

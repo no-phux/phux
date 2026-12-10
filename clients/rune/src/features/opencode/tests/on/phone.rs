@@ -26,7 +26,10 @@ use crate::desk::phone::Soft;
 use crate::features::opencode::compose;
 use crate::test_support::PHONE;
 
+mod permissions;
 mod scenes;
+
+use permissions::read_request;
 
 /// A session title long enough to wrap and truncate on a phone, used both
 /// by the phux topology (Sessions) and by OpenCode's own info (the pane).
@@ -385,37 +388,24 @@ fn phone_stop_interrupts_the_active_opencode_conversation() {
 }
 
 #[test]
-fn phone_permission_requires_a_deliberate_press_without_terminal_input() {
-    let (replica, mut rt, writes, said) = phone_timeline();
-    read_request(&mut rt, &said);
-    assert!(
-        rt.find("prompt").is_none(),
-        "the request takes the composer’s place"
-    );
-    assert!(
-        rt.find("opencode-phone-send").is_none(),
-        "the request owns the dock"
-    );
-    rt.update(|_, tx| tx.focus("perm-once", true));
+fn phone_code_wraps_by_default_and_can_be_unwrapped_for_one_block() {
+    let (_replica, mut rt, _writes, said) = phone_timeline();
+    transcript(&mut rt, &said);
+    assert!(rt.scroll_to_top());
     settle(&mut rt);
-    for key in [Key::Enter, Key::Text(" ".into())] {
-        rt.key(KeyEvent {
-            key,
-            mods: Mods::default(),
-        });
-    }
-    settle(&mut rt);
-    assert!(writes.try_recv().is_err(), "ordinary keys did not approve");
-    let approve = rt.find("perm-once").expect("OpenCode's Allow once control");
-    tap(&mut rt, approve);
-    assert!(matches!(
-        writes.try_recv(),
-        Ok(Write::Permission { session, request, decision })
-            if session == NATIVE && request == "per_phone_read" && decision == "once"
-    ));
-    assert!(writes.try_recv().is_err());
-    crate::test_support::no_terminal_input(&rt.state);
-    assert!(replica.client.take_outbound().is_empty());
+    assert_code_wrap(&rt, "Don't wrap lines");
+    let wrap = rt.find("wrap").expect("the code toolbar");
+    tap(&mut rt, wrap);
+    assert_code_wrap(&rt, "Wrap lines");
+    let wrap = rt.find("wrap").expect("the same code toolbar");
+    tap(&mut rt, wrap);
+    assert_code_wrap(&rt, "Don't wrap lines");
+    assert!(rt.state.code_wrap_overrides().is_none());
+}
+
+fn assert_code_wrap(rt: &Runtime<Desk>, action: &str) {
+    let wrap = crate::ui::element(rt, "wrap");
+    assert_eq!(wrap.label.as_deref(), Some(action));
 }
 
 #[test]
@@ -430,22 +420,6 @@ fn leaving_a_phone_session_revokes_its_write_lane_before_the_next_poll() {
     });
     assert!(writes.try_recv().is_err(), "a stale control cannot write");
     crate::test_support::no_terminal_input(&rt.state);
-}
-
-fn read_request(rt: &mut Runtime<Desk>, said: &Sender<Incoming>) {
-    said.send(Incoming::Event {
-        ty: "permission.asked".to_owned(),
-        data: serde_json::json!({
-            "id": "per_phone_read",
-            "sessionID": NATIVE,
-            "action": "read",
-            "resources": ["notes.txt"],
-            "message": "Read notes.txt",
-            "save": ["notes.txt"]
-        }),
-    })
-    .unwrap();
-    settle(rt);
 }
 
 #[test]

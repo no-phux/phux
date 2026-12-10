@@ -187,6 +187,9 @@ fn accessory_visible(desk: &Desk, phone: &Phone) -> bool {
     if desk.phone_page().is_some() {
         return false;
     }
+    if crate::features::inline_phone_keyboard_controls(desk) {
+        return false;
+    }
     match desk.native {
         // It rides a lowering keyboard out rather than leaving it bare.
         Some(_) if phone.ride.lowering() => true,

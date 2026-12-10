@@ -48,6 +48,8 @@ pub(crate) struct OpenCode {
     pub(super) sessions: rune::Tracked<HashMap<String, Session>>,
     /// Their titles, as the server last told them.
     pub(super) titles: HashMap<String, String>,
+    /// Overrides for individual code blocks of this transcript source.
+    pub(super) code_wrap: HashMap<String, bool>,
     /// The live connection, when there is one (`live`).
     pub(super) live: super::live::Live,
     /// The machine identity (`link.server`, `machines.current`) the current
@@ -76,6 +78,7 @@ impl OpenCode {
     pub(super) fn forget(&mut self) {
         self.sessions = rune::Tracked::default();
         self.titles.clear();
+        self.code_wrap.clear();
         self.active = None;
         self.front = None;
         self.compose.forget();
@@ -86,6 +89,7 @@ impl OpenCode {
     pub(super) fn forget_machine(&mut self) {
         self.sessions = rune::Tracked::default();
         self.titles.clear();
+        self.code_wrap.clear();
         self.active = None;
         self.front = None;
         self.compose.forget_machine();

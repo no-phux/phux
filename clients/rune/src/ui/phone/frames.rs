@@ -34,7 +34,7 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
     // With one tab its row holds only New tab, which Terminal actions
     // keeps: a second + under the pane strip's would read as the same.
     let one_tab = desk.connection.tabs.list.len() < 2;
-    match pane_pills(desk, p) {
+    let dock = match pane_pills(desk, p) {
         Some(panes) => Some(
             col()
                 .w_full()
@@ -42,7 +42,11 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
                 .children(tabs.filter(|_| !one_tab)),
         ),
         None => tabs,
-    }
+    };
+    // Reserve the stage's existing height, but do not let New pane
+    // shine through the Sessions drawer underneath New session.
+    let shown = rune::Live::new(if desk.phone_sessions_open() { 0.0 } else { 1.0 });
+    dock.map(|tabs| tabs.live_opacity(&shown))
 }
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own

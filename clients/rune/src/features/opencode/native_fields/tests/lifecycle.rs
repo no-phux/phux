@@ -273,7 +273,7 @@ fn the_native_phone_dock_mounts_only_the_authorized_prompt_field() {
     assert!(writes.try_iter().next().is_none());
     assert!(replica.client.take_outbound().is_empty());
 
-    rt.update(done);
+    crate::test_support::drive::press(&mut rt, "opencode-phone-done", rune::TouchPhase::Ended);
     assert!(!rt.state.phone_keyboard_visible());
     assert!(!bridge.snapshot(&rt).wanted);
     assert_eq!(rt.state.composer_edit().text, "\n");

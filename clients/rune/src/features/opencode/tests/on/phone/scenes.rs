@@ -232,6 +232,11 @@ fn sessions_at_end(rt: &mut Runtime<Desk>) {
         create.visible, create.rect,
         "the end action is fully reachable"
     );
+    let add = crate::ui::element(rt, "phone-add");
+    assert!(
+        add.inert && add.opacity < 0.01,
+        "the covered New pane action does not bleed through"
+    );
     snap_at(
         rt,
         "sessions-scrolled-large-text-393x852-2x",
@@ -289,6 +294,9 @@ fn active_turn() {
     .unwrap();
     settle(&mut rt);
     assert_touch_target(&rt, "opencode-phone-stop");
+    let stop = crate::ui::element(&rt, "opencode-phone-stop").visible;
+    let send = crate::ui::element(&rt, "opencode-phone-send").visible;
+    assert!(send[0] - (stop[0] + stop[2]) >= phux_design::tokens::SPACE.s2 - 0.5);
     snap_at(
         &mut rt,
         "active-turn-small-320x568-2x",
@@ -326,6 +334,11 @@ fn native_keyboard_inset(tag: &str, size: (f32, f32), dark: bool, overlap: f32) 
     assert_touch_target(&rt, "opencode-phone-send");
     let send = crate::ui::element(&rt, "opencode-phone-send").visible;
     assert!(send[1] + send[3] <= size.1 - overlap + 0.5);
+    assert_touch_target(&rt, "opencode-phone-done");
+    assert!(
+        rt.find("phone-accessory").is_none(),
+        "the OpenCode prompt uses its own Done action rather than a terminal strip"
+    );
     snap_at(
         &mut rt,
         &format!("native-composer-inset-{tag}"),

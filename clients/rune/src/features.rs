@@ -88,6 +88,11 @@ pub(crate) trait Feature {
         false
     }
 
+    /// The shown editor provides its own Done action instead of a key strip.
+    fn inline_phone_keyboard_controls(&self, _desk: &Desk) -> bool {
+        false
+    }
+
     /// A key while [`Self::owns_keys`]; true when taken.
     fn key(&self, _desk: &mut Desk, _event: &KeyEvent, _tx: &mut Tx) -> bool {
         false
@@ -367,6 +372,11 @@ fn keyboard(desk: &Desk) -> Option<&'static dyn Feature> {
 
 pub(crate) fn owns_keys(desk: &Desk) -> bool {
     keyboard(desk).is_some()
+}
+
+pub(crate) fn inline_phone_keyboard_controls(desk: &Desk) -> bool {
+    ALL.iter()
+        .any(|feature| feature.inline_phone_keyboard_controls(desk))
 }
 
 pub(crate) fn key(desk: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {

@@ -178,7 +178,14 @@ impl ComposerHost for Desk {
                 p.muted,
             ),
             (Some(Outgoing::Failed { why }), None) => (why.clone(), p.danger),
-            (None, None) => return None,
+            (None, None) => {
+                return self.phone.as_ref().map(|_| {
+                    rune::el()
+                        .h(phux_design::tokens::SPACE.s2)
+                        .inert()
+                        .a11y_hidden()
+                });
+            }
         };
         Some(
             row()
@@ -271,18 +278,7 @@ fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
     };
     let compose = &desk.features.opencode.compose;
     let can_send = composer::ready(desk) && !compose.sending(session);
-    let mut items = vec![spacer()];
-    if desk.composer_busy() {
-        items.push(phone_action(
-            p,
-            "opencode-phone-stop",
-            "Stop",
-            dock::Variant::Neutral,
-            !compose.stopping(session),
-            composer::stop_from_click::<Desk>,
-        ));
-    }
-    items.push(phone_action(
+    let send = phone_action(
         p,
         "opencode-phone-send",
         "Send",
@@ -296,8 +292,35 @@ fn phone_actions(desk: &Desk, p: &Pal) -> Vec<El> {
             composer::record_send_click(d);
             d.composer_send(tx);
         },
-    ));
-    items
+    );
+    let actions = row()
+        .key("opencode-phone-actions")
+        .gap(phux_design::tokens::SPACE.s2)
+        .children(desk.composer_busy().then(|| {
+            phone_action(
+                p,
+                "opencode-phone-stop",
+                "Stop",
+                dock::Variant::Neutral,
+                !compose.stopping(session),
+                composer::stop_from_click::<Desk>,
+            )
+        }))
+        .child(send);
+    let done = desk.composer_edit().focused.then(|| {
+        phone_action(
+            p,
+            "opencode-phone-done",
+            "Done",
+            dock::Variant::Ghost,
+            true,
+            |d, tx| {
+                crate::features::native_field_blur(d);
+                tx.blur();
+            },
+        )
+    });
+    done.into_iter().chain([spacer(), actions]).collect()
 }
 
 fn phone_action(
@@ -313,7 +336,7 @@ fn phone_action(
         .min_w(touch_min)
         .h(touch_min);
     if enabled {
-        button.on_press_tx(action)
+        button.focusable(true).on_press_tx(action)
     } else {
         button
     }

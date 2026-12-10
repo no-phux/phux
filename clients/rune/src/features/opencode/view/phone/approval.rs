@@ -39,29 +39,28 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, height: f32) -> Option<El> {
     };
     let who = permission::origin(desk, &session);
     let what = permission::description(&action).unwrap_or(&action);
+    let lines = who
+        .as_deref()
+        .into_iter()
+        .chain([what, message.as_str()])
+        .chain(input.iter().chain(&resources).map(String::as_str))
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| {
+            text(line.to_owned())
+                .font(t.phone.caption)
+                .color(t.roles.text.dim.paint())
+                .wrap_anywhere()
+        });
     // Keep the action buttons in view even if a tool sends long arguments
     // or a long list of matched paths. The entire request remains readable.
     let details = col()
         .key(format!("permission-details-{id}"))
         .w_full()
-        .gap(t.space.s1)
         .max_h((height * 0.33).max(t.space.touch_min))
         .scroll(ScrollSpec {
             stick_bottom: false,
         })
-        .children(
-            who.as_deref()
-                .into_iter()
-                .chain([what, message.as_str()])
-                .chain(input.iter().chain(&resources).map(String::as_str))
-                .filter(|line| !line.trim().is_empty())
-                .map(|line| {
-                    text(line.to_owned())
-                        .font(t.phone.caption)
-                        .color(t.roles.text.dim.paint())
-                        .wrap_anywhere()
-                }),
-        );
+        .child(col().w_full().gap(t.space.s1).children(lines));
     Some(
         col()
             .key("dock")
