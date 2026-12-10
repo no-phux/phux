@@ -12,6 +12,21 @@ fn meta_index(records: HashMap<ResourceId, AgentRecord>) -> AgentMetaIndex {
     }
 }
 
+/// [`agent_entries`] over `records` with no foreign rows and nothing reviewed.
+fn plain_entries(
+    workspace: &ArrangementDoc,
+    panes: &HashMap<ResourceId, PaneSlot>,
+    records: HashMap<ResourceId, AgentRecord>,
+) -> Vec<AgentEntry> {
+    agent_entries(
+        workspace,
+        panes,
+        &meta_index(records),
+        &HashMap::new(),
+        &ReviewIndex::new(),
+    )
+}
+
 /// Mixed lifecycle states and review changes never move navigation rows.
 #[test]
 fn agent_entries_keep_layout_order_across_review_changes() {
@@ -43,13 +58,7 @@ fn agent_entries_keep_layout_order_across_review_changes() {
     }
 
     // Status must not reorder the working, done, blocked layout.
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(records.clone()),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, records.clone());
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(
         names,
@@ -59,13 +68,7 @@ fn agent_entries_keep_layout_order_across_review_changes() {
 
     // Visiting changes the badge in place.
     panes.get_mut(&done).expect("slot").seen = true;
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(records),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, records);
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, vec!["w", "d", "b"], "review does not move the row");
 }
@@ -192,13 +195,7 @@ fn agent_entries_prefer_the_declared_record() {
         },
     );
 
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(records),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, records);
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].window, 0);
     assert_eq!(
@@ -254,13 +251,7 @@ fn agent_entries_carry_record_attention() {
         },
     );
 
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(records),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, records);
     assert!(entries[0].attention);
 }
 
@@ -294,13 +285,7 @@ fn bare_asks_reach_the_sidebar_and_the_notifier() {
             ..AgentRecord::default()
         },
     );
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(records),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, records);
     // The sidebar lists the bare ask too, not "none running".
     assert_eq!(entries.len(), 2, "{entries:?}");
     assert_eq!(entries[1].name, "deploy");
@@ -324,13 +309,7 @@ fn bare_asks_reach_the_sidebar_and_the_notifier() {
     slot.last_title = "me@box:~/src/phux".to_owned();
     slot.cwd = Some("/home/me/src/phux".to_owned());
     slot.foreground = Some("bash".to_owned());
-    let entries = agent_entries(
-        &workspace,
-        &panes,
-        &meta_index(HashMap::new()),
-        &HashMap::new(),
-        &ReviewIndex::new(),
-    );
+    let entries = plain_entries(&workspace, &panes, HashMap::new());
     assert_eq!(entries[0].name, "bash", "{entries:?}");
 }
 

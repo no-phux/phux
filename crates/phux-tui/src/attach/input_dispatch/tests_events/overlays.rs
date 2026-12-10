@@ -11,16 +11,7 @@ async fn overlay_active_prefix_key_reaches_overlay_not_resolver() {
         .push(Box::new(crate::render::overlay::RecordingOverlay {
             keys: keys.clone(),
         }));
-    let leader = InputEvent::Key(KeyEvent {
-        action: KeyAction::Press,
-        key: PhysicalKey::A,
-        mods: ModSet::CTRL,
-        consumed_mods: ModSet::CTRL,
-        composing: false,
-        text: None,
-        unshifted_codepoint: Some(u32::from(b'a')),
-    });
-    env.dispatch(vec![leader, press(PhysicalKey::X, Some("x"))])
+    env.dispatch(vec![ctrl_a(), press(PhysicalKey::X, Some("x"))])
         .await;
     let received = keys.borrow();
     assert_eq!(received.len(), 2, "{received:?}");

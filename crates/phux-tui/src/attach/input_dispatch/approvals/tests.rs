@@ -1,21 +1,10 @@
 use super::*;
+use crate::test_util::press;
 use phux_protocol::input::key::ModSet;
 mod live;
 
 fn approval() -> Approval {
     Approval::parse(br#"{"id":"0123456789abcdef0123456789abcdef","requester":{"client":3,"credential_id":"sha256:requester","client_name":"agent"},"method":"CREDENTIAL_REQUEST","requested_at_ms":1,"expires_at_ms":120001,"credential":{"request":{"provider":"desktop","references":["op://vault/item/field","op://vault/item/section/another-field"],"purpose":"Run native TUI tests"},"provider":{"client":8,"credential_id":"sha256:bound","client_name":"desktop label"}}}"#).unwrap()
-}
-
-fn press(key: PhysicalKey) -> KeyEvent {
-    KeyEvent {
-        action: KeyAction::Press,
-        key,
-        mods: ModSet::empty(),
-        consumed_mods: ModSet::empty(),
-        composing: false,
-        text: None,
-        unshifted_codepoint: None,
-    }
 }
 
 #[test]

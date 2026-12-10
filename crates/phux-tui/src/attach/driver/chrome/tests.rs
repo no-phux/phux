@@ -9,6 +9,20 @@ mod window_infos;
 
 use no_peers::no_peers;
 
+/// [`window_infos`] with no zoom, no agent records, and no VCS cache.
+fn plain_infos(
+    workspace: &ArrangementDoc,
+    panes: &HashMap<ResourceId, crate::attach::pane_state::PaneSlot>,
+) -> Vec<crate::render::chrome::status_bar::widgets::WindowInfo> {
+    window_infos(
+        workspace,
+        panes,
+        None,
+        &HashMap::new(),
+        &mut VcsIndex::default(),
+    )
+}
+
 #[test]
 fn a_retained_pane_renders_its_last_grid_with_an_exit_mark_and_refuses_input() {
     use crate::attach::pane_state::{ExitMark, pane_exited, published_terminal};
@@ -169,13 +183,7 @@ fn window_infos_flags_zoom_only_on_the_active_window() {
     assert!(!infos[1].zoomed, "a non-active window is never zoomed");
 
     // No zoom ⇒ no window is marked.
-    let infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let infos = plain_infos(&workspace, &panes);
     assert!(!infos[0].zoomed && !infos[1].zoomed);
 }
 
@@ -187,13 +195,7 @@ fn an_auto_numbered_window_is_labelled_by_where_it_works() {
     let workspace = ArrangementDoc::single(id.clone());
     let (_, _, mut panes) = published_test_state(&[(&id, 80, 24, b"")]);
     panes.get_mut(&id).expect("slot").cwd = Some("/src/phux/".to_owned());
-    let infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let infos = plain_infos(&workspace, &panes);
     assert_eq!(infos[0].name, "phux");
 }
 
@@ -223,13 +225,7 @@ fn badge_windows_marks_the_focused_agent() {
     let id = ResourceId::local(1);
     let workspace = ArrangementDoc::single(id.clone());
     let (_, _, panes) = published_test_state(&[(&id, 80, 24, b"")]);
-    let mut infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let mut infos = plain_infos(&workspace, &panes);
     let agents = vec![AgentEntry {
         session: None,
         session_id: None,

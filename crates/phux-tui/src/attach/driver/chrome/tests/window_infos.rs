@@ -17,13 +17,7 @@ fn window_infos_flags_attention_on_the_asking_window() {
     asking.attention = true;
     panes.insert(back.clone(), asking);
 
-    let infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let infos = plain_infos(&workspace, &panes);
     assert!(
         !infos[0].attention,
         "quiet window must not carry the marker"
@@ -35,13 +29,7 @@ fn window_infos_flags_attention_on_the_asking_window() {
 
     // Clearing the flag clears the marker.
     assert!(clear_attention_on_input(&mut panes, &back));
-    let infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let infos = plain_infos(&workspace, &panes);
     assert!(!infos[1].attention);
 }
 
@@ -71,13 +59,7 @@ fn window_infos_marks_a_split_when_the_unfocused_leaf_exited() {
     });
     panes.insert(dead, retained);
 
-    let infos = window_infos(
-        &workspace,
-        &panes,
-        None,
-        &HashMap::new(),
-        &mut VcsIndex::default(),
-    );
+    let infos = plain_infos(&workspace, &panes);
     assert_eq!(
         infos[0].exited.as_deref(),
         Some("sig9"),
