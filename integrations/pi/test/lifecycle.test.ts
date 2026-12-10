@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { AgentSettledEvent, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { AgentSettledEvent, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import type { AgentEmitOptions, AgentSessionOpenOptions, ExecutionOptions } from "../src/adapter.js";
 import {
@@ -11,6 +11,7 @@ import {
   type LifecycleCommandOptions,
   type LifecycleTimers,
   type PhuxLifecycleAdapter,
+  type PhuxLifecycleOptions,
 } from "../src/lifecycle.js";
 import type {
   AgentEmitResult,
@@ -418,20 +419,29 @@ test("reload establishes missing host identity without touching the old selected
   }
 });
 
-test("reload refuses absent, foreign or mismatched ownership without any session writes", async () => {
+test("reload refuses absent, foreign, mismatched or unverifiable ownership without any session writes", async () => {
   const own = { name: "pi", kind: "pi", session: "pi:session-1" };
   const ownSession = { resource: "@71", provider: "pi", native_id: "session-1" };
-  const cases = [
+  const ownership = [
     { record: null, session: ownSession },
     { record: own, session: { ...ownSession, provider: "claude" } },
     { record: own, session: { ...ownSession, native_id: "other-session" } },
     { record: { ...own, session: "pi:other-session" }, session: ownSession },
     { record: { ...own, name: "claude" }, session: null },
   ];
-  for (const fixture of cases) {
+  const setups: Array<(adapter: FakeAdapter) => void> = [
+    ...ownership.map(({ record, session }) => (adapter: FakeAdapter) => {
+      adapter.record = record;
+      adapter.sessionIdentity = session;
+    }),
+    // An inventory without the target, or one that cannot prove ownership.
+    ...[[], projection(null).agents].map((agents) => (adapter: FakeAdapter) => {
+      adapter.agentShow = async () => ({ schema_version: 1, agents });
+    }),
+  ];
+  for (const setup of setups) {
     const adapter = new FakeAdapter();
-    adapter.record = fixture.record;
-    adapter.sessionIdentity = fixture.session;
+    setup(adapter);
     const errors: unknown[] = [];
     const lifecycle = new PhuxLifecycle({ cli: adapter, timers: new FakeTimers(), onError: (error) => errors.push(error) });
     lifecycle.start("session-1", target, true);
@@ -443,23 +453,6 @@ test("reload refuses absent, foreign or mismatched ownership without any session
     assert.deepEqual(adapter.opens, []);
     assert.deepEqual(adapter.emits, []);
     assert.deepEqual(adapter.clears, []);
-    assert.deepEqual(adapter.sessionCloses, []);
-  }
-});
-
-test("reload without verifiable inventory does not invent adoption", async () => {
-  for (const agents of [[], projection(null).agents]) {
-    const adapter = new FakeAdapter();
-    adapter.agentShow = async () => ({ schema_version: 1, agents });
-    const errors: unknown[] = [];
-    const lifecycle = new PhuxLifecycle({ cli: adapter, timers: new FakeTimers(), onError: (error) => errors.push(error) });
-    lifecycle.start("session-1", target, true);
-    lifecycle.emit("prompt");
-    await lifecycle.settled();
-    await lifecycle.shutdown();
-    assert.equal(errors.length, 1);
-    assert.deepEqual(adapter.sets, []);
-    assert.deepEqual(adapter.emits, []);
     assert.deepEqual(adapter.sessionCloses, []);
   }
 });
@@ -496,7 +489,14 @@ test("true target departure and quit clear only the owned declaration", async ()
   assert.deepEqual(adapter.clears, ["@3"]);
 });
 
-test("per-turn events emit on the AgentSession stream and never rewrite identity", async () => {
+/**
+ * A Pi host whose inventory holds the one projected pane. `selected` picks a
+ * control target before the lifecycle registers; `fire` delivers a Pi event.
+ */
+async function hostedPi(
+  options: Omit<PhuxLifecycleOptions, "cli" | "timers">,
+  selected?: (pane: AgentPane) => AgentPane,
+) {
   const timers = new FakeTimers();
   const adapter = new FakeAdapter();
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
@@ -506,15 +506,22 @@ test("per-turn events emit on the AgentSession stream and never rewrite identity
   const pane = projection(null).agents[0] as AgentPane;
   const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
   await store.refresh();
-  store.select({ ...pane, terminal: "@4", session: "other", window: "window-1" });
-  const registered = registerPhuxLifecycle(pi, store, { cli: adapter, timers, hostTerminal: "3" });
-  const ctx = {
-    sessionManager: { getSessionId: () => "session-1" },
-  } as unknown as ExtensionContext;
+  if (selected !== undefined) store.select(selected(pane));
+  const { lifecycle } = registerPhuxLifecycle(pi, store, { cli: adapter, timers, ...options });
+  const ctx = { sessionManager: { getSessionId: () => "session-1" } };
+  const fire = (name: string, event: unknown = {}): unknown => handlers.get(name)?.(event, ctx);
+  return { timers, adapter, pane, store, lifecycle, fire };
+}
 
-  handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, ctx);
+test("per-turn events emit on the AgentSession stream and never rewrite identity", async () => {
+  const { timers, adapter, pane, store, lifecycle, fire } = await hostedPi(
+    { hostTerminal: "3" },
+    (pane) => ({ ...pane, terminal: "@4", session: "other", window: "window-1" }),
+  );
+
+  fire("session_start", { type: "session_start", reason: "startup" });
   timers.runAll();
-  await registered.lifecycle.settled();
+  await lifecycle.settled();
   const afterStart = adapter.sets.length;
   assert.equal(afterStart, 1, "session start declares identity once");
   assert.equal(adapter.sets.at(-1)?.record.state, undefined);
@@ -523,13 +530,13 @@ test("per-turn events emit on the AgentSession stream and never rewrite identity
   assert.equal(adapter.opens[0]?.target, "@3");
   store.select({ ...pane, terminal: "@5" });
   timers.runAll();
-  await registered.lifecycle.settled();
+  await lifecycle.settled();
   assert.equal(adapter.opens.length, 1, "control selection must not rebind AgentSession");
 
-  handlers.get("agent_start")?.({ type: "agent_start" }, ctx);
-  handlers.get("project_trust")?.({ type: "project_trust", cwd: "/repo" }, ctx);
-  handlers.get("agent_settled")?.({ type: "agent_settled", aborted: false } satisfies AgentSettledEvent, ctx);
-  await registered.lifecycle.settled();
+  fire("agent_start", { type: "agent_start" });
+  fire("project_trust", { type: "project_trust", cwd: "/repo" });
+  fire("agent_settled", { type: "agent_settled", aborted: false } satisfies AgentSettledEvent);
+  await lifecycle.settled();
 
   assert.equal(adapter.sets.length, afterStart, "a turn must not rewrite the identity record");
   assert.deepEqual(adapter.emits.map((entry) => entry.type), [
@@ -542,37 +549,25 @@ test("per-turn events emit on the AgentSession stream and never rewrite identity
   assert.equal(adapter.emits.find((entry) => entry.type === "ask")?.data?.kind, "trust");
   assert.equal(adapter.sets.at(-1)?.record.state, undefined);
 
-  const shutdown = handlers.get("session_shutdown")?.(
-    { type: "session_shutdown", reason: "reload" },
-    ctx,
-  );
-  await Promise.resolve(shutdown);
+  await Promise.resolve(fire("session_shutdown", { type: "session_shutdown", reason: "reload" }));
   const writesAtShutdown = adapter.sets.length;
   store.select({ ...pane, terminal: "@4", session: "other", window: "window-1" });
   timers.runAll();
-  await registered.lifecycle.settled();
+  await lifecycle.settled();
   assert.equal(adapter.sets.length, writesAtShutdown, "control changes never write identity");
   assert.equal(adapter.clears.length, 0, "reload preserves the hosting declaration");
   assert.equal(adapter.sessionCloses.length, 0, "reload preserves AgentSession");
 });
 
 test("Pi 1.1 settled events preserve cancellation metadata without rewriting identity", async () => {
-  const timers = new FakeTimers();
-  const adapter = new FakeAdapter();
-  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-  const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler) } as unknown as ExtensionAPI;
-  const pane = projection(null).agents[0] as AgentPane;
-  const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
-  await store.refresh();
-  const { lifecycle } = registerPhuxLifecycle(pi, store, { cli: adapter, timers, hostTerminal: "3" });
-  const ctx = { sessionManager: { getSessionId: () => "session-1" } };
-  handlers.get("session_start")?.({ reason: "startup" }, ctx);
+  const { timers, adapter, lifecycle, fire } = await hostedPi({ hostTerminal: "3" });
+  fire("session_start", { reason: "startup" });
   timers.runAll();
   await lifecycle.settled();
 
   for (const aborted of [false, true]) {
-    handlers.get("agent_start")?.({ type: "agent_start" }, ctx);
-    handlers.get("agent_settled")?.({ type: "agent_settled", aborted } satisfies AgentSettledEvent, ctx);
+    fire("agent_start", { type: "agent_start" });
+    fire("agent_settled", { type: "agent_settled", aborted } satisfies AgentSettledEvent);
   }
   await lifecycle.settled();
   assert.deepEqual(adapter.emits.filter((entry) => entry.type === "stop"), [
@@ -586,23 +581,15 @@ test("Pi 1.1 settled events preserve cancellation metadata without rewriting ide
 
 test("hosting identity never falls back to selected control target", async () => {
   for (const hostTerminal of [undefined, "", "all", "@999"]) {
-    const timers = new FakeTimers();
-    const adapter = new FakeAdapter();
-    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-    const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler) } as unknown as ExtensionAPI;
-    const pane = projection(null).agents[0] as AgentPane;
-    const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
-    await store.refresh();
-    store.select(pane);
-    const { lifecycle } = registerPhuxLifecycle(pi, store, {
-      cli: adapter, timers, ...(hostTerminal === undefined ? {} : { hostTerminal }),
-    });
-    const ctx = { sessionManager: { getSessionId: () => "session-1" } };
-    handlers.get("session_start")?.({ reason: "startup" }, ctx);
+    const { timers, adapter, lifecycle, fire } = await hostedPi(
+      hostTerminal === undefined ? {} : { hostTerminal },
+      (pane) => pane,
+    );
+    fire("session_start", { reason: "startup" });
     timers.runAll();
-    handlers.get("agent_start")?.({}, ctx);
+    fire("agent_start");
     await lifecycle.settled();
-    await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+    await fire("session_shutdown", { reason: "quit" });
     assert.deepEqual(adapter.sets, []);
     assert.deepEqual(adapter.opens, []);
     assert.deepEqual(adapter.emits, []);
@@ -611,46 +598,30 @@ test("hosting identity never falls back to selected control target", async () =>
 });
 
 test("hosting identity works with no selected control target and quits on its own pane", async () => {
-  const timers = new FakeTimers();
-  const adapter = new FakeAdapter();
-  const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-  const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler) } as unknown as ExtensionAPI;
-  const pane = projection(null).agents[0] as AgentPane;
-  const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
-  await store.refresh();
-  const { lifecycle } = registerPhuxLifecycle(pi, store, { cli: adapter, timers, hostTerminal: "@3" });
-  const ctx = { sessionManager: { getSessionId: () => "session-1" } };
-  handlers.get("session_start")?.({ reason: "startup" }, ctx);
+  const { timers, adapter, store, lifecycle, fire } = await hostedPi({ hostTerminal: "@3" });
+  fire("session_start", { reason: "startup" });
   timers.runAll();
   await lifecycle.settled();
   assert.equal(store.snapshot.selection, null);
   assert.equal(adapter.sets[0]?.target, "@3");
-  await handlers.get("session_shutdown")?.({ reason: "quit" }, ctx);
+  await fire("session_shutdown", { reason: "quit" });
   assert.deepEqual(adapter.clears, ["@3"]);
   assert.deepEqual(adapter.sessionCloses, ["@99"]);
 });
 
 test("transcript entries ride provider_raw beside the typed records, and transcript:false silences them", async () => {
   for (const enabled of [true, false]) {
-    const timers = new FakeTimers();
-    const adapter = new FakeAdapter();
-    const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-    const pi = { on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler) } as unknown as ExtensionAPI;
-    const pane = projection(null).agents[0] as AgentPane;
-    const store = new PhuxTargetStore({ appendEntry: () => {} }, { agentList: async () => ({ agents: [pane] }) });
-    await store.refresh();
-    const { lifecycle } = registerPhuxLifecycle(pi, store, {
-      cli: adapter, timers, hostTerminal: "3", ...(enabled ? {} : { transcript: false }),
+    const { timers, adapter, lifecycle, fire } = await hostedPi({
+      hostTerminal: "3", ...(enabled ? {} : { transcript: false }),
     });
-    const ctx = { sessionManager: { getSessionId: () => "session-1" } };
-    handlers.get("session_start")?.({ reason: "startup" }, ctx);
+    fire("session_start", { reason: "startup" });
     timers.runAll();
-    handlers.get("agent_start")?.({}, ctx);
-    handlers.get("message_end")?.({ message: { role: "user", content: "hi", timestamp: 1 } }, ctx);
-    handlers.get("tool_execution_start")?.({ toolCallId: "c1", toolName: "bash", args: { command: "ls" } }, ctx);
-    handlers.get("tool_execution_end")?.({ toolCallId: "c1", toolName: "bash", isError: false, result: { content: [] } }, ctx);
-    handlers.get("message_end")?.({ message: { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 } }, ctx);
-    handlers.get("agent_settled")?.({ type: "agent_settled", aborted: false } satisfies AgentSettledEvent, ctx);
+    fire("agent_start");
+    fire("message_end", { message: { role: "user", content: "hi", timestamp: 1 } });
+    fire("tool_execution_start", { toolCallId: "c1", toolName: "bash", args: { command: "ls" } });
+    fire("tool_execution_end", { toolCallId: "c1", toolName: "bash", isError: false, result: { content: [] } });
+    fire("message_end", { message: { role: "assistant", content: [{ type: "text", text: "ok" }], timestamp: 2 } });
+    fire("agent_settled", { type: "agent_settled", aborted: false } satisfies AgentSettledEvent);
     await lifecycle.settled();
 
     const summary = adapter.emits.map((emit) => {
