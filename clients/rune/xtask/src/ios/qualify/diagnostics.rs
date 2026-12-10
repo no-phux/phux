@@ -283,10 +283,24 @@ impl Lane {
         if self.diagnostic_prefixes != expected {
             bail!("connection diagnostics did not cover both fixture processes");
         }
-        let receipt = |prefix| self.diagnostic_receipts.get(prefix);
-        let retained = |prefix| receipt(prefix).is_some_and(|r| r["status"] == "retained");
+        let receipt = |prefix: &str| self.diagnostic_receipts.get(prefix);
+        let retained = |&prefix: &&str| receipt(prefix).is_some_and(|r| r["status"] == "retained");
         if !self.diagnostic_prefixes.iter().all(retained) {
             bail!("connection diagnostics incomplete; see connection-diagnostics.json");
+        }
+        if self.opencode_bin.is_some() {
+            // The OpenCode journey deliberately never injects a terminal
+            // InputKey. Its sealed trace must still prove that its own
+            // enrolled connection reached usable inventory.
+            ensure!(
+                receipt("").is_some_and(|row| {
+                    row["ready_attempts"]
+                        .as_u64()
+                        .is_some_and(|count| count > 0)
+                        && row["enrollment_failures"].as_u64() == Some(0)
+                }),
+                "OpenCode connection never proved usable paired inventory"
+            );
         }
         Ok(())
     }

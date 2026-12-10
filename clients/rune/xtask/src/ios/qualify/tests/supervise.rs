@@ -168,6 +168,31 @@ fn driver_cannot_finish_success_with_inventory_only_input_evidence() {
 }
 
 #[test]
+fn opencode_requires_usable_inventory_without_injecting_a_terminal_key() {
+    for (data, passes) in [
+        (trace(false), true),
+        (row(1, 1, 0, 0, "attempt_started") + "\n", false),
+        (
+            trace(false) + &row(1, 1, 8, 8, "enroll_failed") + "\n",
+            false,
+        ),
+    ] {
+        let mut fixture = finished_run(&[("", data)]);
+        // The OpenCode UI receipt is not a terminal report; do not use its
+        // raw-key criteria or require a terminal resume.
+        fixture.lane.diagnostic_reports.clear();
+        fixture.lane.opencode_bin = Some("/unused/opencode".into());
+        let result = supervise(&mut fixture.lane, succeed);
+        if passes {
+            result.unwrap();
+        } else {
+            assert!(error(result).contains("usable paired inventory"));
+        }
+        assert_eq!(fixture.verbs(), ["launch", "shutdown", "delete"]);
+    }
+}
+
+#[test]
 fn cleanup_failure_still_fails_a_successful_run_and_preserves_native_failure() {
     let mut fixture = finished_run(&[("", trace(true)), ("resume-", trace(true))]);
     let mut shutdown = Some(Reply::Stall);
