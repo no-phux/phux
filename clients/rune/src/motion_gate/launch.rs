@@ -241,6 +241,7 @@ fn retry() -> Recording {
 /// Retry onto a server that is still down: the new dial fails, and the
 /// terminal stays on screen, dimmed under the one banner that says so,
 /// with no dead end drawn under it.
+#[allow(clippy::print_stderr)]
 fn retry_fails() -> Recording {
     let old = dialed();
     let mut s = connected(&old);
@@ -262,7 +263,6 @@ fn retry_fails() -> Recording {
         rt.update(|d, _| d.link.down_for(std::time::Duration::from_secs(2)));
     });
     // DIAGNOSTIC (not for merge): what the banner does to the end of the cell.
-    #[allow(clippy::print_stderr)]
     let began = std::time::Instant::now();
     for frame in 0..crate::num::sat_usize((1.5 / s.run.dt).round()) {
         s.run.rt.update(|d, tx| {
