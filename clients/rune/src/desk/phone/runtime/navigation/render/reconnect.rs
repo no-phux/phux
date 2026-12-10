@@ -143,6 +143,10 @@ fn check_recovery_actions(rt: &mut Runtime<Desk>, native: bool, state: &str) {
     assert!(rt.find("phone-accessory").is_none());
     let dock = crate::ui::element(rt, "phone-tab-strip");
     assert!(
+        dock.inert && (dock.opacity - crate::ui::tokens::OFFLINE_OPACITY).abs() < 0.01,
+        "the offline dock must still look unavailable: {dock:?}"
+    );
+    assert!(
         banner.rect[1] + banner.rect[3] <= dock.rect[1],
         "{banner:?} behind {dock:?}"
     );

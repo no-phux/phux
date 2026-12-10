@@ -43,8 +43,8 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
         ),
         None => tabs,
     };
-    // Reserve the stage's existing height, but do not let New pane
-    // shine through the Sessions drawer underneath New session.
+    // Fade the holder, not the strips: an offline strip stays dim on its
+    // own. Reserving the same height keeps Sessions from resizing the stage.
     let shown = !desk.phone_sessions_open();
     let spring = if shown {
         p.motion.drawer.enter
@@ -52,8 +52,12 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
         p.motion.control.exit
     };
     dock.map(|tabs| {
-        tabs.opacity(if shown { 1.0 } else { 0.0 })
+        col()
+            .key("phone-tab-dock")
+            .w_full()
+            .opacity(if shown { 1.0 } else { 0.0 })
             .opacity_motion(spring)
+            .child(tabs)
     })
 }
 
