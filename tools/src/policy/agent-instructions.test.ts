@@ -5,7 +5,8 @@
 // breaking becomes a test, lint or hook; it does not go back in here.
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { repoPath, ROOT } from "../lib/repo.ts";
+import { trackedPaths } from "../lib/git.ts";
+import { repoPath } from "../lib/repo.ts";
 
 /** Bytes. Raising it needs an ablation that shows the extra text pays. */
 const BUDGET = 512;
@@ -51,12 +52,9 @@ test("CLAUDE.md only imports AGENTS.md", () => {
 });
 
 test("only the root carries auto-loaded agent instructions", () => {
-  const listed = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "-z"]).stdout.toString();
-  const found = listed
-    .split("\0")
-    .filter(
-      (path) => AUTOLOADED.test(path) && !SHIPPED.test(path) && !CASE_COLLISION_ALLOWLIST.has(path),
-    );
+  const found = trackedPaths().filter(
+    (path) => AUTOLOADED.test(path) && !SHIPPED.test(path) && !CASE_COLLISION_ALLOWLIST.has(path),
+  );
   expect(found.toSorted()).toEqual(["AGENTS.md", "CLAUDE.md"]);
 });
 

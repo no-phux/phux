@@ -2,8 +2,7 @@
 // its fixtures keep them only as data: wide-glyph, grapheme and agent-output
 // test strings, and pane-icon examples.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { repoPath, ROOT } from "../lib/repo.ts";
+import { trackedText } from "../lib/git.ts";
 
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u;
 
@@ -25,21 +24,6 @@ function emojiFailures(files: Record<string, string>): string[] {
       const line = text.split("\n").findIndex((l) => EMOJI.test(l)) + 1;
       return `${path}:${line}: emoji in a committed file`;
     });
-}
-
-function trackedText(): Record<string, string> {
-  const listed = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "-z"]).stdout.toString();
-  const files: Record<string, string> = {};
-  for (const path of listed.split("\0").filter(Boolean)) {
-    let bytes: Buffer;
-    try {
-      bytes = readFileSync(repoPath(path));
-    } catch {
-      continue; // a submodule or a path deleted in the working tree
-    }
-    if (!bytes.includes(0)) files[path] = bytes.toString("utf8");
-  }
-  return files;
 }
 
 test("tracked prose, config, scripts and workflows carry no emoji", () => {

@@ -5,7 +5,8 @@
 // not a variable of a phux process.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { repoPath, ROOT } from "../lib/repo.ts";
+import { trackedText } from "../lib/git.ts";
+import { repoPath } from "../lib/repo.ts";
 
 const REFERENCE = "docs/reference/environment.md";
 const WORD = /(?<![A-Za-z0-9_])PHUX_[A-Z0-9_]*/g;
@@ -124,21 +125,6 @@ function failures(files: Record<string, string>, known: Registry): string[] {
     });
   }
   return found;
-}
-
-function trackedText(): Record<string, string> {
-  const listed = Bun.spawnSync(["git", "-C", ROOT, "ls-files", "-z"]).stdout.toString();
-  const files: Record<string, string> = {};
-  for (const path of listed.split("\0").filter(Boolean)) {
-    let bytes: Buffer;
-    try {
-      bytes = readFileSync(repoPath(path));
-    } catch {
-      continue; // a submodule or a path deleted in the working tree
-    }
-    if (!bytes.includes(0)) files[path] = bytes.toString("utf8");
-  }
-  return files;
 }
 
 test("every PHUX_* word in the repository is a name phux declares", () => {
