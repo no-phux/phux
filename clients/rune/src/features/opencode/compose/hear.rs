@@ -343,10 +343,10 @@ fn failed_prompt(error: &WireError, back: bool) -> String {
     }
 }
 
-/// Whether `session`'s composer holds nothing the person put there since
-/// their prompt left it: no words, files, paths or uploads.
+/// Whether `session`'s composer still has no new words, composition or files.
 fn clear(draft: &TextEdit, attached: &ComposerState, session: &str) -> bool {
     draft.text.is_empty()
+        && !draft.is_composing()
         && attached.files(session).is_empty()
         && attached.paths(session).is_empty()
         && attached.uploading(session).is_empty()

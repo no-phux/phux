@@ -124,6 +124,30 @@ fn a_late_ambiguous_failure_never_joins_a_newer_draft_or_attachment() {
     assert!(lanes.taken().is_empty(), "never replayed on its own");
 }
 
+#[test]
+fn a_late_failure_never_replaces_uncommitted_input() {
+    let (_replica, mut rt, lanes) = writing(false);
+    press(&mut rt, "prompt");
+    let id = send_with_file(&mut rt, &lanes, "older attempt", "older.txt");
+    rt.update(|d, _| {
+        d.composer_edit_mut()
+            .ime(&rune::Ime::Preedit("かな".into(), None, Vec::new()));
+    });
+    lanes.say(
+        &mut rt,
+        Incoming::SendFailed {
+            session: NATIVE.to_owned(),
+            id,
+            error: failed(WireKind::TimedOut),
+        },
+    );
+    let edit = rt.state.composer_edit();
+    assert!(edit.text.is_empty(), "no old text in the field");
+    assert_eq!(edit.preedit().map(|(marked, _)| marked), Some("かな"));
+    assert!(attached(&rt).is_empty(), "no old files in the draft");
+    assert!(lanes.taken().is_empty(), "nothing is replayed");
+}
+
 /// A certain refusal never lands on a newer draft either, and its copy
 /// never claims words came back when they didn't.
 #[test]
@@ -205,5 +229,6 @@ fn a_late_failure_never_undoes_a_confirmed_queue_or_delivery() {
             );
             assert!(texts(&rt).contains("Queued"), "{}", texts(&rt));
         }
+        assert!(lanes.taken().is_empty(), "nothing is replayed");
     }
 }
