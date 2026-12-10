@@ -43,22 +43,19 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
         ),
         None => tabs,
     };
-    // Fade the holder, not the strips: an offline strip stays dim on its
-    // own. Reserving the same height keeps Sessions from resizing the stage.
-    let shown = !desk.phone_sessions_open();
-    let spring = if shown {
-        p.motion.drawer.enter
+    // Combine both reasons to dim this dock on its existing nodes. Adding
+    // a holder would make that extra node pop out on the keyboard handoff.
+    let (opacity, spring) = if desk.phone_sessions_open() {
+        (0.0, p.motion.control.exit)
     } else {
-        p.motion.control.exit
+        let opacity = if desk.offline() {
+            crate::ui::tokens::OFFLINE_OPACITY
+        } else {
+            1.0
+        };
+        (opacity, p.motion.drawer.enter)
     };
-    dock.map(|tabs| {
-        col()
-            .key("phone-tab-dock")
-            .w_full()
-            .opacity(if shown { 1.0 } else { 0.0 })
-            .opacity_motion(spring)
-            .child(tabs)
-    })
+    dock.map(|tabs| tabs.opacity(opacity).opacity_motion(spring))
 }
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own

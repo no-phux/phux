@@ -312,9 +312,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         .child(new);
     // A modal owns the current group until it closes; with the link down
     // nothing here can reach the server.
-    Some(if desk.offline() {
-        strip.inert().opacity(crate::ui::tokens::OFFLINE_OPACITY)
-    } else if desk.modal().is_some() {
+    Some(if desk.offline() || desk.modal().is_some() {
         strip.inert()
     } else {
         strip
@@ -386,9 +384,7 @@ pub(super) fn pane_pills(desk: &Desk, p: &Look) -> Option<El> {
         new,
         crate::mobile::Control::painted(key, label, !desk.offline()),
     ));
-    Some(if desk.offline() {
-        strip.inert().opacity(crate::ui::tokens::OFFLINE_OPACITY)
-    } else if desk.modal().is_some() {
+    Some(if desk.offline() || desk.modal().is_some() {
         strip.inert()
     } else {
         strip
