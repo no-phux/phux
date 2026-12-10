@@ -85,27 +85,16 @@ impl ControlPlane {
         data: Vec<u8>,
         destination: Option<PrivateUploadDestination>,
     ) -> u64 {
-        let transfer_id = self.next_upload_id();
-        let refusal = if u64::try_from(data.len()).map_or(true, |len| len > MAX_FILE_UPLOAD_SIZE) {
-            Some("file exceeds the 64 MiB upload limit")
-        } else if extension.is_empty()
+        if u64::try_from(data.len()).map_or(true, |len| len > MAX_FILE_UPLOAD_SIZE) {
+            return self.refuse_file_upload("file exceeds the 64 MiB upload limit");
+        }
+        if extension.is_empty()
             || extension.len() > 16
             || !extension.as_bytes().iter().all(u8::is_ascii_alphanumeric)
         {
-            Some("file extension must be 1-16 ASCII letters or digits")
-        } else {
-            None
-        };
-        if let Some(message) = refusal {
-            self.extensions.upload_receipts.push(FileUploadReceipt {
-                transfer_id,
-                outcome: FileUploadOutcome::Refused,
-                path: None,
-                code: Some(ErrorCode::InvalidCommand.as_wire()),
-                message: message.to_owned(),
-            });
-            return transfer_id;
+            return self.refuse_file_upload("file extension must be 1-16 ASCII letters or digits");
         }
+        let transfer_id = self.next_upload_id();
         let upload_id = loop {
             if let Some(id) = FileUploadId::new(*Uuid::new_v4().as_bytes()) {
                 break id;
@@ -266,25 +255,6 @@ impl ControlPlane {
             return 0;
         }
         let request_id = self.next_request_id();
-        self.queue_path_query(request_id, root, query, recursive, host);
-        request_id
-    }
-
-    fn path_query_ready(&self) -> bool {
-        self.handshake_ready
-            && self.method_advertised("PATH_QUERY")
-            && self.extensions.pending_paths.len() + self.extensions.path_answers.len()
-                < MAX_PATH_ANSWERS
-    }
-
-    fn queue_path_query(
-        &mut self,
-        request_id: u32,
-        root: String,
-        query: String,
-        recursive: bool,
-        host: Option<SatelliteHost>,
-    ) {
         self.extensions
             .pending_paths
             .insert(request_id, root.clone());
@@ -295,6 +265,14 @@ impl ControlPlane {
             recursive,
             host,
         });
+        request_id
+    }
+
+    fn path_query_ready(&self) -> bool {
+        self.handshake_ready
+            && self.method_advertised("PATH_QUERY")
+            && self.extensions.pending_paths.len() + self.extensions.path_answers.len()
+                < MAX_PATH_ANSWERS
     }
 
     /// Drain path answers. No answer is silently dropped to make room.
