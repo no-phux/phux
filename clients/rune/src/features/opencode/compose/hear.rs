@@ -11,10 +11,17 @@ use super::{Compose, Outgoing};
 
 impl Compose {
     /// Drop what came through another phux connection on the same machine:
-    /// the person's own drafts and files stay.
+    /// the person's own drafts and files stay, while stale focus and preedit
+    /// from the retired connection are cleared.
     pub(in crate::features::opencode) fn forget(&mut self) {
+        let mut drafts = std::mem::take(&mut self.drafts);
+        for edit in drafts.values_mut() {
+            edit.focused = false;
+            edit.cancel_composition();
+        }
         *self = Self {
-            drafts: std::mem::take(&mut self.drafts),
+            drafts,
+            next_form_generation: self.next_form_generation,
             attached: std::mem::take(&mut self.attached),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             reads: std::mem::take(&mut self.reads),
@@ -26,7 +33,10 @@ impl Compose {
     /// file reads: the window left this machine for another, so nothing may
     /// carry over by native session id.
     pub(in crate::features::opencode) fn forget_machine(&mut self) {
-        *self = Self::default();
+        *self = Self {
+            next_form_generation: self.next_form_generation,
+            ..Self::default()
+        };
     }
 
     /// Whether `session` is `top` or a subagent somewhere under it.
@@ -68,6 +78,11 @@ impl Compose {
         if self.pending.iter().any(|q| q.id() == p.id()) {
             return false;
         }
+        if matches!(p, Pending::Form { .. }) {
+            self.next_form_generation += 1;
+            self.form_generations
+                .insert(p.id().to_owned(), self.next_form_generation);
+        }
         self.pending.push(p);
         true
     }
@@ -76,6 +91,7 @@ impl Compose {
     fn settle(&mut self, id: &str) -> bool {
         let before = self.pending.len();
         self.pending.retain(|p| p.id() != id);
+        self.form_generations.remove(id);
         self.replying.remove(id);
         self.dock.forget(id);
         before != self.pending.len()

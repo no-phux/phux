@@ -244,6 +244,25 @@ impl crate::features::Feature for Hooks {
     ) -> bool {
         native_fields::retire_unmounted(desk, mounted)
     }
+
+    #[cfg(feature = "opencode-view")]
+    fn native_field_focus_target(
+        &self,
+        desk: &Desk,
+        mounted: &std::collections::HashSet<String>,
+        focused: Option<&str>,
+    ) -> Option<&'static str> {
+        native_fields::focus_target(desk, mounted, focused)
+    }
+
+    #[cfg(feature = "opencode-view")]
+    fn acp_question_host(
+        &self,
+        desk: &Desk,
+        shown: &ResourceId,
+    ) -> Option<(ResourceId, ResourceId)> {
+        compose::acp_showing(desk, shown).map(|terminal| (terminal, shown.clone()))
+    }
 }
 
 #[cfg(test)]

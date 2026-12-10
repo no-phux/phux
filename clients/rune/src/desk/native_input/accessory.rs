@@ -12,6 +12,20 @@ pub(super) fn feature_field_focused(d: &Desk) -> bool {
     crate::features::native_field_focused(d)
 }
 
+pub(super) fn blur_feature_field(d: &mut Desk, tx: &mut Tx) {
+    crate::features::native_field_blur(d);
+    if let Some(phone) = &mut d.phone {
+        phone.release();
+    }
+    d.connection.preedit = None;
+    if d.native.is_some() {
+        tx.focus(IDLE_FIELD_FOCUS, false);
+    } else {
+        tx.blur();
+    }
+    tx.instant();
+}
+
 pub(crate) fn editing(d: &Desk) -> bool {
     d.modal().is_some()
         || d.active_composer().is_some()
@@ -27,8 +41,8 @@ pub(crate) fn field_focused(d: &Desk) -> bool {
         Some(Modal::Machines) => d.machines.field.focused,
         Some(Modal::Settings) => d.settings_search_focused(),
         Some(Modal::Inbox) => d.inbox.reply.focused || question_focused(d),
-        Some(Modal::FeatureField) => super::feature_field_focused(d),
-        None => d.active_composer().is_some() || question_focused(d),
+        Some(Modal::FeatureField) => super::feature_field_focused(d) || shown_question_focused(d),
+        None => d.active_composer().is_some() || shown_question_focused(d),
         _ => false,
     }
 }
@@ -39,6 +53,34 @@ fn question_focused(d: &Desk) -> bool {
         .drafts
         .values()
         .any(|draft| draft.texts.values().any(|edit| edit.focused))
+}
+
+/// Whether ACP question `owner` is legitimately mounted on the currently
+/// shown pane: either directly on its parent terminal, or inside a feature's
+/// ACP question panel bound to that exact parent terminal and exact agent.
+fn question_on_shown(d: &Desk, owner: &Owner) -> bool {
+    let Some(shown) = d.connection.shown.as_ref() else {
+        return false;
+    };
+    if &shown.resource == owner.terminal() {
+        return true;
+    }
+    crate::features::acp_question_host(d, &shown.resource).is_some_and(|(terminal, agent)| {
+        &terminal == owner.terminal()
+            && d.inbox
+                .questions
+                .views
+                .get(&terminal)
+                .is_some_and(|(session, _)| session == &agent)
+    })
+}
+
+fn shown_question_focused(d: &Desk) -> bool {
+    d.inbox.questions.drafts.iter().any(|(owner, draft)| {
+        d.inbox.questions.enabled(owner).is_some()
+            && question_on_shown(d, owner)
+            && draft.texts.values().any(|edit| edit.focused)
+    })
 }
 
 pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
@@ -97,6 +139,8 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
             let connection = super::connection_key(d);
             if let Some(field) = crate::features::native_field_active(d, &connection) {
                 send(d, &Field::Feature(field), soft, tx);
+            } else if d.native.is_some() && question(d, soft, tx) {
+                // ACP question editor shown inside the feature's dock.
             } else if let Some(phone) = &mut d.phone {
                 phone.release();
             }
@@ -105,6 +149,23 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
         Some(modal) => {
             modal_soft(d, modal, soft, tx);
             return true;
+        }
+        None if d.native.is_some() => {
+            if let Some(owner) = d.active_composer().cloned() {
+                Field::Composer(owner)
+            } else if question(d, soft, tx) {
+                return true;
+            } else if d
+                .shown_resource()
+                .is_some_and(|id| crate::features::draws(d, id).is_some())
+            {
+                if let Some(phone) = &mut d.phone {
+                    phone.release();
+                }
+                return true;
+            } else {
+                return false;
+            }
         }
         None if d
             .shown_resource()
@@ -115,10 +176,6 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
             }
             return true;
         }
-        None if d.native.is_some() => match d.active_composer() {
-            Some(owner) => Field::Composer(owner.clone()),
-            None => return question(d, soft, tx),
-        },
         None => return false,
     };
     send(d, &field, soft, tx);
@@ -196,16 +253,41 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     // A held/retired/ambiguous request consumes the key without sending it.
     if let Some((field, _)) = Field::question(d, key) {
         if let Field::Question { owner, .. } = &field
-            && d.modal().is_none()
-            && d.connection
-                .shown
-                .as_ref()
-                .is_none_or(|shown| &shown.resource != owner.terminal())
+            && matches!(d.modal(), None | Some(Modal::FeatureField))
+            && !question_on_shown(d, owner)
         {
+            if let Some(phone) = &mut d.phone {
+                phone.release();
+            }
             return true;
         }
         send(d, &field, soft, tx);
     }
+    true
+}
+
+/// Move Rune runtime focus from a feature's custom-answer entry control (such
+/// as `q-custom` / `q-custom-mark`) onto the mounted textbox it enabled.
+pub(super) fn sync_feature_focus(rt: &mut Runtime<Desk>) -> bool {
+    let elements = rt.elements();
+    let focused = elements
+        .iter()
+        .find(|e| e.focused && !e.inert && !e.exiting)
+        .and_then(|e| e.key.clone());
+    let mounted: HashSet<_> = elements
+        .into_iter()
+        .filter(|e| e.role == "textbox" && !e.inert && !e.exiting)
+        .filter_map(|e| e.key)
+        .collect();
+    let Some(target) =
+        crate::features::native_field_focus_target(&rt.state, &mounted, focused.as_deref())
+    else {
+        return false;
+    };
+    rt.update(|_, tx| {
+        tx.focus(target, false);
+        tx.instant();
+    });
     true
 }
 

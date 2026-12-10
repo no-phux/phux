@@ -388,6 +388,10 @@ impl Desk {
             self.blur_settings_search(tx);
             return;
         }
+        if super::native_input::feature_field_focused(self) {
+            super::native_input::blur_feature_field(self, tx);
+            return;
+        }
         if let Some(phone) = self.phone.as_mut() {
             phone.keyboard = !phone.keyboard;
             if !phone.keyboard {

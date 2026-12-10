@@ -147,6 +147,8 @@ pub(crate) struct Live {
     /// earlier client, is dropped.
     asks: HashMap<ResourceId, u64>,
     next_ask: u64,
+    /// Monotonic local generation per opened `Conn`.
+    next_conn: u64,
 }
 
 impl Default for Live {
@@ -159,6 +161,7 @@ impl Default for Live {
             answers: channel(),
             asks: HashMap::new(),
             next_ask: 0,
+            next_conn: 0,
         }
     }
 }
@@ -204,6 +207,7 @@ impl Live {
             server: client.and(server).map(<[u8]>::to_vec),
             answers: channel(),
             next_ask: self.next_ask,
+            next_conn: self.next_conn,
             ..Self::default()
         };
         true
@@ -213,8 +217,20 @@ impl Live {
     pub(super) fn reset(&mut self) {
         *self = Self {
             next_ask: self.next_ask,
+            next_conn: self.next_conn,
             ..Self::default()
         };
+    }
+
+    /// Read-only source match used by synchronous native input before `keep`.
+    pub(super) fn matches_source(&self, client: &Arc<Client>, server: Option<&[u8]>) -> bool {
+        let Some(held_client) = self.client.as_ref() else {
+            return false;
+        };
+        if !std::ptr::eq(held_client.as_ptr(), Arc::as_ptr(client)) {
+            return false;
+        }
+        self.server.as_deref() == server
     }
 
     /// Whether `id` is currently tracked by this live connection.
@@ -363,7 +379,8 @@ impl Live {
             .is_some_and(|conn| conn.secret == target.secret);
         if !kept {
             let sessions = self.conns.remove(&url).map_or_default(|old| old.sessions);
-            let conn = open(target, sessions, &waker);
+            self.next_conn += 1;
+            let conn = open(self.next_conn, target, sessions, &waker);
             conn.sessions.iter().for_each(|session| conn.ask(session));
             self.conns.insert(url.clone(), conn);
         }
@@ -420,6 +437,14 @@ impl Live {
         }
     }
 
+    /// Monotonic local generation of the open connection pane `id` uses.
+    pub(super) fn conn_generation(&self, id: &ResourceId) -> Option<u64> {
+        match &self.panes.get(id)?.reach {
+            Reach::Open { url } => Some(self.conns.get(url)?.generation),
+            _ => None,
+        }
+    }
+
     /// Read the pickers' catalog for `directory` on pane `id`'s connection,
     /// unless a read is under way. True when one is under way now.
     pub(super) fn read_catalog(&mut self, id: &ResourceId, directory: &str) -> bool {
@@ -471,7 +496,8 @@ impl Live {
             url: url.to_owned(),
         };
         let sessions = HashSet::from([pane.native.clone()]);
-        let (conn, writes, said) = conn::plugged(sessions);
+        self.next_conn += 1;
+        let (conn, writes, said) = conn::plugged(self.next_conn, sessions);
         self.conns.insert(url.to_owned(), conn);
         (writes, said)
     }

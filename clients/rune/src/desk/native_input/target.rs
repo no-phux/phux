@@ -73,7 +73,7 @@ impl Field {
     }
 
     fn feature(d: &Desk, key: &str, connection: &str) -> Option<(Self, String)> {
-        if !super::feature_input_allowed(d) {
+        if !super::feature_input_allowed(d) || !super::live_client_current(d) {
             return None;
         }
         let field = crate::features::native_field_resolve(d, key, connection)?;

@@ -219,6 +219,28 @@ pub(crate) trait Feature {
     fn native_field_retire_unmounted(&self, _desk: &mut Desk, _mounted: &HashSet<String>) -> bool {
         false
     }
+
+    /// If a feature's custom-answer entry control (`q-custom` / `q-custom-mark`)
+    /// enabled editing while Rune runtime focus still rests on that control,
+    /// return the mounted textbox key focus should move to.
+    fn native_field_focus_target(
+        &self,
+        _desk: &Desk,
+        _mounted: &HashSet<String>,
+        _focused: Option<&str>,
+    ) -> Option<&'static str> {
+        None
+    }
+
+    /// If a feature draws phux's own ACP question panel on `shown` right now,
+    /// returns the exact `(parent_terminal, agent_session)` that panel owns.
+    fn acp_question_host(
+        &self,
+        _desk: &Desk,
+        _shown: &ResourceId,
+    ) -> Option<(ResourceId, ResourceId)> {
+        None
+    }
 }
 
 /// A feature-owned text field bound to a native `UITextInput` target.
@@ -309,6 +331,23 @@ pub(crate) fn native_field_retire_unmounted(desk: &mut Desk, mounted: &HashSet<S
     ALL.iter().fold(false, |retired, feature| {
         feature.native_field_retire_unmounted(desk, mounted) | retired
     })
+}
+
+pub(crate) fn native_field_focus_target(
+    desk: &Desk,
+    mounted: &HashSet<String>,
+    focused: Option<&str>,
+) -> Option<&'static str> {
+    ALL.iter()
+        .find_map(|feature| feature.native_field_focus_target(desk, mounted, focused))
+}
+
+pub(crate) fn acp_question_host(
+    desk: &Desk,
+    shown: &ResourceId,
+) -> Option<(ResourceId, ResourceId)> {
+    ALL.iter()
+        .find_map(|feature| feature.acp_question_host(desk, shown))
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]

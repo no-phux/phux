@@ -67,6 +67,10 @@ pub(super) struct Compose {
     pub(super) outgoing: HashMap<String, Outgoing>,
     /// Open permissions and questions, as the servers told of them.
     pub(super) pending: Vec<Pending>,
+    /// Monotonic local generation per open form id, so a settled-and-reopened
+    /// form with the same id gets a distinct native target identity.
+    form_generations: HashMap<String, u64>,
+    next_form_generation: u64,
     /// Each session OpenCode named, and its parent: a subagent's request
     /// shows on its root's pane.
     pub(super) parents: HashMap<String, Option<String>>,
@@ -108,6 +112,55 @@ impl std::fmt::Debug for Compose {
 impl Compose {
     pub(super) fn sending(&self, session: &str) -> bool {
         matches!(self.outgoing.get(session), Some(Outgoing::Sending { .. }))
+    }
+
+    pub(super) fn form_generation(&self, id: &str) -> u64 {
+        self.form_generations.get(id).copied().unwrap_or(0)
+    }
+
+    /// Cancel preedit (and optionally blur) on `session`'s draft directly,
+    /// without allocating a draft entry or touching any other session.
+    pub(super) fn clear_draft_input(&mut self, session: &str, blur: bool) -> bool {
+        let Some(edit) = self.drafts.get_mut(session) else {
+            return false;
+        };
+        if !(edit.is_composing() || blur && edit.focused) {
+            return false;
+        }
+        edit.cancel_composition();
+        if blur {
+            edit.focused = false;
+        }
+        true
+    }
+
+    /// Whether any retained prompt draft (or spare) other than `keep_session`
+    /// currently holds focus or transient preedit.
+    pub(super) fn has_unmounted_draft_input(&self, keep_session: Option<&str>) -> bool {
+        self.spare.focused
+            || self.spare.is_composing()
+            || self.drafts.iter().any(|(session, edit)| {
+                keep_session != Some(session.as_str()) && (edit.focused || edit.is_composing())
+            })
+    }
+
+    /// Blur and cancel preedit on every retained prompt draft (and spare)
+    /// except `keep_session`, preserving committed draft text.
+    pub(super) fn retire_draft_inputs(&mut self, keep_session: Option<&str>) -> bool {
+        let mut retired = false;
+        for (session, edit) in &mut self.drafts {
+            if keep_session != Some(session.as_str()) && (edit.focused || edit.is_composing()) {
+                edit.focused = false;
+                edit.cancel_composition();
+                retired = true;
+            }
+        }
+        if self.spare.focused || self.spare.is_composing() {
+            self.spare.focused = false;
+            self.spare.cancel_composition();
+            retired = true;
+        }
+        retired
     }
 
     #[cfg(test)]
@@ -177,16 +230,28 @@ pub(super) fn inline_phone_controls(desk: &Desk) -> bool {
     let Some(id) = writable_front(desk) else {
         return false;
     };
-    dock::question::id(desk).is_none() && !acp(desk, id).is_some_and(|(_, asking, _)| asking)
+    dock::question::id(desk).is_none() && acp_showing(desk, id).is_none()
+}
+
+/// Parent terminal whose ACP question panel currently replaces `session-view`'s
+/// composer/dock on pane `id` (the single seam shared by rendering and native
+/// input routing).
+pub(super) fn acp_showing(desk: &Desk, id: &ResourceId) -> Option<ResourceId> {
+    if desk.inbox.open || !writable(desk, id) {
+        return None;
+    }
+    let (terminal, asking, _) = acp(desk, id)?;
+    if !asking {
+        return None;
+    }
+    desk.inbox.questions.ask(&terminal)?;
+    Some(terminal)
 }
 
 /// phux's own question for this pane's session, drawn where the dock
 /// goes: the same draft, buttons and receipts as its Inbox row.
 pub(super) fn acp_panel(desk: &Desk, id: &ResourceId, t: &crate::ui::tokens::Tokens) -> Option<El> {
-    let (terminal, asking, _) = acp(desk, id)?;
-    if !asking {
-        return None;
-    }
+    let terminal = acp_showing(desk, id)?;
     let ask = desk.inbox.questions.ask(&terminal)?;
     Some(crate::ui::questions::panel(desk, &terminal, &ask, t))
 }
@@ -204,6 +269,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
     // Only the pane that writes draws a dock, and only it takes the keyboard.
     let shown = writes.then(|| dock::shown(desk)).flatten();
     if shown == desk.features.opencode.compose.shown {
+        super::native_fields::sync_question_focus(desk, tx);
         return changed;
     }
     changed = true;
@@ -216,6 +282,7 @@ pub(super) fn sync(desk: &mut Desk, tx: &mut Tx) -> bool {
         Some(_) => tx.focus(permission::PERMISSION_FOCUS, true),
         None => {}
     }
+    super::native_fields::sync_question_focus(desk, tx);
     changed
 }
 

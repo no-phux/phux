@@ -18,20 +18,70 @@ pub(crate) fn feature_field_focused(d: &Desk) -> bool {
     accessory::feature_field_focused(d)
 }
 
+/// Blur any focused feature-owned text field (preserving committed drafts and
+/// leaving the terminal's remembered keyboard preference untouched).
+pub(crate) fn blur_feature_field(d: &mut Desk, tx: &mut rune::Tx) {
+    accessory::blur_feature_field(d, tx);
+}
+
 /// Whether a feature-owned field may bind native input right now (no
 /// higher-priority sheet, confirmation bar, or search modal owns the window).
 pub(crate) fn feature_input_allowed(d: &Desk) -> bool {
     matches!(d.modal(), None | Some(super::input::Modal::FeatureField))
 }
 
-/// Stable connection tuple identifying the active phux server incarnation.
+/// Whether the live `Client` is present, non-terminal, and still matches
+/// Desk's observed connection epoch and `HELLO` server incarnation (used by
+/// synchronous feature input before `Desk::poll` drains reconnects).
+pub(crate) fn live_client_current(d: &Desk) -> bool {
+    let Some(client) = d.connection.client.as_ref() else {
+        return false;
+    };
+    let (live_status, live_epoch, live_server) = client.with_control(|control| {
+        (
+            control.status(),
+            control.connection_epoch(),
+            control.server().map(|info| info.id.clone()),
+        )
+    });
+    if live_status.is_terminal() || d.connection.status.is_terminal() {
+        return false;
+    }
+    if live_epoch != d.connection.epoch {
+        return false;
+    }
+    d.connection
+        .view_server
+        .as_deref()
+        .is_none_or(|held| live_server.as_deref().is_none_or(|cur| held == cur))
+}
+
+/// Stable connection tuple identifying the active phux server incarnation,
+/// including the live client's runtime epoch and `HELLO` identity so
+/// synchronous native input invalidates before `Desk::poll`.
 pub(crate) fn connection_key(d: &Desk) -> String {
-    format!(
-        "{}:{}:{}:{:?}",
-        d.link.server,
-        d.connection.namespace(),
-        d.connection.epoch,
-        d.connection.client.as_ref().map(std::sync::Arc::as_ptr)
+    d.connection.client.as_ref().map_or_else(
+        || {
+            format!(
+                "{}:{}:{}:none",
+                d.link.server,
+                d.connection.namespace(),
+                d.connection.epoch,
+            )
+        },
+        |client| {
+            client.with_control(|control| {
+                format!(
+                    "{}:{}:{}:{:?}:{}:{:?}",
+                    d.link.server,
+                    d.connection.namespace(),
+                    d.connection.epoch,
+                    std::sync::Arc::as_ptr(client),
+                    control.connection_epoch(),
+                    control.server().map(|server| &server.id),
+                )
+            })
+        },
     )
 }
 #[cfg(test)]
@@ -119,11 +169,12 @@ impl Bridge {
             rt.update(|d, _| d.retire_composer());
         }
         let retired = accessory::retire_unmounted(rt);
+        let focused = accessory::sync_feature_focus(rt);
         let changed = self.target != target::resolve(rt);
         if changed {
             self.cancel_preedit(rt);
         }
-        closed_composer || retired || changed
+        closed_composer || retired || focused || changed
     }
 
     pub fn cancel_preedit(&self, rt: &mut Runtime<Desk>) {
