@@ -68,7 +68,10 @@ fn opencode_journey_receipt_requires_the_agent_field_send_and_echo() {
         ("stop", json!("phone-compose-send")),
         ("stop_prompt", json!("other")),
         ("response", json!("not the stub")),
-        ("response", json!(format!("{response} followed by something else"))),
+        (
+            "response",
+            json!(format!("{response} followed by something else")),
+        ),
         ("frames", json!(0)),
     ] {
         let bad = with(&receipt, field, value.clone());

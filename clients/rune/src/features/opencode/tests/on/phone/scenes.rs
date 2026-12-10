@@ -45,7 +45,9 @@ fn snap_at(rt: &mut Runtime<Desk>, name: &str, size: (f32, f32), what: &str) {
 /// exports only the honest Sessions and original terminal.
 #[test]
 fn phone_opencode_visual_review_frames() {
-    if default_journey() {
+    let listed = default_journey();
+    largest_type_terminal();
+    if listed {
         responsive_journeys();
         writing_journey("small-320x568-2x", SMALL, true);
         writing_journey("light-393x852-2x", PHONE, false);
@@ -81,7 +83,7 @@ fn default_journey() -> bool {
 
     search_and_open(&mut rt);
     timeline_history(&mut rt);
-    return_to_terminal(&mut rt, terminal);
+    return_to_terminal(&mut rt, terminal, "dark-393x852-2x");
     true
 }
 
@@ -165,7 +167,7 @@ fn timeline_history(rt: &mut Runtime<Desk>) {
     );
 }
 
-fn return_to_terminal(rt: &mut Runtime<Desk>, terminal: &ResourceId) {
+fn return_to_terminal(rt: &mut Runtime<Desk>, terminal: &ResourceId, tag: &str) {
     let (rect, _) = rt
         .presented("opencode-open-terminal")
         .expect("the parent terminal fallback");
@@ -177,10 +179,37 @@ fn return_to_terminal(rt: &mut Runtime<Desk>, terminal: &ResourceId) {
     assert!(rt.find("phone-back").is_some());
     snap_at(
         rt,
-        "terminal-returned-dark-393x852-2x",
+        &format!("terminal-returned-{tag}"),
         PHONE,
         "the same terminal after returning from the timeline, keyboard and Sessions control restored",
     );
+}
+
+fn largest_type_terminal() {
+    let (replica, mut rt) = phone_window_full(
+        endpoint_server(),
+        true,
+        false,
+        &[],
+        PHONE,
+        true,
+        Some(LARGE_TEXT),
+    );
+    rt.update(Desk::toggle_keyboard);
+    settle(&mut rt);
+    assert!(rt.find("phone-keyboard").is_some());
+    snap_at(
+        &mut rt,
+        "terminal-keyboard-up-large-text-393x852-2x",
+        PHONE,
+        "the original terminal with its own keyboard at the largest type size",
+    );
+    if open_from_sessions(&mut rt) {
+        let (_writes, said) = plug(&mut rt);
+        transcript(&mut rt, &said);
+        assert!(!rt.state.phone_keyboard_visible());
+        return_to_terminal(&mut rt, &replica.terminal, "large-text-393x852-2x");
+    }
 }
 
 fn responsive_journeys() {
@@ -285,7 +314,7 @@ fn active_turn() {
     let (_replica, mut rt) =
         phone_window_full(endpoint_server(), true, false, &[], SMALL, true, None);
     assert!(open_from_sessions(&mut rt));
-    let (_writes, said) = plug(&mut rt);
+    let (writes, said) = plug(&mut rt);
     let live = session_view::fixture::transcript(1_700_000_000_000, true);
     said.send(Incoming::Messages {
         session: NATIVE.to_owned(),
@@ -302,6 +331,25 @@ fn active_turn() {
         "active-turn-small-320x568-2x",
         SMALL,
         "an active fixture turn with the explicit Stop button inside the compact phone composer",
+    );
+    let prompt = rt.find("prompt").expect("the follow-up field");
+    tap(&mut rt, prompt);
+    rt.paste("Check the next result.");
+    settle(&mut rt);
+    assert!(rt.state.phone_keyboard_visible());
+    for key in [
+        "opencode-phone-done",
+        "opencode-phone-stop",
+        "opencode-phone-send",
+    ] {
+        assert_touch_target(&rt, key);
+    }
+    assert!(writes.try_recv().is_err(), "the follow-up is still a draft");
+    snap_at(
+        &mut rt,
+        "active-turn-focused-small-320x568-2x",
+        SMALL,
+        "an active turn while typing a follow-up: Done, Stop and Send clear the keyboard",
     );
 }
 

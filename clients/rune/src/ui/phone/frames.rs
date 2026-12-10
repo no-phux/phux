@@ -45,8 +45,16 @@ pub(super) fn tab_dock(desk: &Desk, p: &Look) -> Option<El> {
     };
     // Reserve the stage's existing height, but do not let New pane
     // shine through the Sessions drawer underneath New session.
-    let shown = rune::Live::new(if desk.phone_sessions_open() { 0.0 } else { 1.0 });
-    dock.map(|tabs| tabs.live_opacity(&shown))
+    let shown = !desk.phone_sessions_open();
+    let spring = if shown {
+        p.motion.drawer.enter
+    } else {
+        p.motion.control.exit
+    };
+    dock.map(|tabs| {
+        tabs.opacity(if shown { 1.0 } else { 0.0 })
+            .opacity_motion(spring)
+    })
 }
 
 /// A phone modal's frame: the whole phone, so the modal it carries can own
