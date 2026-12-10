@@ -54,7 +54,7 @@ The command palette (<kbd>⌘K</kbd>, or <kbd>Ctrl+Shift+K</kbd> on Linux) finds
 | Close tabs to the right | `close-tabs-to-right` | — | — |
 | Move pane to new tab | `break-pane-to-tab` | — | — |
 | Close other panes | `close-other-panes` | — | — |
-| Reopen closed tab | `reopen-closed-tab` | <kbd>⇧⌘T</kbd> | — |
+| Undo close | `reopen-closed-tab` | <kbd>⇧⌘T</kbd> | — |
 | Find in terminal | `find` | <kbd>⌘F</kbd> | <kbd>Ctrl+Shift+F</kbd> |
 | Copy mode | `copy-mode` | <kbd>⇧⌘C</kbd> | <kbd>Ctrl+Shift+X</kbd> |
 | Find selected text | `find-selection` | <kbd>⌘E</kbd> | <kbd>Ctrl+Alt+Shift+E</kbd> |

@@ -59,6 +59,12 @@ pub(crate) const fn page_margin() -> f32 {
     tok::IOS_SPACE.page_margin
 }
 
+/// Shorter than any on-screen keyboard and taller than the shortcuts strip
+/// iOS keeps up beside a hardware keyboard.
+pub(crate) const fn on_screen_keyboard() -> f32 {
+    120.0
+}
+
 /// The system contrast and Reduce Motion the phone's view read on its
 /// latest run, for the surfaces it hosts that have no `Cx` (and the host's
 /// edge colour).
