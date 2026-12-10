@@ -77,10 +77,6 @@ pub(super) fn top_bar_height() -> f32 {
     top_bar_slot() + phux_design::tokens::SPACE.s2
 }
 
-/// Shorter than any on-screen keyboard and taller than the shortcuts strip
-/// iOS keeps up beside a hardware keyboard.
-const ON_SCREEN_KEYBOARD: f32 = 120.0;
-
 pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     form::observe(cx);
     // This run notes the native controls it lays out afresh.
@@ -140,7 +136,7 @@ pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
             // shows its own keyboard anyway: a simulator with the Mac's keys,
             // or a phone whose keyboard is attached but put away.
             Some(ref native)
-                if native.hardware_keyboard && phone.ride.inset() < ON_SCREEN_KEYBOARD =>
+                if native.hardware_keyboard && phone.ride.inset() < form::on_screen_keyboard() =>
             {
                 false
             }
