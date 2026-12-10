@@ -309,9 +309,8 @@ fn timeline(desk: &Desk, id: &ResourceId, native: &str, seen: Seen<'_>, t: &Toke
     let dock = writes.then(|| write_dock(desk, id, p, t));
     let drop_hint = (writes && desk.features.opencode.compose.drop_over).then(|| drop_hint(t));
     // A stopped timeline offers the session's terminal; a phone offers it
-    // while live too, so the parent is never out of reach.
-    let fallback =
-        matches!(seen, Seen::Stopped(_)) || (desk.phone.is_some() && matches!(seen, Seen::Open(_)));
+    // whenever the timeline is drawn, so the parent is never out of reach.
+    let fallback = desk.phone.is_some() || matches!(seen, Seen::Stopped(_));
     let open = fallback
         .then(|| open_terminal(desk, id, Size::SMALL, t))
         .flatten();
